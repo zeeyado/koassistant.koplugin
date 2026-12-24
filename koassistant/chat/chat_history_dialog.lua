@@ -2159,6 +2159,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                     self_viewer.reply_draft = question
                     return
                 end
+                -- (with a part of the book's text attached there is nothing to look up)
+                without = require("koassistant.ui.book_part").without(without)
 
                 -- Reply-time Quick overrides (parity §8c): config here is the
                 -- private per-resume copy (see continueChat) — apply directly,
@@ -2267,10 +2269,9 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         local A = require("koassistant.request.attachments")
                         -- The notebook's consent, again, for the provider this reply
                         -- goes to: the reply overrides above can re-point it (B396 b)
-                        local attach_msg, attach_pictures, attach_kinds = A.buildMessage(A.forProvider(A.getList(),
-                            config.features, config.provider or config.default_provider, ui))
-                        if attach_msg then
-                            history:addUserMessage(attach_msg, true, attach_pictures)
+                        local attach_kinds = A.addTo(history, A.forProvider(A.getList(),
+                            config.features, config.provider or config.default_provider, ui), send_cfg.features, reply_book)
+                        if attach_kinds then
                             -- (what it holds joins the chat's record of what it was given)
                             chat.data_kinds = require("koassistant.ui.data_access").joinKinds(
                                 chat.data_kinds, attach_kinds)

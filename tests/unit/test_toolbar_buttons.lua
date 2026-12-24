@@ -293,7 +293,7 @@ local dialogs = source("koassistant/ui/dialogs.lua")
 local reader = assert(dialogs:match("(local function toolbarButtons%(plugin, features%).-\nend\n)"), "the reader of the list")
 local walk = assert(dialogs:match("(        chip_defs%[Constants%.TOOLBAR_SEND%] = .-)        local n_controls = #top_chip_row"), "the walk")
 local function inputRow(features, builds, settings)
-    local chunk = "local Constants, plugin, configuration, chip_defs, send_button = ...\n" .. reader .. walk
+    local chunk = "local Constants, plugin, configuration, chip_defs, send_button = ...\nlocal on_row = {}\n" .. reader .. walk
         .. "\nreturn top_chip_row"
     local chip_defs = {}
     for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do

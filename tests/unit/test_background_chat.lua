@@ -88,7 +88,7 @@ local real_active = rawget(_G, "ActiveChatViewer")
 package.loaded["koassistant.ui.dialogs"] = {
     isUserCancel = function(err) return err == CANCELLED end,
     showResponseDialog = function(title, history, text, add, config, path, plugin, meta, launch, ui, later)
-        local window = { title = title, history = history, text = text, add = add,
+        local window = { title = title, history = history, original_history = history, text = text, add = add,
             config = config, path = path, plugin = plugin, meta = meta, launch = launch, ui = ui, later = later,
             askAnotherQuestion = function(self) self.box = self.reply_draft or "" end }
         opened_windows[#opened_windows + 1] = window
@@ -522,6 +522,24 @@ TestRunner:test("a reply that failed: No answer in the list, and the chat opens 
     TestRunner:assertEqual(opened_windows[1].box, "And her brother?", "in the reply box, which is open")
     TestRunner:assertEqual(#c.history:getMessages(), 3, "and not in the chat")
     TestRunner:assertEqual(#BackgroundTasks.rows(), 0)
+end)
+
+TestRunner:test("what was attached to it is attached again as its chat opens, not before", function()
+    fresh()
+    local Attachments = require("koassistant.request.attachments")
+    Attachments.clear()
+    local c = savedChat()
+    Attachments.addTo(c.history, { { type = "note", label = "Note", text = "mine" } }, {}, BOOK)
+    reply(c, "And her brother?")
+    sendAway(c.config)
+    c.history:removeLastUserMessage()
+    BackgroundChat.failed(c.history, "HTTP 500: overloaded")
+    last("confirm").cancel_callback()
+    TestRunner:assertEqual(Attachments.count(), 0, "another window's list may stand there now")
+    BackgroundTasks.rows()[1].task:open()
+    TestRunner:assertEqual(Attachments.labels(), "Note")
+    TestRunner:assertEqual(#c.history:getMessages(), 3)
+    Attachments.clear()
 end)
 
 TestRunner:test("a reply that was stopped: no question, and its row stays", function()

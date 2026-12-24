@@ -182,26 +182,32 @@ end)
 print("\n  [(b) a reply in a resumed chat]")
 
 TestRunner:test("every attachment message passes the send-time check", function()
-    local offenders = {}
+    local offenders, sends = {}, 0
     for _idx, rel in ipairs({ "koassistant/ui/dialogs.lua", "koassistant/chat/chat_history_dialog.lua",
             "koassistant/ui/chatgptviewer.lua", "main.lua", "koassistant/request/attachments.lua" }) do
         local n = 0
         for line in source(rel):gmatch("[^\n]*") do
             n = n + 1
+            if line:find("addTo(", 1, true) and not line:find("^function ") then
+                sends = sends + 1
+                if not line:find("forProvider(", 1, true) then offenders[#offenders + 1] = rel .. ":" .. n end
+            end
+            -- (the message is built in addTo alone)
             if line:find("buildMessage(", 1, true) and not line:find("^function ")
-                    and not line:find("forProvider(", 1, true) then
+                    and not line:find("= Attachments.buildMessage(list)", 1, true) then
                 offenders[#offenders + 1] = rel .. ":" .. n
             end
         end
     end
-    TestRunner:assertEqual(table.concat(offenders, ", "), "", "buildMessage without forProvider")
+    TestRunner:assertEqual(table.concat(offenders, ", "), "", "addTo without forProvider")
+    TestRunner:assertEqual(sends, 4, "an action, a Send, a reply, a reopened chat's reply")
 end)
 
 TestRunner:test("the resumed reply judges the notebook for the provider its overrides chose", function()
     local body = history_src:match("onAskQuestion = function%(self_viewer, question, access_ok, without%)(.-)\n%s*save_callback = ")
     TestRunner:assertTrue(body, "the resumed chat's reply callback")
     local p_over = body:find("applyQuickReplyOverrides(config", 1, true)
-    local call = body:match("local attach_msg, attach_pictures, attach_kinds = A%.buildMessage%((A%.forProvider%(A%.getList%(%),.-, ui%))%)")
+    local call = body:match("local attach_kinds = A%.addTo%(history, (A%.forProvider%(A%.getList%(%),.-, ui%)), send_cfg%.features, reply_book%)")
     TestRunner:assertTrue(p_over and call, "both the overrides and the check")
     TestRunner:assertTrue(p_over < body:find(call, 1, true), "the check runs after the overrides")
     local check = assert(load("local A, config, ui = ...; return " .. call, "resumed reply"))
@@ -726,18 +732,23 @@ end)
 -- The Scope chip's picker judged its rows for the window's provider, where the
 -- Send judges for the provider it goes to (B970): with a model picked for the
 -- chat on another provider, a row was refused that the Send would carry, or
--- offered and then refused at the Send. Its own lines, cut from the source
--- and run on the real gates.
+-- offered and then refused at the Send. The provider as the window's own line
+-- hands it to the list, cut from the source; the list's question on the real
+-- gates (what its rows then do: test_book_part).
 TestRunner:test("the Scope chip's picker judges its rows for the provider the Send goes to", function()
     local block = dialogs_src:match(
-        "(local send_provider = require%(\"koassistant%.ui%.dialogs\"%)%.effectiveDispatchProvider%(.-)\n%s*local progress_fmt, progress\n")
-    TestRunner:assertTrue(block, "the picker's provider and its book-text question")
-    local picker = assert(load("local feats, configuration, document_path, ui_instance = ...\n"
-        .. block .. "\nreturn consent, send_provider", "the scope picker"))
-    local function rows(features, provider)
-        return picker(features, { provider = provider, features = features }, nil, nil)
-    end
+        "local function pickScope%(on_left%)\n.-(provider = require%(\"koassistant%.ui%.dialogs\"%)%.effectiveDispatchProvider%(.-%)),\n%s*protected = ")
+    TestRunner:assertTrue(block, "the provider the window hands to the list")
+    local to = assert(load("local feats, configuration = ...\nreturn ({ " .. block .. " }).provider", "the scope picker"))
+    local list = source("koassistant/ui/book_part.lua"):match("\nfunction BookPart%.show%(.-\nend\n")
+    TestRunner:assertTrue(list:find("Gates.context(features, opts.provider, { path = opts.path, ui = ui })", 1, true) ~= nil,
+        "which judges by it")
+    TestRunner:assertEqual(select(2, list:gsub("Gates%.context%(", "")), 1, "the page and the text by the same")
     local Gates = require("koassistant.request.privacy_gates")
+    local function rows(features, provider)
+        local goes_to = to(features, { provider = provider, features = features })
+        return Gates.usable("book_text", Gates.context(features, goes_to, {})), goes_to
+    end
     local KEY = Gates.GLOBAL_KEY.book_text
     TestRunner:assertEqual(rows({}, "openai"), true, "as shipped (Ask) the rows are offered: the Send asks")
     TestRunner:assertEqual(rows({ [KEY] = "never" }, "openai"), false, "Never: the rows explain instead")
@@ -753,11 +764,6 @@ TestRunner:test("the Scope chip's picker judges its rows for the provider the Se
     -- and the other way round: the window's provider refuses, the picked one is trusted
     local other = { [KEY] = "never", trusted_providers = { "ollama" }, _session_model = { provider = "ollama", model = "x" } }
     TestRunner:assertEqual(rows(other, "openai"), true, "a trusted provider's model picked for the chat: offered")
-    -- the current page (the text around what you tap) is judged for the same provider
-    local page = dialogs_src:match("mark%(\"page\"%) %.%. _%(\"Current page\"%),(.-)setPick%(%{ kind = \"page\" %}%)")
-    TestRunner:assertTrue(page and page:find("send_provider, { path = document_path, ui = ui_instance }", 1, true) ~= nil,
-        "the current-page row asks with the Send's provider")
-    TestRunner:assertTrue(page:find("configuration.provider", 1, true) == nil, "never with the window's own")
 end)
 
 -- ------------------------------------------------------------------- (g)

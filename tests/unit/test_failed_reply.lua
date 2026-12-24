@@ -57,6 +57,23 @@ TestRunner:test("whatever stopped the reply, the reply box holds what was typed"
     end
 end)
 
+TestRunner:test("and what was attached to it is attached again, out of the chat it stayed in unseen", function()
+    local Attachments = require("koassistant.request.attachments")
+    for _idx, err in ipairs({ LIMIT, "HTTP 500: the server had an error", "Request cancelled by user." }) do
+        local history = require("koassistant.request.message_history"):new(nil, nil)
+        Attachments.clear()
+        Attachments.add({ type = "note", label = "Note", text = "mine" })
+        Attachments.addTo(history, Attachments.getList(), {}, nil)
+        Attachments.clear()
+        TestRunner:assertEqual(#history:getMessages(), 1)
+        local ui = fail(err, nil, { { title = "the chat window", original_history = history } })
+        ui:restore()
+        TestRunner:assertEqual(#history:getMessages(), 0, err)
+        TestRunner:assertEqual(Attachments.labels(), "Note", err)
+    end
+    Attachments.clear()
+end)
+
 TestRunner:test("a failure with no reason still says something", function()
     local ui = fail(nil)
     local text = ui:top().text

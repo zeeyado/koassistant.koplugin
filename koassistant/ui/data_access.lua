@@ -144,10 +144,12 @@ end
 --- The title the question names its book by, when that book is not the one
 --- on screen: nil for the open book (the reader is looking at it) and for a
 --- question about no single book.
-function DataAccess.otherBookTitle(path, ui)
+--- @param beside boolean|nil  the request is about something else: its question
+---   about the open book's things names that one too
+function DataAccess.otherBookTitle(path, ui, beside)
     if type(path) ~= "string" or path == "" then return nil end
     local open_file = ui and ui.document and ui.document.file
-    if open_file == path then return nil end
+    if open_file == path and not beside then return nil end
     local ok, title = pcall(function()
         return require("koassistant.books.book_groups").displayTitle(path, ui)
     end)
@@ -671,7 +673,8 @@ end
 --- hint, required (with kinds: whether they are required), exists (what the
 --- run has to send, Gates.needs), on_cancel (after Cancel), on_refused
 --- (after a refusal), ask_later (a pick for something that asks where it is
---- sent: only the refusal is this call's).
+--- sent: only the refusal is this call's), beside (the request is not about
+--- this book: the question names it, open or not).
 --- run_fn(granted) runs the request; granted.once = the kinds allowed once,
 --- with the declined ones mapped to false (Continue without, Allow once
 --- without), for the caller's own allowance record (Gates.grantOnce takes
@@ -910,7 +913,7 @@ function DataAccess.withAccess(plugin, action, opts, run_fn)
             action_name = opts.action_name or action.text,
             provider_name = opts.provider_name or providerName(plugin, opts.provider),
             asked = display, plan = eff, amounts = opts.amounts, note = spec_note,
-            book_title = opts.books == nil and DataAccess.otherBookTitle(opts.path, opts.ui) or nil,
+            book_title = opts.books == nil and DataAccess.otherBookTitle(opts.path, opts.ui, opts.beside) or nil,
             set = opts.books ~= nil, standing_only = opts.standing_only, decline_once = opts.decline_once,
             -- no book to hold a value (a picture made outside a book): the
             -- per-book answers could store nothing
@@ -1088,7 +1091,8 @@ function DataAccess.attachedToAsk(plugin, spec, again)
         local kinds, amounts = DataAccess.attachedKinds(other.entries)
         local question = { features = features, provider = spec.provider, path = other.path, ui = spec.ui,
             action_name = spec.action_name, kinds = kinds, amounts = amounts,
-            on_cancel = back(spec.on_cancel), on_refused = back(spec.on_refused), entries = other.entries }
+            on_cancel = back(spec.on_cancel), on_refused = back(spec.on_refused), entries = other.entries,
+            beside = true }
         local plan = DataAccess.plan(DataAccess.needsFor(nil, question))
         -- (one that may not go with nothing on Ask is no question: the send
         -- leaves it out and says so)
@@ -1296,7 +1300,7 @@ local function askForOtherBook(plugin, pictures, opts, go)
     DataAccess.withAccess(plugin, nil, {
         features = features, provider = opts.provider, path = pictures.path, ui = opts.ui,
         action_name = opts.action_name, kinds = kinds, amounts = amounts, note = shows, hint = pictureHint(),
-        on_cancel = back(opts.on_cancel), on_refused = back(opts.on_refused),
+        on_cancel = back(opts.on_cancel), on_refused = back(opts.on_refused), beside = true,
     }, function(granted)
         features._data_once = prior
         if granted.once then Attachments.allowPictures(opts.provider) end
@@ -1838,6 +1842,8 @@ function DataAccess.attachedKinds(entries)
     for _idx, entry in ipairs(entries) do
         if entry.type == "notebook" then
             line("notebook", _("your notebook for this book"))
+        elseif entry.type == "book_text" then
+            line(entry.kind, entry.amount)
         elseif entry.type == "picture" then
             records[#records + 1] = entry.record
         else

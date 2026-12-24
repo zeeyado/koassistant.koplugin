@@ -3675,6 +3675,10 @@ function ChatGPTViewer:askAnotherQuestion()
       -- Offered while book text is on Ask, as in the input window: the reply
       -- asks (DataAccess.beforeReply, spec.search)
       local eligible, reason = BookToolRunner.sessionEligible(send_cfg, self._ui, { offer = true })
+      -- (a part of the text that goes with this reply leaves nothing to look up)
+      if eligible and require("koassistant.request.attachments").hasType("book_text") then
+        eligible, reason = false, "attached"
+      end
       if not eligible then
         -- "no_book" is structural (nothing to search) — omit the button, like
         -- the input dialog does. Provider/consent blocks explain themselves.
@@ -3800,6 +3804,7 @@ function ChatGPTViewer:askAnotherQuestion()
       document_path = own_book,
       enable_emoji = enable_emoji,
       chips_book_or_highlight = not (cfg_features.is_general_context or cfg_features.is_library_context),
+      spoiler = cfg_features._spoiler_free_active,
       on_change = reopenWithDraft,
       about = function()
         return current_instance.original_highlighted_text, input_dialog:getInputText()

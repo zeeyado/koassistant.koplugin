@@ -1068,12 +1068,15 @@ end
 
 --- What a tap on that button says while it reads N/A.
 --- @param reason string sessionEligible's, or the window's own: "xray" (a chat
----   about an X-Ray entry), "scope" (the Scope pick sends the text already)
+---   about an X-Ray entry), "scope" (the Scope pick sends the text already),
+---   "attached" (so does a part of it under Attach)
 function BookToolRunner.unavailableText(reason, provider)
     if reason == "xray" then
         return _("Text Search isn't available in X-Ray chats.")
     elseif reason == "scope" then
         return _("The Scope chip sends the text you picked with this message, so there is nothing to search for. Clear the Scope pick to let the AI search instead.")
+    elseif reason == "attached" then
+        return _("The book text you attached goes with this message, so there is nothing to search for. Remove it under Attach to let the AI search instead.")
     elseif reason == "consent" then
         return _("Text Search reads this book's text, which is set to Never for this book or for all books (Book Settings → Privacy & Data, Settings → Privacy & Data).")
     end

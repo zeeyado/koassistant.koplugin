@@ -11,11 +11,12 @@ any saveSetting("features")+flush while attachments are staged would write up
 to ~150KB of private notebook/chat text into settings on disk. A require()'d
 module table gives the same shared-state semantics with zero flush exposure.
 Entry shape:
-  { type = "notebook"|"artifact"|"xray_entries"|"chat"|"file"|"note"|"picture",
+  { type = "notebook"|"artifact"|"xray_entries"|"book_text"|"chat"|"file"|"note"|"picture",
     label = <UI label for the manage list>,
     text  = <already budget-truncated content; a picture has none>,
     note  = <truncation note string or nil>,
     record = <a picture's record (pictures.lua)>, path = <the book it is of>,
+    kind, amount, what, about, pick, cut = <a part of the open book's text (makeBookText)>,
     once = <the provider it was allowed for this once, where the request's own
            allowance is another book's (allowPictures, allowedOnce)>,
     names = <X-Ray entries: the names the reader picked>, entries = <how many
@@ -147,6 +148,15 @@ end
 function Attachments.xrayEntries(path, list)
     for _idx, e in ipairs(list or staged) do
         if e.type == "xray_entries" and e.path == path then return e end
+    end
+end
+
+--- The part of this book's text that is attached (one at a time).
+--- @param path string  the book
+--- @return table|nil entry
+function Attachments.bookText(path)
+    for _idx, e in ipairs(staged) do
+        if e.type == "book_text" and e.path == path then return e end
     end
 end
 
@@ -293,6 +303,8 @@ function Attachments.entryAllowed(entry, features, provider, ui)
         return Attachments.artifactAllowed(features, provider, entry, ui)
     elseif entry.type == "picture" then
         return Attachments.pictureAllowed(features, provider, entry, ui)
+    elseif entry.type == "book_text" then
+        return Attachments.bookTextAllowed(features, provider, entry, ui)
     end
     return true
 end
@@ -358,11 +370,15 @@ function Attachments.forProvider(list, features, provider, ui)
         end
     end
     if next(dropped) then
+        local kinds = {}
+        for kind, n in pairs(dropped) do kinds[#kinds + 1] = kind .. " " .. n end
+        table.sort(kinds)
         require("koassistant.core.logger").warn("KOAssistant: attachment left out: not allowed for", provider,
-            "notebook", dropped.notebook or 0, "artifacts", dropped.artifact or 0,
-            "X-Ray entries", dropped.xray_entries or 0, "pictures", dropped.picture or 0)
+            table.concat(kinds, ", "))
         local text
-        if dropped.notebook then
+        if dropped.book_text then
+            text = _("The book text was left out: it is not allowed for this provider.")
+        elseif dropped.notebook then
             text = _("Your notebook was left out: it is not allowed for this provider.")
         elseif dropped.picture then
             text = _("The picture was left out: the text around what you tap is not allowed for this provider.")
@@ -605,6 +621,36 @@ function Attachments.pictureAllowed(features, provider, entry, ui)
     return Gates.allows("nearby_text", ctx)
 end
 
+--- A part of the open book's text, read when it was picked (BookPart.attach):
+--- the whole of what the reader's own text limits let through, never cut to a
+--- budget of the ones above.
+--- @param pick table  the pick (book_part.lua), for the list's mark
+--- @param block table  BookPart.read's
+--- @param opts table  { path = the book, name = what the list calls the pick,
+---   amount = the question's words for it, about = the line that names the
+---   book, where the chat is not about it }
+function Attachments.makeBookText(pick, block, opts)
+    return {
+        type = "book_text",
+        label = require("ffi/util").template(_("Book text: %1"), opts.name),
+        text = block.text,
+        -- (the message's own label without its colon: "[Attached: the whole text of the book]")
+        what = (block.label:gsub(":$", ""):gsub("^%u", string.lower)),
+        kind = block.kind, amount = opts.amount, about = opts.about,
+        pick = pick, path = opts.path,
+        cut = block.cut, cut_from = block.cut_from, cut_to = block.cut_to,
+    }
+end
+
+--- Whether an attached part of a book's text may go to this provider: that
+--- book's rule for the kind it is, and an Allow once given for it alone.
+function Attachments.bookTextAllowed(features, provider, entry, ui)
+    local Gates = require("koassistant.request.privacy_gates")
+    local ctx = Gates.context(features, provider, { path = entry.path, ui = ui })
+    ownOnce(ctx, entry, provider, { entry.kind })
+    return Gates.allows(entry.kind, ctx)
+end
+
 --- The same for every staged picture (true when none is staged).
 function Attachments.picturesAllowed(features, provider, ui)
     for _idx, e in ipairs(staged) do
@@ -631,6 +677,8 @@ function Attachments.kindsOf(list)
             kinds[#kinds + 1] = "notebook"
         elseif e.type == "picture" then
             kinds[#kinds + 1] = "nearby_text"
+        elseif e.type == "book_text" then
+            kinds[#kinds + 1] = e.kind
         elseif e.type == "artifact" or e.type == "xray_entries" then
             for _k, kind in ipairs(Gates.stampedList(e)) do kinds[#kinds + 1] = kind end
         end
@@ -807,6 +855,8 @@ function Attachments.whatItIs(entry)
         what = string.format('an earlier conversation between the reader and the assistant — "%s"',
             entry.title or "Untitled")
         about = entry.book_title
+    elseif entry.type == "book_text" then
+        what = entry.what
     elseif entry.type == "file" then
         what = entry.filename or "file"
     end
@@ -836,11 +886,59 @@ function Attachments.buildMessage(list)
             parts = { require("koassistant.request.pictures").attachedNote(entry.record) }
         else
             parts = { frameHeader(entry), entry.text }
+            if entry.type == "book_text" and entry.about then table.insert(parts, 2, entry.about) end
         end
         if entry.note then table.insert(parts, entry.note) end
         table.insert(sections, table.concat(parts, "\n"))
     end
     return table.concat(sections, "\n\n"), Attachments.pictures(list), Attachments.kindsOf(list)
+end
+
+-- What a chat says above its answers of a text that was cut (BookPart.tellCut)
+local CUT_NOTE = { "book_text_truncated", "book_text_coverage_start", "book_text_coverage_end" }
+
+--- What goes along with a message, put into its chat as a message of its own:
+--- every send does it here. With a part of the book's text among it the chat
+--- says above its answers which part the AI read, where a limit cut it; and a
+--- part the reader said yes to past their place takes the spoiler reminder off
+--- that one request, in a chat about that book.
+--- @param history table  the chat's MessageHistory
+--- @param list table|nil  forProvider's
+--- @param features table  the ones the request goes out with
+--- @param path string|nil  the book the chat is about
+--- @return table|nil kinds  what of the reader's data it holds, for the chat's
+---   record; nil when nothing goes along
+function Attachments.addTo(history, list, features, path)
+    local text, pictures, kinds = Attachments.buildMessage(list)
+    if not text then return nil end
+    local along = { list = list, said = {} }
+    for _idx, field in ipairs(CUT_NOTE) do along.said[field] = history[field] end
+    history:addUserMessage(text, true, pictures)
+    along.message = history:getLastMessage()
+    history._along = along
+    for _idx, e in ipairs(list) do
+        if e.type == "book_text" then
+            require("koassistant.ui.book_part").tellCut(history, e)
+            if e.pick.spoiler_consented and e.path == path then features._spoiler_scope_consent = true end
+        end
+    end
+    return kinds
+end
+
+--- A reply that brought no answer gives back what went along with it, as it
+--- gives back the typed words (B618): out of the chat, where every later reply
+--- would carry it with no sign of it on the screen, and attached once more, so
+--- that it goes out again or is taken off. The question itself has been taken
+--- out of the chat by then.
+--- @param history table|nil  the chat's MessageHistory
+function Attachments.takeBack(history)
+    local along = history and history._along
+    if not along then return end
+    history._along = nil
+    if history:getLastMessage() ~= along.message then return end
+    history:removeLastUserMessage()
+    for _idx, field in ipairs(CUT_NOTE) do history[field] = along.said[field] end
+    for i, entry in ipairs(along.list) do table.insert(staged, i, entry) end
 end
 
 return Attachments

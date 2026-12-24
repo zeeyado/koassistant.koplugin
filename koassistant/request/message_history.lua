@@ -121,6 +121,9 @@ function MessageHistory:addAssistantMessage(content, model, reasoning, debug_inf
         message._debug_info = debug_info
     end
     table.insert(self.messages, message)
+    -- Answered: what went along with the question stays in the chat
+    -- (Attachments.takeBack is for a reply that brought nothing)
+    self._along = nil
     if model then
         self.model = model
     end

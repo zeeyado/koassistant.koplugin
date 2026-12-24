@@ -3008,6 +3008,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                 viewer.reply_draft = question
                 return
             end
+            -- (with a part of the book's text attached there is nothing to look up)
+            without = require("koassistant.ui.book_part").without(without)
 
             -- Reply-time Quick overrides (parity §8c, "live parts"): the chat's
             -- cfg can share identity with the module config (freeform chats
@@ -3188,13 +3190,15 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- fresh-dialog-open to clear it, unlike the input dialog). Inline require
             -- (60-upvalue cap). The list is empty unless the user staged via the reply
             -- Attach chip — every initial-send site consume-and-clears.
+            -- (runtime self-require: the reply's helpers stand further down)
+            local D = require("koassistant.ui.dialogs")
+            local send_cfg = without and D.withoutExtras(cfg, without) or cfg
             do
                 local A = require("koassistant.request.attachments")
                 -- The notebook's consent, again, for the provider this reply goes to
-                local attach_msg, attach_pictures, attach_kinds = A.buildMessage(A.forProvider(A.getList(), cfg.features,
-                    cfg.provider or cfg.default_provider, ui_instance))
-                if attach_msg then
-                    history:addUserMessage(attach_msg, true, attach_pictures)
+                local attach_kinds = A.addTo(history, A.forProvider(A.getList(), cfg.features,
+                    cfg.provider or cfg.default_provider, ui_instance), send_cfg.features, document_path)
+                if attach_kinds then
                     -- (what it holds joins the chat's record of what it was given)
                     history.data_kinds = require("koassistant.ui.data_access").joinKinds(
                         history.data_kinds, attach_kinds)
@@ -3205,9 +3209,6 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- Process the question with callback for streaming support
             -- IMPORTANT: Use viewer's cfg for the query, not the closure-captured temp_config
             -- This ensures expanded views use large_stream_dialog=true
-            -- (runtime self-require: the reply's helpers stand further down)
-            local D = require("koassistant.ui.dialogs")
-            local send_cfg = without and D.withoutExtras(cfg, without) or cfg
             history:addUserMessage(question, false)
             this_chat.config = cfg
             -- (a reply that searches the book was given its text: the chat's record)
@@ -4037,8 +4038,9 @@ end
 --- function for the two chat windows, the one a chat was made in and a chat
 --- reopened from the history. The caller has taken the question back out of
 --- the history (it must not ride into the next request); here it goes back
---- into the reply box, and the failure is told the way a first request's is
---- (showRequestError: a notice that stays, or a dialog with Try again).
+--- into the reply box, with what was attached to it, and the failure is told
+--- the way a first request's is (showRequestError: a notice that stays, or a
+--- dialog with Try again).
 --- @param window function: the window that shows the chat NOW (a turned
 ---        screen builds it again, during the request or under this message)
 --- @param question string: what was typed
@@ -4048,7 +4050,10 @@ end
 ---        again; `without` = the offer, when the reader picked that row
 local function showReplyError(window, question, err, offer, resend)
     local shown = window()
-    if shown then shown.reply_draft = question end
+    if shown then
+        shown.reply_draft = question
+        require("koassistant.request.attachments").takeBack(shown.original_history)
+    end
     local text = isUserCancel(err) and err or (_("Error: ") .. (err or _("Unknown error")))
     showRequestError(text .. "\n\n" .. _("What you typed is kept: tap Reply to change it or send it again."),
         function(drop)
@@ -6225,12 +6230,8 @@ if prune_book_text then
         local Attachments = require("koassistant.request.attachments")
         -- Their consent, again, for the provider this request goes to: on the
         -- run's own copy, which holds what was allowed once (B999)
-        local attach_msg, attach_pictures, attach_kinds = Attachments.buildMessage(Attachments.forProvider(
-            Attachments.getList(), temp_config.features, effective_provider, ui))
-        if attach_msg then
-            history:addUserMessage(attach_msg, true, attach_pictures)
-            message_data._attached_kinds = attach_kinds
-        end
+        message_data._attached_kinds = Attachments.addTo(history, Attachments.forProvider(
+            Attachments.getList(), temp_config.features, effective_provider, ui), temp_config.features, per_book_file)
         -- Consume-and-clear: attachments are single-send context. Clearing here
         -- (not only at the next fresh input-open) keeps the module list empty when
         -- the viewer opens, so a reply's Attach chip starts fresh and can't inherit
@@ -8031,10 +8032,12 @@ end
 -- whichever dialog opened the menu (the input dialog's refreshInputDialog, or the
 -- reply dialog's reopenWithDraft). Returns { open = typeMenuFn, manage = manageFn } so
 -- callers can wire tap vs hold. opts = { configuration, ui, document_path, enable_emoji,
--- chips_book_or_highlight, on_change, about, list, providers }. about = function() that
--- gives the passage the window is about and what is typed in it, for the X-Ray entries
--- to suggest. list = the list to change in place of the chat's staged one: a picture's
--- own (Generate Image), which goes to everybody in providers.
+-- chips_book_or_highlight, on_change, about, list, providers, scope_list, spoiler }. about
+-- = function() that gives the passage the window is about and what is typed in it, for the
+-- X-Ray entries to suggest. list = the list to change in place of the chat's staged one: a
+-- picture's own (Generate Image), which goes to everybody in providers. scope_list =
+-- function() that gives the opener of the window's own list of book text (its Scope button's),
+-- nil where it shows none; spoiler = the chat's own Spoiler button (nil: none).
 local function showAttachMenu(opts)
     opts = opts or {}
     local configuration = opts.configuration or {}
@@ -8152,6 +8155,24 @@ local function showAttachMenu(opts)
                 callback = function()
                     UIManager:close(type_dialog)
                     showManage()
+                end,
+            }})
+        end
+        -- A part of the open book's text: the Scope button's list where this
+        -- window has one, else attached as everything here is
+        if not own and plugin and ui_instance and ui_instance.document then
+            table.insert(rows, {{
+                text = _("Book text…"),
+                callback = function()
+                    UIManager:close(type_dialog)
+                    local scope_list = opts.scope_list and opts.scope_list()
+                    if scope_list then return scope_list() end
+                    local to_provider, to_model = require("koassistant.ui.picture_menu").target(nil, configuration)
+                    require("koassistant.ui.book_part").attach(plugin, {
+                        ui = ui_instance, features = feats, provider = to_provider, model = to_model,
+                        chat_path = chips_book_or_highlight and document_path or nil,
+                        spoiler = opts.spoiler, done = on_change,
+                    })
                 end,
             }})
         end
@@ -8831,8 +8852,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- the Spoiler and the Text button count; none stays behind for a
             -- later chat, whatever the handler does with them
             cf._spoiler_free_active = nil
-            -- (as a Send reads the Text button: a Scope pick and Quick turn it off)
-            local searches = session_book_tools == true and not cf._session_scope
+            -- (as a Send reads the Text button: a part of the text that goes along and Quick turn it off)
+            local searches = session_book_tools == true and not require("koassistant.ui.book_part").goesAlong(cf)
                 and not require("koassistant.ui.dialogs").quickPresetForces("tools", cf._session_quick_answer, cf)
             require("koassistant.ui.dialogs").executeDirectAction(
                 ui_instance, action, highlighted_text or "", configuration, plugin,
@@ -9989,6 +10010,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- scope-aware defaults picker (For this book / Global) on hold. Chips render
         -- compact (smaller font); Send is a button of the same row.
         local chips_book_or_highlight = not is_general_context and not is_library_context
+        -- The buttons this window shows, by their ids (filled below)
+        local on_row = {}
         local chip_defs = {
             domain = function()
                 -- Just the active domain name (the emoji or the word "Domain" replaces
@@ -10144,15 +10167,17 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         hold_callback = holdPicker,
                     }
                 end
-                if configuration.features._session_scope then
-                    -- A Scope-chip pick attaches text directly: a search is redundant for
-                    -- that send (chip wins, flexible_scope_plan.md §4; covers the
-                    -- highlight facet's "Also send" pick too since 2026-08-17). Gray
-                    -- with reason, like the other policy exclusions.
+                local goes_along = require("koassistant.ui.book_part").goesAlong(configuration.features)
+                if goes_along then
+                    -- A part of the text goes with the message already: a search is
+                    -- redundant for that send (chip wins, flexible_scope_plan.md §4;
+                    -- covers the highlight facet's "Also send" pick too since
+                    -- 2026-08-17, and an attached one). Gray with reason, like the
+                    -- other policy exclusions.
                     return {
                         text = BookToolRunner.buttonLabel(nil, enable_emoji),
                         callback = function()
-                            UIManager:show(InfoMessage:new{ text = BookToolRunner.unavailableText("scope") })
+                            UIManager:show(InfoMessage:new{ text = BookToolRunner.unavailableText(goes_along) })
                         end,
                         hold_callback = holdPicker,
                     }
@@ -10221,11 +10246,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         local turning_on = not qa_on
                         local supports_web = ConfigHelper:supportsWebSearch(configuration)
                         -- Tools may only be NAMED in the toast when they could
-                        -- actually flip: chip present AND session-eligible AND no
-                        -- Scope pick forcing them off (A9 (b) verify round — the
+                        -- actually flip: chip present AND session-eligible AND no part
+                        -- of the text forcing them off (A9 (b) verify round — the
                         -- consent/provider N/A states made the toast overclaim)
                         local tools_present = chips_book_or_highlight and has_open_book
-                            and not is_xray_chat and not qf._session_scope
+                            and not is_xray_chat and not require("koassistant.ui.book_part").goesAlong(qf)
                         if tools_present then
                             tools_present = BookToolRunner.sessionEligible(configuration,
                                 ui_instance, { offer = true }) == true
@@ -10359,316 +10384,27 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 if is_xray_chat then return nil end
                 local feats = configuration.features
                 local pick = feats._session_scope
-                -- pickScope serves BOTH facets (2026-08-17): the book facet's tap
-                -- target, and the highlight facet's "Also send book text" row —
-                -- same rows, same _session_scope, same Send-time machinery.
-                -- (Body keeps its book-arm indentation for a minimal diff.)
-                    local function pickScope()
-                        local ButtonDialog = require("ui/widget/buttondialog")
-                        local cur_page = require("koassistant.request.context_extractor").currentPage(ui_instance) or 1
-                        local toc_available = #require("koassistant.request.context_extractor").contents(ui_instance) > 0
-                        -- The book's own value, trust, the switch: the gates module,
-                        -- as at Send. A row is offered unless the value is Never;
-                        -- the Send asks on Ask (B395). Runtime requires only (60-cap).
-                        -- Judged for the provider the Send's own gate names (a
-                        -- model picked for this chat, the Quick preset's: a
-                        -- trusted provider has its own values), as the Ctx
-                        -- chip is (B970: it was the window's provider, so a
-                        -- row could be refused that the Send would carry, or
-                        -- offered and refused at the Send).
-                        local send_provider = require("koassistant.ui.dialogs").effectiveDispatchProvider(
-                            feats, nil, configuration.provider)
-                        local consent = require("koassistant.request.privacy_gates").usable("book_text",
-                            require("koassistant.request.privacy_gates").context(feats, send_provider,
-                                { path = document_path, ui = ui_instance }))
-                        local progress_fmt, progress
-                        do
-                            local okr, CE = pcall(require, "koassistant.request.context_extractor")
-                            if okr and CE then
-                                local ex = CE:new(ui_instance, feats or {})
-                                local okp, p = pcall(function() return ex:getReadingProgress() end)
-                                if okp and p then progress_fmt, progress = p.formatted, p.decimal end
-                            end
-                        end
-                        local dialog
-                        local function explainConsent()
-                            UIManager:show(InfoMessage:new{
-                                text = _("This scope needs book text, which is set to Never for this book or for all books (Book Settings → Privacy & Data, Settings → Privacy & Data). \"Current page\" works without it."),
-                            })
-                        end
-                        local function setPick(new_pick)
-                            feats._session_scope = new_pick
-                            UIManager:close(dialog)
+                -- The list of what can go along (BookPart.show, the one of every
+                -- window): this button's in a book's chat, the "Also send book
+                -- text…" row's beside a selection, Attach's "Book text…"
+                local function pickScope(on_left)
+                    require("koassistant.ui.book_part").show({
+                        plugin = plugin, ui = ui_instance, features = feats, path = document_path,
+                        -- (a model picked for this chat, the Quick preset's: a
+                        -- trusted provider has its own values, B970)
+                        provider = require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                            feats, nil, configuration.provider),
+                        protected = session_spoiler_free, current = feats._session_scope,
+                        none = feats.is_book_context and _("No book text (metadata only)")
+                            or _("No extra book text"),
+                        on_pick = function(part)
+                            feats._session_scope, feats._session_ctx_label_stale = part, nil
                             refreshInputDialog()
-                        end
-                        local cur_kind = (feats._session_scope and feats._session_scope.kind) or "none"
-                        -- Chapter preset rows share the section/from_section kinds;
-                        -- `preset` disambiguates the marks (round 6)
-                        local cur_preset = feats._session_scope and feats._session_scope.preset or nil
-                        local function mark(kind, preset)
-                            return (kind == cur_kind and preset == cur_preset) and "● " or "○ "
-                        end
-                        -- Untitled TOC entries: mirror the picker's own "Page N" display fallback
-                        local function pickerEntryLabel(entry)
-                            local lbl = entry.title or ""
-                            if lbl == "" then
-                                local vis_sp = ui_instance.document.getPageNumberInFlow
-                                    and ui_instance.document:getPageNumberInFlow(entry.start_page)
-                                    or entry.start_page
-                                lbl = T(_("Page %1"), vis_sp)
-                            end
-                            return lbl
-                        end
-                        -- The section rows funnel through the shared TOC picker; the
-                        -- picker closes itself before on_select fires.
-                        local function sectionRowPick(kind, picker_title)
-                            if not consent then explainConsent() return end
-                            UIManager:close(dialog)
-                            plugin:_showSectionPicker({}, {
-                                title = picker_title,
-                                ok_text = _("OK"),
-                                on_select = function(entry)
-                                    -- Pick-time validation mirrors the unified popup's
-                                    -- rules; Send-time chipScope re-validates (the
-                                    -- position/spoiler chip can change after the pick).
-                                    if kind == "from_section" and entry.start_page > cur_page then
-                                        UIManager:show(InfoMessage:new{
-                                            text = _("That section starts after your current position: pick an earlier one."),
-                                        })
-                                        refreshInputDialog()
-                                        return
-                                    end
-                                    -- (pages typed as numbers are asked about
-                                    -- wherever they start: the last one was picked
-                                    -- too, and the Send would cut them short)
-                                    if kind == "section" and session_spoiler_free
-                                        and (entry.by_page and entry.end_page or entry.start_page) > cur_page then
-                                        -- Consent instead of rejection (device
-                                        -- 2026-08-17): the reader may deliberately
-                                        -- ask about an unread span; consenting also
-                                        -- stands the spoiler nudge down for that
-                                        -- request (spoiler_consented, read at Send)
-                                        UIManager:show(require("ui/widget/confirmbox"):new{
-                                            text = entry.by_page
-                                                and _("These pages go past your current position and spoiler protection is on. Include them anyway? The answer will discuss them.")
-                                                or _("That section is beyond your current position and spoiler protection is on. Include it anyway? The answer will discuss that section."),
-                                            ok_text = entry.by_page and _("Include them") or _("Include it"),
-                                            ok_callback = function()
-                                                feats._session_scope = {
-                                                    kind = kind,
-                                                    start_page = entry.start_page,
-                                                    end_page = entry.end_page,
-                                                    starts_at = entry.starts_at,
-                                                    ends_at = entry.ends_at,
-                                                    title = pickerEntryLabel(entry),
-                                                    spoiler_consented = true,
-                                                }
-                                                refreshInputDialog()
-                                            end,
-                                            cancel_callback = function()
-                                                refreshInputDialog()
-                                            end,
-                                        })
-                                        return
-                                    end
-                                    feats._session_scope = {
-                                        kind = kind,
-                                        start_page = entry.start_page,
-                                        end_page = entry.end_page,
-                                        starts_at = entry.starts_at,
-                                        ends_at = entry.ends_at,
-                                        title = pickerEntryLabel(entry),
-                                    }
-                                    refreshInputDialog()
-                                end,
-                            })
-                        end
-                        -- Custom range (phase 4): two sequential picks, start then end.
-                        -- Under spoiler a fully-unread START is rejected; a straddling
-                        -- END is allowed — Send-time chipScope clamps it with an honest
-                        -- "trimmed to position" label (chip policy: clamp; the popup
-                        -- confirms instead).
-                        local function pickRangeEnd(start_entry, consented)
-                            plugin:_showSectionPicker({}, {
-                                title = _("Range end: which section?"),
-                                on_select = function(end_entry)
-                                    local span = require("koassistant.request.scope_resolver").span(start_entry, end_entry)
-                                    if not span then
-                                        UIManager:show(InfoMessage:new{
-                                            text = _("The end section comes before the start section."),
-                                        })
-                                    else
-                                        local from_title = pickerEntryLabel(start_entry)
-                                        local to_title = pickerEntryLabel(end_entry)
-                                        feats._session_scope = {
-                                            kind = "range",
-                                            start_page = span.start_page,
-                                            end_page = span.end_page,
-                                            starts_at = span.starts_at,
-                                            ends_at = span.ends_at,
-                                            title = from_title .. " – " .. to_title,
-                                            from_title = from_title,
-                                            to_title = to_title,
-                                            spoiler_consented = consented or nil,
-                                        }
-                                    end
-                                    refreshInputDialog()
-                                end,
-                            })
-                        end
-                        local function rangeRowPick()
-                            if not consent then explainConsent() return end
-                            UIManager:close(dialog)
-                            plugin:_showSectionPicker({}, {
-                                title = _("Range start: which section?"),
-                                on_select = function(start_entry)
-                                    if session_spoiler_free and start_entry.start_page > cur_page then
-                                        -- Consent instead of rejection (device
-                                        -- 2026-08-17), the section rows' sibling
-                                        UIManager:show(require("ui/widget/confirmbox"):new{
-                                            text = _("That range starts beyond your current position and spoiler protection is on. Use it anyway? The answer will discuss that part of the book."),
-                                            ok_text = _("Use the range"),
-                                            ok_callback = function()
-                                                pickRangeEnd(start_entry, true)
-                                            end,
-                                            cancel_callback = function()
-                                                refreshInputDialog()
-                                            end,
-                                        })
-                                        return
-                                    end
-                                    pickRangeEnd(start_entry, false)
-                                end,
-                            })
-                        end
-                        local rows = {
-                            {{ text = mark("none") .. (feats.is_book_context
-                                and _("No book text (metadata only)")
-                                or _("No extra book text")),
-                                callback = function() setPick(nil) end }},
-                            {{ text = mark("page") .. _("Current page"),
-                                callback = function()
-                                    -- the current page is the text around what you tap:
-                                    -- explained here under Never, as the text rows are
-                                    if not require("koassistant.request.privacy_gates").usable("nearby_text",
-                                            require("koassistant.request.privacy_gates").context(feats,
-                                                send_provider, { path = document_path, ui = ui_instance })) then
-                                        UIManager:show(InfoMessage:new{
-                                            text = _("The current page counts as text around what you tap, which is set to Never for this book or for all books (Book Settings → Privacy & Data, or Settings → Privacy & Data)."),
-                                        })
-                                        return
-                                    end
-                                    setPick({ kind = "page" })
-                                end }},
-                            {{ text = mark("full") .. _("Full document"),
-                                callback = function()
-                                    if not consent then explainConsent() return end
-                                    -- (what stands after the reader's page goes along
-                                    -- on their word alone, as the source popup asks it)
-                                    if session_spoiler_free and (progress or 0) < 1 then
-                                        UIManager:show(require("ui/widget/confirmbox"):new{
-                                            text = _("This covers parts you haven't read yet."),
-                                            ok_text = _("Continue"),
-                                            ok_callback = function()
-                                                setPick({ kind = "full", spoiler_consented = true })
-                                            end,
-                                        })
-                                        return
-                                    end
-                                    setPick({ kind = "full" })
-                                end }},
-                        }
-                        if cur_page > 1 then
-                            table.insert(rows, {{
-                                text = mark("to_position") .. (progress_fmt
-                                    and T(_("Up to current position (%1)"), progress_fmt)
-                                    or _("Up to current position")),
-                                callback = function()
-                                    if not consent then explainConsent() return end
-                                    setPick({ kind = "to_position" })
-                                end,
-                            }})
-                        end
-                        -- Current-chapter quick picks (round 6, maintainer): the chapter
-                        -- containing the position, whole or up to the position — no TOC
-                        -- navigation. Same chapter resolution as the quiz presets
-                        -- (_currentChapterInfo), same show/hide product rules
-                        -- (chapterPresets: so-far only mid-chapter; whole hidden under
-                        -- protection mid-chapter where it would equal so-far).
-                        if toc_available then
-                            local ch_info = plugin and plugin._currentChapterInfo
-                                and plugin:_currentChapterInfo() or nil
-                            local presets = require("koassistant.request.scope_resolver").chapterPresets({
-                                chapter = ch_info,
-                                current_page = cur_page,
-                                spoiler_free = session_spoiler_free,
-                                -- Round 7: the to-position row also shows on the
-                                -- chapter's first page (quiz keeps the strict rule)
-                                include_first_page = true,
-                            })
-                            if presets.chapter then
-                                table.insert(rows, {{
-                                    text = mark("section", "chapter") .. _("Current chapter"),
-                                    callback = function()
-                                        if not consent then explainConsent() return end
-                                        setPick({
-                                            kind = "section", preset = "chapter",
-                                            start_page = presets.chapter.start_page,
-                                            end_page = presets.chapter.end_page,
-                                            starts_at = presets.chapter.starts_at,
-                                            ends_at = presets.chapter.ends_at,
-                                            title = ch_info.title,
-                                        })
-                                    end,
-                                }})
-                            end
-                            if presets.chapter_so_far then
-                                table.insert(rows, {{
-                                    text = mark("from_section", "chapter_so_far")
-                                        .. _("Current chapter (to current position)"),
-                                    callback = function()
-                                        if not consent then explainConsent() return end
-                                        setPick({
-                                            kind = "from_section", preset = "chapter_so_far",
-                                            start_page = presets.chapter_so_far.start_page,
-                                            starts_at = presets.chapter_so_far.starts_at,
-                                            title = ch_info.title,
-                                        })
-                                    end,
-                                }})
-                            end
-                        end
-                        if toc_available then
-                            if cur_page > 1 then
-                                table.insert(rows, {{
-                                    text = mark("from_section") .. _("From section… (to current position)"),
-                                    callback = function()
-                                        sectionRowPick("from_section", _("Start from which section?"))
-                                    end,
-                                }})
-                            end
-                            table.insert(rows, {{
-                                text = mark("range") .. _("Pick section range…"),
-                                callback = rangeRowPick,
-                            }})
-                        end
-                        -- (by its page numbers where there is no table of contents)
-                        if require("koassistant.request.context_extractor").hasParts(ui_instance) then
-                            table.insert(rows, {{
-                                text = mark("section") .. _("Choose section…"),
-                                callback = function()
-                                    sectionRowPick("section", _("Which section?"))
-                                end,
-                            }})
-                        end
-                        table.insert(rows, {{ text = _("Close"),
-                            callback = function() UIManager:close(dialog) end }})
-                        dialog = ButtonDialog:new{
-                            title = _("Text to include with your message"),
-                            buttons = rows,
-                        }
-                        UIManager:show(dialog)
-                    end
+                        end,
+                        on_left = on_left,
+                    })
+                end
+                local function openScope() pickScope() end
                 -- (a picture of a word or a passage has its lines around it, one of
                 -- anything else on the page nothing: the book's text alone, B085)
                 local on_page = require("koassistant.request.pictures").passage(feats, highlighted_text)
@@ -10682,7 +10418,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     else
                         label = enable_emoji and "\u{1F3AF} 1" or _("Scope (1)")
                     end
-                    return { text = label, opens_menu = true, callback = pickScope, hold_callback = pickScope }
+                    return { text = label, opens_menu = true, callback = openScope, hold_callback = openScope,
+                        pick_text = openScope }
                 elseif highlighted_text then
                     -- Highlight facet: session override of the ambient surrounding-context
                     -- mode (the deferred surrounding_context_plan.md step-3 control).
@@ -10845,22 +10582,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- and size machinery).
                         do
                             local as_pick = feats._session_scope
-                            local as_label
-                            if not as_pick then
-                                as_label = _("Also send book text...")
-                            elseif as_pick.kind == "page" then
-                                as_label = T(_("Also send: %1"), _("Current page"))
-                            elseif as_pick.kind == "to_position" then
-                                as_label = T(_("Also send: %1"), _("Up to current position"))
-                            else
-                                as_label = T(_("Also send: %1"), as_pick.title or _("section"))
-                            end
                             table.insert(rows, {{
-                                text = as_label,
+                                text = as_pick and T(_("Also send: %1"), require("koassistant.ui.book_part").nameOf(
+                                        as_pick, ui_instance, feats))
+                                    or _("Also send book text..."),
+                                -- (the window is built again once that list is
+                                -- left: before it, the new one and its keyboard
+                                -- would stand over the list)
                                 callback = function()
                                     UIManager:close(dialog)
-                                    closeAndRefresh()
-                                    pickScope()
+                                    pickScope(closeAndRefresh)
                                 end,
                             }})
                         end
@@ -10879,6 +10610,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     return {
                         text = label,
                         opens_menu = true,
+                        pick_text = openScope,
                         callback = pickMode,
                         -- Hold = persistent defaults (book/global), tap = session — the
                         -- established chip pattern.
@@ -10893,9 +10625,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 return nil
             end,
             attach = function()
-                -- Attach chip (attach_plan.md v1): material OTHER than the open
-                -- book's text — notebook, saved artifacts/chats, text files, free
-                -- notes. Menu factored into the file-local showAttachMenu so the
+                -- Attach chip (attach_plan.md v1): notebook, saved artifacts/chats,
+                -- text files, free notes; its "Book text…" is the Scope button's own
+                -- list where this window shows that one. Menu factored into the
+                -- file-local showAttachMenu so the
                 -- reply dialog reuses the SAME menu (koassistant_chatgptviewer);
                 -- staged list is MODULE-RESIDENT in koassistant_attachments.
                 -- Inline require, NOT a file-local reference: the enclosing chip
@@ -10909,6 +10642,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     document_path = document_path,
                     enable_emoji = enable_emoji,
                     chips_book_or_highlight = chips_book_or_highlight,
+                    spoiler = session_spoiler_free,
+                    scope_list = function() return on_row.scope and on_row.scope.pick_text end,
                     on_change = refreshInputDialog,
                     plugin = plugin,
                     about = function()
@@ -10987,6 +10722,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         da_amounts[kind] = amount
                     elseif session_book_tools and ui_instance and ui_instance.document
                             and not xray_context_prefix
+                            and not require("koassistant.ui.book_part").goesAlong(configuration.features)
                             -- the chip's own rule: eligible (book text not Never, a model
                             -- that calls tools) and not switched off by Quick (2026-10-20)
                             and require("koassistant.tools.book_tool_runner").sessionEligible(
@@ -11473,16 +11209,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- Their consent, again, for the provider this Send
                         -- goes to (a pending ⚡ preset model re-points it at bake);
                         -- what the ones that pass hold goes on the chat's record
-                        local attach_msg, attach_pictures, attach_kinds = A.buildMessage(A.forProvider(A.getList(),
+                        for _k, kind in ipairs(A.addTo(history, A.forProvider(A.getList(),
                             configuration.features,
                             send_rv and send_rv.provider
                                 or require("koassistant.ui.dialogs").effectiveDispatchProvider(
                                     configuration.features, nil, configuration.provider),
-                            ui_instance))
-                        if attach_msg then
-                            history:addUserMessage(attach_msg, true, attach_pictures)
-                            for _k, kind in ipairs(attach_kinds) do sent_kinds[kind] = true end
+                            ui_instance), configuration.features, document_path) or {}) do
+                            sent_kinds[kind] = true
                         end
+                        -- (its text goes with the message: nothing to look up)
+                        scope_attached = scope_attached or A.hasType("book_text")
                         -- Consume-and-clear (see the action path): single-send
                         -- context, keeps the list empty for the reply Attach chip.
                         A.clear()
@@ -11570,7 +11306,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- box overrides a globally-enabled flag, and a checked box activates
                         -- tools even when the global flag is off. Read by shouldUse; inherits
                         -- across replies via viewer.configuration like the spoiler flag.
-                        -- A Scope-chip attachment wins over tools for this send (the text
+                        -- A part of the text that goes along wins over tools for this send (it
                         -- is already in the message — flexible_scope_plan.md §4).
                         configuration.features._tools_active = session_book_tools == true
                             and not scope_attached
@@ -11737,12 +11473,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 end
                 -- Same cost guard as the action path (checkLargeExtractionAndSend);
                 -- here Cancel keeps the dialog open with the typed input intact.
-                -- One model id per request (audit B3): the shared resolver, so a
-                -- nil configuration.model still checks the model that is sent.
+                -- One model id per request (audit B3), and the one it goes to: a
+                -- model picked for this chat or for this Send, the Quick preset's.
                 -- (inline requires: the 60-upvalue cap)
+                local to_provider, to_model
+                if scope_block then
+                    to_provider, to_model = require("koassistant.ui.picture_menu").target(nil, configuration, send_rv)
+                end
                 if scope_block and require("koassistant.ui.book_part").askSize(plugin, scope_block, {
-                        features = configuration.features, provider = configuration.provider,
-                        model = require("koassistant.request.model_constraints").dispatchModel(configuration),
+                        features = configuration.features, provider = to_provider, model = to_model,
                         smaller = _("You can pick a smaller scope on the Scope chip, or use KOReader's Hidden Flows to exclude irrelevant content."),
                     }, dispatchSend) then
                     return
@@ -11793,6 +11532,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             local button = build and build()
             -- (a chip this chat has no use for builds nothing)
             if button then table.insert(top_chip_row, button) end
+            on_row[id] = button
         end
         local n_controls = #top_chip_row
         local control_font = (n_controls <= 3 and 18) or (n_controls == 4 and 16) or 14

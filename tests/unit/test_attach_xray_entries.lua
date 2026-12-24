@@ -180,7 +180,7 @@ TestRunner:test("a chat window about a book with an X-Ray has the row, under the
     reset(ALLOW)
     menu().open()
     local texts = rec:texts()
-    TestRunner:assertEqual(texts[1] .. " | " .. texts[2], "Notebook (this book) | " .. ROW)
+    TestRunner:assertEqual(table.concat({ texts[1], texts[2], texts[3] }, " | "), "Book text… | Notebook (this book) | " .. ROW)
     rec:tap("Cancel")
     -- no X-Ray, no book, a picture's own list (its popup has its list of entries)
     stamps = nil

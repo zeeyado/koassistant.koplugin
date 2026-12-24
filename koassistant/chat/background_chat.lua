@@ -258,13 +258,14 @@ function BackgroundChat.open(chat, later)
 end
 
 --- What was typed into a reply that brought no answer goes back into the
---- chat's reply box, and the box opens: the chat by itself would look as if
---- the question were gone.
+--- chat's reply box, with what was attached to it, and the box opens: the chat
+--- by itself would look as if the question were gone.
 --- @param window table|nil the chat's window, just shown
 --- @param draft string|nil
 function BackgroundChat.giveBack(window, draft)
     if not (window and words(draft)) then return end
     window.reply_draft = draft
+    require("koassistant.request.attachments").takeBack(window.original_history)
     -- once the window is drawn: the box stands over it
     require("ui/uimanager"):nextTick(function() window:askAnotherQuestion() end)
 end

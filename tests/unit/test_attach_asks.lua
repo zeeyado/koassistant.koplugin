@@ -191,6 +191,41 @@ TestRunner:test("what is on Never is refused at the pick, with the way to the se
     TestRunner:assertEqual(labels(Attachments.getList()), "Notebook (this book)")
 end)
 
+TestRunner:test("a part of the open book's text: the Scope button's list where the window has one, else it is attached", function()
+    local BookPart = require("koassistant.ui.book_part")
+    local attach_before, opened = BookPart.attach, nil
+    BookPart.attach = function(_plugin, o) opened = o end
+    local function open(o)
+        reset({})
+        opened = nil
+        local spec = { configuration = { provider = "anthropic", model = "m", features = stored }, ui = ui, plugin = plugin,
+            document_path = BOOK, chips_book_or_highlight = true, spoiler = false }
+        for k, v in pairs(o or {}) do spec[k] = v end
+        Dialogs.showAttachMenu(spec).open()
+        if not rec:has("Book text…") then return "no row" end
+        rec:tap("Book text…")
+        TestRunner:assertEqual(#rec.stack, 0, "the menu is gone")
+        return opened and "attached" or "nothing"
+    end
+    local scope = 0
+    local ok, err = pcall(function()
+        local list = function() scope = scope + 1 end
+        TestRunner:assertEqual(open({ scope_list = function() return list end }), "nothing")
+        TestRunner:assertEqual(scope, 1, "the window's own list")
+        TestRunner:assertEqual(open({ scope_list = function() end }), "attached", "its Scope button is not on the row")
+        TestRunner:assertEqual(open(), "attached", "a reply")
+        TestRunner:assertEqual(opened.chat_path, BOOK)
+        TestRunner:assertEqual(opened.spoiler, false, "with the chat's own Spoiler button")
+        TestRunner:assertEqual(opened.provider .. " " .. opened.model, "anthropic m", "for where the message goes")
+        TestRunner:assertEqual(open({ chips_book_or_highlight = false, document_path = nil }), "attached", "a general chat")
+        TestRunner:assertEqual(opened.chat_path, nil)
+        TestRunner:assertEqual(open({ list = {} }), "no row", "a picture's own list")
+        TestRunner:assertEqual(open({ ui = {} }), "no row", "no document open")
+    end)
+    BookPart.attach = attach_before
+    if not ok then error(err, 0) end
+end)
+
 --------------------------------------------------------------------------------
 print("\n  [what is left to ask about]")
 
@@ -224,12 +259,14 @@ end)
 print("\n  [a Send]")
 
 -- The question of a typed message, as the input window asks it
+local NONE = {}   -- (extra.path = NONE: a chat about no book)
 local function send(extra)
     local done = {}
     local opts = { features = stored, provider = "anthropic", path = BOOK, ui = ui, kinds = {}, amounts = {},
         action_name = "Send", attached = Attachments.getList(), on_cancel = function() done[#done + 1] = "cancel" end,
         on_refused = function() done[#done + 1] = "refused" end }
     for k, v in pairs(extra or {}) do opts[k] = v end
+    if opts.path == NONE then opts.path = nil end
     local up = DataAccess.askForMessage(plugin, opts, nil, function() done[#done + 1] = "go" end)
     return up, done
 end
@@ -260,6 +297,45 @@ TestRunner:test("what is attached is on the Send's one question, beside what the
     TestRunner:assertEqual(table.concat(done, ","), "go")
     TestRunner:assertEqual(goes(), "Notebook (this book), Summary, Analysis")
     TestRunner:assertFalse((send()), "the Send that goes on finds nothing left to ask")
+end)
+
+-- A part of the open book's text, as BookPart.attach makes it
+local function bookText(kind, amount, path)
+    return Attachments.makeBookText({ kind = "full" },
+        { label = "The whole text of the book:", text = "Mara limps.", kind = kind or "book_text" },
+        { path = path or BOOK, name = "Full document", amount = amount or "the whole text of this book" })
+end
+
+TestRunner:test("a part of the book's text is asked for by what it is; a chat about something else names the book", function()
+    reset({})
+    attach(bookText())
+    TestRunner:assertTrue((send()))
+    TestRunner:assertEqual(top(), "Send will send to anthropic:\n• the whole text of this book")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(goes(), "Book text: Full document")
+    -- the current page is the text around what you tap, allowed as shipped
+    reset({})
+    attach(bookText("nearby_text", "the text of your current page"))
+    TestRunner:assertFalse((send()))
+    TestRunner:assertEqual(goes(), "Book text: Full document")
+    -- a chat about no book, with this one open
+    reset({})
+    attach(bookText())
+    local _up, done = send({ path = NONE })
+    has(top(), "• the whole text of this book")
+    has(top(), "This book: B")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(table.concat(done, ","), "go")
+    TestRunner:assertEqual(stored._data_once, nil, "allowed for the attachment, not for the chat")
+    TestRunner:assertEqual(labels(Attachments.forProvider(Attachments.getList(), stored, "anthropic", ui)), "Book text: Full document")
+    TestRunner:assertEqual(Attachments.forProvider(Attachments.getList(), stored, "openai", ui), nil, "to the one it named")
+    TestRunner:assertEqual(top(), "The book text was left out: it is not allowed for this provider.")
+    -- set to Never meanwhile
+    reset({})
+    attach(bookText())
+    stored.enable_book_text_extraction = "never"
+    done = select(2, send())
+    TestRunner:assertEqual(table.concat(done, ","), "refused")
 end)
 
 TestRunner:test("a chat, a file and a note are asked about by nobody", function()
