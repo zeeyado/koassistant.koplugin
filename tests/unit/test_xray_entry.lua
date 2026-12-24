@@ -160,6 +160,20 @@ TestRunner:test("said again: a text without an opening loses its first sentence 
     XrayEntry.setOpening(E, "The miller of the upper weir.")
     eq(E.opening, "The miller of the upper weir."); eq(E.description, "He pays in silver.")
 end)
+
+TestRunner:test("what stands first in a text can be its opening as it is", function()
+    local function taken(description, opening)
+        local E = { opening = opening or "", description = description }
+        XrayEntry.takeOpening(E)
+        return E.opening .. "|" .. E.description
+    end
+    eq(taken("The miller of the upper weir. He is ill. His sister nurses him."),
+        "The miller of the upper weir.|He is ill. His sister nurses him.")
+    eq(taken("Mr. Hale's housekeeper. She has left."), "Mr. Hale's housekeeper.|She has left.", "no sentence ends at a title")
+    eq(taken("The miller of the upper weir"), "The miller of the upper weir.|", "a text of one sentence")
+    eq(taken("He is ill.", "The miller of the upper weir."), "The miller of the upper weir.|He is ill.", "one that has one keeps it")
+    eq(taken(""), "|", "nothing to take")
+end)
 TestRunner:test("a sentence ends at its own script's mark, never at an abbreviation", function()
     local ends = XrayParser.sentenceEnd
     local function first(s) local cut = ends(s) return cut and s:sub(1, cut) end

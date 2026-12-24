@@ -228,19 +228,18 @@ TestRunner:test("the status: written, kept out, or the Conclusion at the end of 
     has(request(begun()).prompt, '- "current_state": ALWAYS present, and first.')
     local off = request(begun(), { status = "off", status_line = Actions.xrayUpdateStatusLine("off") })
     has(off.prompt, "This X-Ray keeps no status object")
-    hasNot(off.prompt, "ALWAYS present")
+    hasNot(off.prompt, "ALWAYS present, and first")
     hasNot(off.context, "The river is rising.")
     local done = request(begun(), { status = "end", status_line = Actions.xrayUpdateStatusLine("end", "fiction") })
     has(done.prompt, 'This update reaches the END of the work')
     has(done.prompt, '"conclusion"')
-    hasNot(done.prompt, "ALWAYS present")
+    hasNot(done.prompt, "ALWAYS present, and first")
 end)
 
 TestRunner:test("a prompt of another shape is not taken apart (the caller goes today's way)", function()
     ok(request(begun(), { prompt = "Update this X-Ray: {cached_result}" }) == nil)
-    ok(XrayUpdate.applies(begun()))
-    ok(not XrayUpdate.applies(XrayParser.parse('{"type":"fiction","characters":[{"name":"A"}]}')), "an X-Ray of today's way")
-    ok(not XrayUpdate.applies(XrayEntry.begin(XrayParser.parse('{"type":"academic","findings":[{"name":"A"}]}'), 5)))
+    ok(request(XrayEntry.begin(XrayParser.parse('{"type":"academic","findings":[{"name":"A"}]}'), 5)) == nil, "nor a research paper's X-Ray")
+    ok(request(begun(), { categories = { "timeline" } }) == nil, "nor one that keeps its events alone")
 end)
 
 TestRunner:test("names carried from other books: the ones the new text mentions, and the rule for them", function()
@@ -1571,7 +1570,7 @@ timeline (the last events on record; 2 earlier ones are kept by the program):
 
 In full (5 of the entries above):
 {"id":1,"name":"Mara Venn","aliases":["Mara"],"role":"Protagonist","identity":"The ferry keeper's daughter, who tells the story.","description":"She keeps the ledger of the crossing.","since":["at 11%: Something new at 11.","at 12%: Something new at 12."],"links":["[2] Old Venn (father)","[3] Tobin (friend)"]}
-{"id":2,"name":"Old Venn","aliases":["Venn"],"identity":"The ferry keeper.","description":"The ferry keeper. He is ill.","links":["[1] Mara Venn (daughter)"]}
+{"id":2,"name":"Old Venn","aliases":["Venn"],"description":"The ferry keeper. He is ill.","links":["[1] Mara Venn (daughter)"]}
 {"id":3,"name":"Tobin","role":"Supporting","identity":"A boatwright's apprentice at the lower landing.","description":"He mends the ferry's hull.","details":"Left-handed.","links":["Aunt Oda (aunt)","the smith","[1] Mara Venn (to them, this entry is: friend)"]}
 {"id":4,"name":"The Crossing","identity":"A river landing.","description":"","significance":"Home.","references":["Mara Venn"]}
 {"id":5,"name":"The river","identity":"What gives and takes in every life here.","description":"It rises early.","references":["The Crossing","the sea"]}]==]
@@ -1581,6 +1580,213 @@ In full (5 of the entries above):
             error("differs at " .. i .. ": ..." .. got:sub(math.max(1, i - 40), i + 60), 2)
         end
     end
+end)
+
+-- ── An X-Ray from before there was this way (B1053) ──────────────────────
+TestRunner:suite("an X-Ray from before there was this way")
+
+-- As the older way left it at 40%: 1 Mara Venn, whose text begins by saying who
+-- she is, 2 Old Venn and 3 Tobin, whose texts begin with their news, 4 The
+-- Crossing, 5 The river, 6 sweep
+local OLDER = [=[{"type": "fiction",
+ "characters": [
+  {"name": "Mara Venn", "aliases": ["Mara"], "role": "Protagonist",
+   "description": "The ferry keeper's daughter and the teller of the story. She has taken over the ledger.",
+   "connections": ["Old Venn (father)", "Tobin (friend)"]},
+  {"name": "Old Venn", "aliases": ["Venn"], "role": "Supporting",
+   "description": "Old Venn is dead, two days after the flood. Mara buries him above the landing.",
+   "connections": ["Mara Venn (daughter)"]},
+  {"name": "Tobin", "aliases": [], "role": "Supporting",
+   "description": "He is now a prisoner at the upper mill. Nobody at the landing knows it.\n\nHis mother asks for him."}],
+ "locations": [{"name": "The Crossing", "description": "The ferry landing where the story is set. Flooded since spring.",
+   "significance": "Home.", "references": ["Mara Venn"]}],
+ "themes": [{"name": "The river", "description": "It gives and takes in every life here.", "references": ["The Crossing"]}],
+ "lexicon": [{"term": "sweep", "definition": "A long oar."}],
+ "current_state": {"summary": "The river is falling."}}]=]
+local function older(at) return XrayUpdate.begin(XrayParser.parse(OLDER), at or 40) end
+local MET = "Mara and Tobin cross the river below The Crossing."
+
+TestRunner:test("it joins at its next update's request, with every text, name, role and connection as they were", function()
+    local was, data = XrayParser.parse(OLDER), XrayParser.parse(OLDER)
+    local req = request(data, { at = 50, from = 40, text = MET })
+    ok(not XrayEntry.isByEntry(was) and XrayEntry.isByEntry(data) and req.X.data == data)
+    eq(show(data), show(older(40)), "each text stands from the place the X-Ray is at")
+    eq(req.prompt .. req.context, (function(r) return r.prompt .. r.context end)(request(older(40), { at = 50, from = 40, text = MET })))
+    whole(data)
+    for _i, cat in ipairs(XrayEntry.ORDER) do
+        for j, item in ipairs(was[cat] or {}) do
+            local now = data[cat][j]
+            for _k, field in ipairs({ "name", "term", "role", "description", "definition", "significance" }) do
+                eq(now[field], item[field], field)
+            end
+            for _k, field in ipairs({ "aliases", "connections", "references" }) do
+                eq(table.concat(now[field] or {}, "|"), table.concat(item[field] or {}, "|"), field)
+            end
+        end
+    end
+    eq(show(data.current_state), show(was.current_state))
+end)
+
+TestRunner:test("... its lists under its own type's keys, as a new one's are", function()
+    local data = XrayParser.parse([=[{"type": "nonfiction", "key_figures": [{"name": "Ada Roe", "description": "A surveyor."}],
+        "lexicon": [{"term": "datum", "definition": "A level all heights are read from."}]}]=])
+    has(request(data, { at = 50, from = 40, text = "Ada Roe levels the marsh." }).context, "\n\nterminology:\n[2] datum\n")
+    eq(data.lexicon, nil)
+end)
+
+TestRunner:test("what is not updated this way is left as it is stored", function()
+    local function left(json_text, opts, why)
+        local data = XrayParser.parse(json_text)
+        eq(request(data, opts), nil, why)
+        eq(show(data), show(XrayParser.parse(json_text)), why)
+    end
+    left(OLDER, { prompt = "Update this X-Ray: {cached_result}" }, "a prompt of the reader's own")
+    left(OLDER, { categories = { "timeline" } }, "events alone")
+    left('{"type":"academic","key_concepts":[{"name":"Datum","description":"A level."}],"lexicon":[{"term":"weft"}]}', {}, "a research paper's")
+end)
+
+TestRunner:test("the people the new text names are asked for who they are, nobody else", function()
+    local req = request(older(), { at = 50, text = MET })
+    eq(table.concat(req.asked.openings, ","), "1,3", "no place, no theme, and nobody the text does not name")
+    has(req.prompt, "because their description was written before entries had one: ids 1, 3. A list of")
+    hasNot(req.prompt, "<<")
+    has(req.context, "[3] Tobin [Supporting]. He is now a prisoner at the upper mill.\n", "the lists show how the text begins")
+    has(req.context, [[{"id":3,"name":"Tobin","role":"Supporting","description":"He is now a prisoner at the upper mill. Nobody at the landing knows it.\n\nHis mother asks for him.",]],
+        "in full it is the text alone")
+    has(req.context, [[{"id":4,"name":"The Crossing","identity":"The ferry landing where the story is set.",]], "a place as ever")
+    -- one whose whole text is asked for gets both from there
+    local lines = withLines(older(), 3, 41, 42, 43)
+    req = request(lines, { at = 50, text = MET })
+    eq(table.concat(req.asked.describe, ",") .. " " .. table.concat(req.asked.openings, ","), "3 1")
+end)
+
+TestRunner:test("a step that names nobody without a sentence has the words of every other X-Ray", function()
+    local req = request(older(), { at = 50, text = "The river is quiet." })
+    eq(#req.asked.openings, 0)
+    has(req.prompt, '- "identity": ONLY when the new content shows that a listed entry\'s identity sentence is wrong')
+    local all_have = step(begun(), '{"identity": [{"id": 2, "identity": "The keeper of the ferry, Mara\'s father."}]}')
+    eq(#request(all_have, { at = 30 }).asked.openings, 0)
+end)
+
+TestRunner:test("forty at most in one step, in the X-Ray's order", function()
+    local data = reopened(older(), function(X)
+        for i = 1, 45 do XrayEntry.add(X, "characters", { name = "Hand " .. i, description = "A hand on the ferry." }, 40) end
+    end)
+    local names = {}
+    for i = 1, 45 do names[i] = "Hand " .. i end
+    local req = request(data, { at = 50, text = table.concat(names, ", ") .. "." })
+    eq(#req.asked.openings, 40)
+    eq(XrayEntry.nameOf(req.X.by_id[req.asked.openings[1]].item), "Hand 1")
+end)
+
+TestRunner:test("the sentence stands before the text, of which nothing goes", function()
+    local data, notes = step(older(), '{"identity": [{"id": 3, "identity": "A boatwright\'s apprentice, the friend of Mara Venn"}]}',
+        { at = 50, text = MET })
+    eq(entry(data, "Tobin").description, "A boatwright's apprentice, the friend of Mara Venn. He is now a prisoner at the upper mill."
+        .. " Nobody at the landing knows it.\n\nHis mother asks for him.")
+    eq(XrayEntry.parts(entry(data, "Tobin"), "characters").opening, "A boatwright's apprentice, the friend of Mara Venn.")
+    ok(noted(notes, "opening") and not noted(notes, "identity")); whole(data)
+    -- the next step asks for hers alone, which this answer left out
+    eq(table.concat(request(data, { at = 60, text = MET }).asked.openings, ","), "1")
+    -- ... and news goes under it as for everybody
+    data = step(data, '{"developments": [{"id": 3, "now": "He is let go."}]}', { at = 60, text = MET })
+    eq(entry(data, "Tobin").description:sub(-20), "\n\n60%: He is let go.")
+end)
+
+TestRunner:test("a text that begins with what the sentence says stays as it is", function()
+    local data, notes = step(older(), '{"identity": [{"id": 1, "identity": "The ferry keeper\'s daughter, who tells the story."}]}',
+        { at = 50, text = MET })
+    eq(entry(data, "Mara Venn").description, "The ferry keeper's daughter and the teller of the story. She has taken over the ledger.")
+    eq(XrayEntry.parts(entry(data, "Mara Venn"), "characters").opening, "The ferry keeper's daughter and the teller of the story.")
+    ok(noted(notes, "opening_stands") and not noted(notes, "opening")); whole(data)
+    eq(table.concat(request(data, { at = 60, text = MET }).asked.openings, ","), "3", "she is not asked for again")
+end)
+
+TestRunner:test("... which is so when a third of its words stand there", function()
+    local function tobin(sentence)
+        return entry(step(older(), '{"identity": [{"id": 3, "identity": "' .. sentence .. '"}]}', { at = 50, text = MET }), "Tobin").description
+    end
+    -- (there: prisoner, upper, mill)
+    eq(tobin("A prisoner nobody visits."):sub(1, 9), "He is now", "one of three")
+    eq(tobin("A prisoner whom everybody fears."):sub(1, 32), "A prisoner whom everybody fears.", "one of four")
+    eq(tobin("He is an odd one."):sub(1, 17), "He is an odd one.", "short words alone")
+    -- a script without spaces between its words
+    local function zh(text, sentence)
+        local data = XrayUpdate.begin({ type = "fiction", characters = { { name = "林秋", description = text } } }, 40)
+        return step(data, '{"identity": [{"id": 1, "identity": "' .. sentence .. '"}]}', { at = 50, text = "林秋来了。" }).characters[1].description
+    end
+    eq(zh("镇上药铺的女儿，爱唱歌。她走了。", "镇上药铺的女儿。"), "镇上药铺的女儿，爱唱歌。她走了。")
+    eq(zh("去年冬天病死了。", "镇上药铺的女儿。"), "镇上药铺的女儿。去年冬天病死了。")
+end)
+
+TestRunner:test("a sentence that says nothing leaves the text, and is asked for again", function()
+    local data, notes = step(older(), '{"identity": [{"id": 3, "identity": "x"}, {"id": 1}, {"id": 99, "identity": "Somebody the list does not have."}]}',
+        { at = 50, text = MET })
+    eq(entry(data, "Tobin").description, XrayParser.parse(OLDER).characters[3].description)
+    ok(noted(notes, "identity_refused_short") and noted(notes, "identity_unknown_id"))
+    eq(table.concat(request(data, { at = 60, text = MET }).asked.openings, ","), "1,3")
+end)
+
+TestRunner:test("said without being asked, it takes the first sentence's place as in every X-Ray", function()
+    local data = step(older(), '{"identity": [{"id": 4, "identity": "The old quay below the weir, not the ferry\'s."}]}', { at = 50, text = MET })
+    eq(entry(data, "The Crossing").description, "The old quay below the weir, not the ferry's. Flooded since spring.")
+end)
+
+TestRunner:test("the words of that request are the measured ones", function()
+    eq(sum(request(older(), { at = 50, prompt = OWN_PROMPT, text = MET }).prompt), "8108:3629097470")
+end)
+
+-- ── One person sent twice: renamed, and new under the new name ───────────
+TestRunner:suite("a listed entry the same answer renames and sends as new")
+
+local RENAMED = [=[{"rename": [{"id": 2, "name": "Aldous Venn"}], "new": {"characters": [
+    {"id": 7, "name": "Aldous Venn", %s"identity": "The keeper of the ferry and Mara's father.", "aliases": ["the old man"],
+     "description": "He was a soldier in the northern war.", "ties": [%s]}]},
+    "developments": [{"id": 7, "now": "He sells the second boat."}]%s}]=]
+
+TestRunner:test("... is that one entry, under the new name, with what the new one said that it did not", function()
+    local data, notes = step(begun(), RENAMED:format("", '{"is": "father", "of": 1, "who_is": "daughter"}', ""))
+    eq(count(data, "Aldous Venn"), 1); eq(entry(data, "Old Venn"), nil); eq(#data.characters, 3)
+    local venn = entry(data, "Aldous Venn")
+    eq(table.concat(venn.aliases, "|"), "Old Venn|Venn|the old man")
+    has(venn.description, "20%: "); has(venn.description, "He was a soldier in the northern war.")
+    has(venn.description, "He sells the second boat.", "its number in the answer is the listed one's")
+    eq(tieTo(entry(data, "Mara Venn"), "Aldous Venn"), "father")
+    ok(noted(notes, "new_is_renamed") and noted(notes, "rename") and not noted(notes, "rename_refused_taken")); whole(data)
+end)
+
+TestRunner:test("... but never where anything says that the two are two", function()
+    local function two(answer, opts, why)
+        local data, notes = step(begun(), answer, opts)
+        ok(not noted(notes, "new_is_renamed"), why)
+        eq(#data.characters, 4, why); whole(data)
+        return data
+    end
+    two(RENAMED:format('"not": 2, ', "", ""), nil, "the new one's own word")
+    two(RENAMED:format('"maybe": 2, ', "", ""), nil, "a doubt is asked about")
+    two(RENAMED:format("", '{"is": "daughter", "of": 2, "who_is": "mother"}', ""), nil, "a daughter who has her mother's married name")
+    two(RENAMED:format("", '{"is": "son", "of": [1, 2], "who_is": "parents"}', ""), nil, "a tie to several")
+    two(RENAMED:format("", '"Old Venn (father)"', ""), nil, "a tie as words")
+    two(RENAMED:format("", "", ', "links": [{"id": 7, "is": "son", "of": 2, "who_is": "father"}]'), nil, "a tie in the links")
+    two(RENAMED:format("", "", ', "links": [{"id": 2, "is": "father", "of": 7, "who_is": "son"}]'), nil, "... the other way round")
+    two(RENAMED:format("", "", ', "apart": [[2, 7]]'), nil, "the answer's own apart")
+    two(RENAMED:format("", "", ""), { never_pairs = { { "old venn", "aldous venn" } } }, "the reader's Never")
+    -- a listed entry already tied to somebody of the new name
+    local tied = reopened(begun(), function(X) table.insert(X.by_id[2].ties, { name = "Aldous Venn", word = "brother" }) end)
+    local data, notes = step(tied, RENAMED:format("", "", ""))
+    ok(not noted(notes, "new_is_renamed")); eq(#data.characters, 4)
+end)
+
+TestRunner:test("... nor when the name is given to two, to another kind of thing, or somebody has it", function()
+    local data, notes = step(begun(), [=[{"rename": [{"id": 2, "name": "Aldous Venn"}, {"id": 3, "name": "Aldous Venn"}],
+        "new": {"characters": [{"id": 7, "name": "Aldous Venn", "identity": "A stranger from the hills."}]}}]=])
+    ok(not noted(notes, "new_is_renamed")); eq(#data.characters, 4)
+    data, notes = step(begun(), [=[{"rename": [{"id": 4, "name": "Venn's Landing"}],
+        "new": {"characters": [{"id": 7, "name": "Venn's Landing", "identity": "The nickname of a stranger from the hills."}]}}]=])
+    ok(not noted(notes, "new_is_renamed")); eq(#data.characters, 4)
+    data, notes = step(begun(), [=[{"rename": [{"id": 2, "name": "Tobin"}],
+        "new": {"characters": [{"id": 7, "name": "Tobin", "identity": "He mends the ferry's hull."}]}}]=])
+    ok(noted(notes, "new_but_listed") and noted(notes, "rename_refused_taken")); eq(#data.characters, 3)
 end)
 
 TestRunner:suite("many steps")
@@ -1595,7 +1801,8 @@ TestRunner:test("after any steps every text fits its private part, every tie has
             state = state * 16807 % 2147483647
             return a + state % (b - a + 1)
         end
-        local data, made = begun(), 6
+        -- (every second one goes on from an X-Ray of the older shape)
+        local data, made = seed % 2 == 0 and older(10) or begun(), 6
         for n = 2, 9 do
             local ids = {}
             for _i, cat in ipairs(XrayEntry.ORDER) do
@@ -1619,6 +1826,13 @@ TestRunner:test("after any steps every text fits its private part, every tie has
             if pick(3) == 1 then table.insert(answer.apart, { any(), any() }) end
             if pick(3) == 1 then table.insert(answer.rename, { id = any(), name = "Renamed " .. n }) end
             if pick(2) == 1 then table.insert(answer.add, { id = any(), aliases = { "Other " .. n } }) end
+            answer.identity = {}
+            for _i, id in ipairs(request(data, { at = n * 10 }).asked.openings) do
+                if pick(3) > 1 then
+                    table.insert(answer.identity, { id = id, identity = pick(2) == 1 and "Somebody of the river's people, said late, number " .. id
+                        or "He is now a prisoner at the upper mill" })
+                end
+            end
             for _i, id in ipairs(request(data, { at = n * 10 }).asked.describe) do
                 table.insert(answer.describe, { id = id, identity = "Written again at step " .. n .. " for " .. id,
                     description = "All that is known of them up to this point, in one or two sentences." })

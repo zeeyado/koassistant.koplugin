@@ -109,6 +109,14 @@ TestRunner:test("map-instead-of-array category salvaged, keys become names", fun
     TestRunner:eq(#d.characters, 2)
     TestRunner:eq(d.characters[1].name, "Jack") -- sorted for stability
 end)
+TestRunner:test("a category that is no list holds no entry: a word, a number, null", function()
+    local d = XrayParser.parse('{"type":"fiction","characters":[{"name":"Jack"}],"locations":"","themes":"none","lexicon":3,"timeline":true}')
+    TestRunner:ok(d)
+    for _i, cat in ipairs(XrayParser.getCategories(d)) do
+        TestRunner:eq(type(cat.items) == "table" and #cat.items, cat.key == "characters" and 1 or 0, cat.key)
+    end
+    TestRunner:eq(XrayParser.buildEntityIndex(d), "characters: Jack")
+end)
 TestRunner:test("string current_state becomes {summary}; background arrays keep their shape", function()
     local d = XrayParser.parse('{"characters":[{"name":"Jack","background":[{"source":"Vol 1","text":"He was a teacher.","file":"/books/v1.epub"},{"bogus":true}]}],"current_state":"All is calm."}')
     TestRunner:ok(d)

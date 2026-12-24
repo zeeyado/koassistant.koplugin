@@ -8,9 +8,12 @@ id), and in full only the ones the new text names; it takes back what is NEW:
 new entries, news of listed ones, ties, names. The program puts that where it
 belongs. An entry's opening sentence says who or what it is and stays; news
 stands under the text as dated lines until a few have gathered, then the
-program asks for that entry's text to be written again.
+program asks for that entry's text to be written again. In an X-Ray from
+before there were such sentences it asks for them, for the people the new
+text names: their text stays, whole, under the sentence.
 
-  begin(data, at)                     a first X-Ray into one updated this way
+  begin(data, at)                     a first X-Ray, or one from before there
+                                      was this way, into one updated this way
   request(data, update_prompt, opts)  one step: the prompt, the block that takes
                                       the previous analysis's place, what is asked
   askAgain(step, delta)               is this answer worth a second request
@@ -35,6 +38,8 @@ XrayUpdate.DESCRIBE_MOST = 6       -- entries in one step
 XrayUpdate.DESCRIBE_LAST = 14      -- ... in the step that reaches the end
 XrayUpdate.PAIRS_MOST = 8          -- pairs put to the model in one step
 XrayUpdate.PAIRS_TIMES = 2         -- steps one pair is asked about
+XrayUpdate.OPENINGS_MOST = 40      -- missing opening sentences asked for in one step
+XrayUpdate.BEGINS_SO = 1 / 3       -- a sentence with this share of its words in the text's own first one adds none
 local LAST_EVENTS = 6              -- events of the record the request shows
 local SHORT_TEXT = 40              -- bytes under which a text written again is none
 local SHORT_SENTENCE = 12          -- ... and a sentence that would replace one
@@ -52,11 +57,6 @@ local oneLine = XrayEntry.oneLine
 
 local function typeOf(data)
     return parser().isFiction(data) and "fiction" or "nonfiction"
-end
-
---- Does this X-Ray take its updates this way? (A research paper's never does.)
-function XrayUpdate.applies(data)
-    return XrayEntry.isByEntry(data) and not data.error and not parser().isAcademic(data)
 end
 
 --- The lists an X-Ray keeps: those its categories name, else all of its type.
@@ -113,6 +113,10 @@ local LENGTH = "At most about 120 words."
 local LENGTH_LIGHT = "At most two sentences."
 
 local IDENTITY_LINE = [[- "identity": ONLY when the new content shows that a listed entry's identity sentence is wrong about who or what the entry IS (a revealed identity, a mistaken first impression): a list of {"id": the entry's id, "identity": the sentence written again}. Rare. What happens to someone is a development, never a new identity.]]
+
+-- The same key in a step that asks for sentences: people of an X-Ray from
+-- before there were any
+local OPENINGS_LINE = [[- "identity": ALWAYS present at this step. The program asks for the identity sentence of these entries, which have none yet, because their description was written before entries had one: ids <<IDS>>. A list of {"id": the entry's id, "identity": the sentence}, one for EVERY id named here. In the lists above, the line of each shows how its description begins. When that beginning says who or what the entry is (their family, their office or trade, their side, their part in the story or the subject), give it back word for word, as far as it says this. When it does not, but tells what happened to them, what they do in a scene or where they stand now, write ONE sentence that says who or what this is, from ALL the reader knows by now, written so that it stays true as the book goes on: no event, no "now", no "so far". The program puts it before their description, which stays as it is. Any other listed entry ONLY when the new content shows that its identity sentence is wrong about who or what the entry IS (a revealed identity, a mistaken first impression); that is rare, and what happens to someone is a development, never a new identity.]]
 
 local RENAME_LINE = [[- "rename": when a listed entry's main name should change: a list of {"id": the entry's id, "name": the new main name}. The main name of a person is their own name as the book gives it, not a title, a married form or a description they were first met under; once the text gives it, rename. The program keeps the old main name as another name.]]
 
@@ -243,6 +247,22 @@ local function pickDescribe(X, stands_at, last_step)
     return out
 end
 
+--- The people the new text names whose text has no opening sentence: this step
+--- asks for the sentence alone. (Of a place or a theme the text itself begins
+--- by saying what it is; one that no longer fits its private part may well
+--- begin with its sentence.)
+local function pickOpenings(X, picked)
+    local out, skip = {}, {}
+    for _idx, E in ipairs(picked) do skip[E] = true end
+    for _idx, E in ipairs(X.entries) do
+        if E.named and E.fits and E.opening == "" and XrayEntry.isPeople(E.cat) and not skip[E]
+                and #out < XrayUpdate.OPENINGS_MOST then
+            out[#out + 1] = E
+        end
+    end
+    return out
+end
+
 -- The reader's pairs of names that are never one ("Never" in the duplicate
 -- review), whatever the two are called by now, as a test of two opened entries
 local function neverTest(data, never_pairs)
@@ -346,10 +366,15 @@ end
 
 -- One entry in full, as the request shows it
 local ROW_FIELDS = { "significance", "importance", "details", "evidence" }
-local function fullRow(X, E, named_by)
+local function fullRow(X, E, named_by, asked_for)
     local item = E.item
     local row = { id = E.id, name = XrayEntry.nameOf(item), identity = whoIs(E), description = E.description }
-    if E.opening == "" and row.identity == row.description then row.description = "" end
+    if asked_for then
+        -- (its text stands whole: the sentence is what the step asks for)
+        row.identity = nil
+    elseif E.opening == "" and row.identity == row.description then
+        row.description = ""
+    end
     local aliases = XrayEntry.aliasesOf(item)
     if #aliases > 0 then row.aliases = aliases end
     if type(item.role) == "string" and item.role ~= "" then row.role = item.role end
@@ -386,7 +411,7 @@ end
 
 --- The X-Ray so far as the request shows it.
 --- @return string block, number named (entries the new text names)
-local function contextBlock(X, o, picked, asked_pairs)
+local function contextBlock(X, o, picked, asked_pairs, openings)
     local lines = { CONTEXT_HEAD, "" }
     for _idx, key in ipairs(STATUS_KEYS) do
         if o.status ~= "off" and type(X.data[key]) == "table" then
@@ -396,7 +421,8 @@ local function contextBlock(X, o, picked, asked_pairs)
     local want = {}
     for _idx, E in ipairs(picked) do want[E] = true end
     for _idx, p in ipairs(asked_pairs) do want[p[1]], want[p[2]] = true, true end
-    local names = namedIn(o.text)
+    local asked_for = {}
+    for _idx, E in ipairs(openings) do asked_for[E] = true end
     local full, named, cat = {}, 0, nil
     for _idx, E in ipairs(X.entries) do
         if E.cat ~= cat then
@@ -409,9 +435,8 @@ local function contextBlock(X, o, picked, asked_pairs)
         if not XrayEntry.isTerms(cat) then
             if type(E.item.role) == "string" and E.item.role ~= "" then line = line .. " [" .. E.item.role .. "]" end
             line = line .. ". " .. whoIs(E)
-            local is_named = names(E)
-            if is_named then named = named + 1 end
-            if is_named or want[E] then full[#full + 1] = E end
+            if E.named then named = named + 1 end
+            if E.named or want[E] then full[#full + 1] = E end
         end
         lines[#lines + 1] = line
     end
@@ -434,7 +459,7 @@ local function contextBlock(X, o, picked, asked_pairs)
     end
     lines[#lines + 1] = ""
     lines[#lines + 1] = "In full (" .. #full .. " of the entries above):"
-    for _idx, E in ipairs(full) do lines[#lines + 1] = fullRow(X, E, named_by) end
+    for _idx, E in ipairs(full) do lines[#lines + 1] = fullRow(X, E, named_by, asked_for[E]) end
     if o.carried and o.carried ~= "" then
         lines[#lines + 1] = ""
         lines[#lines + 1] = CARRIED_HEAD .. o.carried
@@ -443,7 +468,7 @@ local function contextBlock(X, o, picked, asked_pairs)
 end
 
 --- What the model is told to answer.
-local function instructions(X, o, picked, asked_pairs)
+local function instructions(X, o, picked, asked_pairs, openings)
     local lists, light = o.lists, o.depth == "light"
     local people, terms
     for _idx, key in ipairs(lists) do
@@ -465,6 +490,12 @@ local function instructions(X, o, picked, asked_pairs)
         for i, E in ipairs(picked) do ids[i] = tostring(E.id) end
         describe = fill(fill(DESCRIBE_ASK, "IDS", table.concat(ids, ", ")), "LENGTH", light and LENGTH_LIGHT or LENGTH)
     end
+    local identity = IDENTITY_LINE
+    if #openings > 0 then
+        local ids = {}
+        for i, E in ipairs(openings) do ids[i] = tostring(E.id) end
+        identity = fill(OPENINGS_LINE, "IDS", table.concat(ids, ", "))
+    end
     local which = PAIRS_NONE
     if #asked_pairs > 0 then
         local list = {}
@@ -476,7 +507,7 @@ local function instructions(X, o, picked, asked_pairs)
         status = STATUS_LINE:format(o.kind == "fiction" and "current_state" or "current_position")
     end
     local out = { HEAD, "", status, new_line, NEWS_LINE, LINKS_LINE, ADD_LINE, '- "describe": ' .. describe,
-        IDENTITY_LINE, RENAME_LINE, SAME_LINE, APART_LINE .. which }
+        identity, RENAME_LINE, SAME_LINE, APART_LINE .. which }
     if o.events then
         local shown = type(X.data[o.events]) == "table" and #X.data[o.events] > 0
         out[#out + 1] = EVENTS_LINE:format(o.events, shown and EVENTS_SHOWN or EVENT_SHAPES[o.events])
@@ -516,8 +547,10 @@ local function splice(update_prompt, ask)
     return update_prompt:sub(1, from - 1) .. ask .. "\n" .. closing
 end
 
---- One update's request.
---- @param data table The parsed X-Ray (XrayUpdate.applies)
+--- One update's request. An X-Ray from before there was this way joins it here:
+--- its lists settled as a new one's are, every entry with a number, no word
+--- of a text changed. (It is stored so by the update that succeeds, alone.)
+--- @param data table The parsed X-Ray (changed in place, unless nil comes back)
 --- @param update_prompt string The action's update prompt, with every clause
 ---   added to it that follows its closing (the kept categories, the depth)
 --- @param opts table {
@@ -532,22 +565,30 @@ end
 ---   never_pairs = the reader's pairs of names that are never one
 ---   exclude_files = books whose carried names stay out }
 --- @return table|nil step { prompt, context (it takes {cached_result}'s place),
----   X (the opened X-Ray), asked = { describe = ids, pairs, named }, opts };
----   nil when this X-Ray or this prompt is not one for this way
+---   X (the opened X-Ray), asked = { describe = ids, openings = ids, pairs, named }, opts };
+---   nil, and `data` as it was, for what is not updated this way: a research
+---   paper's X-Ray, one that keeps events alone, a prompt that is none of ours
 function XrayUpdate.request(data, update_prompt, opts)
-    local X = XrayEntry.open(data)
     local o = { from = opts.from, text = opts.text, status = opts.status, status_line = opts.status_line,
         depth = opts.depth, kind = typeOf(data) }
     o.lists, o.events = listsOf(data, opts.categories)
-    if #o.lists == 0 then return nil end
+    if parser().isAcademic(data) or #o.lists == 0 or not splice(update_prompt, "") then return nil end
+    if not XrayEntry.isByEntry(data) then
+        parser().settleLists(data)
+        XrayUpdate.begin(data, opts.from or opts.at)
+    end
+    local X = XrayEntry.open(data)
     o.carried = parser().carriedIndex(data, { text = opts.text, exclude_files = opts.exclude_files })
+    local names = namedIn(opts.text)
+    for _idx, E in ipairs(X.entries) do E.named = not XrayEntry.isTerms(E.cat) and names(E) end
     local picked = pickDescribe(X, opts.from or opts.at, opts.status == "end" or opts.last_step)
+    local openings = pickOpenings(X, picked)
     local asked_pairs = pickPairs(X, neverTest(data, opts.never_pairs))
-    local prompt = splice(update_prompt, instructions(X, o, picked, asked_pairs))
-    if not prompt then return nil end
-    local context, named = contextBlock(X, o, picked, asked_pairs)
-    local asked = { describe = {}, pairs = {}, named = named }
+    local prompt = splice(update_prompt, instructions(X, o, picked, asked_pairs, openings))
+    local context, named = contextBlock(X, o, picked, asked_pairs, openings)
+    local asked = { describe = {}, openings = {}, pairs = {}, named = named }
     for i, E in ipairs(picked) do asked.describe[i] = E.id end
+    for i, E in ipairs(openings) do asked.openings[i] = E.id end
     for i, p in ipairs(asked_pairs) do asked.pairs[i] = { p[1].id, p[2].id } end
     return { prompt = prompt, context = context, X = X, asked = asked, opts = opts }
 end
@@ -655,6 +696,19 @@ local function newsIn(E, text)
         end
     end
     return out
+end
+
+--- Does a text without an opening sentence begin with what this one says of
+--- the entry? (Both together say it twice in a row.)
+local function beginsSo(E, sentence)
+    local cut = parser().sentenceEnd(E.description)
+    local have = XrayEntry.words(cut and E.description:sub(1, cut) or E.description)
+    local said, n = XrayEntry.words(sentence)
+    local there = 0
+    for w in pairs(said) do
+        if have[w] then there = there + 1 end
+    end
+    return n > 0 and there >= XrayUpdate.BEGINS_SO * n
 end
 
 -- The text of a model's entry as one line of news
@@ -912,6 +966,45 @@ function XrayUpdate.merge(step, delta, reader)
     -- Whose sentence of who they are this answer writes
     local introduced = {}
 
+    -- The names this answer gives to listed entries ("rename", below): what it
+    -- sends as new under one of them is that listed entry once more
+    local renamed = {}
+    for _idx, r in ipairs(list(delta.rename)) do
+        local E = type(r) == "table" and type(r.name) == "string" and refOf(r.id)
+        if E then
+            local key = kindOf(E.cat) .. "\0" .. XrayEntry.fold(trim(r.name))
+            if renamed[key] == nil or renamed[key] == E then renamed[key] = E else renamed[key] = false end
+        end
+    end
+    -- ... unless something says that the two are two: the reader, a tie between
+    -- them (a daughter who has her mother's married name), the answer's "apart"
+    local function saidTwo(E, item, own, ties, strings)
+        local held = XrayEntry.tieOf(E, nil, XrayEntry.nameOf(item))
+        if held and held.word or never(E, { item = item }) then return true end
+        for _idx, ways in ipairs({ ties, strings }) do
+            for _j, t in ipairs(ways) do
+                local tie = type(t) == "string" and XrayEntry.readTie(X, t)
+                if tie and tie.id == E.id then return true end
+                for _k, ref in ipairs(type(t) == "table" and (type(t.of) == "table" and t.of or { t.of }) or {}) do
+                    if refOf(ref) == E then return true end
+                end
+            end
+        end
+        for _idx, L in ipairs(own and list(delta.links) or {}) do
+            local a, b = type(L) == "table" and asNumber(L.id), type(L) == "table" and asNumber(L.of)
+            if a == own and refOf(b) == E or b == own and refOf(a) == E then return true end
+        end
+        for _idx, p in ipairs(own and list(delta.apart) or {}) do
+            local mine_there, theirs_there = false, false
+            for _j, ref in pairs(list(p)) do
+                mine_there = mine_there or asNumber(ref) == own
+                theirs_there = theirs_there or refOf(ref) == E
+            end
+            if mine_there and theirs_there then return true end
+        end
+        return false
+    end
+
     -- New entries
     local later = {}     -- their ties, once every entry of the answer is there
     local at_start = {}
@@ -965,6 +1058,11 @@ function XrayUpdate.merge(step, delta, reader)
             target, how = twins[1], "new_but_listed"
         elseif #twins > 1 and not not_E then
             note("new_among_namesakes", name)
+        elseif #twins == 0 then
+            local E = renamed[kind .. "\0" .. key]
+            if E and E ~= not_E and E ~= maybe_E and not saidTwo(E, item, own, ties, strings) then
+                target, how = E, "new_is_renamed"
+            end
         end
         -- a name the reader took from an entry, or gave it, is that entry's
         -- (what they set for two of one name says it of neither)
@@ -1127,18 +1225,29 @@ function XrayUpdate.merge(step, delta, reader)
         end
     end
 
-    -- Who an entry is, said again
+    -- Who an entry is, said again, or for the first time: then it stands
+    -- before the text, of which nothing goes, unless that begins with it
+    local missing = {}
+    for _idx, id in ipairs(list(asked.openings)) do missing[id] = true end
     for _idx, d in ipairs(list(delta.identity)) do
         if type(d) == "table" and type(d.identity) == "string" then
             local E, how = refOf(d.id)
+            local first = E and missing[E.id] and E.opening == ""
             if not E then
                 note("identity_" .. how)
             elseif #XrayEntry.sentence(d.identity) < SHORT_SENTENCE then
                 note("identity_refused_short", XrayEntry.nameOf(E.item))
+            elseif first and beginsSo(E, d.identity) then
+                XrayEntry.takeOpening(E)
+                note("opening_stands", XrayEntry.nameOf(E.item))
             else
-                XrayEntry.setOpening(E, d.identity)
+                if first then
+                    E.opening, E.description = XrayEntry.settleOpening(d.identity, E.description)
+                else
+                    XrayEntry.setOpening(E, d.identity)
+                end
                 introduced[E] = true
-                note("identity", XrayEntry.nameOf(E.item))
+                note(first and "opening" or "identity", XrayEntry.nameOf(E.item))
             end
         end
     end
@@ -1321,10 +1430,10 @@ function XrayUpdate.merge(step, delta, reader)
     return out, notes
 end
 
---- Turn a model's first X-Ray into one that is updated this way
---- (XrayEntry.begin), with the ties its opening sentences say, as after every
---- update.
---- @param data table Parsed, freshly answered X-Ray (changed in place)
+--- Turn an X-Ray into one that is updated this way (XrayEntry.begin), with the
+--- ties its opening sentences say, as after every update: a model's first one,
+--- or one from before there was this way, of which no text changes.
+--- @param data table Parsed X-Ray (changed in place)
 --- @param at number The position it reaches, in whole percents
 --- @return table data
 function XrayUpdate.begin(data, at)

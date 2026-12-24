@@ -237,6 +237,65 @@ TestRunner:test("the reading-along update passes the rule, the merge of two book
         "one read of the reader's file gives the pairs, the rule and the reader's names")
 end)
 
+-- The block of dialogs.lua that makes an update's request, cut from the source
+-- and run on a stored X-Ray: its own lines decide which way the update goes
+TestRunner:test("an update's request: entry by entry for an X-Ray of either shape, the older way for the rest", function()
+    local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/dialogs.lua", "r"))
+    local dialogs = f:read("*a")
+    f:close()
+    local from = assert(dialogs:find("                if message_data._parsed_old_xray then\n                    local old_xray = ", 1, true))
+    local last = "message_data.cached_result = message_data.cached_result\n                    or XrayParser.stripForPromptJSON(cached_entry.result)\n"
+    local _s, to = assert(dialogs:find(last, from, true))
+    local params = "message_data, prompt, cached_entry, XrayParser, PromptsActions, current_progress, cached_progress, "
+        .. "temp_config, effective_provider, ui, cache_file"
+    local block = assert(load("local " .. params .. " = ...\n" .. dialogs:sub(from, to), "=dialogs.lua (cut)"))
+    local Actions, XrayEntry = require("koassistant.prompts.actions"), require("koassistant.xray.xray_entry")
+    local XrayMerge = require("koassistant.xray.xray_merge")
+    local kept_never, kept_pairs = XrayMerge.neverSourceFiles, ActionCache.getNeverMergePairs
+    XrayMerge.neverSourceFiles = function() return nil end
+    ActionCache.getNeverMergePairs = function() return nil end
+    local function run(result, o)
+        o = o or {}
+        local parsed = XrayParser.parse(result)
+        local d = { _parsed_old_xray = parsed, incremental_book_text = "Mrs. Alder rides to the port.", cached_progress = "39%" }
+        local prompt = { id = "xray", prompt = o.prompt or Actions.book.xray.update_prompt }
+        local ran, err = pcall(block, d, prompt, { result = result, xray_categories = o.categories }, XrayParser, Actions,
+            0.523, 0.396, { features = {} }, "anthropic", nil, "/books/mock.epub")
+        return ran and { d = d, asked = prompt.prompt, stored = result, ran = true } or { err = err }
+    end
+    local out = {}
+    local checked, why = pcall(function()
+        local older = XrayParser.serialize(stored())
+        TestRunner:assertTrue(not XrayEntry.inJSON(older), "the older shape")
+        out.older = run(older)
+        local X = stored()
+        XrayEntry.begin(X, 40)
+        out.newer = run(XrayParser.serialize(X))
+        out.own = run(older, { prompt = "Bring this up to date: {cached_result}" })
+        out.events = run(older, { categories = "events" })
+    end)
+    XrayMerge.neverSourceFiles, ActionCache.getNeverMergePairs = kept_never, kept_pairs
+    TestRunner:assertTrue(checked, tostring(why))
+    for _i, kind in ipairs({ "older", "newer" }) do
+        local r = out[kind]
+        TestRunner:assertTrue(r.ran, kind .. ": " .. tostring(r.err))
+        TestRunner:assertTrue(r.d._xray_step ~= nil and r.d.entity_index == nil, kind .. ": asked for entry by entry")
+        TestRunner:assertTrue(r.asked:find("Every listed entry has a number in square brackets: its id.", 1, true) ~= nil, kind .. ": in those words")
+        TestRunner:assertTrue(r.d.cached_result:find("\n[1] Mrs. Alder (also: old Mrs. Alder; Ruth) [Minor]. The mistress of the upper house", 1, true) ~= nil,
+            kind .. ": over the list of the entries")
+        TestRunner:assertEqual(r.d.cached_progress, "40%", kind .. ": one number for the place the X-Ray stands at")
+        TestRunner:assertEqual(table.concat(r.d._xray_step.asked.openings, ","), "1", kind .. ": the person the new text names is asked for who she is")
+    end
+    for _i, kind in ipairs({ "own", "events" }) do
+        local r = out[kind]
+        TestRunner:assertTrue(r.ran, kind .. ": " .. tostring(r.err))
+        TestRunner:assertTrue(r.d._xray_step == nil and r.d.entity_index ~= nil and r.d.entity_index ~= "", kind .. ": the older way, with its index of names")
+        TestRunner:assertEqual(r.d.cached_result, XrayParser.stripForPromptJSON(r.stored), kind .. ": and the X-Ray as it is stored")
+        TestRunner:assertTrue(not XrayEntry.isByEntry(r.d._parsed_old_xray), kind .. ": which its answer is merged into")
+        TestRunner:assertEqual(r.d.cached_progress, "39%", kind .. ": nothing else of the request changed")
+    end
+end)
+
 package.loaded["docsettings"] = orig_docsettings
 if not had_cache then package.loaded["koassistant.artifacts.action_cache"] = nil end
 

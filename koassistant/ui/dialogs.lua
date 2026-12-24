@@ -5907,11 +5907,9 @@ if prune_book_text then
                 -- dormant carry ledger — item 49 — nor the mechanical
                 -- background lines — round 28 — ever ride an update prompt;
                 -- safe no-op on prose caches)
-                -- An X-Ray that is updated entry by entry has a block of its
-                -- own for this place, made below once the new slice is read
-                local by_entry = prompt.id == "xray"
-                    and require("koassistant.xray.xray_entry").inJSON(cached_entry.result)
-                message_data.cached_result = not by_entry and XrayParser.stripForPromptJSON(cached_entry.result) or nil
+                -- An X-Ray has a block of its own for this place, made below
+                -- once the new slice is read
+                message_data.cached_result = prompt.id ~= "xray" and XrayParser.stripForPromptJSON(cached_entry.result) or nil
                 message_data.cached_progress = cached_progress_display
                 message_data.cached_progress_decimal = cached_progress
                 -- Stash previous cache's metadata for sticky-true inheritance
@@ -6032,40 +6030,37 @@ if prune_book_text then
                     -- a Never book's carried names stay off the bridge (B395 slice 5)
                     local exclude_files = require("koassistant.xray.xray_merge").neverSourceFiles(
                         old_xray, temp_config.features, effective_provider, ui)
-                    -- Entry by entry (B1004): the entries as a list, each with a
+                    -- Entry by entry (B1004), an X-Ray from before there was
+                    -- this way too (B1053): the entries as a list, each with a
                     -- number, in full the ones the new slice names; the answer
                     -- brings only what is new, and XrayUpdate.merge puts it in
                     -- its place. nil = asked for in the way below
-                    local XrayUpdate = require("koassistant.xray.xray_update")
-                    if by_entry and XrayUpdate.applies(old_xray) then
-                        local status = message_data._xray_status_applied == "off" and "off"
-                            or message_data._xray_at_end and "end" or nil
-                        local xray_kind = XrayParser.isFiction(old_xray) and "fiction" or "nonfiction"
-                        local step = XrayUpdate.request(old_xray, prompt.prompt, {
-                            at = math.floor(current_progress * 100 + 0.5),
-                            from = math.floor(cached_progress * 100 + 0.5),
-                            text = message_data.incremental_book_text,
-                            status = status, status_line = PromptsActions.xrayUpdateStatusLine(status, xray_kind),
-                            last_step = current_progress >= 0.995,
-                            depth = message_data._xray_depth_applied,
-                            categories = PromptsActions.xrayCategoryKeysFor(cached_entry.xray_categories, xray_kind),
-                            never_pairs = require("koassistant.artifacts.action_cache").getNeverMergePairs(cache_file),
-                            exclude_files = exclude_files,
-                        })
-                        if step then
-                            prompt.prompt = step.prompt
-                            message_data.cached_result = step.context
-                            -- one number for the place the X-Ray stands at
-                            message_data.cached_progress = step.opts.from .. "%"
-                            message_data._xray_step = step
-                        end
-                    end
-                    if not message_data._xray_step then
+                    local status = message_data._xray_status_applied == "off" and "off"
+                        or message_data._xray_at_end and "end" or nil
+                    local xray_kind = XrayParser.isFiction(old_xray) and "fiction" or "nonfiction"
+                    local step = require("koassistant.xray.xray_update").request(old_xray, prompt.prompt, {
+                        at = math.floor(current_progress * 100 + 0.5),
+                        from = math.floor(cached_progress * 100 + 0.5),
+                        text = message_data.incremental_book_text,
+                        status = status, status_line = PromptsActions.xrayUpdateStatusLine(status, xray_kind),
+                        last_step = current_progress >= 0.995,
+                        depth = message_data._xray_depth_applied,
+                        categories = PromptsActions.xrayCategoryKeysFor(cached_entry.xray_categories, xray_kind),
+                        never_pairs = require("koassistant.artifacts.action_cache").getNeverMergePairs(cache_file),
+                        exclude_files = exclude_files,
+                    })
+                    if step then
+                        prompt.prompt = step.prompt
+                        message_data.cached_result = step.context
+                        -- one number for the place the X-Ray stands at
+                        message_data.cached_progress = step.opts.from .. "%"
+                        message_data._xray_step = step
+                    else
                         message_data.entity_index = XrayParser.buildEntityIndex(old_xray,
                             { text = message_data.incremental_book_text, exclude_files = exclude_files })
                     end
                 end
-                -- (by_entry without a step: the stored X-Ray whole, as any other)
+                -- (without a step: the stored result whole)
                 message_data.cached_result = message_data.cached_result
                     or XrayParser.stripForPromptJSON(cached_entry.result)
 

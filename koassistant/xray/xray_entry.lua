@@ -258,6 +258,15 @@ function XrayEntry.setOpening(E, sentence)
     E.opening, E.description = XrayEntry.settleOpening(sentence, description)
 end
 
+--- What stands first in a text without an opening sentence says who the entry
+--- is: that is its opening from here on. A reader sees the same text.
+function XrayEntry.takeOpening(E)
+    if E.opening ~= "" then return end
+    local cut = parser().sentenceEnd(E.description)
+    E.opening, E.description = XrayEntry.settleOpening(cut and E.description:sub(1, cut) or E.description,
+        cut and E.description:sub(cut + 1) or "")
+end
+
 --- The words of a text that carry its content: of four letters and more, and
 --- of a script written without spaces every pair of characters.
 --- @return table set, number how many

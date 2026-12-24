@@ -520,6 +520,9 @@ local function normalizeShapes(data)
                         end
                     end
                     data[key] = out
+                else
+                    -- ("none", null: what is no list holds no entry)
+                    data[key] = nil
                 end
             end
         end
