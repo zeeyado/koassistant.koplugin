@@ -366,6 +366,185 @@ TestRunner:test("a run of pages between two headings", function()
     TestRunner:assertEqual(#said, 1, "the page that could not be read is told")
 end)
 
+-- A long run of pages in a run that can wait: a child process reads the rest (waiting.lua).
+-- body(seen) with a clock of its own; seen.app and seen.child = the pages each has read
+local function slowly(opts, body)
+    local keys = { "koassistant.ui.waiting", "ui/time", "ffi/mupdf" }
+    local saved = {}
+    for _i, k in ipairs(keys) do saved[k] = package.loaded[k] end
+    local seen = { app = {}, child = {}, asked = {}, now = 0, opened = {} }
+    local in_child = false
+    package.loaded["ui/time"] = { now = function() return seen.now end, to_ms = function(t) return t end }
+    package.loaded["koassistant.ui.waiting"] = {
+        canWait = function() return opts.mode or "message" end,
+        beside = function(text, task)
+            seen.asked[#seen.asked + 1] = text
+            if opts.none then return false end
+            in_child = true
+            local got = task()
+            in_child = false
+            return true, not opts.silent and got or nil
+        end,
+    }
+    package.loaded["ffi/mupdf"] = { openDocument = function(file)
+        seen.opened[#seen.opened + 1] = file
+        return { needsPassword = function() return opts.locked == true end }
+    end }
+    -- a page takes 20 ms
+    function seen.doc(pages, lines, more)
+        local doc = pdf(pages, function(p)
+            seen.now = seen.now + 20
+            local by = in_child and seen.child or seen.app
+            by[#by + 1] = p
+            return (lines or numbered)(p)
+        end, more)
+        doc.file, doc._document = "/book.pdf", "the app's"
+        return doc
+    end
+    local ok, err = pcall(body, seen)
+    for _i, k in ipairs(keys) do package.loaded[k] = saved[k] end
+    FixedPage.shared_file = nil
+    if not ok then error(err, 0) end
+end
+local function through(n)
+    local out = {}
+    for p = 1, n do out[p] = "Text of page " .. p .. "." end
+    return table.concat(out, "\n")
+end
+
+TestRunner:test("a long run: the app reads for a moment, a child process the rest", function()
+    slowly({}, function(seen)
+        local doc = seen.doc(100)
+        TestRunner:assertEqual(FixedPage.rangeText(doc, 1, 100), through(100))
+        TestRunner:assertEqual(#seen.app, 15, "0.3 s of it")
+        TestRunner:assertEqual(#seen.child, 85)
+        TestRunner:assertEqual(seen.child[1], 16)
+        TestRunner:assertEqual(table.concat(seen.asked, "|"), "Reading pages 1–100… (tap to cancel)")
+        TestRunner:assertEqual(seen.opened[1], "/book.pdf", "the child opens the file anew")
+        TestRunner:assertEqual(FixedPage.shared_file, "the app's", "and keeps hold of the shared one")
+    end)
+    slowly({}, function(seen)
+        TestRunner:assertEqual(FixedPage.rangeText(seen.doc(40), 1, 40), through(40))
+        TestRunner:assertTrue(#seen.asked == 0 and #seen.app == 40, "half a second more is not worth a message")
+    end)
+    slowly({ mode = "quiet" }, function(seen)
+        TestRunner:assertEqual(FixedPage.rangeText(seen.doc(40), 1, 40), through(40))
+        TestRunner:assertTrue(#seen.app == 15 and #seen.child == 25, "in a run nobody watches it is")
+    end)
+end)
+
+TestRunner:test("where no child can do it the app reads on, and the text is the same", function()
+    for _i, opts in ipairs({ { none = true }, { silent = true }, { locked = true } }) do
+        slowly(opts, function(seen)
+            TestRunner:assertEqual(FixedPage.rangeText(seen.doc(100), 1, 100), through(100))
+            TestRunner:assertTrue(#seen.app == 100 and #seen.asked == 1, "asked once, not at every page")
+        end)
+    end
+end)
+
+TestRunner:test("what the child is not asked for: hidden pages and the headings' own", function()
+    slowly({}, function(seen)
+        local doc = seen.doc(100, function(p)
+            if p == 1 or p == 61 then
+                return sheet({ { 0, 0, "Before " .. p }, { 0, 20, "Heading " .. p }, { 0, 40, "After " .. p } })
+            end
+            return numbered(p)
+        end, { hasHiddenFlows = function() return true end, getPageFlow = function(_self, p) return p == 50 and 1 or 0 end })
+        local text = FixedPage.rangeText(doc, 1, 60, nil, { title = "Heading 1", page = 1 }, { title = "Heading 61", page = 61 })
+        TestRunner:assertEqual(text:match("^[^\n]*"), "Heading 1 After 1")
+        TestRunner:assertEqual(text:match("[^\n]*$"), "Before 61", "the lines above the next heading, on the page after")
+        TestRunner:assertTrue(text:find("page 49.\nText of page 51.", 1, true) ~= nil, "a hidden page is none of it")
+        TestRunner:assertEqual(#seen.child + #seen.app, 60, "each page once: " .. #seen.child)
+        TestRunner:assertEqual(seen.app[#seen.app], 61, "the page of a heading is cut line by line, by the app")
+    end)
+    slowly({}, function(seen)
+        local text = FixedPage.rangeText(seen.doc(100), 1, 100, 400)
+        TestRunner:assertTrue(#text >= 400 and #text < 440, "a byte budget holds in the child too: " .. #text)
+        TestRunner:assertTrue(#seen.child < 12, "no page more is read there: " .. #seen.child)
+    end)
+end)
+
+TestRunner:test("a page the child cannot read costs its own text alone", function()
+    slowly({}, function(seen)
+        local doc = seen.doc(100, function(p)
+            if p == 70 then error("cannot open page #70") end
+            return numbered(p)
+        end)
+        local text
+        local said = warnings(function() text = FixedPage.rangeText(doc, 1, 100) end)
+        TestRunner:assertTrue(text:find("page 69.\nText of page 71.", 1, true) ~= nil and text:sub(-17) == "Text of page 100.")
+        TestRunner:assertTrue(#said == 1 and said[1]:find("1 of 100", 1, true) ~= nil, said[1])
+    end)
+end)
+
+TestRunner:test("the pages read last are kept while the document is open", function()
+    slowly({}, function(seen)
+        local doc = seen.doc(60)
+        FixedPage.rangeText(doc, 1, 60)
+        local first = #seen.app + #seen.child
+        TestRunner:assertEqual(FixedPage.rangeText(doc, 21, 60, nil, nil, nil), through(60):match("Text of page 21%..*"))
+        TestRunner:assertEqual(#seen.app + #seen.child, first, "an update's new part is not read again")
+        TestRunner:assertEqual(#seen.asked, 0, "sixty pages at 20 ms: no message")
+        FixedPage.rangeText(seen.doc(60), 1, 1)
+        TestRunner:assertEqual(#seen.app + #seen.child, first + 1, "another document is another one")
+        local laid_out = seen.doc(3, nil, { is_reflowable = true })
+        FixedPage.rangeText(laid_out, 1, 3)
+        FixedPage.rangeText(laid_out, 1, 3)
+        TestRunner:assertEqual(#seen.app + #seen.child, first + 7, "a text laid out by its font size is read as it is now")
+    end)
+    slowly({ none = true }, function(seen)
+        local long = string.rep("a", 300 * 1024)
+        local doc = seen.doc(8, function() return page({ long }) end)
+        FixedPage.rangeText(doc, 1, 8)
+        FixedPage.rangeText(doc, 1, 8)
+        TestRunner:assertEqual(#seen.app, 10, "two megabytes of it, six of these pages")
+    end)
+end)
+
+TestRunner:test("a child process has a file of its own, where the engine reads from the file", function()
+    slowly({}, function(seen)
+        for _i, provider in ipairs({ "djvulibre", "crengine", "picdocument" }) do
+            TestRunner:assertEqual(FixedPage.ownFile({ provider = provider, _document = "x" }), true)
+        end
+        TestRunner:assertEqual(#seen.opened, 0, "these keep what they read to themselves")
+        local doc = { provider = "mupdf", file = "/a.pdf", is_reflowable = true, _document = "the app's" }
+        TestRunner:assertEqual(FixedPage.ownFile(doc), false, "laid out by the window it was opened in")
+        doc.is_reflowable = false
+        TestRunner:assertEqual(FixedPage.ownFile(doc), true)
+        TestRunner:assertTrue(type(doc._document) == "table", "read from here on")
+    end)
+    slowly({ locked = true }, function()
+        local doc = { provider = "mupdf", file = "/a.pdf", _document = "the app's" }
+        TestRunner:assertEqual(FixedPage.ownFile(doc), false, "opened with a password nobody kept")
+        TestRunner:assertEqual(doc._document, "the app's")
+    end)
+end)
+
+TestRunner:test("every child process that reads the open book opens it anew", function()
+    -- who starts one, and whether it reads the book the app has open
+    local reads_book = { ["koassistant/request/fixed_page.lua"] = true, ["koassistant/tools/book_tools.lua"] = true,
+        ["koassistant/xray/xray_browser.lua"] = true }
+    local others = { "api/base", "api/openai_codex_oauth", "images/image_generator", "request/gpt_query",
+        "request/stream_handler", "storage/update_checker", "ui/waiting", "xray/story_guide_ui",
+        "xray/xray_index" } -- (the last two: of an EPUB alone)
+    for _i, name in ipairs(others) do reads_book["koassistant/" .. name .. ".lua"] = false end
+    local list = assert(io.popen("ls '" .. PLUGIN_DIR .. "'/*.lua '" .. PLUGIN_DIR .. "'/koassistant/*/*.lua"))
+    for path in list:lines() do
+        local f = assert(io.open(path, "r"))
+        local text = f:read("*a"):gsub("%-%-[^\n]*", "")
+        f:close()
+        local name = path:sub(#PLUGIN_DIR + 2)
+        local starts = text:find("runInSubProcess[,%(]") or text:find("[rR]unInSubprocess%(") or text:find("Waiting%.beside%(")
+        if starts then
+            TestRunner:assertTrue(reads_book[name] ~= nil, name .. " starts a child process: does it read the open book?")
+            if reads_book[name] then
+                TestRunner:assertTrue(text:find("ownFile%([%w%.]*document%)") ~= nil, name .. " reads the app's file")
+            end
+        end
+    end
+    list:close()
+end)
+
 TestRunner:test("a DOI in a DjVu, and one that runs over a line's end", function()
     local DOIResolver = require("koassistant.books.doi_resolver")
     TestRunner:assertEqual(DOIResolver.extractDOIFromPage(djvu(1, function()

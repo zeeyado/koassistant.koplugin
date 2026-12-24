@@ -440,7 +440,10 @@ end
 local function gatherMentionHitsInSubprocess(ui, terms, exclude)
     local completed, hits = require("koassistant.ui.waiting").runInSubprocess(
         _("Searching the book… (tap to cancel)"),
-        function() return gatherMentionHits(ui, terms, exclude) end)
+        function()
+            require("koassistant.request.fixed_page").ownFile(ui.document)
+            return gatherMentionHits(ui, terms, exclude)
+        end)
     if not completed then return nil end
     if type(hits) ~= "table" then
         require("koassistant.core.logger").warn("KOAssistant XrayBrowser: mention search process returned no result")
@@ -7145,6 +7148,14 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
     UIManager:show(menu_container)
 end
 
+--- What reads the book's text or its name index, run so that it can wait for a
+--- child process: the pages of a long PDF (B956), a whole-book index pass.
+function XrayBrowser:_whileReading(fn)
+    if not require("koassistant.ui.waiting").overPages(self.ui, fn) then
+        require("ui/trapper"):wrap(fn)
+    end
+end
+
 --- Unified Mentions: show X-Ray items in a chapter, all chapters, or specific chapter.
 --- @param chapter table|string|nil nil=current chapter, "all"=aggregate, table=specific chapter
 function XrayBrowser:showMentions(chapter)
@@ -7179,8 +7190,7 @@ function XrayBrowser:showMentions(chapter)
     UIManager:show(Notification:new{ text = notif_text })
 
     local self_ref = self
-    -- Trapper:wrap: a whole-book name-index pass may run in a subprocess
-    UIManager:scheduleIn(0.2, function() require("ui/trapper"):wrap(function()
+    UIManager:scheduleIn(0.2, function() self_ref:_whileReading(function()
         local XrayIndex = require("koassistant.xray.xray_index")
         local by_index = XrayIndex.supported(self_ref.ui.document)
         local text, chapter_title
@@ -7596,7 +7606,7 @@ function XrayBrowser:showChapterItemsAt(chapter)
     })
 
     local self_ref = self
-    UIManager:scheduleIn(0.2, function()
+    UIManager:scheduleIn(0.2, function() self_ref:_whileReading(function()
         local text = self_ref:_getChapterText(chapter)
 
         if not text or text == "" then
@@ -7654,7 +7664,7 @@ function XrayBrowser:showChapterItemsAt(chapter)
         end
 
         self_ref:navigateForward(title, items)
-    end)
+    end) end)
 end
 
 --- Build the Chapter Appearances tree and display it (slice 4 + TOC-mimic

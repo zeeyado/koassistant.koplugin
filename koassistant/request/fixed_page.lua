@@ -14,7 +14,10 @@ Two things stand between that and text:
 A part of the book that begins or ends at a heading is cut on the heading's page at the line it is
 printed on (FixedPage.between).
 
-No settings, no gate, no window: who may read the text is the caller's question.
+A long run of pages is read by a child process while the screen goes on (rangeText), where the code
+that asks can wait for it.
+
+No settings and no gate: who may read the text is the caller's question.
 
 @module koassistant.request.fixed_page
 ]]
@@ -338,14 +341,54 @@ function FixedPage.hasText(document, page)
     return ok and type(lines) == "table" and #lines > 1 and document.configurable.forced_ocr ~= 1
 end
 
--- KOReader's running clock, for the log
+-- KOReader's running clock, in milliseconds
 local function clock()
     local ok, time = pcall(require, "ui/time")
     return ok and type(time) == "table" and time.now and time.to_ms and time.to_ms(time.now()) or 0
 end
 
+--- For a child process, before it reads its first page: the file opened anew, for the child alone.
+--- A child shares the app's place in every file the app holds open, and MuPDF reads a PDF from its
+--- file all the time: when the app draws a page meanwhile, each gets the other's bytes, and what the
+--- app then takes for a damaged file it "repairs" for good (every page wrong until the book is
+--- opened again, B1069). KOReader's other engines keep what they read to themselves.
+--- @param document table KOReader's document, the child's own copy
+--- @return boolean false where it cannot be done: a PDF opened with a password, a text MuPDF lays
+---   out itself. The child then reads the app's file, which is safe only while nobody turns a page
+function FixedPage.ownFile(document)
+    if document.provider ~= "mupdf" then return true end
+    if document.is_reflowable then return false end
+    local ok, fresh = pcall(function() return require("ffi/mupdf").openDocument(document.file) end)
+    if not ok or not fresh or fresh:needsPassword() then return false end
+    -- (never let go of the shared one: closing it moves the app's place in the file)
+    FixedPage.shared_file = document._document
+    document._document = fresh
+    return true
+end
+
+-- The pages read last, per open document: a run can need the same ones twice (an update reads to
+-- the reader's place, then what is new), and the next run on the book most of them again
+local KEEP_BYTES = 2 * 1024 * 1024
+local kept = setmetatable({}, { __mode = "k" })
+local function keptText(document, page)
+    return kept[document] and kept[document].texts[page]
+end
+local function keepText(document, page, text)
+    -- (MuPDF lays such a text out anew with every font size)
+    if document.is_reflowable then return end
+    local of = kept[document] or { texts = {}, size = 0 }
+    kept[document] = of
+    if of.texts[page] or of.size + #text > KEEP_BYTES then return end
+    of.texts[page], of.size = text, of.size + #text
+end
+
+-- When the rest of a run goes to a child process, in milliseconds: once the app has read for SOON
+-- and the rest would take it LONG, or in a run nobody watches as much again
+local SOON, LONG = 300, 1000
+
 --- The text of a run of raw pages, a line break between two. The pages the reader has hidden are
---- left out, and a page that cannot be read costs its own text alone.
+--- left out, and a page that cannot be read costs its own text alone. In a run that can wait
+--- (Waiting.run) a long one is read by a child process, and the screen goes on.
 --- @param document table KOReader's document
 --- @param from_page number
 --- @param to_page number
@@ -356,21 +399,70 @@ end
 --- @return string
 function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto)
     local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
-    local function visibleText(page)
-        if has_hidden and document:getPageFlow(page) ~= 0 then return nil end
-        local got, ends_here = pageLines(document, page), page <= to_page
-        local begin = from and from.page == page and from.title
-        local stop = upto and upto.page == page and upto.title
-        if type(got) == "table" and (begin or stop) then
-            local kept, _found, stopped = FixedPage.between(got, begin, stop)
-            got, ends_here = kept, ends_here or stopped and #kept > 0
-        end
-        return ends_here and asText(got) or nil
+    local function hidden(page) return has_hidden and document:getPageFlow(page) ~= 0 end
+    -- the headings on a page that the text begins with or ends before
+    local function headings(page)
+        return from and from.page == page and from.title, upto and upto.page == page and upto.title
     end
     local pages, size, unread, why = {}, 0, 0, nil
+    local by_child, read_here = {}, 0
+    local function visibleText(page)
+        if hidden(page) then return nil end
+        local begin, stop = headings(page)
+        if begin or stop then
+            local got, ends_here = pageLines(document, page), page <= to_page
+            if type(got) == "table" then
+                local lines, _found, stopped = FixedPage.between(got, begin, stop)
+                got, ends_here = lines, ends_here or stopped and #lines > 0
+            end
+            return ends_here and asText(got) or nil
+        end
+        if page > to_page then return nil end
+        local text = by_child[page] or keptText(document, page)
+        if not text then
+            text = FixedPage.text(document, page)
+            read_here = read_here + 1
+            keepText(document, page, text)
+        end
+        return text
+    end
+    -- The whole pages from here on, read by a child process
+    local Waiting = package.loaded["koassistant.ui.waiting"]
+    local function readBeside(first)
+        local rest = {}
+        for page = first, to_page do
+            local begin, stop = headings(page)
+            if not (begin or stop or hidden(page) or keptText(document, page)) then rest[#rest + 1] = page end
+        end
+        local _ = require("koassistant.core.gettext")
+        local message = require("ffi/util").template(_("Reading pages %1–%2… (tap to cancel)"), from_page, to_page)
+        local done, texts = Waiting.beside(message, function()
+            if not FixedPage.ownFile(document) then return nil end
+            local read, bytes = {}, size
+            for _i, page in ipairs(rest) do
+                local ok, text = pcall(FixedPage.text, document, page)
+                if ok then
+                    read[page], bytes = text, bytes + #text
+                    if max_bytes and bytes >= max_bytes then break end
+                end
+            end
+            return read
+        end)
+        if not done or type(texts) ~= "table" then return end
+        by_child = texts
+        for page, text in pairs(texts) do keepText(document, page, text) end
+    end
+    local wait = Waiting and Waiting.canWait()
     local started = clock()
     local last_page = upto and upto.page == to_page + 1 and upto.page or to_page
     for page = from_page, last_page do
+        if wait and read_here > 0 then
+            local spent = clock() - started
+            if spent >= SOON and spent / read_here * (last_page - page + 1) >= (wait == "quiet" and SOON or LONG) then
+                wait = nil
+                readBeside(page)
+            end
+        end
         local ok, text = pcall(visibleText, page)
         if not ok then
             unread, why = unread + 1, text
@@ -383,8 +475,8 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto
     if unread > 0 then
         logger.warn("FixedPage: pages that could not be read:", unread, "of", last_page - from_page + 1, why)
     end
-    if #pages > 20 then  -- (the screen stands still while a long run is read)
-        logger.dbg("FixedPage: read", #pages, "pages,", size, "bytes, in", clock() - started, "ms")
+    if #pages > 20 then
+        logger.dbg("FixedPage: read", #pages, "pages,", size, "bytes, in", clock() - started, "ms,", read_here, "by the app")
     end
     return table.concat(pages, "\n")
 end

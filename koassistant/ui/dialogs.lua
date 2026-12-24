@@ -189,6 +189,8 @@ local function showRequestError(err_text, retry_fn, timeout, drop_offer)
             and (err_text:find(_("Request cancelled by user."), 1, true)
                 or err_text:find("Request cancelled by user.", 1, true)) then
         msg.timeout = timeout or 3
+        local prefix = _("Error: ")
+        if err_text:sub(1, #prefix) == prefix then msg.text = err_text:sub(#prefix + 1) end
     end
     UIManager:show(InfoMessage:new(msg))
 end
@@ -4072,6 +4074,22 @@ end
 handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, configuration, existing_history, plugin, additional_input, on_complete, book_metadata)
     -- Use passed configuration or fall back to global
     local config = configuration or CONFIGURATION
+
+    -- On a document of pages (a PDF, a DjVu) this is a run that can wait in its
+    -- middle: a long part of the text is read by a child process, behind a
+    -- message a tap cancels, or behind none in a run nobody watches (B956;
+    -- waiting.lua, FixedPage.rangeText)
+    if on_complete and require("koassistant.ui.waiting").overPages(ui, function()
+        handlePredefinedPrompt(prompt_type_or_action, highlightedText, ui, configuration, existing_history,
+            plugin, additional_input, on_complete, book_metadata)
+    end, {
+        on_cancel = function()
+            if config and config.features then dropDispatchTransients(config.features) end
+            on_complete(nil, _("Request cancelled by user."))
+        end,
+        quiet = config and config.features and config.features._background_request
+            and require("koassistant.xray.xray_auto").registerCancel or nil,
+    }) then return nil end
 
     -- Support both action object and prompt_type string
     -- This allows executeDirectAction to pass special actions (like translate) directly
@@ -10904,6 +10922,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     and not (library_toggle_on and (has_session_scan or has_permanent_folders))
                     and not (configuration.features.books_info and #configuration.features.books_info > 0)),
             callback = function()
+                -- A long part of a PDF is read beside the screen (B956); a tap on
+                -- the message leaves this window and what was typed as they are
+                if configuration.features._session_scope
+                        and require("koassistant.ui.waiting").overPages(ui_instance, send_button.callback) then
+                    return
+                end
                 -- A pick from Send's long-press (B345 step 3), set just before this
                 -- call: off the shared features at once, so no exit can leak it
                 local send_rv = configuration.features._send_run_variant

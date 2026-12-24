@@ -109,6 +109,7 @@ TestRunner:test("a cancel behind \"Error: \" or followed by the recovery hint is
     show("Error: Request cancelled by user.")
     show("Request cancelled by user.\n\nYour typed input was saved.", retry, 6)
     TestRunner:assertEqual(shown[1].timeout, 3)
+    TestRunner:assertEqual(shown[1].text, "Request cancelled by user.", "the reader's own cancel is no error")
     TestRunner:assertEqual(shown[2].timeout, 6)
 end)
 

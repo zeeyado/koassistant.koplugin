@@ -245,6 +245,8 @@ Text extraction sends actual book or document content to the AI, enabling featur
 - **Don't warn about truncated extractions**: when unchecked (the default), KOAssistant asks before it sends a text that is over one of the two limits. The question says which part would go (for example "from 50% to 100% of this document"; the beginning is what gets left out) and which limit is in the way, and offers **Cancel**, **Change the limit…** and **Send this part**. This setting is the way to turn the question off; the AI is always told which part it has, and a line above the answer in the chat window says so too.
 - **Don't warn about large extractions**: when unchecked (the default), a warning appears before sending a request with over 500K characters (~125K tokens) of extracted text, and below that size when the text likely exceeds the current model's known context window. Most models except Gemini will struggle at this size. The warning offers Cancel or Continue; this setting is the way to turn it off.
 
+**A long PDF or DjVu is read page by page**, which takes a while on an e-reader. A message stands on the screen meanwhile, **Reading pages 1–600… (tap to cancel)**: a tap ends the run before anything is sent. What KOAssistant builds behind the page (an X-Ray up to your current position, from scratch) reads without a message, and you read on.
+
 ### Background Features
 
 [Automatic X-Ray and X-Ray checkpoint builds](Using-X-Ray) extract text and spend tokens **without a per-request confirmation**, under a standing Allow for book text: the book's own value, Allow for all books, or a trusted provider. See [Background features](#background-features) above for how a book still on Ask is asked once.

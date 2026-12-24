@@ -1687,6 +1687,9 @@ function BookTools:searchBookAsync(args, on_done, on_tick)
 
     local child = function(pid, child_write_fd)
         if not pid or not child_write_fd then return end
+        -- (a page the app draws meanwhile: a PDF's file may not be read by two
+        -- at once, B1069)
+        pcall(function() require("koassistant.request.fixed_page").ownFile(self.ui.document) end)
         local ok, result = pcall(self.searchBook, self, args)
         if not ok then
             result = { ok = false, error = "search failed: " .. tostring(result) }

@@ -295,6 +295,170 @@ TestRunner:test("no child process: the message is closed (KOReader leaves it up)
     end)
 end)
 
+suite("a run that can wait in its middle")
+
+local standby = 0
+UIStub.preventStandby = function() standby = standby + 1 end
+UIStub.allowStandby = function() standby = standby - 1 end
+UIStub.nextTick = function(self, fn) self:scheduleIn(0, fn) end
+
+-- KOReader's helper as a run meets it: it leaves the run, and the app's loop goes on with it later
+-- (child.finish), or the stop it put on the widget does
+local function withChild(body)
+    local child = { runs = 0 }
+    withTrapper(function(task, widget)
+        if child.none then return false end
+        local co = coroutine.running()
+        widget.dismiss_callback = function() coroutine.resume(co, false) end
+        child.finish = function() return coroutine.resume(co, true) end
+        if not coroutine.yield() then return false end
+        child.runs = child.runs + 1
+        return true, task()
+    end, function() body(child) end)
+    TestRunner:assertEqual(standby, 0, "standby is allowed again")
+end
+local function readPages() return Waiting.beside("Reading pages 1–9… (tap to cancel)", function() return "the pages" end) end
+
+TestRunner:test("one that never waits: what it returned comes back, an error is raised where it was called", function()
+    TestRunner:assertEqual(Waiting.canWait(), nil, "no such run here")
+    local ok, text = readPages()
+    TestRunner:assertTrue(ok == false and text == nil, "and nothing to wait in: the caller reads by itself")
+    local got = table.pack(Waiting.run(function() return nil, Waiting.canWait(), nil end, {}))
+    TestRunner:assertEqual(got.n, 3)
+    TestRunner:assertEqual(got[2], "message")
+    local raised, err = pcall(Waiting.run, function() error({ code = 7 }) end, {})
+    TestRunner:assertTrue(raised == false and err.code == 7, "the error as it was raised")
+end)
+
+TestRunner:test("the run leaves in its middle, and goes on with what the child found", function()
+    withChild(function(child)
+        local order = {}
+        local back = table.pack(Waiting.run(function()
+            order[1] = "asked"
+            local ok, text = readPages()
+            order[2] = tostring(ok) .. " " .. text
+            return "nobody hears this"
+        end, { on_cancel = function() order[#order + 1] = "cancelled" end, still = function() return true end }))
+        TestRunner:assertEqual(back.n, 0, "the caller goes on at once")
+        TestRunner:assertEqual(#order, 1)
+        TestRunner:assertEqual(standby, 1, "no standby under the child")
+        TestRunner:assertTrue(shown[1].text_box.text:find("^Reading pages 1–9… %(tap to cancel%)\nElapsed: ") ~= nil, "a moving message")
+        TestRunner:assertTrue(child.finish())
+        TestRunner:assertEqual(order[2], "true the pages")
+        TestRunner:assertTrue(closed[1] == shown[1] and #shown == 1, "the message is gone")
+        TestRunner:assertEqual(runQueue(5), 0, "nothing is left over")
+        TestRunner:assertEqual(#order, 2)
+    end)
+end)
+
+TestRunner:test("a tap ends the run there, and says so from the app's loop", function()
+    withChild(function(child)
+        local order = {}
+        Waiting.run(function()
+            readPages()
+            order[#order + 1] = "went on"
+        end, { on_cancel = function() order[#order + 1] = "cancelled, wrapped: " .. tostring(coroutine.isyieldable()) end })
+        UIStub:close(shown[1]) -- the reader's tap
+        TestRunner:assertEqual(#order, 0, "not from inside the message's close")
+        runQueue(5)
+        TestRunner:assertEqual(table.concat(order, ", "), "cancelled, wrapped: false")
+        TestRunner:assertEqual(child.runs, 0)
+    end)
+end)
+
+TestRunner:test("no child process could start: the run does it itself and never left", function()
+    withChild(function(child)
+        child.none = true
+        local got = Waiting.run(function()
+            local ok = readPages()
+            return ok == false and "read here"
+        end, { on_cancel = function() error("no cancel") end })
+        TestRunner:assertEqual(got, "read here")
+        TestRunner:assertTrue(#shown == 1 and closed[1] == shown[1], "the message goes, and nobody is told of a child")
+    end)
+end)
+
+TestRunner:test("what it raises after the wait is raised in the app's loop (KOReader's helper drops it)", function()
+    withChild(function(child)
+        Waiting.run(function()
+            readPages()
+            error("no such field")
+        end, {})
+        child.finish()
+        local ok, err = pcall(runQueue, 5)
+        TestRunner:assertEqual(ok, false)
+        TestRunner:assertTrue(err:find("no such field", 1, true) ~= nil and err:find("traceback", 1, true) ~= nil, err)
+    end)
+end)
+
+TestRunner:test("what the run was about is gone when the child comes back", function()
+    withChild(function(child)
+        local order = {}
+        Waiting.run(function()
+            readPages()
+            order[#order + 1] = "went on"
+        end, { on_cancel = function() order[#order + 1] = "cancelled" end, still = function() return false end })
+        child.finish()
+        runQueue(5)
+        TestRunner:assertEqual(table.concat(order, ", "), "cancelled")
+    end)
+end)
+
+TestRunner:test("a run nobody watches: no message, and its stop goes to whoever keeps it", function()
+    withChild(function(child)
+        local order, stop, handed = {}, nil, 0
+        local function run()
+            Waiting.run(function()
+                TestRunner:assertEqual(Waiting.canWait(), "quiet")
+                order[#order + 1] = "got " .. tostring(select(2, readPages()))
+            end, { on_cancel = function() order[#order + 1] = "stopped" end,
+                quiet = function(fn) stop, handed = fn, handed + 1 end })
+        end
+        run()
+        TestRunner:assertEqual(#shown, 0, "no window")
+        local first_stop = stop
+        child.finish()
+        TestRunner:assertTrue(stop == nil and handed == 2, "taken back when the wait is over")
+        first_stop()
+        TestRunner:assertEqual(table.concat(order, ", "), "got the pages", "a stop that comes late does nothing")
+        run()
+        first_stop = stop
+        first_stop()
+        first_stop()
+        TestRunner:assertEqual(table.concat(order, ", "), "got the pages, stopped", "at once, as a request's own cancel, and once")
+        TestRunner:assertEqual(runQueue(5), 0)
+    end)
+end)
+
+TestRunner:test("what reads the open document waits only where its pages are read one by one", function()
+    withChild(function(child)
+        local ran, cancelled = 0, 0
+        local function read()
+            ran = ran + 1
+            TestRunner:assertEqual(Waiting.overPages({ document = { info = { has_pages = true } } }, error), false, "already in one")
+            readPages()
+            ran = ran + 100
+        end
+        local opts = { on_cancel = function() cancelled = cancelled + 1 end }
+        for _i, ui in ipairs({ false, {}, { document = {} }, { document = { info = { has_pages = false } } } }) do
+            TestRunner:assertEqual(Waiting.overPages(ui, read, opts), false)
+        end
+        TestRunner:assertEqual(ran, 0, "the caller goes on itself")
+        local ui = { document = { info = { has_pages = true } } }
+        TestRunner:assertEqual(Waiting.overPages(ui, read, opts), true)
+        child.finish()
+        TestRunner:assertEqual(ran, 101)
+        TestRunner:assertEqual(Waiting.overPages(ui, read), true)
+        ui.document = nil -- the book is closed meanwhile
+        child.finish()
+        TestRunner:assertEqual(ran, 102, "it goes on no further, and nobody asked to be told")
+        TestRunner:assertEqual(Waiting.overPages({ document = { info = { has_pages = true } } }, read, opts), true)
+        UIStub:close(shown[#shown])
+        runQueue(5)
+        TestRunner:assertEqual(cancelled, 1)
+    end)
+end)
+
 suite("every wait moves through this module")
 
 local function source(rel)

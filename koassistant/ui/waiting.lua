@@ -10,6 +10,10 @@ shows something that moves at this pace, built here once: the dots, the tick,
 the waiting line and the waiting message. A wait whose loop is blocked (a
 synchronous fetch) cannot move, and waits with no window are left as they are
 (the maintainer's ruling of 2026-11-17).
+
+Work that would block the loop goes to a child process: runInSubprocess for a
+task of its own, Waiting.run and beside for one long thing in the middle of a
+run (the pages of a long PDF).
 ]]
 
 local _ = require("koassistant.core.gettext")
@@ -194,18 +198,14 @@ function Waiting.message(opts)
     return widget
 end
 
---- A task run in a child process behind a waiting message that a tap cancels:
+--- A task in a child process behind the waiting message, which a tap closes:
 --- KOReader's Trapper:dismissableRunInSubprocess, with the message shown and
---- closed here. Call it inside Trapper:wrap (outside one KOReader runs the
---- task in this process). KOReader's helper answers "not completed" for the
---- reader's tap and, at once, when no child process could start, and then
---- leaves a caller's message on screen for good (it closes only a widget it
---- made itself). Here the message is closed either way, and where no child
---- started the reader is told that nothing ran.
---- @param text string the message's text (it says that a tap cancels)
---- @param task function run in the child; what it returns comes back serialized
---- @return boolean completed, any the task's first result
-function Waiting.runInSubprocess(text, task)
+--- closed here. KOReader's helper answers "not completed" for the reader's tap
+--- and, at once, when no child process could start, and then leaves a caller's
+--- message on screen for good (it closes only a widget it made itself). Here
+--- the two are told apart, and the message is closed either way.
+--- @return string "done", "stopped" or "none" (no child process started), any the task's first result
+local function inChild(text, task)
     local UIManager = uiManager()
     local info = Waiting.message{ text = text }
     -- A tap closes the message itself, and KOReader's helper returns from
@@ -223,14 +223,138 @@ function Waiting.runInSubprocess(text, task)
     -- KOReader's message runs its dismiss callback on any close: this one is done
     info.dismiss_callback = nil
     UIManager:close(info)
-    if not completed and not cancelled then
+    return completed and "done" or cancelled and "stopped" or "none", result
+end
+
+--- A task run in a child process behind a waiting message that a tap cancels.
+--- Call it inside Trapper:wrap (outside one KOReader runs the task in this
+--- process). Where no child started the reader is told that nothing ran.
+--- @param text string the message's text (it says that a tap cancels)
+--- @param task function run in the child; what it returns comes back serialized
+--- @return boolean completed, any the task's first result
+function Waiting.runInSubprocess(text, task)
+    local how, result = inChild(text, task)
+    if how == "none" then
         logger.warn("KOAssistant: no child process started for a background task")
-        UIManager:show(require("ui/widget/infomessage"):new{
+        uiManager():show(require("ui/widget/infomessage"):new{
             text = _("This could not be started just now. Try again in a moment."),
             timeout = 4,
         })
     end
-    return completed, result
+    return how == "done", result
+end
+
+-- A run that can wait in its middle (B956) ---------------------------------
+-- An action gathers, asks and sends in one go, and one thing in it can take
+-- long: the pages of a long PDF, read one by one. Such a run is a coroutine of
+-- its own: where the long thing comes a child process does it, the app's loop
+-- keeps turning, and the run goes on from there with what the child found.
+
+local runs = setmetatable({}, { __mode = "k" })
+local function currentRun()
+    return runs[coroutine.running() or false]
+end
+
+--- Whether the code that asks can wait here (Waiting.beside), and what the
+--- reader sees of it.
+--- @return string|nil "message", or "quiet" for a run nobody watches
+function Waiting.canWait()
+    local run = currentRun()
+    return run and (run.quiet and "quiet" or "message") or nil
+end
+
+--- Runs fn so that it can wait in its middle.
+--- @param fn function
+--- @param opts table { on_cancel = function: the run ended in a wait and goes
+---   on no further; still = function|nil, asked after a wait: false = what the
+---   run is about is gone, which ends it as a cancel does; quiet =
+---   function|nil: the wait shows no message, and this is handed the function
+---   that stops it when it begins, nil when it is over }
+--- @return any what fn returned; nothing when it had to wait (it goes on by itself)
+function Waiting.run(fn, opts)
+    local run = { on_cancel = opts.on_cancel, still = opts.still, quiet = opts.quiet }
+    local co = coroutine.create(function()
+        local got = table.pack(xpcall(fn, function(err)
+            run.err = err
+            return debug.traceback(tostring(err), 2)
+        end))
+        if run.waited and not got[1] then
+            -- KOReader's helper goes on with a run and drops what it raises:
+            -- raised in the app's loop, as when it never waited
+            uiManager():nextTick(function() error(got[2], 0) end)
+        end
+        return got
+    end)
+    runs[co] = run
+    local ok, got = coroutine.resume(co)
+    if coroutine.status(co) ~= "dead" then
+        run.waited = true
+        return
+    end
+    if not ok then error(got, 0) end
+    if not got[1] then error(run.err, 0) end
+    return (table.unpack or unpack)(got, 2, got.n)
+end
+
+--- In such a run: a task done by a child process while the screen goes on,
+--- behind a message a tap cancels. The cancel ends the run here: this never
+--- comes back, and on_cancel is called from outside it.
+--- @param text string the message's text (it says that a tap cancels)
+--- @param task function run in the child; what it returns comes back serialized
+--- @return boolean false where no child did it (not in such a run, or none could
+---   start): the caller does it itself
+--- @return any the task's first result
+function Waiting.beside(text, task)
+    local run = currentRun()
+    if not run then return false end
+    local UIManager = uiManager()
+    -- No taps for a while: the device must not go to standby under the child
+    UIManager:preventStandby()
+    local how, result
+    if run.quiet then
+        -- KOReader's helper takes any table for its widget and puts its stop there
+        local handle, stopped = {}, false
+        run.quiet(function()
+            if stopped or not handle.dismiss_callback then return end
+            stopped = true
+            handle.dismiss_callback()
+            if run.on_cancel then run.on_cancel() end
+        end)
+        local completed
+        completed, result = require("ui/trapper"):dismissableRunInSubprocess(task, handle)
+        handle.dismiss_callback = nil
+        run.quiet(nil)
+        how = completed and "done" or stopped and "stopped" or "none"
+    else
+        how, result = inChild(text, task)
+    end
+    UIManager:allowStandby()
+    if how == "none" then return false end
+    local gone = how == "done" and run.still and not run.still()
+    if how == "stopped" or gone then
+        -- (a quiet run's stop has told by itself)
+        if run.on_cancel and (gone or not run.quiet) then UIManager:nextTick(run.on_cancel) end
+        while true do coroutine.yield() end
+    end
+    return true, result
+end
+
+--- What reads the open document, run so that a long reading of its pages is
+--- waited for (FixedPage.rangeText asks): on a document of pages alone (a PDF,
+--- a DjVu), an EPUB's text comes in one piece. A document closed meanwhile
+--- ends the run.
+--- @param ui table
+--- @param fn function
+--- @param opts table|nil { on_cancel, quiet } (Waiting.run)
+--- @return boolean false when there is nothing to wait for (another kind of
+---   document, none open, or inside such a run): the caller goes on itself
+function Waiting.overPages(ui, fn, opts)
+    local document = ui and ui.document
+    if not (document and document.info and document.info.has_pages) or currentRun() then return false end
+    opts = opts or {}
+    Waiting.run(fn, { on_cancel = opts.on_cancel, quiet = opts.quiet,
+        still = function() return ui.document == document end })
+    return true
 end
 
 return Waiting
