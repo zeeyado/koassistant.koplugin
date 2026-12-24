@@ -206,9 +206,9 @@ TestRunner:test("the wiring: one add for both doors", function()
     TestRunner:assertTrue(viewer:sub(a, a + 200):find("local added, word = self:addToVocabulary()", 1, true) ~= nil)
     local popup = read("koassistant/ui/minimal_popup.lua")
     local b = assert(popup:find("viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(", 1, true))
-    local c = assert(popup:find("extra[#extra + 1] = { separator = true }", b, true))
-    TestRunner:assertTrue(popup:sub(b, c):find("local vocab = viewer.vocabularyRow and viewer:vocabularyRow()", 1, true) ~= nil,
-        "the popup's mark offers it among its one-off rows, above the double line")
+    local c = assert(popup:find("settings = opts.auto and function(", b, true))
+    TestRunner:assertTrue(popup:sub(b, c):find("rows[#rows + 1] = viewer.vocabularyRow and viewer:vocabularyRow()", 1, true) ~= nil,
+        "the popup's menu offers it among what is done once, before its switches")
 end)
 
 return TestRunner:summary()

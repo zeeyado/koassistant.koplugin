@@ -283,25 +283,24 @@ TestRunner:test("Save to Note held: the same two rows, from the note's own setti
     end
 end)
 
-TestRunner:test("the Minimal Popup's mark: the note's choices for this time, then the popup's own rows and doors alone", function()
+TestRunner:test("from the Minimal Popup's menu: what the note holds this time and what a tap saves, the way to the settings left to that menu", function()
     withRecorder(function(rec)
         local plugin = pluginWith({ translate_note_content = "qa" })
         local v = window("translate", plugin)
         local asked
         local mark = function(dialog) asked = dialog; return { x = 5, id = "mark" }, true end
-        v:saveToNote(true, { popup = true, anchor = mark, extra = {
-            { text = "Translate again with AI", callback = function() end },
-            { separator = true },
-            { text = "Popup font size: 20", callback = function() end },
-            { text = "Translate Settings…", callback = function() end },
-            { text = "Minimal Popup Settings…", callback = function() end },
-        } })
+        v:saveToNote(true, { popup = true, anchor = mark })
         eq(said(rec:top()), contentRows("Translation only", "Whole chat")
-            .. " | Edit before saving… | Translate again with AI | == | Popup font size: 20 | Translate Settings…"
-            .. " | Minimal Popup Settings… | Cancel", "no row more: the list stands beside the answer")
+            .. " | Edit before saving… | == | Always: Whole chat ▾ | Cancel")
         local list = rec:top()
         eq((list.anchor()).id, "mark", "the list hangs from the popup's mark")
         eq(asked, list, "which places a list by its size")
+        -- what a tap on the mark saves from now on, set where it is asked: the list says so at once
+        rec:tap("Always: Whole chat ▾")
+        rec:tap("Translation only")
+        eq(plugin.features.translate_note_content, "response")
+        ok(rec:has("Always: Translation only ▾"))
+        eq((rec:top().anchor()).id, "mark", "the list again, at the same place")
     end)
 end)
 

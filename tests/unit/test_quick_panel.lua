@@ -501,6 +501,64 @@ TestRunner:test("the caller's rows: one for a group ends that group, the others 
     TestRunner:assertEqual(ran, 1)
 end)
 
+TestRunner:test("one Settings row in a menu elsewhere: the panel's own buttons for it, with its values and its help (B1067)", function()
+    reset()
+    local p, store = plugin({ dictionary_in_popup = true })
+    local told = 0
+    local function row(id)
+        local entry = QuickPanel.entry(p, id)
+        TestRunner:assertEqual(entry.item, Schema:getItemById(id))
+        return QuickPanel.buttons(p, entry, function() told = told + 1 end)
+    end
+    -- a row of choices: side by side, the one in use marked; a pick writes the setting, then the menu is told
+    local shape = row("minimal_popup_style")
+    TestRunner:assertEqual(shape[1].text .. " + " .. shape[2].text, "● Floating box + ○ Footnote panel")
+    shape[1].callback()
+    TestRunner:assertEqual(store.features.minimal_popup_style, nil, "the one in use: nothing written")
+    TestRunner:assertEqual(told, 1)
+    shape[2].callback()
+    TestRunner:assertEqual(store.features.minimal_popup_style, "panel")
+    TestRunner:assertEqual(told, 2)
+    shape = row("minimal_popup_style")
+    TestRunner:assertEqual(shape[1].text .. " + " .. shape[2].text, "○ Floating box + ● Footnote panel")
+    -- a switch: one button, both ways
+    local switch = row("dict_popup_row")
+    TestRunner:assertEqual(#switch, 1)
+    TestRunner:assertEqual(switch[1].text, "Buttons in the Popup: Off")
+    TestRunner:assertEqual(switch[1].enabled, true)
+    switch[1].callback()
+    TestRunner:assertEqual(store.features.dict_popup_row, true)
+    TestRunner:assertEqual(row("dict_popup_row")[1].text, "Buttons in the Popup: On")
+    row("dict_popup_row")[1].callback()
+    TestRunner:assertEqual(store.features.dict_popup_row, false)
+    TestRunner:assertEqual(told, 4)
+    switch[1].hold_callback()
+    TestRunner:assertEqual(shown[1].text, Schema:getItemById("dict_popup_row").help_text, "a held button says what the Settings row's help says")
+    -- greyed where the Settings row is
+    store.features.dictionary_in_popup = false
+    TestRunner:assertEqual(row("dict_popup_row")[1].enabled, false)
+    TestRunner:assertEqual(QuickPanel.entry(p, "no_such_row"), nil)
+end)
+
+TestRunner:test("two buttons to a row where both have room, in their order; a long one has a row to itself (B1067)", function()
+    local function laid(...)
+        local entries = {}
+        for _i, text in ipairs({ ... }) do entries[#entries + 1] = { text = text } end
+        local out = {}
+        for _i, row in ipairs(QuickPanel.twoToARow(entries, function(text) return #text <= 5 end)) do
+            local cells = {}
+            for _j, b in ipairs(row) do cells[#cells + 1] = b.text end
+            out[#out + 1] = table.concat(cells, "+")
+        end
+        return table.concat(out, " ")
+    end
+    TestRunner:assertEqual(laid("a", "b", "c", "d"), "a+b c+d")
+    TestRunner:assertEqual(laid("a", "b", "c"), "a+b c", "the last one alone")
+    TestRunner:assertEqual(laid("a", "a long one", "b", "c"), "a a long one b+c", "none is moved past another")
+    TestRunner:assertEqual(laid("a long one", "b", "c"), "a long one b+c")
+    TestRunner:assertEqual(laid(), "")
+end)
+
 TestRunner:test("how a panel is used: a few sentences each, and a row of the gear that shows them", function()
     for _i, which in ipairs({ "settings", "actions" }) do
         local text = QuickPanel.helpText(which)
@@ -546,9 +604,14 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
     TestRunner:assertTrue(popup_src:find('self:settingsRow(_("Dictionary Settings…"), "dictionary_settings")', 1, true) ~= nil
         and popup_src:find('self:settingsRow(_("Translate Settings…"), "translate_settings")', 1, true) ~= nil,
         "the settings of what a popup shows, on their own screens")
-    TestRunner:assertTrue(dict_src:find("popup:settingsRows()", 1, true) ~= nil and dict_src:find("settingsRow(", 1, true) == nil,
-        "the dictionary popup's rows are the popup's own")
-    TestRunner:assertTrue(dict_src:find("showFeaturePanel", 1, true) == nil, "with no opener of its own")
+    TestRunner:assertTrue(popup_src:find("ipairs(self:settingsRows())", 1, true) ~= nil and dict_src:find("settingsRow", 1, true) == nil,
+        "the popup's one menu ends with them, the dictionary popup's too")
+    TestRunner:assertTrue(dict_src:find("showFeaturePanel", 1, true) == nil, "which has no opener of its own")
+    -- and no popup builds a menu of its own beside that one (B1067)
+    local _m, menus = popup_src:gsub('require%("ui/widget/buttondialog"%)', "")
+    TestRunner:assertEqual(menus, 1, "one menu in the popup's module")
+    TestRunner:assertTrue(dict_src:find("menu = function(popup) return menuOf(state, popup) end", 1, true) ~= nil,
+        "the dictionary popup hands its rows to it")
     -- the Minimal Popup's long-press screen is the same opener, its actions the panel's own rows
     local popup = main:match("function AskGPT:showMinimalPopupQuickSettings%(on_close%)(.-)\nend\n")
     TestRunner:assertTrue(popup ~= nil, "the Minimal Popup's screen is there")

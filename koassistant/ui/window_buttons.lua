@@ -513,12 +513,13 @@ function WindowButtons.widths(needs, signs, available, finger)
     return widths
 end
 
--- What a label needs across at a size, as KOReader's button draws it, with
--- the air beside it: measured once per label and size (a chat window is built
--- again at every reply). Nil where nothing can be measured.
+--- What a label needs across at a size, as KOReader's button draws it (not
+--- bold), with the air beside it: measured once per label and size (a chat
+--- window is built again at every reply), again on a screen of another size.
+-- @return number|nil pixels; nil where nothing can be measured
 local need_memo, need_memo_size = {}, 0
-local function needOf(text, size)
-    local key = size .. "\n" .. text
+function WindowButtons.needOf(text, size)
+    local key = size .. " " .. require("device").screen:scaleBySize(100) .. "\n" .. text
     if need_memo[key] then return need_memo[key] end
     local ok, need = pcall(function()
         local Size = require("ui/size")
@@ -554,7 +555,7 @@ function WindowButtons.fit(defs, width, icons)
         local needs, signs = {}, {}
         for i, def in ipairs(defs) do
             for _idx, word in ipairs(labelsOf(def)) do
-                local need = needOf(word, size)
+                local need = WindowButtons.needOf(word, size)
                 -- (nothing to measure with: the look of a row must never cost
                 -- the window; KOReader shares the row evenly then)
                 if not need then return size end

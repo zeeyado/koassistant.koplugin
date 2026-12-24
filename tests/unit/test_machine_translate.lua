@@ -425,7 +425,7 @@ TestRunner:test("a machine translation's window has no chat to go on with; With 
         "the chat's button is built only when no machine translated")
     TestRunner:assertEqual(select(2, block:gsub("expandToFullView", "")), 1)
     -- and the popup asks the window for the row
-    TestRunner:assertTrue(source("koassistant/ui/minimal_popup.lua"):find("viewer:translateAgainRow(close)", 1, true) ~= nil)
+    TestRunner:assertTrue(source("koassistant/ui/minimal_popup.lua"):find("viewer:translateAgainRow(function() popup:onClose() end)", 1, true) ~= nil)
 end)
 
 TestRunner:test("the dispatch decides who translates before it asks or gathers anything", function()

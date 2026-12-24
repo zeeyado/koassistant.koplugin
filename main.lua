@@ -6699,13 +6699,13 @@ function AskGPT:_showKeptNote(hl, index)
   end
   local rows = {
     { text = _("Edit note"), callback = function() HighlightNote.editExisting(ui, annotation) end },
-    { text = _("Open in KOReader's note window"), callback = function()
-      local i = place()
-      if i then hl._koassistant_original_showNote(hl, i) end
-    end },
     { text = _("Highlight menu"), callback = function()
       local i = place()
       if i then hl:showHighlightDialog(i) end
+    end },
+    { text = _("Open in KOReader's note window"), callback = function()
+      local i = place()
+      if i then hl._koassistant_original_showNote(hl, i) end
     end },
   }
   -- KOReader's own dictionary for a highlighted word (or a selection short

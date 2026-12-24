@@ -638,7 +638,10 @@ if S.check(n.popup ~= nil and n.popup.more ~= nil and n.popup.keep_mark ~= nil, 
         S.check(menu.title == INFO, "its title says where the answer came from")
         local m = menu.movable.dimen
         S.note(("the popup %d,%d %dx%d; the menu %d,%d %dx%d"):format(nf.x, nf.y, nf.w, nf.h, m.x, m.y, m.w, m.h))
-        S.check(math.abs((m.x + m.w) - (nf.x + nf.w)) <= 2, "the menu's far edge on the popup's")
+        -- (this answer is short, its popup narrow: the menu keeps a wide popup's place)
+        local side = math.floor(Screen:scaleBySize(MinimalPopup.SIDE) / 2)
+        S.check(m.x >= side and m.x + m.w <= Screen:getWidth() - side and m.x <= nf.x and m.x + m.w >= nf.x + nf.w,
+            "the menu stands clear of the screen's sides, as a wide popup does, the whole popup over it")
         S.check(math.abs(m.y - (nf.y + nf.h)) <= 2 or math.abs((m.y + m.h) - nf.y) <= 2,
             "under the popup, or over it: nothing of the note is covered")
         S.shot("popup_kept_note_menu")

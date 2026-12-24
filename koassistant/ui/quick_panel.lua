@@ -29,6 +29,10 @@ under a double line of their own, as a list of actions), and the foot: All
 Settings…, Close. A caller whose own window stands under the panel is told
 before the whole Settings screen opens (`on_settings`).
 
+One of these rows in a menu elsewhere: QuickPanel.entry and QuickPanel.buttons
+(the Minimal Popup's own menu, whose switches are these), or QuickPanel.row
+for a list's row alone.
+
 @module koassistant.ui.quick_panel
 ]]
 
@@ -142,6 +146,16 @@ local function openList(plugin, item, menu_item, on_done, anchor)
         QuickPanel.popupItems(items), not ticks, on_done, anchor)
 end
 
+--- One Settings row by its id, for a menu elsewhere (QuickPanel.buttons)
+-- @return table|nil { item = the schema's row, menu_item = it as the Settings menu shows it }
+function QuickPanel.entry(plugin, item_id)
+    local SettingsSchema = require("koassistant.ui.settings_schema")
+    local SettingsManager = require("koassistant.ui.settings_manager")
+    local item = SettingsSchema:getItemById(item_id)
+    local menu_item = item and SettingsManager:createMenuItem(plugin, item, SettingsSchema)
+    return menu_item and { item = item, menu_item = menu_item } or nil
+end
+
 --- One Settings row that opens a list, as a row of a menu elsewhere (a
 --- page's own setting in that page's menu, a button's in its long press): the
 --- words a panel shows for it, and its list.
@@ -150,10 +164,8 @@ end
 --   that names it otherwise), pick(on_done, anchor) }: on_done runs at every
 --   exit of the list, which hangs from `anchor` where one is given
 function QuickPanel.row(plugin, item_id)
-    local SettingsSchema = require("koassistant.ui.settings_schema")
-    local SettingsManager = require("koassistant.ui.settings_manager")
-    local item = SettingsSchema:getItemById(item_id)
-    local menu_item = item and SettingsManager:createMenuItem(plugin, item, SettingsSchema)
+    local entry = QuickPanel.entry(plugin, item_id)
+    local item, menu_item = entry and entry.item, entry and entry.menu_item
     if not (menu_item and (menu_item.sub_item_table or menu_item.sub_item_table_func)) then return nil end
     local text = QuickPanel.dialText(item, menu_item)
     return {
@@ -161,6 +173,26 @@ function QuickPanel.row(plugin, item_id)
         value = text:match("^.-: (.+)$") or text,
         pick = function(on_done, anchor) openList(plugin, item, menu_item, on_done, anchor) end,
     }
+end
+
+--- Buttons two to a row where both have room for their words there, else one:
+--- a menu's own rows, in their order. Pure but for `fits`.
+-- @param entries { { text, ... }, ... } ButtonTable entries
+-- @param fits function(text) -> boolean the words have room in half a row
+-- @return table rows
+function QuickPanel.twoToARow(entries, fits)
+    local rows, i = {}, 1
+    while i <= #entries do
+        local one, two = entries[i], entries[i + 1]
+        if two and fits(one.text) and fits(two.text) then
+            rows[#rows + 1] = { one, two }
+            i = i + 2
+        else
+            rows[#rows + 1] = { one }
+            i = i + 1
+        end
+    end
+    return rows
 end
 
 --- A screen's panel rows in their groups, without widgets: the rows the
@@ -197,6 +229,53 @@ end
 local function standIn(redraw)
     return setmetatable({ updateItems = function() redraw() end },
         { __index = function() return function() end end })
+end
+
+--- One Settings row as a panel's row of buttons: its choices side by side
+--- where it has them (QuickPanel.choices), else one button (dialText). A
+--- held button says what the Settings row's help says.
+-- @param entry { item, menu_item } (QuickPanel.entry, a row of QuickPanel.groups)
+-- @param redraw function() shows the panel again with the values as they are
+--   by then: after a tap, after the row's own list or spinner
+-- @return table ButtonTable entries
+function QuickPanel.buttons(plugin, entry, redraw)
+    local item, menu_item = entry.item, entry.menu_item
+    local help = menu_item.help_text and function()
+        UIManager:show(require("ui/widget/infomessage"):new{ text = menu_item.help_text })
+    end or nil
+    local choices = QuickPanel.choices(item, menu_item)
+    if choices then
+        local row = {}
+        for i, choice in ipairs(choices) do
+            row[i] = {
+                text = (choice.checked and "\u{25CF} " or "\u{25CB} ") .. choice.text,
+                callback = function()
+                    if not choice.checked then choice.pick() end
+                    redraw()
+                end,
+                hold_callback = help,
+            }
+        end
+        return row
+    end
+    return { {
+        text = QuickPanel.dialText(item, menu_item),
+        enabled = not menu_item.enabled_func or menu_item.enabled_func() ~= false,
+        callback = function()
+            if item.type == "toggle" then
+                menu_item.callback(nil)
+                redraw()
+            elseif menu_item.sub_item_table or menu_item.sub_item_table_func then
+                openList(plugin, item, menu_item, redraw)
+            elseif menu_item.callback then
+                -- a number's spinner, a row that runs something: the row's
+                -- own code, which redraws "its menu" when it is done
+                menu_item.callback(standIn(redraw))
+                if item.type == "action" then redraw() end
+            end
+        end,
+        hold_callback = help,
+    } }
 end
 
 --- Show a screen's panel.
@@ -236,48 +315,6 @@ function QuickPanel.show(plugin, screen_id, opts)
         QuickPanel.show(plugin, screen_id, opts)
         if Viewer._settleBelow then Viewer._settleBelow(above) end
     end
-    -- a held row says what its Settings row's help says
-    local function helpOf(menu_item)
-        if not menu_item.help_text then return nil end
-        return function()
-            UIManager:show(require("ui/widget/infomessage"):new{ text = menu_item.help_text })
-        end
-    end
-    local function choiceRow(entry, choices)
-        local row = {}
-        for i, choice in ipairs(choices) do
-            row[i] = {
-                text = (choice.checked and "\u{25CF} " or "\u{25CB} ") .. choice.text,
-                callback = function()
-                    if not choice.checked then choice.pick() end
-                    redraw()
-                end,
-                hold_callback = helpOf(entry.menu_item),
-            }
-        end
-        return row
-    end
-    local function dial(entry)
-        local item, menu_item = entry.item, entry.menu_item
-        return {
-            text = QuickPanel.dialText(item, menu_item),
-            enabled = not menu_item.enabled_func or menu_item.enabled_func() ~= false,
-            callback = function()
-                if item.type == "toggle" then
-                    menu_item.callback(nil)
-                    redraw()
-                elseif menu_item.sub_item_table or menu_item.sub_item_table_func then
-                    openList(plugin, item, menu_item, redraw)
-                elseif menu_item.callback then
-                    -- a number's spinner, a row that runs something: the row's
-                    -- own code, which redraws "its menu" when it is done
-                    menu_item.callback(standIn(redraw))
-                    if item.type == "action" then redraw() end
-                end
-            end,
-            hold_callback = helpOf(menu_item),
-        }
-    end
     -- the caller's rows, as button rows
     local grouped, loose, top = {}, {}, {}
     for _idx, row in ipairs(opts.rows and opts.rows(redraw, close) or {}) do
@@ -302,8 +339,7 @@ function QuickPanel.show(plugin, screen_id, opts)
     for _g, group in ipairs(groups) do
         if #buttons > 0 then buttons[#buttons + 1] = {} end
         for _idx, entry in ipairs(group) do
-            local choices = QuickPanel.choices(entry.item, entry.menu_item)
-            buttons[#buttons + 1] = choices and choiceRow(entry, choices) or { dial(entry) }
+            buttons[#buttons + 1] = QuickPanel.buttons(plugin, entry, redraw)
         end
         for _idx, row in ipairs(grouped[group.number] or {}) do buttons[#buttons + 1] = row end
         grouped[group.number] = nil

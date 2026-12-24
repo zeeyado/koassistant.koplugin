@@ -3677,8 +3677,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         end
         auto_switch = {
             text = function()
-                return (autoOn() and "\u{25CF} " or "\u{25CB} ")
-                    .. T(_("Auto-save %1 answers"), history.prompt_action or note_action)
+                return T(_("%1: %2"), T(_("Auto-save %1 answers"), history.prompt_action or note_action),
+                    autoOn() and _("On") or _("Off"))
             end,
             flip = function()
                 plugin:_toggleAutoNoteAction(note_action)

@@ -1314,24 +1314,21 @@ TestRunner:test("from the popup: a save says nothing and closes nothing, and han
     ok(got and got.created, "the popup gets the save's result")
     eq(lastNotice(rec), nil, "the popup's own tick says it")
     ok(UIManager:isWidgetShown(v))
-    -- a hold from the popup: the caller's rows under a double line, and its close before the editor
+    -- from the popup's menu: what the note holds this time, and the popup closes before the editor
     local closed = 0
-    local flipped = 0
-    v:saveToNote(true, {
-        popup = true,
-        before_edit = function() closed = closed + 1 end,
-        extra = { { separator = true }, { text = "Auto-save Translate answers", callback = function() flipped = flipped + 1 end } },
-    })
-    local top = rec:top()
-    eq(#top.buttons, 8, "four content rows, the editor row, the double line, the setting row, Cancel")
-    eq(#top.buttons[6], 0, "the double line: an empty row")
-    rec:tap("Auto-save Translate answers")
-    eq(flipped, 1)
-    v:saveToNote(true, { popup = true, before_edit = function() closed = closed + 1 end })
+    local function closing() closed = closed + 1 end
+    v:saveToNote(true, { popup = true, before_edit = closing })
+    eq(#rec:top().buttons, 6, "four content rows, the editor row, Cancel")
     eq(rec:top().anchor, nil, "no place given: the picker opens in the middle")
     rec:tap("Edit before saving…")
     eq(closed, 1, "the popup closes before KOReader's editor opens")
     eq(#r.adds + #r.edits, 1)
+    -- or that editor at once, with no list first
+    local picker_before = rec:top()
+    v:saveToNote("edit", { popup = true, before_edit = closing })
+    eq(closed, 2)
+    eq(#r.adds + #r.edits, 2)
+    eq(rec:top(), picker_before, "no list between")
     -- the picker opens where the popup says (its mark); the window's own opens at its button
     local handed
     local at_mark = function(dialog) handed = dialog; return "the mark's place", true end

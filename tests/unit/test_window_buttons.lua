@@ -332,6 +332,13 @@ TestRunner:test("a button gets the room of every label it shows while its window
     local first = built_buttons - before
     WindowButtons.fit(defsOf("Unheard of", "Quite new"), 333)
     TestRunner:assertTrue(first == 2 and built_buttons - before == 2, "remembered")
+    -- and again on a screen of another size, where its letters are of another size (B1067)
+    local screen = require("device").screen
+    local had = rawget(screen, "scaleBySize")
+    screen.scaleBySize = function(_self, n) return n * 2 end
+    WindowButtons.needOf("Unheard of", 16)
+    screen.scaleBySize = had
+    TestRunner:assertEqual(built_buttons - before, 3, "measured on that screen too")
 end)
 
 TestRunner:test("a window's rows have one look: the same size on all of them, not bold, whatever a row of names needs", function()

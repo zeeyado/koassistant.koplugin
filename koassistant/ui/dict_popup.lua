@@ -797,17 +797,12 @@ local function rowButtons(state, popup)
     return defs
 end
 
--- The rows that hang from the keep mark (a hold): one-offs above the double
--- line, settings under it: the popup's font size, the row of buttons (turned
--- on, or its list once there is one), then the doors to the dictionary's
--- settings and to the popup's own. What the row and its More… hold is not
--- here a second time: this menu is then what a window's gear is. (The doors
--- are the popup's rows and opener,
--- MinimalPopup:settingsRows, on the tiles' panels: closed, the entry is shown
--- again as the settings are by then, its name and its headword, or in
--- KOReader's own window where the popup was switched off there, `off` below).
--- A row closes the menu, then runs.
-local function menuRows(state, popup)
+-- The popup's own menu (a hold on the keep mark: MinimalPopup:openMenu, which
+-- adds the popup's shape and font size and the doors to the settings): what
+-- can be done once with the word, and the row of buttons switched on and off,
+-- with the way to its list while it is on. What the row and its More… hold is
+-- not here a second time: this menu is then what a window's gear is.
+local function menuOf(state, popup)
     local rows = {}
     local with_row = popup.button_table ~= nil
     if not with_row then
@@ -844,59 +839,23 @@ local function menuRows(state, popup)
             }
         end
     end
-    local settings = {}
-    local font = popup:fontRow()
-    if font then settings[#settings + 1] = font end
-    local viewer = state.viewer
-    if with_row then
-        local WindowButtons = require("koassistant.ui.window_buttons")
-        settings[#settings + 1] = {
-            text = T(_("%1…"), WindowButtons.listName("dictionary")),
-            callback = function() WindowButtons.arrange(popup) end,
-        }
-    elseif viewer and viewer.persistFeatureSetting then
-        settings[#settings + 1] = {
-            text = _("Show a row of buttons"),
-            callback = function()
-                viewer:persistFeatureSetting("dict_popup_row", true)
-                popup:reopen()
-            end,
-        }
-    end
-    for _idx, door in ipairs(popup:settingsRows()) do settings[#settings + 1] = door end
-    if #settings > 0 then
-        if #rows > 0 then rows[#rows + 1] = { separator = true } end
-        for _idx, row in ipairs(settings) do rows[#rows + 1] = row end
-    end
-    return rows
-end
-
-local function showMenu(state, popup, anchor)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dialog
-    local buttons = {}
-    for _idx, row in ipairs(menuRows(state, popup)) do
-        if row.separator then
-            buttons[#buttons + 1] = {}
-        else
-            buttons[#buttons + 1] = {{
-                text = row.text,
-                align = "left",
-                callback = function()
-                    UIManager:close(dialog)
-                    row.callback()
-                end,
-            }}
-        end
-    end
-    dialog = ButtonDialog:new{
+    return {
         title = state.from and state.from.dictionary or nil,
-        info_face = require("ui/font"):getFace("x_smallinfofont"),
-        buttons = buttons,
-        shrink_unneeded_width = true,
-        anchor = anchor and function() return anchor(dialog) end or nil,
+        rows = rows,
+        settings = function(again, _redraw, close)
+            local QuickPanel = require("koassistant.ui.quick_panel")
+            local switch = QuickPanel.entry(state.plugin, "dict_popup_row")
+            if not switch then return {} end
+            local row = QuickPanel.buttons(state.plugin, switch, again)
+            if with_row then
+                row[#row + 1] = { text = _("Choose Buttons…"), callback = function()
+                    close()
+                    require("koassistant.ui.window_buttons").arrange(popup)
+                end }
+            end
+            return { row }
+        end,
     }
-    UIManager:show(dialog)
 end
 
 -- A tap on a link of the shown entry. One that leads to another entry is
@@ -942,9 +901,7 @@ local function keepSpec(state)
                 set(false)
             end
         end,
-        menu = function(_set, _close, anchor, popup)
-            showMenu(state, popup, anchor)
-        end,
+        menu = function(popup) return menuOf(state, popup) end,
     }
 end
 
@@ -1050,7 +1007,7 @@ function DictPopup.show(state)
         -- look with nothing does)
         again = function(before)
             state.stay = count > 1 and type(before) == "table" and before.placed and before:placed() or nil
-            if DictPopup.show(state) then return true end
+            if DictPopup.show(state) then return true, state.popup end
             DictPopup.expand(state)
             return false
         end,

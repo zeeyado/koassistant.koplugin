@@ -46,9 +46,8 @@ its caller's): a plus until the answer is kept, a tick once it is, a bare
 sign inside the frame's foot corner (keepPlace). It takes no room: the frame
 is the size it is without the mark, and the sign's strokes lie in the blank
 the frame keeps beside and under its text. A tap on it keeps the answer or
-takes it back out; a hold opens its caller's choices while the finger still
-rests there, as a held button's do, and they hang from the popup's corner
-that holds the sign (menuAnchor), outside the frame: the answer stays whole.
+takes it back out; a hold opens the popup's menu while the finger still rests
+there, as a held button's does (openMenu, below).
 The sign is small; where a touch counts as the mark's is a finger wide on any
 screen (fingerSize, B801: KOReader's screen units follow a screen's width in
 pixels, and on a phone they come out over a quarter smaller than on an
@@ -95,17 +94,21 @@ window moves nothing: a swipe is the text's (it scrolls) or turns to the next
 answer, and what moves the box is a hold on white and a drag.
 
 A kept note shown again carries the other sign in the same corner (`more`,
-its caller's rows): a tap on the sign or anywhere inside the popup opens them
-as a menu that hangs from that corner, the popup left standing under it, and
-a row closes both before it runs. Such a popup may be taller (NOTE_CAP): it
-is read for itself, a new answer against its page.
+its caller's menu): a tap on the sign or anywhere inside the popup opens the
+menu, and a row that does something with the note closes the popup too. Such
+a popup may be taller (NOTE_CAP): it is read for itself, a new answer against
+its page.
 
-The menus that hang from that corner (the keep mark's choices, a kept note's
-menu, the dictionary popup's) end with their settings, under a double line:
-the popup's own font size (fontRow) and the doors to a feature's panel
-(settingsRows: the settings of what the popup shows, a dictionary entry or a
-translation, then the popup's own, B983; settingsRow, openSettings: the panel
-a hold on a Quick Settings tile shows, over the popup). The panel closed, what the popup shows is shown again as the settings are by then, in
+One menu for every popup with a sign (openMenu, B1067): it hangs from the
+popup's corner that holds the sign (menuAnchor), outside the frame where the
+screen has room for it, so the answer stays whole. First what is done once
+with what the popup shows, then the popup's switches, which take effect at
+once under the menu and go back the same way (its shape, its font size, its
+caller's own), then the doors to a feature's panel (settingsRows: the
+settings of what the popup shows, a dictionary entry or a translation, then
+the popup's own, B983; settingsRow, openSettings: the panel a hold on a Quick
+Settings tile shows, over the popup). After a switch and after that panel
+what the popup shows is shown again as the settings are by then (refresh), in
 the popup or, where the caller's `off` says they no longer put it there, in
 the window a tap inside opens; on to the whole Settings screen, the popup
 closes first.
@@ -166,13 +169,13 @@ local MinimalPopup = InputContainer:extend{
     on_close = nil,         -- dismissed without expanding
     on_gone = nil,          -- function(popup), on the next tick after ANY close but a reopen (a close by other code included)
     on_select = nil,        -- function(text, hold_duration, clear_highlight, boxes): a word or a passage held in the text
-    keep = nil,             -- { kept, toggle = function(set), menu = function(set, close, anchor) }: the mark that keeps the answer
-    more = nil,             -- { rows = { { text, callback } | { separator = true }, ... }, title }: a kept note's own menu
+    keep = nil,             -- { kept, toggle = function(set, popup), menu = function(popup) }: the mark that keeps the answer (openMenu: what menu returns)
+    more = nil,             -- { rows = { { text, callback } | { separator = true }, ... }, title }: a kept note's own menu (openMenu)
     cap_share = nil,        -- how tall the text may be, of the screen's height (CAP when nil)
     beside = nil,           -- true: never over the selection while there is room beside it (capBeside)
     viewer = nil,           -- the chat window the answer is drawn by (its settings: the popup's own font size)
-    again = nil,            -- function(): the same answer in a new popup (after a change of the font size)
-    off = nil,              -- function() -> boolean: the settings no longer show this in the popup (asked after its settings panel)
+    again = nil,            -- function(popup) -> shown, new popup: the same answer in a new popup (a setting of the popup's changed)
+    off = nil,              -- function() -> boolean: the settings no longer show this in the popup (asked after a change of one)
 }
 
 -- How tall the text may be, of the screen's height, before it scrolls: a new
@@ -205,6 +208,9 @@ MinimalPopup.BESIDE_LEAST = 0.12
 -- The popup's own font size (features.minimal_popup_font_size), in the chat
 -- window's units; unset = the chat window's
 MinimalPopup.FONT_MIN, MinimalPopup.FONT_MAX = 12, 32
+-- The words of the popup's own menu (openMenu), not bold: two buttons to a row
+-- have room for theirs at this size
+MinimalPopup.MENU_FONT = 17
 MinimalPopup.STYLES = { box = true, panel = true }
 -- The sign in the frame's foot corner (the keep mark, or a kept note's menu
 -- sign): its box and a finger's margin around it, in KOReader's screen units
@@ -1212,30 +1218,33 @@ function MinimalPopup:onKeepMark(pos)
     return pos.x >= z.x and pos.x <= z.x + z.w and pos.y >= z.y and pos.y <= z.y + z.h
 end
 
---- Where the mark's choices open, pure: the rectangle to hand KOReader as a
+--- Where the popup's menu opens, pure: the rectangle to hand KOReader as a
 --- window's anchor (MovableContainer puts a window's near edge on its anchor's,
---- under the anchor where there is room, else over it). The choices hang from
---- the popup's corner that holds the sign: their far edge on the popup's, under
+--- under the anchor where there is room, else over it). The menu hangs from
+--- the popup's corner that holds the sign: its far edge on the popup's, under
 --- the popup, or over it when no room is left under, so nothing of the answer
---- is covered while the reader picks what the note holds. A popup too tall for
---- either gets them right at the sign.
--- @param popup, sign rectangles on screen { x, y, w, h }
--- @param menu_w, menu_h the choices' own size
--- @return table { x, y, w, h }: as wide as the choices, so the window's near
+--- is covered. With room for it on neither side KOReader puts it at the foot
+--- of the screen or at its head, where it covers less of the popup. It never
+--- stands nearer to the screen's sides than a wide popup does: a one-word
+--- answer's popup is narrow, and a panel reaches both edges.
+-- @param popup the popup's rectangle on screen { x, y, w, h }
+-- @param menu_w the menu's width
+-- @param screen_w, side the screen's width, and what a wide popup leaves free on each side
+-- @return table { x, y, w, h }: as wide as the menu, so the window's near
 --   edge lands on x whichever way the interface runs
-function MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, screen_h, mirrored)
-    local span = sign
-    if popup.y + popup.h + menu_h <= screen_h or popup.y - menu_h >= 0 then span = popup end
+function MinimalPopup.menuAnchor(popup, menu_w, mirrored, screen_w, side)
+    local x = mirrored and popup.x or (popup.x + popup.w - menu_w)
+    if menu_w + 2 * side <= screen_w then x = math.max(side, math.min(x, screen_w - side - menu_w)) end
     return {
-        x = mirrored and popup.x or (popup.x + popup.w - menu_w),
-        y = span.y,
+        x = x,
+        y = popup.y,
         w = menu_w,
-        h = span.h,
+        h = popup.h,
     }
 end
 
---- KOReader's anchor for a window that belongs to the mark (its choices) or
---- to the foot line (the list of the answers): a function, called with that
+--- KOReader's anchor for a window that belongs to the mark (the popup's menu)
+--- or to the foot line (the list of the answers): a function, called with that
 --- window once its size is known (the chat window's picker hands it over). A
 --- new rectangle at every call (MovableContainer writes on the one it is
 --- given); `true` = under the anchor where there is room. A popup with no
@@ -1248,8 +1257,8 @@ function MinimalPopup:keepAnchor()
         local popup = self:region()
         local size = dialog and dialog.movable and dialog.movable.dimen
         if not (popup and popup.x and size and size.w and size.h) then return sign, true end
-        return Geom:new(MinimalPopup.menuAnchor(popup, sign, size.w, size.h, Screen:getHeight(),
-            BD.mirroredUILayout() == true)), true
+        return Geom:new(MinimalPopup.menuAnchor(popup, size.w, BD.mirroredUILayout() == true,
+            Screen:getWidth(), math.floor(Screen:scaleBySize(MinimalPopup.SIDE) / 2))), true
     end
 end
 
@@ -1277,56 +1286,108 @@ function MinimalPopup:setHighlighted(yes)
     if yes then SelectionMark.clear() else SelectionMark.show(self.ui, self.selection_data) end
 end
 
---- A kept note's menu (`more`): its caller's rows, hanging from the popup's
---- corner that holds the sign, as the keep mark's choices do, the popup left
---- standing under them. A row closes the menu and the popup, then runs: each
---- leads somewhere else (an editor, KOReader's own window) or takes the note
---- away.
-function MinimalPopup:openMore()
+--- The popup's own menu, one for every popup with a sign in its corner (B1067):
+--- a hold on the keep mark, a tap on a kept note's sign. It hangs from that
+--- corner, as wide as the widest box, the popup left standing, in three parts
+--- with a double line between them:
+--- - what is done once with what the popup shows, its caller's (`rows`): a tap
+---   closes the menu, then runs;
+--- - the popup's own switches: its shape and its font size, then its caller's
+---   (`settings`: the dictionary's row of buttons, an action's answers saved by
+---   themselves). A tap changes the setting at once, both ways in the same
+---   place, and the menu stays: what the popup shows is shown again as the
+---   settings are by then, under it;
+--- - the doors to settings (settingsRows).
+--- Two buttons to a row where the words have room. A held switch says what its
+--- Settings row's help says.
+--- The menu is its caller's table: `more`, or what keep.menu(popup) returns:
+--- { title = what the popup shows, in a few words,
+---   rows = { { text, callback, keep = the popup stays under what a kept
+---     note's row opens }, { separator = true }, ... },
+---   settings = function(again, redraw, close) -> rows of ButtonTable entries:
+---     again() after a change of what the popup shows, redraw() after one of
+---     the menu's words alone, close() for a button that leads elsewhere }
+-- @return table|nil the menu, shown
+function MinimalPopup:openMenu()
+    local menu = self.more or self.keep and self.keep.menu and self.keep.menu(self)
+    if not menu then return nil end
     local ButtonDialog = require("ui/widget/buttondialog")
+    local QuickPanel = require("koassistant.ui.quick_panel")
+    local popup = self
     local dialog
+    local function close() UIManager:close(dialog) end
+    local function again()
+        close()
+        local now = popup:refresh()
+        if now then now:openMenu() end
+    end
+    local function redraw()
+        close()
+        popup:openMenu()
+    end
+    -- half a row's room, for two buttons to a row
+    local width = Screen:getWidth() - Screen:scaleBySize(MinimalPopup.SIDE)
+    local half = math.floor((width - 2 * Size.border.window - 2 * Size.padding.button - Size.line.medium) / 2)
+    local needOf = require("koassistant.ui.window_buttons").needOf
+    local function fits(text)
+        local need = needOf(text, MinimalPopup.MENU_FONT)
+        return need ~= nil and need <= half
+    end
+
     local buttons = {}
-    for _idx, row in ipairs(self.more.rows) do
+    local function part(rows)
+        if #rows == 0 then return end
+        if #buttons > 0 then buttons[#buttons + 1] = {} end
+        for _idx, row in ipairs(rows) do buttons[#buttons + 1] = row end
+    end
+    local entries = {}
+    for _idx, row in ipairs(menu.rows or {}) do
         if row.separator then
-            buttons[#buttons + 1] = {}
+            part(QuickPanel.twoToARow(entries, fits))
+            entries = {}
         else
-            buttons[#buttons + 1] = {{
-                text = row.text,
-                align = "left",
-                callback = function()
-                    UIManager:close(dialog)
-                    -- `keep`: the row opens something to look at beside the
-                    -- note (KOReader's dictionary), so the popup stays under it
-                    if not row.keep then self:onClose() end
-                    row.callback()
-                end,
-            }}
+            entries[#entries + 1] = { text = row.text, callback = function()
+                close()
+                if popup.more and not row.keep then popup:onClose() end
+                row.callback()
+            end }
         end
     end
-    -- settings, last and under a double line: the popup's own font size and
-    -- the doors (what the note is, then the popup)
-    local settings = {}
-    local font = self:fontRow()
-    if font then settings[#settings + 1] = font end
-    for _idx, door in ipairs(self:settingsRows()) do settings[#settings + 1] = door end
-    if #settings > 0 then buttons[#buttons + 1] = {} end
-    for _idx, row in ipairs(settings) do
-        buttons[#buttons + 1] = {{
-            text = row.text,
-            align = "left",
-            callback = function()
-                UIManager:close(dialog)
-                row.callback()
-            end,
-        }}
+    part(QuickPanel.twoToARow(entries, fits))
+
+    local plugin = self.viewer and self.viewer._plugin
+    if plugin and plugin.settings and self.again then
+        local switches = {}
+        local shape = QuickPanel.entry(plugin, "minimal_popup_style")
+        if shape then switches[#switches + 1] = QuickPanel.buttons(plugin, shape, again) end
+        local font = self:fontRow(again)
+        if font then switches[#switches + 1] = { font } end
+        for _idx, row in ipairs(menu.settings and menu.settings(again, redraw, close) or {}) do
+            switches[#switches + 1] = row
+        end
+        part(switches)
     end
+    local doors = {}
+    for _idx, door in ipairs(self:settingsRows()) do
+        doors[#doors + 1] = { text = door.text, callback = function()
+            close()
+            door.callback()
+        end }
+    end
+    part(QuickPanel.twoToARow(doors, fits))
+    for _idx, row in ipairs(buttons) do
+        for _j, button in ipairs(row) do
+            button.font_size, button.font_bold = MinimalPopup.MENU_FONT, false
+        end
+    end
+
     local place = self:keepAnchor()
     dialog = ButtonDialog:new{
-        title = self.more.title,
-        -- the title is a note under the rows' own size (where the answers came from)
+        title = menu.title,
+        -- (small: it says what the popup shows, the rows are what is tapped)
         info_face = Font:getFace("x_smallinfofont"),
         buttons = buttons,
-        shrink_unneeded_width = true,
+        width = width,
         anchor = function() return place(dialog) end,
     }
     UIManager:show(dialog)
@@ -1402,7 +1463,7 @@ end
 
 function MinimalPopup:onTap(_arg, ges)
     if self.keep and self:onKeepMark(ges.pos) then
-        self.keep.toggle(function(kept) self:setKept(kept) end)
+        self.keep.toggle(function(kept) self:setKept(kept) end, self)
         return true
     end
     local step = self:onTurnArrow(ges.pos)
@@ -1413,7 +1474,7 @@ function MinimalPopup:onTap(_arg, ges)
     end
     if self.more and (self:onKeepMark(ges.pos)
             or (self.frame.dimen and ges.pos:intersectWith(self.frame.dimen))) then
-        self:openMore()
+        self:openMenu()
         return true
     end
     if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
@@ -1528,11 +1589,7 @@ end
 function MinimalPopup:onPopupHold(arg, ges)
     self.keep_held = (self.keep ~= nil or self.more ~= nil) and self:onKeepMark(ges.pos)
     if self.keep_held then
-        if self.more then
-            self:openMore()
-        else
-            self.keep.menu(function(kept) self:setKept(kept) end, function() self:onClose() end, self:keepAnchor(), self)
-        end
+        self:openMenu()
         return true
     end
     self.box_held, self.turn_held = nil, nil
@@ -1676,6 +1733,7 @@ end
 --- anything (no on_close: the window behind it stays built, the selection
 --- stays marked) and its layout is let go.
 -- @param again function(popup)|nil what shows the new one (the popup's own `again` when nil)
+-- @return boolean shown, and the new popup
 function MinimalPopup:reopen(again)
     again = again or self.again
     if not again then return false end
@@ -1683,6 +1741,22 @@ function MinimalPopup:reopen(again)
     UIManager:close(self)
     self:release()
     return again(self)
+end
+
+--- What the popup shows, shown again as the settings are by now: in the shape
+--- and at the size they say, or, where they no longer put it in the popup
+--- (`off`), in the window a tap inside opens
+-- @return table|nil the new popup
+function MinimalPopup:refresh()
+    if self.off and self.off() then
+        self:expand()
+        return nil
+    end
+    -- (the next popup takes this one's shape)
+    local style = MinimalPopup.liveFeatures(self.viewer).minimal_popup_style
+    self.style = MinimalPopup.STYLES[style] and style or "box"
+    local shown, popup = self:reopen()
+    return shown and popup or nil
 end
 
 --- The buttons' list, their row's switch or Button Icons changed (the windows'
@@ -1702,19 +1776,18 @@ function MinimalPopup:_rebuildWithThoseBelow()
     return true
 end
 
---- The row that sets the popup's own font size (B803), for the menus that
---- hang from its corner (the keep mark's choices, a kept note's menu): a
---- setting, so its place is under their double line. nil for a popup with no
---- chat window behind it.
+--- The row of the popup's menu that sets its own font size (B803). nil for a
+--- popup with no chat window behind it.
+-- @param after function() runs once another size is set
 -- @return table|nil { text, callback }
-function MinimalPopup:fontRow()
+function MinimalPopup:fontRow(after)
     local viewer = self.viewer
     if not (viewer and viewer.persistFeatureSetting and self.again) then return nil end
     local own = MinimalPopup.ownFontSize(MinimalPopup.liveFeatures(viewer))
     local popup = self
     return {
-        text = own and T(_("Popup font size: %1"), own) or _("Popup font size: as the chat window"),
-        callback = function() popup:askFontSize() end,
+        text = (own and T(_("Popup font size: %1"), own) or _("Popup font size: as the chat window")) .. " ▾",
+        callback = function() popup:askFontSize(after) end,
     }
 end
 
@@ -1725,8 +1798,9 @@ function MinimalPopup.liveFeatures(viewer)
     return features or (viewer and viewer.configuration and viewer.configuration.features) or {}
 end
 
---- The font size's spinner; a change shows the answer again at the new size
-function MinimalPopup:askFontSize()
+--- The font size's spinner, over the popup and its menu; a change shows the
+--- answer again at the new size (`after`; the popup alone without it)
+function MinimalPopup:askFontSize(after)
     local viewer = self.viewer
     if not viewer then return end
     local SpinWidget = require("ui/widget/spinwidget")
@@ -1735,7 +1809,7 @@ function MinimalPopup:askFontSize()
     local popup = self
     local function set(value)
         viewer:persistFeatureSetting("minimal_popup_font_size", value)
-        popup:reopen()
+        if after then after() else popup:refresh() end
     end
     UIManager:show(SpinWidget:new{
         title_text = _("Popup Font Size"),
@@ -1802,13 +1876,7 @@ function MinimalPopup:openSettings(screen_id)
     if not (plugin and plugin.showFeaturePanel) then return false end
     local popup = self
     return plugin:showFeaturePanel(screen_id or "minimal_popup_settings", {
-        on_close = function()
-            if popup.off and popup.off() then return popup:expand() end
-            -- (the shape as it is by then: the next popup takes this one's)
-            local style = MinimalPopup.liveFeatures(popup.viewer).minimal_popup_style
-            popup.style = MinimalPopup.STYLES[style] and style or "box"
-            popup:reopen()
-        end,
+        on_close = function() popup:refresh() end,
         on_settings = function() popup:onClose() end,
     }) ~= nil
 end
@@ -1959,12 +2027,11 @@ function MinimalPopup.showForResponse(opts)
             -- that window's Save to Note, on the popup's mark. `kept` = the
             -- save this answer is kept by, while it is
             local kept = opts.kept
-            local function save(set, pick, extra, close, anchor)
+            local function save(set, pick, popup)
                 viewer:saveToNote(pick, {
                     popup = true,
-                    extra = extra,
-                    before_edit = close,
-                    anchor = anchor,
+                    before_edit = popup and function() popup:onClose() end,
+                    anchor = popup and popup:keepAnchor(),
                     on_saved = function(saved)
                         kept = saved
                         set(true)
@@ -1974,46 +2041,43 @@ function MinimalPopup.showForResponse(opts)
             spec.keep = {
                 kept = kept ~= nil,
                 current = function() return kept end,
-                toggle = function(set)
-                    if not kept then return save(set, false) end
+                toggle = function(set, popup)
+                    if not kept then return save(set, false, popup) end
                     if viewer:dropNote(kept) then kept = nil end
                     set(kept ~= nil)
                 end,
-                menu = function(set, close, anchor)
-                    local extra = {}
-                    -- a one-off, above the double line: KOReader's own
-                    -- dictionary for the word this answer is about (the popup
-                    -- stays under KOReader's window)
-                    local native = viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(
+                menu = function(popup)
+                    local function set(now) popup:setKept(now) end
+                    -- what the note holds this time: the list a hold on that
+                    -- window's Save to Note opens; KOReader's note editor first
+                    local rows = {
+                        { text = _("Save to Note…"), callback = function() save(set, true, popup) end },
+                        { text = _("Edit before saving…"), callback = function() save(set, "edit", popup) end },
+                    }
+                    -- KOReader's own dictionary for the word this answer is
+                    -- about (the popup stays under KOReader's window), and the
+                    -- word into its Vocabulary builder, for a dictionary
+                    -- answer about a word (B827)
+                    rows[#rows + 1] = viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(
                         viewer:aboutWord(),
                         viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
-                    if native then extra[#extra + 1] = native end
-                    -- another: the word into KOReader's Vocabulary builder,
-                    -- for a dictionary answer about a word (B827)
-                    local vocab = viewer.vocabularyRow and viewer:vocabularyRow()
-                    if vocab then extra[#extra + 1] = vocab end
-                    -- another one-off: a machine translation again by the AI
-                    -- model (the popup closes, the new answer takes its place)
-                    local again = viewer.translateAgainRow and viewer:translateAgainRow(close)
-                    if again then extra[#extra + 1] = again end
-                    -- settings, under the double line: this action's answers
-                    -- saved automatically from now on (this one too), the
-                    -- popup's own font size, the doors to the settings of what
-                    -- it shows and to its own
-                    local font = spec.popup and spec.popup:fontRow()
-                    local doors = spec.popup and spec.popup:settingsRows() or {}
-                    if opts.auto or font or #doors > 0 then extra[#extra + 1] = { separator = true } end
-                    if opts.auto then
-                        extra[#extra + 1] = {
-                            text = opts.auto.text(),
-                            callback = function()
-                                if opts.auto.flip() and not kept then save(set, false) end
-                            end,
-                        }
-                    end
-                    if font then extra[#extra + 1] = font end
-                    for _idx, door in ipairs(doors) do extra[#extra + 1] = door end
-                    save(set, true, #extra > 0 and extra or nil, close, anchor)
+                    rows[#rows + 1] = viewer.vocabularyRow and viewer:vocabularyRow()
+                    -- a machine translation again by the AI model (the popup
+                    -- closes, the new answer takes its place)
+                    rows[#rows + 1] = viewer.translateAgainRow
+                        and viewer:translateAgainRow(function() popup:onClose() end)
+                    return {
+                        title = opts.history and opts.history.prompt_action,
+                        rows = rows,
+                        -- this action's answers saved by themselves from now
+                        -- on, this one too
+                        settings = opts.auto and function(_again, redraw)
+                            return { { { text = opts.auto.text(), callback = function()
+                                if opts.auto.flip() and not kept then save(set, false, popup) end
+                                redraw()
+                            end } } }
+                        end or nil,
+                    }
                 end,
             }
         end
@@ -2051,7 +2115,6 @@ function MinimalPopup.showForResponse(opts)
     end
     if opts.beside ~= nil then spec.beside = opts.beside end
     local popup = MinimalPopup:new(spec)
-    spec.popup = popup
     if opts.only_if_fits and popup:hasOverflow() then
         popup:release()  -- constructed but never shown
         return false

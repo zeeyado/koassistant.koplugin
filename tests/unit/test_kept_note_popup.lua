@@ -175,7 +175,7 @@ TestRunner:test("the note's menu: KOReader's buttons and its window, each on the
     local words = {}
     for i, entry in ipairs(opts.rows) do words[i] = entry.separator and "--" or entry.text end
     TestRunner:assertEqual(table.concat(words, " | "),
-        "Edit note | Open in KOReader's note window | Highlight menu | -- | Delete note | Delete highlight",
+        "Edit note | Highlight menu | Open in KOReader's note window | -- | Delete note | Delete highlight",
         "what leads on first, what takes away last and apart")
     TestRunner:assertEqual(opts.on_expand, nil, "a tap inside is the menu, not a window")
     -- the reader's list changed while the popup stood (a highlight made above this one)
@@ -224,7 +224,7 @@ TestRunner:test("a highlighted word's menu also opens KOReader's dictionary, wit
     local words = {}
     for i, entry in ipairs(opts.rows) do words[i] = entry.separator and "--" or entry.text end
     TestRunner:assertEqual(table.concat(words, " | "),
-        "Edit note | Open in KOReader's note window | Highlight menu | Open KOReader's dictionary | -- | Delete note | Delete highlight")
+        "Edit note | Highlight menu | Open in KOReader's note window | Open KOReader's dictionary | -- | Delete note | Delete highlight")
     local door = row(opts, "Open KOReader's dictionary")
     TestRunner:assertEqual(door.keep, true, "the popup stays under KOReader's window")
     door.callback()

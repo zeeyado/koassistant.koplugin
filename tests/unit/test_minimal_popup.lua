@@ -203,7 +203,7 @@ end
 
 -- KOReader's Widget:new runs init; the mock's class stub does not
 local real_new, real_show = MinimalPopup.new, UIManager.show
-local shown
+local shown, on_page  -- the window shown last, and the popup shown last (a menu stands over it)
 local function withWidgets(fn)
     MinimalPopup.new = function(self, o)
         local p = real_new(self, o)
@@ -211,8 +211,11 @@ local function withWidgets(fn)
         p:init()
         return p
     end
-    UIManager.show = function(_self, w) shown = w end
-    shown, built = nil, {}
+    UIManager.show = function(_self, w)
+        shown = w
+        if w.frame then on_page = w end
+    end
+    shown, on_page, built = nil, nil, {}
     local ok, err = pcall(fn)
     MinimalPopup.new, UIManager.show = real_new, real_show
     if not ok then error(err, 0) end
@@ -692,57 +695,74 @@ TestRunner:test("the chat window does with a selection made elsewhere what it do
 end)
 
 -- ── The keep mark ───────────────────────────────────────────────────────────
-TestRunner:test("where the mark's choices open: outside the popup, their far edge on the popup's, under it or over it", function()
+TestRunner:test("where the popup's menu opens: outside the popup, its far edge on the popup's, under it or over it", function()
     -- KOReader's own rule for an anchored window, as MovableContainer:ensureAnchor has it
     -- (the caller prefers under): where the window's top-left corner lands
-    local function koreader(a, w, h, screen_w, screen_h, mirrored)
+    local W, H = 1072, 1448
+    local function koreader(a, w, h, mirrored)
         local left = mirrored and (a.x + a.w - w) or a.x
-        if left < 0 then left = 0 elseif left + w > screen_w then left = screen_w - w end
-        local above, below = a.y - h, screen_h - (a.y + a.h + h)
+        if left < 0 then left = 0 elseif left + w > W then left = W - w end
+        local above, below = a.y - h, H - (a.y + a.h + h)
         local top
         if below >= 0 then top = a.y + a.h
         elseif above >= 0 then top = a.y - h
         elseif above >= below then top = 0
-        else top = screen_h - h end
+        else top = H - h end
         return left, math.max(top, 0)
     end
-    local W, H = 1072, 1448
+    -- what a wide popup leaves free on each side of this screen
+    local SIDE = 71
     local menu_w, menu_h = 584, 699
-    -- a box under a selected line near the page's top: the sign in its foot corner
-    local popup = { x = 24, y = 282, w = 1024, h = 145 }
-    local sign = { x = 1005, y = 382, w = 40, h = 40 }
-    local a = MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, H, false)
-    local left, top = koreader(a, menu_w, menu_h, W, H, false)
-    TestRunner:assertEqual(left + menu_w, popup.x + popup.w, "the choices' right edge is the popup's: nothing sticks out past it")
+    local function opens(popup, w, mirrored)
+        return koreader(MinimalPopup.menuAnchor(popup, w or menu_w, mirrored == true, W, SIDE), w or menu_w, menu_h, mirrored)
+    end
+    -- a box under a selected line near the page's top
+    local popup = { x = 71, y = 282, w = 929, h = 145 }
+    local left, top = opens(popup)
+    TestRunner:assertEqual(left + menu_w, popup.x + popup.w, "the menu's right edge is the popup's: nothing sticks out past it")
     TestRunner:assertEqual(top, popup.y + popup.h, "under the popup: the answer stays whole")
     -- a box over a line at the page's foot: no room under, so over the popup, not over its text
-    popup = { x = 24, y = 1155, w = 1024, h = 145 }
-    sign = { x = 1005, y = 1255, w = 40, h = 40 }
-    a = MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, H, false)
-    left, top = koreader(a, menu_w, menu_h, W, H, false)
+    popup = { x = 71, y = 1155, w = 929, h = 145 }
+    left, top = opens(popup)
     TestRunner:assertEqual(left + menu_w, popup.x + popup.w)
     TestRunner:assertEqual(top + menu_h, popup.y, "over the popup: its foot on the popup's head")
-    -- the panel at the foot of the screen, from edge to edge
-    popup = { x = 0, y = 1307, w = 1072, h = 141 }
-    sign = { x = 1032, y = 1406, w = 40, h = 40 }
-    a = MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, H, false)
-    left, top = koreader(a, menu_w, menu_h, W, H, false)
-    TestRunner:assertEqual(left + menu_w, W)
-    TestRunner:assertEqual(top + menu_h, popup.y)
-    -- a popup too tall for either: right at the sign, over it
-    popup = { x = 24, y = 595, w = 1024, h = 705 }
-    sign = { x = 1005, y = 1255, w = 40, h = 40 }
-    a = MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, H, false)
-    left, top = koreader(a, menu_w, menu_h, W, H, false)
+    -- a popup too tall for either: at the screen's edge where it covers less of the popup.
+    -- A long answer high on the page: the foot of the screen, the answer's head stays readable
+    popup = { x = 71, y = 200, w = 929, h = 705 }
+    left, top = opens(popup)
     TestRunner:assertEqual(left + menu_w, popup.x + popup.w)
-    TestRunner:assertEqual(top + menu_h, sign.y, "its foot on the sign's head")
-    -- an interface that runs right to left: the sign is in the left corner, the choices' left edge on the popup's
-    popup = { x = 24, y = 282, w = 1024, h = 145 }
-    sign = { x = 27, y = 382, w = 40, h = 40 }
-    a = MinimalPopup.menuAnchor(popup, sign, menu_w, menu_h, H, true)
-    left, top = koreader(a, menu_w, menu_h, W, H, true)
+    TestRunner:assertEqual(top + menu_h, H, "at the foot of the screen")
+    TestRunner:assertTrue(top > popup.y + 0.7 * popup.h, "and most of the answer stands above it")
+    -- the same low on the page: the head of the screen
+    popup = { x = 71, y = 595, w = 929, h = 705 }
+    left, top = opens(popup)
+    TestRunner:assertEqual(top, 0, "at the head of the screen")
+    TestRunner:assertTrue(top + menu_h - popup.y < 0.3 * popup.h, "a little of the answer's head under it")
+    -- an interface that runs right to left: the sign is in the left corner, the menu's left edge on the popup's
+    popup = { x = 72, y = 282, w = 929, h = 145 }
+    left, top = opens(popup, nil, true)
     TestRunner:assertEqual(left, popup.x)
     TestRunner:assertEqual(top, popup.y + popup.h)
+    -- a menu as wide as the popup, the usual case: edge on edge
+    TestRunner:assertEqual(opens({ x = 71, y = 282, w = 929, h = 145 }, 929), 71)
+    TestRunner:assertEqual(opens({ x = 72, y = 282, w = 929, h = 145 }, 929), 72)
+    -- never nearer to the screen's sides than a wide popup stands: a one-word
+    -- answer's narrow popup, and the panel at the foot of the screen from edge to edge
+    for _i, mirrored in ipairs({ false, true }) do
+        for _j, narrow in ipairs({ { x = 71, y = 282, w = 180, h = 90 }, { x = 446, y = 282, w = 180, h = 90 }, { x = 820, y = 282, w = 180, h = 90 } }) do
+            left = opens(narrow, 929, mirrored)
+            TestRunner:assertTrue(left == 71 or left == 72, "the wide menu stands where a wide popup does: " .. left)
+        end
+        popup = { x = 0, y = 1307, w = 1072, h = 141 }
+        left, top = opens(popup, nil, mirrored)
+        TestRunner:assertEqual(mirrored and left or W - left - menu_w, SIDE, "a panel's menu, at the side of its sign")
+        TestRunner:assertEqual(top + menu_h, popup.y, "over the panel")
+    end
+    left = opens({ x = 820, y = 282, w = 180, h = 90 })
+    TestRunner:assertEqual(left + menu_w, 1000, "a narrower one still hangs from the popup's corner")
+    -- a window too wide for the margins keeps KOReader's own rule: on the screen
+    left = opens({ x = 71, y = 282, w = 180, h = 90 }, 1000)
+    TestRunner:assertEqual(left, 0)
 end)
 
 TestRunner:test("where the keep mark sits: inside the frame's foot corner, flush with its inner edge", function()
@@ -821,7 +841,7 @@ local function keepingViewer(calls, needs)
         canKeepNote = function() return calls.can ~= false end,
         aboutWord = function(self) return self.original_highlighted_text end,
         saveToNote = function(_self, pick, opts)
-            calls[#calls + 1] = { what = pick and "pick" or "save", opts = opts }
+            calls[#calls + 1] = { what = pick and "pick" or "save", pick = pick, opts = opts }
             if not pick and opts.on_saved then opts.on_saved({ created = true, text = "x" }) end
         end,
         dropNote = function(_self, saved)
@@ -980,39 +1000,97 @@ TestRunner:test("an answer saved automatically arrives ticked; a tap takes that 
     end)
 end)
 
-TestRunner:test("a hold on the mark opens the chat window's choices at once, with the switch for saving automatically", function()
+-- The popup's one menu (B1067; the maintainer, 2026-12-24: "i was able to long press the + and pick show
+-- a row of buttons, but then removing that is in a different place completely, with a lot of presses to
+-- access. basically a nice unified pop up menu there that has sensible toggles is nice")
+
+-- A chat window that knows the plugin: its settings as the Settings rows read
+-- and write them, and what was asked of its panel opener
+local function pluginOf(features, panels)
+    local store = { features = features }
+    return {
+        settings = {
+            data = store,
+            readSetting = function(_self, key) return store[key] end,
+            saveSetting = function(_self, key, value) store[key] = value end,
+            flush = function() end,
+        },
+        updateConfigFromSettings = function() end,
+        showFeaturePanel = function(_self, screen_id, opts)
+            panels[#panels + 1] = { id = screen_id, opts = opts }
+            return {}
+        end,
+    }
+end
+local function menuViewer(calls, features, panels, more)
+    local viewer = keepingViewer(calls)
+    viewer._plugin = pluginOf(features, panels or {})
+    viewer.persistFeatureSetting = function(_self, key, value) features[key] = value end
+    for k, v in pairs(more or {}) do viewer[k] = v end
+    return viewer
+end
+
+-- What a menu says: its rows one after another ("==" the double line), the
+-- buttons of one row side by side
+local function said(menu)
+    local out = {}
+    for _i, row in ipairs(menu.buttons) do
+        local texts = {}
+        for _j, b in ipairs(row) do texts[#texts + 1] = b.text end
+        out[#out + 1] = #row == 0 and "==" or table.concat(texts, " + ")
+    end
+    return table.concat(out, " | ")
+end
+-- A tap on the menu's button that reads so
+local function tapOn(menu, text)
+    for _i, row in ipairs(menu.buttons) do
+        for _j, b in ipairs(row) do
+            if b.text == text then return b.callback() end
+        end
+    end
+    error("no button '" .. text .. "' in: " .. said(menu), 2)
+end
+
+local SHAPE_BOX = "● Floating box + ○ Footnote panel"
+local SHAPE_PANEL = "○ Floating box + ● Footnote panel"
+local SIZE_ROW = "Popup font size: as the chat window ▾"
+
+TestRunner:test("a hold on the mark opens the popup's menu at once: what is done once, its switches, the settings", function()
     withWidgets(function()
-        local calls = {}
-        local flips, on = 0, false
-        local closed = 0
-        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer(calls),
+        local calls, features = {}, {}
+        local flips, on, closed = 0, false, 0
+        local answer = history("An answer.")
+        answer.prompt_action = "Translate"
+        MinimalPopup.showForResponse({ history = answer, viewer = menuViewer(calls, features),
             on_close = function() closed = closed + 1 end,
             auto = {
-                text = function() return on and "● Auto-save Translate answers" or "○ Auto-save Translate answers" end,
+                text = function() return "Auto-save Translate answers: " .. (on and "On" or "Off") end,
                 flip = function() flips = flips + 1; on = not on; return on end,
             } })
         local p = shown
         painted(p)
         TestRunner:assertEqual(p:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) }), true, "the hold is the mark's")
-        TestRunner:assertEqual(#calls, 1, "the choices open while the finger still rests there, not when it is lifted")
-        TestRunner:assertEqual(calls[1].what, "pick")
-        -- they open from the popup's corner that holds the sign: KOReader's anchor, worked out
-        -- from the choices' own size once their window has one (a box at 100,100, 600 by 200,
-        -- on a screen 600 tall: choices 300 by 250 fit under it)
-        local where, below = calls[1].opts.anchor({ movable = { dimen = { w = 300, h = 250 } } })
-        TestRunner:assertEqual(where.x, 100 + 600 - 300, "the choices' far edge on the popup's")
+        local menu = shown
+        TestRunner:assertTrue(menu ~= p, "the menu opens while the finger still rests there, not when it is lifted")
+        TestRunner:assertEqual(#calls, 0, "and nothing is saved yet")
+        TestRunner:assertEqual(menu.title, "Translate", "what the popup shows")
+        TestRunner:assertEqual(said(menu), "Save to Note… | Edit before saving… | == | " .. SHAPE_BOX .. " | " .. SIZE_ROW
+            .. " | Auto-save Translate answers: Off | == | Minimal Popup Settings…")
+        TestRunner:assertEqual(menu.width, Screen:getWidth() - MinimalPopup.SIDE, "as wide as the widest box")
+        -- it hangs from the popup's corner that holds the sign: KOReader's anchor, worked out
+        -- from the menu's own size once its window has one (a box at 100,100, 600 by 200)
+        menu.movable = { dimen = { w = 300, h = 250 } }
+        local where, below = menu.anchor()
+        TestRunner:assertEqual(where.x, 100 + 600 - 300, "the menu's far edge on the popup's")
         TestRunner:assertEqual(where.w, 300)
-        TestRunner:assertEqual(where.y, 100, "the popup's own height: the choices go under it or over it")
+        TestRunner:assertEqual(where.y, 100, "the popup's own height: the menu goes under it or over it")
         TestRunner:assertEqual(where.h, 200)
         TestRunner:assertEqual(below, true, "under it where there is room")
-        TestRunner:assertTrue(calls[1].opts.anchor({ movable = { dimen = { w = 300, h = 250 } } }) ~= where,
+        TestRunner:assertTrue(menu.anchor() ~= where,
             "a rectangle of its own at every call (KOReader writes on the one it is given)")
-        -- choices too tall to stand under or over the popup: right at the sign
-        where = calls[1].opts.anchor({ movable = { dimen = { w = 300, h = 450 } } })
-        TestRunner:assertEqual(where.y, SIGN.y)
-        TestRunner:assertEqual(where.h, SIDE)
         -- a window whose size is not known yet: the sign's own rectangle
-        where, below = calls[1].opts.anchor()
+        menu.movable = nil
+        where, below = menu.anchor()
         TestRunner:assertEqual(where.x, SIGN.x)
         TestRunner:assertEqual(where.y, SIGN.y)
         TestRunner:assertEqual(where.w, SIDE)
@@ -1020,68 +1098,146 @@ TestRunner:test("a hold on the mark opens the chat window's choices at once, wit
         -- what follows of that hold is swallowed, and opens nothing more
         TestRunner:assertEqual(p:onPopupHoldPan(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) }), true)
         TestRunner:assertEqual(p:onPopupHoldRelease(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) }), true)
-        TestRunner:assertEqual(#calls, 1)
-        local extra = calls[1].opts.extra
-        TestRunner:assertEqual(extra[1].separator, true, "a setting sits under the double line")
-        TestRunner:assertEqual(extra[2].text, "○ Auto-save Translate answers")
-        -- turned on: this answer is kept too
-        extra[2].callback()
-        TestRunner:assertEqual(flips, 1)
-        TestRunner:assertEqual(calls[2].what, "save")
-        TestRunner:assertEqual(p.kept, true)
-        -- the editor closes the popup first
-        calls[1].opts.before_edit()
+        TestRunner:assertEqual(shown, menu)
+        -- what goes into the note: the chat window's own list, over the popup, at its corner
+        tapOn(menu, "Save to Note…")
+        TestRunner:assertEqual(calls[1].pick, true, "the window's list of what to save")
+        TestRunner:assertEqual(calls[1].opts.popup, true)
+        TestRunner:assertEqual(calls[1].opts.anchor().x, SIGN.x, "which hangs from the same corner")
+        TestRunner:assertEqual(calls[1].opts.extra, nil, "and is that list alone")
+        TestRunner:assertEqual(closed, 0, "the popup stays under it")
+        -- edited first: KOReader's note editor at once, the popup gone before it opens
+        tapOn(menu, "Edit before saving…")
+        TestRunner:assertEqual(calls[2].pick, "edit")
+        calls[2].opts.before_edit()
         TestRunner:assertEqual(closed, 1)
+        -- saved by itself from now on: this answer is kept too, and the menu stays, saying so
+        tapOn(menu, "Auto-save Translate answers: Off")
+        TestRunner:assertEqual(flips, 1)
+        TestRunner:assertEqual(calls[3].what, "save")
+        TestRunner:assertEqual(p.kept, true)
+        TestRunner:assertTrue(shown ~= menu and said(shown):find("Auto-save Translate answers: On", 1, true) ~= nil, "the menu again")
+        -- and off again in the same place: what was kept stays kept
+        tapOn(shown, "Auto-save Translate answers: On")
+        TestRunner:assertEqual(flips, 2)
+        TestRunner:assertEqual(#calls, 3, "nothing saved, nothing taken out")
+        TestRunner:assertEqual(p.kept, true)
+        TestRunner:assertTrue(said(shown):find("Auto-save Translate answers: Off", 1, true) ~= nil)
     end)
 end)
 
-TestRunner:test("the mark's choices for a word: KOReader's dictionary first of the added rows, above the double line", function()
+TestRunner:test("the menu's switches go both ways where they stand: the popup changes under the menu, which stays (B1067)", function()
     withWidgets(function()
-        local calls, looked = {}, {}
-        local viewer = keepingViewer(calls)
+        local calls, features = {}, {}
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = menuViewer(calls, features) })
+        local first = shown
+        painted(first)
+        first:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        local closes = {}
+        local real_close = UIManager.close
+        UIManager.close = function(_um, w) closes[#closes + 1] = w end
+        local ok, err = pcall(function()
+            local menu = shown
+            -- the shape that is on: nothing written, the same popup's menu
+            tapOn(menu, "● Floating box")
+            TestRunner:assertEqual(features.minimal_popup_style, nil)
+            menu, closes = shown, {}
+            -- the other shape
+            tapOn(menu, "○ Footnote panel")
+            TestRunner:assertEqual(features.minimal_popup_style, "panel", "saved")
+            TestRunner:assertEqual(closes[1], menu, "the menu closes")
+            TestRunner:assertTrue(on_page ~= first and on_page.style == "panel", "the answer again, in that shape")
+            TestRunner:assertTrue(shown ~= on_page and said(shown):find(SHAPE_PANEL, 1, true) ~= nil, "and its menu over it, saying so")
+            -- and back, one tap in the same place
+            tapOn(shown, "○ Floating box")
+            TestRunner:assertEqual(features.minimal_popup_style, "box")
+            TestRunner:assertEqual(on_page.style, "box")
+            TestRunner:assertTrue(said(shown):find(SHAPE_BOX, 1, true) ~= nil)
+            -- what a held switch says is its Settings row's help
+            local notes = {}
+            local InfoMessage = package.loaded["ui/widget/infomessage"]
+            package.loaded["ui/widget/infomessage"] = { new = function(_self, o) notes[#notes + 1] = o.text return o end }
+            for _i, row in ipairs(shown.buttons) do
+                if row[1] and row[1].text == "● Floating box" then row[1].hold_callback() end
+            end
+            package.loaded["ui/widget/infomessage"] = InfoMessage
+            TestRunner:assertTrue(notes[1] ~= nil and notes[1]:find("Where the popup appears", 1, true) == 1)
+        end)
+        UIManager.close = real_close
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("two buttons to a row where the words have room in half the menu, in their order", function()
+    withWidgets(function()
+        local calls, features = {}, {}
+        local WindowButtons = require("koassistant.ui.window_buttons")
+        local was = WindowButtons.needOf
+        local asked = {}
+        WindowButtons.needOf = function(text, size) asked[size] = true return #text * 12 end
+        local ok, err = pcall(function()
+            MinimalPopup.showForResponse({ history = history("An answer."), viewer = menuViewer(calls, features, nil, {
+                noteKind = function() return "dictionary" end,
+                aboutWord = function() return "lantern" end,
+                nativeDictionaryRow = function() return { text = "Open KOReader's dictionary", callback = function() end } end,
+                vocabularyRow = function() return { text = "Add to the Vocabulary builder of KOReader", callback = function() end } end,
+            }) })
+            painted(shown)
+            shown:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+            -- (800 wide less 80, halved: 358 for each, so 29 letters of these)
+            TestRunner:assertEqual(said(shown), "Save to Note… + Edit before saving… | Open KOReader's dictionary | "
+                .. "Add to the Vocabulary builder of KOReader | == | " .. SHAPE_BOX .. " | " .. SIZE_ROW
+                .. " | == | Dictionary Settings… + Minimal Popup Settings…")
+            TestRunner:assertEqual(asked[MinimalPopup.MENU_FONT], true, "measured at the size the menu's words have")
+            for _i, row in ipairs(shown.buttons) do
+                for _j, b in ipairs(row) do
+                    TestRunner:assertEqual(b.font_size, MinimalPopup.MENU_FONT, b.text)
+                    TestRunner:assertEqual(b.font_bold, false, b.text)
+                end
+            end
+        end)
+        WindowButtons.needOf = was
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("an answer about a word: KOReader's dictionary among what is done once, before the switches", function()
+    withWidgets(function()
+        local calls, looked, features = {}, {}, {}
+        local viewer = menuViewer(calls, features)
         viewer.original_highlighted_text = "lantern"
         viewer.configuration = { features = { short_selection_words = 1 } }
         -- the chat window's own builder: a row for a word, nothing for a passage
-        viewer.nativeDictionaryRow = function(word, features, ui, selection)
-            looked.asked = { word = word, features = features, ui = ui, selection = selection }
+        viewer.nativeDictionaryRow = function(word, asked_features, ui, selection)
+            looked.asked = { word = word, features = asked_features, ui = ui, selection = selection }
             if word:find(" ") then return nil end
             return { text = "Open KOReader's dictionary", callback = function() looked[#looked + 1] = word end }
         end
         local the_ui, the_selection = {}, { pos0 = "a", pos1 = "b", text = "lantern" }
         MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer, ui = the_ui,
-            selection_data = the_selection,
-            auto = { text = function() return "○ Auto-save Quick Define answers" end, flip = function() return false end } })
+            selection_data = the_selection })
         local p = shown
         painted(p)
         p:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
-        local extra = calls[1].opts.extra
         TestRunner:assertEqual(looked.asked.word, "lantern", "asked for the word the answer is about")
         TestRunner:assertEqual(looked.asked.features, viewer.configuration.features)
         TestRunner:assertEqual(looked.asked.ui, the_ui)
         TestRunner:assertEqual(looked.asked.selection, the_selection, "the answer's passage goes along, for +Note on KOReader's window")
-        TestRunner:assertEqual(extra[1].text, "Open KOReader's dictionary", "a one-off: above the double line")
-        TestRunner:assertEqual(extra[2].separator, true)
-        TestRunner:assertEqual(extra[3].text, "○ Auto-save Quick Define answers", "the setting under it")
-        extra[1].callback()
+        TestRunner:assertEqual(said(shown), "Save to Note… | Edit before saving… | Open KOReader's dictionary | == | "
+            .. SHAPE_BOX .. " | " .. SIZE_ROW .. " | == | Minimal Popup Settings…")
+        tapOn(shown, "Open KOReader's dictionary")
         TestRunner:assertEqual(looked[1], "lantern")
-        -- a passage: the added rows are the setting's alone, as before
-        calls, viewer.original_highlighted_text = {}, "Morning came grey over the town."
-        local second = keepingViewer(calls)
-        second.original_highlighted_text, second.nativeDictionaryRow = viewer.original_highlighted_text, viewer.nativeDictionaryRow
-        MinimalPopup.showForResponse({ history = history("Une ligne."), viewer = second,
-            auto = { text = function() return "○ Auto-save Translate answers" end, flip = function() return false end } })
+        -- a passage has no such row
+        viewer.original_highlighted_text = "Morning came grey over the town."
+        MinimalPopup.showForResponse({ history = history("Une ligne."), viewer = viewer })
         painted(shown)
         shown:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
-        extra = calls[1].opts.extra
-        TestRunner:assertEqual(#extra, 2)
-        TestRunner:assertEqual(extra[1].separator, true)
-        -- no setting and no word: no added rows at all
-        calls = {}
-        local third = keepingViewer(calls)
-        MinimalPopup.showForResponse({ history = history("Une ligne."), viewer = third })
+        TestRunner:assertEqual(said(shown):find("dictionary", 1, true), nil)
+        -- a window that knows no plugin (nothing to set, no panel to open): what is done once, alone
+        MinimalPopup.showForResponse({ history = history("Une ligne."), viewer = keepingViewer({}) })
         painted(shown)
         shown:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
-        TestRunner:assertEqual(calls[1].opts.extra, nil)
+        TestRunner:assertEqual(said(shown), "Save to Note… | Edit before saving…")
     end)
 end)
 
@@ -1097,7 +1253,8 @@ TestRunner:test("a hold anywhere else is the text's, then the box's, as before; 
         p.movable.onMovableHoldRelease = function() released = released + 1; return false end
         -- a hold on the mark whose release went to the window it opened
         p:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
-        TestRunner:assertEqual(#calls, 1)
+        local menu = shown
+        TestRunner:assertTrue(menu ~= p, "the popup's menu")
         -- the next hold is on the text: handed on under the names the content widget knows
         local seen = {}
         local handle = p.handleEvent
@@ -1111,7 +1268,7 @@ TestRunner:test("a hold anywhere else is the text's, then the box's, as before; 
         TestRunner:assertEqual(table.concat(seen, ","), "HoldStartText,HoldPanText,HoldReleaseText")
         TestRunner:assertEqual(moved, 1, "one the text does not take is the box's")
         TestRunner:assertEqual(released, 1, "its release too: the hold before left nothing behind")
-        TestRunner:assertEqual(#calls, 1, "and no choices opened")
+        TestRunner:assertEqual(shown, menu, "and no menu opened")
     end)
 end)
 
@@ -1447,7 +1604,7 @@ TestRunner:test("a kept note is shown whatever its length: as tall as it is up t
     TestRunner:assertEqual(MinimalPopup.showForNote({ features = {} }), false)
 end)
 
-TestRunner:test("a kept note's menu: its sign in the corner; a tap on the sign or anywhere inside opens the rows, hanging from the popup's corner", function()
+TestRunner:test("a kept note's menu: its sign in the corner; a tap on the sign or anywhere inside opens the menu, hanging from the popup's corner", function()
     withNoteWindow(100, function(made)
         local ran, expanded = {}, 0
         local rows = {
@@ -1475,12 +1632,8 @@ TestRunner:test("a kept note's menu: its sign in the corner; a tap on the sign o
             TestRunner:assertEqual(#closes, 0, "the popup stays")
             TestRunner:assertEqual(expanded, 0, "and no other window opens")
             TestRunner:assertEqual(menu.title, "Translate · small-model · 2026-11-24", "its title: where the answer came from")
-            TestRunner:assertEqual(menu.shrink_unneeded_width, true, "as wide as its rows")
-            TestRunner:assertEqual(#menu.buttons, 3)
-            TestRunner:assertEqual(menu.buttons[1][1].text, "Edit note")
-            TestRunner:assertEqual(menu.buttons[1][1].align, "left")
-            TestRunner:assertEqual(#menu.buttons[2], 0, "the double line")
-            -- it hangs from the popup's corner that holds the sign, as the keep mark's choices do
+            TestRunner:assertEqual(said(menu), "Edit note | == | Delete note", "the note's rows, its groups apart")
+            -- it hangs from the popup's corner that holds the sign, as a new answer's menu does
             -- (a box at 100,100, 600 by 200, on a screen 600 tall: a menu 300 by 250 fits under it)
             menu.movable = { dimen = { w = 300, h = 250 } }
             local where, below = menu.anchor()
@@ -1489,7 +1642,7 @@ TestRunner:test("a kept note's menu: its sign in the corner; a tap on the sign o
             TestRunner:assertEqual(where.h, 200, "under the popup, nothing of the note covered")
             TestRunner:assertEqual(below, true)
             -- a row closes the menu and the popup, then runs
-            menu.buttons[3][1].callback()
+            tapOn(menu, "Delete note")
             TestRunner:assertEqual(closes[1], menu)
             TestRunner:assertEqual(closes[2], p)
             TestRunner:assertEqual(ran[1], "delete")
@@ -1512,11 +1665,16 @@ TestRunner:test("a kept note's menu: its sign in the corner; a tap on the sign o
         UIManager.close = real_close
         if not ok then error(err, 0) end
     end)
-    -- a new answer's popup has no such menu: its corner is the keep mark's, a tap inside the full window
+    -- a new answer's popup: its corner is the keep mark's, a tap inside the full window
     withWidgets(function()
         MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}) })
         TestRunner:assertEqual(shown.more, nil)
         TestRunner:assertEqual(shown.keep_mark[1].text, "+")
+        -- one with no sign has no menu at all
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({ can = false }) })
+        local p = shown
+        TestRunner:assertEqual(p:openMenu(), nil)
+        TestRunner:assertEqual(shown, p, "nothing opened")
     end)
 end)
 
@@ -1663,45 +1821,53 @@ TestRunner:test("the popup's own font size: the reader's number, else the chat w
     withWidgets(function()
         local features = {}
         local drawn_at
-        local viewer = {
-            markdown_font_size = 20,
-            _plugin = { settings = { readSetting = function() return features end } },
+        local viewer = menuViewer({}, features, nil, {
             answerWidget = function(_self, _text, w, h, _dialog, opts)
                 drawn_at = opts and opts.font_size or "window"
                 return htmlWidget(100)(w, h)
             end,
-            persistFeatureSetting = function(_self, key, value) features[key] = value end,
-        }
+        })
         MinimalPopup.showForResponse({ history = history("an answer"), viewer = viewer })
         TestRunner:assertEqual(drawn_at, "window", "nothing set: drawn at the chat window's size")
         TestRunner:assertEqual(shown.font_size, 20)
-        local row = shown:fontRow()
-        TestRunner:assertEqual(row.text, "Popup font size: as the chat window", "the row says so")
-        -- the spinner sets a size: saved, and the same answer is shown again at it
+        TestRunner:assertEqual(shown:fontRow().text, "Popup font size: as the chat window ▾", "the row says so")
+        -- the spinner opens over the menu, which stays under it, and sets a size: saved, the same
+        -- answer shown again at it, and the menu again over that
         local first = shown
-        local closed
+        local menu = first:openMenu()
+        local closed = {}
         local real_close = UIManager.close
-        UIManager.close = function(_self, w) closed = w end
+        UIManager.close = function(_self, w) closed[#closed + 1] = w end
         local real_spin = package.loaded["ui/widget/spinwidget"]
         local spinner
         package.loaded["ui/widget/spinwidget"] = { new = function(_self, o) spinner = o return o end }
-        row.callback()
-        TestRunner:assertTrue(spinner ~= nil and spinner.value == 20 and spinner.default_value == 20,
-            "the spinner starts at the chat window's size")
-        spinner.callback({ value = 26 })
-        TestRunner:assertEqual(features.minimal_popup_font_size, 26, "the size is saved as the popup's own")
-        TestRunner:assertTrue(closed == first, "the popup at the old size is closed")
-        TestRunner:assertTrue(shown ~= first, "and a new one shown")
-        TestRunner:assertEqual(drawn_at, 26, "drawn at the new size")
-        TestRunner:assertEqual(shown.font_size, 26, "and measured at it")
-        TestRunner:assertEqual(shown:fontRow().text, "Popup font size: 26")
-        -- back to the chat window's
-        shown:fontRow().callback()
-        spinner.extra_callback()
-        TestRunner:assertEqual(features.minimal_popup_font_size, nil, "the popup's own size is cleared")
-        TestRunner:assertEqual(drawn_at, "window")
+        local ok, err = pcall(function()
+            tapOn(menu, "Popup font size: as the chat window ▾")
+            TestRunner:assertTrue(spinner ~= nil and spinner.value == 20 and spinner.default_value == 20,
+                "the spinner starts at the chat window's size")
+            TestRunner:assertEqual(#closed, 0, "cancelled, the reader is back in the menu")
+            spinner.callback({ value = 26 })
+            TestRunner:assertEqual(features.minimal_popup_font_size, 26, "the size is saved as the popup's own")
+            TestRunner:assertTrue(closed[1] == menu and closed[2] == first, "the menu and the popup at the old size are closed")
+            TestRunner:assertTrue(on_page ~= first, "and a new one shown")
+            TestRunner:assertEqual(drawn_at, 26, "drawn at the new size")
+            TestRunner:assertEqual(on_page.font_size, 26, "and measured at it")
+            TestRunner:assertTrue(said(shown):find("Popup font size: 26 ▾", 1, true) ~= nil, "under the menu, which says so")
+            -- back to the chat window's
+            tapOn(shown, "Popup font size: 26 ▾")
+            spinner.extra_callback()
+            TestRunner:assertEqual(features.minimal_popup_font_size, nil, "the popup's own size is cleared")
+            TestRunner:assertEqual(drawn_at, "window")
+            TestRunner:assertTrue(said(shown):find(SIZE_ROW, 1, true) ~= nil)
+            -- asked for by itself, it shows the answer again and nothing over it
+            on_page:fontRow().callback()
+            spinner.callback({ value = 24 })
+            TestRunner:assertEqual(shown, on_page)
+            TestRunner:assertEqual(shown.font_size, 24)
+        end)
         UIManager.close = real_close
         package.loaded["ui/widget/spinwidget"] = real_spin
+        if not ok then error(err, 0) end
     end)
     -- a popup with no chat window behind it has no such row
     TestRunner:assertEqual(MinimalPopup.fontRow({}), nil)
@@ -1743,33 +1909,11 @@ end)
 -- plus/check/hamburger menu also include a quick link to dict settings (liek
 -- when you long press the dict chup in QS panel?)"; the same door in an
 -- answer's and a kept note's menu on their yes to that lean the same day)
-
--- A chat window that knows a plugin with a panel opener: what was asked of it
-local function panelViewer(features, panels, more)
-    local viewer = {
-        markdown_font_size = 20,
-        _plugin = {
-            settings = { readSetting = function() return features end },
-            showFeaturePanel = function(_self, screen_id, opts)
-                panels[#panels + 1] = { id = screen_id, opts = opts }
-                return {}
-            end,
-        },
-        answerWidget = function(_self, _text, w, h) return htmlWidget(100)(w, h) end,
-        persistFeatureSetting = function(_self, key, value) features[key] = value end,
-    }
-    for k, v in pairs(more or {}) do viewer[k] = v end
-    return viewer
-end
-
-TestRunner:test("an answer's choices end with the popup's settings: its panel over the popup, then the answer as the settings are by then", function()
+TestRunner:test("an answer's menu ends with the popup's settings: its panel over the popup, then the answer as the settings are by then", function()
     withWidgets(function()
-        local features, panels, calls = {}, {}, {}
+        local features, panels = {}, {}
         local expanded, ended, off = 0, 0, false
-        local viewer = panelViewer(features, panels, {
-            canKeepNote = function() return true end,
-            saveToNote = function(_self, pick, opts) calls[#calls + 1] = { what = pick and "pick" or "save", opts = opts } end,
-        })
+        local viewer = menuViewer({}, features, panels)
         local function show()
             MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer,
                 off = function() return off end,
@@ -1781,24 +1925,24 @@ TestRunner:test("an answer's choices end with the popup's settings: its panel ov
         local first = show()
         TestRunner:assertEqual(first.style, "box")
         first:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
-        local extra = calls[1].opts.extra
-        TestRunner:assertEqual(#extra, 3)
-        TestRunner:assertEqual(extra[1].separator, true, "settings: under the double line")
-        TestRunner:assertEqual(extra[2].text, "Popup font size: as the chat window")
-        TestRunner:assertEqual(extra[3].text, "Minimal Popup Settings…", "the door, after the font size")
+        local menu = shown
+        TestRunner:assertEqual(menu.buttons[#menu.buttons][1].text, "Minimal Popup Settings…", "the door, last")
+        TestRunner:assertEqual(#menu.buttons[#menu.buttons - 1], 0, "under a double line")
         local closes = {}
         local real_close = UIManager.close
         UIManager.close = function(_um, w) closes[#closes + 1] = w end
         local ok, err = pcall(function()
-            extra[3].callback()
+            tapOn(menu, "Minimal Popup Settings…")
             TestRunner:assertEqual(#panels, 1)
             TestRunner:assertEqual(panels[1].id, "minimal_popup_settings", "the panel a hold on the Minimal Popup tile shows")
-            TestRunner:assertEqual(#closes, 0, "the popup stays under the panel")
+            TestRunner:assertEqual(#closes, 1, "the menu closes, the popup stays under the panel")
+            TestRunner:assertEqual(closes[1], menu)
             -- closed, another shape picked there: the same answer again, in that shape
+            closes = {}
             features.minimal_popup_style = "panel"
             panels[1].opts.on_close()
             TestRunner:assertEqual(closes[1], first, "the popup as it was goes")
-            TestRunner:assertTrue(shown ~= first, "and the answer is shown again")
+            TestRunner:assertTrue(shown ~= first and shown == on_page, "and the answer is shown again")
             TestRunner:assertEqual(shown.style, "panel", "in the shape picked in the panel")
             TestRunner:assertTrue(shown.off ~= nil and shown.again ~= nil, "which asks and shows again as the first did")
             TestRunner:assertEqual(expanded, 0)
@@ -1845,9 +1989,9 @@ TestRunner:test("an answer's choices end with the popup's settings: its panel ov
     TestRunner:assertEqual(asked, "dictionary_settings")
 end)
 
-TestRunner:test("a kept note's menu ends with the popup's settings too, and the note is shown again when the panel closes", function()
+TestRunner:test("a kept note's menu has the popup's switches and settings too, and the note is shown again after a change", function()
     local features, panels = {}, {}
-    local plugin = panelViewer(features, panels)._plugin
+    local plugin = pluginOf(features, panels)
     withNoteWindow(100, function(made)
         local ran = {}
         MinimalPopup.showForNote({ parts = { { kind = "translate", text = "Une ligne." } }, features = features,
@@ -1865,12 +2009,11 @@ TestRunner:test("a kept note's menu ends with the popup's settings too, and the 
         local ok, err = pcall(function()
             p:onTap(nil, { pos = at(300, 150) })
             local menu = shown
-            local texts = {}
-            for _i, row in ipairs(menu.buttons) do texts[#texts + 1] = row[1] and row[1].text or "==" end
-            TestRunner:assertEqual(table.concat(texts, " | "),
-                "Edit note | == | Delete note | == | Popup font size: as the chat window | Translate Settings… | Minimal Popup Settings…",
-                "the note's rows, then the settings under a double line of their own: what the note is, then the popup")
-            menu.buttons[#menu.buttons][1].callback()
+            TestRunner:assertEqual(said(menu),
+                "Edit note | == | Delete note | == | " .. SHAPE_BOX .. " | " .. SIZE_ROW
+                    .. " | == | Translate Settings… | Minimal Popup Settings…",
+                "the note's rows, the popup's switches, then the settings: what the note is, then the popup")
+            tapOn(menu, "Minimal Popup Settings…")
             TestRunner:assertEqual(#closes, 1, "the menu closes")
             TestRunner:assertEqual(closes[1], menu, "the popup stays under the panel")
             TestRunner:assertEqual(panels[1].id, "minimal_popup_settings")
@@ -1885,6 +2028,13 @@ TestRunner:test("a kept note's menu ends with the popup's settings too, and the 
             TestRunner:assertEqual(shown.style, "panel", "in the shape picked in the panel")
             TestRunner:assertEqual(#made, 1, "drawn by the window it had")
             TestRunner:assertEqual(made[1].freed, 0, "which lives on")
+            -- the shape from the menu itself: the note's rows run nothing, the menu is there again
+            painted(shown)
+            shown:onTap(nil, { pos = at(300, 150) })
+            tapOn(shown, "○ Floating box")
+            TestRunner:assertEqual(on_page.style, "box")
+            TestRunner:assertEqual(shown.title, menu.title)
+            TestRunner:assertTrue(said(shown):find("Edit note", 1, true) == 1 and #ran == 0)
         end)
         UIManager.close = real_close
         if not ok then error(err, 0) end
@@ -1898,11 +2048,9 @@ TestRunner:test("every menu ends with the settings of what the popup shows, then
     local features, panels = {}, {}
     -- a new answer: its window says what it is (ChatGPTViewer:noteKind, the real one, by the view the action uses)
     local function answer(window, flags)
-        local rows
+        local menu
         withWidgets(function()
-            local viewer = panelViewer(features, panels, {
-                canKeepNote = function() return true end,
-                saveToNote = function(_self, _pick, opts) rows = opts.extra end,
+            local viewer = menuViewer({}, features, panels, {
                 noteKind = Viewer.noteKind,
                 configuration = { features = flags or {} },
             })
@@ -1910,44 +2058,47 @@ TestRunner:test("every menu ends with the settings of what the popup shows, then
             MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer })
             painted(shown)
             shown:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+            menu = shown
         end)
-        return rows
+        return menu
     end
-    local function said(rows)
-        local out = {}
-        for _i, row in ipairs(rows) do out[#out + 1] = row.separator and "==" or row.text end
-        return table.concat(out, " | ")
-    end
-    local SIZE = "== | Popup font size: as the chat window | "
+    local ONCE = "Save to Note… | Edit before saving… | == | "
+    local SWITCHES = SHAPE_BOX .. " | " .. SIZE_ROW .. " | == | "
     local dictionary = answer({ compact_view = true }, { minimal_buttons = true, compact_view = true })
-    TestRunner:assertEqual(said(dictionary), SIZE .. "Dictionary Settings… | Minimal Popup Settings…", "Quick Define, Dictionary")
+    TestRunner:assertEqual(said(dictionary), ONCE .. SWITCHES .. "Dictionary Settings… | Minimal Popup Settings…",
+        "Quick Define, Dictionary")
     local translation = answer({ translate_view = true }, { translate_view = true })
-    TestRunner:assertEqual(said(translation), SIZE .. "Translate Settings… | Minimal Popup Settings…", "a translation")
+    TestRunner:assertEqual(said(translation), ONCE .. SWITCHES .. "Translate Settings… | Minimal Popup Settings…", "a translation")
     local chat = answer()
-    TestRunner:assertEqual(said(chat), SIZE .. "Minimal Popup Settings…", "any other answer has no settings screen of its own")
+    TestRunner:assertEqual(said(chat), ONCE .. SWITCHES .. "Minimal Popup Settings…",
+        "any other answer has no settings screen of its own")
     -- each door opens its own screen's panel
-    for _i, row in ipairs({ dictionary[3], dictionary[4], translation[3], translation[4], chat[3] }) do row.callback() end
+    tapOn(dictionary, "Dictionary Settings…")
+    tapOn(dictionary, "Minimal Popup Settings…")
+    tapOn(translation, "Translate Settings…")
+    tapOn(translation, "Minimal Popup Settings…")
+    tapOn(chat, "Minimal Popup Settings…")
     local ids = {}
     for _i, panel in ipairs(panels) do ids[#ids + 1] = panel.id end
     TestRunner:assertEqual(table.concat(ids, " "), "dictionary_settings minimal_popup_settings translate_settings "
         .. "minimal_popup_settings minimal_popup_settings")
 
     -- a kept note: the kind its answers share says it (the window built for it has no request's flags)
-    local plugin = panelViewer(features, panels)._plugin
+    local plugin = pluginOf(features, panels)
     local function note(...)
         local parts = {}
         for _i, kind in ipairs({ ... }) do parts[#parts + 1] = { kind = kind, text = "Text." } end
-        local texts = {}
+        local text
         withNoteWindow(100, function()
             MinimalPopup.showForNote({ parts = parts, features = features, plugin = plugin,
                 rows = { { text = "Edit note", callback = function() end } } })
-            for _i, row in ipairs(shown:openMore().buttons) do texts[#texts + 1] = row[1] and row[1].text or "==" end
+            text = said(shown:openMenu())
         end, { persistFeatureSetting = function() end, noteKind = Viewer.noteKind })
-        return table.concat(texts, " | ")
+        return text
     end
-    TestRunner:assertEqual(note("dictionary"), "Edit note | " .. SIZE .. "Dictionary Settings… | Minimal Popup Settings…")
-    TestRunner:assertEqual(note("translate", "translate"), "Edit note | " .. SIZE .. "Translate Settings… | Minimal Popup Settings…")
-    TestRunner:assertEqual(note("translate", "chat"), "Edit note | " .. SIZE .. "Minimal Popup Settings…", "answers of several kinds")
+    TestRunner:assertEqual(note("dictionary"), "Edit note | == | " .. SWITCHES .. "Dictionary Settings… | Minimal Popup Settings…")
+    TestRunner:assertEqual(note("translate", "translate"), "Edit note | == | " .. SWITCHES .. "Translate Settings… | Minimal Popup Settings…")
+    TestRunner:assertEqual(note("translate", "chat"), "Edit note | == | " .. SWITCHES .. "Minimal Popup Settings…", "answers of several kinds")
 end)
 
 -- ── An answer about text selected in a window (B819) ────────────────────────

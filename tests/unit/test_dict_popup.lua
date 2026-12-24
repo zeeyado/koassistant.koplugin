@@ -291,24 +291,21 @@ local function popupStandIn(opts)
     end
     function p:toEnd() self.at_end = true end
     function p:reopen() self.reopened = self.reopened + 1; return opts.again and opts.again(self) end
-    function p:fontRow() return { text = "Popup font size", callback = function() end } end
-    -- (the popup's own doors to settings: the real rows and what a panel's
-    -- close does are test_minimal_popup.lua's; here, which were asked for. The
-    -- window behind this popup is a dictionary's by the flag the real
-    -- ChatGPTViewer:noteKind reads, test_highlight_note.lua)
-    function p:settingsRows()
-        local viewer = opts.viewer
-        local plugin = viewer and viewer._plugin
-        if not (plugin and plugin.showFeaturePanel) then return {} end
-        local function row(text, id) return { text = text, callback = function() self.settings_asked = id end } end
-        local rows = {}
-        if viewer.configuration.features.minimal_buttons then
-            rows[1] = row("Dictionary Settings…", "dictionary_settings")
-        end
-        rows[#rows + 1] = row("Minimal Popup Settings…", "minimal_popup_settings")
-        return rows
-    end
     return p
+end
+-- What the lookup hands the popup's one menu (MinimalPopup:openMenu puts the
+-- popup's shape, its font size and the doors to the settings around it:
+-- test_minimal_popup.lua): the words of what is done once, and a tap on one
+local function menuTexts(menu)
+    local texts = {}
+    for _i, row in ipairs(menu.rows) do texts[#texts + 1] = row.text end
+    return table.concat(texts, " | ")
+end
+local function tapRow(menu, text)
+    for _i, row in ipairs(menu.rows) do
+        if row.text == text then return row.callback() end
+    end
+    error("no row '" .. text .. "' in: " .. menuTexts(menu), 2)
 end
 local MinimalPopupStandIn = {
     showForResponse = function(opts)
@@ -348,7 +345,9 @@ local function reader(features)
     }
     local plugin = {
         ui = { document = { file = "/books/a.epub" }, dictionary = dict },
-        settings = { readSetting = function() return features end },
+        -- (the Settings rows read and write the file's own table)
+        settings = { data = { features = features }, readSetting = function() return features end, flush = function() end },
+        updateConfigFromSettings = function() end,
         action_service = { getAction = function(_s, _ctx, id) return { id = id, text = "Quick Define" } end },
         keepDictionaryDefinition = function(_self, popup, part, opts)
             log.kept[#log.kept + 1] = { popup = popup, part = part, opts = opts }
@@ -676,7 +675,7 @@ TestRunner:test("a lookup made while KOReader's window is open stays in KOReader
     TestRunner:assertFalse(taken)
 end)
 
-TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder, the Bypass Action, the font size, the dictionary's settings", function()
+TestRunner:test("the menu behind the +: KOReader's dictionary, the Vocabulary builder, the Bypass Action, titled by the dictionary", function()
     useStandIns()
     local features = { dictionary_in_popup = true }
     local plugin, dict, window, close, log = reader(features)
@@ -684,23 +683,15 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
     dict._koassistant_lookup_book = "/books/b.epub"
     DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
     local o = asked[1]
-    local shown = {}
-    local real_show, real_close = UIManager.show, UIManager.close
-    UIManager.show = function(_self, w) shown[#shown + 1] = w end
+    local real_close = UIManager.close
     UIManager.close = function() end
     o._popup.list_place = {}  -- (the dictionary's name is there to tap: no row for the list)
     local ok, err = pcall(function()
-        o.keep.menu(function() end, function() end, nil, o._popup)
-        local dialog = shown[1]
-        TestRunner:assertTrue(dialog ~= nil, "the menu")
-        TestRunner:assertEqual(dialog.title, "First Dictionary", "titled by the dictionary shown")
-        local texts = {}
-        for _i, row in ipairs(dialog.buttons) do texts[#texts + 1] = row[1] and row[1].text or "" end
-        TestRunner:assertEqual(table.concat(texts, " | "),
-            "Open KOReader's dictionary | Add to vocabulary builder | Quick Define |  | Popup font size | Dictionary Settings… | Minimal Popup Settings…",
-            "one-offs above the double line, the settings under it: the dictionary's, then the popup's own")
+        local menu = o.keep.menu(o._popup)
+        TestRunner:assertEqual(menu.title, "First Dictionary", "titled by the dictionary shown")
+        TestRunner:assertEqual(menuTexts(menu), "Open KOReader's dictionary | Add to vocabulary builder | Quick Define")
         -- the Bypass Action runs on the word, then the popup goes
-        dialog.buttons[3][1].callback()
+        tapRow(menu, "Quick Define")
         TestRunner:assertEqual(log.ran[1].action, "quick_define")
         TestRunner:assertEqual(log.ran[1].word, "sowed")
         TestRunner:assertEqual(log.ran[1].non_reader, true)
@@ -708,47 +699,27 @@ TestRunner:test("the mark's menu: KOReader's dictionary, the Vocabulary builder,
         TestRunner:assertEqual(o._popup.closed, 1, "the popup closes after the run started")
         TestRunner:assertEqual(log.closed, 1)
     end)
-    UIManager.show, UIManager.close = real_show, real_close
+    UIManager.close = real_close
     if not ok then error(err, 0) end
 
-    -- the settings: the popup's own doors, on the two screens' panels (what a panel's close does is
-    -- the popup's: test_minimal_popup.lua; the whole flow: the real app's scenario)
+    -- after a change of the settings (the menu's own switches, a feature's panel): shown again by the
+    -- lookup's own way while the popup is on (what asks for it: test_minimal_popup.lua)
     useStandIns()
     plugin, dict, window, close, log = reader(features)
     DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
     o = asked[1]
-    shown = {}
-    UIManager.show = function(_self, w) shown[#shown + 1] = w end
-    UIManager.close = function() end
-    ok, err = pcall(function()
-        o.keep.menu(function() end, function() end, nil, o._popup)
-        local rows = shown[1].buttons
-        TestRunner:assertEqual(rows[#rows][1].text, "Minimal Popup Settings…")
-        rows[#rows][1].callback()
-        TestRunner:assertEqual(o._popup.settings_asked, "minimal_popup_settings", "the Minimal Popup screen's panel")
-        TestRunner:assertEqual(rows[#rows - 1][1].text, "Dictionary Settings…")
-        rows[#rows - 1][1].callback()
-        TestRunner:assertEqual(o._popup.settings_asked, "dictionary_settings", "the Dictionary screen's panel")
-        TestRunner:assertEqual(o._popup.closed, 0, "the popup stays under the panel")
-        TestRunner:assertEqual(o.viewer._plugin, plugin, "the window behind the popup knows the plugin: the opener is asked of it")
-        -- what the popup asks when the panel closes: still the popup's while the switch is on
-        TestRunner:assertEqual(o.off(), false)
-        TestRunner:assertTrue(type(o.again) == "function", "and shown again by the lookup's own way")
-        -- switched off in the panel: this lookup in KOReader's own window (the popup's way out for a tap inside)
-        features.dictionary_in_popup = false
-        TestRunner:assertEqual(o.off(), true)
-        o.on_expand()
-        TestRunner:assertEqual(#log.windows, 1, "KOReader's window for the same lookup")
-        TestRunner:assertEqual(log.windows[1].word, "sowed")
-        features.dictionary_in_popup = true
-        -- a plugin without the panel (an older one's stand-in): no row, the font size alone under the line
-        plugin.showFeaturePanel = nil
-        o.keep.menu(function() end, function() end, nil, o._popup)
-        rows = shown[#shown].buttons
-        TestRunner:assertEqual(rows[#rows][1].text, "Popup font size")
-    end)
-    UIManager.show, UIManager.close = real_show, real_close
-    if not ok then error(err, 0) end
+    TestRunner:assertEqual(o.viewer._plugin, plugin, "the window behind the popup knows the plugin: the settings are asked of it")
+    TestRunner:assertEqual(o.viewer.configuration.features.minimal_buttons, true, "and is a dictionary's: Dictionary Settings… is its door")
+    TestRunner:assertEqual(o.off(), false)
+    local shown, popup = o.again(o._popup)
+    TestRunner:assertEqual(shown, true)
+    TestRunner:assertEqual(popup, asked[2]._popup, "the new popup is handed back: its menu opens over it")
+    -- switched off there: this lookup in KOReader's own window (the popup's way out for a tap inside)
+    features.dictionary_in_popup = false
+    TestRunner:assertEqual(o.off(), true)
+    o.on_expand()
+    TestRunner:assertEqual(#log.windows, 1, "KOReader's window for the same lookup")
+    TestRunner:assertEqual(log.windows[1].word, "sowed")
 end)
 
 -- ── Level with KOReader's window (B1009) ────────────────────────────────────
@@ -833,26 +804,21 @@ TestRunner:test("the menu's rows for another word and, where no name is shown to
     DictPopup.take(plugin, dict, window, "sowed", results(3), BOXES, nil, close)
     recorded(function(rec)
         local o = asked[1]
-        o.keep.menu(nil, nil, nil, o._popup)
-        TestRunner:assertEqual(rowTexts(rec.shown[1]),
-            "Open KOReader's dictionary | Look up another word… | Show all 3 entries… | Add to vocabulary builder | Quick Define |  | "
-            .. "Popup font size | Dictionary Settings… | Minimal Popup Settings…")
-        rec.shown[1].buttons[3][1].callback()
-        TestRunner:assertEqual(#rec.shown[2].buttons, 3, "the same list")
+        TestRunner:assertEqual(menuTexts(o.keep.menu(o._popup)),
+            "Open KOReader's dictionary | Look up another word… | Show all 3 entries… | Add to vocabulary builder | Quick Define")
+        tapRow(o.keep.menu(o._popup), "Show all 3 entries…")
+        TestRunner:assertEqual(#rec.shown[1].buttons, 3, "the same list")
         -- the name is there: its tap opens the list
         o._popup.list_place = { x = 0 }
-        o.keep.menu(nil, nil, nil, o._popup)
-        TestRunner:assertTrue(rowTexts(rec.shown[3]):find("Show all", 1, true) == nil)
+        TestRunner:assertTrue(menuTexts(o.keep.menu(o._popup)):find("Show all", 1, true) == nil)
     end)
     -- one entry: no list
     useStandIns()
     plugin, dict, window, close = reader(ON)
     dict.onShowDictionaryLookup = function() end
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
-    recorded(function(rec)
-        asked[1].keep.menu(nil, nil, nil, asked[1]._popup)
-        TestRunner:assertTrue(rowTexts(rec.shown[1]):find("Open KOReader's dictionary | Look up another word… | Add to", 1, true) == 1)
-    end)
+    TestRunner:assertEqual(menuTexts(asked[1].keep.menu(asked[1]._popup)),
+        "Open KOReader's dictionary | Look up another word… | Add to vocabulary builder | Quick Define")
 end)
 
 -- KOReader's box for a word to look up: it closes right before the lookup it
@@ -883,8 +849,7 @@ TestRunner:test("another word: KOReader's own box with this word in it, the answ
         withBox(dict, newer, lookups)
         DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
         recorded(function(rec)
-            asked[1].keep.menu(nil, nil, nil, asked[1]._popup)
-            rec.shown[1].buttons[2][1].callback()
+            tapRow(asked[1].keep.menu(asked[1]._popup), "Look up another word…")
             local box = dict.dictionary_lookup_dialog
             TestRunner:assertEqual(box.text, "sowed", "the word to change, on every release")
             TestRunner:assertEqual(rawget(dict, "onLookupWord"), nil, "nothing is stood in for while the box is open")
@@ -930,8 +895,7 @@ TestRunner:test("another word with one of the reader's presets, and a box that i
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
     recorded(function(rec)
         local function ask()
-            asked[1].keep.menu(nil, nil, nil, asked[1]._popup)
-            rec.shown[#rec.shown].buttons[2][1].callback()
+            tapRow(asked[1].keep.menu(asked[1]._popup), "Look up another word…")
             return dict.dictionary_lookup_dialog
         end
         -- a preset: KOReader hands on its selection of the first word and a callback that puts the
@@ -959,12 +923,7 @@ TestRunner:test("a lookup of a linked word has no sentence of the book's either,
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
     dict.highlight = nil
     DictPopup.take(plugin, dict, window, "lamp", results(1), BOXES, nil, function() end)
-    recorded(function(rec)
-        asked[2].keep.menu(nil, nil, nil, asked[2]._popup)
-        for _i, row in ipairs(rec.shown[1].buttons) do
-            if row[1] and row[1].text == "Quick Define" then row[1].callback() end
-        end
-    end)
+    recorded(function() tapRow(asked[2].keep.menu(asked[2]._popup), "Quick Define") end)
     TestRunner:assertEqual(log.ran[1].word, "lamp")
     TestRunner:assertEqual(log.ran[1].non_reader, true, "the page's selection is the first word's: its sentence is not this word's")
     TestRunner:assertEqual(log.ran[1].book, nil, "the open book's")
@@ -1087,6 +1046,7 @@ local function rowOf(o)
     return defs, order, shown, popup
 end
 -- (what the row's code asks for that the shared mock has not)
+local RealPanel = require("koassistant.ui.quick_panel")
 local function withRowParts(fn)
     local names = { note = "koassistant.chat.highlight_note", hold = "koassistant.ui.action_hold",
         panel = "koassistant.ui.quick_panel" }
@@ -1102,10 +1062,10 @@ local function withRowParts(fn)
     package.loaded[names.hold] = { show = function(plugin, action, opts)
         parts.held[#parts.held + 1] = { plugin = plugin, action = action, opts = opts }
     end }
-    package.loaded[names.panel] = { row = function(plugin, id)
+    package.loaded[names.panel] = setmetatable({ row = function(plugin, id)
         parts.panel.asked = { plugin = plugin, id = id }
         return { value = "Quick Define", pick = function(done, anchor) parts.panel.done, parts.panel.anchor = done, anchor end }
-    end }
+    end }, { __index = RealPanel })
     local Device = require("device")
     local had = { has = rawget(Device, "hasClipboard"), input = rawget(Device, "input") }
     Device.hasClipboard = function() return true end
@@ -1429,50 +1389,56 @@ TestRunner:test("+Vocab adds once: the button says so, More… has no row for it
     end)
 end)
 
-TestRunner:test("the + and the row: its menu turns the row on, and with one it holds the settings alone (B1009)", function()
+TestRunner:test("the menu behind the + has the row of buttons as one switch, on and off in the same place, its list beside it (B1067)", function()
     withRowParts(function()
-        local saved = {}
-        local real = rawget(Viewer, "persistFeatureSetting")
-        Viewer.persistFeatureSetting = function(_self, key, value) saved[key] = value end
-        local ok, err = pcall(function()
-            useStandIns()
-            local plugin, dict, window, close = rowReader({ dict_popup_row = false })
-            DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
-            recorded(function(rec)
-                local o = asked[1]
-                o.keep.menu(nil, nil, nil, o._popup)
-                TestRunner:assertEqual(rowTexts(rec.shown[1]), "Open KOReader's dictionary | Look up another word… | "
-                    .. "Add to vocabulary builder | Quick Define |  | Popup font size | Show a row of buttons | "
-                    .. "Dictionary Settings… | Minimal Popup Settings…")
-                rec.shown[1].buttons[7][1].callback()
-                TestRunner:assertEqual(saved.dict_popup_row, true)
-                TestRunner:assertEqual(o._popup.reopened, 1, "the same entry, with its row")
-            end)
-            useStandIns()
-            plugin, dict, window, close = rowReader()
-            DictPopup.take(plugin, dict, window, "sowed", results(3), BOXES, nil, close)
-            recorded(function(rec)
-                local o = asked[1]
-                local _defs, _order, _shown, popup = rowOf(o)
-                popup.list_place = {}
-                o.keep.menu(nil, nil, nil, popup)
-                TestRunner:assertEqual(rowTexts(rec.shown[1]), "Popup font size | Minimal Popup Buttons… | Dictionary Settings… | "
-                    .. "Minimal Popup Settings…", "what the row and its More… have is not here a second time")
-                local WindowButtons = require("koassistant.ui.window_buttons")
-                local real_arrange, arranged = WindowButtons.arrange, nil
-                WindowButtons.arrange = function(w) arranged = w end
-                rec.shown[1].buttons[2][1].callback()
-                WindowButtons.arrange = real_arrange
-                TestRunner:assertEqual(arranged, popup, "the row's list, for this popup")
-                -- where no name is shown to tap, the list of the entries has no other way in
-                popup.list_place = nil
-                o.keep.menu(nil, nil, nil, popup)
-                TestRunner:assertTrue(rowTexts(rec.shown[2]):find("Show all 3 entries… |  | Popup font size", 1, true) == 1,
-                    rowTexts(rec.shown[2]))
-            end)
-        end)
-        Viewer.persistFeatureSetting = real
-        if not ok then error(err, 0) end
+        useStandIns()
+        local plugin, dict, window, close, _log, features = rowReader({ dict_popup_row = false })
+        DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
+        local o = asked[1]
+        local again, closed = 0, 0
+        local function switches(popup)
+            local rows = o.keep.menu(popup).settings(function() again = again + 1 end,
+                function() error("a change of what the popup shows, not of the menu's words alone", 0) end,
+                function() closed = closed + 1 end)
+            TestRunner:assertEqual(#rows, 1, "one row")
+            local texts = {}
+            for _i, button in ipairs(rows[1]) do texts[#texts + 1] = button.text end
+            return rows[1], table.concat(texts, " + ")
+        end
+        local row, words = switches(o._popup)
+        TestRunner:assertEqual(words, "Buttons in the Popup: Off")
+        TestRunner:assertEqual(menuTexts(o.keep.menu(o._popup)),
+            "Open KOReader's dictionary | Look up another word… | Add to vocabulary builder | Quick Define")
+        row[1].callback()
+        TestRunner:assertEqual(features.dict_popup_row, true, "the Settings row's own switch")
+        TestRunner:assertEqual(again, 1, "the same entry again, with its row, the menu over it")
+        -- with the row there: what it and its More… hold is not here a second time, the switch is
+        -- where it was, and beside it the way to its list
+        o.again(o._popup)
+        o = asked[2]
+        local _defs, _order, _shown, popup = rowOf(o)
+        popup.list_place = {}
+        TestRunner:assertEqual(menuTexts(o.keep.menu(popup)), "")
+        row, words = switches(popup)
+        TestRunner:assertEqual(words, "Buttons in the Popup: On + Choose Buttons…")
+        local WindowButtons = require("koassistant.ui.window_buttons")
+        local real_arrange, arranged = WindowButtons.arrange, nil
+        WindowButtons.arrange = function(w) arranged = w end
+        row[2].callback()
+        WindowButtons.arrange = real_arrange
+        TestRunner:assertEqual(closed, 1, "the menu closes first")
+        TestRunner:assertEqual(arranged, popup, "the row's list, for this popup")
+        row[1].callback()
+        TestRunner:assertEqual(features.dict_popup_row, false, "off again with one tap, where it was turned on")
+        TestRunner:assertEqual(again, 2)
+        -- where no name is shown to tap, the list of several entries has no other way in
+        useStandIns()
+        plugin, dict, window, close = rowReader()
+        DictPopup.take(plugin, dict, window, "sowed", results(3), BOXES, nil, close)
+        o = asked[1]
+        _defs, _order, _shown, popup = rowOf(o)
+        popup.list_place = nil
+        TestRunner:assertEqual(menuTexts(o.keep.menu(popup)), "Show all 3 entries…")
     end)
 end)
 

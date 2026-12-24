@@ -6176,6 +6176,7 @@ end
 -- @param anchor function|nil where the lists hang (_anchorToButton)
 -- @param again function shows the long-press list again
 -- @param named boolean|nil the row under its Settings name, in a menu whose title does not say what is chosen
+-- (`screen_id` nil: no way to the settings, for a list opened from a menu that has it)
 -- @return table rows as showContentPicker's `extra` takes them, the double
 --   line first; empty in a window that knows no settings
 function ChatGPTViewer:standingRows(setting_id, screen_id, anchor, again, named)
@@ -6189,7 +6190,7 @@ function ChatGPTViewer:standingRows(setting_id, screen_id, anchor, again, named)
       callback = function() dial.pick(again, anchor) end,
     }
   end
-  rows[#rows + 1] = self:settingsDoor(screen_id)
+  if screen_id then rows[#rows + 1] = self:settingsDoor(screen_id) end
   table.insert(rows, 1, { separator = true })
   return rows
 end
@@ -6405,10 +6406,10 @@ end
 --- Save to Note and +Note: the answer becomes the note of the selection's
 --- highlight. A tap saves at once (keepAsNote); `pick` (a hold, or the content
 --- setting on Ask every time) asks first what the note holds this time, and
---- offers KOReader's note editor before the save.
+--- offers KOReader's note editor before the save. "edit": that editor at once.
 -- @param opts for a caller that shows this window's answer itself (the minimal popup):
 --   popup = the answer is in the popup, this window is not on screen (no notice of a save, nothing to close),
---   on_saved(saved), before_edit() = before KOReader's editor opens, extra = rows of the caller's own in the picker,
+--   on_saved(saved), before_edit() = before KOReader's editor opens,
 --   anchor = where the picker opens (the popup's mark; this window's own button otherwise)
 function ChatGPTViewer:saveToNote(pick, opts)
   opts = opts or {}
@@ -6463,18 +6464,17 @@ function ChatGPTViewer:saveToNote(pick, opts)
     end
   end
 
-  if pick or content == "ask" then
+  if pick == "edit" then
+    editFirst()
+  elseif pick or content == "ask" then
     local anchor = opts.anchor
     if not anchor and not opts.popup then anchor = self:_anchorToButton("save_to_note") end
     local rows = { { text = _("Edit before saving…"), callback = editFirst } }
-    -- (the popup ends the list with setting rows and doors of its own, and
-    -- that list stands beside the answer: a row more would lie over it)
-    local last = opts.extra or {}
-    if not opts.popup then
-      last = self:standingRows(spec.setting, KIND_SCREENS[self:noteKind()], anchor,
-        function() self:saveToNote(true, opts) end)
+    -- (the way to the settings is in the popup's own menu)
+    for _idx, row in ipairs(self:standingRows(spec.setting, not opts.popup and KIND_SCREENS[self:noteKind()] or nil,
+        anchor, function() self:saveToNote(true, opts) end)) do
+      rows[#rows + 1] = row
     end
-    for _idx, row in ipairs(last) do rows[#rows + 1] = row end
     -- the row a plain tap saves, which is also what "Edit before saving…" opens
     showContentPicker(_("Note Content"), self:noteKind(), saveNow, anchor, rows,
       content ~= "ask" and content or nil)
