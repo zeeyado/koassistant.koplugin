@@ -320,7 +320,8 @@ local ActionCache = require("koassistant.artifacts.action_cache")
 local DOC_PATH = TMP_ROOT .. "/book.epub"
 
 TestRunner:test("trimCheckpoints evicts the least coverage, not the oldest", function()
-    -- Newest first. The tail-truncating version kept 0.10 and dropped 0.95.
+    -- Newest first. The tail-truncating version dropped 0.95. The first is the
+    -- one that was replaced just now: it stays whatever it covers (B1010).
     local list = {
         { progress_decimal = 0.10 }, { progress_decimal = 0.20 },
         { progress_decimal = 0.30 }, { progress_decimal = 0.40 },
@@ -329,7 +330,8 @@ TestRunner:test("trimCheckpoints evicts the least coverage, not the oldest", fun
     }
     ActionCache.trimCheckpoints(list, 5)
     TestRunner:assertEqual(#list, 5, "trimmed to limit")
-    TestRunner:assertEqual(list[1].progress_decimal, 0.30, "0.10 and 0.20 evicted as the thinnest")
+    TestRunner:assertEqual(list[1].progress_decimal, 0.10, "the version just replaced stays")
+    TestRunner:assertEqual(list[2].progress_decimal, 0.40, "0.20 and 0.30 evicted as the thinnest of the others")
     TestRunner:assertEqual(list[#list].progress_decimal, 0.95, "the near-complete version survives")
 
     -- Order among survivors is untouched (display + restore indexes rely on it)
@@ -385,6 +387,79 @@ TestRunner:test("trimCheckpoints evicts the least coverage, not the oldest", fun
 
     ActionCache.clearXrayCheckpoints(DOC_PATH)
     TestRunner:assertEqual(#ActionCache.getXrayCheckpoints(DOC_PATH), 0, "clear removes the ring")
+end)
+
+-- B1010: a reader who had read the book through and started over had a list of
+-- whole X-Rays, and the small one that a question had promised to archive was
+-- dropped in the moment it was.
+TestRunner:test("the version that was just replaced is always in the list", function()
+    local function names()
+        local out = {}
+        for _idx, cp in ipairs(ActionCache.getXrayCheckpoints(DOC_PATH)) do out[#out + 1] = cp.result:match('"(%w+)"}') end
+        return table.concat(out, " ")
+    end
+    local function push(name, coverage, limit)
+        ActionCache.pushXrayCheckpoint(DOC_PATH, { result = '{"v": "' .. name .. '"}',
+            progress_decimal = coverage, timestamp = 1700000000 }, limit)
+    end
+    ActionCache.clearXrayCheckpoints(DOC_PATH)
+    for i = 1, 3 do push("whole" .. i, 1, 3) end
+    TestRunner:assertEqual(names(), "whole3 whole2 whole1", "a full list of whole ones")
+    push("small1", 0.1, 3)
+    TestRunner:assertEqual(names(), "small1 whole3 whole2", "the small one is there; the oldest of equals went for it")
+    -- a run of small ones takes turns in that one place
+    push("small2", 0.2, 3)
+    push("small3", 0.3, 3)
+    TestRunner:assertEqual(names(), "small3 whole3 whole2", "the whole ones stay")
+    push("whole4", 1, 3)
+    TestRunner:assertEqual(names(), "whole4 whole3 whole2", "and a small one is the first to go again")
+    push("small4", 0.4, 1)
+    TestRunner:assertEqual(names(), "small4", "one version kept: the one replaced last")
+    ActionCache.clearXrayCheckpoints(DOC_PATH)
+end)
+
+TestRunner:test("staysArchived says what a run of several steps leaves in the list", function()
+    local cases = 0
+    for limit = 1, 4 do
+        for steps = 1, 5 do
+            for longer = 0, 4 do
+                for _idx, shorter in ipairs({ 0, 3 }) do
+                    ActionCache.clearXrayCheckpoints(DOC_PATH)
+                    for _i = 1, shorter do
+                        ActionCache.pushXrayCheckpoint(DOC_PATH, { result = "{}", progress_decimal = 0.2 }, limit)
+                    end
+                    for _i = 1, longer do
+                        ActionCache.pushXrayCheckpoint(DOC_PATH, { result = "{}", progress_decimal = 0.9 }, limit)
+                    end
+                    local live = { result = '{"v": "before"}', progress_decimal = 0.5, timestamp = 1 }
+                    local said = ActionCache.staysArchived(DOC_PATH, live, limit, steps)
+                    -- the run itself: each step archives what the step before wrote
+                    ActionCache.pushXrayCheckpoint(DOC_PATH, live, limit)
+                    for step = 2, steps do
+                        ActionCache.pushXrayCheckpoint(DOC_PATH, { result = '{"v": "step' .. step .. '"}', progress_decimal = 0.5 }, limit)
+                    end
+                    local there = false
+                    for _i, cp in ipairs(ActionCache.getXrayCheckpoints(DOC_PATH)) do
+                        if cp.result == live.result then there = true end
+                    end
+                    TestRunner:assertEqual(said, there, string.format("%d kept, %d steps, %d longer and %d shorter in the list",
+                        limit, steps, longer, shorter))
+                    cases = cases + 1
+                end
+            end
+        end
+    end
+    TestRunner:assertEqual(cases, 200, "every case was run")
+    ActionCache.clearXrayCheckpoints(DOC_PATH)
+    TestRunner:assertEqual(ActionCache.staysArchived(DOC_PATH, { result = "{}", progress_decimal = 0.5 }, 0, 1), false,
+        "with archiving off nothing stays")
+
+    -- An X-Ray that is one of the checkpoints is in their list, and no run touches it
+    local saved = ActionCache.isXrayLadderRung
+    ActionCache.isXrayLadderRung = function() return true end
+    local ok, said = pcall(ActionCache.staysArchived, DOC_PATH, { result = "{}", progress_decimal = 0.5 }, 1, 9)
+    ActionCache.isXrayLadderRung = saved
+    TestRunner:assertEqual(ok and said, true, "a checkpoint stays however long the run")
 end)
 
 TestRunner:test("checkpoint metadata round-trips (incl. explicit false)", function()
@@ -612,7 +687,7 @@ do
         TestRunner:assertEqual(list(), "v 0.6, v 0.3", "0: nothing new is archived, what is there stays")
         versions({ 0.6, 0.3 }, 0.1, { 0.2 })
         ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], 2)
-        TestRunner:assertEqual(list(), "v 0.6, v 0.3", "2: the two that cover the most")
+        TestRunner:assertEqual(list(), "live 0.1, v 0.6", "2: the one it replaces, and of the others the one that covers the most")
         versions({ 0.6, 0.3 }, 0.1, { 0.2 })
         ActionCache.promoteXrayLadderRung(DOC_PATH, ActionCache.getXrayLadder(DOC_PATH)[1], 5)
         TestRunner:assertEqual(list(), "live 0.1, v 0.6, v 0.3", "5: room for all three")

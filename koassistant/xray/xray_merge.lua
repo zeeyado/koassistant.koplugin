@@ -3405,9 +3405,10 @@ end
 --- @param kind string "pair" (one book into another), "chain" (a series,
 ---   each book into the next) or "project" (several books into one)
 --- @param features table|nil the settings (xray_versions_kept)
---- @param steps number|nil a project merge's steps
+--- @param stays boolean|nil a project merge's: the version from before the run is
+---   still in the list after it (ActionCache.staysArchived)
 --- @return string
-function XrayMerge.confirmUndoText(kind, features, steps)
+function XrayMerge.confirmUndoText(kind, features, stays)
     local kept = require("koassistant.artifacts.action_cache").checkpointLimitFromFeatures(features)
     if kind == "pair" then
         if kept == 0 then
@@ -3424,10 +3425,11 @@ function XrayMerge.confirmUndoText(kind, features, steps)
         return _("Version archiving is off, so this run cannot be undone.")
     end
     -- Undo is per-STEP here, and every step archives the SAME book: a long
-    -- run can push the version from before it out of the kept versions, so
-    -- promising "undo from All versions" the way the series chain does would
-    -- be a lie (there each step archives a different book).
-    if (steps or 0) >= kept then
+    -- run, or a list full of versions that cover more of the book, can push the
+    -- version from before it out, so promising "undo from All versions" the way
+    -- the series chain does would be a lie (there each step archives a
+    -- different book, and the version just archived always stays).
+    if not stays then
         return T(_("Note: each step archives this X-Ray, and only %1 versions are kept. After this run the version from before it may no longer be in the list."), kept)
     end
     return _("Each step archives this X-Ray first, so the run can be undone from All versions.")
@@ -3450,7 +3452,9 @@ local function confirmFanIn(opts, mates, main_entry, tgt_group, back)
     local confirm_title = T(_("AI merge %1 other book(s) of \"%2\" into this book's X-Ray?"),
             #mates, groupName(tgt_group))
         .. "\n" .. _("One request per book; the X-Rays are sent, not the books. Knowledge flows INTO this book only: the other books are not changed.")
-    confirm_title = confirm_title .. "\n" .. XrayMerge.confirmUndoText("project", features, #mates)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    confirm_title = confirm_title .. "\n" .. XrayMerge.confirmUndoText("project", features,
+        ActionCache.staysArchived(opts.file, main_entry, ActionCache.checkpointLimitFromFeatures(features), #mates))
     if missing_n > 0 then
         confirm_title = confirm_title .. "\n"
             .. T(_("Skipped: %1 group member(s) have no X-Ray yet."), missing_n)

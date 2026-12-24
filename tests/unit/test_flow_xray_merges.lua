@@ -593,6 +593,29 @@ test("merged: the X-Ray opens, the surface it was started from closed first; fai
     TestRunner:assertEqual(#opened, 0, "a project stopped at its first book")
 end)
 
+-- Every step of such a run archives this same X-Ray, so a list that is full of
+-- longer versions can lose the one from before it (B1010)
+test("a project's question promises an undo only when the X-Ray from before the run stays in the list", function()
+    local function said()
+        rec.stack = {}
+        XrayMerge.startFanInFlow({ file = DOC, plugin = plugin, configuration = config(), title = "The Lock", author = "" })
+        local title = rec:top().title
+        rec:tap("Cancel")
+        return title:find("so the run can be undone from All versions.", 1, true) and "an undo"
+            or title:find("the version from before it may no longer be in the list.", 1, true) and "perhaps none" or title
+    end
+    plant("project")
+    ActionCache.setXrayCache(DOC, xray(MAIN), 0.5, { model = "m", used_book_text = true })
+    features.xray_versions_kept = 3
+    TestRunner:assertEqual(said(), "an undo", "two steps, an empty list")
+    for _i = 1, 2 do
+        ActionCache.pushXrayCheckpoint(DOC, { result = xray(EARLIER), progress_decimal = 1.0 }, 3)
+    end
+    TestRunner:assertEqual(said(), "perhaps none", "two steps, and two versions in the list that cover more")
+    features.xray_versions_kept = 4
+    TestRunner:assertEqual(said(), "an undo", "the same with room for one more")
+end)
+
 print("")
 print("  [what all of these wrote into the log]")
 

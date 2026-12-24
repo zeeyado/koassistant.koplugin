@@ -207,7 +207,7 @@ An AI merge asks the model to combine two X-Rays. It matches entries by name, al
 | **AI merge the series (1 request per book)…** | **Link and merge…** (a book with two or more earlier books) | Merges each book's X-Ray into the next one's, oldest first (1 into 2, 2 into 3, and so on) up to this book, so every book ends up carrying what the books before it know. It changes the X-Ray of every book after the first; each is archived first. To cover the whole series, start it from its last book. | 1 per merge: one fewer than the books it covers |
 | **AI merge the group into this book (1 request per book)…** | **Link and merge…** (a project) | Merges every other book's X-Ray into this one. The other books are not changed. | 1 per other book with an X-Ray |
 
-Books without an X-Ray are skipped, and the confirm says how many. The receiving book needs its own main X-Ray. A project merge archives this X-Ray at every step, and only as many versions are kept as Settings → Reading & Library → X-Ray → X-Ray Versions to Keep: with that many steps or more, the version from before the run may drop out of the list, and the confirm says so.
+Books without an X-Ray are skipped, and the confirm says how many. The receiving book needs its own main X-Ray. A project merge archives this X-Ray at every step, and only as many versions are kept as Settings → Reading & Library → X-Ray → X-Ray Versions to Keep: with many steps, or when the list is full of versions that cover more of the book, the version from before the run may drop out of it, and the confirm says so.
 
 ### A new X-Ray in a series
 

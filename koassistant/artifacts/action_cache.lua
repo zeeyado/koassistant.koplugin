@@ -2250,28 +2250,32 @@ local function checkpointCoverage(entry)
 end
 
 --- Trim a newest-first checkpoint list to the ring limit (pure helper, unit-tested).
---- Eviction is by VALUE, not by age (2026-08-18): the entries dropped are the
---- ones covering the least of the book, oldest first among equal coverage. The
---- ring used to truncate its tail, which spent its five slots on whatever
---- happened to overwrite something most recently -- one real ring held 40.9%,
---- 9.7%, 17.8%, 80.8% and 49.7%, where four were abandoned experiments and the
---- one worth keeping was a single rebuild from eviction. Surviving entries keep
---- their newest-first order, so display and index semantics are unchanged.
+--- The first entry is the version that was replaced just now, and it always
+--- stays (B1010): every question before a replacement promises that it is
+--- archived. Of the others, eviction is by VALUE, not by age (2026-08-18): the
+--- entries dropped are the ones covering the least of the book, oldest first
+--- among equal coverage. The ring used to truncate its tail, which spent its
+--- five slots on whatever happened to overwrite something most recently -- one
+--- real ring held 40.9%, 9.7%, 17.8%, 80.8% and 49.7%, where four were
+--- abandoned experiments and the one worth keeping was a single rebuild from
+--- eviction. (A run of small versions costs a list of whole ones one place:
+--- they take turns in it.) Surviving entries keep their newest-first order, so
+--- display and index semantics are unchanged.
 --- @param list table Array of checkpoint entries, newest first
---- @param limit number|nil Max entries (default XRAY_CHECKPOINT_LIMIT)
+--- @param limit number|nil Max entries, 1 or more (default XRAY_CHECKPOINT_LIMIT)
 --- @return table The same list, trimmed in place
 function ActionCache.trimCheckpoints(list, limit)
     limit = limit or ActionCache.XRAY_CHECKPOINT_LIMIT
     if #list <= limit then return list end
-    local order = {}
-    for i = 1, #list do order[i] = i end
-    table.sort(order, function(a, b)
+    local others = {}
+    for i = 2, #list do others[#others + 1] = i end
+    table.sort(others, function(a, b)
         local ca, cb = checkpointCoverage(list[a]), checkpointCoverage(list[b])
         if ca ~= cb then return ca > cb end
         return a < b
     end)
-    local keep = {}
-    for i = 1, limit do keep[order[i]] = true end
+    local keep = { [1] = true }
+    for i = 1, limit - 1 do keep[others[i]] = true end
     for i = #list, 1, -1 do
         if not keep[i] then table.remove(list, i) end
     end
@@ -2351,6 +2355,31 @@ function ActionCache.pushXrayCheckpoint(document_path, checkpoint, limit)
     logger.info("KOAssistant ActionCache: Archived X-Ray checkpoint at",
         tostring(checkpoint.progress_decimal), "for", document_path)
     return true
+end
+
+--- Whether the X-Ray a book has now is still among its versions after a run
+--- that replaces it several times (a project's AI merge: every step archives the
+--- result of the step before). Asked by the run's confirm, by the real rule.
+--- @param document_path string The document file path
+--- @param live table The X-Ray before the run
+--- @param limit number Ring depth (checkpointLimitFromFeatures)
+--- @param steps number How many times the run replaces it
+--- @return boolean
+function ActionCache.staysArchived(document_path, live, limit, steps)
+    if limit == 0 then return false end
+    -- A checkpoint is kept in its own list, which nothing trims
+    if ActionCache.isXrayLadderRung(document_path, live) then return true end
+    local ring, before = ActionCache.getXrayCheckpoints(document_path), nil
+    for _step = 1, steps do
+        local version = { progress_decimal = live.progress_decimal, full_document = live.full_document }
+        before = before or version
+        table.insert(ring, 1, version)
+        ActionCache.trimCheckpoints(ring, limit)
+    end
+    for _idx, version in ipairs(ring) do
+        if version == before then return true end
+    end
+    return false
 end
 
 --- Remove one checkpoint from the ring.
