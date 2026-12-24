@@ -5991,6 +5991,7 @@ if prune_book_text then
                         message_data.incremental_book_text_truncated = true
                         message_data.incremental_coverage_start = range_result.coverage_start
                         message_data.incremental_coverage_end = range_result.coverage_end
+                        message_data.incremental_cut_by = range_result.cut_by
                     end
                 end
 
@@ -7062,6 +7063,10 @@ if prune_book_text then
                 history.book_text_truncated = true
                 history.book_text_coverage_start = message_data.book_text_coverage_start
                 history.book_text_coverage_end = message_data.book_text_coverage_end
+            elseif message_data.full_document_truncated then
+                history.book_text_truncated = true
+                history.book_text_coverage_start = message_data.full_document_coverage_start
+                history.book_text_coverage_end = message_data.full_document_coverage_end
             end
 
             -- Store unavailable data info for viewer to display notice
@@ -7629,23 +7634,22 @@ if prune_book_text then
         return nil  -- Early return; continuation via callback
     end
 
-    -- Step 1: Truncation warning (fires before large extraction check)
-    -- Book text and full document truncation are mutually exclusive in practice;
-    -- incremental truncation is a separate case that could theoretically co-occur.
+    -- Step 1: a text one of the reader's two limits cut (before the size
+    -- check): what would go and which limit it is, in the extractor's words
+    -- (ContextExtractor.cutWords), with the way to that limit. One request
+    -- carries one of the three texts.
     local truncation_msg
     if not (config.features and config.features.suppress_truncation_warning) then
-        if message_data.book_text_truncated or message_data.full_document_truncated then
-            local cs = (message_data.book_text_truncated and message_data.book_text_coverage_start)
-                    or (message_data.full_document_truncated and message_data.full_document_coverage_start) or 0
-            local ce = (message_data.book_text_truncated and message_data.book_text_coverage_end)
-                    or (message_data.full_document_truncated and message_data.full_document_coverage_end) or 0
-            truncation_msg = T(_("Extracted text was truncated (covers %1%–%2% of the document)."), cs, ce)
-        end
-        if message_data.incremental_book_text_truncated then
-            local cs = message_data.incremental_coverage_start or 0
-            local ce = message_data.incremental_coverage_end or 0
-            local inc_msg = T(_("New text since last update was truncated (covers %1%–%2% of the update range)."), cs, ce)
-            truncation_msg = truncation_msg and (truncation_msg .. "\n" .. inc_msg) or inc_msg
+        local cutWords = require("koassistant.request.context_extractor").cutWords
+        if message_data.book_text_truncated then
+            truncation_msg = cutWords(message_data.book_text_coverage_start,
+                message_data.book_text_coverage_end, message_data.book_text_cut_by)
+        elseif message_data.full_document_truncated then
+            truncation_msg = cutWords(message_data.full_document_coverage_start,
+                message_data.full_document_coverage_end, message_data.full_document_cut_by)
+        elseif message_data.incremental_book_text_truncated then
+            truncation_msg = cutWords(message_data.incremental_coverage_start,
+                message_data.incremental_coverage_end, message_data.incremental_cut_by)
         end
     end
 
@@ -7657,30 +7661,40 @@ if prune_book_text then
             and (config.features._section_scope or config.features._section_xray)
         truncation_msg = truncation_msg .. "\n\n"
             .. (trunc_section_scoped
-                and _("You can increase the limit in Settings → Privacy & Data → Text Extraction, pick a smaller range, or use Hidden Flows to exclude irrelevant content.")
-                or _("You can increase the limit in Settings → Privacy & Data → Text Extraction, use Hidden Flows to exclude irrelevant content, or focus on a specific section or section range."))
+                and _("You can change the limit, pick a smaller range, or leave pages out with KOReader's Hidden Flows.")
+                or _("You can change the limit, pick a section or a section range, or leave pages out with KOReader's Hidden Flows."))
         if prompt and prompt.cache_as_xray and not trunc_section_scoped
                 and not message_data.incremental_book_text then
             truncation_msg = truncation_msg .. " " .. _("\"Build in checkpoints\" reads the same text in bounded steps, so each individual request stays small.")
         end
         local truncation_dialog
+        local truncation_rows = {
+            {{
+                text = _("Cancel"),
+                callback = function()
+                    UIManager:close(truncation_dialog)
+                end,
+            }},
+            {{
+                text = _("Send this part"),
+                callback = function()
+                    UIManager:close(truncation_dialog)
+                    checkLargeExtractionAndSend()
+                end,
+            }},
+        }
+        if plugin and plugin.onKOAssistantSettings then
+            table.insert(truncation_rows, 2, {{
+                text = _("Change the limit…"),
+                callback = function()
+                    UIManager:close(truncation_dialog)
+                    plugin:onKOAssistantSettings("text_extraction")
+                end,
+            }})
+        end
         truncation_dialog = ButtonDialog:new{
             title = truncation_msg,
-            buttons = {
-                {{
-                    text = _("Cancel"),
-                    callback = function()
-                        UIManager:close(truncation_dialog)
-                    end,
-                }},
-                {{
-                    text = _("Continue Anyway"),
-                    callback = function()
-                        UIManager:close(truncation_dialog)
-                        checkLargeExtractionAndSend()
-                    end,
-                }},
-            },
+            buttons = truncation_rows,
         }
         UIManager:show(truncation_dialog)
         return nil  -- Early return; continuation via callback

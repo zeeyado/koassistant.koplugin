@@ -2922,7 +2922,7 @@ local SettingsSchema = {
                             text = _("Don't warn about truncated extractions"),
                             path = "features.suppress_truncation_warning",
                             default = false,
-                            help_text = _("When unchecked, a blocking warning is shown before sending requests when extracted text was truncated to fit the character limit. Shows coverage percentage so you know how much of the book was included.\n\nBackground runs (Automatic X-Ray, checkpoint builds) never show this warning: a truncated background extraction aborts the run instead of sending dishonest coverage.\n\nCheck this if you don't need the reminder."),
+                            help_text = _("When unchecked, a blocking warning is shown before sending requests when Max Text Characters or Max Pages leaves out a part of the text. It says which part would be sent and which limit it is.\n\nBackground runs (Automatic X-Ray, checkpoint builds) never show this warning: a truncated background extraction aborts the run instead of sending dishonest coverage.\n\nCheck this if you don't need the reminder."),
                             enabled_func = function(plugin)
                                 -- usable unless book text is Never (the question comes at the run)
                                 return require("koassistant.request.privacy_gates").summary({ features = plugin.settings:readSetting("features") or {} }).book_text.state ~= "never"
@@ -4268,7 +4268,7 @@ local SettingsSchema = {
                     id = "debug_truncate_content",
                     type = "toggle",
                     text = _("Truncate Large Content (debug)"),
-                    help_text = _("Truncate long content (book text, cached responses) in debug output. A field over 5,000 characters shows its first and last 2,000, with a truncation notice."),
+                    help_text = _("Shorten long content (book text, cached responses) in debug output: a field over 5,000 characters shows its first and last 2,000 and says how much is left out. Only the output is short; what is sent is whole."),
                     path = "features.debug_truncate_content",
                     default = true,
                     depends_on = { id = "debug", value = true },

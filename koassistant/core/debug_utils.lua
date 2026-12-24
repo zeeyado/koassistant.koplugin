@@ -32,6 +32,11 @@ local LARGE_CONTENT_FIELDS = {
     "text",
 }
 
+-- What stands where a long text was shortened: the view is short, what was sent is whole
+local function leftOut(count, total)
+    return "\n\n[... " .. count .. " of " .. total .. " characters left out of this view only ...]\n\n"
+end
+
 --- Truncate text for debug display
 --- Shows beginning + end with truncation notice in middle
 --- @param text string The text to truncate
@@ -50,7 +55,7 @@ function DebugUtils.truncate(text, max_length, edge_size)
     local total = #text
     local truncated_count = total - (edge_size * 2)
     return text:sub(1, edge_size)
-        .. "\n\n[... " .. truncated_count .. " of " .. total .. " chars truncated ...]\n\n"
+        .. leftOut(truncated_count, total)
         .. text:sub(-edge_size)
 end
 
@@ -148,7 +153,7 @@ function DebugUtils.truncateMessages(messages, max_content)
                 local edge = math.floor(max_content / 2)
                 local total = #v
                 new_msg[k] = v:sub(1, edge)
-                    .. "\n\n[... " .. (total - max_content) .. " of " .. total .. " chars truncated ...]\n\n"
+                    .. leftOut(total - max_content, total)
                     .. v:sub(-edge)
             else
                 new_msg[k] = v

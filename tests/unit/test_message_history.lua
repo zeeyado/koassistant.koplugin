@@ -537,7 +537,7 @@ local function runCreateResultTextTests()
         h.book_text_coverage_end = 80
         h:addAssistantMessage("text")
         local result = h:createResultText(nil, emptyConfig())
-        TestRunner:assertContains(result, "Book text truncated")
+        TestRunner:assertContains(result, "The AI read part of this document: 20% to ")
         TestRunner:assertContains(result, "20%")
         TestRunner:assertContains(result, "80%")
     end)

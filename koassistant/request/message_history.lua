@@ -536,9 +536,8 @@ function MessageHistory:createResultText(highlightedText, config)
     if self.book_text_truncated then
         local start_pct = self.book_text_coverage_start or 0
         local end_pct = self.book_text_coverage_end or 0
-        table.insert(result, string.format(
-            "*Book text truncated (~%d%%–%d%% coverage). Increase it in Settings → Privacy & Data → Text Extraction → Max Text Characters. You can also use Hidden Flows to exclude irrelevant content, or focus on a specific section.*\n\n---\n\n",
-            start_pct, end_pct))
+        table.insert(result, "*" .. T(_("The AI read part of this document: %1% to %2%. The rest was over a limit in Settings → Privacy & Data → Text Extraction."),
+            start_pct, end_pct) .. "*\n\n---\n\n")
     end
 
     -- Show unavailable data notice if action requested data but didn't receive it

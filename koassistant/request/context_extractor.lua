@@ -29,6 +29,71 @@ local function realText(s)
 end
 ContextExtractor.__index = ContextExtractor
 
+--- The page the text of a page-based book is read from when Max Pages is shorter than what was
+--- asked for: that many pages back from the last one. Pages the reader hid (Hidden Flows) are
+--- never read, so they do not count.
+--- @return number the first page to read
+--- @return boolean true when pages that would have been read stand before it
+local function firstWithinLimit(document, first, last, max_pages)
+    if last - first < max_pages then return first, false end
+    if not (document.hasHiddenFlows and document:hasHiddenFlows()) then
+        return last - max_pages + 1, true
+    end
+    local room = max_pages
+    for page = last, first, -1 do
+        if document:getPageFlow(page) == 0 then
+            if room == 0 then return page + 1, true end
+            room = room - 1
+        end
+    end
+    return first, false
+end
+
+--- THE one way a text that is not whole says so. The AI gets a line before the text; the result
+--- records what the reader is told (cutWords): `truncated`, `coverage_start` and `coverage_end`
+--- (percent of the document) and `cut_by`, the limits that cut it.
+--- @param result table the extraction's result
+--- @param text string what was read
+--- @param part table { from, to = what was asked for, in shares of the document,
+---   read_from = where the reading began when Max Pages cut it (nil = at `from`),
+---   max_pages, max_chars = the two limits,
+---   notice = the line for the AI, with room for the two percentages }
+--- @return string the text as it goes out
+function ContextExtractor.tellCut(result, text, part)
+    text = realText(text)
+    if text == "" then return text end
+    local from = part.read_from or part.from
+    local by_chars = #text > part.max_chars
+    if not (part.read_from or by_chars) then return text end
+    if by_chars then
+        from = from + (part.to - from) * (1 - part.max_chars / #text)
+        text = ScopeResolver.utf8Tail(text, part.max_chars)
+    end
+    result.truncated = true
+    result.cut_by = { pages = part.read_from and part.max_pages or nil, chars = by_chars and part.max_chars or nil }
+    -- (a start at 0.4% is past the beginning: never "from 0%")
+    result.coverage_start = math.max(1, math.ceil(from * 100 - 1e-9))
+    result.coverage_end = math.max(result.coverage_start, math.ceil(part.to * 100 - 1e-9))
+    return string.format(part.notice, result.coverage_start, result.coverage_end) .. "\n\n" .. text
+end
+
+--- The reader's words for it: what would go out, and which of their limits leaves out the rest,
+--- by its name in Settings → Privacy & Data → Text Extraction.
+--- @param from number|nil percent, @param to number|nil percent, @param cut_by table|nil (tellCut)
+--- @return string
+function ContextExtractor.cutWords(from, to, cut_by)
+    local size = require("util").getFormattedSize
+    local limits = {}
+    if cut_by and cut_by.pages then
+        limits[#limits + 1] = T(_("Max Pages (%1)"), size(cut_by.pages))
+    end
+    if cut_by and cut_by.chars then
+        limits[#limits + 1] = T(_("Max Text Characters (%1)"), size(cut_by.chars))
+    end
+    return T(_("Only part of the text would be sent: from %1% to %2% of this document. The rest is over your limit: %3."),
+        from or 0, to or 0, table.concat(limits, ", "))
+end
+
 -- The reader's place around an extraction that walks the document (B646).
 -- KOReader caches some engine answers per view (credocument.lua's call cache,
 -- on by default): the cache's tag follows gotoPage and gotoPos and never
@@ -649,7 +714,7 @@ end
 --- Get book text up to current reading position.
 -- @param options table { max_chars = 1000000, max_pages = 500 }
 -- @return table { text, truncated, char_count, disabled, coverage_start, coverage_end }
---   coverage_start/coverage_end are percentages (0-100) when truncated, nil otherwise
+--   coverage_start/coverage_end are percentages (0-100) when truncated, nil otherwise (tellCut)
 function ContextExtractor:getBookText(options)
     options = options or {}
     local max_chars = options.max_chars or self.settings.max_book_text_chars or Constants.EXTRACTION_DEFAULTS.MAX_BOOK_TEXT_CHARS
@@ -679,6 +744,7 @@ function ContextExtractor:getBookText(options)
     end
 
     local book_text = ""
+    local read_from -- where the reading began, when Max Pages cut it
 
     -- Get progress BEFORE navigation (EPUB extraction temporarily moves position)
     local saved_progress = self:getReadingProgress()
@@ -737,7 +803,8 @@ function ContextExtractor:getBookText(options)
         local success, text = pcall(function()
             local document = self.ui.document
             local current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page or 1
-            local start_page = math.max(1, current_page - max_pages)
+            local start_page, cut = firstWithinLimit(document, 1, current_page, max_pages)
+            if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
             local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
             local pages = {}
 
@@ -776,29 +843,12 @@ function ContextExtractor:getBookText(options)
         end
     end
 
-    -- Truncate if needed (keep most recent content, add notice with coverage)
-    local original_length = #book_text
-    if original_length > max_chars then
-        -- Use saved_progress (captured before EPUB navigation that can affect position)
-        local kept_ratio = max_chars / original_length
-        -- coverage_start/end as decimals (0.0-1.0)
-        local coverage_start_dec = saved_progress.decimal * (1 - kept_ratio)
-        local coverage_end_dec = saved_progress.decimal
-        -- Convert to percent for display (avoid 0%-0% for low progress)
-        local coverage_start = math.max(0, math.floor(coverage_start_dec * 100))
-        local coverage_end = math.max(1, math.ceil(coverage_end_dec * 100)) -- At least 1%
-
-        result.truncated = true
-        result.coverage_start = coverage_start
-        result.coverage_end = coverage_end
-
-        local notice = string.format(
-            "[Book text covers ~%d%%-%d%%. Earlier content truncated due to extraction limit.]",
-            coverage_start, coverage_end)
-        book_text = notice .. "\n\n" .. ScopeResolver.utf8Tail(book_text, max_chars)
-    end
-
-    result.text = realText(book_text)
+    -- (saved_progress: captured before the EPUB's navigation, which moves the position)
+    result.text = ContextExtractor.tellCut(result, book_text, {
+        from = 0, to = saved_progress.decimal, read_from = read_from,
+        max_pages = max_pages, max_chars = max_chars,
+        notice = "[Book text covers ~%d%%-%d%%. Earlier content truncated due to extraction limit.]",
+    })
     result.char_count = #result.text
 
     return result
@@ -810,7 +860,7 @@ end
 -- @param to_progress number End position as decimal (0.0-1.0)
 -- @param options table { max_chars = 1000000, max_pages = 500 }
 -- @return table { text, truncated, char_count, disabled, coverage_start, coverage_end }
---   coverage_start/coverage_end are percentages (0-100) when truncated, nil otherwise
+--   coverage_start/coverage_end are percentages (0-100) when truncated, nil otherwise (tellCut)
 function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
     options = options or {}
     local max_chars = options.max_chars or self.settings.max_book_text_chars or Constants.EXTRACTION_DEFAULTS.MAX_BOOK_TEXT_CHARS
@@ -851,6 +901,7 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
     end
 
     local book_text = ""
+    local read_from -- where the reading began, when Max Pages cut it
 
     if not self.ui.document.info.has_pages then
         -- EPUB/flowing document: use XPointers
@@ -909,10 +960,9 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
             local from_page = math.max(1, math.floor(from_progress * total_pages + 1e-9))
             local to_page = math.min(total_pages, math.ceil(to_progress * total_pages - 1e-9))
 
-            -- Limit the range to max_pages
-            if to_page - from_page > max_pages then
-                from_page = to_page - max_pages
-            end
+            local cut
+            from_page, cut = firstWithinLimit(document, from_page, to_page, max_pages)
+            if cut then read_from = (from_page - 1) / total_pages end
 
             local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
             local pages = {}
@@ -949,28 +999,11 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
         end
     end
 
-    -- Truncate if needed (keep most recent content, add notice with coverage)
-    local original_length = #book_text
-    if original_length > max_chars then
-        -- Calculate coverage: we have from_progress to to_progress, but only kept a portion
-        local kept_ratio = max_chars / original_length
-        local range_size = to_progress - from_progress
-        -- Calculate decimals first, then convert with proper rounding
-        local coverage_start_dec = from_progress + range_size * (1 - kept_ratio)
-        local coverage_start = math.max(0, math.floor(coverage_start_dec * 100))
-        local coverage_end = math.max(1, math.ceil(to_progress * 100)) -- At least 1%
-
-        result.truncated = true
-        result.coverage_start = coverage_start
-        result.coverage_end = coverage_end
-
-        local notice = string.format(
-            "[New content covers ~%d%%-%d%%. Earlier portion truncated due to extraction limit.]",
-            coverage_start, coverage_end)
-        book_text = notice .. "\n\n" .. ScopeResolver.utf8Tail(book_text, max_chars)
-    end
-
-    result.text = realText(book_text)
+    result.text = ContextExtractor.tellCut(result, book_text, {
+        from = from_progress, to = to_progress, read_from = read_from,
+        max_pages = max_pages, max_chars = max_chars,
+        notice = "[New content covers ~%d%%-%d%%. Earlier portion truncated due to extraction limit.]",
+    })
     result.char_count = #result.text
 
     logger.dbg("ContextExtractor:getBookTextRange - extracted", result.char_count, "chars")
@@ -1014,6 +1047,7 @@ function ContextExtractor:getFullDocumentText(options)
     end
 
     local book_text = ""
+    local read_from -- where the reading began, when Max Pages cut it
 
     if not self.ui.document.info.has_pages then
         -- EPUB: extract from start to END (not current position)
@@ -1056,7 +1090,8 @@ function ContextExtractor:getFullDocumentText(options)
         -- PDF: extract ALL pages
         local success, text = pcall(function()
             local document = self.ui.document
-            local start_page = math.max(1, total_pages - max_pages + 1)
+            local start_page, cut = firstWithinLimit(document, 1, total_pages, max_pages)
+            if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
             local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
             local pages = {}
 
@@ -1093,26 +1128,11 @@ function ContextExtractor:getFullDocumentText(options)
         end
     end
 
-    -- Truncate if needed (keep end content, same pattern as getBookText)
-    local original_length = #book_text
-    if original_length > max_chars then
-        local kept_ratio = max_chars / original_length
-        -- For full document: coverage is of entire document (0% to 100%)
-        local coverage_start_dec = 1.0 * (1 - kept_ratio)
-        local coverage_start = math.max(0, math.floor(coverage_start_dec * 100))
-        local coverage_end = 100
-
-        result.truncated = true
-        result.coverage_start = coverage_start
-        result.coverage_end = coverage_end
-
-        local notice = string.format(
-            "[Document text covers ~%d%%-%d%%. Earlier content truncated due to extraction limit.]",
-            coverage_start, coverage_end)
-        book_text = notice .. "\n\n" .. ScopeResolver.utf8Tail(book_text, max_chars)
-    end
-
-    result.text = realText(book_text)
+    result.text = ContextExtractor.tellCut(result, book_text, {
+        from = 0, to = 1, read_from = read_from,
+        max_pages = max_pages, max_chars = max_chars,
+        notice = "[Document text covers ~%d%%-%d%%. Earlier content truncated due to extraction limit.]",
+    })
     result.char_count = #result.text
 
     logger.dbg("ContextExtractor:getFullDocumentText - extracted", result.char_count, "chars")
@@ -1222,16 +1242,11 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
         end
     end
 
-    -- Truncate if needed (keep end content)
-    if #book_text > max_chars then
-        result.truncated = true
-        local notice = string.format(
-            "[Section text truncated due to extraction limit. Showing last %d characters.]",
-            max_chars)
-        book_text = notice .. "\n\n" .. ScopeResolver.utf8Tail(book_text, max_chars)
-    end
-
-    result.text = realText(book_text)
+    -- (no page limit here: the pages were picked)
+    result.text = ContextExtractor.tellCut(result, book_text, {
+        from = (start_page - 1) / total_pages, to = end_page / total_pages, max_chars = max_chars,
+        notice = string.format("[Section text truncated due to extraction limit. Showing last %d characters.]", max_chars),
+    })
     result.char_count = #result.text
 
     logger.dbg("ContextExtractor:getPageRangeText - extracted", result.char_count, "chars from pages", start_page, "-", end_page)
@@ -2029,6 +2044,7 @@ function ContextExtractor:extractForAction(action)
                 data.book_text_truncated = true
                 data.book_text_coverage_start = book_text_result.coverage_start
                 data.book_text_coverage_end = book_text_result.coverage_end
+                data.book_text_cut_by = book_text_result.cut_by
             end
             -- Extraction ATTEMPTED (consent given, document present) yet
             -- produced nothing — a scanned/image-only file. The pre-send
@@ -2065,6 +2081,7 @@ function ContextExtractor:extractForAction(action)
                 data.full_document_truncated = true
                 data.full_document_coverage_start = full_doc_result.coverage_start
                 data.full_document_coverage_end = full_doc_result.coverage_end
+                data.full_document_cut_by = full_doc_result.cut_by
             end
             -- Same scanned/image-only guard as the book_text block above
             if not full_doc_result.disabled and self:isAvailable()
