@@ -7376,8 +7376,8 @@ if prune_book_text then
             local chars_k = math.floor(extracted_chars / 1000)
             local tokens_low = math.floor(extracted_chars / 4000)
             local tokens_high = math.floor(extracted_chars / 2000)
-            -- Round 22 (§25(f)): for a one-request X-Ray run on an open
-            -- flowing book, the checkpoint escape is a button, not just prose.
+            -- Round 22 (§25(f)): for a one-request X-Ray run on the open
+            -- book, the checkpoint escape is a button, not just prose.
             -- Item 50 follow-up 3: incremental UPDATES offer it too — an
             -- extend-from-base ladder covers the same base→goal range in
             -- bounded steps (the round-22 exclusion predates extend

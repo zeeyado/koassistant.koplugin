@@ -2419,18 +2419,11 @@ TestRunner:test("B362: the pause after a stop comes only with automatic building
   local body = main:match("\nfunction AskGPT:_pauseXrayAutoAfterStop%(file, kind%)\n(.-)\nend\n")
   TestRunner:assertTrue(body ~= nil, "the decision found")
   local auto_on = true
-  local env = setmetatable({
-    logger = { dbg = function() end },
-    require = function(name)
-      if name == "koassistant.books.book_settings" then
-        return { resolveXrayAuto = function() return auto_on end }
-      end
-      return require(name)
-    end,
-  }, { __index = _G })
+  local env = setmetatable({ logger = { dbg = function() end } }, { __index = _G })
   local pause = assert(load("return function(self, file, kind)\n" .. body .. "\nend", "pause", "t", env))()
-  local function plugin(open_file)
-    return { ui = { document = { file = open_file }, doc_settings = {} },
+  local function plugin(open_file, paged)
+    return { ui = { document = { file = open_file, info = { has_pages = paged } },
+        doc_settings = { readSetting = function(_self, key) return key == "koassistant_book_xray_auto" and auto_on and "on" or nil end } },
       settings = { readSetting = function() return {} end } }
   end
   pause(plugin("/p1"), "/p1", "cut_off")
@@ -2442,6 +2435,8 @@ TestRunner:test("B362: the pause after a stop comes only with automatic building
   TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false, "a stop a wait can heal: no pause")
   pause(plugin("/other"), "/p1", "cut_off")
   TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false, "another book open: nothing to pause")
+  pause(plugin("/p1", true), "/p1", "cut_off")
+  TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false, "a PDF: nothing builds there by itself, so nothing to pause")
   auto_on = false
   pause(plugin("/p1"), "/p1", "cut_off")
   TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false,
@@ -2468,11 +2463,30 @@ TestRunner:test("B362: both failure stops pause, a close keeps a stop's pause, t
   TestRunner:assertTrue(main:find('T(_("Resume automatic building (paused: %1)…"), why)', 1, true), "the reason")
 end)
 
-TestRunner:test("B956: a page-based book takes one request at a time, in the window or behind the page", function()
-  TestRunner:assertEqual(XrayAuto.buildsCheckpoints({ info = { has_pages = false } }), true, "an EPUB")
-  TestRunner:assertEqual(XrayAuto.buildsCheckpoints({ info = { has_pages = true } }), false, "a PDF")
+TestRunner:test("B956: checkpoints are any open book's, what builds by itself a flowing one's", function()
+  local epub, pdf = { info = { has_pages = false } }, { info = { has_pages = true } }
+  TestRunner:assertEqual(XrayAuto.buildsCheckpoints(epub), true, "an EPUB")
+  TestRunner:assertEqual(XrayAuto.buildsCheckpoints(pdf), true, "a PDF")
   TestRunner:assertEqual(XrayAuto.buildsCheckpoints({}), false, "a document that says nothing of itself")
   TestRunner:assertEqual(XrayAuto.buildsCheckpoints(nil), false, "no open book")
+  TestRunner:assertEqual(XrayAuto.buildsByItself(epub), true, "an EPUB")
+  TestRunner:assertEqual(XrayAuto.buildsByItself(pdf), false, "a PDF")
+  TestRunner:assertEqual(XrayAuto.buildsByItself({}), false)
+  TestRunner:assertEqual(XrayAuto.buildsByItself(nil), false)
+  -- the setting and the book together
+  local function book(value)
+    return { readSetting = function(_self, key) return key == "koassistant_book_xray_auto" and value or nil end }
+  end
+  local function on(...) local a, b = XrayAuto.automaticOn(...) return tostring(a) .. " " .. tostring(b) end
+  TestRunner:assertEqual(on(epub, book("on"), {}), "true true", "on for this book, the first build included")
+  TestRunner:assertEqual(on(epub, book(nil), { xray_auto_update = true }), "true false", "on for all books: it goes on with an X-Ray that is there")
+  TestRunner:assertEqual(on(epub, book("off"), { xray_auto_update = true }), "false false")
+  TestRunner:assertEqual(on(pdf, book("on"), { xray_auto_update = true }), "false false", "a PDF, whatever is set")
+  TestRunner:assertEqual(on(epub, nil, { xray_auto_update = true }), "false false", "no settings to read")
+  TestRunner:assertEqual(on(nil, book("on"), {}), "false false", "no open book")
+end)
+
+TestRunner:test("B956: every gate of the build asks one of the two, and none looks at the kind of book itself", function()
   local here = debug.getinfo(1, "S").source:match("@?(.*)")
   local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
   local function src(name)
@@ -2481,10 +2495,33 @@ TestRunner:test("B956: a page-based book takes one request at a time, in the win
     f:close()
     return s
   end
-  -- The start refuses checkpoints there, never one request
-  local start = src("main.lua"):match("\nfunction AskGPT:_startXrayLadderBuild%(build_opts%)\n(.-)\nend\n")
-  TestRunner:assertTrue(start and start:find("if not (build_opts and build_opts.one_shot) and not XrayAuto.buildsCheckpoints(self.ui.document) then", 1, true),
-    "the start asks it")
+  local main = src("main.lua")
+  local function body(name)
+    return assert(main:match("\nfunction AskGPT:" .. name .. "%([^\n]*%)\n(.-)\nend\n"), name)
+  end
+  for name, asks in pairs({
+    _startXrayLadderBuild = "XrayAuto.buildsCheckpoints(self.ui.document)",
+    _xrayEstablishmentSteps = "XrayAuto.buildsByItself(self.ui.document)",
+    _fireXrayAutoCheckpoints = "XrayAuto.buildsByItself(self.ui.document)",
+    _onXrayAutoTurnedOn = ".buildsByItself(self.ui.document)",
+    _xrayPanelRows = ".buildsByItself(doc)",
+    _showXrayCreationChooser = "XrayAuto.buildsByItself(doc)",
+    _refreshXrayAutoState = ".automaticOn(",
+    _pauseXrayAutoAfterStop = "XrayAuto.automaticOn(self.ui.document, self.ui.doc_settings, features)",
+    _cancelXrayLadderBuild = "XrayAuto.automaticOn(self.ui.document, self.ui.doc_settings,",
+    _xrayAutoOnPageUpdate = "state.auto_update ~= true",
+    _fireXrayAutoUpdate = "opts.manual",
+    _showXrayScopePopup = "",
+    _fireXrayLadderRung = "",
+    _fireXrayLadderPromotion = "",
+  }) do
+    local code = body(name)
+    TestRunner:assertTrue(code:find(asks, 1, true) ~= nil, name .. " asks " .. asks)
+    TestRunner:assertEqual(code:find("has_pages", 1, true), nil, name .. " looks at the kind of book itself")
+  end
+  local rows = src("koassistant/xray/xray_rows.lua")
+  TestRunner:assertEqual(rows:find("has_pages", 1, true), nil, "nor do the rows of the popup and the browser's menu")
+  TestRunner:assertTrue(rows:find("XrayAuto.automaticOn(doc, plugin.ui.doc_settings, features)", 1, true) ~= nil)
   -- Every offer of checkpoints beside a request: the size question in the window and behind the
   -- page, and the question about a cut text
   local dialogs = src("koassistant/ui/dialogs.lua")

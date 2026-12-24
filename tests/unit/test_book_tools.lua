@@ -1154,6 +1154,17 @@ TestRunner:test("xrayOutlineBlock (B337b): the contents of an X-Ray create's tex
     block = BookTools.xrayOutlineBlock(ui, 21)
     TestRunner:assertTrue(block:find("\n  - Chapter 2 (the text ends inside it)", 1, true), "nested entry")
     TestRunner:assertTrue(not block:find("Part Two", 1, true), "later part not listed")
+    -- A page-based book's text has its last page whole: a text that ends on a chapter's last page
+    -- has that chapter whole, and the part around it goes on
+    block = BookTools.xrayOutlineBlock(ui, 11)
+    TestRunner:assertTrue(not block:find("ends inside", 1, true), "all of the front matter: " .. block)
+    block = BookTools.xrayOutlineBlock(ui, 19)
+    TestRunner:assertTrue(block:find("- Part One (the text ends inside it)\n  - Chapter 1", 1, true), block)
+    TestRunner:assertTrue(not block:find("Chapter 1 (the text", 1, true), block)
+    -- an EPUB's ends where its last page begins
+    ui.document.info.has_pages = false
+    TestRunner:assertTrue(BookTools.xrayOutlineBlock(ui, 19):find("  - Chapter 1 (the text ends inside it)", 1, true), "an EPUB")
+    ui.document.info.has_pages = true
     -- No end page: the reader's page (28)
     TestRunner:assertTrue(BookTools.xrayOutlineBlock(ui):find("Part Two", 1, true), "to the reader's page")
     -- The whole book

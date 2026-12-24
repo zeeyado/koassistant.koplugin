@@ -3748,9 +3748,9 @@ TestRunner:test("the open book's menu has the Section X-Rays, the version at the
     ContextExtractor.new = function()
         return { getReadingProgress = function() return { decimal = 0.4, formatted = "40%" } end }
     end
-    -- (a book in pages: no build of it runs or waits)
-    plugin.ui = { document = { file = file, info = { has_pages = true } }, doc_settings = {},
-        toc = { toc = { { title = "One", page = 1 }, { title = "Two", page = 40 } } } }
+    -- (a book in pages, its checkpoints built as far as the reader wanted: none waits)
+    plugin.ui = { document = { file = file, info = { has_pages = true }, getPageCount = function() return 300 end },
+        doc_settings = {}, toc = { toc = { { title = "One", page = 1 }, { title = "Two", page = 40 } } } }
     local calls, had = {}, {}
     for name, fn in pairs({
         _xrayPosture = function() return "track" end,
@@ -3758,6 +3758,7 @@ TestRunner:test("the open book's menu has the Section X-Rays, the version at the
         _showSectionXrayList = function(_self, opts) calls[#calls + 1] = opts end,
         _showSectionPicker = function(_self, _action, opts) calls[#calls + 1] = opts end,
         _showLiveXray = function(_self, book_file, opts) calls[#calls + 1] = { live = book_file, title = opts.book_title } end,
+        _openBookDS = function() return { readSetting = function() return 0.6 end } end,
     }) do
         had[name] = plugin[name]
         plugin[name] = fn
@@ -3820,7 +3821,7 @@ TestRunner:test("the open book's menu has the Section X-Rays, the version at the
     end)
     for name, fn in pairs(kept) do ActionCache[name] = fn end
     for _idx, name in ipairs({ "_xrayPosture", "showCacheViewer", "_showSectionXrayList", "_showSectionPicker",
-        "_showLiveXray" }) do plugin[name] = had[name] end
+        "_showLiveXray", "_openBookDS" }) do plugin[name] = had[name] end
     ContextExtractor.new = kept_new
     plugin.ui = nil
     if not ok then error(err, 0) end

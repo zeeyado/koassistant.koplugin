@@ -170,7 +170,7 @@ function XrayRows.versionRows(ctx)
     local update_case = ctx.on_update and cur and not entry.full_document
         and cur.decimal > cached_dec + 0.01
     local spacing = XrayAuto.LADDER_SPACING
-    if open_here and not (plugin.ui.document.info and plugin.ui.document.info.has_pages) then
+    if open_here then
         -- Spacing slice: the demote window honors the per-book override too
         spacing = plugin._xrayLadderSpacing and plugin:_xrayLadderSpacing()
             or XrayAuto.ladderSpacingFor(plugin.ui.document:getPageCount())
@@ -217,12 +217,9 @@ function XrayRows.versionRows(ctx)
                             math.floor(c_next * 100 + 0.5))
                     end
                 end
-                -- Background updates are flowing-only (_fireXrayAutoUpdate
-                -- bails on has_pages) — never offer a button that would
-                -- silently no-op on page-based books
+                -- (an update behind the page reads the open book)
                 local bg_ok = plugin.ui and plugin.ui.document
                     and plugin.ui.document.file == file
-                    and not (plugin.ui.document.info and plugin.ui.document.info.has_pages)
                 local ConfirmBox = require("ui/widget/confirmbox")
                 UIManager:show(ConfirmBox:new{
                     text = confirm_text,
@@ -599,16 +596,13 @@ function XrayRows.buildRows(ctx)
         end)
     end
 
-    -- A pause and a Resume belong to the open book, and to a flowing one (a
-    -- build plans from the open document)
+    -- A pause and a Resume belong to the open book (a build plans from the
+    -- open document)
     local doc = plugin.ui and plugin.ui.document
-    if not (doc and doc.file == file) or (doc.info and doc.info.has_pages) then
-        return out
-    end
+    if not (doc and doc.file == file) then return out end
     local BookSettings = require("koassistant.books.book_settings")
     local features = plugin.settings and plugin.settings:readSetting("features") or {}
-    local auto_on = plugin.ui.doc_settings
-        and BookSettings.resolveXrayAuto(plugin.ui.doc_settings, features)
+    local auto_on = XrayAuto.automaticOn(doc, plugin.ui.doc_settings, features)
     if auto_on and XrayAuto.isAutoSuppressed(file) then
         -- A cancelled or stopped AUTOMATIC build: the explicit way out of its
         -- pause (it also covers a build cancelled before anything was built)

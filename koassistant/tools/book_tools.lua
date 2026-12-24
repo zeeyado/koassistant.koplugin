@@ -1463,6 +1463,7 @@ function BookTools:collectTocEntries()
                     depth = depth,
                     start_page = start_page,
                     end_page = end_page,
+                    next_page = next_page,
                 }
                 if #path > 0 then item.path = table.concat(path, " > ") end
                 if part then
@@ -1562,9 +1563,13 @@ function BookTools.xrayOutlineBlock(ui, end_page, full)
     if not outline.has_toc or #(outline.entries or {}) == 0 then return nil end
     local lines = { full and "Table of contents of the text above (the whole book):"
         or "Table of contents of the text above (its entries in order; the book's later entries are not listed):" }
+    -- A page-based book's text has its last page whole (an EPUB's ends where that page begins), so
+    -- an entry whose next one begins on the page after it is whole too
+    local after = ui.document.info.has_pages and tools:getReadCeiling() + 1
     for _idx, entry in ipairs(outline.entries) do
         lines[#lines + 1] = string.format("%s- %s%s", string.rep("  ", (entry.depth or 1) - 1),
-            entry.title or "", entry.continues_past_position and " (the text ends inside it)" or "")
+            entry.title or "", entry.continues_past_position and not (after and entry.next_page == after)
+                and " (the text ends inside it)" or "")
     end
     if (outline.omitted or 0) > 0 then
         lines[#lines + 1] = string.format("... and %d more entries at these levels.", outline.omitted)

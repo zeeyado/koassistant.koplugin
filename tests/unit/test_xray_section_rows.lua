@@ -72,7 +72,8 @@ local function plugin(o)
     local p = { log = log, settings = { readSetting = function() return {} end },
         action_service = { getAction = function() return { id = "xray" } end } }
     if not o.closed then
-        p.ui = { document = { file = o.open or FILE, info = { has_pages = true, number_of_pages = o.pages or 90 } },
+        p.ui = { document = { file = o.open or FILE, info = { has_pages = true, number_of_pages = o.pages or 90 },
+                getPageCount = function() return o.pages or 90 end },
             toc = { toc = o.no_toc and {} or { { title = "One", page = 1 }, { title = "Two", page = 40 } } } }
     end
     function p:_xrayPosture() return o.posture or "track" end

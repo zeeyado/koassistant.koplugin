@@ -455,7 +455,7 @@ end
 ---   is there: one true sentence, and the rebuild's confirm says whether the
 ---   old one is archived), built_ahead_pct = number|nil (a checkpoint already
 ---   built past the position), by_hand = boolean (nothing updates this book's
----   X-Ray by itself: XrayAuto.buildsCheckpoints) }
+---   X-Ray by itself: XrayAuto.buildsByItself) }
 --- @return string
 function BookSettings.xrayFormHint(pick)
     local hint

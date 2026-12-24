@@ -175,7 +175,18 @@ TestRunner:test("a DjVu has its text, from every one of the four extractions", f
     TestRunner:assertEqual(ex:getBookText().text, "Text of page 1.\nText of page 2.\nText of page 3.", "up to the reader")
     TestRunner:assertEqual(ex:getFullDocumentText().text:sub(-16), "\nText of page 4.", "the whole book")
     TestRunner:assertEqual(ex:getPageRangeText(2, 3).text, "Text of page 2.\nText of page 3.", "a section")
-    TestRunner:assertEqual(ex:getBookTextRange(0.5, 1).text, "Text of page 2.\nText of page 3.\nText of page 4.", "what was read since")
+    TestRunner:assertEqual(ex:getBookTextRange(0.75, 1).text, "Text of page 4.", "what was read since")
+end)
+
+TestRunner:test("what follows a text that ended on a page begins with the next page, so that nothing is read twice", function()
+    local ex = extractor(pdf(20, numbered), 7)
+    local read = {}
+    for _i, part in ipairs({ ex:getBookText(), ex:getBookTextRange(7 / 20, 8 / 20), ex:getBookTextRange(8 / 20, 15 / 20),
+        ex:getBookTextRange(15 / 20, 1) }) do read[#read + 1] = part.text end
+    TestRunner:assertEqual(table.concat(read, "\n"), ex:getFullDocumentText().text, "to the reader, then three updates")
+    TestRunner:assertEqual(read[2], "Text of page 8.", "one page on")
+    -- a checkpoint made from nothing starts with the first page
+    TestRunner:assertEqual(ex:getBookTextRange(0, 2 / 20).text, "Text of page 1.\nText of page 2.")
 end)
 
 TestRunner:test("a page that cannot be loaded costs its own text, not the book's", function()
@@ -195,7 +206,7 @@ TestRunner:test("a page that cannot be loaded costs its own text, not the book's
         TestRunner:assertEqual(ex:getBookText().char_count > 0, true)
         TestRunner:assertEqual(ex:getPageRangeText(3, 4).text, "Text of page 4.")
         TestRunner:assertEqual(ex:getPageRangeText(3, 3).char_count, 0, "a range of that page alone is empty")
-        TestRunner:assertEqual(ex:getBookTextRange(0.6, 0.8).text, "Text of page 4.")
+        TestRunner:assertEqual(ex:getBookTextRange(0.4, 0.8).text, "Text of page 4.")
     end)
     TestRunner:assertEqual(#said, 4)
 end)

@@ -11,7 +11,8 @@ On a book of invented pages, written by the scenario itself (tests/lib/paged_boo
      X-Ray was never the one of the page the reader is on.
   3. An X-Ray built anew up to the reader's place: one request behind the page, refused on a PDF as
      if it were a build in checkpoints. The form, the confirm, the request, what is saved.
-  4. What a request that is too long, or cut, advises: checkpoints only where there are any.
+  4. What a request that is too long, or cut, advises: to build in checkpoints, on a PDF as on an
+     EPUB.
 
 The rules one by one: tests/unit/test_fixed_page.lua, test_section_ends.lua.
 ]]
@@ -237,8 +238,8 @@ if has("^Generate$") then
     S.tap("Generate")
     S.settle(3)
     local asked = wordsOf()
-    S.check(#sent == 0 and asked:find("Large text extraction", 1, true) ~= nil and not asked:find(CHECKPOINTS, 1, true),
-        "a long request asks first, and offers no checkpoints on a PDF: " .. asked)
+    S.check(#sent == 0 and asked:find("Large text extraction", 1, true) ~= nil and asked:find(CHECKPOINTS, 1, true) ~= nil,
+        "a long request asks first, and names checkpoints: " .. asked)
     S.tap("Cancel")
 end
 S.closeAll()
@@ -256,11 +257,11 @@ if has("^Rebuild$") then S.tap("Rebuild") S.settle(3) end
 do
     local asked = wordsOf()
     S.check(#sent == 0 and asked:find("Max Pages (5)", 1, true) ~= nil, "a cut text says so before it goes")
-    S.check(not asked:find(CHECKPOINTS, 1, true), "and names no checkpoints on a PDF: " .. asked)
+    S.check(asked:find(CHECKPOINTS, 1, true) ~= nil, "and names checkpoints: " .. asked)
 end
 S.closeAll()
 
--- a control: on an EPUB the same two questions still offer them
+-- a control: the same on an EPUB
 local file = S.makeEpub(S.BOOKS .. "/Tolls", "tolls", "Ferry Tolls, the novel", (function()
     local files = {}
     for n = 1, 6 do
@@ -281,7 +282,7 @@ S.settle(3)
 do
     local asked = wordsOf()
     S.check(asked:find("Max Text Characters", 1, true) ~= nil and asked:find("Build in checkpoints", 1, true) ~= nil,
-        "a control: on an EPUB the cut text's question names them: " .. asked)
+        "a control: an EPUB's cut text is asked about in the same way: " .. asked)
 end
 S.closeAll()
 S.finish()

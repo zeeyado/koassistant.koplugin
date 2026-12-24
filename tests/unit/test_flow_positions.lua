@@ -162,6 +162,24 @@ TestRunner:test("no hidden flows: fraction x total, float-safe (7/25 stays page 
     end
 end)
 
+TestRunner:test("a page-based document: a page's share kept to three decimals is still that page, both ways", function()
+    for _idx, n in ipairs({ 7, 60, 131, 315, 999 }) do
+        local doc, wrong = { info = { number_of_pages = n, has_pages = true } }, {}
+        for p = 1, n do
+            local share = math.floor(p / n * 1000 + 0.5) / 1000
+            if ContextExtractor.rawPageAt(doc, share) ~= p or ContextExtractor.rawPageAt(doc, share, true) ~= p then
+                wrong[#wrong + 1] = p
+            end
+        end
+        TestRunner:assertEqual(table.concat(wrong, " "), "", n .. " pages")
+    end
+    -- a place between two pages is the page before it: its last page is read whole
+    local doc = { info = { number_of_pages = 315, has_pages = true } }
+    TestRunner:assertEqual(ContextExtractor.rawPageAt(doc, 0.1), 31, "10% of 315 pages")
+    TestRunner:assertEqual(ContextExtractor.rawPageAt(doc, 0.1, true), 31, "the same with round_up")
+    TestRunner:assertEqual(ContextExtractor.rawPageAt(doc, 1.0, true), 315, "the end")
+end)
+
 TestRunner:test("nil without a page count or a fraction", function()
     TestRunner:assertEqual(ContextExtractor.rawPageAt({ info = {} }, 0.5), nil, "no pages")
     TestRunner:assertEqual(ContextExtractor.rawPageAt(makeDoc(), nil), nil, "no fraction")

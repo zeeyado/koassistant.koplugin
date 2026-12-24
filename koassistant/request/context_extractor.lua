@@ -255,7 +255,10 @@ end
 --- The raw page at a flow position (B335): the k-th visible page, k = the
 --- fraction of the visible pages rounded down (round_up: up, for an extraction
 --- bound that must include the page the position falls on), at least 1.
---- Without hidden flows: the page at fraction x total.
+--- Without hidden flows: the page at fraction x total. A page-based document's
+--- text holds its last page whole: there it is the last page inside the
+--- fraction, whatever round_up says, so that one checkpoint ends where the next
+--- begins.
 --- @param document table KOReader document object
 --- @param fraction number Flow position 0..1
 --- @param round_up boolean|nil Round the page count up
@@ -267,8 +270,12 @@ function ContextExtractor.rawPageAt(document, fraction, round_up)
         and document:getTotalPagesInFlow(0) or 0
     local count = visible > 0 and visible or total
     -- A fraction made from a page count (k / count) must map back to k
-    local x = fraction * count
-    local k = round_up and math.ceil(x - 1e-9) or math.floor(x + 1e-9)
+    local x, near = fraction * count, 1e-9
+    if document.info.has_pages then
+        -- ... kept to three decimals too, as a checkpoint's is (0.133 of 60 pages is page 8)
+        round_up, near = false, math.min(0.5, 0.0005 * count + near)
+    end
+    local k = round_up and math.ceil(x - near) or math.floor(x + near)
     k = math.max(1, math.min(count, k))
     if visible <= 0 then return k end
     local seen = 0
@@ -997,10 +1004,11 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
             end
         end
     else
-        -- PDF/page-based document: extract page by page
+        -- PDF/page-based document: extract page by page. A text that ended on a page had that
+        -- page whole (an EPUB's ends where its last page begins), so what follows it begins on
+        -- the next one
         local document = self.ui.document
-        -- Calculate page range from progress
-        local from_page = math.max(1, math.floor(from_progress * total_pages + 1e-9))
+        local from_page = math.floor(from_progress * total_pages + 1e-9) + 1
         local to_page = math.min(total_pages, math.ceil(to_progress * total_pages - 1e-9))
 
         local cut

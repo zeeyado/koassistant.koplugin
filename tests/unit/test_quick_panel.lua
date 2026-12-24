@@ -177,9 +177,6 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
     package.loaded[BS] = {
         KEY_SPOILER_FREE = "koassistant_book_spoiler_free",
         xrayAutoLabel = function() return "Off" end,
-        -- (the book's own format, as Book Settings tells it: the open book
-        -- by its document, another one by its file)
-        isPageBased = function(_ui, file) return file:find("%.pdf$") ~= nil end,
         resolveSpoilerPosture = function() return { protected = protected, reason = "global" } end,
         xrayUpdatesLabel = function()
             return protected and "Follow my position (protected)" or "Newest first"
@@ -228,11 +225,10 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
         local _r, top_off = panel({ file = "/b/open.epub", info = {} }, nil)
         TestRunner:assertTrue(top_off:find("X-Ray updates: Newest first", 1, true) ~= nil, top_off)
         protected = true
-        -- a book in pages, open or not: no checkpoints are built for it, so neither row about them
+        -- a book in pages: nothing is built for it by itself, and its checkpoints come in like any other's
         local _r2, top_paged = panel({ file = "/b/open.pdf", info = { has_pages = true } }, nil)
-        TestRunner:assertEqual(top_paged, "Spoiler protection: Follow global (On)")
-        local _r3, top_other_paged = panel({ file = "/b/open.epub", info = {} }, "/b/other.pdf")
-        TestRunner:assertEqual(top_other_paged, "Spoiler protection: Follow global (On)")
+        TestRunner:assertEqual(top_paged, "Spoiler protection: Follow global (On)"
+            .. " / X-Ray updates: Follow my position (protected)")
         -- another book than the open one (the Book Hub, a list of results): no
         -- Automatic X-Ray row (it needs the open book), the other two for that book
         local rows_closed, top_closed = panel({ file = "/b/open.pdf", info = { has_pages = true } }, "/b/other.epub")

@@ -978,14 +978,36 @@ end
 -- time, plugin-wide.
 local ladder_build = nil  -- { file, rungs = {targets}, idx, total, cancel_requested }
 
---- Can this book's X-Ray be built in checkpoints? A page-based one (PDF, DjVu, a comic) takes
---- whole requests alone, in the window or behind the page. THE answer for a start, and for every
---- button and sentence that offers checkpoints. Pure.
+--- Can this book's X-Ray be built in checkpoints? Every open book's can, a PDF's and a DjVu's as
+--- well (B956). THE answer for a start, and for every button and sentence that offers checkpoints,
+--- a build's Resume or an update behind the page. Pure.
 --- @param document table|nil KOReader's open document
 --- @return boolean
 function XrayAuto.buildsCheckpoints(document)
+  return document ~= nil and document.info ~= nil
+end
+
+--- Does anything build this book's X-Ray by itself as the reader reads (Automatic X-Ray)? Not a
+--- page-based book's (PDF, DjVu, a comic): nobody has looked yet whether its text is what its pages
+--- say (B020). What the reader starts by hand, and the checkpoints that come in as they read on,
+--- ask buildsCheckpoints. Pure.
+--- @param document table|nil KOReader's open document
+--- @return boolean
+function XrayAuto.buildsByItself(document)
   local info = document and document.info
   return info ~= nil and not info.has_pages
+end
+
+--- Whether Automatic X-Ray is at work for the open book: its setting (BookSettings.resolveXrayAuto,
+--- the setting alone) on a book it does anything for. THE reader of the two together.
+--- @param document table|nil KOReader's open document
+--- @param doc_settings table|nil the book's settings
+--- @param features table|nil
+--- @return boolean on, boolean create_allowed
+function XrayAuto.automaticOn(document, doc_settings, features)
+  if not doc_settings or not XrayAuto.buildsByItself(document) then return false, false end
+  local on, create_allowed = require("koassistant.books.book_settings").resolveXrayAuto(doc_settings, features)
+  return on, create_allowed
 end
 
 --- @return table|nil the active build state (nil when idle)
