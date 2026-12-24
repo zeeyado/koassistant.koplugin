@@ -159,7 +159,7 @@ With streaming on (the default), responses appear in real time as the AI generat
 
 **When an answer breaks off**, because the connection is lost or the provider stops with an error of its own, what had arrived stays: the window opens with it, and a line under it says that the response was interrupted, and by what. Ask for the rest in a reply (the AI sees what it had already written), or send your question again. A half answer is never saved as a book's result, such as a Recap or an X-Ray: an earlier one stays.
 
-**With streaming off**, a notice names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. Tap it to cancel.
+**With streaming off**, a notice names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. Tap it to cancel. A page button does nothing meanwhile.
 
 **Settings → Chat & Export Settings → Streaming**:
 
@@ -245,7 +245,7 @@ An answer can skip the full-screen window entirely. With the minimal popup on (i
 - **Hold a word:** a word held in the popup is looked up, and a longer selection or a long hold opens the selection popup (Copy, Dictionary, Translate and the rest), as in any KOAssistant window ([Selecting text in a window](#selecting-text-in-a-window)). The popup stays underneath.
 - **Move it:** long-press the box where there is no text, and drag: on its edge (a little outside the border counts too), or on the white after a short line or under the text. The box goes as far as your finger. A long-press on a word still selects, as above. A long-press on white that you lift without dragging puts the box back where it first appeared; once more there and the box turns see-through, so you can read the page under it, and solid again at the next. Nothing else moves it: a swipe scrolls a long answer, and a swipe sideways or a drag without the long-press does nothing. The footnote panel does not move.
 - **Dismiss:** tap outside the popup, or press Back. The footnote panel also closes on a swipe down above it. The page-turn keys never close the popup: they scroll a long answer, and at its end they do nothing.
-- **No streaming:** these requests skip the streaming window. A small notice in the corner ("Translating…", or the action's name) keeps the page visible while the request runs; a tap, a key press or a swipe cancels it. Replies in the expanded window follow your streaming setting again.
+- **No streaming:** these requests skip the streaming window. A small notice in the corner ("Translating…", or the action's name) keeps the page visible while the request runs; a tap, a swipe or the Back key cancels it, and a page button does nothing. Replies in the expanded window follow your streaming setting again.
 - It applies only to actions run on a highlight, and never to full-page translation.
 - The popup stands aside for an action you run from the buttons of KOReader's dictionary window: that answer is about the word in the book, which the window covers, so it opens in its usual window. Text you select inside the dictionary window gets the popup beside it, as in any window.
 - A Quick Settings tile (**Minimal Popup: On** / **Off**) toggles the whole feature and remembers whether you had Always or When it fits. Hold the tile for the view, the style, the popup's font size and the per-action toggles; **All Settings…** there opens Settings → Minimal Popup. The same panel opens from the popup's own menus (**Minimal Popup Settings…**, above).

@@ -180,6 +180,40 @@ TestRunner:test("a corner notice keeps its widest width, so shorter dots leave n
     TestRunner:assertEqual(#queue, 0, "the close stops the dots")
 end)
 
+TestRunner:test("a page key cancels neither notice, any other key does (B1021)", function()
+    local saved_device = package.loaded["device"]
+    package.loaded["device"] = setmetatable({
+        input = { group = { PgFwd = { "RPgFwd", "LPgFwd" }, PgBack = { "RPgBack", "LPgBack" } } },
+    }, { __index = saved_device })
+    -- KOReader's Key: the pressed key, matched against a sequence of names or of groups of names
+    local function key(name)
+        return { match = function(_self, sequence)
+            for _idx, variant in ipairs(sequence[1]) do
+                if variant == name then return true end
+            end
+            return false
+        end }
+    end
+    -- KOReader's two notices close on any key, and closing them cancels
+    local function dismiss(self) self.cancelled = (self.cancelled or 0) + 1 return "closed" end
+    InfoMessageStub.onAnyKeyPressed, TrapWidgetStub.onAnyKeyPressed = dismiss, dismiss
+    local ok, err = pcall(function()
+        for _idx, corner in ipairs({ true, false }) do
+            local msg = Waiting.message{ text = "Explaining", corner = corner }
+            for _i, name in ipairs({ "RPgFwd", "LPgFwd", "RPgBack", "LPgBack" }) do
+                TestRunner:assertEqual(msg:onAnyKeyPressed(nil, key(name)), true,
+                    name .. " is taken: the page under the notice does not turn")
+            end
+            TestRunner:assertEqual(msg.cancelled, nil, "nothing is cancelled")
+            TestRunner:assertEqual(msg:onAnyKeyPressed(nil, key("Back")), "closed", "Back goes to KOReader's own function")
+            TestRunner:assertEqual(msg.cancelled, 1)
+        end
+    end)
+    InfoMessageStub.onAnyKeyPressed, TrapWidgetStub.onAnyKeyPressed = nil, nil
+    package.loaded["device"] = saved_device
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a message whose text widget cannot be found still shows, standing still", function()
     queue = {}
     local Plain = setmetatable({}, { __index = InfoMessageStub })

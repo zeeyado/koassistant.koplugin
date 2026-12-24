@@ -114,14 +114,21 @@ local function tickRegion(widget, text_widget, corner)
     end
 end
 
+--- Whether a pressed key is one of the reader's page keys
+local function isPageKey(key)
+    local group = require("device").input.group
+    return key:match({ group.PgFwd }) or key:match({ group.PgBack })
+end
+
 --- A waiting message that moves from the moment it is shown until it closes;
 --- the caller shows and closes it as any KOReader widget. By default
 --- KOReader's InfoMessage (centred; a tap closes it and runs its
 --- dismiss_callback, as with any InfoMessage) with the waiting line right
 --- under its text. With opts.corner, KOReader's TrapWidget (the small corner notice:
---- any tap, key or swipe dismisses it) with the dots after its text, held at
+--- a tap, a key or a swipe dismisses it) with the dots after its text, held at
 --- the width of its widest frame: its frame paints the background and the
---- border at that width, so a shorter frame leaves no dots behind.
+--- border at that width, so a shorter frame leaves no dots behind. A page key
+--- does nothing on either (B1021).
 --- @param opts table { text, corner, dismiss_callback, dismissable }
 --- @return table widget
 function Waiting.message(opts)
@@ -148,6 +155,14 @@ function Waiting.message(opts)
             dismissable = opts.dismissable,
         }
         widget.dismiss_callback = opts.dismiss_callback
+    end
+    -- KOReader closes both on any key, and the close cancels what is waited
+    -- for. A press of a page key is no wish to cancel: it does nothing, and
+    -- the page under the message does not turn
+    local onAnyKeyPressed = widget.onAnyKeyPressed
+    widget.onAnyKeyPressed = function(self, args, key)
+        if isPageKey(key) then return true end
+        return onAnyKeyPressed(self, args, key)
     end
     local text_widget = Waiting.findTextWidget(widget, widget.text)
     if not text_widget then

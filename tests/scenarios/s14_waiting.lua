@@ -12,6 +12,8 @@ What must hold:
 - the corner notice is KOReader's TrapWidget, held at the width of its widest
   frame: when the dots grow shorter nothing of the longer ones stays on the
   screen (the control without the held width shows that they would);
+- a page key cancels neither and does not reach the page under it, any other
+  key cancels, as KOReader's notices do (B1021);
 - the stream window's pause dots are not here: the replay in
   tests/unit/test_stream_ratelimit_marker.lua drives the real loop.
 ]]
@@ -128,6 +130,41 @@ UIManager:close(bare)
 S.settle(1)
 S.check(bare_dark > 0, "control: without the held width the longer dots stay (" .. bare_dark .. " dark pixels)")
 S.check(held_dark == 0, "held, nothing of the longer dots stays (" .. held_dark .. " dark pixels right of the text)")
+
+-- 3. The keys, on a device that has them
+local Device = require("device")
+local Event = require("ui/event")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local has_keys = Device.hasKeys
+Device.hasKeys = function() return true end
+-- The page under the notice: what reaches it, as a book's page would get it
+local under = InputContainer:new{ key_events = { AnyKey = { { Device.input.group.Any } } }, got = 0 }
+function under:onAnyKey()
+    self.got = self.got + 1
+    return true
+end
+UIManager:show(under)
+local function press(name)
+    UIManager:sendEvent(Event:new("KeyPress", require("device/key"):new(name, Device.input.modifiers or {})))
+    S.settle(1)
+end
+for _idx, notice in ipairs({ { name = "the corner notice", corner = true }, { name = "the message in the middle" } }) do
+    local cancelled = 0
+    local w = Waiting.message{ text = "Explaining", corner = notice.corner, dismiss_callback = function() cancelled = cancelled + 1 end }
+    UIManager:show(w)
+    S.settle(1)
+    for _i, name in ipairs({ "RPgFwd", "LPgFwd", "RPgBack", "LPgBack" }) do press(name) end
+    S.check(S.top() == w and cancelled == 0, notice.name .. ": the page keys cancel nothing (" .. cancelled .. ")")
+    S.check(under.got == 0, notice.name .. ": and they do not reach the page under it (" .. under.got .. ")")
+    press("Back")
+    S.check(S.top() ~= w and cancelled == 1, notice.name .. ": Back cancels (" .. cancelled .. ")")
+    if S.top() == w then UIManager:close(w) end
+end
+under.got = 0
+press("RPgFwd")
+S.check(under.got == 1, "control: with no notice up a page key reaches the page")
+UIManager:close(under)
+Device.hasKeys = has_keys
 
 UIManager._refresh = real_refresh
 S.finish()

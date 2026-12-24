@@ -227,7 +227,7 @@ Google Translate is fast and gives the same result every time. An AI model reads
 
 - **What is sent:** only the text you translate and the two languages (Google works out the language of the text itself). No prompt, no book title, no text around your selection, no key. It goes to the server KOReader's own translator is set to, and like any web request it carries the app's name and version.
 - **Where the answer shows:** in the same [Minimal Popup](Chat-Windows#minimal-popup) or translate window as a model's, with the same **+** to keep it, **Save to Note**, automatic saving and export for Anki. A saved translation's menu, and the Anki file's Model column, say **Google Translate**.
-- **While it waits:** a small "Translating…" notice in the corner of the screen, for a selection and for a whole page, so the page stays readable. A tap, a key press or a swipe cancels.
+- **While it waits:** a small "Translating…" notice in the corner of the screen, for a selection and for a whole page, so the page stays readable. A tap, a swipe or the Back key cancels; a page button does nothing.
 - **The same text with AI:** in the translate window, the first button reads **With AI** in place of → Chat. In the Minimal Popup, long-press the **+** and pick **Translate again with AI**. No AI model has seen the text, so there is no chat to continue; this is the way to one.
 - **For one translation:** long-press **Translate (KOA)** in the highlight menu. It offers **With AI** or **With Google Translate**, whichever is not your setting ([Actions and Menus](Actions-and-Menus#the-action-hold-menu)).
 - **For one book:** Book Settings → Languages → **Translate with** ([Languages](Languages#per-book)).
