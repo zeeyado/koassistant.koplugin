@@ -41,11 +41,25 @@ A pick there is the setting **Write out your own words with AI**, which is apart
 
 - The entries of its X-Ray that your words name go on the popup's **X-Ray entries** list by themselves, so "Anna at the station" is drawn as the X-Ray describes Anna, or with [the look you kept](#a-persons-look-in-every-picture) for that person. Take an entry off the list and it stays out. Their descriptions are asked about as for any picture ([Privacy and Data](Privacy-and-Data)).
 - The book's title and author go along as far as Book info allows, for the place and the period where your words say neither. The book's [own style and layout](#a-books-own-style-and-layout) apply.
-- Nothing else of the book goes: no page text, no highlights, no notes. (The prompt writer also reads the book's Background.)
+- Nothing else of the book goes: no highlights, no notes, and none of its text unless you have [a scene looked up](#a-scene-from-the-book). (The prompt writer also reads the book's Background.)
 
 **From the general chat** nothing of a book goes along, even while one is open, and the picture belongs to no book.
 
 The gallery's **☰** menu has **New picture…** for the same thing, and you can put Generate Image in Quick Actions, in the file browser's long-press menu or on a gesture ([Showing or hiding the button](#showing-or-hiding-the-button)): from these the box asks what to draw.
+
+## A scene from the book
+
+A scene you remember, a room, what somebody wore: the AI can look it up in the book you have open before it draws. In the popup of [a picture in your own words](#a-picture-in-your-own-words), set **Search the text** to **On**, and say which scene you mean: "the scene where the letter is burnt", "the captain's cabin", "this scene, seen from the stairs".
+
+- **How it is drawn:** the AI searches the book for what your words speak of, reads the pages around it, and writes the prompt from what stands there: where it is, who is there, what they do and wear, the light. Where your words say something else, your words win.
+- **Who is in it:** **X-Ray entries** reads **from the text**. The people and things of the book's X-Ray that stand in those pages come along, five at most, so they look as the X-Ray describes them, or with [the look you kept](#a-persons-look-in-every-picture). Once you change that list yourself, nobody is added to it.
+- **It reads up to your page** while [spoiler protection](Spoiler-Protection) is on (the window's **Spoiler** chip decides), and the whole book with it off.
+- **When the book does not tell of it,** nothing is made up and nothing is drawn. You can **Change the words…** or **Draw from your words**. A picture that is your own idea (a fox in the snow, somebody of the book at a fair) is drawn all the same. An AI decides which of the two it is, and a small model can get it wrong.
+- **While it searches,** a small window says so. **Stop** ends it, **Skip lookups** draws from what was found by then. With **Generate in background** that window stays until the search is done, and the rest is made behind the page.
+
+**Search the text** starts as the window's **Text** chip stands, so it is off unless you turned [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) on. It is that same search with the same settings: how much the AI looks up, and up to what length a text is read whole instead. It takes a few text requests more.
+
+What it reads goes to the provider of the model that writes the prompt; the provider that draws gets the prompt alone. As the prompt is made from it, your [privacy settings](Privacy-and-Data) must allow the book's text for both, and one question names both. **Search the text: N/A** means that the model that writes the prompt cannot search, or that the book's text is set to Never: a tap says which. Another model can be picked under **Prompt**.
 
 ## With something attached
 
@@ -134,7 +148,7 @@ Ollama made images only in its versions 0.14.3 to 0.32.5, as an experiment, at i
 
 ## The prompt writer
 
-Image models draw what a prompt describes, and a passage from the middle of a book often names people and places the model knows nothing about. So, unless you turn **Write the prompt with AI** off, a text model writes the prompt first (for [your own words](#a-picture-in-your-own-words) only if you ask for it), from material it is told where each piece comes from:
+Image models draw what a prompt describes, and a passage from the middle of a book often names people and places the model knows nothing about. So, unless you turn **Write the prompt with AI** off, a text model writes the prompt first (for [your own words](#a-picture-in-your-own-words) only if you ask for it, attach something or have a scene looked up), from material it is told where each piece comes from:
 
 - the passage (the picture shows it),
 - your note, when you add one (it is followed),
@@ -143,14 +157,15 @@ Image models draw what a prompt describes, and a passage from the middle of a bo
 - [the look you kept](#a-persons-look-in-every-picture) for a person among those entries, which the writer puts into the prompt word for word,
 - the book's title and author, as far as Book info allows,
 - the book's Background (Book Settings),
-- what you attached in the chat window ([above](#with-something-attached)), and
+- what you attached in the chat window ([above](#with-something-attached)),
+- for your own words, what was looked up in the book ([a scene from the book](#a-scene-from-the-book)), and
 - the Style and the Layout (or [the book's own](#a-books-own-style-and-layout)) and the Shape below; on a black-and-white screen it is also told the picture is for e-ink (clear shapes, strong contrast).
 
 The writer describes people by how they look and who they are (their people or nation, age and role, as the book gives them). A name that only the book's readers know is left out: the image model has not read the book, so such a name means nothing to it. A person or a character the book names and the wider world knows by sight (a historical figure, or a character famous from films, series, games or pictures) is named once, since for an image model that name is the look; someone the passage leaves unnamed stays unnamed, whoever the writer takes them to be; and a name you write in your note is kept as you wrote it. A word the book made up for a kind of person, a people, a creature or a thing is said in plain words, unless the wider world knows it by sight, and then it may stand beside its description. The writer adds nothing from its own knowledge of the book and keeps text, titles and captions out of the picture; with [spoiler protection](Spoiler-Protection) on, it is told to show nothing later in the story than the passage (for a picture started in a chat window, that window's **Spoiler** chip decides). It takes the setting from the moment the passage shows (the text around can run into another scene), and where nothing in the material says where that moment happens, it asks for a plain background instead of inventing a room and its furniture: when the setting matters, say it in your note. These are instructions to an AI model: for a well-known book, some models still add a look or a place they know from it. What it writes is a description of the picture, sentence by sentence what is seen, never a list of things for the image model to leave out. The model is your chat model, with reasoning off; **Prompt writer** (below, and the popup's **Prompt** list) can switch it to your chat provider's fast model (a global tier pin for Fast is honored), which is quicker and cheaper but follows these rules less closely, or to any other model of a provider you have set up: a larger model often writes a more detailed prompt, and models differ in how closely they keep to these rules. Either way it is one text request, usually a fraction of a cent.
 
 What goes where: the material goes to the provider of the model that writes (your chat provider, unless **Prompt writer** names a model of another one); the image provider receives only the prompt the writer wrote. The text around the passage and the X-Ray descriptions are your data under [Privacy and Data](Privacy-and-Data), so each must be allowed for both providers, and when one is on Ask, one question names both ("Generate Image will send to Anthropic, to write the prompt, and to OpenAI, to draw it"). A carried entry's description was made from the book it comes from: the question says so, and an entry carried from a book whose text is set to Never is left out. **Continue without** makes this picture without them and changes no setting; a kind set to Never is left out, and the caption says so.
 
-If the writer fails (an error, an empty answer, or one far too long for a prompt), the picture is drawn from the passage as it is, and the progress window and the caption say the writer failed and why. (With something attached you are [asked first](#with-something-attached).) The same prompt goes with the writer off: the style in the first line, then your note, the passage, the text around it (marked as context, not part of the picture), the book's title and author for the time and the place, and a last line that says the picture has no text. A small image model reads only the start of a long prompt (FLUX Schnell about 200 words), so a long passage is drawn better with the writer on.
+If the writer fails (an error, an empty answer, or one far too long for a prompt), the picture is drawn from the passage as it is, and the progress window and the caption say the writer failed and why. (With something attached, or a scene looked up in the book, you are asked first.) The same prompt goes with the writer off: the style in the first line, then your note, the passage, the text around it (marked as context, not part of the picture), the book's title and author for the time and the place, and a last line that says the picture has no text. A small image model reads only the start of a long prompt (FLUX Schnell about 200 words), so a long passage is drawn better with the writer on.
 
 ## When a picture is refused
 

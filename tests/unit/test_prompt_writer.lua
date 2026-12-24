@@ -932,5 +932,125 @@ TestRunner:test("the provenance of a picture in the reader's own words", functio
     TestRunner:assert(has(line, "so the picture was made from your words as typed."), line)
 end)
 
+print("  [Search the text for one's own words (B965)]")
+TestRunner:test("sceneTask: the words, the names the text knows them by, what to collect, and when to look for nothing", function()
+    local task = PromptWriter.sceneTask("the scene where the lamp goes out", PromptWriter.entriesFor("the keeper and Mara", XRAY),
+        { title = "Black Rocks", author = "A. Writer" })
+    TestRunner:assert(has(task, 'Someone who is reading "Black Rocks" by A. Writer wants a picture'), task)
+    TestRunner:assert(has(task, "[What they want a picture of]\nthe scene where the lamp goes out\n\n"), task)
+    TestRunner:assert(has(task, "[Who and what it is about, as the text calls them]\nElias Morrow (also: the keeper)\nMara\n\n"), task)
+    TestRunner:assert(has(task, "call done at once"), "a picture of something else needs no lookup: " .. task)
+    TestRunner:assert(has(task, "look further back in the text"), "a place that only speaks of the scene is not the scene")
+    TestRunner:assert(has(task, "mean the page they are on"), task)
+    -- nobody named, and a book the settings keep back
+    local bare = PromptWriter.sceneTask("an owl", {}, nil)
+    TestRunner:assert(has(bare, "Someone who is reading this book wants a picture"), bare)
+    TestRunner:assert(not has(bare, "[Who and what"), bare)
+    TestRunner:assertEquals(PromptWriter.sceneTask("an owl", nil, { title = "Black Rocks" }):match('reading (.-) wants'), '"Black Rocks"')
+end)
+TestRunner:test("sceneEntries: the picture's own first, then who the text looked up names most, five at most", function()
+    local text = "Tom came in. Tom sat. Mara looked at Tom. The keeper was at the Black Rocks."
+    local own = PromptWriter.entriesFor("the keeper", XRAY)
+    TestRunner:assertEquals(#own, 1)
+    local function names(list)
+        local out = {}
+        for _idx, e in ipairs(list) do out[#out + 1] = e.name end
+        return table.concat(out, "|")
+    end
+    TestRunner:assertEquals(names(PromptWriter.sceneEntries(own, text, XRAY)), "Elias Morrow|Tom|Mara|the Black Rocks")
+    TestRunner:assertEquals(#own, 1, "the list it was given stays as it is")
+    TestRunner:assertEquals(names(PromptWriter.sceneEntries({}, text, XRAY)), "Tom|Mara|Elias Morrow|the Black Rocks",
+        "by how often, then by who comes first")
+    local people = {}
+    for i = 1, 7 do people[i] = { name = "Person" .. i, description = "x" } end
+    local crowd = "Person1 Person2 Person3 Person4 Person5 Person6 Person7"
+    TestRunner:assertEquals(#PromptWriter.sceneEntries(own, crowd, { type = "fiction", characters = people }), PromptWriter.ENTRIES_MAX)
+    TestRunner:assertEquals(names(PromptWriter.sceneEntries(own, text, nil)), "Elias Morrow", "no X-Ray")
+    TestRunner:assertEquals(names(PromptWriter.sceneEntries(own, "Nobody at all.", XRAY)), "Elias Morrow")
+end)
+TestRunner:test("hasCarried: whether an X-Ray holds entries of other books", function()
+    TestRunner:assertEquals(PromptWriter.hasCarried(XRAY), false)
+    TestRunner:assertEquals(PromptWriter.hasCarried({ type = "fiction", characters = { { name = "A" }, { name = "B", _carried = true } } }), true)
+    TestRunner:assertEquals(PromptWriter.hasCarried({}), false)
+end)
+TestRunner:test("wordsSystemText with what was looked up: how to use it, a first line for the kind of request, and nothing of it without", function()
+    local plain = PromptWriter.wordsSystemText({ entries = true, looks = true })
+    TestRunner:assert(not has(plain, "book_text") and not has(plain, "TOLD"), plain)
+    TestRunner:assert(has(plain, "Your whole answer is sent to the image model as its prompt"), plain)
+    local found = PromptWriter.wordsSystemText({ entries = true, looks = true, found = "passages" })
+    TestRunner:assert(has(found, "\n<book_text>: what was looked up for this request in the book they are reading"), found)
+    TestRunner:assert(has(found, "The other scenes and people in the text are not in the picture."), found)
+    TestRunner:assert(has(found, "passages of its text, each with its page."), found)
+    -- what is no event of the story is always drawn, an event the text does not tell of never is: the
+    -- model says which before it writes ("the first rule" is where the head of the text sends it)
+    TestRunner:assert(has(found, "Your answer is one line that says what kind of request it is (the first rule), then the prompt"), found)
+    TestRunner:assert(not has(found, "Your whole answer is sent"), found)
+    TestRunner:assert(has(found, "\nRules:\n- First settle what kind of request it is, and write that as the first line of your answer"), found)
+    for _idx, kind in ipairs({ "OWN: a picture of the reader's own, whether <book_text> tells of it or not:",
+            "TOLD: an event of the story (", "NOT TOLD: an event of the story that <book_text> does not tell of." }) do
+        TestRunner:assert(has(found, "\n  " .. kind), kind .. " in " .. found)
+    end
+    TestRunner:assert(has(found, "What it leaves open and <book_text> does not tell (where exactly"), found)
+    TestRunner:assert(has(found, "an entry for somebody else is left out"), found)
+    TestRunner:assert(has(found, "It is for a picture that person is in."), found)
+    TestRunner:assert(has(found, "\n- The prompt never says where you know a thing from"), found)
+    TestRunner:assert(has(found, "\n- Of the book itself, show only what the request and the material say."), found)
+    TestRunner:assert(has(found, "The other blocks are material from a book"), found)
+    -- nothing found: no text to draw from, so TOLD is no answer (a small model gave it all the same)
+    local nothing = PromptWriter.wordsSystemText({ entries = true, looks = true, found = "nothing" })
+    TestRunner:assert(has(nothing, "\n<book_text>: the book they are reading was searched for this request, and the search found nothing.\n"), nothing)
+    TestRunner:assert(has(nothing, "\n  OWN: ") and has(nothing, "\n  NOT TOLD: an event of the story (") and not has(nothing, "\n  TOLD: "), nothing)
+    TestRunner:assert(has(nothing, "\n- After OWN comes the prompt, and nothing else.") and not has(nothing, "as this text tells it"), nothing)
+    -- a short book goes whole
+    local whole = PromptWriter.wordsSystemText({ found = "whole", spoiler = true })
+    TestRunner:assert(has(whole, "\n<book_text>: the text of the book they are reading"), whole)
+    TestRunner:assert(has(whole, "The reader has not finished it: show nothing from later in the story."), whole)
+end)
+TestRunner:test("material: what was looked up stands after what is attached and before the request, its own markup taken out", function()
+    local m = PromptWriter.material({ request = "the fire", found = "read_around: pp. 3-4\n  She <b>burnt</b> it & left.",
+        attached = { { type = "chat", label = "c", title = "c", text = "x" } }, book = { title = "T" } })
+    local a, b, c, d = m:find("<attached", 1, true), m:find("<book_text>", 1, true), m:find("<reader_request>", 1, true), m:find("<book ", 1, true)
+    TestRunner:assert(a and b and c and d and a < b and b < c and c < d, m)
+    TestRunner:assert(has(m, "<book_text>\nread_around: pp. 3-4\n  She &lt;b&gt;burnt&lt;/b&gt; it &amp; left.\n</book_text>"), m)
+    TestRunner:assert(not has(PromptWriter.material({ request = "x", found = "" }), "book_text"))
+end)
+-- (what the search really hands over goes through it in test_image_gen.lua)
+TestRunner:test("foundText: the passages, each with its page and each once; nothing of the search itself", function()
+    TestRunner:assertEquals(PromptWriter.foundText('search_book: 3 queries, 4 total hit(s)\n  note: The later pages are out of reach, so say so.\n'
+        .. '  [q1 "fire \"tonight\""] 2 hit(s) across 2 page(s)\n    note: Showing 1 of 2.\n    pages: p3:1, p4:1\n    [q1:p3:1, p3, phrase] She burned it.\n'
+        .. '    ... 2 more hit(s)\n  [q2 "letter stove"] 2 hit(s) across 2 page(s)\n    pages: p3:1, p7:1\n    [q2:p3:1, p3, partial, missing: letter] She burned it.\n'
+        .. '    [q2:p7:4, p7, tokens] The stove was out.\n  [q3 "jazz bar"] 0 hit(s) across 0 page(s)\n\n\nread_around: pp. 3-4\n  He came down.\nNote: a line of the book.\n'),
+        "p. 3: She burned it.\np. 7: The stove was out.\n\nread_around: pp. 3-4\n  He came down.\nNote: a line of the book.")
+    -- looked for and not there: said in one line, or a query that found nothing reads as the book's own answer
+    TestRunner:assertEquals(PromptWriter.foundText('search_book: 1 query, 0 total hit(s)\n  [q1 "jazz bar"] 0 hit(s) across 0 page(s)'),
+        PromptWriter.FOUND_NOTHING)
+    TestRunner:assertEquals(PromptWriter.foundText("[The book's readable text, in full]\n\nShe burned it.\n\n[End of the readable text] Pages 1-2 of 9; say so if the question needs them."),
+        "[The book's readable text, in full]\n\nShe burned it.\n\n[End of the readable text]")
+    TestRunner:assertEquals(PromptWriter.foundText(nil), "")
+end)
+TestRunner:test("finish: the line that says what kind of request it was is no part of the prompt; NOT TOLD is no prompt", function()
+    for _idx, answer in ipairs({ "OWN\nA fox in the snow.", "TOLD\n\nA fox in the snow.", "**TOLD**\nA fox in the snow.", "OWN: A fox in the snow.",
+            "```\nTOLD\nA fox in the snow.\n```", "OWN\nPrompt: \"A fox in the snow.\"", "A fox in the snow." }) do
+        TestRunner:assertEquals(PromptWriter.finish(answer, true), "A fox in the snow.", answer)
+    end
+    TestRunner:assertEquals(PromptWriter.finish('OWN\n"Beware" stands on a sign.', true), '"Beware" stands on a sign.', "its first word in quotation marks")
+    TestRunner:assertEquals(PromptWriter.finish("OWNERS of dogs in a park.", true), "OWNERS of dogs in a park.")
+    TestRunner:assertEquals(PromptWriter.finish("Told by the fire, a story.", true), "Told by the fire, a story.")
+    for _idx, answer in ipairs({ "NOT TOLD", " not told. ", "**NOT TOLD**", "NOT TOLD\nThe text says nothing of a wedding.", "NOT TOLD: no wedding." }) do
+        local prompt, why = PromptWriter.finish(answer, true)
+        TestRunner:assert(prompt == nil and why == "not_told", answer .. ": " .. tostring(why))
+    end
+    local prompt, why = PromptWriter.finish("OWN", true)
+    TestRunner:assert(prompt == nil and why == "empty", tostring(why))
+end)
+TestRunner:test("the provenance says that the book was searched, or that its text went whole, or that a failure left it out", function()
+    TestRunner:assertEquals(PromptWriter.provenance({ model = "m", words = true, found = "passages", entries = { { name = "Mara" } } }),
+        "Prompt written by m from: your words, what was looked up in the book, the X-Ray entry for Mara.")
+    TestRunner:assertEquals(PromptWriter.provenance({ model = "m", words = true, found = "whole", attached = "Summary" }),
+        "Prompt written by m from: your words, the book's text, what you attached (Summary).")
+    TestRunner:assertEquals(PromptWriter.provenance({ failed = "x", words = true, found = "passages", attached = "Summary" }),
+        "The prompt writer failed (x), so the picture was made without what was looked up in the book.")
+end)
+
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

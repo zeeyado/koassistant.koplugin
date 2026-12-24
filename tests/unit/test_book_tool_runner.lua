@@ -1950,6 +1950,56 @@ TestRunner:test("gatherForAction: request failure reports error, nil bundle", fu
     TestRunner:assertEqual(got_info.error, "boom", "error message surfaced")
 end)
 
+-- The search's window has Stop and Skip lookups. Either one stops the request
+-- that is on its way, and that request's own "cancelled" comes back at once,
+-- inside the press (gpt_query's _register_cancel).
+TestRunner:test("gatherForAction: Skip during a round goes on with what was found, Stop with nothing", function()
+    local StreamHandler = "koassistant.request.stream_handler"
+    local saved = package.loaded[StreamHandler]
+    local function press(button)
+        local window, calls, got = nil, 0, {}
+        package.loaded[StreamHandler] = { showToolStatusDialog = function(opts)
+            window = opts
+            return { setText = function() end, close = function() end }
+        end }
+        local ok, err = pcall(BookToolRunner.gatherForAction, {
+            question = "q",
+            query_fn = function(_messages, config, callback)
+                calls = calls + 1
+                if calls == 1 then
+                    callback(true, {
+                        _tool_calls = true,
+                        calls = { { name = "search_book", args = { query = "Daisy" } } },
+                        raw_assistant_turn = { role = "model", parts = {
+                            { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+                    })
+                else
+                    config._register_cancel(function() callback(false, nil, "Request cancelled by user.") end)
+                end
+            end,
+            config = { provider = "gemini",
+                features = { is_book_context = true, tool_whole_text = false, enable_streaming = true } },
+            ui = makeUi(),
+            on_complete = function(bundle, info) got[#got + 1] = { bundle = bundle, info = info } end,
+        })
+        package.loaded[StreamHandler] = saved
+        assert(ok, err)
+        TestRunner:assertEqual(calls, 2, "the second round is on its way")
+        TestRunner:assertEqual(#got, 0, "and nothing is handed over yet")
+        window[button]()
+        TestRunner:assertEqual(#got, 1, button .. ": the search ends once")
+        return got[1]
+    end
+    local skipped = press("on_skip")
+    TestRunner:assertTrue(type(skipped.bundle) == "string" and skipped.bundle:find("Daisy", 1, true) ~= nil,
+        "Skip: what the first round found")
+    TestRunner:assertEqual(skipped.info.tool_calls, 1, "Skip: one lookup")
+    TestRunner:assertEqual(skipped.info.error, nil, "Skip: no failure")
+    local stopped = press("on_stop")
+    TestRunner:assertEqual(stopped.bundle, nil, "Stop: nothing")
+    TestRunner:assertEqual(stopped.info.cancelled, true, "Stop: said as the reader's own cancel")
+end)
+
 TestRunner:test("gatherForAction: budget caps the loop and delivers what was gathered", function()
     local calls = 0
     local function query_fn(_messages, _config, callback)

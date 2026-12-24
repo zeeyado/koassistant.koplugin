@@ -8813,14 +8813,17 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- Generate Image takes what was typed: the note of a passage's
             -- picture (S5, D9), or, with no passage, what to draw (B965).
             -- Its popup opens with it. What is attached goes along too, and
-            -- the Spoiler button counts; neither stays behind for a later
-            -- chat, whatever the handler does with them
+            -- the Spoiler and the Text button count; none stays behind for a
+            -- later chat, whatever the handler does with them
             cf._spoiler_free_active = nil
+            -- (as a Send reads the Text button: a Scope pick and Quick turn it off)
+            local searches = session_book_tools == true and not cf._session_scope
+                and not require("koassistant.ui.dialogs").quickPresetForces("tools", cf._session_quick_answer, cf)
             require("koassistant.ui.dialogs").executeDirectAction(
                 ui_instance, action, highlighted_text or "", configuration, plugin,
                 { document_path = document_path, typed = additional_input,
                   attached = require("koassistant.request.attachments").take(),
-                  spoiler = from_window.state._spoiler_free_active,
+                  spoiler = from_window.state._spoiler_free_active, search = searches,
                   -- (the text is an X-Ray entry's, or words selected in a window)
                   xray_context = not cf._window_chat and xray_context_prefix or nil })
             endWindow()
@@ -14296,7 +14299,7 @@ local function pictureRun(ui, document_path, book_metadata, config, plugin, opts
     -- picture
     local function popup(state, spec)
         spec.title, spec.writer, spec.state = _("Generate Image"), true, state
-        spec.book, spec.ui = book_info and book_info.file, ui
+        spec.book, spec.ui, spec.spoiler = book_info and book_info.file, ui, spoiler
         -- What was attached in the window is this picture's now
         spec.attach = function(providers, on_change)
             showAttachMenu({
@@ -14347,7 +14350,8 @@ end
 -- typed in the input dialog: the note of a passage's picture, or what to draw
 -- where there is no passage), attached (what was staged there: attachments.lua's
 -- entries, for a picture alone), spoiler (the dialog's Spoiler button, true or
--- false; nil = no dialog), no_book (the request belongs to no book,
+-- false; nil = no dialog), search (its Text button, the same way: whether a
+-- picture in the reader's own words starts with Search the text on), no_book (the request belongs to no book,
 -- whatever book is open: the general chat window, a general gesture),
 -- on_viewer_close (runs when a new picture's viewer closes: the gallery)
 local function handleLocalAction(handler_name, ui, highlighted_text, document_path, book_metadata, config, plugin, opts)
@@ -14424,8 +14428,11 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
         local ImageOptions = require("koassistant.images.image_options")
         local function popup(words)
             local state = { attached = attached }
-            local xray_data = picture.xray(ImageOptions.writes(state, plugin.settings:readSetting("features"), true))
-            ImageOptions.takeEntries(state, xray_data, picture.book and picture.book.file)
+            local book_file = picture.book and picture.book.file
+            local f = plugin.settings:readSetting("features")
+            ImageOptions.startSearch(state, book_file, ui, f, opts and opts.search)
+            local xray_data = picture.xray(ImageOptions.writes(state, f, true))
+            ImageOptions.takeEntries(state, xray_data, book_file)
             ImageOptions.setWords(state, xray_data, words)
             picture.popup(state, { words = true, xray = xray_data, generate = function()
                 -- a refused picture does not take the words: the chat
@@ -14433,6 +14440,10 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
                 plugin._last_input = state.words
                 picture.gen.picked = state.picked
                 picture.gen.style_over = state.style_over
+                -- the book is searched first, and who is found there joins
+                -- the entries, unless their list was changed by hand
+                picture.gen.search = ImageOptions.searches(state)
+                picture.gen.picked_by_hand = state.by_hand
                 picture.run(state.words)
             end })
         end
@@ -14631,7 +14642,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         -- no book, whatever book is open; so does one that says so itself)
         handleLocalAction(action.local_handler, ui, highlighted_text, document_path, book_metadata, configuration, plugin,
             { typed = opts and opts.typed, on_viewer_close = opts and opts.on_viewer_close,
-              attached = opts and opts.attached, spoiler = opts and opts.spoiler,
+              attached = opts and opts.attached, spoiler = opts and opts.spoiler, search = opts and opts.search,
               xray_context = opts and opts.xray_context,
               no_book = no_book_store ~= nil
                   or (not forced_path and getPromptContext(configuration) == "general") })

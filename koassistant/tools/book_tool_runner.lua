@@ -2022,7 +2022,9 @@ function BookToolRunner.gatherForAction(params)
 
         return query_fn(messages, tool_config, function(success, answer, err)
             cancel_slot.cancel = nil
-            if completed then return end
+            -- Skip sets its flag before it stops this round, whose own "cancelled"
+            -- comes at once, and hands over what was found itself (as in run()).
+            if completed or BookToolRunner._skip_gather then return end
             if not success then
                 return finish(nil, BookToolRunner._cancelled
                     and { cancelled = true } or { error = err })

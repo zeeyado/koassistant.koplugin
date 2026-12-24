@@ -606,12 +606,41 @@ function ImageOptions.attachedOf(state)
 end
 
 --- Whether this picture has something that only a written prompt takes in:
---- what is attached to it, or, for a passage's, X-Ray entries that were (B546;
---- the reader's own words take their entries along either way). Pure.
+--- what is attached to it; for the reader's own words, what Search the text
+--- finds; for a passage's, X-Ray entries that were attached (B546: own words
+--- take their entries along either way). Pure.
 local function needsWriter(state, words)
     if type(state) ~= "table" then return false end
     if type(state.attached) == "table" and #state.attached > 0 then return true end
-    return state.entries_attached == true and not words
+    if words then return state.search == true and not state.search_na end
+    return state.entries_attached == true
+end
+
+--- Whether the book's text is searched for this picture before its prompt is
+--- written (Search the text, B965): the row's value, while the model that
+--- writes the prompt can search the book, and while there is one that writes
+--- it (never with the words as typed). Pure.
+function ImageOptions.searches(state)
+    return type(state) == "table" and state.search == true and not state.search_na and not state.as_is
+end
+
+--- What Search the text starts on for a picture in the reader's own words: as
+--- the chat window's Text button stood, or without a window what the book, or
+--- the setting for all books, says of Text Search. Nothing to search (no
+--- book, or not the one that is open): state.search stays nil, no row then.
+--- @param state table the picture's own
+--- @param book string|nil the picture's book, by its path
+--- @param ui table|nil the reader's
+--- @param features table the settings
+--- @param wanted boolean|nil the window's Text button, nil = no window
+function ImageOptions.startSearch(state, book, ui, features, wanted)
+    local can, why = require("koassistant.images.image_generator").canSearch(features, book, ui)
+    if can == nil then return end
+    if wanted == nil then
+        wanted = require("koassistant.books.book_settings").resolveBookTools(ui.doc_settings, features)
+    end
+    state.search = wanted == true
+    state.search_na = not can and why or nil
 end
 
 --- Whether AI writes this picture's prompt: the setting of its kind (a
@@ -793,9 +822,12 @@ function ImageOptions.askWords(prefill, on_ok)
     })
 end
 
---- The picks' button: the names on the list, or none. Pure.
-function ImageOptions.picksLabel(picked)
-    if type(picked) ~= "table" or #picked == 0 then return T(_("X-Ray entries: %1 ▾"), _("none")) end
+--- The picks' button: the names on the list, or none; scene = a search of the
+--- text fills the list up with who and what it finds. Pure.
+function ImageOptions.picksLabel(picked, scene)
+    if type(picked) ~= "table" or #picked == 0 then
+        return T(_("X-Ray entries: %1 ▾"), scene and _("from the text") or _("none"))
+    end
     return T(_("X-Ray entries: %1 ▾"), shown(table.concat(picked, ", ")))
 end
 
@@ -935,7 +967,11 @@ end
 --- the picture is made), attached (attachments.lua's entries, nil = the
 --- window had none), entries_attached (X-Ray entries attached there are on
 --- its list: takeEntries), as_is (the words go as they are, nothing attached
---- with them) } (the picture's own) }.
+--- with them), search (Search the text for the reader's own words, on or off;
+--- nil = no row: startSearch), search_na (why the model that writes the
+--- prompt cannot search the book, nil = it can), by_hand (the reader changed
+--- the list of entries: a search adds nobody to it) } (the picture's own),
+--- spoiler (whether the search stops at the reader's page) }.
 function ImageOptions.rows(plugin, spec, rebuild)
     local SettingsSchema = require("koassistant.ui.settings_schema")
     local SettingsManager = require("koassistant.ui.settings_manager")
@@ -997,10 +1033,51 @@ function ImageOptions.rows(plugin, spec, rebuild)
             end,
         }
     end
+    -- Search the text (B965): whether the AI looks up in the open book what
+    -- the words ask for before it writes the prompt. Whether it can is asked
+    -- at every build: the model that writes can change under Prompt
+    if spec.words and state.search ~= nil then
+        local can, why = ImageGenerator.canSearch(features, spec.book, spec.ui)
+        state.search_na = not can and why or nil
+        mine[#mine + 1] = {
+            id = "search",
+            text = state.search_na and _("Search the text: N/A")
+                or T(_("Search the text: %1 ▾"), ImageOptions.searches(state) and _("On") or _("Off")),
+            callback = function()
+                if state.search_na then
+                    local writer = PromptWriter.target(features, require("koassistant.core.config_helper").mainProvider(features))
+                    local text = require("koassistant.tools.book_tool_runner").unavailableText(state.search_na,
+                        writer and ImageGenerator.providerName(writer, plugin))
+                    if state.search_na == "provider" then
+                        text = text .. "\n\n" .. _("For a picture this is the model that writes its prompt: another one can be picked under Prompt.")
+                    end
+                    require("ui/uimanager"):show(require("ui/widget/infomessage"):new{ text = text })
+                    return
+                end
+                local function choice(on, text)
+                    return {
+                        text = text,
+                        checked_func = function() return ImageOptions.searches(state) == on end,
+                        callback = function()
+                            if ImageOptions.searches(state) == on then return end
+                            state.search = on
+                            -- (only a written prompt has anything of what is found)
+                            if on then state.as_is = nil end
+                        end,
+                    }
+                end
+                picker(_("Search the text"), {
+                    choice(false, _("Off: drawn from your words")),
+                    choice(true, spec.spoiler and _("On: the AI looks it up in the book first, up to your page")
+                        or _("On: the AI looks it up in the book first")),
+                })
+            end,
+        }
+    end
     if type(spec.xray) == "table" and #PromptWriter.pickable(spec.xray) > 0 then
         mine[#mine + 1] = {
             id = "picks",
-            text = ImageOptions.picksLabel(state.picked),
+            text = ImageOptions.picksLabel(state.picked, ImageOptions.searches(state) and not state.by_hand),
             -- only the prompt writer reads them; under the reader's own
             -- words they go along by themselves
             enabled = spec.words or not spec.writer or ImageOptions.writes(state, features),
@@ -1008,6 +1085,9 @@ function ImageOptions.rows(plugin, spec, rebuild)
                 ImageGenerator.pickEntries(
                     PromptWriter.pickerTiers(spec.xray, spec.passage, state.note or state.words, state.picked),
                     state.picked, function(names)
+                        if table.concat(names, "\n") ~= table.concat(state.picked or {}, "\n") then
+                            state.by_hand = true
+                        end
                         state.picked = names
                         -- (the attached ones taken off: the setting decides again)
                         if #names == 0 then state.entries_attached = nil end
@@ -1281,8 +1361,8 @@ end
 --- suggestions; the reader has just selected it, so it is not shown again),
 --- writer (the Prompt button), note (the note), words (asked for in the
 --- reader's own words), xray (the X-Ray whose entries
---- can be picked), book and ui (the picture's book, for its own style),
---- state = { note, words, picked }, actions = { { text, callback, needs_words,
+--- can be picked), book and ui (the picture's book, for its own style), spoiler
+--- (rows'), state = { note, words, picked }, actions = { { text, callback, needs_words,
 --- background_text }, ... } (each closes the popup first; one that needs words
 --- asks for them while there are none, and the popup stays; background_text =
 --- the words of a second button, which draws behind the page: the callback is

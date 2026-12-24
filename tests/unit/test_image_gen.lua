@@ -8306,6 +8306,479 @@ local function runAll()
                 end)
             end)
         end)
+
+        print("  [Search the text for the reader's own words (B965)]")
+        -- An invented book of three pages, open at one of them, as a PDF hands its text over
+        local function openBook(book, here, pages)
+            pages = pages or {
+                "Gil Rook set the lamp down in the yard and went to bed.",
+                "Mara Venn burned the ledger in the stove at Hollowmere, and the grafter watched her from the stair.",
+                "At midsummer Mara Venn married the miller on the quay.",
+            }
+            local ui = { document = { file = book, info = { has_pages = true, number_of_pages = #pages },
+                getPageText = function(_self, p) return pages[p] or "" end },
+                view = { state = { page = here or #pages } } }
+            ui.getCurrentPage = function() return here or #pages end
+            return ui
+        end
+        -- One round of the search: a lookup, or its end
+        local function round(name, args)
+            return { _tool_calls = true, calls = { { id = "c1", name = name, args = args or {} } },
+                raw_assistant_turn = { role = "assistant", content = {} } }
+        end
+        -- The model of a whole run: it looks up, says it is done, then writes
+        local function rounds(query, prompt)
+            return function(n)
+                if n == 1 then return round("search_book", { query = query }) end
+                if n == 2 then return round("done") end
+                if type(prompt) == "function" then return prompt(n) end
+                return prompt
+            end
+        end
+        -- (rounds: within the reader's size a book this short goes whole)
+        local ALLOWED = { enable_book_text_extraction = true, tool_whole_text = "off" }
+        local function searchOpts(book, more, here)
+            local opts = { words = true, search = true, written = true, ui = openBook(book, here),
+                book_metadata = { title = "Salt", author = "A. Writer" } }
+            for k, v in pairs(more or {}) do opts[k] = v end
+            return opts
+        end
+        local function lastOf(w) return w.messages[#w.messages].content end
+
+        TestRunner:test("canSearch: the open book alone, by the model that writes the prompt; text on Ask can be asked for", function()
+            local can = ImageGenerator.canSearch
+            local ui = openBook("/a.pdf")
+            TestRunner:assertEquals(can({}, nil, ui), nil, "no book, no row")
+            TestRunner:assertEquals(can({}, "/a.pdf", nil), nil)
+            TestRunner:assertEquals(can({}, "/b.pdf", ui), nil, "a book that is not the open one")
+            TestRunner:assertEquals(can({ provider = "anthropic" }, "/a.pdf", ui), true)
+            local ok, why = can({ provider = "anthropic", enable_book_text_extraction = "never" }, "/a.pdf", ui)
+            TestRunner:assert(ok == false and why == "consent", tostring(why))
+            ok, why = can({ provider = "perplexity" }, "/a.pdf", ui)
+            TestRunner:assert(ok == false and why == "provider", tostring(why))
+            TestRunner:assertEquals(can({ provider = "perplexity" }, "/a.pdf", ui, "anthropic", "claude-opus-5-5"), true, "asked about another writer")
+            -- what the shared table still says of another request decides nothing
+            local stray = { provider = "anthropic", book_metadata = { file = "/b.pdf" }, is_book_context = true, _xray_entry_book = "/b.pdf" }
+            TestRunner:assertEquals(can(stray, "/a.pdf", ui), true)
+            TestRunner:assert(stray.book_metadata and stray._xray_entry_book, "and is left on it")
+        end)
+
+        TestRunner:test("startSearch: as the window's Text button stood, else as the book or the setting has it; no row where nothing can be searched", function()
+            local start = ImageOptions.startSearch
+            local ui = openBook("/a.pdf")
+            local function started(features, wanted, book, with_ui)
+                local state = {}
+                start(state, book or "/a.pdf", with_ui or ui, features, wanted)
+                return state.search, state.search_na
+            end
+            TestRunner:assertEquals(started({ provider = "anthropic" }), false, "Text Search is off as shipped")
+            TestRunner:assertEquals(started({ provider = "anthropic", enable_book_tools = true }), true)
+            TestRunner:assertEquals(started({ provider = "anthropic", enable_book_tools = true }, false), false, "Text off in the window")
+            TestRunner:assertEquals(started({ provider = "anthropic" }, true), true, "Text on in the window")
+            TestRunner:assertEquals(started({ provider = "anthropic", enable_book_tools = true }, nil, "/b.pdf"), nil)
+            local search, na = started({ provider = "perplexity" }, true)
+            TestRunner:assert(search == true and na == "provider", "kept, and said by the row")
+            TestRunner:assertEquals(ImageOptions.searches({ search = search, search_na = na }), false)
+            -- a search needs a written prompt; words sent as typed take none of it
+            TestRunner:assertEquals(ImageOptions.writes({ search = true }, {}, true), true, "whatever the setting says")
+            TestRunner:assertEquals(ImageOptions.writes({ search = true, search_na = "provider" }, {}, true), false)
+            TestRunner:assertEquals(ImageOptions.writes({ search = true, as_is = true }, { image_gen_words_writer = true }, true), false)
+            TestRunner:assertEquals(ImageOptions.searches({ search = true, as_is = true }), false)
+            TestRunner:assertEquals(ImageOptions.searches(nil), false)
+        end)
+
+        TestRunner:test("the popup: Search the text beside the entries; On says how far, writes the prompt, and lets the text fill the list", function()
+            withBook(function(book)
+                local features = { image_gen_provider = "openai" }
+                local popup, rebuilt = nil, 0
+                local plugin = {
+                    settings = { data = { features = features },
+                        readSetting = function(_self, k) return k == "features" and features or nil end,
+                        saveSetting = function(_self, k, v) if k == "features" then features = v end end,
+                        flush = function() end },
+                    updateConfigFromSettings = function() end,
+                    getCurrentModel = function() return "claude-big" end,
+                    imageStyleItems = function() return {} end,
+                    showQuickSettingsPopup = function(_self, title_, items, _close, on_close)
+                        popup = { title = title_, items = items, on_close = on_close }
+                    end,
+                }
+                local state = { words = "the burnt ledger" }
+                local spec = { words = true, writer = true, book = book, ui = openBook(book, 2), xray = xrayData(), state = state,
+                    spoiler = true }
+                local function by()
+                    local out = { order = {} }
+                    for _idx, r in ipairs(ImageOptions.rows(plugin, spec, function() rebuilt = rebuilt + 1 end)) do
+                        for _j, it in ipairs(r.items or {}) do
+                            out[it.id or r.id] = it
+                            if r.id == "picture" then out.order[#out.order + 1] = it.id end
+                        end
+                    end
+                    return out
+                end
+                withApikeys({ openai = "sk-real-key" }, function()
+                    TestRunner:assertEquals(by().search, nil, "not a row until startSearch gave it a value")
+                    state.search = false
+                    local rows = by()
+                    TestRunner:assertEquals(table.concat(rows.order, ","), "search,picks", "one line with the entries")
+                    TestRunner:assertEquals(rows.search.text, "Search the text: Off ▾")
+                    TestRunner:assertEquals(rows.picks.text, "X-Ray entries: none ▾")
+                    TestRunner:assertEquals(rows.prompt.text, "Prompt: As you typed it ▾")
+                    rows.search.callback()
+                    TestRunner:assertEquals(popup.title, "Search the text")
+                    TestRunner:assertEquals(popup.items[1].text, "Off: drawn from your words")
+                    TestRunner:assertEquals(popup.items[2].text, "On: the AI looks it up in the book first, up to your page")
+                    TestRunner:assert(popup.items[1].checked_func() and not popup.items[2].checked_func())
+                    popup.items[2].callback()
+                    rows = by()
+                    TestRunner:assertEquals(rows.search.text, "Search the text: On ▾")
+                    TestRunner:assertEquals(rows.prompt.text, "Prompt: Written by AI ▾")
+                    TestRunner:assertEquals(features.image_gen_words_writer, nil, "this picture's, no setting")
+                    TestRunner:assertEquals(rows.picks.text, "X-Ray entries: from the text ▾")
+                    -- names on the list are named; a list the reader emptied by hand stays empty
+                    state.picked = { "Mara Venn" }
+                    TestRunner:assertEquals(by().picks.text, "X-Ray entries: Mara Venn ▾")
+                    state.picked, state.by_hand = {}, true
+                    TestRunner:assertEquals(by().picks.text, "X-Ray entries: none ▾")
+                    -- as you typed it: nothing is looked up for it, and On brings the writer back
+                    rows.prompt.callback()
+                    popup.items[1].callback()
+                    rows = by()
+                    TestRunner:assertEquals(rows.prompt.text, "Prompt: As you typed it ▾")
+                    TestRunner:assertEquals(rows.search.text, "Search the text: Off ▾")
+                    rows.search.callback()
+                    popup.items[2].callback()
+                    TestRunner:assertEquals(state.as_is, nil)
+                    TestRunner:assertEquals(by().prompt.text, "Prompt: Written by AI ▾")
+                    -- without spoiler protection the whole book is read
+                    spec.spoiler = nil
+                    by().search.callback()
+                    TestRunner:assertEquals(popup.items[2].text, "On: the AI looks it up in the book first")
+                    -- a writer that cannot search: said on the button, explained by a tap, and nothing is searched
+                    features.image_gen_writer_model = "pick"
+                    features.image_gen_writer_pick = { provider = "perplexity", model = "openai/gpt-5.6-luna" }
+                    rows = by()
+                    TestRunner:assertEquals(rows.search.text, "Search the text: N/A")
+                    TestRunner:assertEquals(rows.prompt.text, "Prompt: As you typed it ▾", "the setting decides again")
+                    local UIManager = require("ui/uimanager")
+                    local real_show, said = UIManager.show, nil
+                    UIManager.show = function(_self, w) said = w.text end
+                    rows.search.callback()
+                    UIManager.show = real_show
+                    TestRunner:assert(said and said:lower():find("isn't available for perplexity", 1, true)
+                        and said:find("another one can be picked under Prompt", 1, true), tostring(said))
+                end)
+            end)
+        end)
+
+        TestRunner:test("the question: what it looks up, for both who read it; nothing is looked up before the answer, and Never refuses", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    withTransport({ respond = drawing }, function(cap)
+                        ask{ book = book, text = "the ledger burned", opts = searchOpts(book) }
+                        TestRunner:assertEquals(#cap.shown, 1)
+                        TestRunner:assert(title(cap):find("anthropic, to write the prompt, and to OpenAI, to draw it:\n"
+                            .. "• the passages it looks up in this book", 1, true), title(cap))
+                        TestRunner:assert(not title(cap):find("X-Ray", 1, true), title(cap))
+                        TestRunner:assert(not table.concat(cap.texts(), " | "):find("ithout", 1, true), "a picture of it needs it")
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
+                    withTransport({ respond = drawing }, function(cap)
+                        ask{ book = book, features = { enable_book_text_extraction = "never" }, opts = searchOpts(book) }
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                        TestRunner:assert(title(cap):find("Never", 1, true), title(cap))
+                    end)
+                end)
+            end)
+            withBook(function(book)
+                withXray(book, function()
+                    withTransport({ respond = drawing }, function(cap)
+                        ask{ book = book, text = "Gil Rook in the yard", opts = searchOpts(book, { picked = { "Gil Rook" } }) }
+                        TestRunner:assert(title(cap):find("• the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (made from its text)\n"
+                            .. "• the X-Ray descriptions of Gil Rook (made from the book's text)", 1, true), title(cap))
+                    end)
+                    -- a list made by hand: the text adds nobody to it, and the question says no more than that
+                    withTransport({ respond = drawing }, function(cap)
+                        ask{ book = book, text = "Gil Rook in the yard", opts = searchOpts(book, { picked = {}, picked_by_hand = true }) }
+                        TestRunner:assert(title(cap):find("• the passages it looks up in this book", 1, true)
+                            and not title(cap):find("X-Ray", 1, true), title(cap))
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("the run: the model looks it up, then writes from the words and what was found, with who is there; the record says so", function()
+            withBook(function(book, store)
+                withXray(book, function()
+                    store.data[ImageGenerator.LOOKS_KEY] = { ["gil rook"] = { name = "Gil Rook", text = LOOK } }
+                    withTransport({ respond = drawing, writer = rounds("ledger", "TOLD\nA woman burns a ledger.") }, function(cap)
+                        ask{ book = book, text = "the scene with the fire", features = ALLOWED, opts = searchOpts(book) }
+                        TestRunner:assertEquals(#cap.shown, 0, "allowed: nothing to ask")
+                        TestRunner:assertEquals(#cap.writers, 3, "two rounds of the search, then the prompt")
+                        local search = cap.writers[1]
+                        TestRunner:assertEquals(search.cfg.system.text:sub(1, #PromptWriter.SEARCH_SYSTEM), PromptWriter.SEARCH_SYSTEM)
+                        TestRunner:assertEquals(search.cfg.provider, "anthropic")
+                        TestRunner:assert(search.messages[1].content:find(PromptWriter.sceneTask("the scene with the fire", {},
+                            { title = "Salt", author = "A. Writer" }), 1, true), search.messages[1].content)
+                        TestRunner:assert(type(search.cfg.tools) == "table", "with the search's tools")
+                        local writer = cap.writers[3]
+                        TestRunner:assertEquals(writer.cfg.tools, nil)
+                        local material, system = lastOf(writer), writer.cfg.system.text
+                        TestRunner:assert(material:find("<book_text>", 1, true) and material:find("burned the ledger in the stove at Hollowmere", 1, true), material)
+                        -- cut from what the real search writes: the sentence with its page, none of the search's own lines
+                        local passages = material:match("<book_text>\n(.-)\n</book_text>")
+                        TestRunner:assert(passages:find("^p%. %d+: "), passages)
+                        for _idx, own in ipairs({ "search_book", "hit(s)", "pages:", "note:", "[q1" }) do
+                            TestRunner:assert(not passages:find(own, 1, true), own .. " in " .. passages)
+                        end
+                        TestRunner:assert(material:find("<reader_request>the scene with the fire</reader_request>", 1, true), material)
+                        -- who and what the passage names, by the name a text uses too
+                        for _idx, name in ipairs({ "Mara Venn", "Gil Rook", "Hollowmere" }) do
+                            TestRunner:assert(material:find('<xray_entry name="' .. name .. '"', 1, true), name .. " in " .. material)
+                        end
+                        TestRunner:assert(material:find('<look of="Gil Rook"', 1, true), material)
+                        TestRunner:assertEquals(system, PromptWriter.wordsSystemText({ entries = true, book = true, looks = true, found = "passages" }))
+                        TestRunner:assertEquals(cap.body(1).prompt, "A woman burns a ledger. " .. PromptWriter.NO_TEXT)
+                        cap.step()
+                        TestRunner:assert(cap.saved.provenance:find("what was looked up in the book", 1, true), cap.saved.provenance)
+                        TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), "book_text", "what Regenerate asks about")
+                        TestRunner:assertEquals(#cap.saved.meta.entries, 3)
+                        TestRunner:assertEquals(cap.saved.meta.written, true)
+                    end)
+                    -- the reader's own list: nobody joins it
+                    withTransport({ respond = drawing, writer = rounds("ledger", "A woman burns a ledger.") }, function(cap)
+                        ask{ book = book, text = "the scene with the fire", features = ALLOWED,
+                            opts = searchOpts(book, { picked = { "Hollowmere" }, picked_by_hand = true }) }
+                        local material = lastOf(cap.writers[3])
+                        TestRunner:assert(material:find('<xray_entry name="Hollowmere"', 1, true)
+                            and not material:find('<xray_entry name="Mara Venn"', 1, true), material)
+                        cap.step()
+                        TestRunner:assertEquals(table.concat(cap.saved.meta.entries, ","), "Hollowmere")
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("it reads up to the reader's page under spoiler protection, and the whole book without", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local function found(spoiler)
+                        local got
+                        withTransport({ respond = drawing, writer = rounds("married", "A wedding.") }, function(cap)
+                            ask{ book = book, text = "the wedding", features = ALLOWED, opts = searchOpts(book, { spoiler = spoiler }, 2) }
+                            got = lastOf(cap.writers[3])
+                            TestRunner:assertEquals(cap.writers[3].cfg.system.text, PromptWriter.wordsSystemText({ book = true,
+                                spoiler = spoiler, found = spoiler and "nothing" or "passages" }))
+                            -- the record says what is in the picture: nothing of the book where nothing was found
+                            cap.step()
+                            TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), spoiler and "" or "book_text")
+                            TestRunner:assertEquals(cap.saved.provenance:find("looked up in the book", 1, true) == nil, spoiler == true)
+                        end)
+                        return got
+                    end
+                    local up_to_here = found(true)
+                    TestRunner:assert(not up_to_here:find("married the miller", 1, true), "page 3 lies ahead")
+                    -- the search's words to a model that answers questions ("so say so") stay out: a
+                    -- small one took them for an order, and drew nothing that is not in the book
+                    TestRunner:assert(up_to_here:find("<book_text>\n" .. PromptWriter.FOUND_NOTHING .. "\n</book_text>", 1, true), up_to_here)
+                    TestRunner:assert(found(nil):find("married the miller", 1, true))
+                end)
+            end)
+        end)
+
+        TestRunner:test("a short book, or one within the reader's size, goes whole: no rounds, and the material says which it is", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    withTransport({ respond = drawing, writer = function() return "A wedding." end }, function(cap)
+                        ask{ book = book, text = "the wedding", features = { enable_book_text_extraction = true, tool_whole_text = "medium" },
+                            opts = searchOpts(book) }
+                        TestRunner:assertEquals(#cap.writers, 1)
+                        TestRunner:assert(lastOf(cap.writers[1]):find("married the miller", 1, true))
+                        TestRunner:assertEquals(cap.writers[1].cfg.system.text, PromptWriter.wordsSystemText({ book = true, found = "whole" }))
+                        cap.step()
+                        TestRunner:assert(cap.saved.provenance:find("the book's text", 1, true), cap.saved.provenance)
+                    end)
+                    -- up to the reader's page: that text, without what the search says of the rest
+                    withTransport({ respond = drawing, writer = function() return "A stove." end }, function(cap)
+                        ask{ book = book, text = "the fire", features = { enable_book_text_extraction = true, tool_whole_text = "medium" },
+                            opts = searchOpts(book, { spoiler = true }, 2) }
+                        local material = lastOf(cap.writers[1])
+                        TestRunner:assert(material:find("burned the ledger", 1, true) and not material:find("married the miller", 1, true)
+                            and not material:find("say so", 1, true), material)
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("the text does not have the scene: nothing is drawn, and the reader says how to go on", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local back = 0
+                    local function none(n) return n == 3 and "NOT TOLD" or "A ship goes down." end
+                    withTransport({ respond = drawing, writer = rounds("ship", none) }, function(cap)
+                        ask{ book = book, text = "the scene where the ship sinks", features = ALLOWED,
+                            opts = searchOpts(book, { spoiler = true, back = function() back = back + 1 end }) }
+                        TestRunner:assertEquals(#cap.requests, 0)
+                        TestRunner:assertEquals(title(cap), "Nothing was drawn: the AI did not find this in the book's text up to your page. "
+                            .. "Spoiler protection keeps the later pages out.")
+                        TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Change the words… | Draw from your words | Close")
+                        cap.tap("Change the words…")
+                        TestRunner:assertEquals(back, 1, "the popup with all it had")
+                        TestRunner:assertEquals(#cap.writers, 3)
+                        -- the words alone: written by AI still, of nothing in the book
+                        cap.tap("Draw from your words")
+                        TestRunner:assertEquals(#cap.writers, 4)
+                        TestRunner:assertEquals(cap.writers[4].cfg.system.text, PromptWriter.wordsSystemText({ book = true, spoiler = true }))
+                        TestRunner:assert(not lastOf(cap.writers[4]):find("<book_text>", 1, true), lastOf(cap.writers[4]))
+                        TestRunner:assertEquals(#cap.requests, 1)
+                        cap.step()
+                        TestRunner:assertEquals(#cap.saved.meta.kinds, 0, "nothing of the book's text in it")
+                    end)
+                    withTransport({ respond = drawing, writer = rounds("ship", none) }, function(cap)
+                        ask{ book = book, text = "the scene where the ship sinks", features = ALLOWED, opts = searchOpts(book) }
+                        TestRunner:assertEquals(title(cap), "Nothing was drawn: the AI did not find this in the book's text.")
+                        TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Draw from your words | Close", "no popup to go back to")
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("a search that finds nothing to look up, fails or is stopped", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local function o() return { book = book, text = "an owl", features = ALLOWED, opts = searchOpts(book) } end
+                    withTransport({ respond = drawing, writer = function(n) return n == 1 and round("done") or "An owl." end }, function(cap)
+                        ask(o())
+                        TestRunner:assertEquals(#cap.shown, 1)
+                        TestRunner:assertEquals(cap.shown[1].text, "Nothing to look up: drawn from your words")
+                        TestRunner:assertEquals(#cap.writers, 2)
+                        TestRunner:assertEquals(cap.writers[2].cfg.system.text, PromptWriter.wordsSystemText({ book = true }))
+                        TestRunner:assertEquals(#cap.requests, 1)
+                    end)
+                    withTransport({ respond = drawing, writer = function(n) return n > 1 and "An owl." end }, function(cap)
+                        ask(o())
+                        TestRunner:assertEquals(title(cap), "Text search failed: HTTP 500: upstream down")
+                        TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try again | Draw from your words | Close")
+                        TestRunner:assertEquals(#cap.requests, 0)
+                        cap.tap("Draw from your words")
+                        TestRunner:assertEquals(#cap.writers, 2)
+                        TestRunner:assertEquals(#cap.requests, 1)
+                    end)
+                    withTransport({ respond = drawing, writer = function(n) return n > 1 and rounds("ledger", "A stove.")(n - 1) end }, function(cap)
+                        ask(o())
+                        cap.tap("Try again")
+                        TestRunner:assertEquals(#cap.writers, 4)
+                        TestRunner:assert(lastOf(cap.writers[4]):find("burned the ledger", 1, true))
+                        TestRunner:assertEquals(#cap.requests, 1)
+                    end)
+                    -- stopped in the search's window
+                    local Runner = require("koassistant.tools.book_tool_runner")
+                    local real = Runner.gatherForAction
+                    Runner.gatherForAction = function(p) p.on_complete(nil, { cancelled = true }) end
+                    local ok, err = pcall(withTransport, { respond = drawing }, function(cap)
+                        ask(o())
+                        TestRunner:assertEquals(#cap.shown + #cap.writers + #cap.requests, 0)
+                    end)
+                    Runner.gatherForAction = real
+                    if not ok then error(err, 0) end
+                end)
+            end)
+        end)
+
+        TestRunner:test("a writer that fails has nothing in its place: the reader is asked, and what was found is not looked up again", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    withTransport({ respond = drawing, writer = rounds("ledger", function(n) return n > 3 and "A stove." end) }, function(cap)
+                        ask{ book = book, text = "the fire", features = ALLOWED, opts = searchOpts(book) }
+                        TestRunner:assert(title(cap):find("a picture gets what was looked up in the book only through the prompt writer.", 1, true), title(cap))
+                        TestRunner:assertEquals(#cap.requests, 0)
+                        cap.tap("Try again")
+                        TestRunner:assertEquals(#cap.writers, 4, "the writer alone")
+                        TestRunner:assertEquals(lastOf(cap.writers[4]), lastOf(cap.writers[3]))
+                        TestRunner:assertEquals(#cap.requests, 1)
+                    end)
+                    withTransport({ respond = drawing, writer = rounds("ledger", function() return false end) }, function(cap)
+                        ask{ book = book, text = "the fire", features = ALLOWED, opts = searchOpts(book) }
+                        cap.tap("Draw without it")
+                        TestRunner:assertEquals(cap.body(1).prompt, "An illustration.\n\nthe fire\n\nIn the time and place of Salt by A. Writer.")
+                        cap.step()
+                        TestRunner:assertEquals(#cap.saved.meta.kinds, 0)
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("no search: a passage's picture, words sent as typed, a model without tools (said), another book", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local function run(change, o)
+                        local got
+                        withTransport({ respond = drawing, writer = function() return "An owl." end }, function(cap)
+                            local opts = searchOpts(book)
+                            change(opts)
+                            ask{ book = book, text = "an owl", features = o or {}, opts = opts }
+                            got = { writers = #cap.writers, requests = #cap.requests, said = cap.shown[1] and cap.shown[1].text,
+                                system = cap.writers[1] and cap.writers[1].cfg.system.text }
+                        end)
+                        return got
+                    end
+                    local got = run(function(opts) opts.words = nil end)
+                    TestRunner:assert(got.writers == 1 and got.requests == 1 and got.system ~= PromptWriter.SEARCH_SYSTEM, "a passage")
+                    got = run(function(opts) opts.written = false end)
+                    TestRunner:assert(got.writers == 0 and got.requests == 1, "as typed")
+                    got = run(function(opts) opts.writer_pick = { provider = "perplexity", model = "openai/gpt-5.6-luna" } end)
+                    TestRunner:assertEquals(got.said, "The chosen model can't search the text, so the picture is drawn from your words.")
+                    TestRunner:assert(got.writers == 1 and got.requests == 1 and got.system ~= PromptWriter.SEARCH_SYSTEM)
+                    got = run(function(opts) opts.ui = openBook("/another.pdf") end)
+                    TestRunner:assert(got.writers == 1 and got.requests == 1 and got.system ~= PromptWriter.SEARCH_SYSTEM, "the open book is another one")
+                end)
+            end)
+        end)
+
+        TestRunner:test("a picture started in the background: the search keeps its window, the rest goes on without one", function()
+            withPlainBook(function(book)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local BackgroundTasks = require("koassistant.ui.background_tasks")
+                    withTransport({ respond = drawing, writer = rounds("ledger", "A stove.") }, function(cap)
+                        local real_add, added = BackgroundTasks.add, {}
+                        BackgroundTasks.add = function(t)
+                            added[#added + 1] = { title = t.title, phase = t.phase, writers = #cap.writers }
+                            return { setPhase = function() end, leave = function() end, ready = function() end, fail = function() end }
+                        end
+                        local ok, err = pcall(ask, { book = book, text = "the fire", opts = searchOpts(book, { start_away = true }),
+                            features = { enable_book_text_extraction = true, tool_whole_text = "off", enable_streaming = true } })
+                        BackgroundTasks.add = real_add
+                        if not ok then error(err, 0) end
+                        TestRunner:assertEquals(cap.windows, 1, "the search's window alone")
+                        TestRunner:assertEquals(#added, 1)
+                        TestRunner:assertEquals(added[1].title, "the fire")
+                        TestRunner:assertEquals(added[1].writers, 2, "in the list from the prompt's request on")
+                        TestRunner:assertEquals(#cap.requests, 1)
+                    end)
+                end)
+            end)
+        end)
+
+        TestRunner:test("kindsSent and allowedMaterial know the book's text; the template says how the search comes in", function()
+            TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ written = true, found = "x" }), ","), "book_text")
+            TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ written = true, found = "x", entries = 1,
+                stored = { used_book_text = true } }), ","), "book_text", "once")
+            local Gates = require("koassistant.request.privacy_gates")
+            local real = Gates.bookOverrides
+            Gates.bookOverrides = function() return {} end
+            local function text(features, wanted)
+                return ImageGenerator.allowedMaterial({ features = features, recipients = { "anthropic", "openai" }, book = {}, text = wanted }).text
+            end
+            local ask_text, allowed, never, unasked = text({}, true), text(ALLOWED, true), text({ enable_book_text_extraction = "never" }, true), text(ALLOWED)
+            Gates.bookOverrides = real
+            TestRunner:assertEquals(ask_text, false, "Ask is no yes by itself")
+            TestRunner:assertEquals(allowed, true)
+            TestRunner:assertEquals(never, false)
+            TestRunner:assertEquals(unasked, false)
+            for _idx, features in ipairs({ {}, { image_gen_words_writer = true } }) do
+                TestRunner:assert(ImageGenerator.wordsTemplateText(features):find("Search the text", 1, true))
+            end
+        end)
     end
 
     print("  [The main provider (B462)]")

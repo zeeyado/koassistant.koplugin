@@ -1380,7 +1380,8 @@ end
 --- went (spec.around); the X-Ray's stamped kinds when a description went
 --- (spec.stored = the X-Ray's cache entry, when allowed: the entry to draw
 --- (spec.entry), or the passage's entries (spec.entries, a count) in a
---- written prompt (spec.written)); and the kinds of what the reader attached
+--- written prompt (spec.written)); the book's text when what was looked up in
+--- it went to the prompt writer (spec.found); and the kinds of what the reader attached
 --- (spec.attached, attachments.lua's entries: only a written prompt has
 --- anything of it), and what an X-Ray entry's text was made from where that
 --- stood in the passage's place (spec.passage, a list). Pure.
@@ -1393,6 +1394,7 @@ function ImageGenerator.kindsSent(spec)
         end
     end
     if spec.around then add("nearby_text") end
+    if spec.found then add("book_text") end
     for _idx, kind in ipairs(spec.passage or {}) do add(kind) end
     if spec.stored and (spec.entry or (spec.written and (spec.entries or 0) > 0)) then
         local stamped = require("koassistant.request.privacy_gates").stampedKinds(spec.stored)
@@ -2403,7 +2405,8 @@ function ImageGenerator.wordsTemplateText(features)
     if PromptWriter.styleText(features) ~= "" then
         plain = plain .. "\n\n" .. _("(The first line is the style. It is left out when your words say how the picture is made, such as \"a photo of …\".)")
     end
-    if not PromptWriter.writerOn(features, true) then return plain end
+    local searched = "\n\n" .. _("With Search the text on in the picture's window, the AI looks up in the book what your words ask for, and writes the prompt from what it finds as well.")
+    if not PromptWriter.writerOn(features, true) then return plain .. searched end
     local book = (features.image_gen_frame_identity ~= false)
         and { title = "{book title}", author = "{book author}" } or nil
     local material = PromptWriter.material({
@@ -2416,7 +2419,7 @@ function ImageGenerator.wordsTemplateText(features)
     })
     return T(_("Write out your own words with AI is on: the prompt writer reads the material below and writes the prompt the image model receives. Its instructions:\n\n%1\n\nThe material (each block only when there is something for it):\n\n%2\n\nIf the writer fails, this prompt is sent instead:\n\n%3"),
         PromptWriter.wordsSystemText({ entries = true, book = book ~= nil, background = true,
-            style_rule = PromptWriter.styleRule(features, true) }), material, plain)
+            style_rule = PromptWriter.styleRule(features, true) }), material, plain) .. searched
 end
 
 --- What of a run's material may go (S5): a kind goes only when it is allowed
@@ -2426,8 +2429,8 @@ end
 --- the kinds the X-Ray was built from). spec = { features (the run's, with an
 --- Allow once on it), recipients, book (the book's own values), path, window
 --- (whether the text around is in the material), stored (the X-Ray's cache
---- entry) }. Pure.
---- @return table { around = boolean, stored = boolean }
+--- entry), text (whether the book is searched for it) }. Pure.
+--- @return table { around = boolean, stored = boolean, text = boolean }
 function ImageGenerator.allowedMaterial(spec)
     local Gates = require("koassistant.request.privacy_gates")
     local function forAll(kind)
@@ -2438,7 +2441,8 @@ function ImageGenerator.allowedMaterial(spec)
         end
         return true
     end
-    local out = { around = (spec.window and forAll("nearby_text")) or false, stored = true }
+    local out = { around = (spec.window and forAll("nearby_text")) or false, stored = true,
+        text = (spec.text and forAll("book_text")) or false }
     if spec.stored then
         for kind, used in pairs(Gates.stampedKinds(spec.stored)) do
             if used and not forAll(kind) then out.stored = false end
@@ -3511,6 +3515,31 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
     end, function(provider) run(provider, false) end)
 end
 
+--- Whether the open book can be searched for a picture in the reader's own
+--- words (Search the text, B965) by the model that writes its prompt. nil =
+--- nothing to search: no book, or not the one that is open. A text on Ask
+--- counts as one that can be: Generate asks.
+--- @param features table the settings
+--- @param book string|nil the picture's book, by its path
+--- @param ui table|nil the reader's
+--- @param provider string|nil who writes the prompt; nil = as the settings say
+--- @param model string|nil
+--- @return boolean|nil can, string|nil why not ("provider": it has no tools;
+---   "consent": the book's text is on Never)
+function ImageGenerator.canSearch(features, book, ui, provider, model)
+    if type(book) ~= "string" or not (ui and ui.document and ui.document.file == book) then return nil end
+    -- which book is settled above, whatever request the table was last used for
+    local own = {}
+    for k, v in pairs(features or {}) do own[k] = v end
+    own.book_metadata, own.is_book_context, own._xray_entry_book = nil, nil, nil
+    if not provider then
+        provider, model = require("koassistant.images.prompt_writer").target(own,
+            require("koassistant.core.config_helper").mainProvider(own))
+    end
+    return require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(
+        { provider = provider, model = model, features = own }, ui, { offer = true })
+end
+
 --- The X-Ray a passage picture's entries come from (B537): the book's own
 --- installed X-Ray with its carried entries among its own entries
 --- (PromptWriter.withCarried, each carried row naming its book), minus what
@@ -3553,6 +3582,8 @@ end
 --- What the reader attached in the chat window (opts.attached, B965) goes the
 --- same way: the writer reads it (so there is one for this picture, whatever
 --- the setting says), and it is required, being there for this very picture.
+--- So is the book's text with Search the text on (opts.search, B965): the
+--- question names what is looked up, and the search comes after it (_findScene).
 --- opts.back opens the picture's popup again with all it had: after a Cancel,
 --- and under a refusal. opts.start_away = the reader started it behind the page
 --- (the popup's Generate in background): the same questions, then no window.
@@ -3600,6 +3631,16 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     local recipients = { provider }
     if writer_on and writer_provider ~= provider then recipients = { writer_provider, provider } end
     local path = book_info and book_info.file
+    local search = opts.search == true and words and writer_on
+    if search then
+        local can, why = ImageGenerator.canSearch(features, path, opts.ui, writer_provider, writer_model)
+        if not can and why ~= "consent" then
+            -- (another model than the popup's writes this prompt: one that
+            -- reads the attached picture of a page, picked just now)
+            search = false
+            showNotice(_("The chosen model can't search the text, so the picture is drawn from your words."))
+        end
+    end
     -- The book's own installed X-Ray: the entries the passage or the reader's
     -- note names (the writer reads them, D10; B535: "this is X" brings X), or
     -- the reader's list from the picture popup (B537), or the entry to draw;
@@ -3614,6 +3655,10 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     if with_entries and not opts.entry and xray then
         entries = PromptWriter.entriesFor(description, picture_data, nil, opts.note, opts.picked)
     end
+    -- The people and things a search finds join them (_findScene), unless the
+    -- reader made the list by hand
+    local fill = search and xray and not opts.picked_by_hand and #entries < PromptWriter.ENTRIES_MAX
+        and picture_data or nil
     -- B486: what the picture shows, recorded with it (the entry drawn, or the
     -- entries the writer read; with the writer off, the ones the passage and
     -- the note name: a record on this device, nothing sent)
@@ -3626,7 +3671,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
             or PromptWriter.entriesFor(description, picture_data, nil, opts.note)
         for _idx, e in ipairs(list) do about[#about + 1] = e.name end
     end
-    local stored = (#entries > 0) and xray.entry or nil
+    local stored = (#entries > 0 or fill) and xray.entry or nil
     if opts.entry then
         -- the entry to draw is stored material whatever happens: no stamps
         -- known reads as made from the book's text (the legacy rule)
@@ -3663,13 +3708,25 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
                 names[#names + 1] = e.name
                 carried = carried or e.carried == true
             end
-            amounts.book_text = carried
-                and T(_("the X-Ray descriptions of %1 (made from the text of this book and of the books they are carried from)"),
-                    table.concat(names, ", "))
-                or T(_("the X-Ray descriptions of %1 (made from the book's text)"), table.concat(names, ", "))
+            if #names > 0 then
+                amounts.book_text = carried
+                    and T(_("the X-Ray descriptions of %1 (made from the text of this book and of the books they are carried from)"),
+                        table.concat(names, ", "))
+                    or T(_("the X-Ray descriptions of %1 (made from the book's text)"), table.concat(names, ", "))
+            end
         end
         amounts.highlights = _("X-Ray descriptions made with your highlights")
         amounts.annotations = _("X-Ray descriptions made with your notes on highlights")
+    end
+    if search then
+        want("book_text", true)
+        local looked_up = _("the passages it looks up in this book")
+        if fill then
+            looked_up = PromptWriter.hasCarried(fill)
+                and _("the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (made from its text, or carried from other books)")
+                or _("the passages it looks up in this book, and the X-Ray descriptions of who and what is in them (made from its text)")
+        end
+        amounts.book_text = looked_up .. (amounts.book_text and ("\n\u{2022} " .. amounts.book_text) or "")
     end
     -- The run's own features: an Allow once lands here, never on the shared
     -- config; the book's own style rides on them
@@ -3713,8 +3770,9 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         book_info = book_info, opts = opts, features = run_features, writer_on = writer_on,
         writer_provider = writer_provider, writer_model = writer_model, recipients = recipients,
         entries = entries, stored = stored, window = window, path = path, about = about, looks = looks,
-        attached = attached, judged_by = judged_by, passage_kinds = passage_kinds,
+        attached = attached, judged_by = judged_by, passage_kinds = passage_kinds, fill = fill,
     }
+    local start = search and ImageGenerator._findScene or ImageGenerator._run
     if #kinds == 0 and #attached == 0 then
         ImageGenerator._run(st)
         return
@@ -3737,7 +3795,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         -- request on, and a "no" to KOReader's own question about Wi-Fi there
         -- would leave its row for good)
         local function go()
-            require("ui/network/manager"):runWhenConnected(function() protected(ImageGenerator._run, st) end)
+            require("ui/network/manager"):runWhenConnected(function() protected(start, st) end)
         end
         if not DataAccess.pictureNotice(plugin, { records = pictures, provider_name = who,
                 action_name = action_name, run_label = _("Generate"), on_cancel = opts.back }, go) then
@@ -3784,11 +3842,97 @@ function ImageGenerator.attachedAllowed(entry, features, recipients, ui)
     return true
 end
 
+--- Search the text for a picture in the reader's own words (B965), between the
+--- run's question and the run: the model that writes the prompt looks up in the
+--- open book what the words ask for, by the text search's collecting round (its
+--- own window, with Stop, and with Skip, which goes on with what is there). It
+--- reads up to the reader's page under spoiler protection. What it found goes to
+--- the writer with the words (st.found), and the people and things found there
+--- join the picture's entries (st.fill). Words that have nothing to do with the
+--- book are drawn as they are, said in one line. st = _askAndRun's.
+function ImageGenerator._findScene(st)
+    local UIManager = require("ui/uimanager")
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local features, opts = st.features, st.opts
+    local allowed = ImageGenerator.allowedMaterial({ features = features, recipients = st.recipients, path = st.path,
+        book = require("koassistant.request.privacy_gates").bookOverrides(st.path, opts.ui), stored = st.stored, text = true })
+    if not allowed.text then
+        showNotice(_("The book's text can't be sent: your privacy settings keep it from these providers."))
+        return
+    end
+    -- the same picture without a search
+    local from_words = {}
+    for k, v in pairs(st) do from_words[k] = v end
+    from_words.stored = #st.entries > 0 and st.stored or nil
+
+    local task = PromptWriter.sceneTask(st.description, allowed.stored and st.entries or nil,
+        ImageGenerator.namedBook(opts, features))
+    local cfg = ImageGenerator.writerConfig(st.config_table, st.writer_provider, st.writer_model, PromptWriter.SEARCH_SYSTEM)
+    -- its window comes with streaming on, as for every search of the text
+    cfg.features.enable_streaming = features.enable_streaming
+    cfg.features._suppress_loading_dialog = nil
+    cfg.features._tool_reading_scope = opts.spoiler and "current" or "full"
+    local history = require("koassistant.request.message_history"):new()
+    history:addUserMessage(task)
+    cfg.conversation_id = history.conversation_id
+
+    local function done(bundle, info)
+        info = info or {}
+        if bundle == nil then
+            if info.cancelled then return end
+            logger.warn("KOAssistant: the text search for a picture failed:", tostring(info.error))
+            local dialog
+            local function pick(fn, run)
+                return function()
+                    UIManager:close(dialog)
+                    require("ui/network/manager"):runWhenConnected(function() protected(fn, run) end)
+                end
+            end
+            dialog = require("ui/widget/buttondialog"):new{
+                title = T(_("Text search failed: %1"), tostring(info.error or _("Unknown error"))),
+                buttons = {
+                    { { text = _("Try again"), callback = pick(ImageGenerator._findScene, st) } },
+                    { { text = _("Draw from your words"), callback = pick(ImageGenerator._run, from_words) },
+                      { text = _("Close"), id = "close", callback = function() UIManager:close(dialog) end } },
+                },
+            }
+            UIManager:show(dialog)
+            return
+        end
+        if bundle == "" then
+            UIManager:show(require("ui/widget/notification"):new{
+                text = _("Nothing to look up: drawn from your words"), timeout = 3 })
+            ImageGenerator._run(from_words)
+            return
+        end
+        local run = {}
+        for k, v in pairs(st) do run[k] = v end
+        run.from_words = from_words
+        local text = PromptWriter.foundText(bundle)
+        run.found = { text = text, how = info.whole_text and "whole"
+            or text == PromptWriter.FOUND_NOTHING and "nothing" or "passages" }
+        if st.fill then
+            run.entries = PromptWriter.sceneEntries(st.entries, run.found.text, st.fill)
+            run.looks = ImageGenerator.looksFor(st.path, opts.ui, st.fill, nil, run.entries)
+            run.about = {}
+            for _idx, e in ipairs(run.entries) do run.about[#run.about + 1] = e.name end
+            run.stored = #run.entries > 0 and st.stored or nil
+        end
+        ImageGenerator._run(run)
+    end
+    require("koassistant.tools.book_tool_runner").gatherForAction({
+        question = task,
+        query_fn = require("koassistant.request.gpt_query").query,
+        config = cfg, ui = opts.ui, settings = st.settings,
+        on_complete = function(...) protected(done, ...) end,
+    })
+end
+
 --- The written or plain prompt for a run whose material the question
 --- settled, then the picture. One status window and one Stop for both
 --- requests; a writer that fails leaves the plain prompt, said in one line
---- (with something attached the reader is asked: the plain prompt has none
---- of it).
+--- (with something attached, or looked up in the book, the reader is asked:
+--- the plain prompt has none of it).
 function ImageGenerator._run(st)
     local UIManager = require("ui/uimanager")
     local PromptWriter = require("koassistant.images.prompt_writer")
@@ -3874,6 +4018,10 @@ function ImageGenerator._run(st)
         features = features, recipients = st.recipients, path = st.path,
         book = book_values, window = st.window ~= nil, stored = st.stored,
     })
+    -- what a search found in the book (_findScene, which had the text allowed),
+    -- and whether anything of its text is in it
+    local found = st.found or {}
+    local of_text = found.how ~= "nothing" and found.how or nil
     local left_out = {}
     local around_ok = allowed.around
     if st.window and not around_ok then left_out[#left_out + 1] = _("the text around the passage") end
@@ -3905,6 +4053,7 @@ function ImageGenerator._run(st)
             written = written or opts.words == true,
             attached = written and attached or nil,
             passage = passage_kinds,
+            found = written and of_text,
         })
     end
 
@@ -4277,26 +4426,42 @@ function ImageGenerator._run(st)
         dialog = ButtonDialog:new{ title = message .. (why and ("\n\n" .. why) or ""), buttons = buttons }
         showQuestion(dialog)
     end
-    -- The prompt writer failed with something attached: the plain prompt has
-    -- none of it, so a picture without it is the reader's choice (B965)
-    local function writerFailed(why, again, without)
+    -- A run that ended without a prompt, the reader's to go on with: the
+    -- choices one to a row, Close beside the last. choices = { { text, fn,
+    -- offline = true: it sends nothing } }
+    local function askOn(title, choices)
         endRun()
         local dialog
-        local function pick(fn)
-            return function()
+        local buttons = {}
+        for _idx, c in ipairs(choices) do
+            buttons[#buttons + 1] = { { text = c.text, callback = function()
                 UIManager:close(dialog)
-                whenConnected(fn)
-            end
+                if c.offline then guarded(c.fn)() else whenConnected(c.fn) end
+            end } }
         end
-        dialog = require("ui/widget/buttondialog"):new{
-            title = backgroundNotice(T(_("The prompt writer failed (%1), so nothing was drawn: a picture gets what you attached only through the prompt writer."), why)),
-            buttons = {
-                { { text = _("Try again"), callback = pick(again) } },
-                { { text = _("Draw without it"), callback = pick(without) },
-                  { text = _("Close"), id = "close", callback = function() UIManager:close(dialog) end } },
-            },
-        }
+        table.insert(buttons[#buttons],
+            { text = _("Close"), id = "close", callback = function() UIManager:close(dialog) end })
+        dialog = require("ui/widget/buttondialog"):new{ title = backgroundNotice(title), buttons = buttons }
         showQuestion(dialog)
+    end
+    -- The prompt writer failed with something attached or looked up: the plain
+    -- prompt has none of it, so a picture without it is the reader's choice (B965)
+    local function writerFailed(why, again, without)
+        askOn(T(found.text
+            and _("The prompt writer failed (%1), so nothing was drawn: a picture gets what was looked up in the book only through the prompt writer.")
+            or _("The prompt writer failed (%1), so nothing was drawn: a picture gets what you attached only through the prompt writer."), why),
+            { { text = _("Try again"), fn = again }, { text = _("Draw without it"), fn = without } })
+    end
+    -- The text looked up does not tell of the scene the words point to:
+    -- nothing is made up (B965)
+    local function notInText()
+        local choices = { { text = _("Draw from your words"), fn = function() ImageGenerator._run(st.from_words) end } }
+        if opts.back then
+            table.insert(choices, 1, { text = _("Change the words…"), fn = opts.back, offline = true })
+        end
+        askOn(opts.spoiler
+            and _("Nothing was drawn: the AI did not find this in the book's text up to your page. Spoiler protection keeps the later pages out.")
+            or _("Nothing was drawn: the AI did not find this in the book's text."), choices)
     end
 
     -- The picture: the request as the provider takes it (OpenAI-style images
@@ -4587,12 +4752,13 @@ function ImageGenerator._run(st)
             and require("koassistant.images.words_kind").of(description) ~= nil)),
         shape = PromptWriter.shapeLine(shape, ImageGenerator.shapeRatio(shape, screen), grayscale),
         looks = looks,
+        found = found.text,
     })
     local system
     if opts.words then
         system = PromptWriter.wordsSystemText({ entries = #entries > 0, book = book ~= nil,
             background = background ~= nil, looks = #looks > 0, spoiler = opts.spoiler,
-            attached = attached ~= nil, of_book = st.path ~= nil,
+            attached = attached ~= nil, of_book = st.path ~= nil, found = found.how,
             style_rule = PromptWriter.styleRule(features, true), style_over = opts.style_over })
     else
         system = PromptWriter.systemText({ subject = opts.entry and "entry" or "passage", spoiler = opts.spoiler,
@@ -4602,12 +4768,16 @@ function ImageGenerator._run(st)
     local function write()
         askWriter(st.writer_provider, st.writer_model, system, material, _("Writing the prompt with %1 / %2…"),
             function(prompt, failure, writer_model)
+                if failure == "not_told" and found.text then
+                    notInText()
+                    return
+                end
                 if prompt then
                     if opts.words then prompt = PromptWriter.withNoText(prompt) end
                     draw(prompt, PromptWriter.provenance({
                         model = writer_model, entry = opts.entry, words = opts.words, around = around ~= nil,
                         entries = entries, book = book_said, background = background ~= nil, note = note ~= nil,
-                        left_out = left_out, looks = look_names, attached = attached_names,
+                        left_out = left_out, looks = look_names, attached = attached_names, found = of_text,
                     }), nil, kindsSent(true), true, style_now)
                     return
                 end
@@ -4615,9 +4785,10 @@ function ImageGenerator._run(st)
                 logger.warn("KOAssistant: image prompt writer failed:", tostring(failure))
                 local function drawPlain(said)
                     draw(plainPrompt(), PromptWriter.provenance({ failed = why, entry = opts.entry, words = opts.words,
-                        left_out = left_out, attached = attached_names }), said, kindsSent(false), false, style_now)
+                        left_out = left_out, attached = attached_names, found = of_text }), said, kindsSent(false),
+                        false, style_now)
                 end
-                if attached then
+                if attached or found.text then
                     writerFailed(why, function()
                         -- a model that turned out to read no pictures is
                         -- known by now: from the start, which names it

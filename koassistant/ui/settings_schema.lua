@@ -3807,7 +3807,7 @@ local SettingsSchema = {
                             id = "enable_book_tools",
                             type = "toggle",
                             text = _("Enable Text Search"),
-                            help_text = _("The AI can search the text and read what it needs. Only those parts are sent, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nIt is for what you ask in a chat about the open book, and for the actions that can search the text (Explain in Context, Analyze in Context).\n\nThis sets how new chats start. The Text button changes one chat, Book Settings one book.\n\nIt needs a model that can use tools, and your permission to send the book's text. With spoiler protection on, it reads up to your place."),
+                            help_text = _("The AI can search the text and read what it needs. Only those parts are sent, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nIt is for what you ask in a chat about the open book, for the actions that can search the text (Explain in Context, Analyze in Context), and for a picture in your own words (Generate Image).\n\nThis sets how new chats start. The Text button changes one chat, Book Settings one book.\n\nIt needs a model that can use tools, and your permission to send the book's text. With spoiler protection on, it reads up to your place."),
                             path = "features.enable_book_tools",
                             default = false,
                         },
@@ -4078,7 +4078,7 @@ local SettingsSchema = {
                             text = _("Write out your own words with AI"),
                             path = "features.image_gen_words_writer",
                             default = false,
-                            help_text = _("For a picture you ask for in your own words (Generate Image in a chat window, without a highlight).\n\nOff: the image model gets the style, then your words as you typed them and, in a book, what the X-Ray says of the people and places you name and the book's title and author. Words that say how the picture is made (\"a photo of…\") go without the style.\n\nOn: the Prompt writer reads them first and writes them out as a full prompt. Everything you asked for stays; what you left open (the light, the distance, the small things) is the writer's to choose. It adds one text request (usually a fraction of a cent).\n\nThe picture's own window has the same choice: Prompt."),
+                            help_text = _("For a picture you ask for in your own words (Generate Image in a chat window, without a highlight).\n\nOff: the image model gets the style, then your words as you typed them and, in a book, what the X-Ray says of the people and places you name and the book's title and author. Words that say how the picture is made (\"a photo of…\") go without the style.\n\nOn: the Prompt writer reads them first and writes them out as a full prompt. Everything you asked for stays; what you left open (the light, the distance, the small things) is the writer's to choose. It adds one text request (usually a fraction of a cent).\n\nThe picture's own window has the same choice: Prompt. With something attached there, or with Search the text on, AI always writes the prompt."),
                         },
                         {
                             -- A submenu built when opened (main.lua

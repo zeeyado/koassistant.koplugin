@@ -204,7 +204,7 @@ S.shot("window_attached")
 S.tap("Generate Image")
 all = texts()
 S.note("popup, attached:", all)
-S.check(all:find("What to draw: Jory at the gate | X-Ray entries: Jory ▾ | Attached: Jory wears a green cloak ▾ | Prompt: Written by AI ▾", 1, true) == 1,
+S.check(all:find("What to draw: Jory at the gate | Search the text: Off ▾ | X-Ray entries: Jory ▾ | Attached: Jory wears a green cloak ▾ | Prompt: Written by AI ▾", 1, true) == 1,
     "the popup has it on a row of its own, and says the prompt is written by AI")
 S.check(features().image_gen_words_writer == false, "the setting is not touched")
 S.check(Attachments.count() == 0, "nothing is left attached for the next chat")

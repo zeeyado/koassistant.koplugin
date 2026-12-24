@@ -218,7 +218,7 @@ S.tap({ "^☐ Jory ·" })
 closePicker()
 S.tap("Generate Image")
 S.note("popup, own words:", texts())
-S.check(texts():find("^What to draw: a storm over the orchard | X%-Ray entries: Gil Rook, Jory ▾ | ") ~= nil
+S.check(texts():find("^What to draw: a storm over the orchard | Search the text: Off ▾ | X%-Ray entries: Gil Rook, Jory ▾ | ") ~= nil
     and not texts():find("Attached", 1, true), "they are on the picture's list of entries, and no longer attached")
 S.check(S.find("Prompt: As you typed it ▾") ~= nil, "the reader's own words still go as typed")
 S.check(S.top()._scroll == nil, "it fits the screen")
