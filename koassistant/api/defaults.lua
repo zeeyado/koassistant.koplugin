@@ -343,6 +343,17 @@ local ProviderDefaults = {
         base_url = "https://ai-gateway.vercel.sh/v1/chat/completions",
         additional_parameters = { temperature = 0.7, max_tokens = 4096 }
     },
+    -- NanoGPT (B888, 2026-12-24): the api. host, which takes long requests (the
+    -- website's own host answers 413 above about 4.5 MB). 16384, not the 4096 of
+    -- the hosts above: its catalog states a lower limit for 35 of 590 models, and
+    -- its docs say a larger ask is trimmed to what the model gives. With 4096 a
+    -- model that thinks first could spend the whole answer on thinking.
+    nanogpt = {
+        provider = "nanogpt",
+        model = getDefaultModel("nanogpt"),
+        base_url = "https://api.nano-gpt.com/api/v1/chat/completions",
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
+    },
     -- OpenCode (#107, 2026-09-05): TWO providers on one account — Zen
     -- (pay-as-you-go credit, the big router catalog) and Go (the monthly
     -- subscription, its own small catalog) — the OpenAI / OpenAI Subscription

@@ -35,7 +35,7 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 
 ## Providers and models
 
-- [Providers and Models](Providers-and-Models): the 33 built-in providers, free tiers, subscriptions, custom providers and models.
+- [Providers and Models](Providers-and-Models): the 34 built-in providers, free tiers, subscriptions, custom providers and models.
 - [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): thinking, searching the web, and the AI searching what you are reading.
 
 ## Reference and support

@@ -3580,6 +3580,7 @@ local function runAll()
         end
         TestRunner:assertEquals(route("deepseek"), "https://api.deepseek.com/v1/images/generations")
         TestRunner:assertEquals(route("together"), "https://api.together.xyz/v1/images/generations")
+        TestRunner:assertEquals(route("nanogpt"), "https://api.nano-gpt.com/api/v1/images/generations")
         TestRunner:assertEquals(route("zai"), "https://api.z.ai/api/paas/v4/images/generations")
         TestRunner:assertEquals(route("zai", { zai_region = "china" }), "https://open.bigmodel.cn/api/paas/v4/images/generations",
             "the key's own platform")

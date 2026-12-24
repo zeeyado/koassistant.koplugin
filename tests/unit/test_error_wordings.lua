@@ -840,6 +840,19 @@ local CORPUS = {
         ladder = { kind = "billing", transient = false },
     },
     {
+        id = "nanogpt_402_insufficient_balance",
+        provider = "nanogpt",
+        status = 402,
+        source = "docs.nano-gpt.com/api-reference/miscellaneous/error-handling, \"Balance Errors (402)\" (the documented "
+            .. "body, 2026-12-24: the error is a plain sentence, so there is no code to append)",
+        envelope = '{"error":"Insufficient balance","requiredBalance":0.0035,"status":402}',
+        text = "Insufficient balance",
+        expect = { kind = "other", rate_limit = false },
+        billing = true,
+        hint = "billing",
+        ladder = { kind = "billing", transient = false },
+    },
+    {
         id = "openrouter_402_afford_0",
         provider = "openrouter",
         status = 402,

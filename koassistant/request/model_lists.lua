@@ -673,6 +673,14 @@ local ModelLists = {
         "openai/gpt-5.5",                           -- seed (unverified)
         "anthropic/claude-sonnet-5",                -- seed (unverified)
     },
+    nanogpt = {
+        -- NanoGPT's own public catalog, 2026-12-24 (590 models; unverified by
+        -- request, no key yet). Not its plain "deepseek/deepseek-v4.1-flash": the
+        -- catalog calls that one "a rate-limited beta ... intended for testing".
+        "deepseek/deepseek-v4.1-flash-1214",        -- catalog: $0.1425/$0.57, 1M context, 393K out; its ":thinking" twin thinks unasked
+        "z-ai/glm-5.4",                             -- catalog: $1.40/$4.40, 1M context, 131K out; low reasoning by default
+        "openai/gpt-6.1-terra",                     -- catalog: $1/$5, 1M context, 128K out
+    },
     -- OpenCode (#107, added 2026-09-05; CURATED: keyed, /models on both plans
     -- read the same day, every id below GREEN on the full model_audit battery
     -- — reasoning ladder, tools + forced + none, two-round replay, SSE).
@@ -797,6 +805,7 @@ local ModelLists = {
         cerebras = true, minimax = true, deepinfra = true, novita = true,
         hyperbolic = true, nebius = true, chutes = true, featherless = true,
         vercel = true,
+        nanogpt = true,   -- B888
         -- opencode: CURATED from day one (2026-09-05, #107): keyed + battery
         -- green on every seed id; a meta router, so no tier placements.
         -- a2agent: CURATED from day one (2026-09-27, #108), same terms.
@@ -1322,6 +1331,10 @@ local ModelLists = {
         vercel = {
             api_list = "https://ai-gateway.vercel.sh/v1/models",
             docs = "https://vercel.com/docs/ai-gateway",
+        },
+        nanogpt = {
+            api_list = "https://api.nano-gpt.com/api/v1/models",   -- public
+            docs = "https://docs.nano-gpt.com/",
         },
         opencode = {
             api_list = "https://opencode.ai/zen/v1/models",   -- public

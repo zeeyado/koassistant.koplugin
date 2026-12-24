@@ -170,6 +170,10 @@ return {
     -- Get from: https://vercel.com/
     vercel = "YOUR_VERCEL_API_KEY",
 
+    -- NanoGPT (several hundred models behind one key, prepaid credit or a monthly plan)
+    -- Get from: https://nano-gpt.com/api
+    nanogpt = "YOUR_NANOGPT_API_KEY",
+
     ----------------------------------------------------------------------
     -- Image generation only (not a chat provider)
     ----------------------------------------------------------------------

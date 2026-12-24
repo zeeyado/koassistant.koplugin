@@ -615,6 +615,7 @@ its own provider id in code). `ModelLists.getAllProviders()` is the live list, a
 | chutes | Decentralized GPU marketplace |
 | featherless | Huge open-model catalog |
 | vercel | Vercel AI Gateway |
+| nanogpt | NanoGPT (several hundred models behind one key) |
 
 ## Files
 

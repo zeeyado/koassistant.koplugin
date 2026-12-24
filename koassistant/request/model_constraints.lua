@@ -917,6 +917,13 @@ ModelConstraints._max_output_tokens = {
         -- an immediate 400 -- the clearest evidence that a flat raise is unsafe.
         ["meta-llama/llama-3.3-70b-instruct"] = 12288,
     },
+    nanogpt = {
+        -- Stated by its own model list (max_output_tokens, 2026-12-24). Only the
+        -- ids we ship; anything else keeps the provider fallback (defaults.lua).
+        ["deepseek/deepseek-v4.1-flash-1214"] = 393216,
+        ["z-ai/glm-5.4"] = 131072,
+        ["openai/gpt-6.1-terra"] = 128000,
+    },
     groq = {
         -- Probed live 2026-09-07 (oversized max_tokens error + the list's
         -- max_completion_tokens): 8192 for the compound pair, 65536 for gpt-oss.
