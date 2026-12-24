@@ -3405,7 +3405,8 @@ end
 --- @param document_path string
 --- @param names table identity handles (name + aliases)
 --- @param category_key string|nil the entity's own category (searched first)
---- @return table list { { file, title, direction, item, category_key }, ... }
+--- @return table list { { file, title, direction, item, category_key, entry =
+---   that book's X-Ray as saved }, ... }
 function ActionCache.alsoInGroup(document_path, names, category_key)
     local out = {}
     if type(names) ~= "table" or #names == 0 then return out end
@@ -3414,7 +3415,7 @@ function ActionCache.alsoInGroup(document_path, names, category_key)
         local item, cat = find(px.data, category_key)
         if item then
             out[#out + 1] = { file = px.file, title = px.title, direction = px.direction,
-                item = item, category_key = cat }
+                item = item, category_key = cat, entry = px.entry }
         end
     end
     return out

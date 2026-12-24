@@ -513,6 +513,8 @@ local function showSet(set, on_close)
             title = item.display,
             title_multilines = true,
             text = ImageBrowser.holdText(entry),
+            -- (the prompt can hold words of a book that is not the open one)
+            _koassistant_window = { kind = "viewer", title = item.display },
             add_default_buttons = true,
             buttons_table = buttons,
         }

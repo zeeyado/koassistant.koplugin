@@ -1110,6 +1110,10 @@ local function readWindowState(features)
     for _idx, k in ipairs(WINDOW_STATE) do state[k] = features[k] end
     return { state = state }
 end
+-- What a run's passage is, beside its words: the text around it, that it is an
+-- X-Ray entry (or the note about words selected in a window), and that it is no
+-- passage of the open book. The dispatch consumes these three as well.
+local PASSAGE_STATE = { "_selection_context_window", "_xray_context_prefix", "_non_document_selection" }
 
 -- A DIRECT entry (the highlight menu, a gesture, a Quick Actions tile: no
 -- window) must not inherit chip state: a reply-⚡ write on a shared-identity
@@ -4152,6 +4156,14 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         local skip = cf._background_request or cf._background_create or cf._ladder_build
             or cf._data_no_question or machine_run
         cf._data_no_question = nil
+        -- (an X-Ray entry's text is no passage, in the window of its chat:
+        -- what it was made from is asked for, with Google named, B1060)
+        if machine_run and require("koassistant.ui.data_access").askForEntryText(plugin, cf, {
+                provider = require("koassistant.request.machine_translate").PROVIDER, action_name = prompt.text,
+                ui = ui, on_cancel = function() dropDispatchTransients(cf) end }, function()
+            handlePredefinedPrompt(prompt, highlightedText, ui, configuration, existing_history,
+                plugin, additional_input, on_complete, book_metadata)
+        end) then return nil end
         if not skip then
             local DataAccess = require("koassistant.ui.data_access")
             -- The pictures that go with it, its passage and the attached ones
@@ -4602,7 +4614,13 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- `_machine_answer` stays, for whoever records or shows the answer
     if machine_run then
         local MachineTranslate = require("koassistant.request.machine_translate")
-        local job = MachineTranslate.job(highlightedText, effective_translation_language,
+        -- (an X-Ray entry's text: as much of it as a model would get)
+        local text = highlightedText
+        if config.features._xray_context_prefix then
+            text = require("koassistant.request.attachments").xrayChatTextFor(text, temp_config.features,
+                MachineTranslate.PROVIDER, ui)
+        end
+        local job = MachineTranslate.job(text, effective_translation_language,
             { printed_lines = temp_config.features.page_printed_lines })
         if not job then
             local no_language = MachineTranslate.noLanguageText(
@@ -4655,6 +4673,14 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     local window_chat = config.features and config.features._window_chat
     if xray_prefix or window_chat then
         history.launched_from = require("koassistant.ui.window_chat").launchedFrom(window_chat)
+    end
+    -- What other books of the group gave to that window's text goes by their
+    -- own Never, for the provider this run goes to (B1027; the note's own
+    -- text the same way, in requestPrefix)
+    if window_chat and window_chat.made then
+        window_chat = require("koassistant.ui.window_chat").sendable(window_chat, temp_config.features,
+            effectiveDispatchProvider(temp_config.features, prompt, temp_config.provider or config.features.provider),
+            per_book_file, ui)
     end
 
     local message_data = {
@@ -5322,7 +5348,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- dispatch entry (B999)
     if xray_prefix then
         message_data.highlighted_text = require("koassistant.request.attachments").xrayChatTextFor(
-            message_data.highlighted_text, temp_config.features or {}, effective_provider)
+            message_data.highlighted_text, temp_config.features or {}, effective_provider, ui)
     end
 
     -- Text selected in a window (B824): the note is written here, for the
@@ -5415,6 +5441,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 max_pdf_pages = config.features and config.features.max_pdf_pages,
                 -- Privacy settings
                 provider = effective_provider,
+                _book_info_level = message_data._book_info_level,
                 -- Library scanning (session folders from library dialog override permanent config)
                 library_scan_folders = config.features and config.features.library_scan_folders,
                 -- the folders the run reads (DataAccess.scanFolders: its folder
@@ -5494,6 +5521,7 @@ if prune_book_text then
                 document_path = fb_document_path,
                 -- Privacy settings
                 provider = effective_provider,
+                _book_info_level = message_data._book_info_level,
                 -- Library placeholders (the catalog and the engagement lists) were
                 -- always empty from the file browser without these (B463)
                 library_scan_folders = config.features and config.features.library_scan_folders,
@@ -7747,10 +7775,14 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
     local Pictures = require("koassistant.request.pictures")
     local picked = Pictures.passage(config.features, highlighted_text)
     local picture = picked and require("koassistant.ui.picture_menu").sent(picked, action, config.features, ui_instance)
+    -- (an X-Ray entry's text: as much of it as the answer's request will carry, B1060)
+    local passage = picture and Pictures.passageNote(picture)
+        or require("koassistant.request.attachments").xrayChatTextFor(highlighted_text, config.features,
+            config.provider or config.default_provider, ui_instance)
     BookToolRunner.gatherForAction({
         -- What the action asks, not its name alone (B992)
         question = BookToolRunner.actionTask({ text = action.text or action_id, prompt = action.prompt }),
-        passage = picture and Pictures.passageNote(picture) or highlighted_text,
+        passage = passage,
         passage_page = picked and picked.page or nil,
         pictures = picture and { picture } or nil,
         query_fn = queryChatGPT,
@@ -8777,7 +8809,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 ui_instance, action, highlighted_text or "", configuration, plugin,
                 { document_path = document_path, typed = additional_input,
                   attached = require("koassistant.request.attachments").take(),
-                  spoiler = from_window.state._spoiler_free_active })
+                  spoiler = from_window.state._spoiler_free_active,
+                  -- (the text is an X-Ray entry's, or words selected in a window)
+                  xray_context = not cf._window_chat and xray_context_prefix or nil })
             endWindow()
             return
         end
@@ -11288,7 +11322,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 highlighted_text, configuration.features,
                                 send_rv and send_rv.provider
                                     or require("koassistant.ui.dialogs").effectiveDispatchProvider(
-                                        configuration.features, nil, configuration.provider))
+                                        configuration.features, nil, configuration.provider), ui_instance)
                         end
                         if not picture then table.insert(parts, '"' .. sel_text .. '"') end
                         table.insert(parts, "")
@@ -14415,6 +14449,8 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
         local picture = pictureRun(ui, document_path, book_metadata, config, plugin, opts)
         local gen_opts = picture.gen
         gen_opts.window = window
+        -- (an X-Ray entry's text, from the window of its chat: no passage)
+        gen_opts.xray_context = opts and opts.xray_context
         -- the reader's note: the input dialog's text, or the one typed in the popup
         gen_opts.note = typed
         if not (plugin and plugin.settings) then
@@ -14672,6 +14708,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         handleLocalAction(action.local_handler, ui, highlighted_text, document_path, book_metadata, configuration, plugin,
             { typed = opts and opts.typed, on_viewer_close = opts and opts.on_viewer_close,
               attached = opts and opts.attached, spoiler = opts and opts.spoiler,
+              xray_context = opts and opts.xray_context,
               no_book = no_book_store ~= nil
                   or (not forced_path and getPromptContext(configuration) == "general") })
         return
@@ -15015,9 +15052,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                                 for k, v in pairs((opts and opts.run_variant) or {}) do variant[k] = v end
                                 variant.engine = "ai"
                                 again.run_variant = variant
-                                local function run()
-                                    executeDirectAction(ui, action, highlighted_text, configuration, plugin, again)
-                                end
+                                local function run() retryDirect(nil, again) end
                                 -- a page's text is asked for again: it goes to another recipient
                                 local cf = configuration and configuration.features
                                 if cf and cf.is_full_page_translate and plugin and plugin._withPageAccess then
@@ -15176,14 +15211,17 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     end
 
     -- Rate-limit retry: re-run the whole action so both dispatch paths below (smart
-    -- retrieval and the plain call) are covered. The selection-context window is a
-    -- consume-once transient and the selection itself died with the popup, so stash it
-    -- and put it back — otherwise a retried highlight action would silently lose its
-    -- ambient context. It is the only transient a direct entry consumes; a run its
+    -- retrieval and the plain call) are covered. What says what the passage is
+    -- (PASSAGE_STATE) is consumed by the dispatch, and the selection itself died with
+    -- the popup, so stash it and put it back: a retried highlight action would
+    -- silently lose the text around its words, and the text of an X-Ray entry's
+    -- chat, taken for a passage, went out whole with nothing asked (B1060). A run its
     -- chat window's popup started (a part of the book) consumes that window's chips
     -- and picks too, put back the same way, and carries the words typed there (B1003).
-    local sc_window = configuration and configuration.features
-        and configuration.features._selection_context_window
+    local passage_state = {}
+    for _idx, k in ipairs(PASSAGE_STATE) do
+        passage_state[k] = configuration and configuration.features and configuration.features[k]
+    end
     local from_window = opts and opts.from_window
     local typed_words = from_window and from_window.typed or nil
     -- A stripped retry re-enters this function recursively with the web-off session
@@ -15215,10 +15253,11 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                 and configuration.features.enable_web_search == true) or false
         end
     end
-    retryDirect = function(drop)
+    -- (again = the options of the next try, where they are not this one's)
+    retryDirect = function(drop, again)
         if configuration and configuration.features then
             putWindowState(configuration.features, from_window)
-            configuration.features._selection_context_window = sc_window
+            for _idx, k in ipairs(PASSAGE_STATE) do configuration.features[k] = passage_state[k] end
             -- Web-off retry rides the session-layer transient: createTempConfig copies
             -- it into the request config and buildUnifiedRequestConfig bakes-and-
             -- consumes it, so the whole rebuild runs web-off exactly once per attempt;
@@ -15232,12 +15271,13 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         -- Same run option (B345) on the retry: "Try again" repeats the same run,
         -- minus its web pick when the retry strips web (the run option's web
         -- would otherwise beat the stripped session layer at bake)
-        local retry_opts = opts
+        local retry_opts = again or opts
         if (drop or web_off) and run_web ~= nil then
+            local first = retry_opts
             retry_opts = {}
-            for k, v in pairs(opts) do retry_opts[k] = v end
+            for k, v in pairs(first) do retry_opts[k] = v end
             local rv = {}
-            for k, v in pairs(opts.run_variant) do rv[k] = v end
+            for k, v in pairs(first.run_variant) do rv[k] = v end
             rv.web = nil
             retry_opts.run_variant = rv
         end
@@ -15739,6 +15779,10 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     table.insert(parts, framing)
     table.insert(parts, "")
 
+    -- (an X-Ray: what other books of the group gave to it goes by their own
+    -- Never, B1027)
+    artifact_content = require("koassistant.request.privacy_gates").sendable(artifact_content, opts and opts.made,
+        configuration.features, history.provider, { path = document_path, ui = ui })
     table.insert(parts, content_label)
     table.insert(parts, '"' .. artifact_content .. '"')
     table.insert(parts, "")

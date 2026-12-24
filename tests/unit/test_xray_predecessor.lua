@@ -642,6 +642,8 @@ TestRunner:test("alsoInGroup: active entries in the allowed books only; stubs ne
     TestRunner:eq(also[1].file, VOL2)
     TestRunner:eq(also[1].direction, "earlier")
     TestRunner:eq(also[1].item.name, "Petra Lund")
+    TestRunner:ok(type(also[1].entry) == "table" and also[1].entry.result ~= nil,
+        "with that book's X-Ray as saved: what it was made from decides where its words may go (B1027)")
     TestRunner:eq(#ActionCache.alsoInGroup(VOL3, { "Wick" }, "characters"), 0, "a carried stub is not an entry")
     TestRunner:eq(#ActionCache.alsoInGroup(VOL3, { "Mira Voss" }, "characters"), 0, "only in this book")
     TestRunner:eq(#ActionCache.alsoInGroup(VOL1, { "Petra Lund" }, "characters"), 0,

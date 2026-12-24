@@ -5052,15 +5052,20 @@ function ChatGPTViewer:showTextSelectionPopup(text, elsewhere)
   })
 end
 
+-- An answer's text as plain words: the Markdown taken out
+local function plainWords(text)
+  local ok, plain = pcall(stripMarkdown, text or "")
+  plain = ok and type(plain) == "string" and plain or (text or "")
+  -- (the marks the plain-text widget takes out itself: bold on and off)
+  return (plain:gsub("\239\191[\177-\179]", ""))
+end
+
 --- This window's text as plain words (the Plain Text view's own, else the
 --- Markdown taken out), for a chat about a selection made in it
 function ChatGPTViewer:windowText()
   local tw = self.scroll_text_w and self.scroll_text_w.text_widget
   if tw and type(tw.text) == "string" then return tw.text end
-  local ok, plain = pcall(stripMarkdown, self.text or "")
-  plain = ok and type(plain) == "string" and plain or (self.text or "")
-  -- (the marks the plain-text widget takes out itself: bold on and off)
-  return (plain:gsub("\239\191[\177-\179]", ""))
+  return plainWords(self.text)
 end
 
 --- What this window is, as a chat about text selected in it needs it
@@ -5083,6 +5088,12 @@ function ChatGPTViewer:windowDescription()
       if ok and type(entry) == "table" then
         window.kinds = require("koassistant.request.privacy_gates").stampedList(entry)
       end
+    end
+    -- (a whole X-Ray: what other books of the group gave to it, B1027)
+    local made = self.text_made
+    if made then
+      window.made = { text = made.text, books = made.books,
+        without = function(files, unnamed) return plainWords(made.without(files, unnamed)) end }
     end
   else
     window.kind = "chat"

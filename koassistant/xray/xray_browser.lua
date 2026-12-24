@@ -2117,10 +2117,14 @@ function XrayBrowser:showCarriedMatch(pair)
             local second = pair.kind == "entry"
                 and XrayParser.formatItemDetail(pair.item, pair.cat_key)
                 or XrayPage.text(carriedBlocks(pair.other))
+            local title = T(_("%1 ↔ %2"), stub.name, other_name)
             UIManager:show(TextViewer:new{
-                title = T(_("%1 ↔ %2"), stub.name, other_name),
+                title = title,
                 text = XrayPage.text(carriedBlocks(stub))
                     .. "\n\n――――――――\n\n" .. second,
+                -- (the text is of two books: a request about words selected
+                -- here takes the words alone)
+                _koassistant_window = { kind = "viewer", title = title },
                 justified = false,
             })
         end,
@@ -3204,6 +3208,8 @@ function XrayBrowser:_showConnections(conn_entries, owner, owner_title, owner_ca
                 UIManager:show(TextViewer:new{
                     title = held.text,
                     text = held.whole_line,
+                    _koassistant_window = { kind = "viewer", title = held.text, text = held.whole_line,
+                        kinds = require("koassistant.request.privacy_gates").stampedList(self_ref.metadata) },
                     width = Screen:getWidth() * 0.9,
                     height = Screen:getHeight() * 0.6,
                 })
@@ -3369,6 +3375,8 @@ function XrayBrowser:_alsoSays(item, category_key)
             -- the lists' line (the text as it runs on, cut and marked), whole:
             -- the book's title stands before it, not the entry's name
             text = require("koassistant.xray.xray_card").listLine(b.item),
+            -- (for a request about words selected on the page: XrayPage.made)
+            kinds = require("koassistant.request.privacy_gates").stampedList(b.entry),
         }
     end
     return out
@@ -3571,14 +3579,17 @@ end
 --- What "Chat about this" sends for an entry: its FULL text (the page shows
 --- a trimmed one; dropping connections from the display must not quietly
 --- shrink what the model is told), the "As of" line of the status entries,
---- then the highlights block when the chat may carry one.
+--- then the highlights block when the chat may carry one. With what earlier
+--- books gave to it, which the send may have to leave out (chatAboutItem).
+--- @return table XrayParser.entryText's
 function XrayBrowser:_entryChatText(item, category_key, hl_record)
-    local chat_text = XrayParser.formatItemDetail(item, category_key)
-    if (category_key == "current_state" or category_key == "current_position") and self.metadata.progress then
-        chat_text = _("As of") .. " " .. self.metadata.progress .. "\n\n" .. chat_text
-    end
-    if hl_record then chat_text = chat_text .. hl_record.block end
-    return chat_text
+    return XrayParser.entryText(item, category_key, function(chat_text)
+        if (category_key == "current_state" or category_key == "current_position") and self.metadata.progress then
+            chat_text = _("As of") .. " " .. self.metadata.progress .. "\n\n" .. chat_text
+        end
+        if hl_record then chat_text = chat_text .. hl_record.block end
+        return chat_text
+    end)
 end
 
 --- Show an entry's page, over the list (XrayPage: the chat windows' drawing)
@@ -3924,9 +3935,10 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
         -- chat about this entry (its text, built from what the X-Ray was
         -- built from)
         describe = function()
+            local made = XrayPage.made(blocks)
             return {
                 kind = "xray",
-                text = XrayPage.text(blocks),
+                text = made.text, made = made,
                 entry = {
                     name = pageName(item, category_key, title),
                     category = (nav_context and nav_context.category_label) or category_key,
@@ -4581,9 +4593,13 @@ function XrayBrowser:_entryMenuRows(ctx)
                 for _idx, hl in ipairs(ctx.highlights) do
                     body[#body + 1] = "> " .. hl
                 end
+                local shown = title or _("Your highlights")
+                local text = table.concat(body, "\n\n")
                 UIManager:show(TextViewer:new{
-                    title = title or _("Your highlights"),
-                    text = table.concat(body, "\n\n"),
+                    title = shown,
+                    text = text,
+                    -- (words selected here take them along only as allowed)
+                    _koassistant_window = { kind = "viewer", title = shown, text = text, kinds = { "highlights" } },
                     width = Screen:getWidth() * 0.9,
                     height = Screen:getHeight() * 0.8,
                 })
@@ -5995,8 +6011,8 @@ local function freshBookMetadata(existing, file, fallback_title, fallback_author
 end
 
 --- Launch a highlight-context book chat with the given text
---- @param detail_text string The X-Ray detail text to discuss
-function XrayBrowser:chatAboutItem(detail_text, entity)
+--- @param detail table The X-Ray detail text to discuss (_entryChatText's)
+function XrayBrowser:chatAboutItem(detail, entity)
     local Dialogs = require("koassistant.ui.dialogs")  -- Lazy to avoid circular dep
     -- Refresh config from settings so provider/model changes since browser opened take effect
     if self.metadata.plugin and self.metadata.plugin.updateConfigFromSettings then
@@ -6033,6 +6049,9 @@ function XrayBrowser:chatAboutItem(detail_text, entity)
     -- B396 d). Set or cleared on every open: this config is the chat's own copy,
     -- so a copy taken from an earlier X-Ray chat never names a stale block.
     config.features._xray_chat_highlights = entity and entity.highlights or nil
+    -- What earlier books of the group added to the entry goes by their own
+    -- Never, asked at the same sends (B1027)
+    config.features._xray_chat_made = detail
     -- the kinds this X-Ray was built from, for the chat's record (a resume
     -- checks them; the Send writes the record, 2026-10-20)
     config.features._xray_chat_kinds = require("koassistant.request.privacy_gates").stampedList(self.metadata or {})
@@ -6086,7 +6105,7 @@ function XrayBrowser:chatAboutItem(detail_text, entity)
     -- entry is sent: the input window's Send and the dispatch of an action
     -- run from it (DataAccess.xrayChatKinds), for the provider it goes to; a
     -- Never on a kind the X-Ray was built from refuses there with the door.
-    Dialogs.showChatGPTDialog(self.ui, detail_text, config, nil, self.metadata.plugin)
+    Dialogs.showChatGPTDialog(self.ui, detail.text, config, nil, self.metadata.plugin)
 end
 
 --- Whether this view shows a version that reaches past what the reader may be
@@ -6161,8 +6180,14 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
     -- and the request reads that book's own settings (see chatAboutItem)
     config.features._xray_entry_book = file
 
-    -- Set item description as disambiguation context (consumed by _forced_surrounding_context)
-    config.features._forced_surrounding_context = XrayParser.formatItemDetail(item, category_key)
+    local Gates = require("koassistant.request.privacy_gates")
+    local provider = Dialogs.runTarget(wiki_action, config, { ui = self.ui }).provider
+
+    -- Set item description as disambiguation context (consumed by _forced_surrounding_context),
+    -- without what a book on Never gave to it (B1027)
+    local made = XrayParser.entryText(item, category_key)
+    config.features._forced_surrounding_context = Gates.sendable(made.text, made, config.features, provider,
+        { path = file, ui = self.ui })
 
     local book_metadata = config.features.book_metadata
     local self_ref = self
@@ -6170,10 +6195,9 @@ function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_conte
     -- The entry's text follows the X-Ray's stamps (B395 slice 5): a Never
     -- refuses with the door, Ask asks once (the allowance on this run's
     -- config), and the wiki entry inherits the stamps it was built from
-    local Gates = require("koassistant.request.privacy_gates")
     local xray_stamps = Gates.stampedKinds(self.metadata)
     require("koassistant.ui.data_access").withAccess(self.metadata.plugin, nil, {
-        features = config.features, provider = Dialogs.runTarget(wiki_action, config, { ui = self.ui }).provider,
+        features = config.features, provider = provider,
         path = file, ui = self.ui,
         kinds = Gates.stampedList(self.metadata), action_name = _("AI Wiki"),
         amounts = { book_text = _("this X-Ray entry, built from the book's text"),
@@ -9103,11 +9127,8 @@ function XrayBrowser:showFullView()
         end
         render_progress = ""  -- no progress percentage for section X-Rays
     end
-    local markdown = XrayParser.renderToMarkdown(
-        self.xray_data,
-        render_title,
-        render_progress
-    )
+    local made = XrayParser.fullText(self.xray_data, render_title, render_progress)
+    local markdown = made.text
 
     -- Build title bar: section X-Rays use scope, full X-Rays use book title
     local title
@@ -9152,6 +9173,8 @@ function XrayBrowser:showFullView()
     UIManager:show(ChatGPTViewer:new{
         title = title,
         text = markdown,
+        -- (what earlier books gave to it, for a request that takes its text)
+        text_made = made,
         _cache_content = markdown,
         simple_view = true,
         cache_metadata = self.metadata.cache_metadata,
@@ -9176,7 +9199,7 @@ function XrayBrowser:showFullView()
                 self.metadata.plugin:openGroupHubFor(self.metadata.book_file)
             end or nil,
         on_launch_chat = self.metadata.plugin and self.metadata.plugin._buildLaunchChatCallback
-            and self.metadata.plugin:_buildLaunchChatCallback(self.metadata.book_file, self.metadata.title, self.metadata.book_author, markdown, _("X-Ray"), { stamps = self.metadata }) or nil,
+            and self.metadata.plugin:_buildLaunchChatCallback(self.metadata.book_file, self.metadata.title, self.metadata.book_author, markdown, _("X-Ray"), { stamps = self.metadata, made = made }) or nil,
     })
 end
 

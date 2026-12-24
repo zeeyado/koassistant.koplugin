@@ -1661,6 +1661,17 @@ function ContextExtractor:getXrayCache()
     return result
 end
 
+--- A stored X-Ray's JSON as this request may read it: without the plugin's own
+--- parts, and without the lines that a book of the group on Never gave to its
+--- entries, the others unnamed where the request names no book (B1027).
+function ContextExtractor:_xrayForRequest(text)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    return XrayParser.stripDormantJSON(text, function(data)
+        local held = Gates.heldBack(XrayParser.allLineBooks(data), self.settings, self.settings.provider, self.ui)
+        return XrayParser.withoutBooks(data, held, Gates.unnamedBook(self.settings._book_info_level))
+    end)
+end
+
 --- Get cached document analysis (full document deep analysis).
 -- @return table { text, used_book_text }
 function ContextExtractor:getAnalyzeCache()
@@ -1992,8 +2003,9 @@ function ContextExtractor:extractForAction(action)
         local annotations_ok = not requires_annotations
             or (annotations_allowed and action.use_annotations)
         if text_ok and highlights_ok and annotations_ok then
-            -- The dormant carry ledger never rides a prompt (item 49)
-            data.xray_cache = require("koassistant.xray.xray_parser").stripDormantJSON(xray.text)
+            -- The dormant carry ledger never rides a prompt (item 49), nor
+            -- does what a book on Never gave to an entry (B1027)
+            data.xray_cache = self:_xrayForRequest(xray.text)
             if data.xray_cache ~= "" then inherit(xray_kinds) end
             data.xray_cache_progress = xray.progress_formatted
         end

@@ -1223,7 +1223,7 @@ TestRunner:test("the entry page shows it, over what other books say, and Chat ab
     local kinds = {}
     for i, block in ipairs(blocks) do kinds[i] = block.kind end
     TestRunner:assertEqual(table.concat(kinds, " "), "name text quiet quiet heading book")
-    TestRunner:assertEqual(b:_entryChatText(item, "characters", nil), XrayParser.formatItemDetail(item, "characters"),
+    TestRunner:assertEqual(b:_entryChatText(item, "characters", nil).text, XrayParser.formatItemDetail(item, "characters"),
         "the entry alone")
     -- a page that cannot say it (a book with no index, a line that fails) is the page without it
     b._firstLastLine = function() error("no index") end

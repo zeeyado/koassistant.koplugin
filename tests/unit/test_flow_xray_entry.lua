@@ -2189,7 +2189,7 @@ TestRunner:test("Chapter Appearances, AI Wiki and Chat about this from a held ro
     b._showReaderRequired = function(_self, o) seen.reader = o end
     b.runWikiForItem = function(_self, ...) seen.run = { n = select("#", ...), ... } end
     b.showWikiViewer = function(_self, ...) seen.view = { n = select("#", ...), ... } end
-    b.chatAboutItem = function(_self, text, about) seen.chat = { text = text, about = about } end
+    b.chatAboutItem = function(_self, detail, about) seen.chat = { text = detail.text, about = about } end
     local ok, err = pcall(function()
         -- no book open: the appearances need the reader
         ui.stack = {}

@@ -1898,19 +1898,134 @@ function XrayParser.formatItemDetail(item, category_key, opts)
 end
 
 --- An entry without the background lines these books gave it: the entry itself
---- where none is theirs, else a copy. Pure.
---- @param files table set of the books' paths
-function XrayParser.withoutLinesFrom(item, files)
+--- where nothing changes, else a copy. Pure.
+--- @param files table|nil set of the books' paths
+--- @param unnamed string|nil what the lines that stay call their book by, in
+---   place of its title (a request that names no book)
+function XrayParser.withoutLinesFrom(item, files, unnamed)
     if type(item) ~= "table" or type(item.background) ~= "table" then return item end
-    local kept = {}
+    local kept, changed = {}, false
     for _idx, b in ipairs(item.background) do
-        if not (type(b) == "table" and b.file and files[b.file]) then kept[#kept + 1] = b end
+        if files and type(b) == "table" and b.file and files[b.file] then
+            changed = true
+        elseif unnamed and type(b) == "table" then
+            kept[#kept + 1] = { source = unnamed, text = b.text, file = b.file }
+            changed = true
+        else
+            kept[#kept + 1] = b
+        end
     end
-    if #kept == #item.background then return item end
+    if not changed then return item end
     local copy = {}
     for k, v in pairs(item) do copy[k] = v end
     copy.background = #kept > 0 and kept or nil
     return copy
+end
+
+--- The books an entry (or a carried row) holds a background line of. Pure.
+--- @param into table|nil a set to add them to
+--- @return table set of the books' paths
+function XrayParser.lineBooks(item, into)
+    local out = into or {}
+    local lines = type(item) == "table" and type(item.background) == "table" and item.background or {}
+    for _idx, b in ipairs(lines) do
+        if type(b) == "table" and type(b.file) == "string" and b.file ~= "" then out[b.file] = true end
+    end
+    return out
+end
+
+--- The books a whole X-Ray's entries hold such a line of. Pure.
+--- @return table set of the books' paths
+function XrayParser.allLineBooks(data)
+    local out = {}
+    for _idx, cat in ipairs(type(data) == "table" and XrayParser.getCategories(data) or {}) do
+        for _j, item in ipairs(type(cat.items) == "table" and cat.items or {}) do XrayParser.lineBooks(item, out) end
+    end
+    return out
+end
+
+--- A whole X-Ray with withoutLinesFrom done to each of its entries: the X-Ray
+--- itself where nothing changes, else a copy. Its carried rows stay. Pure.
+function XrayParser.withoutBooks(data, files, unnamed)
+    if type(data) ~= "table" then return data end
+    local copy
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+        local items = data[cat.key]
+        -- (where things stand is one block, not a list)
+        local list = type(items) == "table" and #items > 0
+        local was = list and items or (type(items) == "table" and { items }) or {}
+        local out, changed = {}, false
+        for i, item in ipairs(was) do
+            out[i] = XrayParser.withoutLinesFrom(item, files, unnamed)
+            changed = changed or out[i] ~= item
+        end
+        if changed then
+            if not copy then
+                copy = {}
+                for k, v in pairs(data) do copy[k] = v end
+            end
+            copy[cat.key] = list and out or out[1]
+        end
+    end
+    return copy or data
+end
+
+--- A text for a request, with what other books of the group gave to it (B1027):
+---   text     the text
+---   books    whose words stand in it: path -> true
+---   without  function(files, unnamed): the text without these books' words,
+---            the others called by `unnamed` where that is given
+--- Which of them have to stay out is privacy_gates.lua's to say, for the
+--- provider the text goes to (Gates.sendable); what the reader sees keeps them.
+--- @param make function(what) the text of an entry, or of an X-Ray
+--- @return table
+local function withBooks(what, books, without, make)
+    return {
+        text = make(what), books = books,
+        without = function(files, unnamed) return make(without(what, files, unnamed)) end,
+    }
+end
+
+--- An entry's text (itemDetail) as such a text.
+--- @param finish function|nil what the caller makes of the text
+--- @return table { text, books, without }
+function XrayParser.entryText(item, category_key, finish)
+    return withBooks(item, XrayParser.lineBooks(item), XrayParser.withoutLinesFrom, function(it)
+        local text = XrayParser.formatItemDetail(it, category_key)
+        return finish and finish(text) or text
+    end)
+end
+
+--- Several such texts as one, a blank line between them.
+--- @param list table of { text, books, without }
+--- @return table { text, books, without }
+function XrayParser.joinTexts(list)
+    local books = {}
+    for _idx, one in ipairs(list) do
+        for path, how in pairs(one.books) do
+            -- (a list of kinds is the stricter of the two: Gates.heldBack)
+            if type(books[path]) ~= "table" then books[path] = how end
+        end
+    end
+    local function joined(textOf)
+        local out = {}
+        for i, one in ipairs(list) do out[i] = textOf(one) end
+        return table.concat(out, "\n\n")
+    end
+    return {
+        text = joined(function(one) return one.text end), books = books,
+        without = function(files, unnamed)
+            return joined(function(one) return one.without(files, unnamed) end)
+        end,
+    }
+end
+
+--- A whole X-Ray's text (renderToMarkdown) as such a text.
+--- @return table { text, books, without }
+function XrayParser.fullText(data, title, progress)
+    return withBooks(data, XrayParser.allLineBooks(data), XrayParser.withoutBooks, function(d)
+        return XrayParser.renderToMarkdown(d, title, progress)
+    end)
 end
 
 --- Append machine-facing background lines (cross-book merge, item 44) for one
@@ -5179,13 +5294,6 @@ XrayParser.CATEGORY_FAMILY = {
     key_concepts = "concepts",
 }
 
---- Prompt-safe copy of an artifact JSON string: the dormant ledger removed,
---- and the private parts of an X-Ray that is updated entry by entry (xray_entry.lua).
---- Returns the input unchanged when it holds neither (cheap find guard) or
---- when anything about the round-trip fails — a strip failure must never cost
---- the caller the artifact itself. Safe on non-X-Ray strings (prose caches).
---- @param json_str string|nil
---- @return string|nil
 --- Canonical parsed→text serialization (the strip helpers' idiom, shared so
 --- install-time carries write the same shape the create path caches).
 --- @param data table Parsed X-Ray
@@ -5196,19 +5304,50 @@ function XrayParser.serialize(data)
     return nil
 end
 
-function XrayParser.stripDormantJSON(json_str)
+-- The paths in an X-Ray's background lines (which of the reader's files a line
+-- came from: for the code alone) taken out. Returns whether there were any.
+local function dropLinePaths(data)
+    local found = false
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do
+        for _idx2, item in ipairs(type(cat.items) == "table" and cat.items or {}) do
+            local background = type(item) == "table" and type(item.background) == "table" and item.background or {}
+            for _idx3, b in ipairs(background) do
+                if type(b) == "table" and b.file ~= nil then
+                    b.file = nil
+                    found = true
+                end
+            end
+        end
+    end
+    return found
+end
+
+--- Prompt-safe copy of an artifact JSON string: the dormant ledger removed,
+--- the private parts of an X-Ray that is updated entry by entry (xray_entry.lua)
+--- and the paths in its background lines.
+--- Returns the input unchanged when it holds none of them (cheap find guard) or
+--- when anything about the round-trip fails — a strip failure must never cost
+--- the caller the artifact itself. Safe on non-X-Ray strings (prose caches).
+--- @param json_str string|nil
+--- @param cut function|nil cut(data) → the parsed X-Ray without what has to stay
+---   out of this request (context_extractor.lua); a failure after it gives "",
+---   never the uncut text
+--- @return string|nil
+function XrayParser.stripDormantJSON(json_str, cut)
     if type(json_str) ~= "string"
-        or (not json_str:find('"__dormant"', 1, true) and not XrayEntry.inJSON(json_str)) then
+        or (not json_str:find('"__dormant"', 1, true)
+            and not json_str:find('"background"', 1, true)
+            and not XrayEntry.inJSON(json_str)) then
         return json_str
     end
     local data = XrayParser.parse(json_str)
     if type(data) ~= "table" or data.error then return json_str end
-    local private = XrayEntry.strip(data)
-    if data[XrayParser.DORMANT_KEY] == nil and not private then return json_str end
+    local changed = XrayEntry.strip(data) or data[XrayParser.DORMANT_KEY] ~= nil
     data[XrayParser.DORMANT_KEY] = nil
-    local ok, out = pcall(json.encode, data, { pretty = true, indent = true })
-    if ok and type(out) == "string" then return out end
-    return json_str
+    local sent = cut and cut(data) or data
+    changed = dropLinePaths(sent) or changed or sent ~= data
+    if not changed then return json_str end
+    return XrayParser.serialize(sent) or (cut and "" or json_str)
 end
 
 --- Prompt-safe copy for UPDATE/MERGE requests (round 28, #90): the dormant

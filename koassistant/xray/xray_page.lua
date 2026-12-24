@@ -153,13 +153,44 @@ function XrayPage.text(blocks)
     return table.concat(out)
 end
 
+--- The page's text for a request about words selected on it, with what other
+--- books of the group gave to it (XrayParser.entryText's shape, for
+--- Gates.sendable): the lines they handed this entry, and their own entries.
+--- @param blocks table
+--- @return table { text, books, without }
+function XrayPage.made(blocks)
+    local books = {}
+    for _idx, b in ipairs(blocks) do
+        if b.kind == "book" and type(b.file) == "string" then books[b.file] = b.kinds or true end
+    end
+    return {
+        text = XrayPage.text(blocks), books = books,
+        without = function(files, unnamed)
+            local kept, heading = {}, nil
+            for i, b in ipairs(blocks) do
+                local after = blocks[i + 1]
+                if b.kind == "heading" and after and after.kind == "book" then
+                    heading = b -- (over the books: there only while one of them is)
+                elseif b.kind ~= "book" then
+                    kept[#kept + 1] = b
+                elseif not (b.file and files[b.file]) then
+                    if heading then kept[#kept + 1], heading = heading, nil end
+                    kept[#kept + 1] = unnamed and { kind = "book", title = unnamed, text = b.text } or b
+                end
+            end
+            return XrayPage.text(kept)
+        end,
+    }
+end
+
 --- What the group's other books say about an entry, apart from the entry
 --- itself: one block for each book, under one heading. A book that handed
 --- this entry a line says that line; the start of its own entry stands there
 --- only where it handed none.
 --- @param pieces table the entry's pieces (its "book" pieces are those lines)
 --- @param also table|nil the group's books that have this entry: { { file,
----   title, label = the title as shown (default: title), text }, ... }
+---   title, label = the title as shown (default: title), text, kinds = what
+---   that book's X-Ray was made from }, ... }
 --- @param heading string the words over them
 --- @return table the entry's own pieces
 --- @return table the heading and the books (empty when no book says anything)
@@ -177,7 +208,8 @@ function XrayPage.splitBooks(pieces, also, heading)
     end
     for _idx, b in ipairs(also or {}) do
         if not (b.file and by_file[b.file]) and not by_title[key(b.title)] then
-            books[#books + 1] = { kind = "book", title = b.label or b.title, text = b.text or "", file = b.file }
+            books[#books + 1] = { kind = "book", title = b.label or b.title, text = b.text or "", file = b.file,
+                kinds = b.kinds }
         end
     end
     if #books > 0 then table.insert(books, 1, { kind = "heading", text = heading }) end

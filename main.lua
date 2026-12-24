@@ -26641,8 +26641,10 @@ function AskGPT:patchTextSelectionHandlers()
   -- Patch TextViewer: add dictionary lookup + selection popup
   local orig_tv_handleTextSelection = TextViewer.handleTextSelection
   -- What KOReader's text viewer is, for a chat or a run about text selected
-  -- in it (B824): its title and its text
+  -- in it (B824): what the one who filled it says it shows (a window of ours
+  -- with the reader's data in it, B1060), else its title and its text
   local function viewerWindow(viewer)
+    if type(viewer._koassistant_window) == "table" then return viewer._koassistant_window end
     return { kind = "viewer", title = type(viewer.title) == "string" and viewer.title or nil,
       text = type(viewer.text) == "string" and viewer.text or nil }
   end

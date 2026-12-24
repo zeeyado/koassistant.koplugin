@@ -1020,6 +1020,8 @@ function XrayDedup.startFlow(opts)
         end
         local never = ActionCache.neverMergePairsFrom(user_aliases)
         local found, truncated = XrayDedup.findDuplicates(data, never)
+        -- what the entries were made from, for words selected in their window
+        state.kinds = require("koassistant.request.privacy_gates").stampedList(entry)
         -- data included for the manual-pair picker (T13)
         return { found = found, truncated = truncated, never = never, data = data }
     end
@@ -1095,14 +1097,17 @@ function XrayDedup.startFlow(opts)
                     end
                     return head .. "\n\n" .. fullText(item)
                 end
+                local title = T(_("%1 ↔ %2"), pair.name_a, pair.name_b)
+                local text = block(pair.name_a, pair.item_a)
+                    .. "\n\n――――――――\n\n"
+                    .. block(pair.name_b, pair.item_b)
+                    -- Provenance is uniform by construction: the scan reads
+                    -- only the installed X-Ray, never checkpoints/sections
+                    .. "\n\n" .. _("Both entries are from your installed X-Ray.")
                 UIManager:show(TextViewer:new{
-                    title = T(_("%1 ↔ %2"), pair.name_a, pair.name_b),
-                    text = block(pair.name_a, pair.item_a)
-                        .. "\n\n――――――――\n\n"
-                        .. block(pair.name_b, pair.item_b)
-                        -- Provenance is uniform by construction: the scan reads
-                        -- only the installed X-Ray, never checkpoints/sections
-                        .. "\n\n" .. _("Both entries are from your installed X-Ray."),
+                    title = title,
+                    text = text,
+                    _koassistant_window = { kind = "viewer", title = title, text = text, kinds = state.kinds },
                     justified = false,
                 })
             end,

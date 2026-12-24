@@ -1032,17 +1032,22 @@ local function windowFor(hit, c)
         name = c.name, category = hit.category_label,
         elsewhere = (hit.source == "carried" or hit.source == "predecessor") or nil,
     } }
+    local XrayParser = require("koassistant.xray.xray_parser")
     local texts = {}
     for _idx, h in ipairs(c.parts and hit.choices or { hit }) do
         if h.source == "live" or h.source == "section" then
-            local ok, text = pcall(require("koassistant.xray.xray_parser").formatItemDetail, h.item, h.category_key)
-            if ok and type(text) == "string" and text:find("%S") then
-                texts[#texts + 1] = (text:gsub("%s+$", ""))
+            local ok, made = pcall(XrayParser.entryText, h.item, h.category_key,
+                function(text) return (text:gsub("%s+$", "")) end)
+            if ok and made.text:find("%S") then
+                texts[#texts + 1] = made
                 window.kinds = h.built_from or { "book_text" }
             end
         end
     end
-    if #texts > 0 then window.text = table.concat(texts, "\n\n") end
+    if #texts > 0 then
+        window.made = XrayParser.joinTexts(texts)
+        window.text = window.made.text
+    end
     return window
 end
 XrayCard._windowFor = windowFor  -- test seam

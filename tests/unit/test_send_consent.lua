@@ -306,12 +306,16 @@ end
 local had_browser = package.loaded["koassistant.xray.xray_browser"]
 local XrayBrowser = require("koassistant.xray.xray_browser")
 
+-- the entry's text as the page hands it over, no other book in it
+-- (test_other_books_words.lua has the ones with)
+local DETAIL = { text = FULL, books = {}, without = function() error("no book to leave out") end }
+
 local function chatAbout(features, entity)
     local captured
     Dialogs.showChatGPTDialog = function(_ui, text, config) captured = { text = text, config = config } end
     XrayBrowser.chatAboutItem({
         metadata = { configuration = { provider = "ollama", features = features }, title = "B" },
-    }, FULL, entity)
+    }, DETAIL, entity)
     Dialogs.showChatGPTDialog = saved.showChatGPTDialog
     return captured
 end
@@ -342,7 +346,7 @@ TestRunner:test("Chat about this opens the chat and asks nothing, whatever the b
     XrayBrowser.chatAboutItem({
         metadata = { configuration = { provider = "openai", features = {} }, title = "B",
             used_book_text = true, used_highlights = true },
-    }, FULL, { name = "Anna", category = "people", highlights = { block = BLOCK } })
+    }, DETAIL, { name = "Anna", category = "people", highlights = { block = BLOCK } })
     Dialogs.showChatGPTDialog = saved.showChatGPTDialog
     TestRunner:assertTrue(captured ~= nil, "the input window opens at once, the book's text on Ask")
     TestRunner:assertEqual(#shown, 0, "no question")
@@ -526,7 +530,7 @@ end)
 
 TestRunner:test("an action from the X-Ray chat judges the block for the action's provider", function()
     local p_eff = dialogs_src:find("local effective_provider = effectiveDispatchProvider(", 1, true)
-    local p_cut = dialogs_src:find("if xray_prefix then\n        message_data.highlighted_text = require(\"koassistant.request.attachments\").xrayChatTextFor(\n            message_data.highlighted_text, temp_config.features or {}, effective_provider)", 1, true)
+    local p_cut = dialogs_src:find("if xray_prefix then\n        message_data.highlighted_text = require(\"koassistant.request.attachments\").xrayChatTextFor(\n            message_data.highlighted_text, temp_config.features or {}, effective_provider, ui)", 1, true)
     local p_build = dialogs_src:find("buildConsolidatedMessage(prompt, context, message_data", 1, true)
     TestRunner:assertTrue(p_eff and p_cut and p_build, "all three")
     TestRunner:assertTrue(p_eff < p_cut and p_cut < p_build, "after the dispatch provider, before the message")

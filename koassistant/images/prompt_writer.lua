@@ -369,16 +369,8 @@ function PromptWriter.withCarried(data, opts)
     local skip = opts.skip or {}
     if not next(by_key) and not next(skip) then return data end
     local out = {}
-    for k, v in pairs(data) do out[k] = v end
+    for k, v in pairs(XrayParser.withoutBooks(data, skip)) do out[k] = v end
     out[XrayParser.DORMANT_KEY] = nil
-    for _idx, cat in ipairs(next(skip) and XrayParser.getCategories(data) or {}) do
-        local items = data[cat.key]
-        if type(items) == "table" and #items > 0 then
-            local list = {}
-            for i, item in ipairs(items) do list[i] = XrayParser.withoutLinesFrom(item, skip) end
-            out[cat.key] = list
-        end
-    end
     for key, rows in pairs(by_key) do
         local list, own = {}, {}
         for _idx, item in ipairs(type(out[key]) == "table" and out[key] or {}) do

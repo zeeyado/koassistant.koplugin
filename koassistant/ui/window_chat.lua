@@ -23,6 +23,8 @@ What a window hands over (`opts.window` of ChatGPTViewer.buildTextSelectionPopup
               is carried from another book's X-Ray),
       kinds = the kinds of the reader's data that text was made from
               (what a request that takes it along is judged by),
+      made  = what other books of the group gave to that text, where it is an
+              X-Ray's (XrayParser.entryText's record; `sendable`),
       around = { before, after }: the words the widget showed right before
               and right after the selection (ChatGPTViewer.windowAt adds it;
               words the text holds more than once are found by it) }
@@ -32,7 +34,10 @@ dictionary entry, a Wikipedia article, an answer, a saved result, an X-Ray
 entry in whatever window shows it), and the window's type only where nobody
 does (a footnote popup, a text viewer). A KOReader window the plugin fills
 itself says what it shows with `_koassistant_window` on the widget (the X-Ray
-card in the footnote panel); main.lua's wrappers hand that on as it is.
+card in the footnote panel; a text viewer with the reader's highlights or an
+X-Ray's words, B1060); main.lua's wrappers hand that on as it is. One whose
+text comes from several books, or from a book that need not be this one, hands
+over none: the words selected go alone.
 
 The description that rides a run is `features._window_chat` on the run's OWN
 configuration copy: the window's description plus `sel` (the selection) and
@@ -995,6 +1000,23 @@ function WindowChat.neededKinds(features, action, provider)
     return kinds, WindowChat.amounts(wc)
 end
 
+--- The description as it may go to this provider: what other books of the
+--- group gave to the X-Ray text a window shows stays out of the request where
+--- such a book is on Never (B1027; `made` is that text's own record). Words
+--- selected in such a part go as the reader's own pick, with nothing of the
+--- part around them. The description itself where nothing is left out.
+--- @param path string|nil the window's book
+function WindowChat.sendable(wc, features, provider, path, ui)
+    if type(wc) ~= "table" or type(wc.made) ~= "table" then return wc end
+    local text = require("koassistant.request.privacy_gates").sendable(wc.made.text, wc.made, features or {}, provider,
+        { path = path, ui = ui })
+    if text == wc.made.text then return wc end
+    local copy = {}
+    for k, v in pairs(wc) do copy[k] = v end
+    copy.text, copy.made, copy._place = WindowChat.cleanText(text), nil, nil
+    return copy
+end
+
 --- What a request from this configuration carries before its selected text:
 --- the note, with the window's text where the run takes it (`actionMode`)
 --- AND it may go to this provider. Nothing for a configuration that is no
@@ -1009,6 +1031,7 @@ end
 function WindowChat.requestPrefix(features, provider, path, ui, action)
     local wc = features and features._window_chat
     if type(wc) ~= "table" then return nil, {} end
+    wc = WindowChat.sendable(wc, features, provider, path, ui)
     -- (an action that takes no note has the window's text after its request,
     -- sectionContext: never twice)
     local context = ""
@@ -1271,6 +1294,7 @@ function WindowChat.start(text, o)
     features._xray_chat_context = true
     features._hide_artifacts = true
     features._xray_chat_highlights = nil
+    features._xray_chat_made = nil
     -- The dialog's own book: the window's, named as a chat about a book that
     -- need not be open names it; the open reader only where the window's book
     -- IS the open one

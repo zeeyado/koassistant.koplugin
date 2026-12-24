@@ -503,8 +503,8 @@ TestRunner:test("a page to translate and an X-Ray entry's AI Wiki: the question 
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/xray/xray_browser.lua", "r"))
     local browser = f:read("*a")
     f:close()
-    TestRunner:assertTrue(browser:find("provider = Dialogs.runTarget(wiki_action, config, { ui = self.ui }).provider,", 1, true) ~= nil,
-        "AI Wiki")
+    TestRunner:assertTrue(browser:find("local provider = Dialogs.runTarget(wiki_action, config, { ui = self.ui }).provider\n", 1, true) ~= nil
+        and browser:find("features = config.features, provider = provider,", 1, true) ~= nil, "AI Wiki")
     reset()
     local translate = assert(Actions.getById("translate"))
     local function who(action, features, provider)

@@ -51,7 +51,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 | `{surrounding_context_section}` | Highlight (reading) | The same in a labelled block that marks the passage with >>> <<< and tells the AI to answer about the passage only | |
 | `{page_text}` | Book, Highlight (reading) | The text of the visible page | |
 | `{page_text_section}` | Book, Highlight (reading) | The same with "Current page text:" | |
-| `{xray_cache}` | Book, Highlight | The saved X-Ray, if any, as stored (normally JSON) | Book text (and Highlights if the X-Ray used them) |
+| `{xray_cache}` | Book, Highlight | The saved X-Ray, if any, as stored (normally JSON), without its carried list and without what a book of the group set to Never gave to it | Book text (and Highlights if the X-Ray used them) |
 | `{xray_cache_section}` | Book, Highlight | The same as readable text, with a progress label | as above |
 | `{analyze_cache}` | Book, Highlight | The saved document analysis, if any | Book text |
 | `{analyze_cache_section}` | Book, Highlight | The same with its label | Book text |

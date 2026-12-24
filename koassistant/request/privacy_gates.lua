@@ -345,6 +345,61 @@ function Gates.context(features, provider, opts)
         once = Gates.onceFor(features, opts.path) }
 end
 
+--- Which other books have to stay out of a request (B1027): an X-Ray holds
+--- lines that other books of the group gave it, and an entry's page shows the
+--- other books' own entries too.
+--- @param books table path -> true: a line that book handed over. It is part
+---   of this X-Ray and stays out on that book's Never alone; or path -> a
+---   list of kinds: that book's own saved words, made from these. They go only
+---   where each kind is allowed, since no question names that book.
+--- @param provider string|table where the request goes, or a list of
+---   everybody it reaches (a picture's prompt writer and its image provider)
+--- @return table set of paths
+function Gates.heldBack(books, features, provider, ui)
+    local out = {}
+    for _p, to in ipairs(type(provider) == "table" and provider or { provider or "" }) do
+        for path, kinds in pairs(type(books) == "table" and books or {}) do
+            local ctx = Gates.context(features, to, { path = path, ui = ui })
+            if type(kinds) ~= "table" then
+                if not Gates.usable("book_text", ctx) then out[path] = true end
+            else
+                for _idx, kind in ipairs(kinds) do
+                    if not Gates.allows(kind, ctx) then out[path] = true end
+                end
+            end
+        end
+    end
+    return out
+end
+
+--- What a line from another book calls that book in a request: nil = by its
+--- title; with Book info on None (nothing names a book), words that name none.
+--- @param level string BookSettings.resolveBookInfoLevel's
+function Gates.unnamedBook(level)
+    if level ~= "none" then return nil end
+    return require("koassistant.core.gettext")("another book of the group")
+end
+
+--- A text made of an X-Ray's words as it goes to this provider (B1027): `made`
+--- is what XrayParser.entryText, XrayParser.fullText or XrayPage.made gave with
+--- it. Any other text is what it was. Asked where a request is put together,
+--- so a book set to Never while a window stood open counts.
+--- @param provider string|table heldBack's
+--- @param opts table|nil { path = the book the request is about, ui }
+--- @return string
+function Gates.sendable(text, made, features, provider, opts)
+    if type(made) ~= "table" or made.text ~= text or not next(made.books or {}) then return text end
+    opts = opts or {}
+    local held = Gates.heldBack(made.books, features, provider, opts.ui)
+    local ok, level = pcall(function()
+        return require("koassistant.books.book_settings").resolveBookInfoLevel(
+            require("koassistant.storage.doc_settings").resolve(opts.path, opts.ui), features)
+    end)
+    local unnamed = Gates.unnamedBook(ok and level)
+    if not next(held) and not unnamed then return text end
+    return made.without(held, unnamed)
+end
+
 --- The kinds a run wants, from the action's declarations and what the run
 --- will read, each with its state and whether the action cannot run without
 --- it (section 4.5 `needs`). Pure: the caller passes what it knows.

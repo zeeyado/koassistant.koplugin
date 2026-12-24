@@ -1353,7 +1353,8 @@ end
 --- (spec.entry), or the passage's entries (spec.entries, a count) in a
 --- written prompt (spec.written)); and the kinds of what the reader attached
 --- (spec.attached, attachments.lua's entries: only a written prompt has
---- anything of it). Pure.
+--- anything of it), and what an X-Ray entry's text was made from where that
+--- stood in the passage's place (spec.passage, a list). Pure.
 function ImageGenerator.kindsSent(spec)
     local out, listed = {}, {}
     local function add(kind)
@@ -1363,6 +1364,7 @@ function ImageGenerator.kindsSent(spec)
         end
     end
     if spec.around then add("nearby_text") end
+    for _idx, kind in ipairs(spec.passage or {}) do add(kind) end
     if spec.stored and (spec.entry or (spec.written and (spec.entries or 0) > 0)) then
         local stamped = require("koassistant.request.privacy_gates").stampedKinds(spec.stored)
         for _idx, kind in ipairs({ "book_text", "highlights", "annotations" }) do
@@ -3651,11 +3653,22 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         for _e, e in ipairs(group.entries) do judged_by[e] = group.features end
     end
     local DataAccess = require("koassistant.ui.data_access")
-    local own_kinds, own_amounts, own_shows = DataAccess.attachedKinds(own_asked)
-    for _idx, k in ipairs(own_kinds) do
-        kinds[#kinds + 1] = k
-        amounts[k.kind] = own_amounts[k.kind] .. (amounts[k.kind] and ("\n\u{2022} " .. amounts[k.kind]) or "")
+    local function join(more, lines)
+        for _idx, k in ipairs(more or {}) do
+            kinds[#kinds + 1] = k
+            amounts[k.kind] = lines[k.kind] .. (amounts[k.kind] and ("\n\u{2022} " .. amounts[k.kind]) or "")
+        end
     end
+    -- An X-Ray entry's text in a passage's place (Generate Image in the window
+    -- of that entry's chat, B1060): asked for as the window's Send asks
+    local passage_kinds, passage_amounts
+    if opts.xray_context then
+        passage_kinds, passage_amounts = DataAccess.xrayChatKinds({ _xray_context_prefix = opts.xray_context,
+            _xray_chat_kinds = features._xray_chat_kinds, _xray_chat_highlights = features._xray_chat_highlights })
+        join(passage_kinds, passage_amounts)
+    end
+    local own_kinds, own_amounts, own_shows = DataAccess.attachedKinds(own_asked)
+    join(own_kinds, own_amounts)
     -- The looks the reader kept for the people the material describes (B883):
     -- the entry to draw, and the entries that go along. A look goes only
     -- with its entry's description (the run decides, by the same settings).
@@ -3666,7 +3679,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         book_info = book_info, opts = opts, features = run_features, writer_on = writer_on,
         writer_provider = writer_provider, writer_model = writer_model, recipients = recipients,
         entries = entries, stored = stored, window = window, path = path, about = about, looks = looks,
-        attached = attached, judged_by = judged_by,
+        attached = attached, judged_by = judged_by, passage_kinds = passage_kinds,
     }
     if #kinds == 0 and #attached == 0 then
         ImageGenerator._run(st)
@@ -3776,27 +3789,52 @@ function ImageGenerator._run(st)
     -- question's answer is on the run's features, or the book's own values,
     -- read again here)
     local book_values = st.path and Gates.bookOverrides(st.path, opts.ui) or opts.book_privacy
+    local function mayGo(kind)
+        for _idx, p in ipairs(st.recipients or { provider }) do
+            if not Gates.allows(kind, { features = features, provider = p, book = book_values,
+                    once = Gates.onceFor(features, st.path) }) then
+                return false
+            end
+        end
+        return true
+    end
     if st.fixed_prompt then
         -- a recorded prompt drawn again (S7): the kinds it carries, each
         -- allowed for every provider it goes to (the image provider, and the
         -- writer's when it restyles, S9), or nothing goes
         for _idx, kind in ipairs(st.kinds or {}) do
-            for _p, p in ipairs(st.recipients or { provider }) do
-                if not Gates.allows(kind, { features = features, provider = p, book = book_values,
-                        once = Gates.onceFor(features, st.path) }) then
-                    showNotice(_("This picture's prompt can't be sent: it carries data your privacy settings keep from this provider."))
-                    return
-                end
+            if not mayGo(kind) then
+                showNotice(_("This picture's prompt can't be sent: it carries data your privacy settings keep from this provider."))
+                return
             end
         end
     end
+    -- an X-Ray entry's text in a passage's place: what it was made from, or
+    -- nothing goes; its highlights block, and what a book of the group on
+    -- Never gave to it, stay out
+    local passage_kinds
+    if st.passage_kinds then
+        passage_kinds = {}
+        for _idx, k in ipairs(st.passage_kinds) do
+            if mayGo(k.kind) then
+                passage_kinds[#passage_kinds + 1] = k.kind
+            elseif k.required then
+                showNotice(_("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from these providers."))
+                return
+            end
+        end
+        description = require("koassistant.request.attachments").xrayChatTextFor(description, features,
+            st.recipients, opts.ui)
+    end
     -- what the reader attached is there for this picture: all of it, or no run
-    local attached = st.attached and #st.attached > 0 and st.attached or nil
-    for _idx, e in ipairs(attached or {}) do
+    -- (but for what a book of the group on Never gave to an attached X-Ray)
+    local attached = st.attached and #st.attached > 0 and {} or nil
+    for i, e in ipairs(attached and st.attached or {}) do
         if not ImageGenerator.attachedAllowed(e, st.judged_by[e], st.recipients, opts.ui) then
             showNotice(_("What is attached can't be sent: it holds data your privacy settings keep from these providers."))
             return
         end
+        attached[i] = require("koassistant.request.attachments").withoutHeld(e, st.judged_by[e], st.recipients, opts.ui)
     end
     local allowed = ImageGenerator.allowedMaterial({
         features = features, recipients = st.recipients, path = st.path,
@@ -3832,6 +3870,7 @@ function ImageGenerator._run(st)
             -- (under the reader's own words the entries go in either way)
             written = written or opts.words == true,
             attached = written and attached or nil,
+            passage = passage_kinds,
         })
     end
 

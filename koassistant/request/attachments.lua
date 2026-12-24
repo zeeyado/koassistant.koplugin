@@ -246,16 +246,24 @@ end
 --- to another provider. features._xray_chat_highlights = { block, override }
 --- (koassistant/xray/xray_browser.lua, chatAboutItem) names the block appended at
 --- the end of the entry text; it is cut here when this provider may not
---- receive highlights. Any other text passes through unchanged.
-function Attachments.xrayChatTextFor(text, features, provider)
-    local hl = features and features._xray_chat_highlights
-    if type(text) ~= "string" or type(hl) ~= "table" or type(hl.block) ~= "string"
-            or hl.block == "" then
-        return text
-    end
+--- receive highlights. What other books of the group added to the entry goes
+--- by their own Never, at this send too (B1027: features._xray_chat_made, the
+--- same opener's). Any other text passes through unchanged.
+--- @param provider string|table where it goes, or a list of everybody it
+---   reaches (a picture's prompt writer and its image provider)
+function Attachments.xrayChatTextFor(text, features, provider, ui)
+    if type(features) ~= "table" or type(text) ~= "string" then return text end
     -- the chat's allowance (the question's Allow once) is bound to its book
     local book_path = features.book_metadata and features.book_metadata.file
-    if Attachments.highlightsAllowed(features, provider, hl.override, book_path) then return text end
+    text = require("koassistant.request.privacy_gates").sendable(text, features._xray_chat_made, features, provider,
+        { path = book_path, ui = ui })
+    local hl = features._xray_chat_highlights
+    if type(hl) ~= "table" or type(hl.block) ~= "string" or hl.block == "" then return text end
+    local allowed = true
+    for _idx, to in ipairs(type(provider) == "table" and provider or { provider or "" }) do
+        allowed = allowed and Attachments.highlightsAllowed(features, to, hl.override, book_path)
+    end
+    if allowed then return text end
     if #text >= #hl.block and text:sub(-#hl.block) == hl.block then
         return text:sub(1, #text - #hl.block)
     end
@@ -320,6 +328,20 @@ function Attachments.toAsk(list, features, providers, path, ui)
     return own, others
 end
 
+--- An entry as these providers may read it: a whole X-Ray without what a book
+--- of the group on Never gave to it (B1027), anything else as it is.
+--- @param providers table everybody it goes to (a chat's provider; for a
+---   picture the prompt writer's and the image provider's)
+function Attachments.withoutHeld(entry, features, providers, ui)
+    if not entry.made then return entry end
+    local held = require("koassistant.request.privacy_gates").heldBack(entry.made.books, features, providers, ui)
+    if not next(held) then return entry end
+    local copy = {}
+    for k, v in pairs(entry) do copy[k] = v end
+    copy.text, copy.note = Attachments.truncate(entry.made.without(held), Attachments.BUDGETS.artifact, "head")
+    return copy
+end
+
 --- The staged list minus the entries this provider may not receive: what the
 --- question before the send did not settle (a value set to Never meanwhile, a
 --- run option's or the Quick preset's model at another provider, B345). Tells
@@ -330,7 +352,7 @@ function Attachments.forProvider(list, features, provider, ui)
     local out, dropped = {}, {}
     for _idx, e in ipairs(list) do
         if Attachments.entryAllowed(e, features, provider, ui) then
-            out[#out + 1] = e
+            out[#out + 1] = Attachments.withoutHeld(e, features, { provider }, ui)
         else
             dropped[e.type] = (dropped[e.type] or 0) + 1
         end
@@ -394,6 +416,8 @@ end
 
 --- Resolve a cache entry's attachable text. X-Ray JSON is rendered to
 --- markdown (same as the viewer) so the model gets prose, not raw JSON.
+--- @return string|nil text
+--- @return table|nil made  an X-Ray's: XrayParser.fullText's
 function Attachments.artifactText(key, data, book_title)
     local result = data and data.result
     if type(result) ~= "string" or result == "" then return nil end
@@ -408,9 +432,8 @@ function Attachments.artifactText(key, data, book_title)
                     or (data.progress_decimal
                         and (math.floor(data.progress_decimal * 100 + 0.5) .. "%"))
                     or ""
-                local okr, rendered = pcall(XrayParser.renderToMarkdown,
-                    parsed, book_title or "", progress)
-                if okr and rendered then result = rendered end
+                local okr, made = pcall(XrayParser.fullText, parsed, book_title or "", progress)
+                if okr and made then return made.text, made end
             end
         end
     end
@@ -425,7 +448,7 @@ function Attachments.makeArtifact(name, key, data, book_title, section_type, boo
     if Attachments.isQuizKey(key, section_type) then
         return nil, _("Quiz artifacts can't be attached (they are stored as quiz data, not text).")
     end
-    local content = Attachments.artifactText(key, data, book_title)
+    local content, made = Attachments.artifactText(key, data, book_title)
     if not content then return nil, _("This artifact has no attachable text.") end
     local display_name = name or _("Artifact")
     local text, note = Attachments.truncate(content, Attachments.BUDGETS.artifact, "head")
@@ -436,6 +459,8 @@ function Attachments.makeArtifact(name, key, data, book_title, section_type, boo
         label = display_name,
         text = text,
         note = note,
+        -- an X-Ray's: what other books of the group gave to it (withoutHeld)
+        made = made and next(made.books) and made or nil,
         path = book_path,
         used_book_text = data and data.used_book_text,
         used_highlights = data and data.used_highlights,
@@ -503,9 +528,7 @@ function Attachments.makeXrayEntries(names, data, xray, path)
             if type(f.item.file) == "string" then sources[f.item.file] = true end
         end
         -- (what an earlier book added to an entry of this one)
-        for _b, line in ipairs(type(f.item.background) == "table" and f.item.background or {}) do
-            if type(line) == "table" and type(line.file) == "string" then sources[line.file] = true end
-        end
+        XrayParser.lineBooks(f.item, sources)
         blocks[#blocks + 1] = string.format("Entry %d (%s):\n%s", i, what,
             (XrayParser.formatItemDetail(f.item, f.key):gsub("%s+$", "")))
     end

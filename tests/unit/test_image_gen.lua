@@ -8040,12 +8040,124 @@ local function runAll()
             end)
         end)
 
+        -- a book whose X-Ray holds a line an earlier book of its group gave,
+        -- each book with settings of its own
+        local EARLIER, LINE = "/books/volume one.epub", "Mara wore blue in those days."
+        local function withEarlier(fn)
+            withPlainBook(function(book, store)
+                local values = { [book] = store.data, [EARLIER] = {} }
+                package.loaded["koassistant.storage.doc_settings"].resolve = function(path)
+                    return { readSetting = function(_s, key) return (values[path] or {})[key] end }
+                end
+                local data = xrayData()
+                local mara = data.characters[2]
+                mara.background = { { source = "Volume One", text = LINE, file = EARLIER } }
+                withApikeys({ openai = "sk-real-key" }, function() fn(book, values, data, mara) end)
+            end)
+        end
+        -- what the writer was handed, with every question answered
+        local function materialOf(o)
+            local text
+            withTransport({ respond = drawing }, function(cap)
+                ask(o)
+                TestRunner:assertEquals(#cap.shown, 0, "allowed as it stands: nothing to ask")
+                text = cap.writers[1].messages[1].content
+            end)
+            return text
+        end
+
+        TestRunner:test("an attached X-Ray goes without what a book of the group on Never gave to it (B1027)", function()
+            withEarlier(function(book, values, data)
+                local function o(features)
+                    local entry = require("koassistant.request.attachments").makeArtifact("X-Ray", "_xray_cache",
+                        { result = require("koassistant.xray.xray_parser").serialize(data), used_book_text = true }, "Salt", nil, book)
+                    return { book = book, features = features, opts = { words = true, attached = { entry } } }
+                end
+                local text = materialOf(o({ enable_book_text_extraction = true }))
+                TestRunner:assert(text:find(LINE, 1, true), text)
+                values[EARLIER][KEY_OF.book_text] = false
+                text = materialOf(o({ enable_book_text_extraction = true }))
+                TestRunner:assert(not text:find(LINE, 1, true) and text:find("Mara", 1, true), text)
+                -- everybody it reaches counts: the writer is trusted with every book, OpenAI is not
+                values[EARLIER][KEY_OF.book_text], values[book][KEY_OF.book_text] = nil, true
+                text = materialOf(o({ enable_book_text_extraction = "never", trusted_providers = { "anthropic" } }))
+                TestRunner:assert(not text:find(LINE, 1, true) and text:find("Mara", 1, true), text)
+                text = materialOf(o({ enable_book_text_extraction = "never", trusted_providers = { "anthropic", "openai" } }))
+                TestRunner:assert(text:find(LINE, 1, true), text)
+            end)
+        end)
+
+        TestRunner:test("from the window of an X-Ray entry's chat its text is no passage: asked for, refused and cut as the window's Send does it (B1060)", function()
+            withEarlier(function(book, values, _data, mara)
+                -- (the entry's text as its chat has it: the reader's highlights at its end)
+                local BLOCK = "\n\nYour highlights:\n> the tide came in"
+                local made = require("koassistant.xray.xray_parser").entryText(mara, "characters",
+                    function(text) return text .. BLOCK end)
+                local function o(features, more)
+                    -- (the chat's configuration, as chatAboutItem leaves it)
+                    local f = { _xray_chat_kinds = { "book_text" }, _xray_chat_highlights = { block = BLOCK }, _xray_chat_made = made,
+                        _xray_entry_book = book, book_metadata = { file = book } }
+                    for k, v in pairs(features or {}) do f[k] = v end
+                    return { book = book, text = made.text, features = f, opts = more or { xray_context = "(Note: ...)" } }
+                end
+                -- the question names both kinds and both who read it; before it nothing goes
+                withTransport({ respond = drawing }, function(cap)
+                    ask(o())
+                    TestRunner:assertEquals(#cap.shown, 1)
+                    TestRunner:assert(title(cap):find("Generate Image will send to anthropic, to write the prompt, and to OpenAI, to draw it:\n"
+                        .. "• this X-Ray entry, built from the book's text\n• your highlights that mention this entry", 1, true), title(cap))
+                    cap.tap("Cancel")
+                    TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                end)
+                withTransport({ respond = drawing }, function(cap)
+                    ask(o())
+                    cap.tap("Allow once")
+                    local text = cap.writers[1].messages[1].content
+                    TestRunner:assert(text:find(LINE, 1, true) and text:find("the tide came in", 1, true), text)
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), "book_text,highlights", "what Regenerate asks about")
+                end)
+                -- highlights on Never: it goes without them, and the record says so
+                withTransport({ respond = drawing }, function(cap)
+                    ask(o({ enable_book_text_extraction = true, enable_highlights_sharing = "never" }))
+                    TestRunner:assertEquals(#cap.shown, 0)
+                    local text = cap.writers[1].messages[1].content
+                    TestRunner:assert(text:find(LINE, 1, true) and not text:find("the tide came in", 1, true), text)
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), "book_text")
+                end)
+                -- the prompt that goes as it is, with no writer, is cut the same way
+                values[EARLIER][KEY_OF.book_text] = false
+                withTransport({ respond = drawing }, function(cap)
+                    ask(o({ image_gen_writer = false, enable_book_text_extraction = true, enable_highlights_sharing = "never" }))
+                    TestRunner:assertEquals(#cap.writers, 0)
+                    local text = cap.body(1).prompt
+                    TestRunner:assert(text:find("Mara", 1, true) and not text:find(LINE, 1, true) and not text:find("the tide came in", 1, true), text)
+                end)
+                -- the book itself on Never: nothing goes
+                values[book][KEY_OF.book_text] = false
+                withTransport({ respond = drawing }, function(cap)
+                    ask(o())
+                    TestRunner:assert(title(cap):find("Never for this book", 1, true), title(cap))
+                    TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                end)
+                -- a passage of the book, and words selected in a window, are the reader's own pick
+                withTransport({ respond = drawing }, function(cap)
+                    ask(o(nil, {}))
+                    TestRunner:assertEquals(#cap.shown, 0)
+                    TestRunner:assertEquals(#cap.writers, 1)
+                end)
+            end)
+        end)
+
         TestRunner:test("kindsSent: what was attached counts for a written prompt alone, each kind once", function()
             local list = { aSummary("/b"), aNotebook("/b"), aSummary("/c"), aChat() }
             TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ attached = list }), ","), "book_text,notebook")
             TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ around = true, attached = list, written = true, entries = 1,
                 stored = { used_book_text = true, used_highlights = true } }), ","), "nearby_text,book_text,highlights,notebook")
             TestRunner:assertEquals(ImageGenerator.promptAmounts().notebook, "what your notebook gave this picture's prompt")
+            -- an X-Ray entry's text in the passage's place goes whichever way the prompt is made
+            TestRunner:assertEquals(table.concat(ImageGenerator.kindsSent({ passage = { "book_text", "highlights" } }), ","), "book_text,highlights")
         end)
 
         TestRunner:test("the popup: a button for it only when the window had some; the prompt is then written, and as typed is this picture's choice", function()

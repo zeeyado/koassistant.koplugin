@@ -1915,34 +1915,18 @@ end
 --- The other books a parsed X-Ray holds something of (its carried rows, the
 --- background lines on its entries and rows) whose text is Never (their own
 --- value or the switch), as a set of files: for the prompt seams that list
---- carried names (the entity index, the naming canon) and for what sends an
---- entry's text (XrayParser.withoutLinesFrom).
+--- carried names (the entity index, the naming canon) and for a picture's
+--- material. A text that is sent is made without them by Gates.sendable.
 function XrayMerge.neverSourceFiles(parsed, features, provider, ui)
-    local Gates = require("koassistant.request.privacy_gates")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local out, seen = {}, {}
-    if type(parsed) ~= "table" then return out end
-    local function judge(file)
-        if type(file) ~= "string" or file == "" or seen[file] then return end
-        seen[file] = true
-        if not Gates.usable("book_text", Gates.context(features, provider, { path = file, ui = ui })) then
-            out[file] = true
-        end
-    end
-    local function judgeLines(item)
-        for _idx, b in ipairs(type(item) == "table" and type(item.background) == "table" and item.background or {}) do
-            if type(b) == "table" then judge(b.file) end
-        end
-    end
+    if type(parsed) ~= "table" then return {} end
+    local books = XrayParser.allLineBooks(parsed)
     local ledger = parsed[XrayParser.DORMANT_KEY]
     for _idx, stub in ipairs(type(ledger) == "table" and ledger or {}) do
-        if type(stub) == "table" then judge(stub.file) end
-        judgeLines(stub)
+        if type(stub) == "table" and type(stub.file) == "string" and stub.file ~= "" then books[stub.file] = true end
+        XrayParser.lineBooks(stub, books)
     end
-    for _idx, cat in ipairs(XrayParser.getCategories(parsed)) do
-        for _j, item in ipairs(type(cat.items) == "table" and cat.items or {}) do judgeLines(item) end
-    end
-    return out
+    return require("koassistant.request.privacy_gates").heldBack(books, features, provider, ui)
 end
 
 --- One entry standing for several (a section merge's inputs): stamped with

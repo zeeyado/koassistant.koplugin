@@ -1781,6 +1781,27 @@ function DataAccess.xrayChatKinds(features, action, provider)
     }
 end
 
+--- The question for an X-Ray entry's text that goes somewhere by itself, with
+--- none of an action's own wants beside it: Translate with Google, run from
+--- the window of the entry's chat. A passage, and words selected in a window,
+--- are the reader's own pick: nothing to ask.
+--- @param features table the chat's own (xrayChatKinds)
+--- @param opts table { provider, action_name, ui, on_cancel }
+--- @param run_fn function goes on once it is answered
+--- @return boolean asked or refused; false = nothing to ask, go on
+function DataAccess.askForEntryText(plugin, features, opts, run_fn)
+    if type(features) ~= "table" or features._window_chat then return false end
+    local kinds, amounts = DataAccess.xrayChatKinds(features)
+    if not kinds then return false end
+    local spec = { features = features, provider = opts.provider, ui = opts.ui, kinds = kinds, amounts = amounts,
+        path = require("koassistant.books.book_settings").highlightRunBook(features, opts.ui),
+        action_name = opts.action_name, on_cancel = opts.on_cancel, on_refused = opts.on_cancel }
+    local plan = DataAccess.plan(DataAccess.needsFor(nil, spec))
+    if not plan.refused and #plan.asked == 0 then return false end
+    DataAccess.withAccess(plugin, nil, spec, run_fn)
+    return true
+end
+
 --- What the pictures of a run or a message are of the reader's data (B085: a
 --- page, or a part of it, picked with Select from Page): the text around what
 --- you tap, required, since the reader picked them for this. nil without any.
