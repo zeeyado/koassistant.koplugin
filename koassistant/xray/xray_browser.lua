@@ -4135,7 +4135,7 @@ function XrayBrowser:_historyRows(item, category_key)
     for _idx, a in ipairs(XrayParser.otherNames(item)) do names[#names + 1] = a end
     -- (a version from before the entry was there can hold another who shares a
     -- name with it: that one is not it)
-    local find = ActionCache.sameEntryFinder(file, names, self.xray_data)
+    local find = ActionCache.sameEntryFinder(file, names, self.xray_data, true)
     item = self:_currentEntry(item, category_key)
     local id = XrayEntry.idOf(item)
     local rows = {}
@@ -4801,12 +4801,77 @@ function XrayBrowser:_entryMenuRows(ctx)
                 end,
             }})
         end
+    -- "Not the same as in another book…" (B1026): the way back out of a join,
+    -- offered where the entry's text has a line from another book. (An entry
+    -- added by hand IS that book's: the row above is its way back.)
+    elseif kind == "entry" and live_main and named
+            and #XrayParser.rowsOfLines(item, category_key, function() end) > 0 then
+        table.insert(buttons, {{
+            text = _("Not the same as in another book…"),
+            callback = function()
+                close()
+                self_ref:_partFlow(item, category_key, entry_name)
+            end,
+        }})
     end
     if ops_start > 0 and #buttons > ops_start then
         table.insert(buttons, ops_start + 1,
             {{ text = _("Edit this entry:"), enabled = false }})
     end
     return buttons
+end
+
+--- "Not the same as in another book…" (B1026): the carry, an AI merge or a
+--- link took the entry for somebody of another book, and the reader knows
+--- better. One of them there: the question at once; several: which one first.
+--- Kept apart as by "Never suggest this pair": what came with that one goes
+--- off the entry and onto the carried list, and a link by hand takes the word
+--- back. Free, nothing is sent.
+function XrayBrowser:_partFlow(item, category_key, entry_name)
+    local self_ref = self
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local file = self.metadata.book_file
+    local rows = XrayParser.rowsOfLines(item, category_key, function(book)
+        local px = ActionCache.parsedXrayFor(book)
+        return px and px.data
+    end)
+    local function ask(row)
+        UIManager:show(require("ui/widget/confirmbox"):new{
+            text = T(_("Keep \"%1\" apart from \"%2\" in %3?\n\nWhat %3 says is taken off this entry, with the names that came with it, and goes back to the carried list. The two stay separate until you link them there."),
+                entry_name, row.name, row.source),
+            ok_text = _("Keep apart"),
+            ok_callback = function()
+                ActionCache.addNeverMergePair(file, row.name, entry_name)
+                -- (one the reader took off the list before is wanted there now)
+                ActionCache.clearRemovedStub(file, row.name)
+                if self_ref:_commitDormantOp(function(data)
+                        return XrayParser.partFrom(data, row, ActionCache.getNeverMergePairs(file))
+                    end, T(_("\"%1\" and \"%2\" will stay separate"), entry_name, row.name)) then
+                    local shown = self_ref:_shownDetail()
+                    if shown then self_ref:_dismissDetail(shown) end
+                    self_ref:_rebuildToDetail(category_key, entry_name, XrayEntry.idOf(item))
+                end
+            end,
+        })
+    end
+    if #rows == 1 then return ask(rows[1]) end
+    local dialog
+    local buttons = {}
+    for _idx, row in ipairs(rows) do
+        buttons[#buttons + 1] = {{
+            text = T(_("%1 (%2)"), row.name, row.source),
+            align = "left",
+            callback = function()
+                UIManager:close(dialog)
+                ask(row)
+            end,
+        }}
+    end
+    dialog = ButtonDialog:new{
+        title = T(_("\"%1\" is not the same as:"), entry_name),
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
 end
 
 --- More… on an entry's page, hanging from its button: the rows of the
@@ -4963,8 +5028,10 @@ function XrayBrowser:_linkPickRemote(member_file, member_title, entry, family,
         return
     end
     local self_ref = self
-    local existing = require("koassistant.artifacts.action_cache").sameEntryFinder(self.metadata.book_file,
-        our_names, self.xray_data)(parsed, category_key)
+    local existing, _key, _at, unsure = require("koassistant.artifacts.action_cache").sameEntryFinder(
+        self.metadata.book_file, our_names, self.xray_data)(parsed, category_key)
+    -- (one that merely shares a nickname with it, B1026: the link is what says so)
+    if unsure then existing = nil end
     local dialog
     local rows = {}
     for _idx, cat in ipairs(XrayParser.getCategories(parsed)) do
@@ -5110,15 +5177,19 @@ end
 function XrayBrowser:_rebuildToDetail(category_key, name, id)
     if not self.menu then return end
     self:_unwindToRoot()
+    local category
     for _idx, cat in ipairs(XrayParser.getCategories(self.xray_data) or {}) do
         if cat.key == category_key then
+            category = cat
             self:showCategoryItems(cat)
             break
         end
     end
-    for _idx, it in ipairs((self.xray_data and self.xray_data[category_key]) or {}) do
+    for i, it in ipairs(category and category.items or {}) do
         if XrayParser.getItemName(it, category_key) == name and (not id or XrayEntry.idOf(it) == id) then
-            self:showItemDetail(it, category_key, name)
+            -- (as from a tap on its row: with its neighbours for the arrows)
+            self:showItemDetail(it, category_key, name, nil, { items = category.items, index = i,
+                category_key = category_key, category_label = category.label })
             break
         end
     end

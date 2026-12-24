@@ -12876,16 +12876,22 @@ local function showPredecessorEntity(opts)
     -- Warden" is not this book's term "Warden"
     local state
     if live_data then
-        local names = { hit.name }
-        for _idx, a in ipairs(type(hit.item) == "table" and XrayParser.otherNames(hit.item) or {}) do
-            names[#names + 1] = a
+        local others = type(hit.item) == "table" and XrayParser.otherNames(hit.item) or {}
+        -- Whether it is an entry here is the carry's own rule (B1026), with the
+        -- reader's Never pairs (B580). It is asked with everybody of that
+        -- book: one of them may be the entry this one shares a name with
+        local rows = { { name = hit.name, aliases = others, category = hit.category_key, item = hit.item } }
+        if hit.within and not hit.pred_stub then rows = XrayParser.entriesAsRows(hit.within.data) end
+        XrayParser.markNever(live_data, ActionCache.getNeverMergePairs(opts.document_path), rows)
+        local whose = XrayParser.entriesOfRows(live_data, rows)
+        for i, row in ipairs(rows) do
+            if row.item == hit.item and whose[i] then state = "live" end
         end
-        -- (an entry the reader keeps apart from this one is not it: B580)
-        if XrayParser.findByIdentity(live_data, names, hit.category_key,
-                ActionCache.namesKeptApart(opts.document_path, names)) then
-            state = "live"
-        elseif XrayParser.findDormantByIdentity(live_data, names, hit.category_key) then
-            state = "carried"
+        if not state then
+            local names = { hit.name }
+            for _idx, a in ipairs(others) do names[#names + 1] = a end
+            local row, _at, unsure = XrayParser.findDormantByIdentity(live_data, names, hit.category_key)
+            if row and not unsure then state = "carried" end
         end
     end
     if state == "live" then

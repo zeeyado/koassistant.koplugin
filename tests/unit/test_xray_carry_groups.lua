@@ -303,7 +303,7 @@ end)
 print("")
 print("  [B580: two people the reader keeps apart]")
 
-TestRunner:test("an update joins them, the reader says Never, and they stay two through every update and refresh after it", function()
+TestRunner:test("a shared nickname joins nobody; a main name does, the reader says Never, and they stay two through every update and refresh after it", function()
     local XrayDedup = require("koassistant.xray.xray_dedup")
     local g = reset()
     caches[A].result = [[{"type":"fiction","characters":[
@@ -333,10 +333,16 @@ TestRunner:test("an update joins them, the reader says Never, and they stay two 
     local ok, err = pcall(function()
         update([[{"type":"fiction","characters":[
             {"name":"Elias Marsh","aliases":["the Captain"],"description":"A lieutenant the men call the Captain."}]}]])
+        TestRunner:assertEqual(table.concat(elias().aliases, "|"), "the Captain", "a nickname they share joins nobody (B1026)")
+        TestRunner:assertEqual(count(lines(C, "Elias Marsh")), 0, "nothing of the dead man's on his page")
+        TestRunner:assertTrue(rows(C)["Captain Voss@" .. A], "who stays on the carried list")
+        TestRunner:assertEqual(offered(), "Captain Voss~Elias Marsh", "and is offered there as a possible match")
+        update([[{"type":"fiction","characters":[
+            {"name":"Elias Marsh","aliases":["Captain Voss"],"description":"He signs as Captain Voss."}]}]])
         TestRunner:assertEqual(table.concat(elias().aliases, "|"), "the Captain|Captain Voss|Old Voss",
-            "a shared name joins them by itself")
+            "a main name joins them by itself")
         TestRunner:assertTrue(lines(C, "Elias Marsh")[A], "with the dead man's history")
-        TestRunner:assertEqual(offered(), "Captain Voss~Elias Marsh", "only then is there a pair to say Never to")
+        TestRunner:assertEqual(offered(), "Captain Voss~Elias Marsh", "the pair is still there to say Never to")
         never[1] = { "Captain Voss", "Elias Marsh" }
         TestRunner:assertTrue(WriteBack.editLiveXray(C, function(data) return XrayParser.giveBack(data, never) > 0 end))
         for _round = 1, 2 do

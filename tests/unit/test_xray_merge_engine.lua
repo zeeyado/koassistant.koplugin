@@ -243,6 +243,15 @@ TestRunner:test("buildCrossBookPrompt: sentinels present, coverage phrased, no r
     TestRunner:assertEqual(payload.main, '{"x":1}', "payload main")
     TestRunner:assertTrue(has(payload.inputs, '{"y":2}'), "payload inputs")
     TestRunner:assertTrue(has(XrayMerge.neverLines({ { "Said", "Saeed" } }), "Said"), "never lines")
+    -- "Tobin" of another book is not this book's (B1026): said to a merge with
+    -- that book; to one of this book's own sections it would part their Tobin
+    local pairs_said = { { "Tobin", "tobin" }, { "Mara", "Mara", entries = true }, { "Said", "Saeed" } }
+    local _p, across = XrayMerge.buildCrossBookPrompt({ result = "{}" }, "", pairs_said, { title = "One", entry = { result = "{}" } })
+    TestRunner:assertEqual(across.never, '- "Tobin" and "tobin"\n- "Mara" and "Mara"\n- "Said" and "Saeed"')
+    local _p2, own = XrayMerge.buildDeltaPrompt({}, { result = "{}" }, "", pairs_said)
+    TestRunner:assertEqual(own.never, '- "Mara" and "Mara"\n- "Said" and "Saeed"')
+    local _p3, whole = XrayMerge.buildCompletePrompt({}, pairs_said)
+    TestRunner:assertEqual(whole.never, own.never)
     -- The timeline stays the target book's: the prompt must say so
     TestRunner:assertTrue(has(prompt, "NEVER include them"), "timeline protection")
     -- Item 44: recurring entities ride the mechanical background channel
@@ -481,7 +490,7 @@ TestRunner:test("transitive carry matches by alias and reports the carried label
     local source_parsed = XrayParser.parse([[{
       "type": "fiction",
       "characters": [
-        {"name": "J. Smith", "aliases": ["Johnny"], "description": "x",
+        {"name": "J. Smith", "aliases": ["John Smith"], "description": "x",
          "background": [{"source": "Vol 1", "text": "Alias-matched line."}]}
       ]
     }]])
@@ -490,6 +499,20 @@ TestRunner:test("transitive carry matches by alias and reports the carried label
     TestRunner:assertEqual(carried[1], "Vol 1", "label reported")
     TestRunner:assertEqual(base.characters[1].background[1].source, "Vol 1",
         "landed on the alias-matched entity")
+end)
+
+TestRunner:test("transitive carry: a shared nickname brings nobody's lines, nor does a term of a person's name (B1026)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local function linesFor(category, item)
+        local base = XrayParser.parse(BASE_JSON)
+        item.background = { { source = "Vol 1", text = "Of somebody else." } }
+        local carried = XrayMerge.carrySourceBackground(base, nil, { type = "fiction", [category] = { item } }, nil)
+        return #carried .. "/" .. #(base.characters[1].background or {})
+    end
+    TestRunner:assertEqual(linesFor("characters", { name = "John Smith", description = "x" }), "1/1", "the same man: his")
+    TestRunner:assertEqual(linesFor("characters", { name = "Jack Smith", aliases = { "Johnny" }, description = "x" }), "0/0",
+        "another who is called Johnny")
+    TestRunner:assertEqual(linesFor("lexicon", { term = "Johnny", definition = "x" }), "0/0", "a word")
 end)
 
 TestRunner:test("transitive carry self-label filter is normalized (case/whitespace drift)", function()
@@ -1503,12 +1526,144 @@ TestRunner:test("wakeDormant, enrichFromStubs: an earlier book's text goes to th
         TestRunner:assertEqual(XrayParser.enrichFromStubs(data, { r }), 1)
         TestRunner:assertEqual(told(data), "Elias Marsh: Learned to row.", "the first seed, for " .. r.name)
     end
-    -- The shared name alone still wakes the first who has it (the carry), and nobody at the seed
+    -- The shared name alone is nobody's, at the carry as at the seed (B1026)
     local data = book(row("The Pilot", "the Captain"))
-    XrayParser.wakeDormant(data)
-    TestRunner:assertEqual(told(data), "Tobias Voss: Learned to row.")
+    TestRunner:assertEqual(#XrayParser.wakeDormant(data), 0)
+    TestRunner:assertEqual(told(data), "")
     data = book()
     TestRunner:assertEqual(XrayParser.enrichFromStubs(data, { row("The Pilot", "the Captain") }), 0)
+end)
+
+-- Which entry of this book a carried row is: one rule for the carry, the seed
+-- and what counts as already here (B1026)
+local function whoIs(data, rows, arriving)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local whose = XrayParser.entriesOfRows(data, rows, arriving)
+    local out = {}
+    for i, row in ipairs(rows) do
+        out[i] = row.name .. ": " .. (whose[i] and (whose[i].name or whose[i].term) .. (whose[i].tag or "") or "nobody")
+    end
+    return table.concat(out, ", ")
+end
+local function person(name, ...) return { name = name, aliases = { ... } } end
+local function rowOf(book, name, ...)
+    return { name = name, aliases = { ... }, category = "characters", description = "Of " .. name .. ".",
+        source = "Vol " .. book, file = "/" .. book }
+end
+
+TestRunner:test("entriesOfRows: a main name on one side is him, a nickname the two share is nobody (B1026)", function()
+    local data = { type = "fiction", characters = { person("Elias Marsh", "the Captain") } }
+    TestRunner:assertEqual(whoIs(data, { rowOf(1, "Tobias Voss", "the Captain") }), "Tobias Voss: nobody")
+    TestRunner:assertEqual(whoIs(data, { rowOf(1, "ELIAS MARSH") }), "ELIAS MARSH: Elias Marsh", "the same main name")
+    TestRunner:assertEqual(whoIs(data, { rowOf(1, "The Captain") }), "The Captain: Elias Marsh", "a name he has here")
+    TestRunner:assertEqual(whoIs(data, { rowOf(1, "The Pilot", "Elias Marsh") }), "The Pilot: Elias Marsh",
+        "his name is one the other goes by there")
+    TestRunner:assertEqual(whoIs(data, { rowOf(1, "Nobody Here") }), "Nobody Here: nobody")
+end)
+
+TestRunner:test("entriesOfRows: where two fit alike it is the one who has that book's history, else nobody (B1026)", function()
+    local function mishal(tag, book)
+        return { name = "Mishal", tag = tag, background = book and { { source = "Vol " .. book, file = "/" .. book, text = "x" } } }
+    end
+    local function here(a, b) return { type = "fiction", characters = { a, b } } end
+    TestRunner:assertEqual(whoIs(here(mishal(" the first"), mishal(" the second")), { rowOf(1, "Mishal") }),
+        "Mishal: nobody", "two of one name")
+    TestRunner:assertEqual(whoIs(here(mishal(" the first"), mishal(" the second", 1)), { rowOf(1, "Mishal") }),
+        "Mishal: Mishal the second")
+    TestRunner:assertEqual(whoIs(here(mishal(" the first"), mishal(" the second", 2)), { rowOf(1, "Mishal") }),
+        "Mishal: nobody", "another book's history says nothing of this one")
+    -- Two who list the row's name; two whose names the row lists
+    TestRunner:assertEqual(whoIs(here(person("Tobias Voss", "the Captain"), person("Elias Marsh", "the Captain")),
+        { rowOf(1, "The Captain") }), "The Captain: nobody")
+    TestRunner:assertEqual(whoIs(here(person("Tobias Voss"), person("Elias Marsh")),
+        { rowOf(1, "The Pilot", "Tobias Voss", "Elias Marsh") }), "The Pilot: nobody")
+    -- (one name said twice is one)
+    TestRunner:assertEqual(whoIs(here(person("Tobias Voss"), person("Elias Marsh")),
+        { rowOf(1, "The Pilot", "Tobias Voss", "tobias voss") }), "The Pilot: Tobias Voss")
+end)
+
+TestRunner:test("entriesOfRows: a main name here that two of one book go by is neither of them (B1026)", function()
+    local function captain(line)
+        return { type = "fiction", characters = { { name = "The Captain", background = line and { line } } } }
+    end
+    local voss, marsh = rowOf(1, "Tobias Voss", "the Captain"), rowOf(1, "Elias Marsh", "the Captain")
+    TestRunner:assertEqual(whoIs(captain(), { voss }), "Tobias Voss: The Captain", "that book's only captain")
+    TestRunner:assertEqual(whoIs(captain(), { voss, marsh }), "Tobias Voss: nobody, Elias Marsh: nobody")
+    TestRunner:assertEqual(whoIs(captain(), { voss, rowOf(1, "The Captain") }), "Tobias Voss: nobody, The Captain: The Captain",
+        "that book has a captain of the name itself")
+    TestRunner:assertEqual(whoIs(captain(), { voss, rowOf(2, "Elias Marsh", "the Captain") }),
+        "Tobias Voss: The Captain, Elias Marsh: The Captain", "each book's only captain: two books may name him apart")
+    -- The one who was joined before the other came
+    TestRunner:assertEqual(whoIs(captain({ source = "Vol 1", file = "/1", text = "Of Elias Marsh." }), { voss }),
+        "Tobias Voss: nobody", "the entry has another of that book's people already")
+    TestRunner:assertEqual(whoIs(captain({ source = "Vol 1", file = "/1", text = "Of Tobias Voss." }), { voss }),
+        "Tobias Voss: The Captain", "or him: a second run finds him again")
+    TestRunner:assertEqual(whoIs(captain({ source = "Vol 2", file = "/2", text = "Of Elias Marsh." }), { voss }),
+        "Tobias Voss: The Captain")
+end)
+
+TestRunner:test("entriesOfRows: families, a row of no category, a Never pair, entries on their way in (B1026)", function()
+    local data = { type = "fiction", characters = { person("Tobias Voss", "the Captain"), person("Elias Marsh", "the Pilot") },
+        lexicon = { { term = "Warden" } } }
+    local warden = rowOf(1, "the Warden", "Warden")
+    TestRunner:assertEqual(whoIs(data, { warden }), "the Warden: nobody", "a person is not this book's word")
+    warden.category = "lexicon"
+    TestRunner:assertEqual(whoIs(data, { warden }), "the Warden: Warden")
+    warden.category = nil
+    TestRunner:assertEqual(whoIs(data, { warden, rowOf(1, "Elias Marsh") }), "the Warden: Warden, Elias Marsh: Elias Marsh",
+        "a row from before categories were kept meets every entry")
+    local figure = rowOf(1, "Elias Marsh")
+    figure.category = "key_figures"
+    TestRunner:assertEqual(whoIs(data, { figure }), "Elias Marsh: Elias Marsh", "one family under two names")
+    local both = rowOf(1, "The Cabin Boy", "Tobias Voss", "Elias Marsh")
+    both.never_with = { "Tobias Voss" }
+    TestRunner:assertEqual(whoIs(data, { both }), "The Cabin Boy: Elias Marsh", "kept apart from the one: the other")
+    TestRunner:assertEqual(whoIs(data, { rowOf(1, "Petra Lund") }, { characters = { person("Petra Lund") } }),
+        "Petra Lund: Petra Lund", "one who arrives in this very answer is here")
+    TestRunner:assertEqual(whoIs({ type = "fiction" }, {}), "")
+end)
+
+TestRunner:test("populateDormant: whoever is not joined stands on the carried list, and a second run changes nothing (B1026)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local source = { type = "fiction", characters = {
+        { name = "Captain Voss", aliases = { "the Captain" }, description = "Drowned." },
+        { name = "Petra Lund", description = "Kept the orchard." } } }
+    for _idx, enrich in ipairs({ true, false }) do
+        local base = { type = "fiction", characters = { person("Elias Marsh", "the Captain"), person("Petra Lund") } }
+        local function carried()
+            local out = {}
+            for i, row in ipairs(base[XrayParser.DORMANT_KEY] or {}) do out[i] = row.name end
+            return table.concat(out, ", ")
+        end
+        local added, changed = XrayMerge.populateDormant(base, nil, source, "Vol 1", "/1", nil, nil, nil, enrich)
+        TestRunner:assertEqual(added .. "/" .. changed, enrich and "1/1" or "1/0")
+        TestRunner:assertEqual(carried(), "Captain Voss", "neither joined nor lost")
+        TestRunner:assertEqual(base.characters[1].background, nil, "nothing of his on the other captain's page")
+        TestRunner:assertEqual((base.characters[2].background or {})[1] ~= nil, enrich, "who is here gets what that book says")
+        added, changed = XrayMerge.populateDormant(base, nil, source, "Vol 1", "/1", nil, nil, nil, enrich)
+        TestRunner:assertEqual(added .. "/" .. changed, "0/0")
+    end
+end)
+
+TestRunner:test("findByIdentity, findDormantByIdentity: whether the two are surely one (B1026)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local data = { type = "fiction", characters = { person("Tobias Voss", "the Captain"), person("Elias Marsh", "the Captain") },
+        __dormant = { rowOf(1, "The Pilot", "the Steersman") } }
+    local function found(...)
+        local item, _key, _at, unsure = XrayParser.findByIdentity(data, { ... }, "characters")
+        return (item and item.name or "nobody") .. (unsure and "?" or "")
+    end
+    TestRunner:assertEqual(found("Elias Marsh", "the Captain"), "Elias Marsh")
+    TestRunner:assertEqual(found("Old Marsh", "Elias Marsh"), "Elias Marsh", "his main name, one of the other's")
+    TestRunner:assertEqual(found("The Boatswain", "the Captain"), "Tobias Voss?", "a nickname they share")
+    TestRunner:assertEqual(found("The Captain"), "Tobias Voss?", "two who go by it")
+    TestRunner:assertEqual(found("The Boatswain", "Tobias Voss", "Elias Marsh"), "Tobias Voss", "both names are his own")
+    local function carried(...)
+        local row, _at, unsure = XrayParser.findDormantByIdentity(data, { ... }, "characters")
+        return (row and row.name or "nobody") .. (unsure and "?" or "")
+    end
+    TestRunner:assertEqual(carried("The Steersman"), "The Pilot")
+    TestRunner:assertEqual(carried("The Boatswain", "the Steersman"), "The Pilot?")
 end)
 
 TestRunner:test("populateDormant: a source entry is already here only as an entry of its family", function()

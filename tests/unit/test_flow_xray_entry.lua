@@ -14,6 +14,9 @@
 --     lands on the kept entry
 --   * B1020: Link with a group member's entry… marks a later volume of the
 --     series and asks before its names are listed
+--   * B1026: Not the same as in another book…: where the row stands, its
+--     question, and what the entry gives back; who merely shares a nickname
+--     with an entry is neither "already linked" nor "already in this book"
 --   * B918: a long press on an entry's row in a list opens the entry's menu
 --     (the page's More… rows plus what the page has as buttons), in the
 --     middle of the screen, and what a row of it opens comes back to the list
@@ -424,11 +427,138 @@ TestRunner:test("a later volume says so and asks before its names are listed; an
         ui:tap(EARLIER, books())
         TestRunner:assertTrue(ui:has("Old Vael"), "kept apart: it can be linked after all: "
             .. table.concat(ui:texts(ui:top()), " | "))
+        -- one who merely shares a nickname with it is not it by that: the link would say so (B1026)
+        ActionCache.getNeverMergePairs = function() return {} end
+        entry(data, "characters", "Tamsin Vael").aliases = { "the Warden" }
+        ActionCache.getXrayCache = function()
+            return { result = '{"characters":[{"name":"Old Vael","aliases":["the Warden"]}]}' }
+        end
+        ui:tap(EARLIER, books())
+        TestRunner:assertTrue(ui:has("Old Vael"), table.concat(ui:texts(ui:top()), " | "))
     end)
     Groups.groupsFor, ActionCache.getXrayCache, ActionCache.heldBackLaterFiles = saved_groups, saved_cache, saved_held
     ActionCache.getNeverMergePairs = saved_never
     plugin._inBookGroup = nil
     if not ok then error(err, 0) end
+end)
+
+print("")
+print("  [Not the same as in another book… (B1026)]")
+
+-- An entry with lines from other books, whose X-Rays `others` holds by file
+local NOT_THE_SAME = "Not the same as in another book…"
+local function partHarness(elias, others, fn)
+    local names = { "getNeverMergePairs", "addNeverMergePair", "clearRemovedStub", "parsedXrayFor" }
+    local before = {}
+    for _idx, name in ipairs(names) do before[name] = ActionCache[name] end
+    local h = { pairs = {}, wanted = {} }
+    ActionCache.getNeverMergePairs = function() return h.pairs end
+    ActionCache.addNeverMergePair = function(_file, a, b) h.pairs[#h.pairs + 1] = { a, b } return true end
+    ActionCache.clearRemovedStub = function(_file, name) h.wanted[#h.wanted + 1] = name end
+    ActionCache.parsedXrayFor = function(file) return others[file] and { data = others[file] } or nil end
+    h.data = { type = "fiction", characters = { elias, { name = "Petra Lund", description = "Kept the orchard." } },
+        timeline = { { event = "The ferry sinks", significance = "x" } } }
+    h.b = browser(h.data, "/b/this.epub")
+    h.b._commitDormantOp = function(_self, apply_fn, text)
+        h.said = text
+        return apply_fn(h.data)
+    end
+    h.b._rebuildToDetail = function(_self, key, name) h.landed = key .. "/" .. name end
+    -- the entry as its page reads: names, and what each other book says
+    function h.told(item)
+        local out = { item.name, "[" .. table.concat(item.aliases or {}, ", ") .. "]" }
+        for _idx, b in ipairs(item.background or {}) do out[#out + 1] = b.source .. ": " .. b.text end
+        return table.concat(out, " ")
+    end
+    function h.carried()
+        local out = {}
+        for i, row in ipairs(h.data[XrayParser.DORMANT_KEY] or {}) do
+            out[i] = h.told(row) .. " (" .. row.source .. ": " .. row.description .. ")"
+        end
+        return table.concat(out, " | ")
+    end
+    local ok, err = pcall(fn, h)
+    for _idx, name in ipairs(names) do ActionCache[name] = before[name] end
+    if not ok then error(err, 0) end
+end
+local function line(n, text) return { source = "Vol " .. n, file = "/" .. n, text = text } end
+
+TestRunner:test("where an entry has a line from another book; the question names both, and the other one is carried again", function()
+    local elias = { name = "Elias Marsh", aliases = { "the Captain", "Captain Voss", "Old Voss" }, description = "A lieutenant.",
+        background = { line(1, "Drowned with the ferry.") } }
+    partHarness(elias, { ["/1"] = { type = "fiction", characters = {
+        { name = "Elias Marsh", description = "A cadet." },
+        { name = "Captain Voss", aliases = { "the Captain", "Old Voss" }, role = "Ferryman", description = "Drowned with the ferry." },
+    } } }, function(h)
+        local petra, event = h.data.characters[2], h.data.timeline[1]
+        TestRunner:assertTrue(not ui:has(NOT_THE_SAME, moreOf(h.b, petra, "characters")), "nothing of another book on her page")
+        TestRunner:assertTrue(not ui:has(NOT_THE_SAME, moreOf(h.b, event, "timeline")), "an event is nobody")
+        h.b.scope = { label = "Chapter 1" }
+        TestRunner:assertTrue(not ui:has(NOT_THE_SAME, moreOf(h.b, elias, "characters")), "not from a section's view")
+        h.b.scope = nil
+        -- (added by hand from the carried list: he is that book's, and goes back there)
+        promoted = { ["elias marsh"] = "Elias Marsh" }
+        local by_hand = moreOf(h.b, elias, "characters")
+        promoted = {}
+        TestRunner:assertTrue(ui:has("Move back to carried list", by_hand) and not ui:has(NOT_THE_SAME, by_hand))
+
+        local popup = moreOf(h.b, elias, "characters")
+        TestRunner:assertTrue(ui:has(NOT_THE_SAME, popup), table.concat(ui:texts(popup), " | "))
+        ui:tap(NOT_THE_SAME, popup)
+        TestRunner:assertEqual(ui:top().text, 'Keep "Elias Marsh" apart from "Captain Voss" in Vol 1?\n\n'
+            .. "What Vol 1 says is taken off this entry, with the names that came with it, and goes back to the carried list. "
+            .. "The two stay separate until you link them there.", "the one whose text it is, not the one of his name")
+        ui:tap("Cancel")
+        TestRunner:assertEqual(#h.pairs .. h.told(elias), "0Elias Marsh [the Captain, Captain Voss, Old Voss] Vol 1: Drowned with the ferry.")
+        ui:tap(NOT_THE_SAME, moreOf(h.b, elias, "characters"))
+        ui:tap("Keep apart")
+        TestRunner:assertEqual(h.told(elias), "Elias Marsh [the Captain]")
+        TestRunner:assertEqual(h.carried(), "Captain Voss [the Captain, Old Voss] (Vol 1: Drowned with the ferry.)")
+        TestRunner:assertEqual(table.concat(h.pairs[1], "/") .. " " .. table.concat(h.wanted, ","), "Captain Voss/Elias Marsh Captain Voss")
+        TestRunner:assertEqual(h.said, '"Elias Marsh" and "Captain Voss" will stay separate')
+        TestRunner:assertEqual(h.landed, "characters/Elias Marsh", "his page again")
+        TestRunner:assertTrue(not ui:has(NOT_THE_SAME, moreOf(h.b, elias, "characters")), "and the row is gone")
+    end)
+end)
+
+TestRunner:test("of several books: which one is asked first; what came along with that one goes too, the rest stays", function()
+    -- Vol 3's captain has Vol 1's line of him too; Vol 2's Elias is the lieutenant himself
+    local elias = { name = "Elias Marsh", aliases = { "the Captain", "Captain Voss" }, description = "A lieutenant.",
+        background = { line(3, "Remembered in a song."), line(1, "Drowned with the ferry."), line(2, "A cadet.") } }
+    partHarness(elias, {
+        ["/3"] = { type = "fiction", characters = { { name = "Captain Voss", aliases = { "the Captain" }, description = "Remembered in a song.",
+            background = { line(1, "Drowned with the ferry.") } } } },
+        ["/2"] = { type = "fiction", characters = { { name = "Elias Marsh", description = "A cadet." } } },
+    }, function(h)
+        ui:tap(NOT_THE_SAME, moreOf(h.b, elias, "characters"))
+        TestRunner:assertEqual(ui:top().title, '"Elias Marsh" is not the same as:')
+        TestRunner:assertEqual(table.concat(ui:texts(ui:top()), " | "), "Captain Voss (Vol 3) | Elias Marsh (Vol 1)",
+            "Vol 1's X-Ray is gone: its line goes by the entry's own name, as the one of Vol 2 does")
+        ui:tap("Captain Voss (Vol 3)")
+        ui:tap("Keep apart")
+        TestRunner:assertEqual(h.told(elias), "Elias Marsh [the Captain] Vol 2: A cadet.")
+        TestRunner:assertEqual(h.carried(),
+            "Captain Voss [the Captain] Vol 1: Drowned with the ferry. (Vol 3: Remembered in a song.)")
+    end)
+end)
+
+TestRunner:test("two of one name: the other book's is said to be somebody else, here and in every look at that book", function()
+    local mishal = { name = "Mishal", aliases = { "the girl" }, description = "A princess.", background = { line(1, "Sells tea.") } }
+    local vol1 = { type = "fiction", characters = { { name = "Mishal", description = "Sells tea." }, { name = "Mishal Akhtar", aliases = { "Mishal" } } } }
+    partHarness(mishal, { ["/1"] = vol1 }, function(h)
+        ui:tap(NOT_THE_SAME, moreOf(h.b, mishal, "characters"))
+        TestRunner:assertTrue(ui:top().text:find('Keep "Mishal" apart from "Mishal" in Vol 1?', 1, true) == 1, ui:top().text)
+        ui:tap("Keep apart")
+        TestRunner:assertEqual(h.told(mishal) .. " | " .. h.carried(), "Mishal [the girl] | Mishal [] (Vol 1: Sells tea.)")
+        TestRunner:assertEqual(#XrayParser.wakeDormant(h.data, { never_pairs = h.pairs }), 0, "an update leaves the two alone")
+        ActionCache.parsedXrayFor = function(file) return { data = file == "/1" and vol1 or h.data } end
+        local names = { "Mishal", "the girl" }
+        local found = ActionCache.sameEntryFinder("/b/this.epub", names)(vol1, "characters")
+        TestRunner:assertEqual(found and found.name, "Mishal Akhtar", "nor is that book's Mishal him, but one she may be is")
+        found = ActionCache.sameEntryFinder("/b/this.epub", names, h.data, true)({ type = "fiction",
+            characters = { { name = "Mishal", tag = "before" } } }, "characters")
+        TestRunner:assertEqual(found and found.tag, "before", "an older version of this book's own X-Ray: she is she")
+    end)
 end)
 
 print("")
@@ -1514,6 +1644,21 @@ local function run(h, fn)
     if not ok then error(err, 0) end
 end
 
+TestRunner:test("after an edit the entry's page comes back with its place in the list (B1026)", function()
+    local h = connectionsHarness()
+    run(h, function()
+        local b = h.b
+        package.loaded["koassistant.ui.list_rows"].perPage = function() return 10 end
+        b:_dismissDetail(h.page)
+        -- (what a rename, a merge, a link and a parting end with)
+        b:_rebuildToDetail("characters", "Tamsin Vael")
+        TestRunner:assertEqual(ui:top().title, "Cast · 1 of 7")
+        TestRunner:assertEqual(pageRows(ui:top())[2], "← Cast | ◀ | ▶ | More…")
+        ui:top():onClose()
+        TestRunner:assertEqual(b.menu.title, "Cast (7 + 8)", "over its list")
+    end)
+end)
+
 TestRunner:test("the page: the reader's buttons over the fixed row, and back says where it goes", function()
     local h = connectionsHarness()
     run(h, function()
@@ -1842,6 +1987,51 @@ TestRunner:test("another book's entry: a name in it opens that book's entry over
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("another book's entry: already in this book, on its carried list, or to be added, by the carry's own rule (B1026)", function()
+    local h = connectionsHarness()
+    local had_dialogs = package.loaded["koassistant.ui.dialogs"]
+    package.loaded["koassistant.ui.dialogs"] = nil
+    local saved_live, saved_never = ActionCache.getXrayCache, ActionCache.getNeverMergePairs
+    local here, never = nil, {}
+    ActionCache.getXrayCache = function(file) return file == "/koamock/1" and { result = "{}" } or { result = here } end
+    ActionCache.getNeverMergePairs = function() return never end
+    local ok, err = pcall(runTapping, h, function()
+        local Dialogs = require("koassistant.ui.dialogs")
+        local XrayCard = require("koassistant.xray.xray_card")
+        h.b:_dismissDetail(h.page)
+        local people = { { name = "Captain Voss", aliases = { "the Captain" }, description = "Drowned." },
+            { name = "Elias Marsh", description = "A cadet." }, { name = "The Pilot", aliases = { "the Captain" }, description = "Steers." } }
+        local book = { file = "/koamock/1", title = "The Lantern", direction = "earlier", data = { characters = people } }
+        local function said(i, json)
+            here = json
+            Dialogs.showPredecessorEntity{ ui = {}, plugin = plugin, config = { features = features }, document_path = "/b/this.epub",
+                hit = XrayCard.memberHit(book, { item = people[i], category_key = "characters", category_label = "Cast" }) }
+            local page = ui:top()
+            local out
+            for _idx, text in ipairs({ "Already in this book's X-Ray", "Already on this book's carried list", "Add to this book's carried list" }) do
+                if ui:has(text, page) then out = (out and out .. " + " or "") .. text end
+            end
+            ui:tap("Close", page)
+            return out
+        end
+        local ELIAS = '{"characters":[{"name":"Elias Marsh","aliases":["the Captain"],"description":"x"}]%s}'
+        TestRunner:assertEqual(said(2, ELIAS:format("")), "Already in this book's X-Ray", "the same main name")
+        TestRunner:assertEqual(said(1, ELIAS:format("")), "Add to this book's carried list", "a nickname they share")
+        TestRunner:assertEqual(said(1, '{"characters":[{"name":"The Captain","description":"x"}]}'), "Add to this book's carried list",
+            "two of that book go by the name: which of them he is, nobody knows")
+        TestRunner:assertEqual(said(1, ELIAS:format(',"__dormant":[{"name":"Captain Voss","category":"characters","source":"The Lantern","description":"x"}]')),
+            "Already on this book's carried list")
+        TestRunner:assertEqual(said(1, ELIAS:format(',"__dormant":[{"name":"The Pilot","aliases":["the Captain"],"category":"characters","source":"The Lantern","description":"x"}]')),
+            "Add to this book's carried list", "the one on the list merely shares the nickname")
+        never = { { "Elias Marsh", "Elias Marsh" } }
+        TestRunner:assertEqual(said(2, ELIAS:format("")), "Add to this book's carried list", "the reader says he is another of the name")
+        TestRunner:assertEqual(people[2].never_with, nil, "that book's X-Ray is only read")
+    end)
+    ActionCache.getXrayCache, ActionCache.getNeverMergePairs = saved_live, saved_never
+    package.loaded["koassistant.ui.dialogs"] = had_dialogs
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("More…: what the page does not show; the page's settings are in its gear, and a change draws it again", function()
     local panels = {}
     plugin.showFeaturePanel = function(_self, id, opts) panels[#panels + 1] = { id = id, opts = opts } end
@@ -1872,7 +2062,8 @@ TestRunner:test("More…: what the page does not show; the page's settings are i
             for _j, button in ipairs(row) do TestRunner:assertEqual(button.align, "left", button.text) end
         end
         TestRunner:assertEqual(table.concat(ui:texts(more), " | "),
-            "AI Wiki | Illustrate… | Edit this entry: | Names and matching… | Look in pictures… | Merge with another entry…",
+            "AI Wiki | Illustrate… | Edit this entry: | Names and matching… | Look in pictures… | Merge with another entry…"
+                .. " | Not the same as in another book…",
             "no row for what the page shows as a button, and no Cancel: a tap outside closes it")
         ui:tapOutside()
         -- the gear: the X-Ray's settings, the list of the page's buttons, how it offers its connections

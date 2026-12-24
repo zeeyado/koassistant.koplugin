@@ -345,6 +345,37 @@ TestRunner:test("a checkpoint installed: of two entries of one name each keeps i
     ActionCache.setUserAliases(DOC_PATH, {})
 end)
 
+TestRunner:test("a checkpoint built before the reader parted two: installed, they stay apart (B1026)", function()
+    wipe()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local function millers(with_line)
+        local data = twoTobins(20, true)
+        data.characters[3].aliases = with_line and { "the miller", "Tobin Hale" } or { "the miller" }
+        data.characters[3].background = with_line
+            and { { source = "Book One", file = "/b/one.epub", text = "He burned his own mill." } } or nil
+        return data
+    end
+    local live = millers(true)
+    local rows = XrayParser.rowsOfLines(live.characters[3], "characters", function()
+        return { characters = { { name = "Tobin Hale", aliases = { "Tobin" }, description = "He burned his own mill." } } }
+    end)
+    TestRunner:assertEqual(#rows, 1)
+    ActionCache.addNeverMergePair(DOC_PATH, rows[1].name, "Tobin")
+    TestRunner:assertTrue(XrayParser.partFrom(live, rows[1], ActionCache.getNeverMergePairs(DOC_PATH)), "parted")
+    ActionCache.setXrayCache(DOC_PATH, XrayParser.serialize(live), 0.2, { timestamp = 1700000070 })
+    -- (the checkpoint knows nothing of that: it holds the line and the name)
+    ActionCache.promoteXrayLadderRung(DOC_PATH,
+        { result = XrayParser.serialize(millers(true)), progress_decimal = 0.3, timestamp = 1700000080 }, 0, { manual = false })
+    local raw = ActionCache.getXrayCache(DOC_PATH).result
+    local installed = XrayParser.parse(raw)
+    TestRunner:assertEqual(linesOf(raw), "", "the entry keeps nothing of the other one")
+    TestRunner:assertEqual(table.concat(installed.characters[3].aliases, ", "), "the miller", "nor that one's name")
+    TestRunner:assertEqual(#installed.__dormant, 1)
+    TestRunner:assertEqual(installed.__dormant[1].name .. ": " .. tostring(installed.__dormant[1].description),
+        "Tobin Hale: He burned his own mill.", "who waits on the carried list")
+    ActionCache.setUserAliases(DOC_PATH, {})
+end)
+
 TestRunner:test("back to a checkpoint from before the second one: his history and his new name are not the first one's", function()
     wipe()
     local XrayParser = require("koassistant.xray.xray_parser")

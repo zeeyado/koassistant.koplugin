@@ -5699,6 +5699,9 @@ end
 --- @param never_pairs table ActionCache.getNeverMergePairs output
 --- @param names table The entry's names, its main name first
 --- @return table|nil set Lowercased names; nil: nothing is kept apart from it
+--- @return table|nil mains Their main names, one that the entry has too among
+---   them (B1026: the Mishal of another book is not this one): whose main name
+---   it is in another book is not it
 function XrayParser.namesKeptApart(data, never_pairs, names)
     local main = type(names) == "table" and type(names[1]) == "string" and names[1]:lower()
     if not main then return nil end
@@ -5709,8 +5712,11 @@ function XrayParser.namesKeptApart(data, never_pairs, names)
         if other then others[other] = others[other] or not pair.entries_only end
     end
     if next(others) == nil then return nil end
-    local set = {}
-    for name in pairs(others) do set[name] = true end
+    local set, mains = {}, {}
+    for name, of_a_row in pairs(others) do
+        set[name] = true
+        mains[name] = of_a_row or nil
+    end
     -- (a row of the name is kept apart too, unless the pair is of two entries)
     local function learn(name, aliases, is_row)
         if type(name) ~= "string" then return end
@@ -5735,7 +5741,7 @@ function XrayParser.namesKeptApart(data, never_pairs, names)
     for _idx, name in ipairs(names) do
         if type(name) == "string" then set[name:lower()] = nil end
     end
-    return next(set) ~= nil and set or nil
+    return next(set) ~= nil and set or nil, next(mains) ~= nil and mains or nil
 end
 
 -- Whether a carried row is kept apart from the thing of this main name
@@ -5747,7 +5753,6 @@ local function keptApart(stub, name)
     end
     return false
 end
-XrayParser.keptApart = keptApart
 
 --- Write on each carried row whom the reader keeps it apart from
 --- (`never_with`, main names): a read folds the list and knows no pairs, so
@@ -5862,6 +5867,126 @@ function XrayParser.giveBack(data, never_pairs)
                 end
             end
         end
+    end
+    return changed
+end
+
+--- Whom an entry's lines from other books are of, as carried rows made from
+--- those lines (B1026: "Not the same as in another book…"). Who a line is of
+--- is looked up in the X-Ray it was taken from as that is now: the one whose
+--- text it is, else (the text has changed since, or an AI merge worded the
+--- line) who goes by this entry's names there. Where that says nobody, the
+--- line goes by this entry's own name. One row a name: the first line of that
+--- name is what the row says, the others and what came along with them (lines
+--- the one there has from books before it) stand behind it. Pure.
+--- @param item table The entry
+--- @param cat_key string Its category
+--- @param xray_of function(file) -> that book's X-Ray, parsed, or nil
+--- @return table rows Array of { name, aliases, category, role, source, file,
+---   description, background }, in the order of the lines
+function XrayParser.rowsOfLines(item, cat_key, xray_of)
+    local own_name = XrayParser.getItemName(item, cat_key)
+    local names, lines = { own_name }, {}
+    for _idx, a in ipairs(XrayParser.otherNames(item)) do names[#names + 1] = a end
+    for _idx, b in ipairs(ensure_array(item.background) or {}) do
+        if type(b) == "table" and type(b.text) == "string" and b.text ~= ""
+                and type(b.source) == "string" and b.source ~= "" then
+            lines[#lines + 1] = b
+        end
+    end
+    local function whoseLine(line)
+        local there = line.file and xray_of(line.file)
+        if type(there) ~= "table" then return nil end
+        local family = XrayParser.CATEGORY_FAMILY[cat_key] or cat_key
+        for _idx, cat in ipairs(XrayParser.getCategories(there)) do
+            local of_family = (XrayParser.CATEGORY_FAMILY[cat.key] or cat.key) == family
+            for _idx2, other in ipairs(of_family and type(cat.items) == "table" and cat.items or {}) do
+                if type(other) == "table" and XrayEntry.plainText(other, cat.key) == line.text then
+                    return other, cat.key
+                end
+            end
+        end
+        return XrayParser.findByIdentity(there, names, cat_key)
+    end
+    local rows, of_name = {}, {}
+    local function addLine(row, line)
+        if row.first == line then return end
+        for _idx, b in ipairs(row.background or {}) do
+            if b == line then return end
+        end
+        row.background = row.background or {}
+        row.background[#row.background + 1] = line
+    end
+    for _idx, line in ipairs(lines) do
+        local other, other_key = whoseLine(line)
+        local name = other and XrayParser.getItemName(other, other_key) or own_name
+        local row = of_name[name:lower()]
+        if row then
+            addLine(row, line)
+        else
+            row = { name = name, category = other and other_key or cat_key, source = line.source,
+                file = line.file, description = line.text, first = line }
+            of_name[name:lower()] = row
+            rows[#rows + 1] = row
+        end
+        if other then
+            row.role = row.role or type(other.role) == "string" and other.role ~= "" and other.role or nil
+            local has = { [name:lower()] = true }
+            for _idx2, a in ipairs(row.aliases or {}) do has[a:lower()] = true end
+            for _idx2, a in ipairs(XrayParser.otherNames(other)) do
+                if not has[a:lower()] then
+                    has[a:lower()] = true
+                    row.aliases = row.aliases or {}
+                    row.aliases[#row.aliases + 1] = a
+                end
+            end
+            for _idx2, b in ipairs(ensure_array(other.background) or {}) do
+                for _idx3, l in ipairs(lines) do
+                    if type(b) == "table" and b.text == l.text
+                            and (b.source == l.source or (b.file ~= nil and b.file == l.file)) then
+                        addLine(row, l)
+                    end
+                end
+            end
+        end
+    end
+    for _idx, row in ipairs(rows) do row.first = nil end
+    return rows
+end
+
+--- The reader says that an entry is not who some of its lines from other
+--- books are of (B1026): that one goes on the carried list, a row of its own
+--- again, and the entry gives back what came with it (giveBack). A row of the
+--- name that is there already keeps its own words and takes the lines of the
+--- books it says nothing of. Mutates.
+--- @param data table Parsed X-Ray
+--- @param row table One of rowsOfLines'
+--- @param never_pairs table The book's Never pairs, the two among them
+--- @return boolean changed False: the entry had nothing of that row (any more)
+function XrayParser.partFrom(data, row, never_pairs)
+    if type(data) ~= "table" or type(row) ~= "table" then return false end
+    local ledger = data[XrayParser.DORMANT_KEY]
+    if type(ledger) ~= "table" then
+        ledger = {}
+        data[XrayParser.DORMANT_KEY] = ledger
+    end
+    local at = #ledger + 1
+    for i, stub in ipairs(ledger) do
+        if type(stub) == "table" and type(stub.name) == "string" and stub.name:lower() == row.name:lower()
+                and rowFamily(stub) == rowFamily(row) then
+            at = i
+            break
+        end
+    end
+    local there = ledger[at]
+    ledger[at] = row
+    local changed = XrayParser.giveBack(data, never_pairs) > 0
+    if there then
+        local has = { { source = there.source, file = there.file } }
+        for _idx, b in ipairs(ensure_array(there.background) or {}) do has[#has + 1] = b end
+        there.background = XrayParser.mergeBackground(there.background, stubBackgroundAdditions(row, has))
+        there.never_with = row.never_with
+        ledger[at] = there
     end
     return changed
 end
@@ -6068,101 +6193,169 @@ function XrayParser.foldLedger(data, never_pairs)
     return folded
 end
 
---- Fold carried stubs onto the ACTIVE entities they name: the shared middle
---- of the wake-pass and of the seed's enrichment of entries already in this
---- book. Fill-gaps-only background (an existing line from the same source
---- book wins), the stub's names join the entity's aliases. Mutates the
---- entities only, never the ledger. An entry the reader keeps a stub apart
---- from is no match for it, under whatever name they meet (B580); the stub's
---- next name is tried. Of several who fit, the strongest claim decides, not who
---- stands first (B1033): the entry of the stub's own name, then one that lists
---- it, then one whose name the stub lists, then a name the two share. Pure.
---- @param data table Parsed X-Ray
---- @param stubs table Array of stubs
---- @param strict boolean|nil A NAME must be on one side of the match (the
----   stub's name equals the entity's name or alias, or a stub alias equals
----   the entity's name), never alias to alias: two people sharing a nickname
----   or a one-character alias are not one person (the ledger fold's rule).
---- @return table woken Array of { name, source }
---- @return table remaining The stubs that matched no entity
---- @return number changed Entities that actually gained a line or a name
-local function wakeStubsOnto(data, stubs, strict)
-    local woken, changed = {}, 0
-    -- name/alias (lowercased) → active item
-    -- Round 26: matching is FAMILY-SCOPED. It used to be a single flat
-    -- name→item map over every category, so a dormant CHARACTER woke into a
-    -- LEXICON entry that merely shared its name ("Keeper", device corpus) —
-    -- the term absorbed a person's history and the real person got nothing.
-    -- Within a family the drift is real and must still bridge (a figure is
-    -- `characters` in a novel and `key_figures` in a companion volume).
-    local lookup, family_lookup = {}, {}
-    -- Entity NAMES only (no aliases), for the strict rule
-    local name_lookup, family_names = {}, {}
-    local main_of = {} -- active item → its main name
-    local function learn(key, item, family, is_name)
-        if type(key) ~= "string" or key == "" then return end
-        local norm = key:lower()
-        if lookup[norm] == nil then lookup[norm] = item end
-        if is_name and name_lookup[norm] == nil then name_lookup[norm] = item end
-        if family then
-            family_lookup[family] = family_lookup[family] or {}
-            if family_lookup[family][norm] == nil then family_lookup[family][norm] = item end
-            if is_name then
-                family_names[family] = family_names[family] or {}
-                if family_names[family][norm] == nil then family_names[family][norm] = item end
-            end
-        end
-    end
-    local others = {} -- (every main name is learned before any other name)
+--- The entries of another book's X-Ray as rows for entriesOfRows, when only the
+--- names are asked about: all of them, since one may be who another merely
+--- shares a nickname with (hence a text and a source for each: one book). Pure.
+--- @param data table That X-Ray, parsed
+--- @return table rows Array of { name, aliases, category, item = the entry, ... }
+function XrayParser.entriesAsRows(data)
+    local rows = {}
     for _idx, cat in ipairs(XrayParser.getCategories(data)) do
-        if type(cat.items) == "table" then
-            -- Round 27: an unmapped category is its OWN family, so the ledger's
-            -- new non-entity stubs (themes, findings, arguments — full
-            -- inclusion) can only wake inside their own category instead of
-            -- falling through to the flat map, which is the same cross-category
-            -- bug round 26 fixed for "Keeper". Mapped families still bridge
-            -- their synonyms (characters ↔ key_figures).
-            local family = XrayParser.CATEGORY_FAMILY[cat.key] or cat.key
-            for _idx2, item in ipairs(cat.items) do
+        if XrayParser.kindOf(cat.key) == "entry" then
+            for _idx2, item in ipairs(type(cat.items) == "table" and cat.items or {}) do
                 if type(item) == "table" then
-                    main_of[item] = XrayParser.getItemName(item, cat.key)
-                    learn(main_of[item], item, family, true)
-                    if type(item.aliases) == "table" then others[#others + 1] = { item = item, family = family } end
+                    rows[#rows + 1] = { name = XrayParser.getItemName(item, cat.key),
+                        aliases = XrayParser.otherNames(item), category = cat.key,
+                        description = "-", source = "-", item = item }
                 end
             end
         end
     end
-    for _idx, o in ipairs(others) do
-        for _idx2, alias in ipairs(o.item.aliases) do learn(alias, o.item, o.family) end
+    return rows
+end
+
+--- Whom of an X-Ray's entries each carried row is, by their names (B1026):
+--- THE one decision, for the wake-pass, for the free seed and for what counts
+--- as already here. A wrong join tells a reader something false about a person,
+--- a missing one costs a tap: the carried list offers the pairs it leaves
+--- (XrayDedup.findCarriedMatches). So a MAIN name has to be on one side, the
+--- row's or the entry's; a nickname the two merely share joins nobody. The
+--- strongest claim decides, not who stands first (B1033): the entry of the
+--- row's own name, then one that lists it, then one whose main name is a
+--- nickname of the row. Where two entries fit alike it is the one that has
+--- history from the row's book already, else nobody. And the last claim holds
+--- only while the row's book knows nobody else who is that entry, or may be
+--- ("the Captain" here, two men called so there): another of its rows, or the
+--- one whose history the entry has.
+--- Rows stay in their family (round 26: a dormant CHARACTER woke into a LEXICON
+--- entry that merely shared its name, "Keeper"; the synonyms still bridge,
+--- `characters` in a novel and `key_figures` in a companion volume), a category
+--- of no family is its own (round 27: a theme meets themes alone), and a row
+--- with no category recorded (from before the ledger kept them) meets every
+--- entry. One the reader keeps a row apart from is nobody for it (B580). Pure.
+--- @param data table Parsed X-Ray
+--- @param rows table Array of carried rows
+--- @param arriving table|nil Entries on their way into it, asked too:
+---   { [category_key] = { entry, ... } }
+--- @return table whose { [i] = the entry the i-th row is }; none: nobody
+--- @return table known { [every name of an entry, lowercased] = true }
+function XrayParser.entriesOfRows(data, rows, arriving)
+    local ANY = {} -- (what a row with no category looks in: every family)
+    local function familyOf(row)
+        local cat = type(row.category) == "string" and row.category ~= "" and row.category
+        return cat and (XrayParser.CATEGORY_FAMILY[cat] or cat) or ANY
     end
-    local remaining = {}
-    for _idx, stub in ipairs(stubs) do
-        local hit
-        if type(stub) == "table" then
-            -- A stub that knows its category may only wake inside its family
-            -- (or, unmapped, inside that category); one with no category
-            -- recorded (pre-ledger writes) keeps the flat match
-            local stub_cat = type(stub.category) == "string" and stub.category ~= ""
-                and stub.category or nil
-            local stub_family = stub_cat
-                and (XrayParser.CATEGORY_FAMILY[stub_cat] or stub_cat) or nil
-            local scope = stub_family and (family_lookup[stub_family] or {}) or lookup
-            local function match(where, name)
-                local item = type(name) == "string" and name ~= "" and where[name:lower()] or nil
-                return item and not keptApart(stub, main_of[item]) and item or nil
+    local anywhere = false
+    for _idx, row in ipairs(rows) do
+        anywhere = anywhere or type(row) == "table" and familyOf(row) == ANY
+    end
+    local mains, others, main_of, known = {}, {}, {}, {}
+    local function learn(index, family, name, item)
+        if type(name) ~= "string" or name == "" then return end
+        local low = name:lower()
+        known[low] = true
+        for _idx, key in ipairs(anywhere and { family, ANY } or { family }) do
+            index[key] = index[key] or {}
+            local holders = index[key][low] or {}
+            index[key][low] = holders
+            if holders[#holders] ~= item then holders[#holders + 1] = item end
+        end
+    end
+    local function learnAll(cat_key, items)
+        local family = XrayParser.CATEGORY_FAMILY[cat_key] or cat_key
+        for _idx, item in ipairs(type(items) == "table" and items or {}) do
+            if type(item) == "table" then
+                main_of[item] = XrayParser.getItemName(item, cat_key)
+                learn(mains, family, main_of[item], item)
+                for _idx2, alias in ipairs(type(item.aliases) == "table" and item.aliases or {}) do
+                    learn(others, family, alias, item)
+                end
             end
-            hit = match(scope, stub.name)
-            if type(stub.aliases) == "table" then
-                -- A stub alias meets entity names, then (the wake, not strict)
-                -- entity aliases
-                local names_only = stub_family and (family_names[stub_family] or {}) or name_lookup
-                for _pass, where in ipairs(strict and { names_only } or { names_only, scope }) do
-                    for _idx2, alias in ipairs(stub.aliases) do
-                        hit = hit or match(where, alias)
+        end
+    end
+    for _idx, cat in ipairs(XrayParser.getCategories(data)) do learnAll(cat.key, cat.items) end
+    for cat_key, items in pairs(arriving or {}) do learnAll(cat_key, items) end
+
+    -- What an entry has from the book a row is filed under
+    local function lineFrom(item, row)
+        for _idx, b in ipairs(type(item.background) == "table" and item.background or {}) do
+            if type(b) == "table" and (b.file ~= nil and b.file == row.file
+                    or b.source ~= nil and b.source == row.source) then
+                return b
+            end
+        end
+    end
+    -- The book a row is an entry of (one that says nothing of its own is none:
+    -- XrayMerge.carryActiveBackground)
+    local function bookOf(row)
+        return type(row.description) == "string" and row.description ~= "" and (row.file or row.source) or nil
+    end
+    -- By the row's own name: known at once. By a nickname of it: only once
+    -- every row has been asked, `claims` = how many of a book an entry may be
+    local whose, may_be, claims = {}, {}, {}
+    for i, row in ipairs(rows) do
+        if type(row) == "table" then
+            local family = familyOf(row)
+            local function find(index, name)
+                local found = {}
+                for _idx, item in ipairs(type(name) == "string" and index[family]
+                        and index[family][name:lower()] or {}) do
+                    if not keptApart(row, main_of[item]) then found[#found + 1] = item end
+                end
+                for _idx, item in ipairs(#found > 1 and found or {}) do
+                    if lineFrom(item, row) then return { item } end
+                end
+                return found
+            end
+            local fits = find(mains, row.name)
+            if #fits == 0 then fits = find(others, row.name) end
+            if #fits == 1 then
+                whose[i] = fits[1]
+            elseif #fits == 0 then
+                local listed = {}
+                for _idx, alias in ipairs(type(row.aliases) == "table" and row.aliases or {}) do
+                    for _idx2, item in ipairs(find(mains, alias)) do
+                        if not listed[item] then
+                            listed[item] = true
+                            fits[#fits + 1] = item
+                        end
                     end
                 end
+                if #fits == 1 then may_be[i] = fits[1] end
+            end
+            local book = bookOf(row)
+            for _idx, item in ipairs(book and fits or {}) do
+                claims[item] = claims[item] or {}
+                claims[item][book] = (claims[item][book] or 0) + 1
             end
         end
+    end
+    for i, item in pairs(may_be) do
+        local row = rows[i]
+        local book = bookOf(row)
+        local line = book and lineFrom(item, row)
+        if not book or claims[item][book] == 1 and (not line or line.text == row.description) then
+            whose[i] = item
+        end
+    end
+    return whose, known
+end
+
+--- Fold carried stubs onto the ACTIVE entities they are (entriesOfRows): the
+--- shared middle of the wake-pass and of the seed's enrichment of entries
+--- already in this book. Fill-gaps-only background (an existing line from the
+--- same source book wins), the stub's names join the entity's aliases.
+--- Mutates the entities only, never the ledger. Pure.
+--- @param data table Parsed X-Ray
+--- @param stubs table Array of stubs
+--- @return table woken Array of { name, source }
+--- @return table remaining The stubs that are nobody here
+--- @return number changed Entities that actually gained a line or a name
+local function wakeStubsOnto(data, stubs)
+    local woken, remaining, changed = {}, {}, 0
+    local whose, known = XrayParser.entriesOfRows(data, stubs)
+    for i, stub in ipairs(stubs) do
+        local hit = whose[i]
         if hit then
             local gained = false
             local additions = stubBackgroundAdditions(stub, hit.background)
@@ -6174,11 +6367,11 @@ local function wakeStubsOnto(data, stubs, strict)
             local function foldAlias(name)
                 if type(name) ~= "string" or name == "" then return end
                 local norm = name:lower()
-                if lookup[norm] ~= nil then return end -- known name (this or another entity)
+                if known[norm] then return end -- (this or another entity's)
                 local arr = ensure_array(hit.aliases) or {}
                 arr[#arr + 1] = name
                 hit.aliases = arr
-                lookup[norm] = hit
+                known[norm] = true
                 gained = true
             end
             foldAlias(stub.name)
@@ -6227,20 +6420,17 @@ end
 --- The free carry for entries ALREADY in this book (B394 slice 3): what an
 --- earlier book says about an entity this book holds too is attached as a
 --- labeled background line, exactly as the wake-pass does for an entity that
---- arrives later. `stubs` are transient rows in the ledger's shape (never
---- stored); the ones matching no entity are ignored (the seed parks them).
+--- arrives later. `stubs` are transient rows in the ledger's shape.
 --- Fill-gaps-only per source book, so a re-seed adds nothing and a line an
---- AI merge wrote for that book is never replaced. Stricter than the wake:
---- a name must be on one side of the match, because this runs over every
---- entry two books share, where an alias-to-alias match would attach one
---- person's history to another. Pure.
+--- AI merge wrote for that book is never replaced. Pure.
 --- @param data table Parsed X-Ray (its entities are mutated)
 --- @param stubs table Array of { name, aliases, category, description, source, file, background }
 --- @return number changed Entities that gained a line or a name
+--- @return table remaining The rows that are nobody here (the seed carries them)
 function XrayParser.enrichFromStubs(data, stubs)
-    if type(data) ~= "table" or type(stubs) ~= "table" or #stubs == 0 then return 0 end
-    local _woken, _remaining, changed = wakeStubsOnto(data, stubs, true)
-    return changed
+    if type(data) ~= "table" or type(stubs) ~= "table" or #stubs == 0 then return 0, {} end
+    local _woken, remaining, changed = wakeStubsOnto(data, stubs)
+    return changed, remaining
 end
 
 --- The carried ledger grouped under THIS X-Ray's own categories (#116, B393):
@@ -6302,6 +6492,7 @@ end
 --- @param main string|nil The first of them, the main name, lowercased
 --- @return number|nil 1 = the same main name; 2 = the main name of one is another
 ---   name of the other; 3 = another name they share; nil = none
+--- @return boolean|nil theirs Of a claim of 2: the other name is the entry's
 local function nameClaim(wanted, main, name, aliases)
     local own = type(name) == "string" and name:lower() or nil
     if own and own == main then return 1 end
@@ -6309,7 +6500,7 @@ local function nameClaim(wanted, main, name, aliases)
     local claim
     for _idx, alias in ipairs(type(aliases) == "table" and aliases or {}) do
         local low = type(alias) == "string" and alias:lower() or nil
-        if low and low == main then return 2 end
+        if low and low == main then return 2, true end
         if low and wanted[low] then claim = 3 end
     end
     return claim
@@ -6361,8 +6552,15 @@ end
 --- @param home function|nil Returns the X-Ray the source item is in, parsed: who
 ---   is somebody else there is not it either (isAnothers). Asked only where the
 ---   main names differ
+--- @param apart_mains table|nil Their main names (namesKeptApart's second
+---   value), for a search in another book: whose main name one of them is is
+---   not it, though it is the source item's own (B1026)
 --- @return table|nil item, string|nil category_key, number|nil index
-function XrayParser.findByIdentity(data, names, preferred_category, apart, home)
+--- @return boolean|nil unsure True when the two merely share a nickname, or when
+---   another one here fits as well (the first is returned): a place to go to,
+---   but whoever says that the two are one, or shows the text of the one as
+---   the other's, leaves it out (B1026: entriesOfRows' rule)
+function XrayParser.findByIdentity(data, names, preferred_category, apart, home, apart_mains)
     if type(data) ~= "table" or type(names) ~= "table" or #names == 0 then return nil end
     local wanted = {}
     for _idx, n in ipairs(names) do
@@ -6370,17 +6568,27 @@ function XrayParser.findByIdentity(data, names, preferred_category, apart, home)
     end
     if not next(wanted) then return nil end
     local main = type(names[1]) == "string" and names[1]:lower() or nil
-    local found, found_key, found_at, claim
+    local found, found_key, found_at, claim, way, unsure
+    local function isElse(this, name, aliases, cat_key)
+        if apart_mains and type(name) == "string" and apart_mains[name:lower()] then return true end
+        return this ~= 1 and (apart and nameClaim(apart, nil, name, aliases)
+            or home and isAnothers(home(), main, this, name, aliases, cat_key))
+    end
     local function scan(cat)
         if SINGLETON_CATEGORIES[cat.key] or type(cat.items) ~= "table" then return end
         for i, item in ipairs(cat.items) do
             if type(item) == "table" then
                 local name, aliases = XrayParser.getItemName(item, cat.key), XrayParser.otherNames(item)
-                local this = nameClaim(wanted, main, name, aliases)
-                if this and this < (claim or 4) and (this == 1
-                        or not (apart and nameClaim(apart, nil, name, aliases))
-                        and not (home and isAnothers(home(), main, this, name, aliases, cat.key))) then
-                    found, found_key, found_at, claim = item, cat.key, i, this
+                local this, theirs = nameClaim(wanted, main, name, aliases)
+                -- (two whose names the search lists are both its own)
+                local alike = this and this == claim and (this == 1 or theirs and way) and not unsure
+                if this and (this < (claim or 4) or alike) and not isElse(this, name, aliases, cat.key) then
+                    if alike then
+                        unsure = true
+                    else
+                        found, found_key, found_at, claim, way = item, cat.key, i, this, theirs
+                        unsure = this == 3 or nil
+                    end
                 end
             end
         end
@@ -6402,7 +6610,7 @@ function XrayParser.findByIdentity(data, names, preferred_category, apart, home)
             scan(cat)
         end
     end
-    return found, found_key, found_at
+    return found, found_key, found_at, unsure
 end
 
 --- Same identity match against the DORMANT ledger: an entity absent from this
@@ -6415,6 +6623,7 @@ end
 --- @param names table Identity handles to try
 --- @param category_key string|nil the entity's category
 --- @return table|nil stub, number|nil index
+--- @return boolean|nil unsure True when the two merely share a nickname
 function XrayParser.findDormantByIdentity(data, names, category_key)
     if type(data) ~= "table" or type(names) ~= "table" then return nil end
     local ledger = data[XrayParser.DORMANT_KEY]
@@ -6435,7 +6644,7 @@ function XrayParser.findDormantByIdentity(data, names, category_key)
             if this and this < (claim or 4) then found, found_at, claim = stub, i, this end
         end
     end
-    return found, found_at
+    return found, found_at, claim == 3 or nil
 end
 
 --- Remove one ledger stub, positional identity verified by name (the dedup

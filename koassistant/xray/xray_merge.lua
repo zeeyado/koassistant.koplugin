@@ -201,12 +201,17 @@ end
 --- are artifact-derived content — they ride the sentinel payload, never the
 --- prompt (wire-safety invariant applies to them like any artifact text). Pure.
 --- @param never_pairs table|nil ActionCache.getNeverMergePairs output
+--- @param own_sections boolean|nil A merge of this book's own X-Rays: a pair of
+---   one name that was said of another book's entry (B1026) says nothing there,
+---   and would part the one this book has
 --- @return string lines ("" when none)
-function XrayMerge.neverLines(never_pairs)
+function XrayMerge.neverLines(never_pairs, own_sections)
     if not never_pairs or #never_pairs == 0 then return "" end
     local lines = {}
     for _idx, pair in ipairs(never_pairs) do
-        lines[#lines + 1] = '- "' .. pair[1] .. '" and "' .. pair[2] .. '"'
+        if not own_sections or pair.entries or pair[1]:lower() ~= pair[2]:lower() then
+            lines[#lines + 1] = '- "' .. pair[1] .. '" and "' .. pair[2] .. '"'
+        end
     end
     return table.concat(lines, "\n")
 end
@@ -217,7 +222,7 @@ end
 function XrayMerge.buildCompletePrompt(sections, never_pairs)
     return fillLiteral(XrayMerge.COMPLETE_PROMPT, "%COUNT%", tostring(#sections)), {
         inputs = XrayMerge.buildInputsBlock(sections),
-        never = XrayMerge.neverLines(never_pairs),
+        never = XrayMerge.neverLines(never_pairs, true),
     }
 end
 
@@ -235,7 +240,7 @@ function XrayMerge.buildDeltaPrompt(sections, main_entry, entity_index, never_pa
         -- lines (round 28) ride a prompt — both are code-owned
         main = require("koassistant.xray.xray_parser").stripForPromptJSON(main_entry.result or ""),
         index = entity_index or "",
-        never = XrayMerge.neverLines(never_pairs),
+        never = XrayMerge.neverLines(never_pairs, true),
     }
 end
 
@@ -543,50 +548,16 @@ function XrayMerge.carrySourceBackground(base_parsed, delta, source_parsed, targ
     local carried, carried_set = {}, {}
     if type(source_parsed) ~= "table" then return carried end
     local target_norm = normTitle(target_title)
-    local base_lookup = buildEntityLookup(base_parsed or {})
-    -- The delta's kept carry-over entries, keyed like buildEntityLookup
-    local delta_lookup = {}
-    if type(delta) == "table" then
-        for key, arr in pairs(delta) do
-            if not PROTECTED_CATEGORIES[key] and type(arr) == "table" then
-                for _idx, entry in ipairs(arr) do
-                    if type(entry) == "table" then
-                        local name = entry.name or entry.term
-                        if type(name) == "string" and name ~= ""
-                            and delta_lookup[name:lower()] == nil then
-                            delta_lookup[name:lower()] = entry
-                        end
-                        if type(entry.aliases) == "table" then
-                            for _idx2, alias in ipairs(entry.aliases) do
-                                if type(alias) == "string" and alias ~= ""
-                                    and delta_lookup[alias:lower()] == nil then
-                                    delta_lookup[alias:lower()] = entry
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-    local function findIn(lookup, name, item)
-        local hit = type(name) == "string" and name ~= "" and lookup[name:lower()]
-        if hit then return hit end
-        if type(item.aliases) == "table" then
-            for _idx, alias in ipairs(item.aliases) do
-                if type(alias) == "string" and alias ~= "" and lookup[alias:lower()] then
-                    return lookup[alias:lower()]
-                end
-            end
-        end
+    -- Whom of the target's entries, or of those arriving, each entry of the source is
+    local rows, target_of = XrayParser.entriesAsRows(source_parsed), {}
+    for i, target_item in pairs(XrayParser.entriesOfRows(base_parsed or {}, rows, delta)) do
+        target_of[rows[i].item] = target_item
     end
     for _idx, cat in ipairs(XrayParser.getCategories(source_parsed)) do
         if not PROTECTED_CATEGORIES[cat.key] and type(cat.items) == "table" then
             for _idx2, item in ipairs(cat.items) do
                 if type(item) == "table" and type(item.background) == "table" then
-                    local name = XrayParser.getItemName(item, cat.key)
-                    local target_item = findIn(base_lookup, name, item)
-                        or findIn(delta_lookup, name, item)
+                    local target_item = target_of[item]
                     if target_item then
                         -- Fill-gaps keys: file when known, source label always
                         local existing_sources = {}
@@ -705,49 +676,6 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
         end
         return bg
     end
-    -- Everything the target can already match: its actives + the delta's
-    -- arriving entities (they become actives in the merge right after this),
-    -- by family, the wake-pass's rule (round 26): a source entry is already
-    -- here only as an entry of its family, so the character "the Warden"
-    -- (alias "Warden") is carried beside the term "Warden". Under each name
-    -- the main names of those who go by it
-    local present = {}
-    local function learn(key, name, main)
-        if type(name) ~= "string" or name == "" then return end
-        local family = XrayParser.CATEGORY_FAMILY[key] or key
-        present[family] = present[family] or {}
-        local holders = present[family][name:lower()] or {}
-        holders[#holders + 1] = main
-        present[family][name:lower()] = holders
-    end
-    for _idx, cat in ipairs(XrayParser.getCategories(base_parsed)) do
-        if not PROTECTED_CATEGORIES[cat.key] and type(cat.items) == "table" then
-            for _idx2, item in ipairs(cat.items) do
-                if type(item) == "table" then
-                    local main = XrayParser.getItemName(item, cat.key)
-                    learn(cat.key, main, main)
-                    for _idx3, alias in ipairs(type(item.aliases) == "table" and item.aliases or {}) do
-                        learn(cat.key, alias, main)
-                    end
-                end
-            end
-        end
-    end
-    if type(delta) == "table" then
-        for key, arr in pairs(delta) do
-            if not PROTECTED_CATEGORIES[key] and type(arr) == "table" then
-                for _idx, entry in ipairs(arr) do
-                    if type(entry) == "table" then
-                        local main = entry.name or entry.term or ""
-                        learn(key, main, main)
-                        for _idx2, alias in ipairs(type(entry.aliases) == "table" and entry.aliases or {}) do
-                            learn(key, alias, main)
-                        end
-                    end
-                end
-            end
-        end
-    end
     local ledger = base_parsed[DK]
     if type(ledger) ~= "table" then ledger = {} end
     -- Deterministic content fingerprint: the reseed dry-run writes only on a
@@ -848,21 +776,6 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
             added = added + 1
         end
     end
-    local function isPresent(stub)
-        local here = present[XrayParser.CATEGORY_FAMILY[stub.category] or stub.category]
-        if not here then return false end
-        local function heldBy(name)
-            for _idx, main in ipairs(type(name) == "string" and here[name:lower()] or {}) do
-                if not XrayParser.keptApart(stub, main) then return true end
-            end
-            return false
-        end
-        if heldBy(stub.name) then return true end
-        for _idx, a in ipairs(stub.aliases or {}) do
-            if heldBy(a) then return true end
-        end
-        return false
-    end
     -- (a) source ACTIVES that did not arrive → stubs. Round 27 (maintainer:
     -- "leaning hard towards full inclusion"): EVERY category the merge engine
     -- is allowed to touch carries, not just named entities — themes, findings
@@ -873,9 +786,6 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
     -- lists of events (every book's events would pile up forever) and the
     -- singletons (current_state, reader_engagement, conclusion) are this
     -- book's own reading state, not an entry with a name.
-    -- Source entries the target already holds (B394 slice 3): with `enrich`
-    -- they give the target's own entry a labeled line instead of nothing
-    local present_stubs = {}
     local actives = {}
     -- Two entries of one name in the source (an X-Ray updated entry by entry
     -- may hold a mother and a daughter): one row, which says both
@@ -928,13 +838,22 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
     end
     -- Whom the reader keeps each apart from decides whether it is here
     XrayParser.markNever(base_parsed, never_pairs, actives)
-    for _idx, stub in ipairs(actives) do
-        if not isPresent(stub) then
-            stash(stub)
-        elseif enrich then
-            present_stubs[#present_stubs + 1] = stub
+    -- Who is here already, among the target's entries or the arriving ones
+    -- (they become entries in the merge right after this), is not stashed:
+    -- one rule with the wake-pass (entriesOfRows), so whoever is not joined
+    -- is carried. With `enrich` (B394 slice 3) that one's own entry gets a
+    -- labeled line: family-scoped and fill-gaps-only like the wake-pass it
+    -- shares its code with, so a second run changes nothing and reports nothing
+    local enriched, absent = 0, {}
+    if enrich then
+        enriched, absent = XrayParser.enrichFromStubs(base_parsed, actives)
+    else
+        local whose = XrayParser.entriesOfRows(base_parsed, actives, delta)
+        for i, stub in ipairs(actives) do
+            if not whose[i] then absent[#absent + 1] = stub end
         end
     end
+    for _idx, stub in ipairs(absent) do stash(stub) end
     -- (b) the source's OWN dormant stubs (transitive skip-volume carry).
     -- Deliberately stashed even when they match a target active: an active
     -- source entity delivered its knowledge via the carry above, but a source
@@ -969,11 +888,6 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
     -- here as well as in the wake-pass: the reseed dry-run only writes when
     -- this function reports a change, and editLiveXray runs no wake-pass
     refreshed = refreshed + XrayParser.foldLedger(base_parsed, never_pairs)
-    -- B394 slice 3: the free path for entries already here. Family-scoped
-    -- and fill-gaps-only like the wake-pass it shares its code with, so a
-    -- second run changes nothing and reports nothing.
-    local enriched = #present_stubs > 0
-        and XrayParser.enrichFromStubs(base_parsed, present_stubs) or 0
     if ledgerFingerprint(ledger) == before then return 0, enriched end
     return added, refreshed + enriched
 end
