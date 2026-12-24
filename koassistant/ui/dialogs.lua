@@ -7334,7 +7334,7 @@ if prune_book_text then
             local xray_checkpoint_offer = prompt and prompt.cache_as_xray
                 and not section_scoped
                 and plugin and plugin._startXrayLadderBuild
-                and ui and ui.document and ui.document.info and not ui.document.info.has_pages
+                and require("koassistant.xray.xray_auto").buildsCheckpoints(ui and ui.document)
             -- Item 50 follow-up 4: the advice line matches what is actually
             -- being sent — section-scoped runs must not be told to "use
             -- sections", and the checkpoint sentence appears only when the
@@ -7520,7 +7520,8 @@ if prune_book_text then
             -- Follow-up 3: one-shots offer the checkpoint escape here too
             -- (chains don't — they ARE checkpoints; their recourse is the
             -- confirm's spacing adjuster)
-            if xb_build and xb_build.single_step then
+            if xb_build and xb_build.single_step
+                    and require("koassistant.xray.xray_auto").buildsCheckpoints(ui and ui.document) then
                 size_buttons[#size_buttons + 1] = {{
                     text = _("In checkpoints instead…"),
                     callback = function()
@@ -7664,7 +7665,8 @@ if prune_book_text then
                 and _("You can change the limit, pick a smaller range, or leave pages out with KOReader's Hidden Flows.")
                 or _("You can change the limit, pick a section or a section range, or leave pages out with KOReader's Hidden Flows."))
         if prompt and prompt.cache_as_xray and not trunc_section_scoped
-                and not message_data.incremental_book_text then
+                and not message_data.incremental_book_text
+                and require("koassistant.xray.xray_auto").buildsCheckpoints(ui and ui.document) then
             truncation_msg = truncation_msg .. " " .. _("\"Build in checkpoints\" reads the same text in bounded steps, so each individual request stays small.")
         end
         local truncation_dialog

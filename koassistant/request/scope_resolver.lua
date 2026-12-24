@@ -392,6 +392,24 @@ function ScopeResolver.chapterPresets(p)
     return out
 end
 
+--- The last page of a heading's section: the page before the next heading of its own level or of
+-- one above it, `last_page` where none follows. Never before the heading's own page: two headings
+-- can stand on one page, and the first one's section is then that page.
+-- @param toc table KOReader's contents ({ page, depth }, in the book's order)
+-- @param index number the heading's place in it
+-- @param last_page number the last page of what is looked at (the book's, or the reader's)
+-- @return number, number|nil the page the next such heading stands on
+function ScopeResolver.sectionLastPage(toc, index, last_page)
+    local depth = toc[index].depth or 1
+    for i = index + 1, #toc do
+        local after = toc[i]
+        if after.page and (after.depth or 1) <= depth then
+            return math.max(toc[index].page or 1, math.min(last_page, after.page - 1)), after.page
+        end
+    end
+    return last_page
+end
+
 --- Resolve a freeform Scope-chip pick into an extractable page range (flexible_scope_plan.md
 -- phase 3). Pure decision logic: the session pick + resolved facts in, the effective range
 -- out — or nil + a reason the caller turns into UI. Spoiler posture clamps a section's end

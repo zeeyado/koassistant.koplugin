@@ -2021,8 +2021,8 @@ TestRunner:test("B898: a build has one place to say where it is, and its window 
   TestRunner:assertTrue(step, "the step runner found")
   TestRunner:assertTrue(not step:find("Notification:new{ text = toast_text }", 1, true)
     and step:find("self:_sayXrayBuildStep(toast_text)", 1, true), "the step's own line")
-  TestRunner:assertTrue(step:find('self_ref:_sayXrayBuildStep(T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…")', 1, true),
-    "the retry's line")
+  TestRunner:assertTrue(step:find('self_ref:_sayXrayBuildStep(cur.single_step and T(_("Model busy, trying again in %1 s…"), retry_in)', 1, true)
+    and step:find('or T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…")', 1, true), "the retry's line")
   local wait = main:match("\nfunction AskGPT:_waitXrayBuildForNetwork%(wait%)\n(.-)\nend\n")
   TestRunner:assertTrue(wait and wait:find("self:_sayXrayBuildStep(self:_xrayNoConnectionLine(build),", 1, true),
     "the wait's line")
@@ -2391,6 +2391,52 @@ TestRunner:test("B362: both failure stops pause, a close keeps a stop's pause, t
   TestRunner:assertTrue(rows_src:find("out.paused = row(plugin:_xrayAutoPausedLabel(file), function()", 1, true),
     "the paused row takes its words from the one label")
   TestRunner:assertTrue(main:find('T(_("Resume automatic building (paused: %1)…"), why)', 1, true), "the reason")
+end)
+
+TestRunner:test("B956: a page-based book takes one request at a time, in the window or behind the page", function()
+  TestRunner:assertEqual(XrayAuto.buildsCheckpoints({ info = { has_pages = false } }), true, "an EPUB")
+  TestRunner:assertEqual(XrayAuto.buildsCheckpoints({ info = { has_pages = true } }), false, "a PDF")
+  TestRunner:assertEqual(XrayAuto.buildsCheckpoints({}), false, "a document that says nothing of itself")
+  TestRunner:assertEqual(XrayAuto.buildsCheckpoints(nil), false, "no open book")
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local function src(name)
+    local f = assert(io.open(plugin_dir .. "/" .. name, "r"))
+    local s = f:read("*a")
+    f:close()
+    return s
+  end
+  -- The start refuses checkpoints there, never one request
+  local start = src("main.lua"):match("\nfunction AskGPT:_startXrayLadderBuild%(build_opts%)\n(.-)\nend\n")
+  TestRunner:assertTrue(start and start:find("if not (build_opts and build_opts.one_shot) and not XrayAuto.buildsCheckpoints(self.ui.document) then", 1, true),
+    "the start asks it")
+  -- Every offer of checkpoints beside a request: the size question in the window and behind the
+  -- page, and the question about a cut text
+  local dialogs = src("koassistant/ui/dialogs.lua")
+  local _asks, asks = dialogs:gsub('require%("koassistant%.xray%.xray_auto"%)%.buildsCheckpoints%(ui and ui%.document%)', "")
+  TestRunner:assertEqual(asks, 3, "the three offers ask it")
+  local _offers, offers = dialogs:gsub("heckpoints instead…", "")
+  TestRunner:assertEqual(offers, 3, "and there is no fourth (three buttons' words)")
+end)
+
+TestRunner:test("B956: a build of one request that stops says so without steps", function()
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
+  local main = f:read("*a")
+  f:close()
+  local body = assert(main:match("\nfunction AskGPT:_xrayStopText%(build, kind%)\n(.-)\nend\n"), "the function")
+  local env = { _ = function(s) return s end,
+    T = function(s, ...) local a = { ... } return (s:gsub("%%(%d)", function(n) return tostring(a[tonumber(n)]) end)) end }
+  local text = assert(load("return function(self, build, kind)\n" .. body .. "\nend", "text", "t", env))()
+  local plugin = { _xrayStopReasonLabel = function(_self, kind) return kind == "timeout" and "request timed out" or nil end }
+  TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not generated (request timed out).")
+  TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "other"), "The X-Ray was not generated.")
+  TestRunner:assertEqual(text(plugin, { idx = 3, total = 9 }, "timeout"), "Checkpoint build stopped at 3 of 9 (request timed out).")
+  TestRunner:assertEqual(text(plugin, { step = 4, idx = 3, total = 10 }, "other"), "Checkpoint build stopped at 4 of 10.", "an introduction counts")
+  -- Both stops take their words from it
+  local _shown, shown = main:gsub("_showXrayLadderStop%(file, self_ref:_xrayStopText%(", "")
+  TestRunner:assertEqual(shown, 2, "the failed step's notice and the one of a connection that does not come back")
 end)
 
 os.execute(string.format("rm -rf %q", TMP_ROOT))

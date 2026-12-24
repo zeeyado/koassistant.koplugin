@@ -35,26 +35,8 @@ end
 --- @param document table KOReader document object
 --- @return string|nil The extracted DOI, or nil
 function DOIResolver.extractDOIFromPage(document)
-    local ok, page_text = pcall(function()
-        return document:getPageText(1)
-    end)
-    if not ok or not page_text then return nil end
-    -- Handle table return type (PDF structured text: blocks → spans → words)
-    if type(page_text) == "table" then
-        local words = {}
-        for _, block in ipairs(page_text) do
-            if type(block) == "table" then
-                for i = 1, #block do
-                    local span = block[i]
-                    if type(span) == "table" and span.word then
-                        table.insert(words, span.word)
-                    end
-                end
-            end
-        end
-        page_text = table.concat(words, " ")
-    end
-    if type(page_text) ~= "string" or page_text == "" then return nil end
+    local ok, page_text = pcall(require("koassistant.request.fixed_page").text, document, 1)
+    if not ok then return nil end
     return DOIResolver.matchDOI(page_text)
 end
 

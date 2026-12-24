@@ -665,14 +665,8 @@ local function getHierarchicalChapters(ui, gate_page, scope)
         if not entry.page then goto continue end
         local d = entry.depth or 1
         -- end_page = page before next entry at same or shallower depth
-        local end_page = total_pages
-        for j = i + 1, #effective_toc do
-            local next_d = effective_toc[j].depth or 1
-            if next_d <= d and effective_toc[j].page then
-                end_page = effective_toc[j].page - 1
-                break
-            end
-        end
+        local end_page = require("koassistant.request.scope_resolver")
+            .sectionLastPage(effective_toc, i, total_pages)
         local is_unread = (not scope and gate_page and entry.page > gate_page) or false
         -- Section scope: a chapter is out_of_scope if it doesn't overlap with the scope
         -- Overlap check: parent chapters that contain the scope stay in-scope (start before, end after)
@@ -730,47 +724,10 @@ local function extractChapterText(ui, chapter, max_chars)
     local text = ""
 
     if ui.document.info.has_pages then
-        -- PDF: iterate pages
-        local document = ui.document
-        local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
-        local parts = {}
-        local char_count = 0
-        -- No page cap: the char budget below is the sole bound. A silent
-        -- +50-page cap made "no mentions" a lie on long monograph chapters.
-        local end_page = chapter.end_page
-        for page = chapter.start_page, end_page do
-            -- Skip hidden flow pages
-            if has_hidden and document:getPageFlow(page) ~= 0 then
-                -- skip
-            else
-            local ok, page_text = pcall(document.getPageText, document, page)
-            if ok and page_text then
-                -- getPageText returns a table of text blocks for PDFs
-                if type(page_text) == "table" then
-                    for _idx, block in ipairs(page_text) do
-                        if block.text then
-                            table.insert(parts, block.text)
-                            char_count = char_count + #block.text
-                        elseif type(block) == "table" then
-                            -- Nested format from MuPDF: { {word="..."}, ... }
-                            for i = 1, #block do
-                                local span = block[i]
-                                if type(span) == "table" and span.word then
-                                    table.insert(parts, span.word)
-                                    char_count = char_count + #span.word
-                                end
-                            end
-                        end
-                    end
-                elseif type(page_text) == "string" then
-                    table.insert(parts, page_text)
-                    char_count = char_count + #page_text
-                end
-                if char_count >= max_chars then break end
-            end
-            end -- if has_hidden skip/else
-        end
-        text = table.concat(parts, " ")
+        -- PDF: page by page. No page cap: the char budget is the sole bound. A
+        -- silent +50-page cap made "no mentions" a lie on long monograph chapters.
+        text = require("koassistant.request.fixed_page").rangeText(ui.document,
+            chapter.start_page, chapter.end_page, max_chars)
     else
         -- EPUB/reflowable: use xpointers for page range
         local document = ui.document

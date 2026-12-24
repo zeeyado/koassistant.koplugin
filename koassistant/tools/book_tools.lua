@@ -1414,32 +1414,23 @@ function BookTools:collectTocEntries()
             if start_page and start_page > current_page then
                 past_position = past_position + 1
             elseif start_page then
-                local end_page = current_page
-                for j = i + 1, #toc do
-                    local next_entry = toc[j]
-                    if next_entry.page and (next_entry.depth or 1) <= depth then
-                        end_page = math.min(current_page, next_entry.page - 1)
-                        break
-                    end
+                local end_page, next_page = ScopeResolver.sectionLastPage(toc, i, current_page)
+                local path = {}
+                for d = 1, depth - 1 do
+                    if ancestors[d] then table.insert(path, ancestors[d]) end
                 end
-                if end_page >= start_page then
-                    local path = {}
-                    for d = 1, depth - 1 do
-                        if ancestors[d] then table.insert(path, ancestors[d]) end
-                    end
-                    local item = {
-                        title = entry.title or "",
-                        depth = depth,
-                        start_page = start_page,
-                        end_page = end_page,
-                    }
-                    if #path > 0 then item.path = table.concat(path, " > ") end
-                    if end_page == current_page and current_page < total_pages then
-                        item.continues_past_position = true
-                    end
-                    if depth > deepest then deepest = depth end
-                    table.insert(items, item)
+                local item = {
+                    title = entry.title or "",
+                    depth = depth,
+                    start_page = start_page,
+                    end_page = end_page,
+                }
+                if #path > 0 then item.path = table.concat(path, " > ") end
+                if current_page < total_pages and (not next_page or next_page > current_page) then
+                    item.continues_past_position = true
                 end
+                if depth > deepest then deepest = depth end
+                table.insert(items, item)
             end
         end
     end

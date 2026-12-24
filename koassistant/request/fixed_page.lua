@@ -1,0 +1,226 @@
+--[[--
+The text of a page of a page-based document (PDF, DjVu, comic archive), read one way by every
+feature that reads one.
+
+KOReader hands such a page over as its printed lines, each an array of words with their boxes.
+Two things stand between that and text:
+
+- KOReader ends a word of a PDF at a space, but also right after a curly quote, a dash, an
+  ellipsis, a joiner or a CJK character. "don’t" arrives as "don’" and "t", a Chinese line as its
+  single characters. Whether a space stood between two pieces is told by the gap between their
+  boxes.
+- A word the print broke at a line's end arrives in two halves, the first with its hyphen.
+
+No settings, no gate, no window: who may read the text is the caller's question.
+
+@module koassistant.request.fixed_page
+]]
+
+local logger = require("koassistant.core.logger")
+
+local FixedPage = {}
+
+-- The widest gap inside a word cut by KOReader, in shares of the line's height. Measured on 20
+-- PDFs: inside a word the gap is 0, the narrowest space of a tight font 0.10.
+local WORD_GAP = 0.05
+-- Two characters of a script without spaces between its words run on up to this (KOReader's own
+-- figure for its selections); past it they are two cells of a table, or two columns.
+local CJK_GAP = 0.8
+
+local CHAR = "[\1-\127\194-\244][\128-\191]*"
+
+--- The code point of a text's first or last character, 0 when it has none.
+local function codeOf(ch)
+    local a, b, c, d = (ch or ""):byte(1, 4)
+    if not a then return 0 end
+    if a < 0x80 then return a end
+    if a < 0xE0 then return a % 32 * 64 + (b or 0x80) % 64 end
+    if a < 0xF0 then return (a % 16 * 64 + (b or 0x80) % 64) * 64 + (c or 0x80) % 64 end
+    return ((a % 8 * 64 + (b or 0x80) % 64) * 64 + (c or 0x80) % 64) * 64 + (d or 0x80) % 64
+end
+local function firstChar(s) return s:match("^" .. CHAR) end
+local function lastChar(s) return s:match(CHAR .. "$") end
+
+--- A character of a script written without spaces between its words (Chinese, Japanese, their
+--- punctuation and full-width forms). Korean has spaces.
+local function isCJK(code)
+    return code >= 0x3000 and (code <= 0x30FF
+        or code >= 0x31F0 and code <= 0x31FF
+        or code >= 0x3400 and code <= 0x4DBF
+        or code >= 0x4E00 and code <= 0x9FFF
+        or code >= 0xF900 and code <= 0xFAFF
+        or code >= 0xFF01 and code <= 0xFF9F
+        or code >= 0x20000 and code <= 0x3FFFF)
+end
+
+--- A letter, of any script (what is left of a script's own punctuation does no harm here).
+local function isLetter(code)
+    if code < 0x80 then return code >= 65 and code <= 90 or code >= 97 and code <= 122 end
+    return code >= 0xC0 and code ~= 0xD7 and code ~= 0xF7
+        and not (code >= 0x2000 and code <= 0x2BFF)
+        and not (code >= 0x3000 and code <= 0x303F)
+end
+local function isDigit(code) return code >= 48 and code <= 57 end
+
+-- The capital of one character: KOReader's table where it loads (Latin with accents, Greek,
+-- Cyrillic: two bytes each, which are never broken UTF-8), ASCII alone otherwise
+local upper = string.upper
+do
+    local ok, Utf8Proc = pcall(require, "ffi/utf8proc")
+    if ok and type(Utf8Proc) == "table" and type(Utf8Proc.uppercase_dumb) == "function" then
+        upper = function(ch)
+            if #ch ~= 2 then return ch:upper() end
+            local done, out = pcall(Utf8Proc.uppercase_dumb, ch)
+            return done and out or ch
+        end
+    end
+end
+local function startsSmall(word)
+    local ch = firstChar(word)
+    return ch ~= nil and upper(ch) ~= ch
+end
+
+local function hasBox(w) return w.x0 and w.x1 and w.y0 and w.y1 end
+
+--- Did a space stand between two neighbouring words of one printed line?
+local function spaceBetween(a, b)
+    local last = a.word:byte(-1)
+    if last <= 32 or b.word:byte(1) <= 32 then return false end  -- (a DjVu's word can hold one)
+    if last < 0x80 then return true end
+    local code = codeOf(lastChar(a.word))
+    local cjk = isCJK(code)
+    if not (cjk or code >= 0x2000 and code <= 0x206F) or not (hasBox(a) and hasBox(b)) then return true end
+    -- (the second piece stands to the left where the line runs from the right)
+    local gap = math.max(b.x0 - a.x1, a.x0 - b.x1) / math.max(b.y1 - b.y0, 0.01)
+    if gap < WORD_GAP then return false end
+    return not (cjk and gap < CJK_GAP and isCJK(codeOf(firstChar(b.word))))
+end
+
+--- How a printed line's last word goes on in the next line's first: the last word as it is kept,
+--- and what stands between the two.
+--- @return string, string
+local function acrossLines(word, next_word)
+    local head = word:match("^(.+)%-$") or word:match("^(.+)\226\128\144$") or word:match("^(.+)\194\173$")
+    if head then
+        local before, after = codeOf(lastChar(head)), codeOf(firstChar(next_word))
+        -- a word the print broke
+        if isLetter(before) and startsSmall(next_word) then return head, "" end
+        -- a hyphen of the word's own: a double name, a year, a number
+        if (isLetter(before) or isDigit(before)) and (isLetter(after) or isDigit(after)) then
+            return head .. "-", ""
+        end
+        return word, " "
+    end
+    if isCJK(codeOf(lastChar(word))) and isCJK(codeOf(firstChar(next_word))) then return word, "" end
+    return word, " "
+end
+
+--- Do two words stand side by side? KOReader can cut one printed row into several lines (a
+--- table's cells, a wide gap).
+local function sameRow(a, b)
+    if not (hasBox(a) and hasBox(b)) then return false end
+    return math.min(a.y1, b.y1) - math.max(a.y0, b.y0) > 0.5 * math.min(a.y1 - a.y0, b.y1 - b.y0)
+end
+
+local function eachWord(line, fn)
+    if type(line) ~= "table" then return end
+    for i = 1, #line do
+        local w = line[i]
+        if type(w) == "table" and type(w.word) == "string" and w.word ~= "" then fn(w) end
+    end
+end
+
+--- One printed line as text.
+--- @param line table array of { word, x0, y0, x1, y1 }
+--- @return string "" for a line without words
+function FixedPage.lineText(line)
+    local out, last = {}, nil
+    eachWord(line, function(w)
+        if last and spaceBetween(last, w) then out[#out + 1] = " " end
+        out[#out + 1] = w.word
+        last = w
+    end)
+    return table.concat(out)
+end
+
+--- A page's printed lines as running text.
+--- @param lines table array of lines (see lineText)
+--- @return string
+function FixedPage.join(lines)
+    local out, last, line_of_last = {}, nil, nil
+    for i, line in ipairs(lines) do
+        eachWord(line, function(w)
+            if last then
+                if line_of_last == i or sameRow(last, w) then
+                    if spaceBetween(last, w) then out[#out + 1] = " " end
+                else
+                    local kept, between = acrossLines(last.word, w.word)
+                    out[#out] = kept
+                    out[#out + 1] = between
+                end
+            end
+            out[#out + 1] = w.word
+            last, line_of_last = w, i
+        end)
+    end
+    return table.concat(out)
+end
+
+--- The text of one page. Raises an error where the page cannot be read.
+--- @param document table KOReader's document
+--- @param page number raw page
+--- @return string "" for a page without text (a scan, a picture, a blank page)
+function FixedPage.text(document, page)
+    -- KOReader's general function asks the PAGE for its words, which a DjVu's page does not know:
+    -- there the document answers
+    local got
+    if document.provider == "djvulibre" then
+        got = document:getPageTextBoxes(page)
+    else
+        got = document:getPageText(page)
+    end
+    if type(got) == "table" then return FixedPage.join(got) end
+    return type(got) == "string" and got or ""
+end
+
+-- KOReader's running clock, for the log
+local function clock()
+    local ok, time = pcall(require, "ui/time")
+    return ok and type(time) == "table" and time.now and time.to_ms and time.to_ms(time.now()) or 0
+end
+
+--- The text of a run of raw pages, a line break between two. The pages the reader has hidden are
+--- left out, and a page that cannot be read costs its own text alone.
+--- @param document table KOReader's document
+--- @param from_page number
+--- @param to_page number
+--- @param max_bytes number|nil no further page once the text is this long
+--- @return string
+function FixedPage.rangeText(document, from_page, to_page, max_bytes)
+    local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
+    local function visibleText(page)
+        if has_hidden and document:getPageFlow(page) ~= 0 then return nil end
+        return FixedPage.text(document, page)
+    end
+    local pages, size, unread, why = {}, 0, 0, nil
+    local started = clock()
+    for page = from_page, to_page do
+        local ok, text = pcall(visibleText, page)
+        if not ok then
+            unread, why = unread + 1, text
+        elseif text then
+            pages[#pages + 1] = text
+            size = size + #text
+            if max_bytes and size >= max_bytes then break end
+        end
+    end
+    if unread > 0 then
+        logger.warn("FixedPage: pages that could not be read:", unread, "of", to_page - from_page + 1, why)
+    end
+    if #pages > 20 then  -- (the screen stands still while a long run is read)
+        logger.dbg("FixedPage: read", #pages, "pages,", size, "bytes, in", clock() - started, "ms")
+    end
+    return table.concat(pages, "\n")
+end
+
+return FixedPage

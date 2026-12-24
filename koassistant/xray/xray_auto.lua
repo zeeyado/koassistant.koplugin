@@ -978,6 +978,16 @@ end
 -- time, plugin-wide.
 local ladder_build = nil  -- { file, rungs = {targets}, idx, total, cancel_requested }
 
+--- Can this book's X-Ray be built in checkpoints? A page-based one (PDF, DjVu, a comic) takes
+--- whole requests alone, in the window or behind the page. THE answer for a start, and for every
+--- button and sentence that offers checkpoints. Pure.
+--- @param document table|nil KOReader's open document
+--- @return boolean
+function XrayAuto.buildsCheckpoints(document)
+  local info = document and document.info
+  return info ~= nil and not info.has_pages
+end
+
 --- @return table|nil the active build state (nil when idle)
 function XrayAuto.ladderBuild()
   return ladder_build

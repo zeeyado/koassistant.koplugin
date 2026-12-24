@@ -11917,14 +11917,8 @@ function AskGPT:_showSectionPicker(action, opts)
     if entry.page then
       local d = entry.depth or 1
       if d > max_depth then max_depth = d end
-      local end_page = total_pages
-      for j = i + 1, #effective_toc do
-        local next_d = effective_toc[j].depth or 1
-        if next_d <= d and effective_toc[j].page then
-          end_page = effective_toc[j].page - 1
-          break
-        end
-      end
+      local end_page = require("koassistant.request.scope_resolver")
+        .sectionLastPage(effective_toc, i, total_pages)
       -- Find parent title for sub-chapters (used in section name suggestions)
       local parent_title
       if d > 1 then
@@ -12946,6 +12940,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       built_ahead_pct = (mode == "extend" and not pick_rebuild and cr.coverage == "position"
         and (base_progress or 0) > decimal + 0.005)
         and math.floor((base_progress or 0) * 100 + 0.5) or nil,
+      by_hand = not flowing,
     })
     table.insert(vgroup, VerticalSpan:new{ width = Size.padding.small })
     table.insert(vgroup, TextBoxWidget:new{
@@ -15595,16 +15590,8 @@ function AskGPT:_chapterContentRange(chapter_index)
   local toc = self.ui.toc.toc
   local chapter = toc[chapter_index]
   if not chapter then return nil end
-  local depth = chapter.depth or 1
-  local end_page
-  for i = chapter_index + 1, #toc do
-    if (toc[i].depth or 1) <= depth then
-      end_page = toc[i].page - 1
-      break
-    end
-  end
-  if not end_page then end_page = self.ui.document:getPageCount() end
-  return chapter.page, end_page
+  return chapter.page, (require("koassistant.request.scope_resolver")
+    .sectionLastPage(toc, chapter_index, self.ui.document:getPageCount()))
 end
 
 --- Chapter containing the current page, resolved at the same chapter level as the auto
@@ -17022,8 +17009,8 @@ function AskGPT:_startXrayLadderBuild(build_opts)
     return
   end
   if not self.ui or not self.ui.document or not self.ui.document.file then return end
-  local doc_info = self.ui.document.info
-  if not doc_info or doc_info.has_pages then
+  -- (one request behind the page needs none of what checkpoints need)
+  if not (build_opts and build_opts.one_shot) and not XrayAuto.buildsCheckpoints(self.ui.document) then
     UIManager:show(InfoMessage:new{
       text = _("Checkpoint building supports EPUB-style (flowing) documents only."),
       timeout = 3,
@@ -17665,8 +17652,8 @@ function AskGPT:_fireXrayLadderRung()
           cur.retried = (cur.retried or 0) + 1
           logger.dbg("KOAssistant: ladder step", cur.step or cur.idx, "transient failure (",
             kind, ") - retrying in", retry_in, "s:", err_text)
-          self_ref:_sayXrayBuildStep(T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…"),
-              cur.step or cur.idx, cur.total, retry_in),
+          self_ref:_sayXrayBuildStep(cur.single_step and T(_("Model busy, trying again in %1 s…"), retry_in)
+              or T(_("Model busy, retrying checkpoint %1 of %2 in %3 s…"), cur.step or cur.idx, cur.total, retry_in),
             cur.silent and features.xray_auto_notify ~= true)
           local retry_fn = function()
             self_ref._xray_ladder_retry = nil
@@ -17691,11 +17678,7 @@ function AskGPT:_fireXrayLadderRung()
         self_ref:_pauseXrayAutoAfterStop(file, kind)
         logger.dbg("KOAssistant: ladder build stopped at step", cur.step or cur.idx, "-",
           err_text)
-        local reason = self_ref:_xrayStopReasonLabel(kind)
-        self_ref:_showXrayLadderStop(file, reason
-            and T(_("Checkpoint build stopped at %1 of %2 (%3)."),
-              cur.step or cur.idx, cur.total, reason)
-            or T(_("Checkpoint build stopped at %1 of %2."), cur.step or cur.idx, cur.total))
+        self_ref:_showXrayLadderStop(file, self_ref:_xrayStopText(cur, kind))
         return
       end
       -- A landed rung refreshes the step's retry budget (item 45)
@@ -18093,8 +18076,7 @@ function AskGPT:_waitXrayBuildForNetwork(wait)
       XrayAuto.recordLadderStop(file, { step = live.step or live.idx, total = live.total, kind = "network",
         rebuild = (live.rebuild and not live.rebuild_swapped) or nil }, live)
       logger.dbg("KOAssistant: ladder build stopped at step", live.step or live.idx, "- no connection")
-      self_ref:_showXrayLadderStop(file, T(_("Checkpoint build stopped at %1 of %2 (%3)."),
-        live.step or live.idx, live.total, self_ref:_xrayStopReasonLabel("network")))
+      self_ref:_showXrayLadderStop(file, self_ref:_xrayStopText(live, "network"))
       return
     end
     self_ref._xray_net_watch = look
@@ -18102,6 +18084,20 @@ function AskGPT:_waitXrayBuildForNetwork(wait)
   end
   self._xray_net_watch = look
   UIManager:scheduleIn(wait, look)
+end
+
+--- What the notice of a stopped build says. A build of one request knows no steps.
+--- @param build table the build as it stopped (XrayAuto.ladderBuild)
+--- @param kind string|nil why (XrayAuto.classifyStopReason)
+--- @return string
+function AskGPT:_xrayStopText(build, kind)
+  local reason = self:_xrayStopReasonLabel(kind)
+  if build.single_step then
+    return reason and T(_("The X-Ray was not generated (%1)."), reason) or _("The X-Ray was not generated.")
+  end
+  local at, total = build.step or build.idx, build.total
+  return reason and T(_("Checkpoint build stopped at %1 of %2 (%3)."), at, total, reason)
+    or T(_("Checkpoint build stopped at %1 of %2."), at, total)
 end
 
 --- The notice a stopped or paused checkpoint build leaves (B322): it stays

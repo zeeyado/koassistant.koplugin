@@ -3048,6 +3048,9 @@ local function getSectionPageRange(data, doc)
     -- Fall back to stored page numbers
     if not start_page then start_page = data.scope_start_page end
     if not end_page then end_page = data.scope_end_page end
+    -- A section shorter than a page of this layout, and one saved when the
+    -- heading after it stood on its own page, end where they begin
+    if start_page and end_page and end_page < start_page then end_page = start_page end
     return start_page, end_page
 end
 -- Exported for the marks scan (slice 2): section ranges resolve once per

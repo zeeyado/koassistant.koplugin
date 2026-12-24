@@ -454,7 +454,8 @@ end
 ---   rebuild = boolean (the pick makes a new X-Ray in place of the one that
 ---   is there: one true sentence, and the rebuild's confirm says whether the
 ---   old one is archived), built_ahead_pct = number|nil (a checkpoint already
----   built past the position) }
+---   built past the position), by_hand = boolean (nothing updates this book's
+---   X-Ray by itself: XrayAuto.buildsCheckpoints) }
 --- @return string
 function BookSettings.xrayFormHint(pick)
     local hint
@@ -482,7 +483,9 @@ function BookSettings.xrayFormHint(pick)
     elseif pick.coverage == "whole" then
         hint = _("The whole book in one request: the cheapest way, and every entry is written with the whole book in view. It covers the ending too.")
     elseif pick.coverage == "position" then
-        hint = _("Reads up to your position in one request: the cheapest way. You can update it later as you read on, by hand or automatically.")
+        hint = pick.by_hand
+            and _("Reads up to your position in one request: the cheapest way. You can update it later as you read on.")
+            or _("Reads up to your position in one request: the cheapest way. You can update it later as you read on, by hand or automatically.")
     else
         hint = _("Reads up to the end of that section in one background request. You can update it later as you read on.")
     end

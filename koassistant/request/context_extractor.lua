@@ -16,6 +16,7 @@ local Gates = require("koassistant.request.privacy_gates")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 local ScopeResolver = require("koassistant.request.scope_resolver")
+local FixedPage = require("koassistant.request.fixed_page")
 
 local ContextExtractor = {}
 
@@ -800,47 +801,11 @@ function ContextExtractor:getBookText(options)
         end
     else
         -- PDF/page-based document: extract page by page
-        local success, text = pcall(function()
-            local document = self.ui.document
-            local current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page or 1
-            local start_page, cut = firstWithinLimit(document, 1, current_page, max_pages)
-            if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
-            local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
-            local pages = {}
-
-            for page = start_page, current_page do
-                -- Skip hidden flow pages
-                if has_hidden and document:getPageFlow(page) ~= 0 then
-                    -- skip
-                else
-                local page_text = document:getPageText(page) or ""
-                -- Handle complex table structure returned by some PDF handlers
-                if type(page_text) == "table" then
-                    local words = {}
-                    for _idx, block in ipairs(page_text) do
-                        if type(block) == "table" then
-                            for i = 1, #block do
-                                local span = block[i]
-                                if type(span) == "table" and span.word then
-                                    table.insert(words, span.word)
-                                end
-                            end
-                        end
-                    end
-                    page_text = table.concat(words, " ")
-                end
-                table.insert(pages, page_text)
-                end -- if has_hidden skip/else
-            end
-
-            return table.concat(pages, "\n")
-        end)
-
-        if success then
-            book_text = text
-        else
-            logger.warn("ContextExtractor: Failed to extract PDF text:", text)
-        end
+        local document = self.ui.document
+        local current_page = ContextExtractor.currentPage(self.ui) or 1
+        local start_page, cut = firstWithinLimit(document, 1, current_page, max_pages)
+        if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
+        book_text = FixedPage.rangeText(document, start_page, current_page)
     end
 
     -- (saved_progress: captured before the EPUB's navigation, which moves the position)
@@ -954,49 +919,15 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
         end
     else
         -- PDF/page-based document: extract page by page
-        local success, text = pcall(function()
-            local document = self.ui.document
-            -- Calculate page range from progress
-            local from_page = math.max(1, math.floor(from_progress * total_pages + 1e-9))
-            local to_page = math.min(total_pages, math.ceil(to_progress * total_pages - 1e-9))
+        local document = self.ui.document
+        -- Calculate page range from progress
+        local from_page = math.max(1, math.floor(from_progress * total_pages + 1e-9))
+        local to_page = math.min(total_pages, math.ceil(to_progress * total_pages - 1e-9))
 
-            local cut
-            from_page, cut = firstWithinLimit(document, from_page, to_page, max_pages)
-            if cut then read_from = (from_page - 1) / total_pages end
-
-            local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
-            local pages = {}
-            for page = from_page, to_page do
-                -- Skip hidden flow pages
-                if not (has_hidden and document:getPageFlow(page) ~= 0) then
-                local page_text = document:getPageText(page) or ""
-                -- Handle complex table structure
-                if type(page_text) == "table" then
-                    local words = {}
-                    for _idx, block in ipairs(page_text) do
-                        if type(block) == "table" then
-                            for i = 1, #block do
-                                local span = block[i]
-                                if type(span) == "table" and span.word then
-                                    table.insert(words, span.word)
-                                end
-                            end
-                        end
-                    end
-                    page_text = table.concat(words, " ")
-                end
-                table.insert(pages, page_text)
-                end -- if not hidden
-            end
-
-            return table.concat(pages, "\n")
-        end)
-
-        if success then
-            book_text = text
-        else
-            logger.warn("ContextExtractor: Failed to extract PDF range text:", text)
-        end
+        local cut
+        from_page, cut = firstWithinLimit(document, from_page, to_page, max_pages)
+        if cut then read_from = (from_page - 1) / total_pages end
+        book_text = FixedPage.rangeText(document, from_page, to_page)
     end
 
     result.text = ContextExtractor.tellCut(result, book_text, {
@@ -1088,44 +1019,10 @@ function ContextExtractor:getFullDocumentText(options)
         end
     else
         -- PDF: extract ALL pages
-        local success, text = pcall(function()
-            local document = self.ui.document
-            local start_page, cut = firstWithinLimit(document, 1, total_pages, max_pages)
-            if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
-            local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
-            local pages = {}
-
-            for page = start_page, total_pages do
-                -- Skip hidden flow pages
-                if not (has_hidden and document:getPageFlow(page) ~= 0) then
-                local page_text = document:getPageText(page) or ""
-                -- Handle table structure (same as getBookText)
-                if type(page_text) == "table" then
-                    local words = {}
-                    for _idx, block in ipairs(page_text) do
-                        if type(block) == "table" then
-                            for i = 1, #block do
-                                local span = block[i]
-                                if type(span) == "table" and span.word then
-                                    table.insert(words, span.word)
-                                end
-                            end
-                        end
-                    end
-                    page_text = table.concat(words, " ")
-                end
-                table.insert(pages, page_text)
-                end -- if not hidden
-            end
-
-            return table.concat(pages, "\n")
-        end)
-
-        if success then
-            book_text = text
-        else
-            logger.warn("ContextExtractor: Failed to extract full PDF text:", text)
-        end
+        local document = self.ui.document
+        local start_page, cut = firstWithinLimit(document, 1, total_pages, max_pages)
+        if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
+        book_text = FixedPage.rangeText(document, start_page, total_pages)
     end
 
     result.text = ContextExtractor.tellCut(result, book_text, {
@@ -1206,40 +1103,7 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
         end
     else
         -- PDF: extract specified page range
-        local success, text = pcall(function()
-            local document = self.ui.document
-            local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
-            local pages = {}
-
-            for page = start_page, end_page do
-                if not (has_hidden and document:getPageFlow(page) ~= 0) then
-                    local page_text = document:getPageText(page) or ""
-                    if type(page_text) == "table" then
-                        local words = {}
-                        for _idx, block in ipairs(page_text) do
-                            if type(block) == "table" then
-                                for i = 1, #block do
-                                    local span = block[i]
-                                    if type(span) == "table" and span.word then
-                                        table.insert(words, span.word)
-                                    end
-                                end
-                            end
-                        end
-                        page_text = table.concat(words, " ")
-                    end
-                    table.insert(pages, page_text)
-                end
-            end
-
-            return table.concat(pages, "\n")
-        end)
-
-        if success then
-            book_text = text
-        else
-            logger.warn("ContextExtractor: Failed page range PDF extraction:", text)
-        end
+        book_text = FixedPage.rangeText(self.ui.document, start_page, end_page)
     end
 
     -- (no page limit here: the pages were picked)
@@ -1322,15 +1186,8 @@ function ContextExtractor:getVisiblePageText()
         if success and text_boxes and #text_boxes > 0 then
             local lines = {}
             for _line_idx, line in ipairs(text_boxes) do
-                local words = {}
-                for _word_idx, word_box in ipairs(line) do
-                    if word_box.word then
-                        table.insert(words, word_box.word)
-                    end
-                end
-                if #words > 0 then
-                    table.insert(lines, table.concat(words, " "))
-                end
+                local line_text = FixedPage.lineText(line)
+                if line_text ~= "" then table.insert(lines, line_text) end
             end
             if #lines > 0 then
                 page_text = table.concat(lines, "\n")
