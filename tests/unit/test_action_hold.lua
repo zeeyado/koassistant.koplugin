@@ -254,6 +254,35 @@ TestRunner:test("the menu's title: the description, then the chips line", functi
     package.loaded["ui/widget/buttondialog"], package.loaded["koassistant.request.run_options"] = saved[1], saved[2]
 end)
 
+-- The Quick Answer button's way to its settings (B1051)
+TestRunner:test("a button's own rows stand above the double line; a tap closes the menu, then runs", function()
+    local saved = package.loaded["ui/widget/buttondialog"]
+    local shown
+    package.loaded["ui/widget/buttondialog"] = { new = function(_cls, o) shown = o return o end }
+    local UIManager = require("ui/uimanager")
+    local real_close = UIManager.close
+    local order = {}
+    UIManager.close = function() order[#order + 1] = "closed" end
+    local button = require("koassistant.prompts.actions").getById("quick_switch")
+    local plugin = {
+        action_service = { isInHighlightMenu = function() return true end },
+        settings = { readSetting = function() return {} end },
+    }
+    local ok, err = pcall(function()
+        ActionHold.show(plugin, button, { surface = "highlight", rows = {
+            { text = "Quick Answer settings…", callback = function() order[#order + 1] = "ran" end } } })
+        TestRunner:assertEqual(shown.title, button.description, "no line about the toolbar chips: it is no request")
+        TestRunner:assertEqual(shown.buttons[1][1].text, "Quick Answer settings…")
+        TestRunner:assertEqual(#shown.buttons[2], 0, "the double line")
+        TestRunner:assertEqual(shown.buttons[3][1].text, "Remove from the highlight menu")
+        TestRunner:assertEqual(shown.buttons[4][1].text, "Other placements…")
+        shown.buttons[1][1].callback()
+        TestRunner:assertEqual(table.concat(order, " "), "closed ran")
+    end)
+    package.loaded["ui/widget/buttondialog"], UIManager.close = saved, real_close
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("the real action_service has every method the surface table names", function()
     local ActionService = require("koassistant.prompts.action_service")
     for surface, spec in pairs(ActionHold.SURFACES) do

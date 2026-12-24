@@ -925,6 +925,68 @@ local function runPageSelectButtonTests()
     end)
 end
 
+-- Quick Answer on or off from the highlight menu (B1051) is the quick_switch
+-- entry of that menu's list: not there as shipped, added beside the model button
+local function runQuickSwitchTests()
+    print("\n--- The Quick Answer button in the highlight menu (quick_switch) ---")
+
+    local function has(list, id)
+        for i, entry in ipairs(list) do
+            if (type(entry) == "table" and entry.action.id or entry) == id then return i end
+        end
+        return false
+    end
+    local function added(list, gone)
+        local dismissed = { "image_gen" }
+        for _i, id in ipairs(gone or {}) do dismissed[#dismissed + 1] = id end
+        local service = createService({ highlight_menu_actions = list, _dismissed_highlight_menu_actions = dismissed })
+        service:addToHighlightMenu("quick_switch")
+        return service, service:getHighlightMenuActions()
+    end
+
+    TestRunner:test("not in the menu by itself", function()
+        TestRunner:assertEqual(has(createService({}):getHighlightMenuActions(), "quick_switch"), false, "as shipped")
+        TestRunner:assertEqual(has(createService({ highlight_menu_actions = { "explain", "translate" } })
+            :getHighlightMenuActions(), "quick_switch"), false, "an existing list")
+    end)
+
+    TestRunner:test("added it stands right after the model button, wherever that is, else first", function()
+        local _service, list = added({ "model_switch", "translate", "explain" })
+        TestRunner:assertEqual(list[1] .. " " .. list[2], "model_switch quick_switch")
+        _service, list = added({ "translate", "model_switch", "explain" })
+        TestRunner:assertEqual(has(list, "quick_switch"), has(list, "model_switch") + 1, "the reader's own order")
+        local service
+        service, list = added({ "translate", "explain" }, { "model_switch" })
+        TestRunner:assertEqual(list[1], "quick_switch", "no model button")
+        service:addToHighlightMenu("model_switch")
+        list = service:getHighlightMenuActions()
+        TestRunner:assertEqual(list[1] .. " " .. list[2], "model_switch quick_switch", "one added later goes before it")
+        service:moveHighlightMenuAction("quick_switch", "down")
+        TestRunner:assertEqual(has(service:getHighlightMenuActions(), "quick_switch"), 3, "it moves like an action")
+        TestRunner:assertEqual(service:toggleHighlightMenuAction("quick_switch"), false)
+        TestRunner:assertEqual(has(service:getHighlightMenuActions(), "quick_switch"), false, "and goes")
+    end)
+
+    TestRunner:test("the highlight menu's list alone offers it: it is no action", function()
+        local service = createService({})
+        TestRunner:assertTrue(has(service:getAllHighlightActionsWithMenuState(), "quick_switch"), "the highlight menu's manager")
+        TestRunner:assertEqual(has(service:getAllHighlightActionsWithPopupState(), "quick_switch"), false, "the dictionary popup's")
+        TestRunner:assertEqual(has(service:getAllHighlightActionsWithSelectionMenuState(), "quick_switch"), false, "text selected in a window")
+        for _i, ctx in ipairs({ "highlight", "xray_chat" }) do
+            TestRunner:assertEqual(has(service:getAllActionsWithInputState(ctx), "quick_switch"), false, "an input window: " .. ctx)
+        end
+        local button = Actions.getById("quick_switch")
+        TestRunner:assertEqual(ActionService.takesPicture(button), false, "nor the picture's own menu")
+        TestRunner:assertEqual(button.text, "Quick Answer", "by the name the tile and the settings have")
+        -- (why the dictionary popup has none: no button there as shipped takes the preset)
+        for _name, action in pairs(Actions.highlight) do
+            if action.in_dictionary_popup then
+                TestRunner:assertEqual(ActionService.takesQuick(action), false, action.id)
+            end
+        end
+    end)
+end
+
 -- =============================================================================
 -- custom_actions.lua that fails to load (B607)
 -- =============================================================================
@@ -1423,6 +1485,7 @@ local function runAll()
     runOrderingAndContextTests()
     runModelButtonTests()
     runPageSelectButtonTests()
+    runQuickSwitchTests()
     runCustomActionsFileTests()
     runDeleteGesturesTests()
     runStableIdTests()

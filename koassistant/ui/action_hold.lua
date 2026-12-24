@@ -409,6 +409,7 @@ end
 --- @param action table The action held
 --- @param opts table { surface = string|nil, ctx = input context|nil, on_change = function(now_on)|nil,
 ---   run = function(variant, label)|nil (the surface runs the action once with a run option),
+---   rows = { { text, callback }, ... }|nil (rows of a button's own, above the double line),
 ---   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row),
 ---   picture = true on the menu of a picture of the page (B085) }
 function ActionHold.show(plugin, action, opts)
@@ -452,6 +453,13 @@ function ActionHold.show(plugin, action, opts)
             end
         end
         if #row > 0 then table.insert(buttons, row) end
+    end
+    for _idx, spec in ipairs(opts.rows or {}) do
+        local own = spec
+        table.insert(buttons, { { text = own.text, callback = function()
+            UIManager:close(dialog)
+            own.callback()
+        end } })
     end
     local manage = {}
     for _idx, row in ipairs(primary) do

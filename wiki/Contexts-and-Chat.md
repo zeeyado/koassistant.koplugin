@@ -314,7 +314,7 @@ Tapping the **⚡ Quick** chip applies a configurable bundle to the chat: a brev
 
 Set up the bundle in Settings → Chat & Export Settings → Quick Answer Preset (also from the chip's long-press → **Preset settings…**):
 
-- **Quick Answer On by Default:** start new chats with the chip already on (default off). It also runs the five actions that take Quick (Explain, Quick Explain, ELI5, Elaborate, Explain in Context) as Quick from the highlight menu, gestures and the panels. Still overridable per chat, and per book from Book Settings or the chip's long-press.
+- **Quick Answer On by Default:** start new chats with the chip already on (default off). It also runs the five actions that take Quick (Explain, Quick Explain, ELI5, Elaborate, Explain in Context) as Quick from the highlight menu, gestures and the panels. The Quick Answer tile of Quick Settings is the same switch, and so is a button you can add to the highlight menu ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)). Still overridable per chat, and per book from Book Settings or the chip's long-press.
 - **Brevity nudge:** how strongly it asks for brevity: **Standard** (a short, direct reply with no preamble; the default), **Ultra-brief** (a hard ceiling of three short sentences), or **Off**.
 - **Turn Reasoning Off** (default on): models that can't disable reasoning drop to their lowest level.
 - **Turn Web Search Off** and **Turn Text Search Off** (both default on).

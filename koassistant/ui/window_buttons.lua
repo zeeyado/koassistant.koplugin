@@ -565,4 +565,29 @@ function WindowButtons.overKeyboard(rows, window)
     return rows
 end
 
+--- A shown button's words after what it says changed, in any window. KOReader
+--- fits a label when it builds a button: a longer one put into a button that is
+--- there is cut at its end, and a button whose label it had made smaller is not
+--- drawn. So the button is built again, and its window draws it.
+-- @param holder table|nil what has the button (a ButtonDialog, a ButtonTable)
+-- @param id string the button's id
+-- @param text string its words now
+-- @return boolean whether they changed
+function WindowButtons.relabel(holder, id, text)
+    local button = holder and holder:getButtonById(id)
+    if not button or button.text == text then return false end
+    -- (the place of a key device's cursor is the old frame's)
+    local focused = button.frame and button.frame.invert
+    button.did_truncation_tweaks = true  -- (what makes setText build it again)
+    button:setText(text, button.width)
+    if focused then button.frame.invert = focused end
+    if button.show_parent then
+        require("ui/uimanager"):setDirty(button.show_parent, function()
+            local place = button[1] and button[1].dimen
+            if place then return "ui", place end
+        end)
+    end
+    return true
+end
+
 return WindowButtons

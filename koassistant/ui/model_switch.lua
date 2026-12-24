@@ -54,11 +54,7 @@ end
 ---   ButtonDialog, the dictionary popup's ButtonTable)
 --- @param id string the button's id
 function ModelSwitch.relabel(plugin, holder, id)
-    local btn = holder and holder:getButtonById(id)
-    if btn then
-        btn:setText(ModelSwitch.label(plugin), btn.width)
-        btn:refresh()
-    end
+    require("koassistant.ui.window_buttons").relabel(holder, id, ModelSwitch.label(plugin))
 end
 
 --- The list's models: the favorites in their order, then the recent "More

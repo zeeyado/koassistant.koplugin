@@ -1072,11 +1072,18 @@ local function processActionList(service, saved, flag_field, dismissed_key)
 end
 
 -- Add an id to a menu list: the model button goes first, among KOAssistant's
--- buttons; everything else goes last
+-- buttons, the Quick Answer button after it (first where the model button is
+-- not in the list); everything else goes last
 local function insertMember(service, list, action_id)
     local action = service:getAction("highlight", action_id)
     if action and action.goes_first then
         table.insert(list, 1, action_id)
+    elseif action and action.goes_after then
+        local at = 0
+        for i, id in ipairs(list) do
+            if id == action.goes_after then at = i end
+        end
+        table.insert(list, at + 1, action_id)
     else
         table.insert(list, action_id)
     end
@@ -1103,7 +1110,8 @@ function ActionService:isInHighlightMenu(action_id)
     return false
 end
 
--- Add action to highlight menu (appends to end; the model button goes first)
+-- Add action to highlight menu (appends to end; the model button goes first,
+-- the Quick Answer button after it)
 function ActionService:addToHighlightMenu(action_id)
     local actions = self:getHighlightMenuActions()
     -- Don't add duplicates
@@ -3074,7 +3082,8 @@ end
 -- context) would gather around nothing, so they leave the eligible pool
 -- entirely — defaults AND the manager's pickable list (A9 follow-up
 -- 2026-08-17; revisit if X-Ray chat ever gains document access). A
--- menu_button (the model button, Select from Page) is no action: never in an input dialog.
+-- menu_button (the model button, the Quick Answer button, Select from Page) is
+-- no action: never in an input dialog.
 local function excludedFromInputCtx(ctx_name, action)
     return action.menu_button == true
         or (ctx_name == "xray_chat" and action.smart_retrieval == true)

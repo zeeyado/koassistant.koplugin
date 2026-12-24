@@ -2640,6 +2640,72 @@ function BookSettings.showQuickAnswerDefault(opts)
     }, opts)
 end
 
+--- Whether a book has a value of its own under a per-book key, which the one for
+-- all books does not reach.
+-- @param doc_settings table|nil the book's settings
+function BookSettings.hasOwn(doc_settings, key)
+    doc_settings = BookStore.wrap(doc_settings)
+    return doc_settings ~= nil and doc_settings:readSetting(key) ~= nil
+end
+
+--- After a tap on a button that turns something over for all books (the on/off
+-- tiles of Quick Settings, the highlight menu's Quick Answer): where the open
+-- book has a value of its own nothing changes on the button, so a line says
+-- where the tap went.
+-- @param doc_settings table|nil the open book's settings
+-- @param key string the per-book key
+function BookSettings.sayBookKeepsOwn(doc_settings, key)
+    if not BookSettings.hasOwn(doc_settings, key) then return end
+    UIManager:show(require("ui/widget/notification"):new{
+        -- (a notice is one line: KOReader cuts it at about sixty letters)
+        text = _("Changed for all other books. Long-press for this one."),
+        timeout = 3,
+    })
+end
+
+--- The Quick Answer switch as a button, one way for the Quick Settings tile and
+-- the highlight menu's button (B1051): its words, the value in effect with
+-- "(book)" where the open book has one of its own. The ⚡ before them is the
+-- caller's (the two surfaces have their own emoji switches).
+-- @param doc_settings table|nil the open book's settings
+-- @return string
+function BookSettings.quickAnswerLabel(doc_settings, features)
+    local value = BookSettings.resolveQuickAnswerDefault(doc_settings, features) and _("On") or _("Off")
+    if BookSettings.hasOwn(doc_settings, BookSettings.KEY_QUICK_ANSWER) then value = value .. _(" (book)") end
+    return T(_("Quick Answer: %1"), value)
+end
+
+--- A tap on it: the value for all books turns over, as every on/off tile of
+-- Quick Settings does.
+-- @param plugin table the plugin's instance
+-- @param doc_settings table|nil the open book's settings
+function BookSettings.toggleQuickAnswer(plugin, doc_settings)
+    local f = plugin.settings:readSetting("features") or {}
+    f.quick_answer_default = f.quick_answer_default ~= true
+    plugin.settings:saveSetting("features", f)
+    plugin.settings:flush()
+    plugin:updateConfigFromSettings()
+    BookSettings.sayBookKeepsOwn(doc_settings, BookSettings.KEY_QUICK_ANSWER)
+end
+
+--- The long press of both: the default for this book or for all, with Preset
+-- settings… on top.
+-- @param plugin table the plugin's instance
+-- @param ui table|nil KOReader's reader, with a book open
+-- @param on_close function|nil runs when the picker, or the preset's editor, closes
+function BookSettings.showQuickAnswerSettings(plugin, ui, on_close)
+    BookSettings.showQuickAnswerDefault({
+        plugin = plugin,
+        ui = ui,
+        preset_settings = function(chain_close)
+            require("koassistant.ui.dialogs").showQuickPresetEditor({
+                plugin = plugin, on_close = chain_close,
+            })
+        end,
+        on_close = on_close,
+    })
+end
+
 --- Quick spoiler-protection picker (For this book ↔ Global) — the Spoiler
 -- chip's hold target and the QS tile hold. Book: Follow global / On / Off
 -- (KEY_SPOILER_FREE). Global: On / Off (features.spoiler_free_chat, default ON).

@@ -2994,8 +2994,8 @@ local SettingsSchema = {
                 },
                 -- (The model button (#86) is the model_switch entry of the two
                 -- action editors below, not a toggle: added there, it goes first.
-                -- Select from Page (B1037) is the page_select entry of the
-                -- highlight menu's.)
+                -- The Quick Answer button (B1051) is the quick_switch entry of the
+                -- highlight menu's, Select from Page (B1037) the page_select one.)
                 -- (The old "Show Generate Image button" toggle is retired:
                 -- image generation is the image_gen ACTION since 2026-08-13 —
                 -- visibility/order via Highlight Menu Actions below; an
@@ -3015,7 +3015,7 @@ local SettingsSchema = {
                     text = _("Highlight Menu Actions"),
                     callback = "showHighlightMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose which actions appear in the highlight menu, and in which order. The model button (Switch model) and Select from Page can stand among them. Changes take effect the next time the menu opens (up to 30 shown)."),
+                    help_text = _("Choose which actions appear in the highlight menu, and in which order. The model button (Switch model), Quick Answer and Select from Page can stand among them. Changes take effect the next time the menu opens (up to 30 shown)."),
                     separator = true,
                 },
                 -- Dictionary popup

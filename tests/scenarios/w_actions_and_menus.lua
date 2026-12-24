@@ -81,4 +81,16 @@ S.note("model list:", table.concat(S.texts(), " | "))
 S.wiki("model_button_list.png")
 S.closeAll()
 
+-- The Quick Answer button beside it, turned on: the marks of the actions that
+-- take it (put back as it was: the next page may share this home)
+S.plugin.action_service:addToHighlightMenu("quick_switch")
+W.select(2, 14)
+W.highlightMenu()
+S.tap({ "Quick Answer: Off$" })
+S.note("Quick Answer on:", table.concat(S.texts(), " | "))
+S.wiki("quick_answer_button.png")
+S.tap({ "Quick Answer: On$" })
+S.plugin.action_service:removeFromHighlightMenu("quick_switch")
+S.closeAll()
+
 S.finish()

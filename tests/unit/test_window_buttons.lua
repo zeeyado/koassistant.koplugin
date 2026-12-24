@@ -1004,6 +1004,40 @@ TestRunner:test("a button whose words change is built again, whatever window it 
     TestRunner:assertEqual(uses, 3)
 end)
 
+TestRunner:test("relabel: a shown button's new words, redrawn where it stands; the same words change nothing", function()
+    local UIManager = require("ui/uimanager")
+    local real_dirty = UIManager.setDirty
+    local dirty
+    UIManager.setDirty = function(_ui, widget, how) dirty = { widget = widget, how = how } end
+    local window, built = {}, 0
+    local button = { width = 170, text = "Quick Answer: Off", show_parent = window, frame = { invert = true } }
+    -- (KOReader's Button:setText, for a button that is built again: a new frame, not painted yet)
+    button.setText = function(b, text)
+        TestRunner:assertEqual(b.did_truncation_tweaks, true, "what makes KOReader build it again")
+        built = built + 1
+        b.text, b.frame = text, {}
+        b[1] = b.frame
+    end
+    local holder = { getButtonById = function(_h, id) return id == "koa_slot_02" and button or nil end }
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(WindowButtons.relabel(holder, "koa_slot_02", "Quick Answer: On"), true)
+        TestRunner:assertEqual(button.text .. " " .. built, "Quick Answer: On 1")
+        TestRunner:assertEqual(button.frame.invert, true, "a key device's cursor stays on it")
+        TestRunner:assertEqual(dirty.widget == window, true, "its window draws it")
+        TestRunner:assertEqual(dirty.how(), nil, "nothing refreshed before it is painted")
+        button.frame.dimen = { x = 5, y = 6, w = 170, h = 40 }
+        local kind, place = dirty.how()
+        TestRunner:assertEqual(kind .. " " .. tostring(place == button.frame.dimen), "ui true", "and refreshes its place alone")
+        dirty = nil
+        TestRunner:assertEqual(WindowButtons.relabel(holder, "koa_slot_02", "Quick Answer: On"), false)
+        TestRunner:assertEqual(WindowButtons.relabel(holder, "koa_slot_09", "x"), false)
+        TestRunner:assertEqual(WindowButtons.relabel(nil, "koa_slot_02", "x"), false)
+        TestRunner:assertEqual(tostring(dirty) .. " " .. built, "nil 1", "no window, no such button, the same words: nothing")
+    end)
+    UIManager.setDirty = real_dirty
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("Language: one list for the translate and the dictionary window, hanging from its button; a pick runs the same action again", function()
     -- cut from the source and run on a stand-in window
     local viewer = source("koassistant/ui/chatgptviewer.lua")

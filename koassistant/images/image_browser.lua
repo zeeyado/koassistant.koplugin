@@ -396,15 +396,7 @@ local function showSet(set, on_close)
             local text = dial and dialText()
             if not text then return end
             dial.text = text
-            local button = tv and tv.button_table and tv.button_table:getButtonById(dial.id)
-            if button and button.text ~= text then
-                -- Built again, as the chat window's Markdown button is: for
-                -- a text of the same width KOReader keeps the label it has
-                -- and cuts a longer one, where a new button fits it
-                button.did_truncation_tweaks = true
-                button:setText(text, button.width)
-                UIManager:setDirty(tv, "ui")
-            end
+            require("koassistant.ui.window_buttons").relabel(tv and tv.button_table, dial.id, text)
         end
         local dial_text = dialText()
         if dial_text then

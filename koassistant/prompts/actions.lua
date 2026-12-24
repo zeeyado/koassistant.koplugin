@@ -86,7 +86,8 @@ local Constants = require("koassistant.core.constants")
 --   popup_only       - With menu_button: a button of the dictionary popup alone
 --                      (lookup_chat); the highlight menu's manager does not list it.
 --   menu_only        - With menu_button: a button of the highlight menu alone
---                      (page_select); the dictionary popup's manager does not list it.
+--                      (page_select, quick_switch); the dictionary popup's manager does
+--                      not list it.
 --   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
 --                      names KOReader has too (Constants.koaLabel): it stands among
 --                      KOReader's own buttons under a name that says nothing of this
@@ -98,11 +99,13 @@ local Constants = require("koassistant.core.constants")
 --                      translate): a chat that begins with it keeps no copy of a part of
 --                      an EPUB's page (koassistant/chat/chat_pictures.lua) (optional)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
---                      action on the selection (model_switch, page_select, lookup_chat):
---                      placed, moved and removed as the actions of that list are; the
---                      input dialogs, the menu of text selected in a window and the
---                      bypass pickers leave it out
+--                      action on the selection (model_switch, quick_switch, page_select,
+--                      lookup_chat): placed, moved and removed as the actions of that
+--                      list are; the input dialogs, the menu of text selected in a window
+--                      and the bypass pickers leave it out
 --   goes_first       - It goes first when added to a list (model_switch), not last
+--   goes_after       - It goes after this one when added to a list (quick_switch, after
+--                      the model button), first where that one is not in the list
 --   section_subject  - The prompt's first "{title}"{author_clause} is what the action works
 --                      on: a run on one section names the section there instead of the
 --                      whole work (Actions.scopedPrompt; the built-ins that can run on a
@@ -781,6 +784,27 @@ Use plain language first, adding the technical term in parentheses when it helps
         local_note = _("A button, not an action: it sends nothing. A pick changes your model for everything after, as Settings → Model does. The highlight menu and the dictionary popup can show it."),
         menu_button = true,
         goes_first = true,
+        exclude_from_compact = true,
+        no_duplicate = true,
+        builtin = true,
+    },
+    -- The Quick Answer button (B1051; the maintainer, 2026-12-24: "should we
+    -- add the option to add that toggle in the highlight menu? ... so people can
+    -- toggle it there, like the model. we can have the preset toggle next to
+    -- model"): the Quick Settings tile as a button of the highlight menu
+    -- (main.lua draws both; what they say and do is BookSettings.quickAnswerLabel
+    -- and toggleQuickAnswer). A member of the Highlight Menu list alone, not in
+    -- it as shipped; none of the dictionary popup's own buttons takes Quick.
+    quick_switch = {
+        id = "quick_switch",
+        text = _("Quick Answer"),
+        description = _("Shows whether Quick Answer is on. Tap it to turn it on or off; the menu stays open. While it is on, Explain, Quick Explain and the other actions that take Quick give a short, fast answer, and new chats start with it."),
+        context = "highlight",
+        local_handler = "quick_switch",
+        local_note = _("A button, not an action: it sends nothing. It turns Quick Answer On by Default on or off, as the Quick Answer button in Quick Settings does. The highlight menu can show it."),
+        menu_button = true,
+        menu_only = true,
+        goes_after = "model_switch",
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,

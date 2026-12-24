@@ -8052,15 +8052,10 @@ function ChatGPTViewer:_anchorToButton(button_id)
 end
 
 -- A button's words after what it does changed (MD ON / TXT ON, Hide / Show
--- Quote). The button is built again: KOReader fits a label's size when it
--- builds one, and a longer label put into a button whose old one had room is
--- cut at its end. One that is under More… has nothing to change: its row is
--- made when that menu opens.
+-- Quote; WindowButtons.relabel). One that is under More… has nothing to
+-- change: its row is made when that menu opens.
 function ChatGPTViewer:_relabelButton(button_id, text)
-  local button = self.button_table and self.button_table:getButtonById(button_id)
-  if not button then return end
-  button.did_truncation_tweaks = true  -- (what makes setText build it again)
-  button:setText(text, button.width)
+  require("koassistant.ui.window_buttons").relabel(self.button_table, button_id, text)
 end
 
 -- Quote-visibility quick settings (recon 2g, 2026-08-17): the Show/Hide Quote

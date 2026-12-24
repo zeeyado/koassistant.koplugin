@@ -56,22 +56,25 @@ TestRunner:test("label: the model in effect, with the robot when emoji icons are
     TestRunner:assertEqual(ModelSwitch.label(plugin), "Model: claude-sonnet-5", "words")
 end)
 
-TestRunner:test("relabel: the held button gets the new label at its own width", function()
+TestRunner:test("relabel: the held button is built again with the new label, at its own width", function()
     local plugin = {
         settings = { readSetting = function() return {} end },
         getCurrentModel = function() return "gpt-6" end,
     }
     local calls = {}
-    local btn = { width = 240 }
-    function btn:setText(text, width) calls[#calls + 1] = text .. "@" .. width end
-    function btn:refresh() calls[#calls + 1] = "refresh" end
+    local btn = { width = 240, text = "Model: gpt-5.6-sol" }
+    function btn:setText(text, width)
+        self.text = text
+        calls[#calls + 1] = text .. "@" .. width .. (self.did_truncation_tweaks and " built again" or "")
+    end
     local holder = { getButtonById = function(_self, id) return id == "koa_model" and btn or nil end }
     ModelSwitch.relabel(plugin, holder, "koa_model")
-    TestRunner:assertEqual(table.concat(calls, " "), "Model: gpt-6@240 refresh", "set then refresh")
-    -- A closed menu (no holder) or a missing button changes nothing
+    TestRunner:assertEqual(table.concat(calls, " "), "Model: gpt-6@240 built again")
+    -- A closed menu (no holder), a missing button or the label it has already changes nothing
     ModelSwitch.relabel(plugin, nil, "koa_model")
     ModelSwitch.relabel(plugin, holder, "other")
-    TestRunner:assertEqual(#calls, 2, "no call without a button")
+    ModelSwitch.relabel(plugin, holder, "koa_model")
+    TestRunner:assertEqual(#calls, 1, "no call without a button or without a change")
 end)
 
 TestRunner:test("entries: a chat's own model and the reader's lead the list when they are listed nowhere (B806)", function()

@@ -7455,6 +7455,27 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
   end
 end
 
+-- A model picked from the model button of KOReader's open lookup window:
+-- every button of ours says what a tap does now (the marks follow the model),
+-- as in the highlight menu. `actions` = the window's actions in their order,
+-- which is what their buttons' ids are made of.
+function AskGPT:_relabelDictButtons(popup, actions)
+  local holder = popup and popup.button_table
+  if not holder then return end
+  local DictButtons = require("koassistant.ui.dict_buttons")
+  local features = self.settings:readSetting("features") or {}
+  local marks = ActionService.tapIndicatorOpts(self, features)
+  for i, action in ipairs(actions) do
+    local id = DictButtons.specId(i, action.id)
+    if action.local_handler == "model_switch" then
+      require("koassistant.ui.model_switch").relabel(self, holder, id)
+    elseif not action.menu_button then
+      require("koassistant.ui.window_buttons").relabel(holder, id,
+        DictButtons.label(ActionService.getActionDisplayText(action, features, marks), features, action))
+    end
+  end
+end
+
 -- New-API adapter: register our dictionary-popup actions via KOReader's
 -- addToDictButtons (PR #15184+). Re-runnable — clears our prior entries first,
 -- so it reflects the current configured action set on every call. Buttons are
@@ -7507,15 +7528,12 @@ function AskGPT:syncDictButtons()
     end
     if act.local_handler == "model_switch" then
       -- The model button (#86): shows your model; a pick switches it for good
-      -- and the button relabels in place, the popup stays open
+      -- and the buttons relabel in place, the popup stays open
       local ModelSwitch = require("koassistant.ui.model_switch")
-      local spec_id = spec.id
       spec.text, spec.font_bold = nil, nil
       spec.text_func = function() return ModelSwitch.label(self_ref) end
       spec.callback = function(popup)
-        ModelSwitch.show(self_ref, function()
-          ModelSwitch.relabel(self_ref, popup.button_table, spec_id)
-        end)
+        ModelSwitch.show(self_ref, function() self_ref:_relabelDictButtons(popup, popup_actions) end)
       end
     elseif act.local_handler == "lookup_chat" then
       -- The chat button (B842): the input window on the entry shown
@@ -7808,17 +7826,16 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
   local marks = ActionService.tapIndicatorOpts(self, features)
 
   -- Helper function to create a button for an action
-  local function createActionButton(action)
+  local function createActionButton(index, action)
+    local id = require("koassistant.ui.dict_buttons").specId(index, action.id)
     if action.local_handler == "model_switch" then
       -- The model button (#86), as on the new API
       local ModelSwitch = require("koassistant.ui.model_switch")
       return {
-        id = "koassistant_model",
+        id = id,
         text = ModelSwitch.label(self_ref),
         callback = function()
-          ModelSwitch.show(self_ref, function()
-            ModelSwitch.relabel(self_ref, dict_popup.button_table, "koassistant_model")
-          end)
+          ModelSwitch.show(self_ref, function() self_ref:_relabelDictButtons(dict_popup, popup_actions) end)
         end,
       }
     end
@@ -7832,6 +7849,7 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
       }
     end
     return {
+      id = id,
       text = Constants.koaLabel(ActionService.getActionDisplayText(action, features, marks), "dictionary", features, action),
       font_bold = true,
       callback = function()
@@ -7842,8 +7860,8 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
 
   -- Create buttons arranged in rows of 3
   local buttons = {}
-  for _i, action in ipairs(popup_actions) do
-    table.insert(buttons, createActionButton(action))
+  for i, action in ipairs(popup_actions) do
+    table.insert(buttons, createActionButton(i, action))
   end
   -- "+Note", as on the new API (B790)
   require("koassistant.ui.dict_buttons").takeKeepSelection(dict_popup, self.ui and self.ui.dictionary,
@@ -20322,6 +20340,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       self_ref.settings:saveSetting("features", f)
       self_ref.settings:flush()
       self_ref:updateConfigFromSettings()
+      BookSettings.sayBookKeepsOwn(has_document and self_ref:_openBookDS() or nil, BookSettings.KEY_TOOLS)
       opening_subdialog = true
       UIManager:close(dialog)
       reopenQuickSettings()
@@ -20333,43 +20352,24 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     end,
   }
 
+  -- Binary-global rule (seam 2): tap toggles the GLOBAL default in place, hold
+  -- opens the scope-aware picker. One switch with the highlight menu's button
+  -- (B1051): what it says and does is BookSettings'
   button_defs["quick_answer"] = {
-    text = (function()
-      -- Binary-global rule (seam 2): tap toggles the GLOBAL default in place,
-      -- hold opens the scope-aware picker. Label shows the EFFECTIVE state,
-      -- "(book)" when an override masks it.
-      local BookSettings = require("koassistant.books.book_settings")
-      local doc_settings = has_document and self:_openBookDS() or nil
-      local label = BookSettings.resolveQuickAnswerDefault(doc_settings, features)
-        and _("On") or _("Off")
-      if doc_settings and doc_settings:readSetting(BookSettings.KEY_QUICK_ANSWER) ~= nil then
-        label = label .. _(" (book)")
-      end
-      return E("\u{26A1}", T(_("Quick Answer: %1"), label))
-    end)(),
+    text = E("\u{26A1}", require("koassistant.books.book_settings").quickAnswerLabel(
+      has_document and self:_openBookDS() or nil, features)),
     callback = function()
-      local f = self_ref.settings:readSetting("features") or {}
-      f.quick_answer_default = not f.quick_answer_default
-      self_ref.settings:saveSetting("features", f)
-      self_ref.settings:flush()
-      self_ref:updateConfigFromSettings()
       opening_subdialog = true
       UIManager:close(dialog)
+      require("koassistant.books.book_settings").toggleQuickAnswer(self_ref,
+        has_document and self_ref:_openBookDS() or nil)
       reopenQuickSettings()
     end,
     hold_callback = function()
       opening_subdialog = true
       UIManager:close(dialog)
-      require("koassistant.books.book_settings").showQuickAnswerDefault({
-        plugin = self_ref,
-        ui = has_document and self_ref.ui or nil,
-        preset_settings = function(chain_close)
-          require("koassistant.ui.dialogs").showQuickPresetEditor({
-            plugin = self_ref, on_close = chain_close,
-          })
-        end,
-        on_close = reopenQuickSettings,
-      })
+      require("koassistant.books.book_settings").showQuickAnswerSettings(self_ref,
+        has_document and self_ref.ui or nil, reopenQuickSettings)
     end,
   }
 
@@ -20402,23 +20402,20 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
       self_ref.settings:flush()
       self_ref:updateConfigFromSettings()
       -- The global is saved either way; if a book-scoped layer masks it for
-      -- the open book, say where the change went (the temperature tile's
-      -- "Saved as default" pattern) — a silent no-op reads as a dead button.
+      -- the open book, say where the change went: a silent no-op reads as a
+      -- dead button (one line, which KOReader cuts at about sixty letters)
       local doc_settings = has_document and self_ref:_openBookDS() or nil
       local posture = BookSettings.resolveSpoilerPosture(doc_settings, f)
       if posture.reason == "book" then
-        UIManager:show(Notification:new{
-          text = _("Saved as default. This book has its own override. Hold the button to change it."),
-          timeout = 3,
-        })
+        BookSettings.sayBookKeepsOwn(doc_settings, BookSettings.KEY_SPOILER_FREE)
       elseif posture.reason == "research" then
         UIManager:show(Notification:new{
-          text = _("Saved as default. Research mode keeps protection off for this book."),
+          text = _("Changed for all other books. Research Mode is on here."),
           timeout = 3,
         })
       elseif posture.reason == "finished" then
         UIManager:show(Notification:new{
-          text = _("Saved as default. This book is marked finished, so protection stays off."),
+          text = _("Changed for all other books. This one is finished."),
           timeout = 3,
         })
       end
@@ -20502,6 +20499,9 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
             provider_display, ModelConstraints.getWebSearchProvidersLabel()),
           timeout = 4,
         })
+      else
+        local BookSettings = require("koassistant.books.book_settings")
+        BookSettings.sayBookKeepsOwn(has_document and self_ref:_openBookDS() or nil, BookSettings.KEY_WEB_SEARCH)
       end
       opening_subdialog = true
       UIManager:close(dialog)
@@ -22051,6 +22051,36 @@ function AskGPT:registerHighlightMenuActions()
   -- a real cost on e-ink storage.
   local menu_memo = nil
 
+  local function slotId(index) return string.format("koa_slot_%02d", index) end
+  -- An action's button, its marks as the memo's settings are
+  local function actionText(action)
+    return Constants.koaLabel(ActionService.getActionDisplayText(action, menu_memo.features, menu_memo.marks),
+      "highlight", menu_memo.features, action)
+  end
+  -- The Quick Answer button (B1051), with the ⚡ of the menu's own emoji switch
+  local function quickText(action)
+    local f = menu_memo.features
+    return Constants.koaLabel(Constants.getEmojiText("\u{26A1}",
+      require("koassistant.books.book_settings").quickAnswerLabel(self:_openBookDS(), f),
+      f.enable_emoji_icons == true), "highlight", f, action)
+  end
+  -- The model or Quick Answer changed while the menu is open: every button
+  -- says what a tap does now (the marks follow both)
+  local function relabelMenu(dialog)
+    local f = self.settings:readSetting("features") or {}
+    menu_memo.features, menu_memo.marks = f, ActionService.tapIndicatorOpts(self, f)
+    local WindowButtons = require("koassistant.ui.window_buttons")
+    for index, action in ipairs(menu_memo.list) do
+      if action.local_handler == "model_switch" then
+        require("koassistant.ui.model_switch").relabel(self, dialog, slotId(index))
+      elseif action.local_handler == "quick_switch" then
+        WindowButtons.relabel(dialog, slotId(index), quickText(action))
+      elseif not action.menu_button then
+        WindowButtons.relabel(dialog, slotId(index), actionText(action))
+      end
+    end
+  end
+
   for i = 1, MAX_SLOTS do
     local slot_index = i
     -- Numeric prefix for ordering: KOReader's orderedPairs sorts keys alphabetically;
@@ -22087,15 +22117,36 @@ function AskGPT:registerHighlightMenuActions()
         -- selection stay open). Hold: remove it, other placements
         local ModelSwitch = require("koassistant.ui.model_switch")
         return {
-          id = "koa_model",
+          id = slotId(slot_index),
           text = ModelSwitch.label(self),
           hold_callback = function()
             require("koassistant.ui.action_hold").show(self, action, { surface = "highlight" })
           end,
           callback = function()
-            ModelSwitch.show(self, function()
-              ModelSwitch.relabel(self, reader_highlight_instance.highlight_dialog, "koa_model")
-            end)
+            ModelSwitch.show(self, function() relabelMenu(reader_highlight_instance.highlight_dialog) end)
+          end,
+        }
+      end
+      if action.local_handler == "quick_switch" then
+        -- Quick Answer on or off (B1051), as the Quick Settings tile: a tap
+        -- switches it, the menu and the selection stay. Hold: the default for
+        -- this book or for all with Preset settings…, remove it, placements
+        return {
+          id = slotId(slot_index),
+          text = quickText(action),
+          hold_callback = function()
+            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight", rows = { {
+              text = _("Quick Answer settings…"),
+              callback = function()
+                require("koassistant.books.book_settings").showQuickAnswerSettings(self, self.ui, function()
+                  relabelMenu(reader_highlight_instance.highlight_dialog)
+                end)
+              end,
+            } } })
+          end,
+          callback = function()
+            require("koassistant.books.book_settings").toggleQuickAnswer(self, self:_openBookDS())
+            relabelMenu(reader_highlight_instance.highlight_dialog)
           end,
         }
       end
@@ -22121,7 +22172,8 @@ function AskGPT:registerHighlightMenuActions()
         self:runOnSelection(action, reader_highlight_instance, variant, cur_features)
       end
       return {
-        text = Constants.koaLabel(ActionService.getActionDisplayText(action, cur_features, menu_memo.marks), "highlight", cur_features, action),
+        id = slotId(slot_index),
+        text = actionText(action),
         enabled = Device:hasClipboard(),
         allow_hold_when_disabled = true,
         hold_callback = function()
