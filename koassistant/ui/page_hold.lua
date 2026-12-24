@@ -1,0 +1,344 @@
+--[[--
+A long press in the book that picks from the picture of the page, as Select from Page
+does on a screen of its own (B1039): for a scan, whose pages hold no text, and for a
+PDF whose text comes out wrong. The reader turns it on for a book or for all of them
+(Select from Page on Long-Press; BookSettings.resolvePageHold).
+
+The finger does what it does on a page with text. The word under it is marked, with
+the finger kept down everything up to another word, and when it lifts the menu opens
+(picture_menu.lua), with KOReader's own highlight menu one row further. Where there is
+no word it takes what a tap on that screen takes (a drawing, a table), or it draws a
+frame. The bypasses take their touch here too, so a held word can go straight to
+Quick Define, and a very long press opens the menu whatever they say.
+
+KOReader's highlight module has no part in such a touch: its `hold_pos` and
+`selected_text` stay empty, so the next tap is a tap. What is marked on the page is
+our own mark (selection_mark.lua). The three functions KOReader calls for a finger
+that rests, moves and lifts are wrapped once for each book, and the setting is read at
+every touch.
+
+@module koassistant.ui.page_hold
+]]
+
+local Frame = require("koassistant.ui.page_frame")
+local _ = require("koassistant.core.gettext")
+
+local PageHold = {}
+
+--- What the reader picks from, for all books and for one.
+PageHold.CHOICES = {
+    { value = "off", label = _("Off") },
+    { value = "no_text", label = _("On pages without text") },
+    { value = "always", label = _("On every page") },
+}
+
+--- Whether a long press on a page is ours, pure.
+--- @param state table { mode = the value of one of CHOICES, by_book = the book itself
+---   holds it, disabled = KOReader's Long-press on text is on "Do nothing", select_mode =
+---   KOReader waits for the end of a highlight, reflow = it shows the page's text laid out
+---   anew, panel_zoom = its Panel zoom is on, has_text = function: it finds text there }
+function PageHold.takes(state)
+    if state.mode == "off" or state.disabled or state.select_mode or state.reflow then return false end
+    -- (Panel zoom is on as shipped for comics: a choice for all books leaves them as they are)
+    if state.panel_zoom and not state.by_book then return false end
+    return state.mode == "always" or not state.has_text()
+end
+
+-- The page touched last, with what was read from it (page_capture.lua's view): the next
+-- touch on it waits for nothing
+local seen
+-- The finger that is on it now, a Touch
+local touch
+-- KOReader is given a touch again (`passOn`)
+local passing = false
+
+local function bookOf(ui)
+    return require("koassistant.storage.doc_settings").resolve(ui.document.file, ui)
+end
+
+-- What decides about a long press on a page of the open book, as `takes` reads it
+local function stateOf(plugin, page)
+    local ui = plugin.ui
+    local hl, doc = ui.highlight, ui.document
+    local mode, layer = require("koassistant.books.book_settings").resolvePageHold(
+        bookOf(ui), plugin.settings:readSetting("features"))
+    return {
+        mode = mode, by_book = layer == "book", disabled = hl.view.highlight.disabled,
+        select_mode = hl.select_mode, reflow = doc.configurable.text_wrap == 1, panel_zoom = hl.panel_zoom_enabled,
+        has_text = function() return require("koassistant.request.fixed_page").hasText(doc, page) end,
+    }
+end
+
+--- Whether a selection without words (main.lua: _saidNoText) was made where this would
+--- have taken the touch, and nobody has said yet whether it should: the page has no text,
+--- and it is off for all books.
+--- @param selected table|nil  KOReader's selected_text
+function PageHold.isFor(plugin, selected)
+    local ui = plugin.ui
+    local place = ui and ui.paging and type(selected) == "table" and selected.pos0
+    if not (type(place) == "table" and place.page) then return false end
+    local state = stateOf(plugin, place.page)
+    if state.mode ~= "off" or state.by_book then return false end
+    state.mode, state.by_book = "no_text", true
+    return PageHold.takes(state)
+end
+
+--- It is turned on for the open book, on its pages without text.
+function PageHold.turnOn(plugin)
+    local book = bookOf(plugin.ui)
+    book:saveSetting(require("koassistant.books.book_settings").KEY_PAGE_HOLD, "no_text")
+    book:flush()
+end
+
+--------------------------------------------------------------------------------
+-- A touch, from the finger's coming to rest to the end of the menu
+--------------------------------------------------------------------------------
+
+-- { plugin, hl, view, from, to = where the finger came down and where it is, on the
+-- screen, x, y = where it came down on the page (0 to 1), word = the word there, last =
+-- the word it has come to since, framed = it draws a frame, found = what the place it
+-- came down on means (false: nothing), what = what is marked }. For the menu it stands
+-- where the picking screen stands (picture_menu.lua: choose, boxes, rows, dismissed, close).
+local Touch = {}
+Touch.__index = Touch
+
+-- What is picked, marked: words in KOReader's own grey, anything else with a line around it
+function Touch:mark(what)
+    local view = self.view
+    local marked
+    if what and what.words then
+        marked = { sboxes = {}, pos0 = { page = view.page } }
+        for i, box in ipairs(what.boxes) do marked.sboxes[i] = Frame.onPage(box, view.w, view.h) end
+    elseif what then
+        marked = { place = view:place(what) }
+    end
+    self.what, self.marked = what, marked
+    local ui = self.plugin.ui
+    local SelectionMark = require("koassistant.ui.selection_mark")
+    if marked then SelectionMark.show(ui, marked) else SelectionMark.clear() end
+    -- (a reader without a touch screen: KOReader's cross would put back the page as it was)
+    local keys = ui.keyselection
+    if keys and keys.clearOverlay and keys:isActive() then keys:clearOverlay() end
+end
+
+-- What the place means that the finger came down on
+function Touch:meant()
+    if self.found == nil then self.found = self.view:held(self.x, self.y) or false end
+    return self.found or nil
+end
+
+-- KOReader's very long press, by its own clock and with its own sign: where a switch
+-- would take the touch it opens the menu, as on a page with text
+function Touch:arm()
+    local hl = self.hl
+    hl:_resetHoldTimer(true)
+    -- (for a reader who selects with keys it is a key, and there is no clock)
+    if not hl.long_hold_reached_action or hl.long_hold_disabled then return end
+    local on = require("koassistant.core.long_press").switches(self.plugin.settings:readSetting("features"))
+    if not (on.dictionary_bypass or on.highlight_bypass) then return end
+    require("ui/uimanager"):scheduleIn(G_reader_settings:readSetting("highlight_long_hold_threshold_s")
+        or require("device/gesturedetector").LONG_HOLD_INTERVAL_S, hl.long_hold_reached_action)
+end
+
+-- The finger moves: from a word to another one, or it draws a frame
+function Touch:move(pos)
+    local view = self.view
+    local at = self.hl.view:screenToPageTransform(pos)
+    -- (another page on the screen, where KOReader scrolls: it stays on its own)
+    if not (at and at.page == view.page) then return end
+    self.to = pos:copy()
+    local x, y = at.x / view.w, at.y / view.h
+    if self.word then
+        local before = self.last or self.word
+        -- (beside a line's end it is still about that line)
+        local last = view:wordAt(x, y, 6) or before
+        if last == before then return end
+        self.last = last
+        self:mark(view:between(self.word, last))
+    else
+        local least = require("device").screen:scaleBySize(10)
+        if not self.framed and math.abs(pos.x - self.from.x) < least and math.abs(pos.y - self.from.y) < least then return end
+        self.framed = true
+        self:mark({ frame = Frame.between(self.x, self.y, x, y) })
+    end
+    self:arm()
+end
+
+-- The finger is up: what is marked is taken
+function Touch:lift()
+    local long = self.hl.long_hold_reached
+    self.hl:_resetHoldTimer(true)
+    local what = self.what
+    if self.framed then
+        local view = self.view
+        what = view:fitted(what.frame)
+        if not what.words then
+            local least = require("device").screen:scaleBySize(20) / self.zoom
+            what.frame = Frame.atLeast(what.frame, least / view.w, least / view.h)
+        end
+    elseif not self.last or self.last == self.word then
+        what = self:meant()
+    end
+    if not what then
+        -- (the picking screen's words for it)
+        require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+            text = require("koassistant.ui.page_picker").helpText("nothing"), timeout = 3,
+        })
+        return self:close()
+    end
+    if require("koassistant.ui.picture_menu").refused(self.plugin) then return self:close() end
+    self:choose(what, not long)
+end
+
+-- The action that a bypass runs at once in place of the menu, or nil
+function Touch:switched(record)
+    local LongPress = require("koassistant.core.long_press")
+    local ActionService = require("koassistant.prompts.action_service")
+    local features = self.plugin.settings:readSetting("features") or {}
+    local on = LongPress.switches(features)
+    local take = LongPress.onPicture(LongPress.read(G_reader_settings), {
+        held_word = record.unit == "word" and not self.last,
+        as_word = (record.words or math.huge) <= on.short_words,
+    }, on)
+    if not take then return nil end
+    local id = take == "dictionary" and (features.dictionary_bypass_action or "quick_define")
+        or features.highlight_bypass_action or "translate"
+    local action = self.plugin.action_service:getAction("highlight", id)
+    return action and ActionService.takesPicture(action, record) and action or nil
+end
+
+--- What is picked is marked, and its picture handed to the menu, or, where `at_once`
+--- allows it, to the action of a bypass.
+function Touch:choose(what, at_once)
+    self:mark(what)
+    local PictureMenu = require("koassistant.ui.picture_menu")
+    local pick = require("koassistant.ui.page_picker").picture(self.view, what)
+    if not pick then return self:close() end
+    local action = at_once and self:switched(pick.record)
+    if not action then return PictureMenu.show(self.plugin, pick, self) end
+    self:close()
+    pick.bb:free()
+    pick.bb = nil
+    PictureMenu.run(self.plugin, action, pick)
+end
+
+--- Where it stands on the screen.
+function Touch:boxes()
+    return require("koassistant.ui.selection_mark").boxes(self.plugin.ui, self.marked)
+end
+
+--- The menu is gone, with a row's tap or without one: so is the mark.
+function Touch:close()
+    require("koassistant.ui.selection_mark").clear()
+end
+Touch.dismissed = Touch.close
+
+-- The same touch once more, for KOReader: the words it finds there, and its own menu
+-- (a very long press, which no switch takes)
+function Touch:passOn()
+    local hl = self.hl
+    passing = true
+    -- (a panel it shows in place of words is not what was asked for)
+    local zoom = hl.panel_zoom_enabled
+    hl.panel_zoom_enabled = false
+    local found = hl:onHold(nil, { ges = "hold", pos = self.from:copy() })
+    hl.panel_zoom_enabled = zoom
+    if found and (self.last or self.framed) then hl:onHoldPan(nil, { ges = "hold_pan", pos = self.to:copy() }) end
+    if hl.selected_text then
+        hl.long_hold_reached = true
+        hl:onHoldRelease()
+        hl.long_hold_reached = false
+    else
+        hl:clear()
+        require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+            text = _("KOReader finds no words there."), timeout = 3,
+        })
+    end
+    passing = false
+end
+
+--- The menu's rows that are about this page of the book: the picking screen, for
+--- another frame, and KOReader's own menu, for a highlight.
+function Touch:rows(menu)
+    return { {
+        { text = require("koassistant.ui.page_picker").NAME, callback = function()
+            menu.close()
+            require("koassistant.ui.picture_menu").pick(self.plugin, self.view.page, self.what)
+        end },
+        { text = _("Open KOReader's menu"), callback = function()
+            menu.close()
+            self:passOn()
+        end },
+    } }
+end
+
+-- A finger has come to rest on the page.
+-- @return boolean  the touch is ours
+local function rest(plugin, hl, pos)
+    touch = nil
+    local at = hl.view:screenToPageTransform(pos)
+    if not (at and at.page and PageHold.takes(stateOf(plugin, at.page))) then return false end
+    if not (seen and seen.page == at.page and seen:isThere()) then
+        PageHold.forget()
+        seen = require("koassistant.ui.page_capture").open(plugin.ui, at.page)
+    end
+    if not (seen and seen.finds) then return false end
+    local x, y = at.x / seen.w, at.y / seen.h
+    if x < 0 or y < 0 or x > 1 or y > 1 then return false end
+    -- (an earlier selection of KOReader's goes, as at its own long press)
+    hl:clear()
+    hl.selected_text = nil
+    local word = seen:wordAt(x, y)
+    touch = setmetatable({ plugin = plugin, hl = hl, view = seen, from = pos:copy(), to = pos:copy(),
+        x = x, y = y, zoom = at.zoom, word = word }, Touch)
+    -- (a word of a sentence shows at once: what else it can mean is looked for when
+    -- the finger lifts)
+    if word and require("koassistant.ui.page_words").running(word) then
+        touch:mark(seen:between(word, word))
+    else
+        touch:mark(touch:meant())
+    end
+    touch:arm()
+    return true
+end
+
+--- The long presses on this book's pages, taken where the reader wants it. Once for each
+--- book; a book whose text flows has KOReader's own.
+function PageHold.install(plugin)
+    local ui = plugin.ui
+    local hl = ui and ui.paging and ui.highlight
+    if not hl or hl._koassistant_page_hold then return end
+    hl._koassistant_page_hold = true
+    local function wrap(name, ours)
+        local kept = rawget(hl, name) or true
+        hl[name] = function(hl_self, ...)
+            if not passing and ours(...) then return true end
+            return plugin.nativeMethod(hl_self, name, kept)(hl_self, ...)
+        end
+    end
+    wrap("onHold", function(_arg, ges) return rest(plugin, hl, ges.pos) end)
+    wrap("onHoldPan", function(_arg, ges)
+        if touch then touch:move(ges.pos) end
+        return touch ~= nil
+    end)
+    wrap("onHoldRelease", function()
+        local lifted = touch
+        touch = nil
+        if lifted then lifted:lift() end
+        return lifted ~= nil
+    end)
+end
+
+--- Nothing of a page is kept any longer (its book is closed).
+function PageHold.forget()
+    if touch then touch.hl:_resetHoldTimer(true) end
+    if seen then seen:free() end
+    touch, seen = nil, nil
+end
+
+--- Another page is shown.
+function PageHold.onPage(pageno)
+    if seen and seen.page ~= pageno then PageHold.forget() end
+end
+
+return PageHold

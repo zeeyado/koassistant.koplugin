@@ -317,6 +317,14 @@ local function wordAt(view, x, y, reach)
     return page and PageWords.at(page, x, y, reach)
 end
 
+-- What a finger that rests at a place takes: the word there, whatever it stands in, else
+-- what a tap there would
+local function held(view, x, y)
+    local found = view:find(x, y)
+    local first = found and found.choices and found.choices[1]
+    return first and first.unit == "word" and first or found
+end
+
 -- The words from one to another, as they are read
 local function between(view, a, b)
     local page = wordsOf(view)
@@ -353,7 +361,8 @@ end
 
 -- What both kinds of page can do
 local function withWords(kind)
-    kind.wordAt, kind.between, kind.fitted, kind.ahead, kind.free = wordAt, between, fitted, ahead, forget
+    kind.wordAt, kind.held, kind.between, kind.fitted = wordAt, held, between, fitted
+    kind.ahead, kind.free = ahead, forget
 end
 
 --------------------------------------------------------------------------------
@@ -782,7 +791,8 @@ end
 ---   what a touch may find: "part" (a word, a drawing), "picture" (a word, a
 ---   picture of the book), nil (nothing) } with draw(max_w, max_h, window) = the
 ---   page, or the part of it that a frame names, drawn to fit (the caller frees
----   it), find(x, y) = what a touch finds, wordAt(x, y) = the word there,
+---   it), find(x, y) = what a touch finds, held(x, y) = what a finger that rests there
+---   takes, wordAt(x, y) = the word there,
 ---   between(word, other) = all from one to the other, fitted(frame) = a frame
 ---   drawn by hand with its sides at the words', ahead() = one step of the work a
 ---   first touch would wait for, part(what) = the picture of a pick, free() = to be
@@ -809,23 +819,33 @@ function PageCapture.open(ui, page)
         number = shownNumber(ui, page), w = w, h = h - header }, Flowing)
 end
 
---- Where KOReader's selection stands: the frame around its boxes, which a line
---- of a scan has too, though there is no text in it.
+--- What KOReader's selection stands on, as something to pick. On a page without text
+--- the words KOReader finds are often beside the ones under the finger, so there they
+--- are ours, at the two places it was at; else the frame around KOReader's boxes.
 --- @param selected table|nil  KOReader's selected_text
 --- @return number|nil page  the page it is on (a fixed document)
---- @return table|nil frame
-function PageCapture.frameOf(ui, selected)
+--- @return table|nil what  (the head of this file)
+--- @return table|nil view  what was opened for it, for a screen that shows that page
+function PageCapture.selected(ui, selected)
     if type(selected) ~= "table" then return nil end
-    local page = ui.paging and type(selected.pos0) == "table" and selected.pos0.page or nil
-    -- (on the page of the file, or on the screen)
-    local boxes = ui.paging and selected.pboxes or not ui.paging and selected.sboxes
-    if type(boxes) ~= "table" or not boxes[1] or (ui.paging and not page) then return page end
+    local from = ui.paging and type(selected.pos0) == "table" and selected.pos0 or nil
+    local page = from and from.page
+    if ui.paging and not page then return nil end
     local view = PageCapture.open(ui, page)
     if not view then return page end
+    if page and from.x and from.y and not require("koassistant.request.fixed_page").hasText(view.doc, page) then
+        local to = selected.pos1 or from
+        -- (a finger beside a line's end is still about that line)
+        local first = view:wordAt(from.x / view.w, from.y / view.h, 6)
+        local last = first and view:wordAt(to.x / view.w, to.y / view.h, 6)
+        if last then return page, view:between(first, last), view end
+    end
+    -- (on the page of the file, or on the screen)
+    local boxes = ui.paging and selected.pboxes or not ui.paging and selected.sboxes
+    if type(boxes) ~= "table" or not boxes[1] then return page, nil, view end
     local box = Geom.boundingBox(boxes)
     local frame = Frame.ofRect({ x = box.x, y = box.y - (view.header or 0), w = box.w, h = box.h }, view.w, view.h)
-    if Frame.share(frame) == 0 then return page end
-    return page, roomy(view, frame)
+    return page, Frame.share(frame) > 0 and { frame = roomy(view, frame) } or nil, view
 end
 
 --- The picture of what was picked, ready to go with a message.

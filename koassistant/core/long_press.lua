@@ -93,6 +93,21 @@ function LongPress.takes(touch, on)
     return nil
 end
 
+--- Which switch takes what a long press picked from the picture of a page
+--- (page_hold.lua), pure. There KOReader's own lookup would cost a request that nobody
+--- asked for, so where KOReader would open its dictionary the menu opens, which has it.
+-- @param state table LongPress.read's result
+-- @param touch table takes' touch
+-- @param on table LongPress.switches' result
+-- @return string|nil "dictionary" = the dictionary bypass's action, "highlight" = the
+--   highlight bypass's; nil = the menu
+function LongPress.onPicture(state, touch, on)
+    local take = LongPress.takes(touch, on)
+    if take == "word" or take == "lookup" and on.dictionary_bypass then return "dictionary" end
+    if take ~= "bypass" or touch.held_word and not state.single_word then return nil end
+    return "highlight"
+end
+
 --- What a release in the book becomes, pure.
 -- @param state table LongPress.read's result
 -- @param touch table takes' touch, and long = a real very long press
@@ -113,7 +128,7 @@ end
 
 --- Why a switch cannot run at all, pure: KOReader's Long-press action is "Do
 --- nothing", under which no long-press starts a selection.
--- @param kind string "highlight" | "dictionary" | "short" (for the notice)
+-- @param kind string "highlight" | "dictionary" | "short" | "page" (for the notice)
 -- @param state table LongPress.read's result
 -- @return table|nil { why = "nothing", action, fix = { action = "ask" } (what
 --   `apply` would change) }
@@ -126,6 +141,7 @@ local HEADS = {
     highlight = function() return _("The highlight bypass is on, but it cannot run yet.") end,
     dictionary = function() return _("The dictionary bypass is on, but it cannot run yet.") end,
     short = function() return _("Short Selections as a Word is on, but it cannot run yet.") end,
+    page = function() return _("Select from Page on Long-Press is on, but it cannot run yet.") end,
 }
 
 --- The notice for a switch that cannot run: what is on, the setting of

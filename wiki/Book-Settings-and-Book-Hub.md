@@ -33,6 +33,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Group** | tap: the Group Hub; hold: the memberships popup | the book's group membership ("None" when it is in no group): tap opens its Group Hub (a chooser when it is in several, the memberships popup when it is in none), hold opens the memberships popup, where the book joins a group or starts one |
 | **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Advanced → Image Generation → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
 | **Image layout** | Follow global / One scene / Storyboard / Map or diagram | what kind of picture this book's pictures are, in place of **Settings → Advanced → Image Generation → Layout**; it goes with any style, and the picture popup's **Layout** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
+| **Select from Page on long-press** | Follow global / Off / On pages without text / On every page | only for PDF, DjVu and comics: a long-press on the page picks from the picture of it, for a scan or a book whose text comes out as the wrong letters ([Select from Page](Select-from-Page#a-long-press-on-the-page)) |
 
 ### Chat behavior
 

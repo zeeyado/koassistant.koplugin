@@ -308,14 +308,14 @@ TestRunner:test("Do nothing is the one setting no switch takes over, and the onl
     local cases = 0
     for _i, action in ipairs(ACTIONS) do
         for _j, single in ipairs({ false, true }) do
-            for _k, kind in ipairs({ "highlight", "dictionary", "short" }) do
+            for _k, kind in ipairs({ "highlight", "dictionary", "short", "page" }) do
                 local block = LongPress.blocked(kind, { action = action, single_word = single })
                 TestRunner:assertEqual(block ~= nil, action == "nothing", kind .. " under " .. action)
                 cases = cases + 1
             end
         end
     end
-    TestRunner:assertEqual(cases, 54)
+    TestRunner:assertEqual(cases, 72)
     local defaults = LongPress.read(settings())
     TestRunner:assertEqual(defaults.action, "ask")
     TestRunner:assertEqual(defaults.single_word, false)
@@ -367,6 +367,29 @@ TestRunner:test("the notice: what is on, KOReader's setting by its own names, th
     end
     TestRunner:assertTrue(LongPress.notice("dictionary", { action = "nothing" }):find("The dictionary bypass is on", 1, true) ~= nil)
     TestRunner:assertTrue(LongPress.notice("short", { action = "nothing" }):find("Short Selections as a Word is on", 1, true) ~= nil)
+    TestRunner:assertTrue(LongPress.notice("page", { action = "nothing" }):find("Select from Page on Long-Press is on", 1, true) ~= nil)
+end)
+
+TestRunner:test("on the picture of a page: the bypasses take what they take of text, and nothing is looked up that nobody asked for", function()
+    local word, short, passage = { held_word = true, as_word = true }, { as_word = true }, {}
+    local function take(touch, features, single)
+        return tostring(LongPress.onPicture({ action = "ask", single_word = single or false }, touch, LongPress.switches(features)))
+    end
+    local dictionary, highlight = { dictionary_bypass_enabled = true }, { highlight_bypass_enabled = true }
+    local both = { dictionary_bypass_enabled = true, highlight_bypass_enabled = true }
+    TestRunner:assertEqual(take(word, {}) .. " " .. take(passage, {}), "nil nil", "the menu")
+    TestRunner:assertEqual(take(word, dictionary) .. " " .. take(passage, dictionary), "dictionary nil")
+    -- KOReader looks a held word up itself: the highlight bypass gets it only where a held
+    -- word is selected text to KOReader
+    TestRunner:assertEqual(take(word, highlight) .. " " .. take(passage, highlight), "nil highlight")
+    TestRunner:assertEqual(take(word, highlight, true), "highlight")
+    TestRunner:assertEqual(take(word, both) .. " " .. take(passage, both), "dictionary highlight")
+    -- a few words that count as one: the dictionary bypass's, or KOReader's own dictionary,
+    -- which is a row of the menu there
+    local counts = { short_selection_words = 3, highlight_bypass_enabled = true }
+    TestRunner:assertEqual(take(short, counts), "nil")
+    counts.dictionary_bypass_enabled = true
+    TestRunner:assertEqual(take(short, counts) .. " " .. take(passage, counts), "dictionary highlight")
 end)
 
 package.loaded[AC_NAME], package.loaded[GD_NAME] = saved_action_cache, saved_gesture_detector
@@ -493,7 +516,7 @@ TestRunner:test("the gestures: turned on under Do nothing shows the notice in pl
     end)
 end)
 
-TestRunner:test("the three Settings rows ask when turned on, and never when turned off", function()
+TestRunner:test("the Settings rows ask when turned on, and never when turned off", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function row(id, items)
         for _idx, item in ipairs(items or Schema.items) do
@@ -513,12 +536,14 @@ TestRunner:test("the three Settings rows ask when turned on, and never when turn
     row("dictionary_bypass_enabled").on_change(true, fake)
     row("highlight_bypass_enabled").on_change(true, fake)
     row("short_selection_words").on_change(3, fake, 1)
-    TestRunner:assertEqual(table.concat(asked, ","), "dictionary,highlight,short")
+    row("page_hold").on_change("no_text", fake, "off")
+    TestRunner:assertEqual(table.concat(asked, ","), "dictionary,highlight,short,page")
     row("dictionary_bypass_enabled").on_change(false, fake)
     row("highlight_bypass_enabled").on_change(false, fake)
     row("short_selection_words").on_change(1, fake, 3)
+    row("page_hold").on_change("off", fake, "always")
     UIManager.nextTick = saved_tick
-    TestRunner:assertEqual(#asked, 3, "turning one off asks nothing")
+    TestRunner:assertEqual(#asked, 4, "turning one off asks nothing")
 end)
 
 TestRunner:test("the two Quick Settings tiles say when they are on and not running, and ask at the tap", function()

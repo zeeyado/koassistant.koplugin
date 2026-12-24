@@ -183,6 +183,17 @@ function FixedPage.text(document, page)
     return type(got) == "string" and got or ""
 end
 
+--- Whether KOReader finds text on a page: its own test for what a long press there selects from
+--- (KoptInterface:getTextBoxes; one line, a scanner's stamp, is none), which it keeps for the
+--- pages last asked about.
+--- @param document table KOReader's document
+--- @param page number raw page
+--- @return boolean
+function FixedPage.hasText(document, page)
+    local ok, lines = pcall(document.getPageTextBoxes, document, page)
+    return ok and type(lines) == "table" and #lines > 1 and document.configurable.forced_ocr ~= 1
+end
+
 -- KOReader's running clock, for the log
 local function clock()
     local ok, time = pcall(require, "ui/time")

@@ -12,7 +12,7 @@ pick to what is sent, with the dialogs recorded.
   another book than the request's own
 - a run through the real dispatch: what is sent and what the chat records
 - a reply: a new picture, the one from earlier, one that is gone
-- the menu on a pick, and the two ways in
+- the menu on a pick, where it stands, and the ways in
 
 Run: lua tests/unit/test_picture_menu.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -65,7 +65,7 @@ local PagePicker = { NAME = "Select from Page" }
 standIn("koassistant.ui.page_picker", PagePicker)
 standIn("koassistant.ui.page_capture", {
     pages = function(u) return u and u.document and { 5 } or {} end,
-    frameOf = function(_u, selected) if selected then return selected.page, selected.frame end end,
+    selected = function(_u, selected) if selected then return selected.page, selected.what, selected.view end end,
 })
 
 local Recorder = require("ui_recorder")
@@ -1222,8 +1222,9 @@ TestRunner:test("the menu's list is the highlight menu's, then Read as Text; on 
     TestRunner:assertEqual(ids(FIGURE), "model_switch,explain_figure,read_as_text")
 end)
 
--- The picture menu over a picking screen that counts what is done to it
-local function menuOn(actions, record, what)
+-- The picture menu over a picking screen that counts what is done to it; `more` = what
+-- else that screen has (a page of the book itself: page_hold.lua)
+local function menuOn(actions, record, what, more)
     reset({ _picture_notice_seen = true })
     plugin.action_service = {
         getHighlightMenuActionObjects = function() return actions end,
@@ -1232,6 +1233,7 @@ local function menuOn(actions, record, what)
     local picker = { closed = 0, chosen = {} }
     function picker:close() self.closed = self.closed + 1 end
     function picker:choose(choice) self.chosen[#self.chosen + 1] = choice end
+    for k, v in pairs(more or {}) do picker[k] = v end
     local bb = { freed = 0 }
     function bb:free() self.freed = self.freed + 1 end
     local pick = { record = record, bb = bb, page = 14, what = what }
@@ -1340,6 +1342,66 @@ TestRunner:test("a tap outside, and a turned screen, close the menu and let go o
         TestRunner:assertEqual(#rec.stack .. " " .. bb.freed .. " " .. picker.closed .. " " .. tostring(picker.over), "0 1 0 nil", how)
         TestRunner:assertFalse(Pictures.has(record), how)
     end
+end)
+
+TestRunner:test("it stands beside the pick, where KOReader's setting puts its own menu for a selection there", function()
+    local spot, asked = { { x = 10, y = 20, w = 30, h = 40 } }, nil
+    local Highlight = {}
+    function Highlight:_getDialogAnchor(dialog, index)
+        asked = { dialog = dialog, index = index, boxes = self.selected_text.sboxes, ui = self.ui }
+        return { y = 77 }, true
+    end
+    ui.highlight = setmetatable({ ui = ui }, { __index = Highlight })
+    local ok, err = pcall(function()
+        local at_pick = { boxes = function() return spot end }
+        menuOn({ explain }, picture(), nil, at_pick)
+        local menu = rec:top()
+        local at, down = menu.anchor()
+        TestRunner:assertEqual(at.y .. " " .. tostring(down), "77 true", "KOReader's answer, whole")
+        TestRunner:assertTrue(asked.boxes == spot and asked.dialog == menu and asked.index == nil, "asked about the pick")
+        TestRunner:assertEqual(next(asked.ui), nil, "the screen's own measures: no page to work them out from")
+        TestRunner:assertEqual(rawget(ui.highlight, "selected_text"), nil, "KOReader holds no selection by it")
+        -- a page with nothing framed, a KOReader that cannot say: the middle of the screen
+        at_pick.boxes = function() return nil end
+        menuOn({ explain }, picture(), nil, at_pick)
+        TestRunner:assertEqual(rec:top().anchor(), nil)
+        at_pick.boxes = function() return spot end
+        menuOn({ explain }, picture(), nil, at_pick)
+        Highlight._getDialogAnchor = function() error("another KOReader") end
+        TestRunner:assertEqual(rec:top().anchor(), nil)
+        Highlight._getDialogAnchor = nil
+        TestRunner:assertEqual(rec:top().anchor(), nil)
+    end)
+    ui.highlight = nil
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("what was picked on the book's own page: its ways on are rows above the double line, and it hears of a tap outside", function()
+    local gone = 0
+    local on_page = {
+        rows = function(_picker, menu) return { { { text = "Another way", callback = function() menu.close() end } } } end,
+        dismissed = function() gone = gone + 1 end,
+    }
+    local record = picture()
+    local picker, bb = menuOn({ explain }, record, nil, on_page)
+    local buttons = rec:top().buttons
+    TestRunner:assertEqual(buttons[#buttons - 2][1].text .. " | " .. #buttons[#buttons - 1] .. " | " .. buttons[#buttons][1].text,
+        "Another way | 0 | Choose and Sort Actions…")
+    rec:tap("Another way")
+    TestRunner:assertEqual(#rec.stack .. " " .. bb.freed .. " " .. picker.closed .. " " .. gone, "0 1 1 0", "the menu and the page's part in it are over")
+    TestRunner:assertFalse(Pictures.has(record))
+    record = picture()
+    picker, bb = menuOn({ explain }, record, nil, on_page)
+    rec:tapOutside()
+    TestRunner:assertEqual(#rec.stack .. " " .. bb.freed .. " " .. picker.closed .. " " .. gone, "0 1 0 1")
+    TestRunner:assertFalse(Pictures.has(record))
+    -- the device is turned: the menu was laid out for the other screen
+    record = picture()
+    picker, bb = menuOn({ explain }, record, nil, on_page)
+    rec:top():onScreenResize()
+    TestRunner:assertEqual(#rec.stack .. " " .. bb.freed .. " " .. picker.closed .. " " .. gone, "0 1 0 2")
+    TestRunner:assertEqual(picker.over, nil, "nothing more for the screen underneath to close")
+    TestRunner:assertFalse(Pictures.has(record))
 end)
 
 TestRunner:test("Choose and Sort Actions… opens the highlight menu's list; closing it brings the menu back with what the list says now", function()
@@ -1495,9 +1557,32 @@ TestRunner:test("Select from Page: without a book a word, on Never a refusal, el
     reset({ nearby_text_sharing = "ask" })
     PictureMenu.open(plugin)
     TestRunner:assertTrue(opened ~= nil and #rec.shown == 0, "on Ask it opens, and asks nothing yet")
-    TestRunner:assertEqual(opened.page or opened.frame, nil)
-    PictureMenu.open(plugin, { page = 3, frame = { x0 = 0.1 } })
-    TestRunner:assertEqual(opened.page .. "/" .. opened.frame.x0, "3/0.1", "a selection's page and place are handed on")
+    TestRunner:assertEqual(opened.page or opened.what, nil)
+    PictureMenu.open(plugin, { page = 3, what = "the words", view = "the page" })
+    TestRunner:assertEqual(opened.page .. ", " .. opened.what .. ", " .. opened.view, "3, the words, the page", "a selection's page and what it stands on are handed on")
+end)
+
+TestRunner:test("a long press on the book's page asks the same of the reader's setting; the tool it opens has the same menu", function()
+    reset({ nearby_text_sharing = "never" })
+    TestRunner:assertEqual(PictureMenu.refused(plugin), true)
+    has(titleOf(rec:top()), "Select from Page")
+    for _i, value in ipairs({ "ask", "allow" }) do
+        reset({ nearby_text_sharing = value })
+        TestRunner:assertEqual(PictureMenu.refused(plugin), false, value)
+        TestRunner:assertEqual(#rec.shown, 0, value)
+    end
+    -- the book's own Never
+    book_values[BOOK] = { koassistant_book_nearby_text = false }
+    TestRunner:assertEqual(PictureMenu.refused(plugin), true, "the book's")
+    local opened
+    PagePicker.show = function(_ui, o) opened = o return "the screen" end
+    reset({ _picture_notice_seen = true })
+    plugin.action_service = { getHighlightMenuActionObjects = function() return { explain } end, getAction = function() return nil end }
+    TestRunner:assertEqual(PictureMenu.pick(plugin, 9, "the word"), "the screen")
+    TestRunner:assertEqual(opened.page .. ", " .. opened.what, "9, the word")
+    local bb = { free = function() end }
+    opened.on_pick({ record = picture(), bb = bb, page = 9 }, { close = function() end })
+    has(table.concat(rec:texts(), " | "), "Explain")
 end)
 
 TestRunner:test("the Attach row: judged for the chat's provider, a pick is staged, a Cancel is not", function()

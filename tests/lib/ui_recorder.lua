@@ -99,7 +99,7 @@ function R:top()
 end
 
 -- A ButtonDialog's or InputDialog's buttons (rows), a TextViewer's button
--- rows (buttons_table), or a ConfirmBox's two
+-- rows (buttons_table), or a ConfirmBox's two and the rows it was handed besides
 local function buttonsOf(w)
     local out = {}
     if type(w) ~= "table" then return out end
@@ -114,6 +114,9 @@ local function buttonsOf(w)
     if w.ok_callback or w.ok_text then
         out[#out + 1] = { text = w.ok_text or "OK", callback = w.ok_callback }
         out[#out + 1] = { text = w.cancel_text or "Cancel", callback = w.cancel_callback }
+        for _idx, row in ipairs(type(w.other_buttons) == "table" and w.other_buttons or {}) do
+            for _j, b in ipairs(row) do out[#out + 1] = b end
+        end
     end
     return out
 end

@@ -72,7 +72,7 @@ end
 local PagePicker = InputContainer:extend{
     ui = nil,
     page = nil,           -- a page to start on (a fixed document); nil = the one in view
-    frame = nil,          -- a frame to start with
+    frame = nil,          -- the frame, or nil
     picked = nil,         -- what stands in it, where that is more than a part of the page (page_capture.lua's head)
     window = nil,         -- a zoomed view: the part of the page it shows (a frame); nil = the whole page
     times = nil,          -- and how much larger than on the whole page
@@ -120,11 +120,12 @@ end
 
 function PagePicker:init()
     self.pages = PageCapture.pages(self.ui)
-    self.view = PageCapture.open(self.ui, self.page or self.pages[1])
+    self.view = self.view or PageCapture.open(self.ui, self.page or self.pages[1])
     self.state = self.frame and "drawn" or "empty"
     self.drawn = self.frame ~= nil
     if Device:hasDPad() and not Device:isTouchDevice() then
-        self.frame = self.frame or Frame.whole()
+        -- (the cross moves a plain frame)
+        self.frame, self.picked = self.frame or Frame.whole(), nil
         self.cross = "tl"
         self.state = "key_tl"
     end
@@ -544,12 +545,12 @@ function PagePicker:touch(pos, word)
             if distance <= reach() then return self:movePoint(name, x, y) end
         end
     end
-    local found = self.view:find(x, y)
+    local found
+    if word then found = self.view:held(x, y) else found = self.view:find(x, y) end
     if not found then
         if name then return self:movePoint(name, x, y) end
         return self:changed("nothing")
     end
-    if word and found.choices and found.choices[1].unit == "word" then found = found.choices[1] end
     self:choose(found)
 end
 
@@ -798,21 +799,34 @@ end
 -- The pick, and the end
 --------------------------------------------------------------------------------
 
---- The picture of something is made and handed on.
+--- The picture of something that was picked; where none could be made the reader is
+--- told.
+--- @param view table  PageCapture.open's
 --- @param what table  something to pick (page_capture.lua's head)
-function PagePicker:take(what)
-    if not self.view then return end
-    local pick, err = PageCapture.take(self.view, what)
+--- @return table|nil pick  PageCapture.take's, with `what`
+function PagePicker.picture(view, what)
+    local pick, err = PageCapture.take(view, what)
     if pick then
         pick.what = what
-        self.on_pick(pick, self)
-        return
+        return pick
     end
     logger.warn("KOAssistant: no picture of the page:", err)
     UIManager:show(require("ui/widget/infomessage"):new{
         text = _("The picture could not be made."),
         timeout = 4,
     })
+    return nil
+end
+
+--- The picture of something is made and handed on.
+function PagePicker:take(what)
+    local pick = self.view and PagePicker.picture(self.view, what)
+    if pick then self.on_pick(pick, self) end
+end
+
+--- Where what is framed stands on the screen, for the menu beside it.
+function PagePicker:boxes()
+    return self.frame and self.page_rect and { self:onScreen(self.frame) } or nil
 end
 
 function PagePicker:turnTo(page)
@@ -908,12 +922,14 @@ end
 --- Open the screen on the page in view.
 --- @param ui table  the reader
 --- @param opts table  { on_pick = function(pick, picker), on_cancel = function,
----   page = number, frame = a frame to start with }
+---   page = number, what = something to start with (page_capture.lua's head), view =
+---   PageCapture.open's for that page, where one is there already }
 --- @return table|nil picker  nil when no page is open
 function PagePicker.show(ui, opts)
     if not PageCapture.pages(ui)[1] then return nil end
     local picker = PagePicker:new{
-        ui = ui, page = opts.page, frame = opts.frame, on_pick = opts.on_pick, on_cancel = opts.on_cancel,
+        ui = ui, page = opts.page, view = opts.view, frame = opts.what and opts.what.frame, picked = opts.what,
+        on_pick = opts.on_pick, on_cancel = opts.on_cancel,
     }
     UIManager:show(picker)
     return picker

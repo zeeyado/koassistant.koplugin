@@ -14,6 +14,7 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files,
 - **A chat:** the **Attach** chip's **Select from Page…** row ([below](#a-picture-in-a-chat)).
 - **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
 - **When there is no text:** the message that a selection or a page holds no text (a scanned page) has a **Select from Page** button.
+- **A long-press on the page itself,** in a scanned book, once you turn that on: no screen to open first ([below](#a-long-press-on-the-page)).
 
 ## Marking what you want
 
@@ -31,6 +32,27 @@ The whole page is shown, whatever part of it you were reading and at whatever zo
 In very small print and in handwriting the words are not always told apart, and a formula or a drawing is not always seen as one thing. Then draw a frame around it.
 
 When a PDF scrolls and two pages are on the screen, a button with the other page's number shows that one instead. On a reader with keys and no touch screen, move the upper left corner with the arrow keys, press the middle key, move the lower right corner and press it again. The page-turn keys zoom there too, and the corner then moves in smaller steps.
+
+## A long-press on the page
+
+In a scanned book you may want this for every word you look up. Turn on **Select from Page on long-press**, and a long-press on the book's own page does it: the word under your finger is marked, and when you lift your finger, the menu opens on its picture.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long-press-on-a-scan.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long-press-on-a-scan.gif" width="360" alt="On a scanned page a finger rests on a word, the word is marked in gray, and a menu opens with the word's picture on top and Translate, Explain, Dictionary and other actions under it; then the finger goes from one word to another, and the menu is about all of them"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
+It is for PDF, DjVu and comics, and off until you turn it on:
+
+- **For one book:** [Book Settings](Book-Settings-and-Book-Hub) → **Select from Page on long-press**. In a scanned book, the message that your selection holds no text turns it on too, with its button **Always do this in this book**.
+- **For all books:** **Settings → Highlight Settings → Select from Page on Long-Press**.
+
+**On pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **On every page** is for a book whose text comes out as the wrong letters.
+
+Your finger does what it does on a page with text: hold a word to take it, or keep the finger down and move on to take everything up to another word. Hold a chart, a table or a drawing to take all of it. From a place where nothing is printed, drag a frame. The menu is the one [below](#what-you-can-do-with-it), with two more buttons:
+
+- **Select from Page** opens the screen above with the same thing framed, for when you want a little more or less of it.
+- **Open KOReader's menu** opens KOReader's own menu for the same place, to highlight it or add a note. On a page without text KOReader looks for the words in its own way, and it can mark a word beside the one you held.
+
+While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or the [highlight bypass](Setup-Gestures-and-Panels#highlight-bypass) is on, its action runs at once here too, and a very long press opens the menu instead. In comics a long-press stays KOReader's Panel zoom, unless you turn this on for the comic itself. It also stays KOReader's while KOReader reflows the page.
 
 ## What you can do with it
 

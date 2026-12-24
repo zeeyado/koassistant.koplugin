@@ -57,7 +57,7 @@ standIn("docsettings", { open = function() return { readSetting = function() end
     getSidecarDir = function() return "/nowhere" end })
 -- (the screen a page is picked on: test_page_picker.lua)
 standIn("koassistant.ui.page_picker", { NAME = "Select from Page" })
-standIn("koassistant.ui.page_capture", { pages = function() return {} end, frameOf = function() end })
+standIn("koassistant.ui.page_capture", { pages = function() return {} end, selected = function() end })
 -- (the list of saved results is a screen of its own: this one picks at once)
 local to_pick
 standIn("koassistant.artifacts.artifact_browser", {

@@ -919,7 +919,7 @@ TestRunner:test("KEY_WEB_SEARCH and KEY_DOMAIN/KEY_RESEARCH are in SIDECAR_KEYS"
         "koassistant_book_background missing from SIDECAR_KEYS (book_background_plan.md)")
     TestRunner:assertEqual(found[BookSettings.KEY_XRAY_SPACING] == true, true,
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 46, "46 per-book keys expected (the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 47, "47 per-book keys expected (Select from Page on Long-Press, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -2814,6 +2814,94 @@ TestRunner:test("a group with an older Storyboard style: a style pick asks once 
     BookSettings.writeImageStyle(ds, "ink")
     TestRunner:assertEqual(ds._data[KIS], "ink")
     TestRunner:assertNil(ds._data[KIL])
+end)
+
+TestRunner:suite("Select from Page on Long-Press (B1039)")
+local KPH = BookSettings.KEY_PAGE_HOLD
+TestRunner:test("the book's own choice, else the one for all books; off until somebody picks", function()
+    local function resolved(own, global)
+        local value, layer = BookSettings.resolvePageHold(own ~= nil and makeDocSettings({ [KPH] = own }) or nil, global)
+        return value .. " " .. layer
+    end
+    TestRunner:assertEqual(KPH, "koassistant_book_page_hold", "the key string")
+    TestRunner:assertEqual(resolved(nil, nil), "off global")
+    TestRunner:assertEqual(resolved(nil, {}), "off global")
+    TestRunner:assertEqual(resolved(nil, { page_hold = "no_text" }), "no_text global")
+    TestRunner:assertEqual(resolved("always", { page_hold = "no_text" }), "always book")
+    TestRunner:assertEqual(resolved("off", { page_hold = "always" }), "off book", "a book can be left out of it")
+    -- what is no choice of ours counts as none
+    TestRunner:assertEqual(resolved(true, { page_hold = "no_text" }), "no_text global")
+    TestRunner:assertEqual(resolved("sometimes", { page_hold = true }), "off global")
+end)
+TestRunner:test("its row says the book's choice, or the one it follows", function()
+    TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({}), {}), "Follow global (Off)")
+    TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({}), { page_hold = "no_text" }),
+        "Follow global (On pages without text)")
+    TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({ [KPH] = "always" }), {}), "On every page")
+    local ds = makeMutableDocSettings({ [KPH] = "no_text" })
+    TestRunner:assertEqual(BookSettings.countCustomized(ds), 1, "counted as customized")
+    BookSettings.resetBook(ds)
+    TestRunner:assertEqual(BookSettings.resolvePageHold(ds, nil), "off", "the reset removes it")
+end)
+TestRunner:test("its list, for the book and for all: turned on, KOReader's own setting is asked about before the list goes back", function()
+    withStyleDialogs(function(seen)
+        local ds = presetDs({})
+        local plugin, order = presetPlugin({}), {}
+        function plugin.warnIfLongPressBlocks(_self, kind, after)
+            order[#order + 1] = "asked " .. kind
+            after()
+        end
+        local opts = { doc_settings = ds, plugin = plugin, target_override = "book",
+            on_close = function() order[#order + 1] = "back" end }
+        local function open() BookSettings.showPageHoldPicker(opts) return seen.pickers[#seen.pickers] end
+        local dialog = open()
+        TestRunner:assertEqual(dialog.title:match("^(.-)\n"), "Select from Page on Long-Press")
+        TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
+            "● For this book | ○ Global / ● Follow global (Off) / ○ Off / ○ On pages without text / ○ On every page / Close")
+        tapRow(dialog, "On pages without text")
+        TestRunner:assertEqual(ds._data[KPH], "no_text")
+        TestRunner:assertEqual(table.concat(order, ", "), "asked page, back")
+        TestRunner:assertNil(plugin.features().page_hold, "the choice for all books is as it was")
+        -- off, following again and a look: nothing to ask
+        order = {}
+        tapRow(open(), "○ Off")
+        TestRunner:assertEqual(ds._data[KPH], "off")
+        tapRow(open(), "Follow global")
+        TestRunner:assertNil(ds._data[KPH])
+        tapRow(open(), "Close")
+        TestRunner:assertEqual(table.concat(order, ", "), "back, back, back")
+        -- the other tab: for all books, with the same question
+        order = {}
+        tapRow(open(), "○ Global")
+        tapRow(seen.pickers[#seen.pickers], "On every page")
+        TestRunner:assertEqual(plugin.features().page_hold, "always")
+        TestRunner:assertNil(ds._data[KPH])
+        TestRunner:assertEqual(table.concat(order, ", "), "asked page, back")
+    end)
+end)
+TestRunner:test("Book Settings has its row for a book of fixed pages, and none for one whose text flows", function()
+    local SDS = require("koassistant.storage.doc_settings")
+    local saved_resolve = SDS.resolve
+    local ds = presetDs({ [KPH] = "no_text" })
+    SDS.resolve = function() return ds end
+    local ok, err = pcall(withStyleDialogs, function(seen)
+        local function rowOf(info)
+            local ui = { document = { file = "/b/some.book", info = info } }
+            BookSettings.show({ plugin = presetPlugin({ page_hold = "always" }), ui = ui })
+            for _i, text in ipairs(rowTexts(seen.pickers[#seen.pickers])) do
+                if text:find("Select from Page", 1, true) then return text end
+            end
+            return "none"
+        end
+        TestRunner:assertEqual(rowOf({ has_pages = true }), "Select from Page on long-press: On pages without text")
+        TestRunner:assertEqual(rowOf({}), "none")
+        ds._data[KPH] = nil
+        TestRunner:assertEqual(rowOf({ has_pages = true }), "Select from Page on long-press: Follow global (On every page)")
+        tapRow(seen.pickers[#seen.pickers], "Select from Page on long-press")
+        TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "● For this book | ○ Global", "its list, on the book's tab")
+    end)
+    SDS.resolve = saved_resolve
+    if not ok then error(err, 0) end
 end)
 
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

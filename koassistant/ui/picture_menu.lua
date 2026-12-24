@@ -606,14 +606,33 @@ local function unitName(unit)
     return _("Figure")
 end
 
+-- Beside what was picked, where KOReader puts its own highlight menu for a selection
+-- there (its setting, Highlight dialog position: the middle of the screen as shipped)
+-- @param boxes table|nil  where it stands on the screen
+local function besidePick(ui, boxes, dialog)
+    local highlight = ui and ui.highlight
+    if not (boxes and highlight and highlight._getDialogAnchor) then return nil end
+    -- (the rectangles are the screen's: KOReader has nothing to work out)
+    local asked = setmetatable({ ui = {}, selected_text = { sboxes = boxes } }, { __index = highlight })
+    local ok, at, down = pcall(highlight._getDialogAnchor, asked, dialog)
+    if not ok then return nil end
+    return at, down
+end
+
 -- The menu under a pick: the picture, what else the tap can mean (one of them takes
 -- the place of this pick), and `rows` of the caller's. Closing it goes back to the
 -- frame on the page.
+-- @param ui table  the reader
+-- @param picker table  what the pick was made on: the picking screen, or the page of the
+--   book itself (page_hold.lua). choose(what) takes something else, boxes() is where the
+--   pick stands on the screen, close() ends it, dismissed() (if there) hears that the
+--   menu was closed without a tap on a row
 -- @param rows function(menu) -> rows of buttons. menu.use(fn, ...) closes the menu and
---   the picking screen and calls fn; menu.leave(show) closes the menu for a screen of
---   its own, the pick kept: show(back) returns what closes that screen, back() brings
---   the menu again; menu.window() is the open menu
-local function menuOn(pick, picker, rows)
+--   the picking screen and calls fn; menu.close() closes both and lets go of the pick;
+--   menu.leave(show) closes the menu for a screen of its own, the pick kept: show(back)
+--   returns what closes that screen, back() brings the menu again; menu.window() is the
+--   open menu
+local function menuOn(ui, pick, picker, rows)
     local record, bb = pick.record, pick.bb
     local dialog
     -- the menu is gone: so is the copy of the picture it showed, and the
@@ -630,6 +649,11 @@ local function menuOn(pick, picker, rows)
         UIManager:close(dialog)
         gone(used)
     end
+    -- (without a row's tap)
+    local function left()
+        gone(false)
+        if picker.dismissed then picker:dismissed() end
+    end
     local menu = {}
     function menu.window() return dialog end
     function menu.use(fn, ...)
@@ -637,9 +661,13 @@ local function menuOn(pick, picker, rows)
         picker:close()
         fn(...)
     end
+    function menu.close()
+        close(false)
+        picker:close()
+    end
     function menu.leave(show)
         UIManager:close(dialog)
-        local closeIt = show(function() menuOn(pick, picker, rows) end)
+        local closeIt = show(function() menuOn(ui, pick, picker, rows) end)
         picker.over = function()
             closeIt()
             gone(false)
@@ -666,8 +694,14 @@ local function menuOn(pick, picker, rows)
         title = PictureMenu.name(record),
         title_align = "center",
         buttons = buttons,
-        tap_close_callback = function() gone(false) end,
+        anchor = function() return besidePick(ui, picker:boxes(), dialog) end,
+        tap_close_callback = left,
     }
+    -- (it was laid out for the screen as it was)
+    dialog.onScreenResize = function()
+        UIManager:close(dialog)
+        left()
+    end
     addPicture(dialog, bb, record.unit == "word" or record.unit == "line" or record.unit == "formula" or Pictures.isFewWords(record))
     -- (the screen underneath closes it when the device is turned)
     picker.over = function() close(false) end
@@ -678,11 +712,12 @@ end
 --- The menu on a pick: the buttons of the highlight menu that a picture can have,
 --- KOReader's dictionary for a word, and the door to the list they come from.
 --- @param pick table  PageCapture.take's, with `what` = what was picked
---- @param picker table  the picking screen, open underneath
+--- @param picker table  what it was picked on (menuOn); its rows(menu), if there, are the
+---   ways on from there
 function PictureMenu.show(plugin, pick, picker)
     local ActionButtons = require("koassistant.ui.action_buttons")
     local record = pick.record
-    return menuOn(pick, picker, function(menu)
+    return menuOn(plugin.ui, pick, picker, function(menu)
         local list = PictureMenu.actions(plugin, record)
         local buttons = ActionButtons.new(plugin, list, { window = menu.window })
         local flat = {}
@@ -718,6 +753,7 @@ function PictureMenu.show(plugin, pick, picker)
                 menu.use(PictureMenu.dictionary, plugin, name, pick)
             end } }
         end
+        for _idx, row in ipairs(picker.rows and picker:rows(menu) or {}) do rows[#rows + 1] = row end
         -- (under the double line: what changes this menu, not what runs)
         rows[#rows + 1] = {}
         rows[#rows + 1] = { { text = _("Choose and Sort Actions…"), callback = function()
@@ -736,34 +772,47 @@ end
 -- The ways in
 --------------------------------------------------------------------------------
 
---- Select from Page itself: the picking screen, and on a pick the menu above.
---- Nothing is asked here (the question comes at the run), but where the
---- reader's setting is Never they are told before they pick anything.
+--- Nothing is asked before a pick (the question comes at the run), but where the
+--- reader's setting is Never for the open book they are told.
+--- @return boolean  they were
+function PictureMenu.refused(plugin)
+    local ui = plugin.ui
+    local path = openBook(ui)
+    local features = plugin.settings:readSetting("features") or {}
+    local usable, layer = require("koassistant.request.privacy_gates").usableByAny("nearby_text", features,
+        require("koassistant.core.config_helper").mainProvider(features), { path = path, ui = ui })
+    if usable then return false end
+    require("koassistant.ui.data_access").refusePicture(plugin, { layer = layer, path = path, ui = ui })
+    return true
+end
+
+--- The picking screen, and on a pick the menu above.
+--- @param page number|nil  the page it starts on; nil = the one in view
+--- @param what table|nil  what is framed at its start (page_capture.lua's head)
+--- @param view table|nil  that page, where it was opened already
+--- @return table|nil picker
+function PictureMenu.pick(plugin, page, what, view)
+    return require("koassistant.ui.page_picker").show(plugin.ui, {
+        page = page, what = what, view = view,
+        on_pick = function(pick, picker) PictureMenu.show(plugin, pick, picker) end,
+    })
+end
+
+--- Select from Page itself.
 --- @param selected table|nil  KOReader's selected_text: the frame starts there
 --- @return table|nil picker
 function PictureMenu.open(plugin, selected)
     local ui = plugin.ui
-    local path = openBook(ui)
     local PageCapture = require("koassistant.ui.page_capture")
-    if not path or not PageCapture.pages(ui)[1] then
+    if not openBook(ui) or not PageCapture.pages(ui)[1] then
         UIManager:show(require("ui/widget/infomessage"):new{
             icon = "notice-warning",
             text = _("Please open a book first"),
         })
         return nil
     end
-    local features = plugin.settings:readSetting("features") or {}
-    local usable, layer = require("koassistant.request.privacy_gates").usableByAny("nearby_text", features,
-        require("koassistant.core.config_helper").mainProvider(features), { path = path, ui = ui })
-    if not usable then
-        require("koassistant.ui.data_access").refusePicture(plugin, { layer = layer, path = path, ui = ui })
-        return nil
-    end
-    local page, frame = PageCapture.frameOf(ui, selected)
-    return require("koassistant.ui.page_picker").show(ui, {
-        page = page, frame = frame,
-        on_pick = function(pick, picker) PictureMenu.show(plugin, pick, picker) end,
-    })
+    if PictureMenu.refused(plugin) then return nil end
+    return PictureMenu.pick(plugin, PageCapture.selected(ui, selected))
 end
 
 --------------------------------------------------------------------------------
@@ -802,7 +851,7 @@ function PictureMenu.attach(plugin, opts)
         on_pick = function(pick, picker)
             if #(pick.what and pick.what.choices or {}) > 1 then
                 -- a tap, which can mean more than one thing: shown first
-                menuOn(pick, picker, function(menu)
+                menuOn(opts.ui, pick, picker, function(menu)
                     return { { { text = _("Attach"), callback = function() menu.use(add, pick) end } } }
                 end)
                 return

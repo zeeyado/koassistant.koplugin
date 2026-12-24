@@ -60,7 +60,7 @@ standIn("ui/widget/menu", { new = function(_cls, o)
     return o
 end })
 standIn("koassistant.ui.page_picker", { NAME = "Select from Page" })
-standIn("koassistant.ui.page_capture", { pages = function() return {} end, frameOf = function() end })
+standIn("koassistant.ui.page_capture", { pages = function() return {} end, selected = function() end })
 
 local rec = require("ui_recorder").install()
 local TestRunner = require("test_runner"):new()

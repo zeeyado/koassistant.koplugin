@@ -2500,6 +2500,20 @@ local SettingsSchema = {
                     on_change = shortSelectionsChanged,
                     help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Longer selections open the highlight menu, or run the highlight bypass, as before. It also counts for text you select inside KOAssistant's windows. Off by default. In the book it applies whatever KOReader's own Long-press on text is set to; a very long press still opens the highlight menu."),
                 },
+                {
+                    -- (B1039, koassistant/ui/page_hold.lua: a book can have its own,
+                    -- BookSettings.resolvePageHold)
+                    id = "page_hold",
+                    type = "dropdown",
+                    text = _("Select from Page on Long-Press"),
+                    path = "features.page_hold",
+                    default = "off",
+                    options = require("koassistant.ui.page_hold").CHOICES,
+                    on_change = function(new_value, plugin)
+                        if new_value ~= "off" then plugin:warnIfLongPressBlocks("page") end
+                    end,
+                    help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the picture of the page, as Select from Page does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the drawing or the table there, or a frame you drag.\n\nOn pages without text: only where KOReader finds none. On every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book can have its own choice in Book Settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book itself has this turned on."),
+                },
                 -- (Highlight-menu visibility toggles + actions manager live in
                 -- Menus & Buttons; behavior settings stay here)
             },

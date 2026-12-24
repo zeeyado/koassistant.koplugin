@@ -223,6 +223,22 @@ TestRunner:test("a DOI in a DjVu, and one that runs over a line's end", function
     end)), "10.1007/978-3-030-12345-6_7")
 end)
 
+TestRunner:test("whether KOReader finds text on a page, by its own test", function()
+    local got = { [1] = { {}, {} }, [2] = { {} }, [3] = {} }
+    local document = { configurable = {}, getPageTextBoxes = function(_self, p)
+        if p == 5 then error("no such page") end
+        return got[p]
+    end }
+    TestRunner:assertEqual(FixedPage.hasText(document, 1), true)
+    TestRunner:assertEqual(FixedPage.hasText(document, 2), false, "a scanner's stamp")
+    TestRunner:assertEqual(FixedPage.hasText(document, 3), false)
+    TestRunner:assertEqual(FixedPage.hasText(document, 4), false, "a picture has no answer at all")
+    TestRunner:assertEqual(FixedPage.hasText(document, 5), false, "a page that cannot be read")
+    -- (its own switch: the letters are read from the page's picture)
+    document.configurable.forced_ocr = 1
+    TestRunner:assertEqual(FixedPage.hasText(document, 1), false)
+end)
+
 TestRunner:test("one reader of a page-based document's words: nobody else loops over them", function()
     local found = {}
     local list = assert(io.popen("ls '" .. PLUGIN_DIR .. "'/*.lua '" .. PLUGIN_DIR .. "'/koassistant/*/*.lua"))

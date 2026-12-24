@@ -1079,24 +1079,55 @@ TestRunner:test("the colours are the file's where the screen wants blue first", 
 end)
 
 --------------------------------------------------------------------------------
-print("\n  [a frame around KOReader's selection]")
+print("\n  [KOReader's selection, as something to pick]")
+
+local two_lines = { { x = 60, y = 80, w = 120, h = 20 }, { x = 60, y = 110, w = 300, h = 20 } }
 
 TestRunner:test("on a page of the file, its own page and boxes; on a flowing one the screen's", function()
     local ui = pdf()
-    local page, frame = PageCapture.frameOf(ui, { pos0 = { page = 9 }, pboxes = { { x = 60, y = 80, w = 120, h = 20 }, { x = 60, y = 110, w = 300, h = 20 } } })
-    TestRunner:assertEqual(page, 9)
-    TestRunner:assertEqual(round(frame), "0.092 0.094 0.608 0.169", "around both lines, with a little room")
-    page, frame = PageCapture.frameOf(epub(), { sboxes = { { x = 100, y = 720, w = 500, h = 40 } } })
+    local page, what, view = PageCapture.selected(ui, { pos0 = { page = 9 }, pboxes = two_lines })
+    TestRunner:assertEqual(page .. " " .. view.page, "9 9")
+    TestRunner:assertEqual(round(what.frame) .. " " .. tostring(what.words), "0.092 0.094 0.608 0.169 nil", "around both lines, with a little room")
+    page, what = PageCapture.selected(epub(), { sboxes = { { x = 100, y = 720, w = 500, h = 40 } } })
     TestRunner:assertEqual(page, nil)
-    TestRunner:assertEqual(round(frame), "0.092 0.494 0.608 0.535")
+    TestRunner:assertEqual(round(what.frame), "0.092 0.494 0.608 0.535")
 end)
 
 TestRunner:test("a selection without boxes is no frame", function()
-    TestRunner:assertEqual(PageCapture.frameOf(pdf(), nil), nil)
-    TestRunner:assertEqual((PageCapture.frameOf(pdf(), { pos0 = { page = 9 } })), 9, "its page is known")
-    TestRunner:assertEqual(select(2, PageCapture.frameOf(pdf(), { pos0 = { page = 9 }, pboxes = {} })), nil)
-    TestRunner:assertEqual(select(2, PageCapture.frameOf(pdf(), { pboxes = { { x = 1, y = 1, w = 9, h = 9 } } })), nil, "nor one with no page")
-    TestRunner:assertEqual(select(2, PageCapture.frameOf(epub(), { sboxes = { { x = 1, y = 100, w = 0, h = 0 } } })), nil, "nor an empty one")
+    TestRunner:assertEqual(PageCapture.selected(pdf(), nil), nil)
+    TestRunner:assertEqual((PageCapture.selected(pdf(), { pos0 = { page = 9 } })), 9, "its page is known")
+    TestRunner:assertEqual(select(2, PageCapture.selected(pdf(), { pos0 = { page = 9 }, pboxes = {} })), nil)
+    TestRunner:assertEqual(select(2, PageCapture.selected(pdf(), { pboxes = { { x = 1, y = 1, w = 9, h = 9 } } })), nil, "nor one with no page")
+    TestRunner:assertEqual(select(2, PageCapture.selected(epub(), { sboxes = { { x = 1, y = 100, w = 0, h = 0 } } })), nil, "nor an empty one")
+end)
+
+TestRunner:test("on a page without text it is the words the finger was at, wherever KOReader's own stand", function()
+    local rows = printed()
+    local function place(b)
+        local x, y = middle(b)
+        return { page = 9, x = x * 600, y = y * 800 }
+    end
+    -- KOReader calls this both for a passage and for a held word (one place), whichever end came first
+    local function picked(ui, from, to)
+        local _page, what = PageCapture.selected(ui, { pos0 = from, pos1 = to, pboxes = two_lines })
+        return what
+    end
+    local what = picked(pdf(), place(rows[2][4]), place(rows[2][2]))
+    TestRunner:assertEqual(tostring(what.unit) .. " " .. what.words, "nil 3")
+    TestRunner:assertTrue(what.frame.x0 * 600 <= rows[2][2].l and what.frame.x1 * 600 >= rows[2][4].r, round(what.frame))
+    what = picked(pdf(), place(rows[2][3]), place(rows[2][3]))
+    TestRunner:assertEqual(what.unit .. " " .. what.words, "word 1", "so the dictionaries can have it")
+    TestRunner:assertTrue(closely(what.frame, rows[2][3]), round(what.frame))
+    TestRunner:assertEqual(picked(pdf(), place(rows[2][3])).unit, "word", "a selection with one end")
+    local _page, _what, view = PageCapture.selected(pdf(), { pos0 = place(rows[2][3]) })
+    TestRunner:assertEqual(view.page .. " " .. tostring(view:ahead()), "9 false", "the page it was found on, looked at")
+    -- where no word is, KOReader's boxes are all there is; and where a page has text they are right
+    local around = "0.092 0.094 0.608 0.169"
+    TestRunner:assertEqual(round(picked(pdf(), { page = 9, x = 300, y = 780 }, place(rows[2][3])).frame), around)
+    TestRunner:assertEqual(round(picked(pdf(), place(rows[2][3]), { page = 9, x = 300, y = 780 }).frame), around)
+    local text = { configurable = {}, getPageTextBoxes = function() return { {}, {} } end }
+    TestRunner:assertEqual(round(picked(pdf(text), place(rows[2][2]), place(rows[2][4])).frame), around)
+    looksLike(nil)
 end)
 
 --------------------------------------------------------------------------------
@@ -1867,6 +1898,17 @@ TestRunner:test("Whole page and Use this area hand over a picture; a failure is 
     renderer.fails = nil
     TestRunner:assertEqual(#picks, 2)
     TestRunner:assertEqual(shown[#shown].text, "The picture could not be made.")
+    -- where the menu on a pick stands: beside the frame, where that is on the screen, and
+    -- nowhere for a page with nothing framed
+    local from, to = at(p, 0.2, 0.3), at(p, 0.7, 0.6)
+    local box = p:boxes()[1]
+    TestRunner:assertTrue(math.abs(box.x - from.x) <= 1 and math.abs(box.y - from.y) <= 1
+        and math.abs(box.x + box.w - to.x) <= 1 and math.abs(box.y + box.h - to.y) <= 1,
+        box.x .. "," .. box.y .. " " .. box.w .. "x" .. box.h)
+    button(p, "Whole page").callback()
+    p:close()
+    p = open(pdf())
+    TestRunner:assertEqual(p:boxes(), nil)
     p:close()
 end)
 
@@ -1906,12 +1948,30 @@ TestRunner:test("each button of the row is as wide as its label asks where an ev
     TestRunner:assertEqual(widths(400, true), "nil nil nil nil nil", "no room for the labels: KOReader draws them smaller")
 end)
 
-TestRunner:test("a frame handed in stands from the start", function()
-    local p = open(pdf(), { page = 9, frame = { x0 = 0.1, y0 = 0.2, x1 = 0.9, y1 = 0.3 } })
+TestRunner:test("what is handed in stands framed from the start, and is still what it was", function()
+    local p = open(pdf(), { page = 9, what = { frame = { x0 = 0.1, y0 = 0.2, x1 = 0.9, y1 = 0.3 } } })
     TestRunner:assertEqual(p.view.page .. " " .. p.state, "9 drawn")
     button(p, "Use this area").callback()
-    TestRunner:assertEqual(picks[1].record.page, "9")
+    TestRunner:assertEqual(picks[1].record.page .. " " .. tostring(picks[1].record.unit), "9 nil")
     p:close()
+    -- a held word, and the page it was found on: nothing is looked for twice
+    local rows, ui = printed(), pdf()
+    local view = PageCapture.open(ui, 9)
+    local word = view:wordAt(middle(rows[2][3]))
+    drawings = {}
+    p = open(ui, { page = 9, view = view, what = view:between(word, word) })
+    TestRunner:assertEqual(p.view, view)
+    TestRunner:assertEqual(view:ahead(), false, "all is there for the first tap")
+    TestRunner:assertEqual(#drawings, 1, "the page for the screen, and no small one to look at")
+    TestRunner:assertTrue(p.state == "drawn" and closely(p.frame, rows[2][3]), round(p.frame))
+    button(p, "Use this area").callback()
+    TestRunner:assertEqual(picks[1].record.unit .. " " .. picks[1].record.words, "word 1", "so the dictionaries can have it")
+    -- its frame moved, it is what stands in it now
+    local f = p.frame
+    p:onDragMove(nil, { pos = at(p, f.x1, f.y1), start_pos = at(p, f.x1, f.y1) })
+    TestRunner:assertEqual(p.drawn, true)
+    p:close()
+    looksLike(nil)
 end)
 
 -- A key as KOReader hands it over: the row of buttons first, then the screen.
@@ -1957,8 +2017,8 @@ TestRunner:test("with keys the frame goes to whole words too, unless it is all o
     press(p, "Press")
     TestRunner:assertEqual(picks[1].record.kind .. " " .. tostring(picks[1].record.words), "page nil")
     p:onClose()
-    p = open(pdf(), { frame = { x0 = middle(rows[2][2]) - 0.01, y0 = rows[2][2].t / 800, x1 = rows[2][5].r / 600, y1 = rows[2][2].b / 800 } })
-    TestRunner:assertEqual(p.state, "key_tl")
+    p = open(pdf(), { what = { out = { {} }, frame = { x0 = middle(rows[2][2]) - 0.01, y0 = rows[2][2].t / 800, x1 = rows[2][5].r / 600, y1 = rows[2][2].b / 800 } } })
+    TestRunner:assertEqual(p.state .. " " .. tostring(p.picked), "key_tl nil", "the crosses move a plain frame")
     press(p, "Press")
     press(p, "Press")
     TestRunner:assertEqual(picks[1].record.kind .. " " .. picks[1].record.words, "area 4")
@@ -2094,6 +2154,409 @@ TestRunner:test("one name at every door: the highlight menu's button and the pan
     local Constants = require("koassistant.core.constants")
     TestRunner:assertEqual(require("koassistant.prompts.actions").getById("page_select").text, PagePicker.NAME)
     TestRunner:assertEqual(Constants.getQuickActionUtilityText("select_from_page", function(text) return text end), PagePicker.NAME)
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [the same touch on the book's own page (page_hold.lua, B1039)]")
+
+-- What the reader picked, for all books or for this one, and what the bypasses do
+local mode, layer, reader = "no_text", "book", {}
+standIn("koassistant.books.book_settings", { resolvePageHold = function() return mode, layer end })
+standIn("koassistant.storage.doc_settings", { resolve = function() return {} end })
+standIn("device/gesturedetector", { LONG_HOLD_INTERVAL_S = 3 })
+standIn("koassistant.prompts.action_service", { takesPicture = function(action) return not action.blind end })
+-- The menu and the run it leads to: what they were handed
+local menus, runs, refused = {}, {}, false
+standIn("koassistant.ui.picture_menu", {
+    show = function(_plugin, pick, picker) menus[#menus + 1] = { pick = pick, picker = picker } end,
+    run = function(_plugin, action, pick) runs[#runs + 1] = { id = action.id, pick = pick } end,
+    pick = function(_plugin, page, what) menus.opened = { page = page, what = what } end,
+    refused = function() return refused end,
+})
+local UI = package.loaded["ui/uimanager"]
+local clock = {}
+UI.unschedule = function(_self, fn) clock[fn] = nil end
+local PageHold = require("koassistant.ui.page_hold")
+local SelectionMark = require("koassistant.ui.selection_mark")
+
+--- KOReader's highlight module, as far as a touch on a page goes: what it was asked, in turn
+local Highlight = {}
+Highlight.__index = Highlight
+function Highlight:clear()
+    self.view.highlight.temp = {}
+    if self.hold_pos then self.hold_pos, self.selected_text = nil, nil end
+end
+function Highlight:_resetHoldTimer(clear)
+    self.long_hold_reached_action = self.long_hold_reached_action or function() self.long_hold_reached = true end
+    UI:unschedule(self.long_hold_reached_action)
+    self.long_hold_reached = false
+    if not clear then self.did[#self.did + 1] = "KOReader's clock" end
+end
+function Highlight:onHold(_arg, ges)
+    self.did[#self.did + 1] = "hold " .. ges.pos.x .. "," .. ges.pos.y .. (self.panel_zoom_enabled and " (panel)" or "")
+    if not self.finds then return false end
+    self.hold_pos, self.selected_text = ges.pos, { text = "" }
+    return true
+end
+function Highlight:onHoldPan(_arg, ges)
+    self.did[#self.did + 1] = "pan " .. ges.pos.x .. "," .. ges.pos.y
+    return true
+end
+function Highlight:onHoldRelease()
+    self.did[#self.did + 1] = "release" .. (self.long_hold_reached and ", very long" or "")
+    return true
+end
+
+--- The reader on the printed page: 600 by 800 points, on the screen a half larger and 50 down
+local function onBook(more)
+    local ui = pdf{ configurable = {}, getPageTextBoxes = function() return nil end,
+        getPanelFromPage = function() return plot end }
+    for k, v in pairs(more or {}) do ui.document[k] = v end
+    ui.getCurrentPage = function() return ui.view.state.page end
+    ui.view.highlight = { temp = {}, disabled = false }
+    ui.view.view_modules = {}
+    ui.view.registerViewModule = function(self, name, module) self.view_modules[name] = module end
+    ui.view.screenToPageTransform = function(self, pos)
+        local x, y = pos.x / 1.5, (pos.y - 50) / 1.5
+        if x < 0 or y < 0 or x > 600 or y > 800 then return nil end
+        return { x = x, y = y, page = self.state.page, zoom = 1.5 }
+    end
+    ui.view.pageToScreenTransform = function(_self, _page, rect)
+        return Geom:new{ x = rect.x * 1.5, y = rect.y * 1.5 + 50, w = rect.w * 1.5, h = rect.h * 1.5 }
+    end
+    ui.highlight = setmetatable({ ui = ui, view = ui.view, did = {}, finds = true }, Highlight)
+    local plugin = { ui = ui,
+        settings = { readSetting = function() return reader end },
+        action_service = { getAction = function(_self, _context, id) return { id = id, blind = id == "blind" } end },
+        nativeMethod = function(obj, name, kept)
+            if type(kept) == "function" then return kept end
+            return getmetatable(obj)[name]
+        end }
+    PageHold.install(plugin)
+    menus, runs, refused, reader, mode, layer = {}, {}, false, {}, "no_text", "book"
+    UI.scheduleIn = function(_self, s, fn) clock[fn] = s end
+    return ui, plugin, ui.highlight
+end
+local function finger(x, y) return { ges = "hold", pos = Geom:new{ x = math.floor(x * 900 + 0.5), y = math.floor(y * 1200 + 50.5) } } end
+local function said(hl)
+    local all = table.concat(hl.did, "; ")
+    hl.did = {}
+    return all
+end
+-- What is marked on the page: words as KOReader marks them, or a line around a part
+local function marked(ui)
+    local cur = SelectionMark.current
+    if not cur then return "nothing" end
+    if cur.kind == "area" then return "a part" end
+    assert(ui.view.highlight.temp[cur.page] == cur.boxes, "KOReader draws it")
+    return cur.kind .. " " .. #cur.boxes .. " on " .. cur.page
+end
+
+TestRunner:test("whose a long press is", function()
+    local asked
+    local function takes(state)
+        asked = 0
+        state.has_text = function() asked = asked + 1 return state.text or false end
+        return tostring(PageHold.takes(state)) .. " " .. asked
+    end
+    TestRunner:assertEqual(takes{ mode = "off" }, "false 0")
+    TestRunner:assertEqual(takes{ mode = "no_text" }, "true 1")
+    TestRunner:assertEqual(takes{ mode = "no_text", text = true }, "false 1", "a page with text is KOReader's")
+    TestRunner:assertEqual(takes{ mode = "always", text = true }, "true 0", "nothing to ask the page")
+    -- KOReader's own: nothing on a long press, the end of a highlight it waits for, a page laid out anew
+    for _idx, key in ipairs({ "disabled", "select_mode", "reflow" }) do
+        TestRunner:assertEqual(takes{ mode = "always", by_book = true, [key] = true }, "false 0", key)
+    end
+    -- its Panel zoom, on for comics as shipped: only a choice made for the book itself goes before it
+    TestRunner:assertEqual(takes{ mode = "always", panel_zoom = true }, "false 0")
+    TestRunner:assertEqual(takes{ mode = "always", panel_zoom = true, by_book = true }, "true 0")
+end)
+
+TestRunner:test("off, on a page with text and beside the page, KOReader's functions run as they were called", function()
+    printed()
+    local ui, _plugin, hl = onBook()
+    mode = "off"
+    TestRunner:assertEqual(hl:onHold(nil, finger(0.5, 0.2)), true, "its answer")
+    hl:onHoldPan(nil, finger(0.6, 0.2))
+    hl:onHoldRelease()
+    TestRunner:assertEqual(said(hl), "hold 450,290; pan 540,290; release")
+    hl.finds = false
+    TestRunner:assertEqual(hl:onHold(nil, finger(0.5, 0.2)), false, "and this one")
+    mode = "no_text"
+    ui.document.getPageTextBoxes = function() return { {}, {} } end
+    hl.did = {}
+    hl:onHold(nil, finger(0.5, 0.2))
+    TestRunner:assertEqual(said(hl), "hold 450,290", "a page with text")
+    -- text KOReader is told not to use counts as none
+    ui.document.configurable.forced_ocr = 1
+    hl:onHold(nil, finger(0.5, 0.2))
+    TestRunner:assertEqual(said(hl), "")
+    hl:onHoldRelease()
+    -- (the finger is on the bar under the page)
+    hl:onHold(nil, { pos = Geom:new{ x = 450, y = 1300 } })
+    hl:onHoldRelease()
+    TestRunner:assertEqual(said(hl), "hold 450,1300; release")
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("another plugin's own function, put on KOReader's class later, is the one that runs; one book, one wrapper", function()
+    printed()
+    local _ui, plugin, hl = onBook()
+    mode = "off"
+    local wrapped = hl.onHold
+    PageHold.install(plugin)
+    TestRunner:assertEqual(hl.onHold, wrapped)
+    local own = Highlight.onHold
+    Highlight.onHold = function(self) self.did[#self.did + 1] = "theirs" return true end
+    hl:onHold(nil, finger(0.5, 0.2))
+    Highlight.onHold = own
+    TestRunner:assertEqual(said(hl), "theirs")
+    -- a book whose text flows, and no book
+    local flowing = { ui = { highlight = setmetatable({}, Highlight) } }
+    PageHold.install(flowing)
+    PageHold.install({ ui = {} })
+    TestRunner:assertEqual(rawget(flowing.ui.highlight, "onHold"), nil)
+    looksLike(nil)
+end)
+
+TestRunner:test("the word under the finger is marked at once, and taken with all it can mean when the finger is up", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    local alive_before = alive
+    hl.selected_text = { text = "an older one" }
+    TestRunner:assertEqual(hl:onHold(nil, finger(middle(rows[2][3]))), true)
+    TestRunner:assertEqual(marked(ui), "boxes 1 on 7")
+    local box = SelectionMark.current.boxes[1]
+    TestRunner:assertTrue(closely(Frame.ofRect(box, 600, 800), rows[2][3]), "around the word, in the page's own measure")
+    TestRunner:assertEqual(tostring(hl.hold_pos) .. " " .. tostring(hl.selected_text), "nil nil", "KOReader holds nothing: the next tap is a tap")
+    TestRunner:assertEqual(#menus, 0)
+    TestRunner:assertEqual(hl:onHoldRelease(), true)
+    local menu = menus[1]
+    TestRunner:assertEqual(#menus .. " " .. menu.pick.record.unit .. " " .. #menu.pick.what.choices .. " " .. menu.pick.page, "1 word 3 7")
+    TestRunner:assertEqual(said(hl), "", "nothing was KOReader's")
+    -- the menu stands by it: where it is on the screen
+    local at = menu.picker:boxes()[1]
+    TestRunner:assertEqual(at.x .. " " .. at.y, box.x * 1.5 .. " " .. box.y * 1.5 + 50)
+    TestRunner:assertEqual(marked(ui), "boxes 1 on 7", "marked while the menu is open")
+    -- its line taken instead, then the menu closed with a tap beside it
+    menu.picker:choose(menu.pick.what.choices[2])
+    TestRunner:assertEqual(menus[2].pick.record.unit, "line")
+    TestRunner:assertTrue(SelectionMark.current.boxes[1].w > box.w * 4, "the line is marked")
+    menus[2].picker:dismissed()
+    TestRunner:assertEqual(marked(ui), "nothing")
+    TestRunner:assertEqual(next(ui.view.highlight.temp), nil)
+    for _idx, m in ipairs(menus) do m.pick.bb:free() end
+    PageHold.forget()
+    TestRunner:assertEqual(alive, alive_before, "the small picture of the page is gone")
+    looksLike(nil)
+end)
+
+TestRunner:test("with the finger kept down everything up to another word, forwards and back", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    hl:onHold(nil, finger(middle(rows[2][6])))
+    TestRunner:assertEqual(hl:onHoldPan(nil, finger(middle(rows[3][2]))), true)
+    TestRunner:assertEqual(marked(ui), "boxes 2 on 7", "into the next line")
+    -- in the white beside the page's text it stays at the last word
+    hl:onHoldPan(nil, finger(0.5, 0.97))
+    TestRunner:assertEqual(marked(ui), "boxes 2 on 7")
+    hl:onHoldRelease()
+    TestRunner:assertEqual(tostring(menus[1].pick.record.unit) .. " " .. menus[1].pick.record.words .. " " .. tostring(menus[1].pick.what.choices),
+        "nil 6 nil", "from here to there: nothing to choose")
+    menus[1].picker:close()
+    -- back on the word it began with: that word, with its choices
+    hl:onHold(nil, finger(middle(rows[2][6])))
+    hl:onHoldPan(nil, finger(middle(rows[2][8])))
+    hl:onHoldPan(nil, finger(middle(rows[2][6])))
+    TestRunner:assertEqual(marked(ui), "boxes 1 on 7")
+    hl:onHoldRelease()
+    TestRunner:assertEqual(menus[2].pick.record.unit .. " " .. #menus[2].pick.what.choices, "word 3")
+    menus[2].picker:close()
+    -- another page of the book on the way: this one's words alone
+    hl:onHold(nil, finger(middle(rows[2][6])))
+    ui.view.state.page = 8
+    hl:onHoldPan(nil, finger(middle(rows[3][2])))
+    ui.view.state.page = 7
+    hl:onHoldRelease()
+    TestRunner:assertEqual(menus[3].pick.record.unit, "word")
+    menus[3].picker:close()
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("where there is no word: the drawing there, or a frame around what the finger goes over", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    hl:onHold(nil, finger(0.35, 0.65))
+    TestRunner:assertEqual(marked(ui), "a part")
+    -- (a finger that rests is never quite still)
+    hl:onHoldPan(nil, { pos = Geom:new{ x = 0.35 * 900 + 6, y = 0.65 * 1200 + 55 } })
+    hl:onHoldRelease()
+    TestRunner:assertEqual(menus[1].pick.record.unit, "figure")
+    local at = menus[1].picker:boxes()
+    TestRunner:assertTrue(#at == 1 and at[1].x <= plot.x * 1.5 and at[1].y <= plot.y * 1.5 + 50, "the menu stands by it")
+    menus[1].picker:close()
+    TestRunner:assertEqual(marked(ui) .. " " .. tostring(next(ui.view.view_modules)), "nothing nil")
+    -- a word of the drawing's label is a word
+    hl:onHold(nil, finger(middle(rows[9][1])))
+    hl:onHoldRelease()
+    TestRunner:assertEqual(menus[2].pick.record.unit, "word")
+    menus[2].picker:close()
+    -- from the white beside the text over some words: a frame, and its sides go to them
+    hl:onHold(nil, finger(0.02, 0.06))
+    TestRunner:assertEqual(marked(ui), "nothing")
+    hl:onHoldPan(nil, finger(0.97, 0.13))
+    TestRunner:assertEqual(marked(ui), "a part")
+    hl:onHoldRelease()
+    local pick = menus[3].pick
+    TestRunner:assertEqual(tostring(pick.record.unit) .. " " .. tostring(pick.what.choices), "nil nil")
+    TestRunner:assertTrue(pick.record.words >= 15 and pick.what.frame.x0 > 0.05, pick.record.words .. " words, " .. round(pick.what.frame))
+    TestRunner:assertTrue(marked(ui):find("^boxes ") ~= nil, "marked as words")
+    menus[3].picker:close()
+    -- around nothing much, in the drawing: never smaller than a finger can see
+    hl:onHold(nil, finger(0.3, 0.6))
+    hl:onHoldPan(nil, finger(0.32, 0.601))
+    hl:onHoldRelease()
+    local f = menus[4].pick.what.frame
+    TestRunner:assertTrue((f.x1 - f.x0) * 900 >= 19.9 and (f.y1 - f.y0) * 1200 >= 19.9, round(f))
+    menus[4].picker:close()
+    -- nothing there, and the finger did not move: the reader is told what would do it
+    shown = {}
+    hl:onHold(nil, finger(0.02, 0.97))
+    TestRunner:assertEqual(#shown .. " " .. tostring(hl:onHoldRelease()), "0 true")
+    TestRunner:assertEqual(#menus .. " " .. marked(ui) .. " " .. said(hl), "4 nothing ")
+    TestRunner:assertEqual(#shown .. " " .. shown[1].text, "1 Nothing to frame there. Drag across what you want.")
+    shown = {}
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("a bypass takes what it takes of text; a very long press and an action without eyes open the menu", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    local settings_before = rawget(_G, "G_reader_settings")
+    _G.G_reader_settings = { readSetting = function() end }
+    local function hold(to, long)
+        menus, runs = {}, {}
+        hl:onHold(nil, finger(middle(rows[2][3])))
+        if to then hl:onHoldPan(nil, finger(middle(to))) end
+        if long then for fn, s in pairs(clock) do if s == 3 then fn() end end end
+        hl:onHoldRelease()
+        local what = runs[1] and runs[1].id .. " on " .. tostring(runs[1].pick.record.words) or #menus .. " menu"
+        for _idx, m in ipairs(menus) do m.picker:close() m.pick.bb:free() end
+        TestRunner:assertEqual(marked(ui), "nothing")
+        return what
+    end
+    TestRunner:assertEqual(hold(), "1 menu")
+    TestRunner:assertEqual(next(clock), nil, "no clock without a switch: the menu opens anyway")
+    reader = { dictionary_bypass_enabled = true }
+    TestRunner:assertEqual(hold(), "quick_define on 1")
+    TestRunner:assertEqual(runs[1].pick.bb, nil, "the picture for the menu is let go of")
+    TestRunner:assertEqual(hold(rows[2][5]), "1 menu", "a passage is not its")
+    TestRunner:assertEqual(hold(nil, true), "1 menu", "a very long press")
+    TestRunner:assertEqual(next(clock), nil, "and its clock is off")
+    TestRunner:assertEqual(hold(), "quick_define on 1", "the next one is short again")
+    reader = { highlight_bypass_enabled = true, highlight_bypass_action = "explain" }
+    TestRunner:assertEqual(hold(rows[2][5]), "explain on 3")
+    TestRunner:assertEqual(hold(rows[2][5], true), "1 menu")
+    TestRunner:assertEqual(hold(), "1 menu", "a held word is KOReader's to look up")
+    reader = { dictionary_bypass_enabled = true, dictionary_bypass_action = "blind" }
+    TestRunner:assertEqual(hold(), "1 menu")
+    -- for a reader who selects with keys KOReader has no clock
+    hl.long_hold_disabled = true
+    hl:onHold(nil, finger(middle(rows[2][3])))
+    TestRunner:assertEqual(next(clock), nil)
+    hl:onHoldRelease()
+    _G.G_reader_settings = settings_before
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("KOReader's own menu gets the same touch once more; the picking screen gets what was picked", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    local closed = 0
+    local menu = { close = function() closed = closed + 1 menus[#menus].picker:close() end }
+    local function row(i) return menus[#menus].picker:rows(menu)[1][i] end
+    hl.panel_zoom_enabled = true
+    hl:onHold(nil, finger(middle(rows[2][3])))
+    hl:onHoldPan(nil, finger(middle(rows[2][5])))
+    hl:onHoldRelease()
+    TestRunner:assertEqual(#menus[1].picker:rows(menu) .. " " .. row(1).text .. " | " .. row(2).text,
+        "1 Select from Page | Open KOReader's menu")
+    row(2).callback()
+    TestRunner:assertEqual(closed .. " " .. marked(ui), "1 nothing", "the mark is off before KOReader makes its own")
+    local from, to = finger(middle(rows[2][3])).pos, finger(middle(rows[2][5])).pos
+    TestRunner:assertEqual(said(hl), "hold " .. from.x .. "," .. from.y .. "; pan " .. to.x .. "," .. to.y .. "; release, very long",
+        "its words, never its zoom of a panel")
+    TestRunner:assertEqual(tostring(hl.panel_zoom_enabled) .. " " .. tostring(hl.long_hold_reached), "true false")
+    -- the next touch is ours again
+    hl:clear()
+    hl.panel_zoom_enabled = false
+    hl:onHold(nil, finger(middle(rows[2][3])))
+    hl:onHoldRelease()
+    TestRunner:assertEqual(#menus .. " " .. said(hl), "2 ")
+    -- KOReader finds nothing there
+    hl.finds, shown = false, {}
+    row(2).callback()
+    TestRunner:assertEqual(said(hl) .. " | " .. shown[1].text, "hold " .. from.x .. "," .. from.y .. " | KOReader finds no words there.")
+    -- the picking screen, on the same page around the same thing
+    hl:onHold(nil, finger(0.35, 0.65))
+    hl:onHoldRelease()
+    row(1).callback()
+    TestRunner:assertEqual(menus.opened.page .. " " .. tostring(menus.opened.what == menus[3].pick.what) .. " " .. menus.opened.what.unit, "7 true figure")
+    TestRunner:assertEqual(marked(ui), "nothing")
+    shown = {}
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("on Never the reader is told, when the finger is up; nothing is picked", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    refused = true
+    hl:onHold(nil, finger(middle(rows[2][3])))
+    hl:onHoldRelease()
+    TestRunner:assertEqual(#menus .. " " .. marked(ui), "0 nothing")
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("a page is read once for all touches on it, and let go of when another is shown or the book is closed", function()
+    local rows = printed()
+    local ui, _plugin, hl = onBook()
+    local before = alive
+    local function touch()
+        hl:onHold(nil, finger(middle(rows[2][3])))
+        hl:onHoldRelease()
+        menus[#menus].picker:close()
+        menus[#menus].pick.bb:free()
+    end
+    touch()
+    local kept = alive
+    TestRunner:assertEqual(kept, before + 1, "one small picture of the page")
+    drawings = {}
+    touch()
+    TestRunner:assertEqual(#drawings, 1, "the picture of the word alone")
+    PageHold.onPage(7)
+    TestRunner:assertEqual(alive, kept)
+    PageHold.onPage(8)
+    TestRunner:assertEqual(alive, before)
+    touch()
+    -- a page turned while the finger is down: its end is KOReader's
+    hl:onHold(nil, finger(middle(rows[2][3])))
+    PageHold.onPage(8)
+    hl:onHoldRelease()
+    TestRunner:assertEqual(said(hl), "release")
+    ui.view.state.page = 8
+    touch()
+    TestRunner:assertEqual(menus[#menus].pick.page, 8)
+    PageHold.forget()
+    TestRunner:assertEqual(alive, before)
+    PageHold.forget()
+    SelectionMark.clear()
+    looksLike(nil)
 end)
 
 --------------------------------------------------------------------------------

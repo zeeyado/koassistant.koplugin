@@ -335,6 +335,8 @@ function AskGPT:init()
     self:registerToMainMenu()
     -- Sync highlight bypass (needs ui.highlight to be available)
     self:syncHighlightBypass()
+    -- A long press that picks from the picture of the page (read at every touch)
+    require("koassistant.ui.page_hold").install(self)
     -- Round 5 (per-book intercept): the dict wrapper's install gate consults
     -- the OPEN book's override, so re-evaluate per book open (idempotent)
     self:syncDictionaryBypass()
@@ -15642,6 +15644,8 @@ function AskGPT:onPageUpdate(pageno)
   -- a selection kept marked for an answer does not outlive its page (the net
   -- under a run that ended where nothing took the mark off; a no-op otherwise)
   require("koassistant.ui.selection_mark").onPage(pageno)
+  -- nor does what was read from the page for a long press on its picture
+  require("koassistant.ui.page_hold").onPage(pageno)
   -- Ambient X-Ray marks (slice 2): scanning INSIDE the dispatch lets the
   -- marks ride the page's own repaint — no extra e-ink refresh. Nil state
   -- short-circuits when marking is off.
@@ -18343,6 +18347,7 @@ end
 --- makes a straggler write impossible regardless; this just stops wasted work.)
 function AskGPT:onCloseDocument()
   require("koassistant.xray.xray_marks").teardown(self)
+  require("koassistant.ui.page_hold").forget()
   if self._xray_auto_pending then
     UIManager:unschedule(self._xray_auto_pending)
     self._xray_auto_pending = nil
@@ -21096,7 +21101,8 @@ end
 
 -- The switches that take a long-press over ("highlight" = the highlight
 -- bypass, "dictionary" = the dictionary bypass, "short" = Short Selections as
--- a Word) run whatever KOReader's Long-press action is, with one exception:
+-- a Word, "page" = Select from Page on Long-Press) run whatever KOReader's
+-- Long-press action is, with one exception:
 -- "Do nothing", under which no long-press starts a selection (B792, B799,
 -- koassistant/core/long_press.lua).
 -- @return table|nil why the switch cannot run now, nil when it can
@@ -21405,21 +21411,35 @@ end
 --- no words in them, and an action run on it asked the model about nothing.
 --- Said by every door that takes KOReader's selection, and by Translate Page;
 --- it stays until a tap (a notice of two seconds went by unseen). Its button
---- opens Select from Page: the way to send what is there.
+--- opens Select from Page: the way to send what is there. On a page without text
+--- a second one makes a long press do that by itself in this book (B1039).
 -- @param text string|nil the selection's or the page's text
 -- @param what string|nil "page" for a page, else a selection
 -- @param selected table|nil KOReader's selected_text, for the frame to start with
 -- @return boolean true = there is none and the reader was told: run nothing
 function AskGPT:_saidNoText(text, what, selected)
   if type(text) == "string" and text:find("%S") then return false end
+  local PageHold = require("koassistant.ui.page_hold")
+  local offered = PageHold.isFor(self, selected)
+  local message = what == "page"
+    and _("There is no text on this page. A scanned page is a picture to KOReader, even where you can read words on it. You can send a picture of it instead.")
+    or _("There is no text in this selection. A scanned page or a figure is a picture to KOReader, even where you can read words in it. You can send a picture of it instead.")
+  if offered then
+    message = message .. "\n\n" .. _("A long-press on such a page can do that by itself. The last button turns this on for this book; Book Settings turns it off again.")
+  end
   UIManager:show(require("ui/widget/confirmbox"):new{
     icon = "notice-info",
-    text = what == "page"
-      and _("There is no text on this page. A scanned page is a picture to KOReader, even where you can read words on it. You can send a picture of it instead.")
-      or _("There is no text in this selection. A scanned page or a figure is a picture to KOReader, even where you can read words in it. You can send a picture of it instead."),
+    text = message,
     cancel_text = _("Close"),
     ok_text = _("Select from Page"),
     ok_callback = function() self:onKOAssistantSelectFromPage(selected) end,
+    other_buttons = offered and { { {
+      text = _("Always do this in this book"),
+      callback = function()
+        PageHold.turnOn(self)
+        self:onKOAssistantSelectFromPage(selected)
+      end,
+    } } } or nil,
   })
   return true
 end
