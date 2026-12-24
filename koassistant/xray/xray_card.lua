@@ -308,18 +308,40 @@ local function bodyFor(hit, opts)
     return XrayCard.firstSentence(itemText(hit.item))
 end
 
---- "Category (Role)" — the classification half of the identity line.
---- Role rides only when short (fiction-style "Protagonist"; the non-fiction
---- schema allows sentence-length roles, which belong to the description).
+-- A role of up to this many bytes stands beside the category ("Protagonist",
+-- as a story's are); a longer one ("Son of ..., father of ..., the first to
+-- ...", as a nonfiction work's can be) has a line of its own.
+local ROLE_BESIDE = 48
+-- What a card shows of such a role, on two or three small lines: no role in
+-- fifty stored X-Rays came near it (the longest was 170 bytes).
+local ROLE_BYTES = 240
+
+-- The entry's role in one line, "" when it has none
+local function roleOf(hit)
+    local role = type(hit.item) == "table" and hit.item.role
+    if type(role) ~= "string" then return "" end
+    return (role:gsub("%s+", " "):gsub("^%s+", ""):gsub("[%s%.]+$", ""))
+end
+
+--- "Category (Role)" — the classification half of the identity line. A role
+--- that is too long to stand there has its own line (roleLine).
 local function kindLabel(hit, no_role)
     local label = type(hit.category_label) == "string" and hit.category_label or ""
-    local role = type(hit.item) == "table" and type(hit.item.role) == "string"
-        and hit.item.role or ""
-    role = role:gsub("^%s+", ""):gsub("[%s%.]+$", "")
-    if role ~= "" and #role <= 48 and not no_role then
+    local role = no_role and "" or roleOf(hit)
+    if role ~= "" and #role <= ROLE_BESIDE then
         label = label ~= "" and (label .. " (" .. role .. ")") or role
     end
     return label
+end
+
+--- Who somebody is, when that takes more words than fit beside the category:
+--- a small line of its own, as under the name on the entry's page (B1046). It
+--- was left out, and the card of a person whose description starts elsewhere
+--- never said who they are. Whole on a card that shows the whole entry.
+local function roleLine(hit, opts)
+    local role = roleOf(hit)
+    if #role <= ROLE_BESIDE then return nil end
+    return opts.card_length == "full" and hit.source ~= "ahead" and role or capped(role, ROLE_BYTES)
 end
 
 --- The ahead-entity warning line, or nil. ONE line on every surface (both
@@ -438,7 +460,7 @@ end
 --- it is, and the full entry stays behind its confirm (the rule that skipped
 --- the sentence stage for a tapped handle unlike the entry's name, 2026-08-25,
 --- was dropped 2026-10-26: one rule the reader can predict, #120).
---- @return table { name, kind, line, shared, body, hint, next_stage }
+--- @return table { name, kind, role, line, shared, body, hint, next_stage }
 local function cardContent(hit, opts)
     opts = opts or {}
     if hit.source == "ahead" then
@@ -448,7 +470,7 @@ local function cardContent(hit, opts)
             return { name = name, kind = kindLabel(hit, true), line = aheadLine(hit), warn = true,
                 body = "", hint = _("Tap to show a one-line description"), next_stage = "sentence" }
         end
-        return { name = name, kind = kindLabel(hit), line = aheadLine(hit), warn = true,
+        return { name = name, kind = kindLabel(hit), role = roleLine(hit, opts), line = aheadLine(hit), warn = true,
             body = XrayCard.firstSentence(itemText(hit.item)), hint = _("Tap for the full entry") }
     end
     if hit.source == "carried" then
@@ -456,13 +478,13 @@ local function cardContent(hit, opts)
         -- provenance line rides the ahead-warning slot, without the glyph.
         -- S3 parity: the same "Name · Category (role)" head as every other
         -- card (stubs store the role since S3); the line says "Carried from"
-        return { name = hit.name or "", kind = kindLabel(hit), line = carriedLine(hit),
+        return { name = hit.name or "", kind = kindLabel(hit), role = roleLine(hit, opts), line = carriedLine(hit),
             shared = sharedLine(hit), body = bodyFor(hit, opts), hint = tapHint(opts, hit) }
     end
     if hit.source == "predecessor" then
         -- Earlier book's entry (S2): identity + provenance; the tap-through
         -- opens the read-only predecessor view (buttons live there)
-        return { name = hit.name or "", kind = kindLabel(hit), line = carriedLine(hit),
+        return { name = hit.name or "", kind = kindLabel(hit), role = roleLine(hit, opts), line = carriedLine(hit),
             shared = sharedLine(hit), body = bodyFor(hit, opts), hint = tapHint(opts, hit) }
     end
     local text = bodyFor(hit, opts)
@@ -472,10 +494,28 @@ local function cardContent(hit, opts)
     else
         line = line or also
     end
-    return { name = hit.name or "", kind = kindLabel(hit), line = line, shared = sharedLine(hit),
-        body = text, hint = tapHint(opts, hit) }
+    return { name = hit.name or "", kind = kindLabel(hit), role = roleLine(hit, opts), line = line,
+        shared = sharedLine(hit), body = text, hint = tapHint(opts, hit) }
 end
 XrayCard._cardContent = cardContent  -- test seam
+
+--- The small lines between a card's name and its text, in their order: who
+--- somebody is (`role`, in the text's own black: it is part of what the card
+--- says), where the entry comes from and who else the name can be (grey). An
+--- upcoming entry's warning stands before the role: it is what says that the
+--- role may tell too much.
+--- @return table { { text, role = true|nil }, ... }
+local function smallLines(c)
+    local out = {}
+    local function add(text, role)
+        if text then out[#out + 1] = { text = text, role = role } end
+    end
+    if c.warn then add(c.line) end
+    add(c.role, true)
+    if not c.warn then add(c.line) end
+    add(c.shared)
+    return out
+end
 
 --- The inside-tap action for a card: advance a staged card in place
 --- (close + re-show with the next stage — FootnoteWidget builds its HTML
@@ -761,6 +801,8 @@ XrayCard._windowFor = windowFor  -- test seam
 -- span inside a plain paragraph: the chat window's direction pass gives a
 -- paragraph its direction only where it carries no attribute of its own.
 local MUTED = '<span style="font-size:80%; color:#555555">'
+-- A role's own line (the panel's is .koa-role)
+local ROLE = '<span style="font-size:85%">'
 
 --- The popup card as text: what the Plain Text view shows, the name in bold.
 --- Ahead hits: the NAME line leads with the triangle too (device round
@@ -772,10 +814,9 @@ local function popupText(c)
     if c.warn then head = "\u{26A0} " .. head end
     if c.kind ~= "" then head = head .. " · " .. c.kind end
     local parts = { head }
-    -- Extra line ABOVE the description (2f early placement for the ahead
+    -- The small lines ABOVE the description (2f early placement for the ahead
     -- warning; the carried "From <title>" provenance rides the same slot)
-    if c.line then parts[#parts + 1] = c.line end
-    if c.shared then parts[#parts + 1] = c.shared end
+    for _idx, line in ipairs(smallLines(c)) do parts[#parts + 1] = line.text end
     if c.body ~= "" then parts[#parts + 1] = c.body end
     if c.next_stage or c.shared then parts[#parts + 1] = c.hint end
     return table.concat(parts, "\n\n")
@@ -803,8 +844,9 @@ end
 local function popupPage(c, features)
     local out = { "<p" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</p>" }
-    if c.line then out[#out + 1] = "<p>" .. MUTED .. esc(c.line) .. "</span></p>" end
-    if c.shared then out[#out + 1] = "<p>" .. MUTED .. esc(c.shared) .. "</span></p>" end
+    for _idx, line in ipairs(smallLines(c)) do
+        out[#out + 1] = "<p>" .. (line.role and ROLE or MUTED) .. esc(line.text) .. "</span></p>"
+    end
     out[#out + 1] = XrayPage.paragraphs(c.body)
     if c.next_stage or c.shared then out[#out + 1] = "<p>" .. MUTED .. esc(c.hint) .. "</span></p>" end
     return table.concat(out)
@@ -908,11 +950,8 @@ local function footnotePage(c, features)
     -- 2026-08-17); the warning line below stays
     local html = "<div" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<b>" .. esc(c.name) .. "</b>"
         .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</div>"
-    if c.line then
-        html = html .. block("koa-meta", c.line)
-    end
-    if c.shared then
-        html = html .. block("koa-meta", c.shared)
+    for _idx, line in ipairs(smallLines(c)) do
+        html = html .. block(line.role and "koa-role" or "koa-meta", line.text)
     end
     -- One block per paragraph of the body (a full entry has several: the
     -- description, the significance, the other names). As one block with line
@@ -927,7 +966,8 @@ local function footnotePage(c, features)
     -- advances the card / opens the full entry — say so, muted
     html = Bidi.holdBrackets(html .. block("koa-meta", c.hint))
     local css = Bidi.pageRule(text_align)
-        .. " .koa-line { margin-top: 0.4em; } .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
+        .. " .koa-line { margin-top: 0.4em; } .koa-role { margin-top: 0.3em; font-size: 85%; }"
+        .. " .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
     local font_dir
     local ok_sf, ScriptFonts = pcall(require, "koassistant.ui.script_fonts")
     if ok_sf and type(ScriptFonts) == "table" then

@@ -28,9 +28,11 @@ window built for it and never shown draws the text and takes what is held).
      each choice of the Alignment setting is followed (B1017).
  11. The book's own upcoming name, from the checkpoint ahead of the reader,
      tapped on the page.
+ 12. Who somebody is, when it takes a line of its own (B1046): in small letters
+     under the name, before the description, in both styles.
 
-Parts 7 to 10 hand the card an entry the fixture does not hold (the same call
-a tapped name ends in).
+Parts 7 to 10 and 12 hand the card an entry the fixture does not hold (the
+same call a tapped name ends in).
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 S.features({ xray_card_style = "popup", xray_marking_density = "all" })
@@ -476,6 +478,52 @@ if S.check(hester ~= nil and hit ~= nil and hit.source == "ahead",
     end
     away()
 end
+
+-- 12. Who somebody is, when it takes a line of its own
+local fenn = {
+    source = "live", name = "Osric Fenn", query = "Fenn",
+    category_key = "key_figures", category_label = "Key Figures",
+    item = { name = "Osric Fenn", role = "Son of Edric Fenn, elder brother of the ferryman and ancestor of the marsh families",
+        description = "The harbor rolls of the second winter name him twice. He sold the mill." },
+}
+p = show(fenn)
+if S.check(p ~= nil, "the card of somebody with a long role opens") then
+    local shown = shownText(p)
+    S.note("the card:", shown)
+    local name_at = shown:find("Osric Fenn", 1, true)
+    local role_at = shown:find("Son of Edric Fenn, elder brother of the ferryman and ancestor of the marsh families", 1, true)
+    local text_at = shown:find("The harbor rolls of the second winter name him twice.", 1, true)
+    S.check(name_at == 1 and role_at ~= nil and text_at ~= nil and role_at < text_at,
+        "the name, then who he is in full, then the entry's first sentence")
+    local small_h = inkOf(p, "elder")
+    local body_h = inkOf(p, "harbor")
+    S.check(small_h and body_h and small_h < body_h * 0.9,
+        string.format("in smaller letters than the text (%.1f beside %.1f)", small_h or 0, body_h or 0))
+    S.shot("card_long_role")
+end
+away()
+XrayCard.show(fenn, { style = "footnote", ui = ui, features = features, plugin = S.plugin, document_path = file })
+S.settle()
+UIManager:forceRePaint()
+lines = {}
+do
+    local top = S.top()
+    local box = type(top) == "table" and top.htmlwidget and top.htmlwidget.htmlbox_widget
+    if S.check(box ~= nil, "the same card as a panel") then
+        local pg = box.document:openPage(box.page_number)
+        for _i, line in ipairs(pg:getPageText()) do
+            for _j, w in ipairs(line) do
+                if type(w) == "table" and type(w.word) == "string" then lines[#lines + 1] = w.word end
+            end
+        end
+        pg:close()
+        local shown = table.concat(lines, " ")
+        S.check(shown:find("Son of Edric Fenn, elder brother of the ferryman and ancestor of the marsh families The harbor rolls", 1, true) ~= nil,
+            "says who he is before the text (" .. shown .. ")")
+        S.shot("panel_long_role")
+    end
+end
+away()
 
 dict.onLookupWord = own_lookup
 Viewer.buildTextSelectionPopup = buildMenu

@@ -434,6 +434,76 @@ TestRunner:test("an upcoming entity never shows more than its sentence, whatever
     TestRunner:eq(XrayCard._cardContent(ahead, { card_length = "full" }).body, "", "and at first the name alone")
 end)
 
+-- A role too long to stand beside the category was left out, so the card of a
+-- person whose description starts elsewhere never said who they are (B1046, the
+-- maintainer, 2026-12-24: "explanatory line should be in the pop up/footnote,
+-- also when long. truncate?").
+TestRunner:suite("who somebody is, however many words it takes")
+local LONG_ROLE = "Son of Edric Fenn, elder brother of the ferryman & ancestor of the marsh families"
+local function fenn(more)
+    local hit = { source = "live", name = "Osric Fenn", query = "Fenn", category_key = "key_figures",
+        category_label = "Key Figures", item = { name = "Osric Fenn", role = LONG_ROLE,
+            description = "The harbor rolls name him twice. He sold the mill." } }
+    for k, v in pairs(more or {}) do hit[k] = v end
+    return hit
+end
+local function order(text, first, second)
+    local a, b = text:find(first, 1, true), text:find(second, 1, true)
+    assert(a and b and a < b, first .. " before " .. second .. ": " .. text)
+end
+TestRunner:test("a short role stands beside the category; a long one has a line under the name, in every drawing", function()
+    local short = fenn({ item = { name = "Osric Fenn", role = " Toll keeper. ", description = "Keeps the box." } })
+    local c = XrayCard._cardContent(short, {})
+    TestRunner:eq(c.kind, "Key Figures (Toll keeper)", "beside the category")
+    TestRunner:eq(c.role, nil, "and no line of its own")
+    c = XrayCard._cardContent(fenn(), {})
+    TestRunner:eq(c.kind, "Key Figures", "the category alone")
+    TestRunner:eq(c.role, LONG_ROLE, "the role in full")
+    local escaped = LONG_ROLE:gsub("&", "&amp;")
+    local page = XrayCard._popupPage(c, {})
+    assert(page:find('<p><span style="font-size:85%">' .. escaped .. "</span></p>", 1, true), "the popup: " .. page)
+    order(page, "Osric Fenn", escaped)
+    order(page, escaped, "The harbor rolls")
+    local text = XrayCard._popupText(c)
+    assert(text:find("\n\n" .. LONG_ROLE .. "\n\n", 1, true), "the Plain Text view: " .. text)
+    local html, css = XrayCard._footnotePage(c, {})
+    assert(html:find('<div class="koa-role">' .. escaped .. "</div>", 1, true), "the panel: " .. html)
+    order(html, escaped, "The harbor rolls")
+    assert(css:find(".koa-role", 1, true), "with its rule: " .. css)
+end)
+TestRunner:test("a role of a paragraph is cut at a word; the card of the whole entry has it whole, on one line", function()
+    local role = string.rep("keeper of the third gate and ", 14) .. "nothing\nmore"
+    local c = XrayCard._cardContent(fenn({ item = { name = "Osric Fenn", role = role, description = "Kept gates." } }), {})
+    assert(#c.role <= 243 and c.role:sub(-3) == "…" and role:sub(1, #c.role - 3) == c.role:sub(1, -4), "cut: " .. c.role)
+    assert(role:sub(#c.role - 2, #c.role - 2) == " ", "at the end of a word")
+    c = XrayCard._cardContent(fenn({ item = { name = "Osric Fenn", role = role, description = "Kept gates." } }),
+        { card_length = "full" })
+    TestRunner:eq(c.role, (role:gsub("\n", " ")), "whole")
+end)
+TestRunner:test("a carried entry, an earlier book's and a section's have the line too, above where they come from", function()
+    for _i, more in ipairs({
+        { source = "carried", source_title = "Vol 1" }, { source = "predecessor", source_title = "Vol 1" },
+        { source = "section", section_label = "Part One" },
+    }) do
+        local c = XrayCard._cardContent(fenn(more), {})
+        TestRunner:eq(c.role, LONG_ROLE, more.source)
+        order(XrayCard._popupText(c), LONG_ROLE, c.line)
+        order(XrayCard._popupText(c), c.line, "The harbor rolls")
+    end
+end)
+TestRunner:test("an upcoming entry: nothing of it with the name alone, then under the warning, never past the cut", function()
+    local ahead = fenn({ source = "ahead", ahead_progress = 0.5 })
+    local c = XrayCard._cardContent(ahead, {})
+    TestRunner:eq(c.role, nil, "the name stage tells no role")
+    assert(not XrayCard._popupText(c):find("Edric", 1, true), "not in its text")
+    c = XrayCard._cardContent(ahead, { stage = "sentence" })
+    TestRunner:eq(c.role, LONG_ROLE, "the sentence stage does")
+    order(XrayCard._popupText(c), c.line, LONG_ROLE)
+    ahead.item = { name = "Osric Fenn", role = string.rep("keeper of the gate ", 40), description = "Kept gates." }
+    c = XrayCard._cardContent(ahead, { stage = "sentence", card_length = "full" })
+    assert(#c.role <= 243, "a card set to the whole entry stays staged for an upcoming one: " .. #c.role)
+end)
+
 -- The footnote panel is KOReader's own widget: its page got none of the faces
 -- the plugin's windows give Arabic, Hebrew and Devanagari text, and KOReader
 -- hands MuPDF no folder to read a face from (the maintainer, 2026-11-21:
