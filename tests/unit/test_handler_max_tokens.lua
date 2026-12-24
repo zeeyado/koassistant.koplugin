@@ -102,7 +102,7 @@ local CASES = {
     -- A2Agent (#108): no curated ceiling; oversized asks were accepted and clamped upstream.
     { "a2agent",    "koassistant.api.a2agent",           "deepseek-v4-flash",           nil },
     -- NanoGPT (B888): the ceiling its own model list states for a model we ship.
-    { "nanogpt",    "koassistant.api.nanogpt",           "deepseek/deepseek-v4.1-flash-1214", 393216 },
+    { "nanogpt",    "koassistant.api.nanogpt",           "z-ai/glm-5.4",              131072 },
     -- Amazon Bedrock (PR #113): no curated ceiling, the community 4096 fallback
     -- (its models' caps differ by an order of magnitude); maxTokens under inferenceConfig.
     { "bedrock",    "koassistant.api.bedrock",           "deepseek.v3.2",               nil },

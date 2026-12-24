@@ -262,6 +262,77 @@ TestRunner:test("a2agent: unprobed ids send nothing; kimi-k3 temperature forced;
     TestRunner:assertTrue(ModelConstraints.supportsCapability("a2agent", "deepseek-v4-flash", "tools"), "deepseek tools granted")
 end)
 
+TestRunner:suite("NanoGPT reasoning injection (measured 2026-12-24)")
+
+local NanogptHandler = require("nanogpt")
+
+local function nanogptWire(model, layers)
+    local d = ModelConstraints.resolveReasoning("nanogpt", model, layers)
+    local params = {}
+    ModelConstraints.applyReasoningParams("nanogpt", params, d)
+    local body = NanogptHandler:customizeRequestBody({ model = model, messages = {} },
+        { api_params = params, features = {} })
+    return body, params
+end
+
+TestRunner:test("nanogpt: every listed model's Maximum is max, and nothing is sent unasked", function()
+    for _idx, model in ipairs(require("koassistant.request.model_lists").nanogpt) do
+        TestRunner:assertEqual(nanogptWire(model, { global_stance = "maximum" }).reasoning_effort, "max",
+            model .. ": Maximum")
+        local body = nanogptWire(model, { global_stance = "default" })
+        TestRunner:assertNil(body.reasoning_effort, model .. ": no level by default")
+        TestRunner:assertNil(body.reasoning, model .. ": no switch by default")
+    end
+end)
+
+TestRunner:test("nanogpt: the models that always think get their lowest level for an off", function()
+    for _idx, model in ipairs({ "z-ai/glm-5.3-flash", "z-ai/glm-5.4", "anthropic/claude-sonnet-5.6" }) do
+        for _j, layers in ipairs({ { global_stance = "minimal" }, { action_override = { force = "off" } } }) do
+            local body = nanogptWire(model, layers)
+            TestRunner:assertEqual(body.reasoning_effort, "low", model .. ": the lowest level")
+            TestRunner:assertNil(body.reasoning, model .. ": never the switch it ignores")
+        end
+    end
+end)
+
+TestRunner:test("nanogpt: a real off goes out the way each model takes it", function()
+    local haiku, params = nanogptWire("anthropic/claude-haiku-5.5", { global_stance = "minimal" })
+    TestRunner:assertEqual(haiku.reasoning and haiku.reasoning.enabled, false, "Haiku 5.5: the bare switch")
+    TestRunner:assertNil(haiku.reasoning_effort, "Haiku 5.5 refuses none")
+    TestRunner:assertFalse(ModelConstraints.reasoningDisplayEnabled(params), "shown as off")
+    for _idx, model in ipairs({ "openai/gpt-6.1-terra", "deepseek/deepseek-v4.1-flash-1214" }) do
+        local body = nanogptWire(model, { global_stance = "minimal" })
+        TestRunner:assertEqual(body.reasoning_effort, "none", model .. ": effort none")
+        TestRunner:assertNil(body.reasoning, model .. ": no switch beside it")
+    end
+end)
+
+TestRunner:test("nanogpt: a level a model lacks goes to the next one below, an unlisted model gets nothing", function()
+    TestRunner:assertEqual(nanogptWire("z-ai/glm-5.3-flash",
+        { action_override = { force = "on", effort = "medium" } }).reasoning_effort, "low", "GLM has no medium")
+    TestRunner:assertEqual(nanogptWire("anthropic/claude-haiku-5.5",
+        { action_override = { force = "on", effort = "medium" } }).reasoning_effort, "medium", "Haiku has one")
+    local body = nanogptWire("moonshotai/kimi-k3", { global_stance = "maximum" })
+    TestRunner:assertNil(body.reasoning_effort, "not measured: no level")
+    TestRunner:assertNil(body.reasoning, "not measured: no switch")
+end)
+
+TestRunner:test("nanogpt: the listed models look things up; Sonnet 5.6 is asked with auto", function()
+    for _idx, model in ipairs(require("koassistant.request.model_lists").nanogpt) do
+        TestRunner:assertTrue(ModelConstraints.supportsCapability("nanogpt", model, "tools"), model .. ": tools")
+        local built = NanogptHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
+            provider = "nanogpt", model = model, api_key = "test-key", system = { text = "sys" },
+            api_params = {}, features = { enable_streaming = false },
+            tools = { mode = "ANY", specs = { { name = "search_book", description = "Search.",
+                parameters = { type = "object", properties = {} } } } } })
+        TestRunner:assertEqual(built.body.tool_choice,
+            model == "anthropic/claude-sonnet-5.6" and "auto" or "required", model .. ": the gather round")
+        -- its docs: such a mark takes the request out of the monthly plan
+        TestRunner:assertNil(require("json").encode(built.body):find("cache_control", 1, true),
+            model .. ": no cache mark")
+    end
+end)
+
 TestRunner:test("opencode: an unprobed id sends nothing", function()
     local d = ModelConstraints.resolveReasoning("opencode", "gpt-5.6-luna", { global_stance = "maximum" })
     local params = {}
@@ -819,7 +890,7 @@ TestRunner:test("xAI has low/medium/high effort options", function()
 end)
 
 TestRunner:test("all effort providers default to high", function()
-    local providers = { "openrouter", "requesty", "groq", "together", "fireworks", "perplexity", "opencode", "opencode_go", "a2agent" }
+    local providers = { "openrouter", "requesty", "groq", "together", "fireworks", "perplexity", "opencode", "opencode_go", "a2agent", "nanogpt" }
     for _idx, p in ipairs(providers) do
         TestRunner:assertEqual(ModelConstraints.reasoning_defaults[p].effort, "high",
             p .. " should default to high")

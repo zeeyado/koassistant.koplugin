@@ -928,7 +928,7 @@ function ModelAudit.spendRows(tally, or_models)
 end
 
 -- Gateways that carry other vendors' models under their own spellings.
-ModelAudit.GATEWAYS = { "openrouter", "perplexity", "requesty", "opencode", "opencode_go", "a2agent" }
+ModelAudit.GATEWAYS = { "openrouter", "perplexity", "requesty", "opencode", "opencode_go", "a2agent", "nanogpt" }
 ModelAudit.GATEWAY_SET = {}
 for _i, g in ipairs(ModelAudit.GATEWAYS) do ModelAudit.GATEWAY_SET[g] = true end
 
@@ -1271,6 +1271,9 @@ local DISCOVERY = {
     opencode_go = { headers = bearerHeaders, parse = parseOpenAIShapedList },
     -- A2Agent (#108): /models is public, 22 ids across five families.
     a2agent = { headers = bearerHeaders, parse = parseOpenAIShapedList },
+    -- NanoGPT (B888): some 600 ids; the detailed list states each model's parameters.
+    nanogpt = { query = "?detailed=true", headers = bearerHeaders, parse = parseOpenAIShapedList,
+                marketplace = true },
     -- Keyed providers listed since 2026-09-28 (B334 and the model refresh).
     together = { headers = bearerHeaders, parse = ModelAudit.parseTogetherList },
     sambanova = { headers = bearerHeaders, parse = parseOpenAIShapedList },
@@ -1965,6 +1968,7 @@ local OPENAI_FAMILY = {
     opencode_go = { effort_key = "reasoning_effort",
                    extra_headers = { ["x-opencode-session"] = "koassistant-model-audit" } },
     a2agent    = { effort_key = "reasoning_effort" },   -- #108: gateway to five families; the probe decides what each backend honors
+    nanogpt    = { effort_key = "reasoning_effort" },   -- B888: gateway; "some routes map an accepted level to the nearest supported" (its docs)
     -- tool_off = what the handler adds to every tool-session request (deepseek.lua and
     -- qwen.lua turn thinking off there); the replay leg sends it too.
     deepseek   = { binary_key = "thinking",     -- {type="enabled"/"disabled"}
@@ -3271,7 +3275,7 @@ local function probeModel(provider, model, api_key, verbose)
         facts = probeOpenAIFamily(provider, model, api_key, verbose)
     else
         printf("  %sno probe adapter for %q yet%s (have: anthropic, gemini, perplexity, %s)",
-            C.red, provider, C.off, "openai/deepseek/xai/zai/mistral/openrouter/groq/together/fireworks/qwen/kimi/opencode/a2agent/nvidia/sambanova")
+            C.red, provider, C.off, "openai/deepseek/xai/zai/mistral/openrouter/groq/together/fireworks/qwen/kimi/opencode/a2agent/nanogpt/nvidia/sambanova")
         return nil
     end
 
@@ -4989,6 +4993,7 @@ local PICTURE_FIELDS = {
         return flag(m.supports_image_input)
     end,
     mistral = function(m) return flag(inside(m.capabilities, "vision")) end,
+    nanogpt = function(m) return flag(inside(m.capabilities, "vision")) end,
     opencode = function(m)
         if m.type and m.type ~= "chat" then return nil end
         return namesImage(inside(m.modalities, "input"))

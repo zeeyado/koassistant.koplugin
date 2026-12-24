@@ -674,12 +674,21 @@ local ModelLists = {
         "anthropic/claude-sonnet-5",                -- seed (unverified)
     },
     nanogpt = {
-        -- NanoGPT's own public catalog, 2026-12-24 (590 models; unverified by
-        -- request, no key yet). Not its plain "deepseek/deepseek-v4.1-flash": the
-        -- catalog calls that one "a rate-limited beta ... intended for testing".
-        "deepseek/deepseek-v4.1-flash-1214",        -- catalog: $0.1425/$0.57, 1M context, 393K out; its ":thinking" twin thinks unasked
-        "z-ai/glm-5.4",                             -- catalog: $1.40/$4.40, 1M context, 131K out; low reasoning by default
-        "openai/gpt-6.1-terra",                     -- catalog: $1/$5, 1M context, 128K out
+        -- CURATED since 2026-12-24 (B888): each id GREEN on the full model_audit
+        -- battery that day, its reasoning settings measured, and its answers steady
+        -- (25 streamed answers each on the first three, none lost). Prices from the
+        -- gateway's own catalog of 590 models. Meta router: NO tier placements. The
+        -- first two are in NanoGPT's monthly plan, the Claude pair is paid from the
+        -- credit. The default serves either reader and is quick of its own accord: the
+        -- first word of an explained passage in 2 to 4 seconds, where the Flash, in the
+        -- plan and the cheapest, takes 6 to more than 75, and one second on "low".
+        -- deepseek-v4.1-flash-1214 (listed first, in the plan, $0.1425/$0.57) lost 2 of
+        -- 25 to the gateway's own 503; its rules and gpt-6.1-terra's stay in
+        -- koassistant/request/model_constraints.lua for whoever adds them.
+        "z-ai/glm-5.4",                             -- $1.40/$4.40, in the plan at double tokens; 1M context, 131K out; always thinks, a little
+        "z-ai/glm-5.3-flash",                       -- $0.10/$0.30, in the plan; 1M context, 131K out; always thinks, at length
+        "anthropic/claude-haiku-5.5",               -- $0.10/$0.50 (more above 100K tokens), credit alone; 1M context, 128K out
+        "anthropic/claude-sonnet-5.6",              -- $2/$10, credit alone; 1M context, 128K out
     },
     -- OpenCode (#107, added 2026-09-05; CURATED: keyed, /models on both plans
     -- read the same day, every id below GREEN on the full model_audit battery
@@ -805,10 +814,11 @@ local ModelLists = {
         cerebras = true, minimax = true, deepinfra = true, novita = true,
         hyperbolic = true, nebius = true, chutes = true, featherless = true,
         vercel = true,
-        nanogpt = true,   -- B888
         -- opencode: CURATED from day one (2026-09-05, #107): keyed + battery
         -- green on every seed id; a meta router, so no tier placements.
         -- a2agent: CURATED from day one (2026-09-27, #108), same terms.
+        -- (nanogpt PROMOTED 2026-12-24, the day it was added (B888): a funded key,
+        -- the full battery on six ids; a meta router, so no tier placements.)
     },
 
     ---------------------------------------------------------------------------

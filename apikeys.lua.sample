@@ -78,6 +78,10 @@ return {
     -- Get from: https://a2agent.me/
     a2agent = "YOUR_A2AGENT_API_KEY",
 
+    -- NanoGPT (several hundred models behind one key, prepaid credit or a monthly plan)
+    -- Get from: https://nano-gpt.com/api
+    nanogpt = "YOUR_NANOGPT_API_KEY",
+
     -- Qwen/DashScope API key (Alibaba)
     -- Get from: https://dashscope.console.aliyun.com/
     qwen = "YOUR_QWEN_API_KEY",
@@ -169,10 +173,6 @@ return {
     -- Vercel AI Gateway (200+ models behind one key)
     -- Get from: https://vercel.com/
     vercel = "YOUR_VERCEL_API_KEY",
-
-    -- NanoGPT (several hundred models behind one key, prepaid credit or a monthly plan)
-    -- Get from: https://nano-gpt.com/api
-    nanogpt = "YOUR_NANOGPT_API_KEY",
 
     ----------------------------------------------------------------------
     -- Image generation only (not a chat provider)

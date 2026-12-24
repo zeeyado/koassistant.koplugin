@@ -783,9 +783,34 @@ end
 -- its own)
 local REFUSAL_CODES = { moderation_blocked = true, content_policy_violation = true, content_filter = true }
 local REFUSAL_WORDS = { "safety system", "content policy", "content moderation", "content filter", "moderation" }
+-- And the words of Replicate's models, which name what the check saw, so no
+-- likeness of a character (B971): "The input or output was flagged as sensitive.
+-- Please try again with different inputs. (E005)", "NSFW content detected. Try
+-- running it again, or try a different prompt."
+local CONTENT_WORDS = { "flagged as sensitive", "nsfw content" }
+-- All that a prediction FLUX Schnell's checker refused can say (seen 2026-12-22).
+-- An ordinary fault of the input has a sentence of its own there ("Input validation
+-- error: ..."), and the prompt's length is none (2026-12-24)
+local REPLICATE_REFUSED = "user input error"
 -- Statuses that are never a refusal of the picture: the key, the balance,
 -- the address, the rate
 local NEVER_REFUSALS = { [401] = true, [402] = true, [404] = true, [429] = true }
+
+local function saysOne(text, words)
+    for _idx, word in ipairs(words) do
+        if text:find(word, 1, true) then return true end
+    end
+    return false
+end
+
+--- Whether a refusal, in the words the reader is shown, says that the check
+--- minded what the picture shows, as against one that gives no reason, which
+--- is most often a likeness. Pure.
+function ImageGenerator.refusedContent(message)
+    local text = type(message) == "string" and message:lower() or ""
+    return saysOne(text, CONTENT_WORDS)
+        or ("\n" .. text .. "\n"):find("\n" .. REPLICATE_REFUSED .. "\n", 1, true) ~= nil
+end
 
 --- Whether a failed image request (status other than 200) is the provider's
 --- safety check refusing (B844), as against a wrong request, a missing key or
@@ -809,11 +834,7 @@ function ImageGenerator.safetyRefusal(code, body)
         local param = type(err) == "table" and str(err.param) or nil
         if (param and param ~= "prompt") or type(parsed.invalid_fields) == "table" then return nil end
         local text = (sentence or ""):lower()
-        local worded = false
-        for _idx, word in ipairs(REFUSAL_WORDS) do
-            if text:find(word, 1, true) then worded = true end
-        end
-        if not worded then return nil end
+        if not (saysOne(text, REFUSAL_WORDS) or saysOne(text, CONTENT_WORDS)) then return nil end
     end
     local details = type(err) == "table" and type(err.moderation_details) == "table" and err.moderation_details
         or (type(parsed.moderation_details) == "table" and parsed.moderation_details) or {}
@@ -823,6 +844,11 @@ end
 -- The fields of a custom server's image request it may not take (B845)
 local OPTIONAL_FIELDS = { "output_format", "quality", "size" }
 local OPTIONAL_SET = { output_format = true, quality = true, size = true }
+-- How a refusal speaks of the size without naming the field: a model that draws in
+-- steps or proportions of its own ("resolution must be 1k, 1.5k or 2k.", "only supports
+-- aspect ratios 1:1, 4:3, ...", "supports only 1K or 2K output."; six of the twenty
+-- models tried at one gateway, 2026-12-24)
+local SIZE_SAID = { "resolution", "aspect ratio", "%dk output" }
 
 --- The optional field a custom server's refusal names (B845): a 400 or 422
 --- that says it will not take `size`, `quality` or `output_format` while the
@@ -832,8 +858,8 @@ local OPTIONAL_SET = { output_format = true, quality = true, size = true }
 --- list of the inputs it will not take ("input.safety_tolerance"); else the
 --- error's own sentence, where the field named first, as a word, is the one
 --- ("Argument not supported: size", "Unknown name \"output_format\": Cannot
---- find field."). Never for a refusal by the safety check: a refused prompt
---- is not sent again. Pure.
+--- find field."), the size also by what it is (SIZE_SAID). Never for a
+--- refusal by the safety check: a refused prompt is not sent again. Pure.
 --- @param sent table the request body as it was sent (for Replicate its
 ---   `input`, where a model's fields are)
 --- @param fields table|nil the fields that may be left out, in the order
@@ -887,6 +913,9 @@ function ImageGenerator.refusedField(code, body, sent, fields)
     for _idx, field in ipairs(fields) do
         if sent[field] ~= nil then
             local at = text:find("%f[%w_]" .. field .. "%f[^%w_]")
+            if field == "size" then
+                for _i, words in ipairs(SIZE_SAID) do at = at or text:find(words) end
+            end
             if at and (not first_at or at < first_at) then first, first_at = field, at end
         end
     end
@@ -3001,8 +3030,13 @@ local function replicateAnswer(resp, body)
             if #cut < #said then said = cut .. "…" end
             head = head .. "\n\n" .. said
         end
+        local refused = ImageGenerator.safetyRefusal(200, body)
+        if said:lower() == REPLICATE_REFUSED then
+            refused = "picture"
+            head = head .. "\n\n" .. _("Replicate gives no other reason. Most often the model's own content check refused the picture.")
+        end
         if id then head = head .. "\n\n" .. T(_("Prediction: %1"), id) end
-        return nil, head, ImageGenerator.safetyRefusal(200, body)
+        return nil, head, refused
     end
     if status == "canceled" then
         return nil, _("Replicate canceled the prediction before the picture was ready.")
@@ -4160,6 +4194,15 @@ function ImageGenerator._run(st)
         local why
         if what == "prompt" then
             why = #others > 0 and _("Another provider may draw the same prompt.") or nil
+        elseif ImageGenerator.refusedContent(message) then
+            -- the message says what the check saw: no guess at a likeness (B971)
+            if plainer and #others > 0 then
+                why = _("Its prompt can be written again more plainly, or sent as it is to another provider.")
+            elseif plainer then
+                why = _("Its prompt can be written again more plainly.")
+            elseif #others > 0 then
+                why = _("Another provider may draw the same prompt.")
+            end
         elseif not plainer and #others == 0 then
             why = _("A picture is often refused because it looks like a well-known character from a film or a game.")
         elseif plainer and #others > 0 then

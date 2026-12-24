@@ -84,12 +84,12 @@ These five are the providers KOAssistant has tested for images. Any other provid
 2. Pick **Replicate** under **Settings → Advanced → Image Generation → Provider** (or in the picture popup's **Provider**). With a chat provider that is not an image provider itself, the first tap of Generate Image also offers it, with a box for the token if you have not entered one.
 3. Pick the model under **Replicate model** (the popup's **Model** button is the same list): one of the listed models, or **Enter a model ID…** for any other model on Replicate, written `owner/name` as on its page (for example `prunaai/p-image`).
 
-What each listed model gets: the prompt, the nearest of the proportions it takes for **Shape** (Z-Image Turbo draws your screen's own), one picture as PNG where the model takes those settings (Seedream 4.5 and Qwen Image 3 Pro are sent no format), and for **Detail**:
+What each listed model gets: the prompt, the nearest of the proportions it takes for **Shape** (Z-Image Turbo is asked for your screen's own, and draws in the size of its own nearest to it), one picture as PNG where the model takes those settings (Seedream 4.5 and Qwen Image 3 Pro are sent no format), and for **Detail**:
 
 | Model | Detail |
 |---|---|
 | FLUX Schnell, Seedream 4.5, Qwen Image 3 Pro | grayed out (FLUX Schnell already draws at its largest size; Seedream 4.5 draws at 2K, its smallest size and already larger than most e-readers' screens; Qwen Image 3 Pro has no such setting) |
-| Z-Image Turbo | just under 1 MP at Draft and Standard, just under 2 MP at Best (864x1152 and 1216x1616 on most e-readers) |
+| Z-Image Turbo | about 1 MP at Draft and Standard, just under 2 MP at Best (896x1216 and 1168x1536 on most e-readers) |
 | Nano Banana 2.1 | resolution 1K at Draft and Standard, 2K at Best |
 | FLUX 3.1 Image | fast mode at 1 MP at Draft, quality mode at 1 MP at Standard and 2 MP at Best |
 | FLUX.2 Pro | resolution 1 MP at Draft and Standard, 2 MP at Best |
@@ -102,7 +102,7 @@ How a picture is waited for: Replicate starts the picture and holds the request 
 
 **Stop** on Replicate ends KOAssistant's waiting, and nothing is downloaded or saved; it does not cancel the picture on Replicate's side. The picture runs on there until it is finished or until the three minutes are up, and Replicate may charge for it as for any picture it made. The same holds when the reader goes to sleep or KOReader closes during the wait. A picture sent to the background that a sleep stopped is asked for again when Wi-Fi is back ([Background tasks](Chat-Windows#background-tasks)): on Replicate that is a second picture, and may be a second charge.
 
-When the model fails, the error shows the model's own sentence and the prediction's ID; when that sentence says a safety check (moderation, a content policy or filter) refused the picture, the refusal is handled as for the other providers ([When a picture is refused](#when-a-picture-is-refused)). The error line shows Replicate's own sentence; under a 401 a line points to the token, under a 404 to the model ID, and under a 500 to a value the model does not take (Replicate's answer to an aspect ratio outside a model's list). Replicate deletes a prediction's inputs and outputs from its side after an hour by default; your picture is kept on the device.
+When the model fails, the error shows the model's own sentence and the prediction's ID; when that sentence says a safety check (moderation, a content policy or filter, content flagged as sensitive) refused the picture, the refusal is handled as for the other providers ([When a picture is refused](#when-a-picture-is-refused)). Some models say no more than "User Input Error" when their check refuses a picture; KOAssistant says so and handles it the same way. The error line shows Replicate's own sentence; under a 401 a line points to the token, under a 404 to the model ID, and under a 500 to a value the model does not take (Replicate's answer to an aspect ratio outside a model's list). Replicate deletes a prediction's inputs and outputs from its side after an hour by default; your picture is kept on the device.
 
 ## Your own server (LocalAI, a gateway)
 
@@ -119,14 +119,16 @@ On a home server without a graphics card a large picture can take minutes, and a
 
 ## Another provider you already use
 
-A provider you have already set up for chat can make the images as well, when its server answers the OpenAI images API: a hosted service that serves image models beside its chat models. Z.AI is one, with the model ID `glm-image`. You do not add it a second time as a custom provider.
+A provider you have already set up for chat can make the images as well, when its server answers the OpenAI images API: a hosted service that serves image models beside its chat models. Z.AI is one, with the model ID `glm-image`, and NanoGPT another, with more than 200 image models behind the one key ([its list](https://nano-gpt.com/models/image)). You do not add it a second time as a custom provider.
 
 1. Open **Settings → Advanced → Image Generation → Provider** (or the picture popup's **Provider** button) and tap **Another provider…**, the last row; the first tap's question ends with the same row. It lists every provider you have set up (its key entered, or Ollama, which needs none) whose address images can be asked at, then **Add custom provider...** for a server you have not added yet.
-2. Pick one. A box asks for its image model's ID at once, because such a provider's model is an ID you type (`glm-image` on Z.AI, for example). Cancel leaves it to the server's own default, which most services do not have. **Other provider model** changes it later.
+2. Pick one. A box asks for its image model's ID at once, because such a provider's model is an ID you type (`glm-image` on Z.AI, `z-image-turbo` on NanoGPT, for example). Cancel leaves it to the server's own default, which most services do not have. **Other provider model** changes it later.
 
-Z.AI is the one provider of this kind a picture was made with. KOAssistant has not tested the others for images and does not know which of them make any. A provider is listed because its address has a place for the request, not because its server draws: many chat services have nothing there, and the error then says so. Such a provider is asked exactly as a server of your own is ([what is sent](#your-own-server-localai-a-gateway), above), with its own key, at the server its chat requests go to (Ollama: the server picked in the model menu). Anthropic, Cohere, Perplexity, Amazon Bedrock and the OpenAI Subscription are not listed: there is no way to ask them. And as with a server of your own, nothing draws unpicked: **Follow main provider** follows OpenAI, xAI, Gemini and OpenRouter alone, and the first tap's question offers a provider of this kind only behind its **Another provider…** row.
+Z.AI and NanoGPT are the providers of this kind a picture was made with. KOAssistant has not tested the others for images and does not know which of them make any. A provider is listed because its address has a place for the request, not because its server draws: many chat services have nothing there, and the error then says so. Such a provider is asked exactly as a server of your own is ([what is sent](#your-own-server-localai-a-gateway), above), with its own key, at the server its chat requests go to (Ollama: the server picked in the model menu). Anthropic, Cohere, Perplexity, Amazon Bedrock and the OpenAI Subscription are not listed: there is no way to ask them. And as with a server of your own, nothing draws unpicked: **Follow main provider** follows OpenAI, xAI, Gemini and OpenRouter alone, and the first tap's question offers a provider of this kind only behind its **Another provider…** row.
 
 Z.AI does not take the **Detail** setting (it has quality values of its own), so KOAssistant leaves that field out and Z.AI draws at its own quality. A picture takes about a minute.
+
+NanoGPT's image models each have sizes of their own. `z-image-turbo`, `chroma` and `flux-schnell` draw the **Shape** you picked; others draw a square whatever the Shape (`seedream-v4.5`, `luma/photon`), and one that refuses the size is asked again without it and then draws in a shape of its own. Of the models tried, most took five to fifteen seconds and none cost more than four cents a picture, paid from your NanoGPT balance; the monthly plan covers a few of its image models.
 
 Ollama made images only in its versions 0.14.3 to 0.32.5, as an experiment, at its OpenAI-compatible address (`/v1/images/generations` on your server). Version 0.32.6 (August 2026) took the feature out, for the time being by Ollama's own word, and on a newer Ollama the request ends with the error that the server has nothing at the images address. No picture was drawn through an Ollama while this was built.
 
@@ -152,7 +154,7 @@ If the writer fails (an error, an empty answer, or one far too long for a prompt
 
 ## When a picture is refused
 
-Image providers check what they are asked to draw and what they have drawn, each by its own rules. For a book, the usual refusal is a likeness: OpenAI draws the picture and then refuses it when it looks like a well-known character from a film, a game or a comic. That happens with books that have a famous adaptation, whether the prompt names the character or only describes them, and OpenAI's message says only that its safety system rejected the request. (Gemini and xAI drew the same prompts when this was measured, in December 2026.)
+Image providers check what they are asked to draw and what they have drawn, each by its own rules. For a book, the usual refusal is a likeness: OpenAI draws the picture and then refuses it when it looks like a well-known character from a film, a game or a comic. That happens with books that have a famous adaptation, whether the prompt names the character or only describes them, and OpenAI's message says only that its safety system rejected the request. (Gemini and xAI drew the same prompts when this was measured, in December 2026.) A model on Replicate has a check of its own, which looks at what the picture shows.
 
 KOAssistant already asks each provider for its least strict check where the provider has such a setting (**Content Filter**, under [Choosing the provider and model](#choosing-the-provider-and-model)), so a refusal is a rule of the provider's that no setting here changes. OpenAI refused the likeness of a well-known character with its low moderation too, when this was measured.
 

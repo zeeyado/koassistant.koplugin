@@ -50,6 +50,14 @@ local ModelConstraints = {
         -- in both reasoning modes; the 0.7 default and most action pins 400.
         ["kimi-k3"] = { temperature = 1.0 },
     },
+    nanogpt = {
+        -- `_max_temperature` = the highest one THIS model takes, where the
+        -- provider's other models take more. GLM 5.3 Flash (battery 2026-12-24):
+        -- 0 to 1 answer, 2.0 is refused with "Invalid request parameters", which
+        -- names nothing a resend could go by; GLM 5.4, Claude, GPT and DeepSeek
+        -- take 2.0 on the same gateway.
+        ["z-ai/glm-5.3-flash"] = { _max_temperature = 1.0 },
+    },
     qwen = {
         -- DashScope refuses 2.0 on every id probed ("Temperature should be in
         -- [0.0, 2.0)", 2026-09-28: the 3.8 family and 3.7-plus); 1.9 answers. The
@@ -553,6 +561,23 @@ ModelConstraints.capabilities = {
             "MiniMax-M3",
         },
     },
+    nanogpt = {
+        -- Batteries 2026-12-24 (B888) on the four listed ids and the two that were
+        -- listed first: every one reasons, takes tools and holds the two-round
+        -- replay with no reasoning echo. A forced call is refused by Sonnet 5.6
+        -- alone, as on its own API; auto calls the tool there.
+        no_forced_tool_choice = { "anthropic/claude-sonnet-5.6" },
+        reasoning = {
+            "z-ai/glm-5.3-flash", "z-ai/glm-5.4",
+            "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.6",
+            "deepseek/deepseek-v4.1-flash-1214", "openai/gpt-6.1-terra",
+        },
+        tools = {
+            "z-ai/glm-5.3-flash", "z-ai/glm-5.4",
+            "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.6",
+            "deepseek/deepseek-v4.1-flash-1214", "openai/gpt-6.1-terra",
+        },
+    },
     sambanova = {
         -- Models with thinking toggle (chat_template_kwargs.enable_thinking)
         thinking = { "DeepSeek-V3.1", "DeepSeek-V3.2" },
@@ -918,10 +943,14 @@ ModelConstraints._max_output_tokens = {
         ["meta-llama/llama-3.3-70b-instruct"] = 12288,
     },
     nanogpt = {
-        -- Stated by its own model list (max_output_tokens, 2026-12-24). Only the
-        -- ids we ship; anything else keeps the provider fallback (defaults.lua).
-        ["deepseek/deepseek-v4.1-flash-1214"] = 393216,
+        -- Stated by its own model list (max_output_tokens, 2026-12-24); a larger ask
+        -- is trimmed, not refused (batteries that day). Only the ids measured;
+        -- anything else keeps the provider fallback (defaults.lua).
+        ["z-ai/glm-5.3-flash"] = 131072,
         ["z-ai/glm-5.4"] = 131072,
+        ["anthropic/claude-haiku-5.5"] = 128000,
+        ["anthropic/claude-sonnet-5.6"] = 128000,
+        ["deepseek/deepseek-v4.1-flash-1214"] = 393216,
         ["openai/gpt-6.1-terra"] = 128000,
     },
     groq = {
@@ -1187,6 +1216,10 @@ ModelConstraints.reasoning_defaults = {
         effort_options = { "low", "medium", "high" },
     },
     a2agent = {
+        effort = "high",
+        effort_options = { "low", "medium", "high" },
+    },
+    nanogpt = {
         effort = "high",
         effort_options = { "low", "medium", "high" },
     },
@@ -2112,6 +2145,36 @@ ModelConstraints.reasoning_profiles = {
         { match = "MiniMax-M3", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
           stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
     },
+    nanogpt = {
+        -- Measured 2026-12-24 (B888), every setting twice by the thinking tokens it
+        -- cost: the gateway answers 200 to an off some models ignore (they go on
+        -- thinking and only the text of it is left out). A row says off only where
+        -- nothing was thought. No provider-wide catch-all: an unmeasured id sends
+        -- nothing, always safe. nanogpt.lua writes the wire.
+        -- GLM always thinks: the Flash refuses every off, 5.4 ignores it.
+        { match = "z-ai/glm-5.3-flash", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "high", "max" }, default_option = "high",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        { match = "z-ai/glm-5.4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "high", "max" }, default_option = "high",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        -- Haiku 5.5 thinks when the question asks for it; its off is the bare switch
+        -- (no off_option), "none" is refused.
+        { match = "anthropic/claude-haiku-5.5", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+        -- Sonnet 5.6: "none" refused, the switch ignored (as mandatory as on its own API).
+        { match = "anthropic/claude-sonnet-5.6", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "high",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        -- Thinks only when asked, at any level.
+        { match = "deepseek/deepseek-v4.1-flash-1214", axis = "effort", default_state = "off", can_disable = true, can_enable = true,
+          options = { "low", "high", "max" }, default_option = "high", off_option = "none",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+        { match = "openai/gpt-6.1-terra", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "medium", off_option = "none",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
+    },
     xai = {
         -- grok-4.7 (probed 2026-09-28): the grok-4.6 shape — reasons by default,
         -- effort "none" and "max" REJECTED, minimal..xhigh accepted.
@@ -2318,6 +2381,8 @@ ModelConstraints.picture_models = {
     -- alone; it read two invented words letter for letter, 2026-12-23).
     at = {
         opencode = { ["deepseek-v4-pro"] = true },
+        -- its list says so and it refused one ("does not support image inputs", 2026-12-24)
+        nanogpt = { ["claude-sonnet-5.6"] = false },
     },
 }
 
@@ -2544,6 +2609,14 @@ local function curatedConstraints(provider, model)
     return nil
 end
 
+-- The highest temperature a request may carry: the model's own row's, else its
+-- provider's, else none. The second value names which, for the debug output.
+local function maxTemperature(provider, curated)
+    if curated and curated._max_temperature then return curated._max_temperature, "model max" end
+    local provider_constraints = provider and ModelConstraints[provider]
+    return provider_constraints and provider_constraints._provider_max_temperature or nil, "provider max"
+end
+
 --- Check if a model supports a specific capability
 --- Resolution: user override (grant/deny) → for a model the plugin does not list,
 --- what its provider's own list states (ModelConstraints.statedFacts), then what
@@ -2748,8 +2821,7 @@ function ModelConstraints.temperatureSupport(provider, model)
         return "forced", info
     end
 
-    local provider_constraints = ModelConstraints[provider]
-    info.max = provider_constraints and provider_constraints._provider_max_temperature or nil
+    info.max = maxTemperature(provider, curated)
     local profile = ModelConstraints.getReasoningProfile(provider, model)
     info.temp_1_when_reasoning = (profile and profile.needs_temp_1) == true
     return "free", info
@@ -2763,9 +2835,6 @@ end
 --- @return table: Adjustments made { param = { from = old, to = new, reason = optional } }
 function ModelConstraints.apply(provider, model, params)
     local adjustments = {}
-
-    -- Check provider-level constraints
-    local provider_constraints = ModelConstraints[provider]
 
     -- Model-specific constraints (prefix match for versioned models)
     -- e.g., "o3-mini" matches "o3-mini", "o3-mini-high", "o3-mini-2025-01-31"
@@ -2807,13 +2876,13 @@ function ModelConstraints.apply(provider, model, params)
         end
     end
 
-    -- Check provider-level max temperature (e.g., Anthropic max 1.0)
-    local max_temp = provider_constraints and provider_constraints._provider_max_temperature
+    -- The highest temperature the model or its provider takes (e.g., Anthropic 1.0)
+    local max_temp, whose = maxTemperature(provider, model_constraints)
     if max_temp and params.temperature and params.temperature > max_temp then
         adjustments.temperature = {
             from = params.temperature,
             to = max_temp,
-            reason = "provider max"
+            reason = whose
         }
         params.temperature = max_temp
     end
@@ -4552,7 +4621,7 @@ ModelConstraints.REASONING_WIRE_KEYS = {
     "deepseek_thinking", "zai_thinking", "sambanova_thinking", "kimi_thinking", "qwen_thinking",
     "openrouter_reasoning", "requesty_reasoning", "groq_reasoning", "nvidia_reasoning", "mistral_reasoning",
     "together_reasoning", "fireworks_reasoning", "xai_reasoning", "opencode_reasoning",
-    "a2agent_reasoning",
+    "a2agent_reasoning", "nanogpt_reasoning",
     "perplexity_reasoning", "custom_reasoning", "_reasoning",
 }
 
@@ -4694,6 +4763,17 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
             end
         else
             api_params.a2agent_reasoning = { enabled = false }
+        end
+    elseif provider == "nanogpt" then
+        -- Off is the row's off_option where it has one ("none"), else the bare
+        -- switch: each model takes one of the two (batteries 2026-12-24).
+        -- nanogpt.lua translates.
+        if on then
+            api_params.nanogpt_reasoning = { effort = decision.effort }
+        elseif decision.off_option then
+            api_params.nanogpt_reasoning = { effort = decision.off_option }
+        else
+            api_params.nanogpt_reasoning = { enabled = false }
         end
     elseif provider == "xai" then
         if on then

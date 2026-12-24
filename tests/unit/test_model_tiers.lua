@@ -104,7 +104,7 @@ end
 -- (curated) and requesty (community) carry NO curated placements — asserted
 -- absent below; users add router tiers via the GUI/custom_models override layer.
 local META_ROUTERS = { openrouter = true, requesty = true, opencode = true, opencode_go = true, a2agent = true,
-    perplexity = true }  -- opencode Zen/Go: curated 2026-09-05, meta routers; a2agent #108; perplexity: Agent API gateway 2026-09-28
+    perplexity = true, nanogpt = true }  -- opencode Zen/Go: curated 2026-09-05, meta routers; a2agent #108; perplexity: Agent API gateway 2026-09-28; nanogpt 2026-12-24
 for _idx, tier_name in ipairs({ "flagship", "standard", "fast", "ultrafast" }) do
     for _pidx, provider in ipairs(ModelLists.getAllProviders()) do
         if not ModelLists.isCommunity(provider) and not META_ROUTERS[provider] then

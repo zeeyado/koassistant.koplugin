@@ -579,6 +579,10 @@ TestRunner:test("by name, wherever the model is served and however it is written
         { "deepseek", "deepseek-v4-pro", false },
         { "opencode", "deepseek-v4-pro", true },  -- with eyes there, and there alone
         { "opencode_go", "deepseek-v4-pro", false },
+        { "nanogpt", "anthropic/claude-sonnet-5.6", false },  -- refused there, and there alone
+        { "openrouter", "anthropic/claude-sonnet-5.6", true },
+        { "nanogpt", "anthropic/claude-haiku-5.5", true },
+        { "nanogpt", "z-ai/glm-5.3-flash", true },
         { "fireworks", "accounts/fireworks/models/deepseek-v4p1-flash", true },
         { "fireworks", "accounts/fireworks/models/glm-5p3", false },
         { "fireworks", "accounts/fireworks/models/glm-5p3-flash", true },

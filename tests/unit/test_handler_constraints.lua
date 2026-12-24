@@ -117,6 +117,24 @@ TestRunner:test("Anthropic's provider maximum caps temperature", function()
         "1.5 capped")
 end)
 
+-- One model of a gateway refuses what its other models take: its own row caps it, alone
+TestRunner:test("a model's own highest temperature caps that model and nobody else", function()
+    TestRunner:assertEqual(build("nanogpt", "z-ai/glm-5.3-flash", { temperature = 1.6 }).temperature, 1.0,
+        "GLM 5.3 Flash on NanoGPT: 1.6 becomes 1.0")
+    TestRunner:assertEqual(build("nanogpt", "z-ai/glm-5.3-flash", { temperature = 0.3 }).temperature, 0.3,
+        "below it, the reader's own value")
+    TestRunner:assertEqual(build("nanogpt", "z-ai/glm-5.4", { temperature = 1.6 }).temperature, 1.6,
+        "another model of the gateway keeps 1.6")
+    TestRunner:assertEqual(build("nanogpt", "some/unlisted-model", { temperature = 1.6 }).temperature, 1.6,
+        "and so does one the plugin does not list")
+    TestRunner:assertEqual(build("nanogpt", "z-ai/glm-5.3-flash")._max_temperature, nil, "the row's own field stays home")
+    local mode, info = ModelConstraints.temperatureSupport("nanogpt", "z-ai/glm-5.3-flash")
+    TestRunner:assertEqual(mode, "free", "the reader still sets it")
+    TestRunner:assertEqual(info.max, 1.0, "up to 1.0")
+    TestRunner:assertEqual(select(2, ModelConstraints.temperatureSupport("nanogpt", "z-ai/glm-5.4")).max, nil,
+        "no highest value said for the others")
+end)
+
 TestRunner:test("kimi drops the forced temperature when thinking is off", function()
     TestRunner:assertEqual(build("kimi", "kimi-k2.6",
         { temperature = 0.7, kimi_thinking = { type = "disabled" } }).temperature, nil, "thinking off")

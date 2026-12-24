@@ -2438,6 +2438,15 @@ local function runAll()
         TestRunner:assertEquals(ImageGenerator.safetyRefusal(429,
             '{"error":{"message":"Rate limit reached for moderation."}}'), nil, "nor is a rate limit")
         TestRunner:assertEquals(ImageGenerator.safetyRefusal(500, "<html>moderation</html>"), nil, "a body that is no JSON")
+        -- Replicate's models, in their own words (B971)
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(200, '{"status":"failed","error":"The input or output was flagged as '
+            .. 'sensitive. Please try again with different inputs. (E005) (abc)"}'), "picture", "E005")
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(200,
+            '{"status":"failed","error":"NSFW content detected. Try running it again, or try a different prompt."}'), "picture")
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(200, '{"status":"failed","error":"Input validation error: 404 Client '
+            .. 'Error: Not Found for url: https://example.com/a.png"}'), nil, "an ordinary fault of the input has its own sentence")
+        TestRunner:assertEquals(ImageGenerator.safetyRefusal(400, '{"error":"User Input Error"}'), nil,
+            "another server's words for any wrong field")
         TestRunner:assertEquals(ImageGenerator.safetyRefusal(400, nil), nil)
     end)
     TestRunner:test("errorMessage marks a refusal, and reads a FastAPI server's sentence", function()
@@ -3276,6 +3285,21 @@ local function runAll()
             sent()), nil, "nor a refused prompt")
         TestRunner:assertEquals(ImageGenerator.refusedField(400, '{"error":"Argument not supported: size"}', { prompt = "p" }), nil,
             "a field that was not sent cannot be dropped")
+        -- a model that draws in steps or proportions of its own never says "size" (NanoGPT, 2026-12-24)
+        for _idx, sentence in ipairs({
+            "Seedream 5.5 resolution must be 1k, 1.5k or 2k.",
+            "Krea 2 only supports aspect ratios 1:1, 4:3, 3:4, 16:9, 9:16. Unsupported resolution: 1024x1536",
+            "MiniMax H3 Image Highspeed supports only 1K or 2K output.",
+        }) do
+            local answer = '{"error":"' .. sentence .. '","code":"INVALID_IMAGE_PARAMETER"}'
+            TestRunner:assertEquals(ImageGenerator.refusedField(400, answer, sent()), "size", sentence)
+            TestRunner:assertEquals(ImageGenerator.refusedField(400, answer, { prompt = "p", quality = "low" }), nil,
+                "no size was sent: " .. sentence)
+        end
+        TestRunner:assertEquals(ImageGenerator.refusedField(400,
+            '{"error":"Unsupported quality for this resolution"}', sent()), "quality", "the field that is named first")
+        TestRunner:assertEquals(ImageGenerator.refusedField(400, '{"error":"The output could not be made"}', sent()), nil,
+            "an output of no size")
         local body = sent()
         local again = ImageGenerator.dropRefused(body, 400, '{"error":"Argument not supported: size"}', 0)
         TestRunner:assertEquals(again, body)
@@ -5351,6 +5375,43 @@ local function runAll()
         end }, function(cap)
             cap.step()
             TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try a plainer description | Close")
+        end)
+    end)
+    TestRunner:test("Replicate: a picture its model's own check refused is a refusal, however little it says (B971)", function()
+        local function failed(said)
+            return ImageGenerator.parseResponse("replicate", prediction("failed", { error = said }))
+        end
+        local got, message, refused = failed("User Input Error")
+        TestRunner:assertEquals(got, nil)
+        TestRunner:assertEquals(refused, "picture", "the words alone, on a prediction that failed")
+        TestRunner:assert(message:find("content check refused the picture", 1, true), message)
+        TestRunner:assertEquals(ImageGenerator.refusedContent(message), true)
+        got, message, refused = failed("Model execution failed (User Input Error): the seed is no number")
+        TestRunner:assertEquals(got, nil)
+        TestRunner:assertEquals(refused, nil, "with a sentence of its own it says what was wrong")
+        TestRunner:assert(not message:find("content check", 1, true), message)
+        TestRunner:assertEquals(ImageGenerator.refusedContent(message), false)
+        TestRunner:assertEquals(select(3, failed("Model execution failed (User Input Error): Input prompt contains NSFW content.")),
+            "picture", "and that can be the check")
+        TestRunner:assertEquals(ImageGenerator.refusedContent("Gemini refused the prompt (PROHIBITED_CONTENT)."), false)
+        -- the reader: the ways on, and no word about a character from a film
+        for _idx, said in ipairs({ "User Input Error", "The input or output was flagged as sensitive. (E005)" }) do
+            withReplicate(r8Features(), { respond = function()
+                return 201, prediction("failed", { error = said })
+            end }, function(cap)
+                cap.step()
+                TestRunner:assertEquals(table.concat(cap.texts(), " | "), "Try a plainer description | Close")
+                local title = cap.shown[#cap.shown].title
+                TestRunner:assert(title:find(said, 1, true) and title:find("written again more plainly", 1, true), title)
+                TestRunner:assert(not title:find("well-known character", 1, true), title)
+            end)
+        end
+        withReplicate(r8Features(), { respond = function()
+            return 201, prediction("failed", { error = "The output was flagged by the content filter." })
+        end }, function(cap)
+            cap.step()
+            TestRunner:assert(cap.shown[#cap.shown].title:find("well-known character", 1, true),
+                "a refusal that names nothing: most often a likeness")
         end)
     end)
 

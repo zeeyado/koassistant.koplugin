@@ -48,9 +48,12 @@ return {
         loosest = { disable_safety_checker = true },
     },
     -- The other quick and cheap one. It takes a width and a height (64 to 2048) and
-    -- ignores an aspect_ratio. Billed by the picture's pixels: $0.005 up to 1,000,000,
-    -- the next step up to 2,000,000 ($0.01 by its readme; its price table can be read
-    -- as $0.02). 1024x1024, its own default, is over the first step
+    -- ignores an aspect_ratio. Billed by the step of the size ASKED for: $0.005 up to
+    -- 1,000,000 pixels, the next step up to 2,000,000 ($0.01 by its readme; its price
+    -- table can be read as $0.02); 1024x1024, its own default, is over the first. It
+    -- draws in sizes of its own near the one asked (2026-12-24: 864x1152 came as
+    -- 896x1216, 1216x1616 as 1168x1536), a Draft a little over the first step and
+    -- billed as the first all the same (`resolution_target` in the prediction)
     {
         id = "prunaai/z-image-turbo",
         name = "Z-Image Turbo",
