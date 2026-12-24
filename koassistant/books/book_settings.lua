@@ -478,7 +478,7 @@ function BookSettings.xrayFormHint(pick)
         elseif pick.coverage == "position" then
             hint = _("Updates your X-Ray to your position in one request.")
         else
-            hint = _("Updates your X-Ray to the end of that section in one background request.")
+            hint = _("Updates your X-Ray up to there in one background request.")
         end
     elseif pick.coverage == "whole" then
         hint = _("The whole book in one request: the cheapest way, and every entry is written with the whole book in view. It covers the ending too.")
@@ -487,7 +487,7 @@ function BookSettings.xrayFormHint(pick)
             and _("Reads up to your position in one request: the cheapest way. You can update it later as you read on.")
             or _("Reads up to your position in one request: the cheapest way. You can update it later as you read on, by hand or automatically.")
     else
-        hint = _("Reads up to the end of that section in one background request. You can update it later as you read on.")
+        hint = _("Reads up to there in one background request. You can update it later as you read on.")
     end
     if pick.rebuild then
         hint = hint .. " " .. _("The current X-Ray is kept until the new one is saved.")
@@ -4482,13 +4482,17 @@ function BookSettings.showXrayConfig(opts)
                     callback = function() setGoal(nil) end }},
             }
             if open_here and plugin and plugin._showSectionPicker then
+                local by_heading = #require("koassistant.request.context_extractor").contents(ui) > 0
+                local now = goal and math.floor(goal * 100 + 0.5)
                 rows[#rows + 1] = {{ text = dot(goal ~= nil)
-                        .. (goal and T(_("To the end of a section… (now %1%)"), math.floor(goal * 100 + 0.5))
-                            or _("To the end of a section…")),
+                        .. (by_heading
+                            and (now and T(_("To the end of a section… (now %1%)"), now) or _("To the end of a section…"))
+                            or (now and T(_("Up to a page… (now %1%)"), now) or _("Up to a page…"))),
                     callback = function()
                         UIManager:close(picker); picker = nil
                         plugin:_showSectionPicker(nil, {
                             title = _("Build the X-Ray up to the end of…"),
+                            end_only = true,
                             on_cancel = function() BookSettings.showXrayConfig(opts) end,
                             on_select = function(entry)
                                 -- Same ratio math as the create/extend form's target pick

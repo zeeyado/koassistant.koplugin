@@ -517,23 +517,9 @@ end
 --- @return table|nil chapter {title, start_page, end_page, depth}
 --- @return table toc_info {max_depth, has_toc, entry_count, depth_counts}
 local function getChapterBoundaries(ui, target_depth)
-    local toc = ui.toc and ui.toc.toc
-    if not toc or #toc == 0 then
+    local effective_toc = require("koassistant.request.context_extractor").contents(ui)
+    if #effective_toc == 0 then
         return nil, { has_toc = false, max_depth = 0, entry_count = 0 }
-    end
-
-    -- Filter out TOC entries from hidden flows
-    local effective_toc = toc
-    if ui.document.hasHiddenFlows and ui.document:hasHiddenFlows() then
-        effective_toc = {}
-        for _idx, entry in ipairs(toc) do
-            if entry.page and ui.document:getPageFlow(entry.page) == 0 then
-                table.insert(effective_toc, entry)
-            end
-        end
-        if #effective_toc == 0 then
-            return nil, { has_toc = false, max_depth = 0, entry_count = 0 }
-        end
     end
 
     local total_pages = ui.document.info.number_of_pages or 0
@@ -599,12 +585,15 @@ local function getChapterBoundaries(ui, target_depth)
 end
 
 --- Get ALL page-range chunks for books without usable TOC
---- Chunks past the spoiler gate are marked unread
+--- Chunks past the spoiler gate are marked unread. A section X-Ray's own pages
+--- begin and end a chunk, and the chunks beside them are out of its scope, as
+--- the chapters of a table of contents are.
 --- @param ui table KOReader UI instance
 --- @param gate_page number|nil Spoiler gate (from _spoilerGate; nil = no gating)
---- @return table chapters Array of {title, start_page, end_page, depth, is_current, unread}
+--- @param scope table|nil The section (start_page, end_page)
+--- @return table chapters Array of {title, start_page, end_page, depth, is_current, unread, out_of_scope}
 --- @return table toc_info {has_toc = false, max_depth = 0}
-local function getAllPageRangeChapters(ui, gate_page)
+local function getAllPageRangeChapters(ui, gate_page, scope)
     local total_pages = ui.document.info.number_of_pages or 0
     local current_page = getCurrentPage(ui)
     local chunk = math.max(20, math.floor(total_pages * 0.05))
@@ -612,8 +601,18 @@ local function getAllPageRangeChapters(ui, gate_page)
     local start = 1
     while start <= total_pages do
         local end_page = math.min(start + chunk - 1, total_pages)
+        local outside = false
+        if scope then
+            outside = start < scope.start_page or start > scope.end_page
+            if start < scope.start_page then
+                end_page = math.min(end_page, scope.start_page - 1)
+            elseif not outside then
+                end_page = math.min(end_page, scope.end_page)
+            end
+        end
         local is_unread = (gate_page and start > gate_page) or false
-        local is_current = not is_unread and current_page >= start and current_page <= end_page
+        local is_current = not is_unread and not outside
+            and current_page >= start and current_page <= end_page
         table.insert(chapters, {
             title = T(_("Pages %1–%2"), start, end_page),
             start_page = start,
@@ -621,6 +620,7 @@ local function getAllPageRangeChapters(ui, gate_page)
             depth = 0,
             is_current = is_current,
             unread = is_unread,
+            out_of_scope = outside,
         })
         start = end_page + 1
     end
@@ -635,20 +635,8 @@ end
 --- @return table|nil entries Array of {title, start_page, end_page, depth, is_current, unread}
 --- @return number max_depth Maximum TOC depth found
 local function getHierarchicalChapters(ui, gate_page, scope)
-    local toc = ui.toc and ui.toc.toc
-    if not toc or #toc == 0 then return nil, 0 end
-
-    -- Filter out TOC entries from hidden flows
-    local effective_toc = toc
-    if ui.document.hasHiddenFlows and ui.document:hasHiddenFlows() then
-        effective_toc = {}
-        for _idx, entry in ipairs(toc) do
-            if entry.page and ui.document:getPageFlow(entry.page) == 0 then
-                table.insert(effective_toc, entry)
-            end
-        end
-        if #effective_toc == 0 then return nil, 0 end
-    end
+    local effective_toc = require("koassistant.request.context_extractor").contents(ui)
+    if #effective_toc == 0 then return nil, 0 end
 
     local total_pages = ui.document.info.number_of_pages or 0
     local current_page = getCurrentPage(ui)
@@ -6377,7 +6365,7 @@ function XrayBrowser:showChapterPicker(current_chapter)
     local entries, max_depth = getHierarchicalChapters(self.ui, picker_gate, self.scope)
     if not entries or #entries == 0 then
         -- Fallback: page-range chunks (flat, no hierarchy)
-        local chunks = getAllPageRangeChapters(self.ui, picker_gate)
+        local chunks = getAllPageRangeChapters(self.ui, picker_gate, self.scope)
         if not chunks or #chunks == 0 then return end
         self:_showFlatChapterPicker(chunks, current_chapter)
         return
@@ -6940,7 +6928,7 @@ function XrayBrowser:_showFlatChapterPicker(chunks, current_chapter)
     end
 
     local toc_menu = Menu:new{
-        title = _("Table of Contents"),
+        title = _("Pages"),
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
@@ -8505,7 +8493,7 @@ function XrayBrowser:showItemDistribution(item, category_key, item_title, detail
         -- them: there they are jump targets).
         local raw_nodes, max_depth = getHierarchicalChapters(ui, gate, self_ref.scope)
         if not raw_nodes or #raw_nodes == 0 then
-            raw_nodes = getAllPageRangeChapters(ui, gate)
+            raw_nodes = getAllPageRangeChapters(ui, gate, self_ref.scope)
             max_depth = 0
         end
         local nodes = {}

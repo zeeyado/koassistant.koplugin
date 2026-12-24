@@ -72,8 +72,8 @@ local function plugin(o)
     local p = { log = log, settings = { readSetting = function() return {} end },
         action_service = { getAction = function() return { id = "xray" } end } }
     if not o.closed then
-        p.ui = { document = { file = o.open or FILE, info = { has_pages = true } },
-            toc = { toc = o.no_toc and {} or { { title = "One" } } } }
+        p.ui = { document = { file = o.open or FILE, info = { has_pages = true, number_of_pages = o.pages or 90 } },
+            toc = { toc = o.no_toc and {} or { { title = "One", page = 1 }, { title = "Two", page = 40 } } } }
     end
     function p:_xrayPosture() return o.posture or "track" end
     function p:showCacheViewer(info)
@@ -198,8 +198,11 @@ case("a book that is not open, one with no table of contents, and no book at all
     store.here = { { label = "Part Two", key = "k", data = {} } }
     TestRunner:assertEqual(texts(sections(plugin({ closed = true }))), "View Section X-Rays (2)", "the list needs no open book")
     TestRunner:assertEqual(texts(sections(plugin({ open = OTHER }))), "View Section X-Rays (2)", "nor does another open one count")
-    TestRunner:assertEqual(texts(sections(plugin({ no_toc = true }))), "View \"Part Two\" | View Section X-Rays (2)",
-        "with no contents there is nothing to pick a new one from")
+    TestRunner:assertEqual(texts(sections(plugin({ no_toc = true }))),
+        "View \"Part Two\" | View Section X-Rays (2) | Generate Section X-Ray…",
+        "with no contents a new one is picked by its pages, which are a range already (B956)")
+    TestRunner:assertEqual(texts(sections(plugin({ no_toc = true, pages = 1 }))), "View \"Part Two\" | View Section X-Rays (2)",
+        "one page has no parts")
     local rows, label = XrayRows.sectionRows({ plugin = plugin() })
     TestRunner:assertEqual(#rows, 0)
     TestRunner:assertEqual(label, "Section X-Rays…")

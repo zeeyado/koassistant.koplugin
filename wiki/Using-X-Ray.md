@@ -77,7 +77,7 @@ Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…
 
 - **The whole book** (the default).
 - **Up to my current position (N%)**.
-- **To the end of a section…**: pick a chapter or part from the table of contents (flowing books with a table of contents). Its one-request build always runs in the background.
+- **To the end of a section…** (flowing books): pick a chapter or part from the table of contents. In a book that has none the row is **Up to a page…** and asks for the page. Its one-request build always runs in the background.
 
 **Build:**
 
@@ -488,13 +488,13 @@ Every update or rebuild archives the version it replaces, so an X-Ray is never s
 
 ## Section X-Rays
 
-Section X-Rays are focused X-Rays of one chapter, part or section, chosen from the table of contents. A book can have several alongside its main X-Ray; each is independent and stored separately.
+Section X-Rays are focused X-Rays of one chapter, part or section, chosen from the table of contents, or by its pages in a document that has none. A book can have several alongside its main X-Ray; each is independent and stored separately.
 
 **Creating one:**
 
 1. In the X-Ray popup, or in the ☰ menu of the book's X-Ray, open **Section X-Rays…** → **Generate Section X-Ray…**.
-2. Pick the section in the table of contents tree.
-3. Name it if you like (**Section X-Ray Name**; the name defaults to the table of contents title, 80 characters at most) and tap **Generate**. A name already in use offers to replace that section X-Ray.
+2. Pick the section in the table of contents tree. In a document without a table of contents you pick [its pages](#picking-a-part-by-its-pages) instead.
+3. Name it if you like (**Section X-Ray Name**; the name defaults to the table of contents title, or to the pages; 80 characters at most) and tap **Generate**. A name already in use offers to replace that section X-Ray.
 4. Only the text of that page range is sent. The result is a complete X-Ray, built with the book's X-Ray categories, depth, type and Current State setting, as a new X-Ray would be (Book Settings → X-Ray, or the defaults in Settings).
 
 **Section ranges.** **Generate for a section range…** (in the same group) asks for the first and the last section, in either order, and builds one section X-Ray spanning everything between them (chapters 3 to 7 as one, for example). The name defaults to "First – Last". That is one request, instead of building each chapter and merging them.
@@ -516,9 +516,20 @@ Section X-Rays are focused X-Rays of one chapter, part or section, chosen from t
 
 **Merging them.** **AI merge section X-Rays…** (in the section list, in **Link and merge…**, and in the Section X-Rays group of a book with no main X-Ray) has the AI combine the section X-Rays you tick: into the main X-Ray (**Merge into main X-Ray**, **Replace main X-Ray (old version is archived)**, or **Create main X-Ray from sections** when there is none), or into one **combined section X-Ray**. It warns about gaps between the sections and about text past your reading position. Merging into the main X-Ray needs the book open, unless the main X-Ray covers the whole book (the [complete track](#two-tracks-incremental-and-complete), or an incremental X-Ray updated to 100%): only with the book open can it place the sections against a partial X-Ray's coverage, wherever each was built. After a merge into the main X-Ray you can keep the sections or delete them. A request that fails, or an answer that was cut off before its end, merges nothing: a message says why and stays until you tap it, the main X-Ray and the sections stay as they were, and what you started the merge from is still open. When the answer reached its length limit, merge fewer sections at a time.
 
-Search and marking use every X-Ray of the book, main and sections. Section X-Rays need an open book with a table of contents (they cannot be made from the file browser).
+Search and marking use every X-Ray of the book, main and sections. A section X-Ray is made in the open book, not from the file browser.
 
 > **Tip:** Section X-Rays suit books too large for one detailed X-Ray, and books whose chapters cover separate topics (textbooks, academic works, religious texts read chapter by chapter). Rather than trimming the whole document with hidden flows, a section gives a deep analysis of one part while the full document stays available to other actions. They also suit pivotal scenes in novels, essays in a collection, or an introduction you want to refer to on its own. To cut away what you never want analyzed (bibliography, indexes, notes, apparatus), use [hidden flows](#hidden-flows-and-tables-of-contents); the two work together. Other text-extraction actions can be scoped to a section too; see [Reading Analysis Actions](Reading-Analysis-Actions).
+
+### Picking a part by its pages
+
+Many PDFs and DjVu files, and plain text files, have no table of contents. There **Generate Section X-Ray…** asks **Section X-Ray: which pages?** Set **From page** and **To page** with the arrows, or tap a number to type it. Two rows pick in one tap: **Up to my page (1–24)** and **From my page on (24–60)**. **Next…** goes on to the name.
+
+- It opens on what you have read, starting after the last part you made.
+- The part is named after its pages ("Pages 1–24"). In an EPUB or a text file, whose page numbers change with the font, the name is its share of the book ("0%–25%"), and the part stays where it is when you change the font.
+- A table of contents that puts the whole document under one entry counts as none.
+- To pick by heading instead, make a [custom table of contents](#hidden-flows-and-tables-of-contents) in KOReader. That works in a PDF too.
+
+The section choice of every other action, and **Choose section…** on the [Scope button](Contexts-and-Chat#session-controls-chips), ask for the pages the same way.
 
 ## Story guides from BookOrbit
 
@@ -578,7 +589,7 @@ These rows live in **Link and merge…** (the X-Ray popup and the browser's ☰ 
 
 This works for EPUB and PDF. The hidden content is simply invisible to KOAssistant. Hidden flows are one of the best ways to save tokens and improve results: hide front matter, introductions, appendices, bibliography, indexes and references, and what remains becomes the "whole book" for every action (X-Ray, summaries, analysis). For collected works or anthologies, hide everything but one volume: a complete X-Ray then treats the visible text as the entire document. Hidden flows and [section X-Rays](#section-x-rays) work together: hidden flows trim away what you never want analyzed, section X-Rays focus on chapters within what remains. KOReader's documentation explains how to set up hidden flows.
 
-**Custom tables of contents.** Mentions and Chapter Appearances use KOReader's active table of contents, including a custom one you made, and section X-Rays are picked from it. A book with no table of contents falls back to page-range chunks of 20 pages (a twentieth of the book, when that is longer). For better results, make a custom table of contents with KOReader's **Custom table of contents** (in the settings of its navigation menu): you add chapters in the Page browser by long-pressing a thumbnail, or by selecting text on a page to use as the chapter title.
+**Custom tables of contents.** Mentions and Chapter Appearances use KOReader's active table of contents, including a custom one you made, and section X-Rays are picked from it. In a book with no table of contents the first two fall back to page-range chunks of 20 pages (a twentieth of the book, when that is longer), and a section is [picked by its pages](#picking-a-part-by-its-pages). For better results, in an EPUB as in a PDF, make a custom table of contents with KOReader's **Custom table of contents** (in the settings of its navigation menu): you add chapters in the Page browser by long-pressing a thumbnail, or by selecting text on a page to use as the chapter title.
 
 ## Costs and model choice
 

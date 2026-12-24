@@ -10309,8 +10309,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     local function pickScope()
                         local ButtonDialog = require("ui/widget/buttondialog")
                         local cur_page = require("koassistant.request.context_extractor").currentPage(ui_instance) or 1
-                        local toc_available = ui_instance.toc and ui_instance.toc.toc
-                            and #ui_instance.toc.toc > 0
+                        local toc_available = #require("koassistant.request.context_extractor").contents(ui_instance) > 0
                         -- The book's own value, trust, the switch: the gates module,
                         -- as at Send. A row is offered unless the value is Never;
                         -- the Send asks on Ask (B395). Runtime requires only (60-cap).
@@ -10370,6 +10369,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             UIManager:close(dialog)
                             plugin:_showSectionPicker({}, {
                                 title = picker_title,
+                                ok_text = _("OK"),
                                 on_select = function(entry)
                                     -- Pick-time validation mirrors the unified popup's
                                     -- rules; Send-time chipScope re-validates (the
@@ -10381,16 +10381,21 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         refreshInputDialog()
                                         return
                                     end
+                                    -- (pages typed as numbers are asked about
+                                    -- wherever they start: the last one was picked
+                                    -- too, and the Send would cut them short)
                                     if kind == "section" and session_spoiler_free
-                                        and entry.start_page > cur_page then
+                                        and (entry.by_page and entry.end_page or entry.start_page) > cur_page then
                                         -- Consent instead of rejection (device
                                         -- 2026-08-17): the reader may deliberately
                                         -- ask about an unread span; consenting also
                                         -- stands the spoiler nudge down for that
                                         -- request (spoiler_consented, read at Send)
                                         UIManager:show(require("ui/widget/confirmbox"):new{
-                                            text = _("That section is beyond your current position and spoiler protection is on. Include it anyway? The answer will discuss that section."),
-                                            ok_text = _("Include it"),
+                                            text = entry.by_page
+                                                and _("These pages go past your current position and spoiler protection is on. Include them anyway? The answer will discuss them.")
+                                                or _("That section is beyond your current position and spoiler protection is on. Include it anyway? The answer will discuss that section."),
+                                            ok_text = entry.by_page and _("Include them") or _("Include it"),
                                             ok_callback = function()
                                                 feats._session_scope = {
                                                     kind = kind,
@@ -10579,6 +10584,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 text = mark("range") .. _("Pick section range…"),
                                 callback = rangeRowPick,
                             }})
+                        end
+                        -- (by its page numbers where there is no table of contents)
+                        if require("koassistant.request.context_extractor").hasParts(ui_instance) then
                             table.insert(rows, {{
                                 text = mark("section") .. _("Choose section…"),
                                 callback = function()

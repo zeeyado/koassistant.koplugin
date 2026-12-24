@@ -426,7 +426,8 @@ end
 --- browser's ☰ menu: ONE copy of the rows, their order, labels and taps (the
 --- popup spelled them twice, and the browser's menu had none of them). First
 --- the sections the reader is in, then the list of them all, then the two ways
---- to build one, for the open book with a table of contents.
+--- to build one, for the open book (a range is picked from a table of contents;
+--- without one the pages picked are a range already).
 --- ctx:
 ---   plugin (required)  AskGPT instance
 ---   file               the book (nil: no rows)
@@ -493,7 +494,7 @@ function XrayRows.sectionRows(ctx)
             plugin:_showSectionXrayList(ctx.list_opts or ctx.opts)
         end)
     end
-    if doc and plugin.ui.toc and plugin.ui.toc.toc and #plugin.ui.toc.toc > 0 then
+    if doc and require("koassistant.request.context_extractor").hasParts(plugin.ui) then
         local function action()
             return ctx.action or (plugin.action_service and plugin.action_service:getAction("book", "xray"))
         end
@@ -503,10 +504,12 @@ function XrayRows.sectionRows(ctx)
                 run_variant = opts.run_variant, from_window = opts.from_window, on_cancel = ctx.back,
             })
         end)
-        add(_("Generate for a section range…"), function()
-            retire()
-            plugin:_showSectionRangePicker(action(), opts.run_variant, ctx.back, opts.from_window)
-        end)
+        if #require("koassistant.request.context_extractor").contents(plugin.ui) > 0 then
+            add(_("Generate for a section range…"), function()
+                retire()
+                plugin:_showSectionRangePicker(action(), opts.run_variant, ctx.back, opts.from_window)
+            end)
+        end
     end
     if ctx.merge and count >= 2 then
         add(T(_("AI merge section X-Rays (%1)…"), count), function()

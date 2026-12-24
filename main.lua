@@ -9546,11 +9546,10 @@ function AskGPT:showCacheActionPopup(action, action_id, on_update, opts)
   end
 
   if not cached or not cached.result then
-    -- Check if action supports sections and book is open with TOC
+    -- A part of the open book can be picked (from its table of contents, or by
+    -- its pages where it has none)
     local section_prefix = ActionCache.getSectionPrefix(action_id)
-    local has_toc = section_prefix and open_doc and self.ui.toc
-        and self.ui.toc.toc and #self.ui.toc.toc > 0
-    if has_toc then
+    if section_prefix and open_doc and require("koassistant.request.context_extractor").hasParts(self.ui) then
       -- Show scope popup: Generate full document / sections / cancel
       local action_name = action.text or action_id
       local ButtonDialog = require("ui/widget/buttondialog")
@@ -9747,8 +9746,7 @@ function AskGPT:showCacheActionPopup(action, action_id, on_update, opts)
       self_ref:_confirmClosedBookSpoilerRun(action, file, on_update)
     end,
   }})
-  if section_prefix and open_doc and self.ui.toc
-      and self.ui.toc.toc and #self.ui.toc.toc > 0 then
+  if section_prefix and open_doc then
     local sec_count = ActionCache.getSectionCount(file, section_prefix)
     if sec_count > 0 then
       table.insert(buttons, {{
@@ -9978,11 +9976,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
 
   -- Determine if scope row should be shown
   local section_prefix = ActionCache.getSectionPrefix(action_id)
-  local toc_available = self.ui and self.ui.document
-      and self.ui.toc and self.ui.toc.toc and #self.ui.toc.toc > 0
-  -- Show scope for: book actions with section prefix + TOC, highlight actions with TOC,
+  local toc_available = #require("koassistant.request.context_extractor").contents(self.ui) > 0
+  -- Show scope for: book actions with section prefix, highlight actions,
   -- or source_selection actions without sections (grayed scope teaches the concept)
-  local show_scope = toc_available and (section_prefix or opts.for_highlight or action.source_selection)
+  local show_scope = require("koassistant.request.context_extractor").hasParts(self.ui)
+      and (section_prefix or opts.for_highlight or action.source_selection)
   -- Must be boolean (not nil) — nil won't override CheckButton's default enabled=true
   local scope_sections_enabled = section_prefix ~= nil or opts.for_highlight == true
   -- Whether a run on the whole work saves its answer with the book (one on a
@@ -10060,7 +10058,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       and (text_extraction_enabled or not requires_book_text)
       and reading_progress and reading_progress.percent >= 1 and reading_progress.decimal < 0.98
       and true or false
-  -- Show the scope section even without a TOC when read-so-far is the reason (it needs no sections).
+  -- Show the scope section when read-so-far is the reason (it needs no sections).
   if read_so_far_available then show_scope = true end
 
   -- Chapter/section scope additions (flexible_scope_plan.md phase 1, revised 2026-07-16):
@@ -10296,14 +10294,20 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     if show_scope then
       addLabel(_("Scope"))
 
+      -- Without a table of contents a section is picked by its pages, which say something to
+      -- the AI only with their text. (false, not nil: the callback's `== false` guard)
+      local pick_section_enabled = scope_sections_enabled
+          and (toc_available or text_extraction_enabled) and true or false
+      local pick_section_text = _("Pick section…")
+      if scope_sections_enabled and not pick_section_enabled then
+        pick_section_text = pick_section_text .. "  (" .. _("needs book text, set to Never") .. ")"
+      end
       -- With read-so-far or chapter presets present, stack the choices vertically; otherwise
       -- keep the original two-column row (no layout churn for actions without new options).
       local scope_radio_buttons
       if read_so_far_available or chapter.presets.chapter or chapter.presets.chapter_so_far
-          or chapter.from_section_available or chapter.range_available then
-        -- read_so_far can show the scope row without a TOC; keep "Pick section" explicitly disabled
-        -- (false, not nil) when there are no sections so the callback's `== false` guard catches it.
-        local pick_section_enabled = scope_sections_enabled and toc_available and true or false
+          or chapter.from_section_available or chapter.range_available
+          or scope_sections_enabled and not pick_section_enabled then
         -- To-position actions ({book_text_section}, e.g. recap): their "full" extraction already
         -- stops at the reading position — label the row honestly (maintainer 2026-07-16; the old
         -- "Full document" label read as if recap covered unread text / lacked a to-position scope).
@@ -10337,7 +10341,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             { { text = _("Pick section range…"), provider = "range", checked = state.scope == "range" } })
         end
         table.insert(scope_radio_buttons,
-          { { text = _("Pick section…"), provider = "section", checked = state.scope == "section", enabled = pick_section_enabled } })
+          { { text = pick_section_text, provider = "section", checked = state.scope == "section", enabled = pick_section_enabled } })
       else
         local full_scope_text = _("Full document")
         if is_to_position and reading_progress then
@@ -10346,7 +10350,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
         scope_radio_buttons = {
           {
             { text = full_scope_text, provider = "full", checked = state.scope == "full" },
-            { text = _("Pick section…"), provider = "section", checked = state.scope == "section", enabled = scope_sections_enabled },
+            { text = pick_section_text, provider = "section", checked = state.scope == "section", enabled = pick_section_enabled },
           },
         }
       end
@@ -10498,6 +10502,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             UIManager:close(current_dialog)
             self_ref:_showSectionPicker(action, {
               title = T(_("Select Section for %1"), action_name),
+              ok_text = opts.for_highlight and _("OK") or nil,
               on_cancel = function() buildAndShow() end,
               on_select = function(entry)
                 if opts.for_highlight then
@@ -10542,9 +10547,13 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       -- Show selected section name or explanation for unavailable sections
       if (state.scope == "section" or state.scope == "chapter" or state.scope == "range")
           and state.section_label then
+        local picked = state.section_label
+        if state.source == "ai_knowledge" and state.section_entry and state.section_entry.by_page then
+          picked = picked .. "\n" .. _("The AI gets the page numbers alone, not what is on the pages.")
+        end
         table.insert(vgroup, VerticalSpan:new{ width = Size.padding.small })
         table.insert(vgroup, TextBoxWidget:new{
-          text = state.section_label,
+          text = picked,
           face = info_face,
           width = content_width,
           fgcolor = Blitbuffer.COLOR_DARK_GRAY,
@@ -11784,19 +11793,23 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
   end)
 end
 
---- Show a TOC picker for selecting a section scope for Section X-Ray generation.
---- Uses the same collapsible hierarchical TOC pattern as the chapter picker in mentions.
---- @param action table: The base xray action definition
---- Show TOC picker for section selection.
---- @param action table Action definition (used by X-Ray legacy path)
---- @param opts table|nil { title = string, on_select = function(entry) }
----   When on_select is provided, it's called with the TOC entry instead of the X-Ray name input flow.
+--- Which part of the open book: THE picker of a section, for every door. It shows the table of
+--- contents (the same collapsible tree as the chapter picker in Mentions), or asks for the pages
+--- where there is none (_showPagePicker).
+--- @param action table|nil Action definition (the X-Ray's, whose name box follows by itself)
+--- @param opts table|nil
+---   title      the tree's title
+---   on_select  function(entry { title, start_page, end_page, depth, parent_title, by_page });
+---              nil = on to the X-Ray's name box, with run_variant and from_window
+---   on_cancel  function() at a way out without a pick
+---   ok_text    the pages window's button where no name box follows the pick
+---   end_only   only the section's end counts: one page number is asked for
 function AskGPT:_showSectionPicker(action, opts)
-  if not self.ui or not self.ui.document or not self.ui.toc then return end
+  if not self.ui or not self.ui.document then return end
 
-  local toc = self.ui.toc.toc
-  if not toc or #toc == 0 then
-    UIManager:show(InfoMessage:new{ text = _("This book has no table of contents."), timeout = 3 })
+  local effective_toc = require("koassistant.request.context_extractor").contents(self.ui)
+  if #effective_toc == 0 then
+    self:_showPagePicker(action, opts)
     return
   end
 
@@ -11812,27 +11825,15 @@ function AskGPT:_showSectionPicker(action, opts)
   local TextWidget = require("ui/widget/textwidget")
   local self_ref = self
 
-  -- Filter hidden flow entries and find last visible page
-  local effective_toc = toc
+  -- Last visible (flow 0) page, excluding hidden flows
   local total_pages = raw_total_pages
   if self.ui.document.hasHiddenFlows and self.ui.document:hasHiddenFlows() then
-    effective_toc = {}
-    for _idx, entry in ipairs(toc) do
-      if entry.page and self.ui.document:getPageFlow(entry.page) == 0 then
-        table.insert(effective_toc, entry)
-      end
-    end
-    -- Last visible (flow 0) page, excluding hidden flows
     for page = raw_total_pages, 1, -1 do
       if self.ui.document:getPageFlow(page) == 0 then
         total_pages = page
         break
       end
     end
-  end
-  if #effective_toc == 0 then
-    UIManager:show(InfoMessage:new{ text = _("No chapters available."), timeout = 3 })
-    return
   end
 
   -- Build entries with end_page scoped to same-or-shallower next sibling
@@ -12168,6 +12169,40 @@ function AskGPT:_showSectionPicker(action, opts)
 
   toc_menu:switchItemTable(nil, collapsed_toc, collapsed_toc.current or -1)
   UIManager:show(menu_container)
+end
+
+--- A section by its page numbers, where the book has no table of contents to pick it from (B956):
+--- a PDF, a DjVu or an EPUB without one. One window, for every door of _showSectionPicker, whose
+--- parameters these are.
+function AskGPT:_showPagePicker(action, opts)
+  opts = opts or {}
+  local ActionCache = require("koassistant.artifacts.action_cache")
+  local self_ref = self
+  local title
+  if opts.end_only then
+    title = _("Up to which page?")
+  elseif not opts.on_select then
+    title = _("Section X-Ray: which pages?")
+  elseif action and action.text then
+    title = T(_("%1: which pages?"), action.text)
+  else
+    title = _("Which pages?")
+  end
+  -- Where the part saved last before the reader's page ends: the window goes on from there
+  local document, done = self.ui.document, nil
+  local prefix = action and ActionCache.getSectionPrefix(action.id)
+  local here = require("koassistant.request.context_extractor").currentPage(self.ui) or 1
+  for _idx, section in ipairs(prefix and ActionCache.getSections(document.file, prefix) or {}) do
+    local last = select(2, ActionCache.getSectionPageRange(section.data, document))
+    if last and last < here and last > (done or 0) then done = last end
+  end
+  require("koassistant.ui.page_range").show({
+    ui = self.ui, title = title, ok_text = opts.ok_text, end_only = opts.end_only, done = done,
+    on_cancel = opts.on_cancel,
+    on_select = opts.on_select or function(entry)
+      self_ref:_showSectionXrayNameInput(action, entry, opts.run_variant, opts.on_cancel, opts.from_window)
+    end,
+  })
 end
 
 --- Section X-Ray over a RANGE of sections (round 14, §7.4 batch item 10): two
@@ -12706,16 +12741,23 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           checked = cr.coverage == "position" } }
       end
     end
-    if flowing and self.ui.toc and self.ui.toc.toc and #self.ui.toc.toc > 0 then
+    if flowing then
       local tgt_rebuild = mode == "extend" and cr.target
         and (force_rebuild or cr.target <= (base_progress or 0) + 0.01)
-      local target_text = cr.coverage == "target" and cr.target
-        and (tgt_rebuild
-          and T(_("To the end of \"%1\" (%2%), from scratch"), cr.target_label or "?",
-            math.floor(cr.target * 100 + 0.5))
-          or T(_("To the end of \"%1\" (%2%)"), cr.target_label or "?",
-            math.floor(cr.target * 100 + 0.5)))
-        or _("To the end of a section…")
+      local target_text
+      if cr.coverage == "target" and cr.target then
+        local pct = math.floor(cr.target * 100 + 0.5)
+        if cr.target_page then
+          target_text = tgt_rebuild and T(_("Up to page %1 (%2%), from scratch"), cr.target_page, pct)
+            or T(_("Up to page %1 (%2%)"), cr.target_page, pct)
+        else
+          target_text = tgt_rebuild and T(_("To the end of \"%1\" (%2%), from scratch"), cr.target_label or "?", pct)
+            or T(_("To the end of \"%1\" (%2%)"), cr.target_label or "?", pct)
+        end
+      else
+        target_text = #require("koassistant.request.context_extractor").contents(self_ref.ui) > 0
+          and _("To the end of a section…") or _("Up to a page…")
+      end
       cov_rows[#cov_rows + 1] = { { text = target_text,
         provider = "target", checked = cr.coverage == "target" } }
     end
@@ -12733,6 +12775,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           UIManager:close(current_dialog)
           self_ref:_showSectionPicker(action, {
             title = _("Cover the book up to the end of…"),
+            end_only = true,
             on_cancel = function() buildAndShow() end,
             on_select = function(entry)
               -- A flow position, as the reader's percent and the plan's
@@ -12745,6 +12788,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
                 cr.coverage, cr.target, cr.target_label = "whole", nil, nil
               elseif ratio > 0.01 then
                 cr.coverage, cr.target, cr.target_label = "target", ratio, entry.title
+                cr.target_page = entry.by_page and entry.last_number or nil
               end
               fixDelivery()
               buildAndShow()
@@ -13479,9 +13523,10 @@ function AskGPT:_showSectionXrayNameInput(action, entry, run_variant, on_cancel,
   local input_dialog
   input_dialog = InputDialog:new{
     title = _("Section X-Ray Name"),
-    description = T(_("Pages %1–%2"),
+    -- (picked by its pages in a document that has them, the name says them already)
+    description = not (entry.by_page and self.ui.document.info.has_pages) and T(_("Pages %1–%2"),
         self.ui.document.getPageNumberInFlow and self.ui.document:getPageNumberInFlow(entry.start_page) or entry.start_page,
-        self.ui.document.getPageNumberInFlow and self.ui.document:getPageNumberInFlow(entry.end_page) or entry.end_page),
+        self.ui.document.getPageNumberInFlow and self.ui.document:getPageNumberInFlow(entry.end_page) or entry.end_page) or nil,
     input = default_name,
     input_hint = _("Enter a name for this Section X-Ray"),
     buttons = {
@@ -15408,13 +15453,22 @@ function AskGPT:checkRecapReminder()
   })
 end
 
+--- KOReader's own table of contents, its list built. KOReader builds it on first use and forgets
+--- it when the pages are laid out anew: with no status bar nothing may have asked for it yet, and
+--- the book passes for one without chapters.
+function AskGPT:_filledToc()
+  local toc = self.ui.toc
+  if toc.toc == nil then require("koassistant.request.context_extractor").headings(self.ui) end
+  return toc
+end
+
 --- Offer a quiz for the book's final chapter at end-of-book — the only place it can fire, since
 --- it has no following chapter to cross into. Gated like any chapter quiz. Returns true if a
 --- prompt was actually scheduled (so the next-read suggestion yields the end-of-book slot).
 function AskGPT:_maybeOfferLastChapterQuiz(features)
   if features.enable_chapter_quiz ~= true then return false end
   if not self.ui or not self.ui.document or not self.ui.toc then return false end
-  local toc = self.ui.toc
+  local toc = self:_filledToc()
   if not toc.toc or #toc.toc == 0 then return false end
   local book_quiz = self.ui.doc_settings and self:_openBookDS():readSetting("koassistant_book_quiz")
   self._book_quiz = book_quiz
@@ -15524,9 +15578,9 @@ end
 --- scope presets and the chapter-end trigger agree on what "a chapter" is.
 --- @return table|nil { start_page, end_page, current_page, title } (nil = no TOC / front matter)
 function AskGPT:_currentChapterInfo()
-  if not (self.ui and self.ui.document and self.ui.toc and self.ui.toc.toc and #self.ui.toc.toc > 0) then
-    return nil
-  end
+  if not (self.ui and self.ui.document and self.ui.toc) then return nil end
+  local reader_toc = self:_filledToc()
+  if not reader_toc.toc or #reader_toc.toc == 0 then return nil end
   local features = self.settings:readSetting("features") or {}
   -- Fresh per-book override read, same as onPageUpdate (consumed by _ensureQuizChapters)
   self._book_quiz = self.ui.doc_settings and self:_openBookDS():readSetting("koassistant_book_quiz")
@@ -15621,7 +15675,7 @@ function AskGPT:_quizOnPageUpdate(pageno)
   self._book_quiz = book_quiz
   if book_quiz and book_quiz.enabled == false then return end
 
-  local toc = self.ui.toc
+  local toc = self:_filledToc()
   if not toc.toc or #toc.toc == 0 then return end
 
   -- Track page for jump detection (a TOC jump moves many pages; a page turn moves 1-3).
@@ -16787,7 +16841,7 @@ end
 --- per-book quiz settings. Ends inside the final 3% are excluded (that close
 --- to the end is the 1.0 rung's job). nil = unusable TOC (< 3 boundaries).
 function AskGPT:_ladderChapterBoundaries()
-  local toc = self.ui and self.ui.toc and self.ui.toc.toc
+  local toc = self.ui and self.ui.toc and self:_filledToc().toc
   local doc = self.ui and self.ui.document
   if not toc or #toc == 0 or not doc then return nil end
   local total = doc:getPageCount()

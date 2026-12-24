@@ -135,6 +135,53 @@ local function restorePlace(document, place)
 end
 ContextExtractor._savePlace, ContextExtractor._restorePlace = savePlace, restorePlace
 
+--- The open document's table of contents as its reader sees it. KOReader builds it on first use and
+--- forgets it when the pages are laid out anew, so its field is empty in a book nobody has asked for
+--- its contents yet. A heading on a page of a hidden flow is left out.
+--- @param ui table|nil KOReader UI instance (ReaderUI)
+--- @return table entries KOReader's own { title, page, depth }
+--- @return number hidden how many headings were left out
+function ContextExtractor.headings(ui)
+    local reader_toc = ui and ui.toc
+    if not reader_toc then return {}, 0 end
+    if reader_toc.toc == nil and type(reader_toc.fillToc) == "function" then
+        pcall(reader_toc.fillToc, reader_toc)
+    end
+    local toc, document = reader_toc.toc or {}, ui.document
+    if not (document and document.hasHiddenFlows and document:hasHiddenFlows()) then return toc, 0 end
+    local shown = {}
+    for _idx, entry in ipairs(toc) do
+        if entry.page and document:getPageFlow(entry.page) == 0 then shown[#shown + 1] = entry end
+    end
+    return shown, #toc - #shown
+end
+
+--- THE answer to whether the open document has a table of contents to pick a part from: its
+--- headings, or {} where none begins after the first page. Such a list puts the whole document into
+--- one part (KOReader's own entry for an EPUB of one file without contents, a PDF whose one entry is
+--- the name of the file it was made from).
+--- @param ui table|nil KOReader UI instance (ReaderUI)
+--- @return table entries as `headings` has them
+function ContextExtractor.contents(ui)
+    local entries, document, first_page = ContextExtractor.headings(ui), ui and ui.document, 1
+    if #entries > 0 and document and document.hasHiddenFlows and document:hasHiddenFlows() then
+        local total = document.info and document.info.number_of_pages or 0
+        while first_page < total and document:getPageFlow(first_page) ~= 0 do first_page = first_page + 1 end
+    end
+    for _idx, entry in ipairs(entries) do
+        if (entry.page or 1) > first_page then return entries end
+    end
+    return {}
+end
+
+--- Whether a part of the open document can be picked at all: from its table of contents, or by its
+--- page numbers, of which a letter or a poster has one.
+--- @param ui table|nil KOReader UI instance (ReaderUI)
+function ContextExtractor.hasParts(ui)
+    local info = ui and ui.document and ui.document.info
+    return info ~= nil and ((info.number_of_pages or 0) > 1 or #ContextExtractor.contents(ui) > 0)
+end
+
 --- Get contiguous ranges of visible (flow 0) pages within a page range.
 --- Short-circuits when no hidden flows active.
 --- @param document table KOReader document object
@@ -1606,19 +1653,14 @@ function ContextExtractor:getReadingStats()
 
     -- Calculate chapters read (approximate from TOC)
     local success_count, chapters = pcall(function()
-        if self.ui.toc and self.ui.toc.toc then
-            local toc = self.ui.toc.toc
-            local current_page = ContextExtractor.currentPage(self.ui) or 1
-
-            local count = 0
-            for _idx, entry in ipairs(toc) do
-                if entry.page and entry.page <= current_page then
-                    count = count + 1
-                end
+        local current_page = ContextExtractor.currentPage(self.ui) or 1
+        local count = 0
+        for _idx, entry in ipairs((ContextExtractor.headings(self.ui))) do
+            if entry.page and entry.page <= current_page then
+                count = count + 1
             end
-            return count
         end
-        return 0
+        return count
     end)
 
     if success_count then
