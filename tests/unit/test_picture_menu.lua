@@ -1149,19 +1149,20 @@ end)
 --------------------------------------------------------------------------------
 print("\n  [the menu and the ways in]")
 
-TestRunner:test("Read as Text is on this menu alone, and an action that cannot take a picture is not", function()
+TestRunner:test("what is made for a picture is on this menu alone, and an action that cannot take a picture is not", function()
     local service = ActionService:new({ readSetting = function() return nil end, saveSetting = function() end, flush = function() end })
     service:init()
-    local read = service:getAction("highlight", "read_as_text")
-    TestRunner:assertTrue(read ~= nil, "the menu finds it")
-    for _i, a in ipairs(service:getAllActions("highlight", true)) do
-        TestRunner:assertTrue(a.id ~= "read_as_text", "in no list of actions")
+    for _i, id in ipairs({ "read_as_text", "explain_figure" }) do
+        TestRunner:assertTrue(service:getAction("highlight", id) ~= nil, "the menu finds it: " .. id)
+        for _k, a in ipairs(service:getAllActions("highlight", true)) do
+            TestRunner:assertTrue(a.id ~= id, "in no list of actions: " .. id)
+        end
     end
     for _i, id in ipairs({ "dictionary", "quick_define", "deep", "wiki" }) do
         local a = Actions.getById(id)
         if a then TestRunner:assertFalse(ActionService.takesPicture(a), id) end
     end
-    for _i, id in ipairs({ "translate", "explain", "quick_explain", "read_as_text" }) do
+    for _i, id in ipairs({ "translate", "explain", "quick_explain", "read_as_text", "explain_figure" }) do
         TestRunner:assertTrue(ActionService.takesPicture(Actions.getById(id)), id)
     end
     -- what looks a word up can, where the picture is of a word or a few
@@ -1174,21 +1175,33 @@ TestRunner:test("Read as Text is on this menu alone, and an action that cannot t
     TestRunner:assertFalse(ActionService.takesPicture({ id = "x", context = "highlight", local_handler = "wikipedia" }, { words = 1 }))
 end)
 
-TestRunner:test("the menu's list is the highlight menu's, then Read as Text", function()
-    local service = { asked = nil }
+TestRunner:test("the menu's list is the highlight menu's, then Read as Text; on a figure the two that are made for it come first", function()
+    local service, off = { asked = nil }, {}
     function service:getHighlightMenuActionObjects(has_book, file)
         self.asked = tostring(has_book) .. " " .. tostring(file)
         return { Actions.getById("translate"), Actions.getById("dictionary") or { id = "d", compact_view = true, context = "highlight" }, explain }
     end
-    function service:getAction(_ctx, id) local a = Actions.getById(id) a.enabled = true return a end
+    function service:getAction(_ctx, id) local a = Actions.getById(id) a.enabled = not off[id] return a end
     plugin.action_service = service
     local function ids(record)
         local list = {}
         for _i, a in ipairs(PictureMenu.actions(plugin, record)) do list[#list + 1] = a.id end
         return table.concat(list, ",")
     end
-    TestRunner:assertEqual(ids(picture()), "translate,explain,read_as_text")
-    TestRunner:assertEqual(ids({ unit = "word", words = 1 }), "translate,dictionary,explain,read_as_text", "a word can be looked up")
+    TestRunner:assertEqual(ids(picture("page")), "translate,explain,read_as_text", "a whole page")
+    TestRunner:assertEqual(ids(picture("area", "12", { unit = "paragraph", words = 40 })), "translate,explain,read_as_text")
+    TestRunner:assertEqual(ids(picture("area", "12", { words = 40 })), "translate,explain,read_as_text", "a frame around nothing but words")
+    TestRunner:assertEqual(ids(picture("area", "12", { unit = "formula" })), "translate,explain,read_as_text")
+    TestRunner:assertEqual(ids(picture("area", "12", { unit = "word", words = 1 })), "translate,dictionary,explain,read_as_text", "a word can be looked up")
+    for _i, record in ipairs({ picture("area", "12", { unit = "figure" }), picture(), picture("item") }) do
+        TestRunner:assertEqual(ids(record), "explain_figure,read_as_text,translate,explain", record.unit or record.kind)
+    end
+    off.explain_figure = true
+    TestRunner:assertEqual(ids(picture("item")), "read_as_text,translate,explain", "one that is switched off is left out")
+    off.explain_figure, off.read_as_text = nil, true
+    TestRunner:assertEqual(ids(picture("page")), "translate,explain")
+    off.read_as_text = nil
+    ids(picture("item"))    -- (the shipped actions are on again for the tests that follow)
     TestRunner:assertEqual(service.asked, "true " .. BOOK)
 end)
 

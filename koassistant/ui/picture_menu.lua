@@ -532,14 +532,31 @@ end
 -- The menu
 --------------------------------------------------------------------------------
 
+-- Whether what was picked is something drawn (a chart, a table, a picture of the book),
+-- as far as anybody can tell: no words, no formula, not all of a page
+local function isFigure(record)
+    return record.kind ~= "page" and not record.words and (record.unit or "figure") == "figure"
+end
+
 --- The menu's actions: what the reader keeps in the highlight menu, in its
---- order, as far as it can run on this picture, then Read as Text.
+--- order, as far as it can run on this picture, then Read as Text. On a figure
+--- the two that are made for it stand before the others: Explain Figure, Read
+--- as Text.
 --- @param record table  the pick's: a word or a few can be looked up too
 --- @return table { action, ... }
 function PictureMenu.actions(plugin, record)
     local ActionService = require("koassistant.prompts.action_service")
     local service = plugin.action_service
     local list = {}
+    local function add(id)
+        local action = service:getAction("highlight", id)
+        if action and action.enabled then list[#list + 1] = action end
+    end
+    local figure = isFigure(record)
+    if figure then
+        add("explain_figure")
+        add("read_as_text")
+    end
     local file = openBook(plugin.ui)
     for _idx, action in ipairs(service:getHighlightMenuActionObjects(file ~= nil, file)) do
         if ActionService.takesPicture(action, record)
@@ -547,8 +564,7 @@ function PictureMenu.actions(plugin, record)
             list[#list + 1] = action
         end
     end
-    local read = service:getAction("highlight", "read_as_text")
-    if read and read.enabled then list[#list + 1] = read end
+    if not figure then add("read_as_text") end
     return list
 end
 
@@ -676,8 +692,8 @@ function PictureMenu.show(plugin, pick, picker)
                 callback = function() run(nil) end,
                 hold_callback = function()
                     require("koassistant.ui.action_hold").show(plugin, action, {
-                        -- (Read as Text is on this menu alone, whatever the
-                        -- highlight menu holds)
+                        -- (what is made for a picture is on this menu alone,
+                        -- whatever the highlight menu holds)
                         surface = not action.picture_only and "highlight" or nil,
                         picture = true, run = run,
                     })

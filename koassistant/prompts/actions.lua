@@ -93,8 +93,9 @@ local Constants = require("koassistant.core.constants")
 --                      KOReader's own buttons under a name that says nothing of this
 --                      plugin (lookup_chat, B875; book_info's About in the file browser)
 --   picture_only     - An action of the menu on a picture of the page alone (read_as_text,
---                      B085): in no list, no other menu and no input window
---                      (ActionService:getAllActions leaves it out)
+--                      B085; explain_figure, B1042): in no list, no other menu and no
+--                      input window (ActionService:getAllActions leaves it out). What it
+--                      shows on and where it stands: PictureMenu.actions
 --   picture_not_kept - The answer to a picture is that picture's own words (read_as_text,
 --                      translate): a chat that begins with it keeps no copy of a part of
 --                      an EPUB's page (koassistant/chat/chat_pictures.lua) (optional)
@@ -2868,6 +2869,31 @@ Write the text alone, with nothing before it and nothing after it.]],
         skip_domain = true,
         api_params = {
             temperature = 0.2,
+        },
+        builtin = true,
+    },
+    -- A chart, a table, a diagram, a map (B1042). The wording is measured: eight models
+    -- told 90 of 100 expected facts of a chart and a table with it, 68 with Explain's
+    -- (docs/vision_plan.md 16.3; tests/model_audit.lua --vision --pages asks again)
+    explain_figure = {
+        id = "explain_figure",
+        enable_web_search = false,
+        accept_quick_answer = true,
+        text = _("Explain Figure"),
+        description = _("Explains a chart, a table, a diagram or a map you picked on the page: what it shows, what can be read off it and what to take from it."),
+        context = "highlight",
+        picture_only = true,
+        no_duplicate = true,
+        prompt = [[Explain the figure in {highlighted_text}.
+
+- Say first, in one sentence, what it shows.
+- Then what can be read off it. A chart: what its axes and lines stand for, what they do, and the numbers that matter. A table: what its rows and columns compare, and which cells stand out. A diagram, a map or a drawing: its parts and how they belong together.
+- Then what the reader should take from it.
+
+Name only what can be seen in it. Be direct and concise.]],
+        include_book_context = true,
+        api_params = {
+            temperature = 0.5,
         },
         builtin = true,
     },
