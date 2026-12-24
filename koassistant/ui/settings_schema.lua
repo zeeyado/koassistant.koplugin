@@ -1623,6 +1623,19 @@ local SettingsSchema = {
                     help_text = _("The folders a library action starts with: ticked by default, and you can untick them or add others for that run. None has to be set here."),
                     callback = "getLibraryFoldersMenuItems",
                 },
+                {
+                    -- B108: also behind a folder's long press in the file browser
+                    -- and the Folder button of Book Settings
+                    id = "folder_settings",
+                    type = "action",
+                    text_func = function()
+                        local n = #require("koassistant.books.folder_settings").list()
+                        return T(_("Folder Settings: %1"), n == 0 and _("None") or n)
+                    end,
+                    callback = "showFolderSettings",
+                    keep_menu_open = true,
+                    help_text = _("Settings for every book in a folder and its subfolders: domain, language, spoiler protection, what may be sent to the AI and more. The books you add later follow them too. A book's own setting and its group's count first.\n\nThe number is how many folders have settings. Long-pressing a folder in the file browser and the Folder button in Book Settings open them as well."),
+                },
             },
         },
 
@@ -3244,7 +3257,7 @@ local SettingsSchema = {
                     text = _("Show buttons for folders"),
                     path = "features.show_folder_buttons_in_file_browser",
                     default = true,
-                    help_text = _("Long-pressing a folder in the file browser offers a new group made from the books in it, or the Group Hub of the group that keeps in sync with it."),
+                    help_text = _("Long-pressing a folder in the file browser offers the settings for every book in it (Folder Settings), and a new group made from the books in it, or the Group Hub of the group that keeps in sync with it."),
                 },
                 {
                     id = "show_koa_suffix_in_file_browser",

@@ -247,6 +247,13 @@ Registry.entries = {
         notes = "User-authored ordered book groups (item 46). NOT an index — never auto-pruned or rebuilt; missing member files stay listed.",
     },
     {
+        id = "folder_settings", label = "Folder settings",
+        location = "settings_dir", ref = "koassistant_folder_settings.lua",
+        category = "artifacts", backup = true, merge = "folders",
+        reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
+        notes = "The per-book settings a folder holds for the books in it (B108), by the folder's path. Never auto-pruned: a folder that is not there keeps its settings until the reader takes them away.",
+    },
+    {
         id = "legacy_multi_book_chats", label = "Legacy multi-book chats",
         location = "settings_dir", ref = "koassistant_multi_book_chats.lua",
         category = "conversations", backup = false, legacy = true,
@@ -600,8 +607,9 @@ end
 
 --- How a restore in Merge mode joins a backed-up settings-dir store with the
 --- one on the device: "pins" (a pin file: its pins by id), "groups" (the book
---- groups file: its groups by id, the id counter never lower), nil = the
---- backup's file replaces the device's.
+--- groups file: its groups by id, the id counter never lower), "folders" (the
+--- folders that hold settings, by their path), nil = the backup's file replaces
+--- the device's.
 function Registry.mergeKind(ref)
     for _, e in ipairs(Registry.entries) do
         if e.location == "settings_dir" and e.ref == ref then return e.merge end
@@ -737,6 +745,29 @@ end
 -- that names a book or a folder by path follows here, by the same folder:
 -- the moves KOReader follows for its own lists, no others.
 
+--- Whether a book the plugin knows by its place in `old_dir` (its indexes, the
+--- groups) lies in `new_dir` under the same name: the folder itself was renamed
+--- or moved there, and what followFolderMove does is right.
+function Registry.holdsBooksOf(old_dir, new_dir)
+    local lfs = require("libs/libkoreader-lfs")
+    local movedPath = require("koassistant.storage.doc_settings").movedPath
+    local function isThere(path)
+        local new_path = movedPath(path, old_dir, new_dir)
+        return new_path ~= nil and lfs.attributes(new_path, "mode") == "file"
+    end
+    for _, key in ipairs(Registry.indexKeys()) do
+        for path in pairs(G_reader_settings:readSetting(key) or {}) do
+            if isThere(path) then return true end
+        end
+    end
+    for _, group in ipairs(require("koassistant.books.book_groups").all()) do
+        for _idx, path in ipairs(group.books) do
+            if isThere(path) then return true end
+        end
+    end
+    return false
+end
+
 -- The plugin's settings that name folders (lists, then single paths)
 local FOLDER_LIST_SETTINGS = { "library_scan_folders", "index_scan_folders", "library_recent_folders" }
 local FOLDER_SETTINGS = { "notebook_custom_path", "export_custom_path" }
@@ -776,6 +807,7 @@ function Registry.followFolderMove(old_dir, new_dir, settings)
     -- Groups and pictures name their books; the per-book store memo knows
     -- them by the old path
     count = count + require("koassistant.books.book_groups").updateForFolderMove(old_dir, new_dir)
+    count = count + require("koassistant.books.folder_settings").updateForFolderMove(old_dir, new_dir)
     require("koassistant.images.image_generator").updateIndexForMove(old_dir, new_dir, false, true)
     local BookStore = require("koassistant.storage.book_store")
     BookStore.invalidateUnder(old_dir)

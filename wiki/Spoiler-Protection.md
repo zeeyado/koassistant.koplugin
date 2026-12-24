@@ -30,11 +30,12 @@ Left alone on purpose:
 
 ## Controls
 
-For a chat, the first of these that applies decides: the chip, then Research Mode or a Finished book (either turns protection off), then the book's row, then the global setting; with none set, protection is on. X-Ray installs use the same order without the chip.
+For a chat, the first of these that applies decides: the chip, then Research Mode or a Finished book (either turns protection off), then the book's row (its own value, or the one it follows from a group or its folder), then the global setting; with none set, protection is on. X-Ray installs use the same order without the chip.
 
 - **Global:** **Settings → Chat & Export Settings → Spoiler Protection**, on by default; **Settings → Reading & Library → X-Ray → Spoiler Protection** mirrors it.
 - **Per chat:** the **Spoiler** chip in the input dialog (book and highlight chats only; a shield reading ON or OFF) flips protection for the current chat without touching your saved settings, and never changes which X-Ray checkpoint is installed. The chip starts in the state your per-book or global default resolves to; on a book in research mode or marked Finished it starts OFF, and tapping it ON protects that chat anyway. The input dialog's gear menu → **Toolbar Buttons…** shows or hides it.
 - **Per book:** the Spoiler protection row in [Book Settings](Book-Settings-and-Book-Hub) (Follow global / On / Off) seeds the chip each time the input dialog opens; a long press on the chip opens the same per-book or global picker.
+- **For several books at once:** the settings of a [group](Book-Groups-and-Series#group-settings) and of a [folder](Book-Settings-and-Book-Hub#folder-settings) have the same row.
 - **Quick Settings panel:** the Spoiler Protection tile reads On or Off for the open book, adding (book), (research mode) or (book finished) when one of those decides. A tap flips the global setting (a note says so when the book's own row, research mode or Finished keeps this book as it is); a long press opens the same per-book or global picker.
 - **Stands down on its own:** marking a book **Finished** in KOReader's own status screen, or turning Research Mode on for it (or for all books; a DOI detected in the book does not count), disables protection for that book without changing your stored setting; un-finishing the book restores it. The Book Settings row says so ("off: book finished", "off: research mode"). Marking a book finished does not change text extraction: the artifact actions keep their own position handling.
 

@@ -152,7 +152,14 @@ Store.__index = Store
 -- key. readSetting DEREFERENCES the marker (every resolver sees the group's
 -- value with no sweep), readRaw returns it (the UI's provenance), and any
 -- write or delete REPLACES it — which is exactly "latest set wins".
+-- A FOLDER's values (koassistant/books/folder_settings.lua) are written into no
+-- book: they are looked up where neither the book nor its group has one.
 BookStore.MARKER_FIELD = "follow_group"
+
+--- "The value for all books", picked where a folder would give another one: the
+--- marker of a group that never exists, so a version without folder settings
+--- reads it as following the value for all books too.
+BookStore.ALL_BOOKS = "_all"
 
 function BookStore.marker(group_id)
     return { [BookStore.MARKER_FIELD] = group_id }
@@ -160,6 +167,14 @@ end
 
 function BookStore.isMarker(v)
     return type(v) == "table" and type(v[BookStore.MARKER_FIELD]) == "string"
+end
+
+function BookStore.globalMarker()
+    return BookStore.marker(BookStore.ALL_BOOKS)
+end
+
+function BookStore.isGlobalMarker(v)
+    return BookStore.isMarker(v) and v[BookStore.MARKER_FIELD] == BookStore.ALL_BOOKS
 end
 
 --- The group's value for a key (nil = the group does not set it, or is gone).
@@ -186,18 +201,43 @@ local function markerReplaced(path, key, old, new)
     end
 end
 
+--- The folders' value for a key and the folder that gives it, whatever the book
+--- itself holds. The seam is for tests; the default reads the folder settings by
+--- the place the file really lies in.
+BookStore._folder_value_fn = nil
+function Store:folderValue(key)
+    local fn = BookStore._folder_value_fn or require("koassistant.books.folder_settings").valueFor
+    return fn(self.real, key)
+end
+
 function Store:readRaw(key)
     return self.data[key]
 end
 
-function Store:readSetting(key, default)
+--- What a key is for this book and which layer says so: the book itself, the
+--- group it follows for this key, the nearest folder that sets it. THE one place
+--- that knows the order; nothing = the value for all books counts.
+--- @return any value
+--- @return string|nil layer "own" | "group" | "folder"
+--- @return string|nil source the group's id, or the folder
+function Store:lookup(key)
     local v = self.data[key]
-    if v == nil then return default end
-    if BookStore.isMarker(v) then
-        local gv = groupValue(v[BookStore.MARKER_FIELD], key)
-        if gv == nil then return default end
-        return gv
+    if v ~= nil then
+        if not BookStore.isMarker(v) then return v, "own" end
+        if BookStore.isGlobalMarker(v) then return nil end
+        -- (a group that is gone, or does not set it, says nothing)
+        local group_id = v[BookStore.MARKER_FIELD]
+        local gv = groupValue(group_id, key)
+        if gv ~= nil then return gv, "group", group_id end
     end
+    local fv, folder = self:folderValue(key)
+    if fv ~= nil then return fv, "folder", folder end
+    return nil
+end
+
+function Store:readSetting(key, default)
+    local v = self:lookup(key)
+    if v == nil then return default end
     return v
 end
 
@@ -281,7 +321,8 @@ local function cacheKey(document_path)
     return document_path
 end
 
-local function loadStore(document_path)
+-- real = the file's own path (cacheKey): the folder it lies in is judged by it
+local function loadStore(document_path, real)
     local file = BookStore.pathFor(document_path, BookStore.SETTINGS_FILE)
     local data
     if file then
@@ -296,6 +337,7 @@ local function loadStore(document_path)
         dirty = false,
         stamp = fileStamp(file),
         path = document_path,
+        real = real,
     }, Store)
 end
 
@@ -338,12 +380,12 @@ function BookStore.settings(document_path, raw_ds, opts)
             -- KOReader's "Book metadata location" changed under us: the
             -- reload finds our file at the old location and moves it over
             if entry.store.dirty then entry.store:flush() end
-            entry.store = loadStore(document_path)
+            entry.store = loadStore(document_path, key)
         elseif file and not entry.store.dirty and fileStamp(file) ~= entry.store.stamp then
-            entry.store = loadStore(document_path)
+            entry.store = loadStore(document_path, key)
         end
     else
-        entry = { store = loadStore(document_path), checked = false }
+        entry = { store = loadStore(document_path, key), checked = false }
         cache[key] = entry
     end
     if not entry.store.file then return nil end
@@ -424,6 +466,25 @@ function Facade:readSetting(key, default)
         return default
     end
     return self._raw:readSetting(key, default)
+end
+
+--- See Store:lookup and Store:folderValue (plugin keys alone; KOReader's are the
+--- book's own).
+function Facade:lookup(key)
+    if BookStore.isPluginKey(key) then
+        local st = self:_store()
+        if st then return st:lookup(key) end
+        return nil
+    end
+    local v = self._raw:readSetting(key)
+    if v == nil then return nil end
+    return v, "own"
+end
+
+function Facade:folderValue(key)
+    local st = BookStore.isPluginKey(key) and self:_store()
+    if st then return st:folderValue(key) end
+    return nil
 end
 
 --- The stored value itself: a follow-group marker stays a marker (readSetting

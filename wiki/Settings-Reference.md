@@ -183,6 +183,7 @@ Explained on [Reading Analysis Actions](Reading-Analysis-Actions).
 | **Library** | | | | | |
 | Library Scan | choice | The same value as in Privacy & Data: whether the titles, authors and reading status of the books in your scan folders may go to the AI for the library actions. Ask (the default) asks at each run, showing the folders to tick; Allow sends without a question; Never refuses those actions. A library action lets you pick its folders for that run: the default scan folders below start ticked, and you can add others. | Ask | Ask / Allow / Never | [Reading Analysis Actions](Reading-Analysis-Actions) |
 | Default Scan Folders: … | submenu | The folders a library action starts with: ticked by default, and you can untick them or add others for that run. None has to be set here. |  |  | [Privacy and Data](Privacy-and-Data) |
+| Folder Settings: … | action | Settings for every book in a folder and its subfolders: domain, language, spoiler protection, what may be sent to the AI and more. The books you add later follow them too. A book's own setting and its group's count first. The number is how many folders have settings. Long-pressing a folder in the file browser and the Folder button in Book Settings open them as well. |  |  | [Reading Analysis Actions](Reading-Analysis-Actions) |
 
 ## AI Language Settings
 
@@ -381,7 +382,7 @@ Explained on [Actions and Menus](Actions-and-Menus).
 | Show View Artifacts button | toggle | Show 'View Artifacts' button when long-pressing books in the file browser. Only appears for books with artifacts. | On |  | [Actions and Menus](Actions-and-Menus) |
 | Show Book Hub button | toggle | Show 'Book Hub' button when long-pressing books in the file browser. | On |  | [Actions and Menus](Actions-and-Menus) |
 | Show Book Settings button | toggle | Show 'Book Settings' button when long-pressing books in the file browser. | On |  | [Actions and Menus](Actions-and-Menus) |
-| Show buttons for folders | toggle | Long-pressing a folder in the file browser offers a new group made from the books in it, or the Group Hub of the group that keeps in sync with it. | On |  | [Actions and Menus](Actions-and-Menus) |
+| Show buttons for folders | toggle | Long-pressing a folder in the file browser offers the settings for every book in it (Folder Settings), and a new group made from the books in it, or the Group Hub of the group that keeps in sync with it. | On |  | [Actions and Menus](Actions-and-Menus) |
 | (KOA) Mark | choice | Which of KOAssistant's buttons in the file browser's long-press menu end with '(KOA)', to tell them apart from KOReader's own. Every KOAssistant button: all of them. Only names KOReader has too (the default): a button whose name one of KOReader's own buttons has as well, and About, whose name alone could be one of KOReader's. Never: no mark. | Only names KOReader has too | Every KOAssistant button / Only names KOReader has too / Never | [Actions and Menus](Actions-and-Menus) |
 | File Browser Items | action | Choose which buttons and actions appear in the file browser long-press menu. |  |  | [Actions and Menus](Actions-and-Menus) |
 | **Quick panels** | | | | | |

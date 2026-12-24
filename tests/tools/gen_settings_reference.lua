@@ -131,6 +131,7 @@ Gen.DYNAMIC_LABELS = {
     xray_entry_connections = "Entry Page Connections: One Button / Name Buttons",
     xray_appearances_rows = "Chapter Appearances Rows: KOReader ToC Settings / Compact",
     library_scan_folders_reading = "Default Scan Folders: …",
+    folder_settings = "Folder Settings: …",
     interaction_languages = "Your Languages: …",
     primary_language = "Primary Language: …",
     additional_languages = "Additional Languages: …",

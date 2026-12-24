@@ -2324,14 +2324,29 @@ end)
 print("")
 print(string.rep("-", 50))
 TestRunner:test("Domain & Research reads the book's explicit Off (the sweep of 2026-11-06)", function()
-    local f = assert(io.open("koassistant/books/book_settings.lua", "r"))
-    local src = f:read("*a")
-    f:close()
-    local a = src:find("function BookSettings.showDomainResearch(", 1, true)
-    local body = src:sub(a, a + 2500)
-    assert(body:find("if doc_settings then book_research = doc_settings:readSetting(BookSettings.KEY_RESEARCH) end", 1, true) ~= nil,
-        "an explicit if, so false stays false")
-    assert(body:find("readSetting(BookSettings.KEY_RESEARCH) or nil", 1, true) == nil, "no and-or read left")
+    local BD = package.loaded["ui/widget/buttondialog"]
+    local orig_new, captured = BD.new, nil
+    BD.new = function(_self, o) captured = o; return o end
+    -- the marked buttons under the Research Mode heading
+    local function marked(held)
+        BookSettings.showDomainResearch({ plugin = presetPlugin({ research_mode = true }),
+            doc_settings = presetDs({ [BookSettings.KEY_RESEARCH] = held }), document_path = "/b/x.epub" })
+        local out, below = {}, false
+        for _idx, row in ipairs(captured.buttons) do
+            if row[1].text:find("Research Mode", 1, true) then below = true end
+            for _j, b in ipairs(below and row or {}) do
+                if b.text:find("● ", 1, true) == 1 then out[#out + 1] = b.text end
+            end
+        end
+        return table.concat(out, " / ")
+    end
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(marked(false), "● Off", "a stored false is the book's own pick, not nothing")
+        TestRunner:assertEqual(marked(true), "● On")
+        TestRunner:assertEqual(marked(nil), "● Follow global (On)")
+    end)
+    BD.new = orig_new
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:suite("Image style (a book's or a group's own, in place of the global Style; #132)")

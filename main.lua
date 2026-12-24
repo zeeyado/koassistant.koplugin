@@ -461,6 +461,7 @@ function AskGPT:init()
         -- A book new in a folder or a collection that a group follows joins it (B105)
         if self.ui and self.ui.document and self.ui.document.file == heal_file then
           require("koassistant.books.group_sync").bookSeen(heal_file, { plugin = self, ui = heal_ui })
+          self:_askAboutGoneFolder()
         end
       end)
     end
@@ -784,25 +785,32 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   return splitIntoRows(buttons, 4)
 end
 
--- A folder's long press (B105): the hub of the group that follows it, or a
--- new group made from it. KOReader's search says "file" of a folder too, so
--- the folder itself is asked.
+-- A folder's long press: its settings for the books in it (B108), then the hub
+-- of the group that follows it, or a new group made from it (B105). KOReader's
+-- search says "file" of a folder too, so the folder itself is asked.
 function AskGPT:_folderDialogRows(path)
   local features = self.settings:readSetting("features") or {}
   if features.show_folder_buttons_in_file_browser == false then return nil end
   if type(path) ~= "string" or require("libs/libkoreader-lfs").attributes(path, "mode") ~= "directory" then
     return nil
   end
+  local FolderUI = require("koassistant.books.folder_settings_ui")
   local GroupsUI = require("koassistant.books.book_groups_ui")
   local self_ref = self
-  return {{{
-    text = Constants.koaLabel(GroupsUI.folderRowLabel(path), "file_browser", features),
-    callback = function()
-      local current_dialog = UIManager:getTopmostVisibleWidget()
-      if current_dialog then UIManager:close(current_dialog) end
-      GroupsUI.openFolder(path, { plugin = self_ref, ui = self_ref.ui })
-    end,
-  }}}
+  local function button(label, open)
+    return {
+      text = Constants.koaLabel(label, "file_browser", features),
+      callback = function()
+        local current_dialog = UIManager:getTopmostVisibleWidget()
+        if current_dialog then UIManager:close(current_dialog) end
+        open(path, { plugin = self_ref, ui = self_ref.ui })
+      end,
+    }
+  end
+  return {{
+    button(FolderUI.rowLabel(path), FolderUI.open),
+    button(GroupsUI.folderRowLabel(path), GroupsUI.openFolder),
+  }}
 end
 
 -- Button generator for multiple file selection
@@ -6879,6 +6887,7 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
   else
     value = T(_("Follow global (%1)"), features.spoiler_free_chat ~= false and _("On") or _("Off"))
   end
+  value = BookSettings.followGroupLabel(ds, BookSettings.KEY_SPOILER_FREE, value) or value
   local reason = BookSettings.resolveSpoilerPosture(ds, features).reason
   local spoiler_text
   if reason == "research" then
@@ -8586,6 +8595,29 @@ function AskGPT:showBookGroupsManager()
   GroupsUI.showManager({ plugin = self, ui = self.ui })
 end
 
+--- The folders that hold settings of their own (Settings → Reading & Library, B108)
+function AskGPT:showFolderSettings(touchmenu_instance)
+  require("koassistant.books.folder_settings_ui").showList({
+    plugin = self, ui = self.ui,
+    on_close = function()
+      if touchmenu_instance then touchmenu_instance:updateItems() end
+    end,
+  })
+end
+
+--- A folder with settings that is not there any more (renamed, moved or deleted
+--- outside KOReader): what was set for it, a Never for its books' text say,
+--- counts for no book, so the reader is asked where it is. Once for a folder, and
+--- over the page alone: with another window open it waits for the next opening.
+function AskGPT:_askAboutGoneFolder()
+  if UIManager:getTopmostVisibleWidget() ~= self.ui then return end
+  local gone = require("koassistant.books.folder_settings").takeGone()
+  if not gone then return end
+  self:_afterScroll(function()
+    require("koassistant.books.folder_settings_ui").askGone(gone, { plugin = self, asked = true })
+  end)
+end
+
 --- Cheap membership check — callers build "→ Group" buttons lazily from it.
 function AskGPT:_inBookGroup(file)
   return file ~= nil and #require("koassistant.books.book_groups").groupsFor(file) > 0
@@ -8722,8 +8754,10 @@ function AskGPT:_installGroupSeedingHooks()
       local ok, meta = pcall(DocSettings.findSidecarFile, DocSettings, file)
       key = stampOf(ok and meta or nil) .. "|"
         .. stampOf(require("koassistant.storage.book_store").pathFor(file, "koassistant_book_settings.lua"))
-        -- G1: a follow-group marker reads the groups file's value
+        -- G1: a follow-group marker reads the groups file's value, and a book
+        -- with none of its own what its folder holds (B108)
         .. "|" .. stampOf(BookGroups.filePath())
+        .. "|" .. stampOf(require("koassistant.books.folder_settings").filePath())
         .. "|" .. tostring(features.spoiler_free_chat) .. "/" .. tostring(features.research_mode)
       local hit = chain_memo[file]
       if hit and hit.key == key then return hit.clears end
@@ -12968,10 +13002,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           callback = function()
             UIManager:close(current_dialog)
             self_ref:_showXraySpacingPicker{
-              current = sp_now,
-              override = self_ref.ui and self_ref.ui.doc_settings
-                and require("koassistant.books.book_settings").xraySpacingOverride(
-                  self_ref.ui.doc_settings) or nil,
+              ds = self_ref:_openBookDS(),
+              path = self_ref.ui.document.file,
               title = _("Checkpoint spacing for this book:"),
               count_for = function(s)
                 local rungs = XrayAuto.planBuildRungs(
@@ -12979,32 +13011,18 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
                   s, goalFor(), decimal)
                 return #rungs
               end,
-              on_pick = function(s)
-                if self_ref.ui and self_ref.ui.doc_settings then
-                  self_ref:_openBookDS():saveSetting(
-                    require("koassistant.books.book_settings").KEY_XRAY_SPACING, s)
-                  self_ref:_openBookDS():flush()
-                  -- A sticky per-book write must never be silent — a stray
-                  -- tap on "Every 50%" here is how the 2026-08-14 device
-                  -- round ended up planning one giant rung to 100%
-                  UIManager:show(Notification:new{
-                    text = T(_("Checkpoint spacing for this book: every %1%"),
-                      self_ref:_xraySpacingPctLabel(s)),
-                  })
-                end
-                fixDelivery()
-                buildAndShow()
-              end,
-              on_reset = function()
-                if self_ref.ui and self_ref.ui.doc_settings then
-                  self_ref:_openBookDS():saveSetting(
-                    require("koassistant.books.book_settings").KEY_XRAY_SPACING, nil)
-                  self_ref:_openBookDS():flush()
-                  UIManager:show(Notification:new{
-                    text = T(_("Checkpoint spacing for this book: recommended (every %1%)"),
-                      self_ref:_xraySpacingPctLabel(self_ref:_xrayLadderSpacing())),
-                  })
-                end
+              on_pick = function(val)
+                local ds = self_ref:_openBookDS()
+                ds:saveSetting(BookSettings.KEY_XRAY_SPACING, val)
+                ds:flush()
+                -- A sticky per-book write must never be silent — a stray
+                -- tap on "Every 50%" here is how the 2026-08-14 device
+                -- round ended up planning one giant rung to 100%
+                UIManager:show(Notification:new{
+                  text = T(BookSettings.xraySpacingOverride(ds) and _("Checkpoint spacing for this book: every %1%")
+                      or _("Checkpoint spacing for this book: recommended (every %1%)"),
+                    self_ref:_xraySpacingPctLabel(self_ref:_xrayLadderSpacing())),
+                })
                 fixDelivery()
                 buildAndShow()
               end,
@@ -13239,7 +13257,8 @@ function AskGPT:_enableXrayFollowForBook(decimal, opts)
   -- "on" string, NOT boolean true (round-19 bug fix): the P1 tri-state resolver
   -- honors a legacy boolean only for migrated users (_xray_auto_legacy_optin),
   -- so a boolean write here was INERT for everyone else
-  local prev = self:_openBookDS():readSetting(BookSettings.KEY_XRAY_AUTO)
+  -- (a value that came from its group or its folder goes on being followed)
+  local held = BookSettings.held(self:_openBookDS(), BookSettings.KEY_XRAY_AUTO)
   self:_openBookDS():saveSetting(BookSettings.KEY_XRAY_AUTO, "on")
   self:_openBookDS():flush()
   self:_refreshXrayAutoState()
@@ -13250,7 +13269,7 @@ function AskGPT:_enableXrayFollowForBook(decimal, opts)
   local o = {}
   for k, v in pairs(opts or {}) do o[k] = v end
   o.revert = function()
-    self_ref:_openBookDS():saveSetting(BookSettings.KEY_XRAY_AUTO, prev)
+    self_ref:_openBookDS():saveSetting(BookSettings.KEY_XRAY_AUTO, held)
     self_ref:_openBookDS():flush()
     self_ref:_refreshXrayAutoState()
   end
@@ -13453,12 +13472,13 @@ end
 --- the tri-state picker starts the engine like the Create form's follow pick —
 --- first-ever books get the catch-up + one ahead; books with an X-Ray just
 --- get their next checkpoint ahead. 2026-09-04: behind the catch-up confirm;
---- `prev` = the key's value before the pick (Cancel restores it unless the
+--- `prev` = what counted for the book before the pick, `held` = what the book
+--- itself held then, a group's marker included (Cancel puts it back unless the
 --- book was already "on"), `after` = the picker's deferred surface reopen.
 --- Returns true when it took the pick over (the caller must not reopen its
 --- surface itself), false when there is nothing to run here (no open book,
 --- page-based book).
-function AskGPT:_onXrayAutoTurnedOn(prev, after)
+function AskGPT:_onXrayAutoTurnedOn(prev, after, held)
   if not self.ui or not self.ui.document or not self.ui.document.file then return false end
   local doc_info = self.ui.document.info
   if not doc_info or doc_info.has_pages then return false end
@@ -13467,7 +13487,7 @@ function AskGPT:_onXrayAutoTurnedOn(prev, after)
   if prev ~= "on" then
     o.revert = function()
       local BookSettings = require("koassistant.books.book_settings")
-      self_ref:_openBookDS():saveSetting(BookSettings.KEY_XRAY_AUTO, prev)
+      self_ref:_openBookDS():saveSetting(BookSettings.KEY_XRAY_AUTO, held)
       self_ref:_openBookDS():flush()
       self_ref:_refreshXrayAutoState()
     end
@@ -16879,29 +16899,26 @@ function AskGPT:_xraySpacingPctLabel(s)
 end
 
 --- Shared checkpoint-spacing picker (spacing slice; consolidation P2
---- 2026-08-16: current-selection radio dots + the explicit reset row the Q3
---- invariant requires). Options 2.5–50% plus the formula recommendation; each
---- row may carry a live step count via opts.count_for. The caller decides
---- persistence in opts.on_pick — the form and the coverage ask write the
---- per-book key and pass opts.override + opts.on_reset; a per-run caller
---- passes neither and the dots follow opts.current instead.
---- @param opts table { current, override, title, count_for(spacing)->n|nil,
----   on_pick(spacing), on_reset()|nil, on_back() }
+--- 2026-08-16), for a book, a group and a folder: the recommended spacing, what
+--- the book can follow instead (its groups, its folder), then 2.5–50% plus the
+--- formula's recommendation, each row with a live step count where the caller can
+--- give one. A spacing is marked only when it is the place's own (one that equals
+--- the recommendation is still a pin, Q3). The caller writes what was picked.
+--- @param opts table { ds, path = the book, for its groups' rows, title, reset_label,
+---   count_for(spacing)->n|nil, on_pick(a spacing, a marker, or nil = nothing of
+---   its own), on_back() }
 function AskGPT:_showXraySpacingPicker(opts)
   local ButtonDialog = require("ui/widget/buttondialog")
   local XrayAuto = require("koassistant.xray.xray_auto")
+  local BookSettings = require("koassistant.books.book_settings")
+  local key_spacing = BookSettings.KEY_XRAY_SPACING
   local recommended = XrayAuto.ladderSpacingFor(
     self.ui and self.ui.document and self.ui.document:getPageCount())
   -- Half-percent resolution so 2.5% survives the dedupe rounding
   local function skey(s) return math.floor((tonumber(s) or 0) * 200 + 0.5) end
   local function dot(on) return on and "● " or "○ " end
-  -- With a reset row the dots mirror the PIN: an explicit override marks its
-  -- value row, no override marks the reset row (picking a value that equals
-  -- the recommendation is still a pin, Q3). Without on_reset (per-run pick)
-  -- the dots follow the resolved current value. Explicit if — override may
-  -- legitimately be nil.
-  local marked
-  if opts.on_reset then marked = opts.override else marked = opts.current end
+  local layer = BookSettings.layerOf(opts.ds, key_spacing)
+  local marked = layer == "own" and BookSettings.xraySpacingOverride(opts.ds)
   local choices, seen = {}, {}
   for _idx, s in ipairs({ 0.025, 0.05, 0.10, 0.15, 0.20, 0.25, 0.50, recommended }) do
     local key = skey(s)
@@ -16912,17 +16929,19 @@ function AskGPT:_showXraySpacingPicker(opts)
   end
   table.sort(choices, function(a, b) return a.spacing < b.spacing end)
   local picker
-  local rows = {}
-  if opts.on_reset then
-    rows[#rows + 1] = {{
-      text = dot(opts.override == nil)
-        .. (opts.reset_label
-          or T(_("Use recommended (every %1%)"), self:_xraySpacingPctLabel(recommended))),
-      callback = function()
-        UIManager:close(picker)
-        opts.on_reset()
-      end,
-    }}
+  local function pick(val)
+    UIManager:close(picker)
+    opts.on_pick(val)
+  end
+  local rows = {{{
+    text = dot(layer == nil)
+      .. (opts.reset_label
+        or T(_("Use recommended (every %1%)"), self:_xraySpacingPctLabel(recommended))),
+    callback = function() pick(BookSettings.globalPick(opts.ds, key_spacing)) end,
+  }}}
+  for _idx, row in ipairs(BookSettings.groupFollowRows(opts.ds, opts.path, key_spacing,
+      BookSettings.xraySpacingLabel, pick, dot)) do
+    rows[#rows + 1] = row
   end
   for _idx, c in ipairs(choices) do
     local n = opts.count_for and opts.count_for(c.spacing) or nil
@@ -16937,11 +16956,8 @@ function AskGPT:_showXraySpacingPicker(opts)
     end
     local captured = c.spacing
     rows[#rows + 1] = {{
-      text = dot(marked ~= nil and skey(marked) == skey(captured)) .. label,
-      callback = function()
-        UIManager:close(picker)
-        opts.on_pick(captured)
-      end,
+      text = dot(marked and skey(marked) == skey(captured)) .. label,
+      callback = function() pick(captured) end,
     }}
   end
   rows[#rows + 1] = {{
@@ -25504,13 +25520,15 @@ function AskGPT:_performRestore(backup_manager, backup, options)
         -- back over the restored file. Reload in place, so every module
         -- holding this object reads the restored values (the sweep of 2026-11-06)
         self:_reloadSettingsFromDisk()
-        -- Two more stores held what was there before the restore and would
+        -- Three more stores held what was there before the restore and would
         -- have written it back at their next change, before any restart: the
         -- book groups' session handle (the next group change saved the old
-        -- groups over the restored file) and the action list's cache (a menu
-        -- build pruned the restored custom actions it did not know from the
-        -- menus' order lists). Both read the disk again (audit 2026-11-12).
+        -- groups over the restored file), the folder settings, and the action
+        -- list's cache (a menu build pruned the restored custom actions it did
+        -- not know from the menus' order lists). All read the disk again
+        -- (audit 2026-11-12).
         require("koassistant.books.book_groups").reload()
+        require("koassistant.books.folder_settings").reload()
         if self.action_service then self.action_service.actions_cache = nil end
         if result.v1_chats_restored then
           -- The backup predates chat storage v2: its chats came back in the

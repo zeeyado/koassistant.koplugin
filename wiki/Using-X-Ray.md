@@ -162,9 +162,10 @@ A preset is only a shortcut, and nothing remembers which one you picked: change 
 - **On the creation form**: the Preset, Categories, Depth and Type buttons. Their pickers open on this book's setting, with a Global tab beside it.
 - **For one book**: Book Settings → X-Ray (**New X-Ray preset**, **New X-Ray categories**, **New X-Ray depth**, **New X-Ray type**).
 - **For a group's books**: Group Settings → X-Ray; see [Book Groups and Series](Book-Groups-and-Series).
+- **For the books in a folder**: Folder Settings → X-Ray; see [Folder Settings](Book-Settings-and-Book-Hub#folder-settings).
 - **For all books**: Settings → Reading & Library → X-Ray, rows **Preset for New X-Rays**, **Categories for New X-Rays**, **Depth of New X-Rays** and **Type of New X-Rays**.
 
-A book follows its group's value only once that value is applied to it (the group's **Apply** confirm when the value is set, the same question when the book joins the group, or a **Follow group** row in a picker); otherwise it follows the global default, until it picks its own. [Book Settings and Book Hub](Book-Settings-and-Book-Hub) explains how.
+A book follows its group's value only once that value is applied to it (the group's **Apply** confirm when the value is set, the same question when the book joins the group, or a **Follow group** row in a picker); otherwise it follows its folder's value, if the folder sets one, or the global default, until it picks its own. [Book Settings and Book Hub](Book-Settings-and-Book-Hub) explains how.
 
 ## Browsing the X-Ray
 

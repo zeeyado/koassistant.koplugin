@@ -458,12 +458,13 @@ TestRunner:test("backupPluginFiles covers the config files, with credential flag
     TestRunner:assertTrue(by_ref["custom_actions.lua"] ~= nil, "custom_actions.lua must be backed up")
 end)
 
-TestRunner:test("backupSettingsFiles = the settings-dir stores copied as-is (pinned x2 + groups), never the settings file or chat stores", function()
+TestRunner:test("backupSettingsFiles = the settings-dir stores copied as-is (pinned x2, groups, folder settings), never the settings file or chat stores", function()
     local refs = {}
     for _, ref in ipairs(Registry.backupSettingsFiles()) do refs[ref] = true end
     TestRunner:assertTrue(refs["koassistant_pinned_general.lua"], "pinned general")
     TestRunner:assertTrue(refs["koassistant_pinned_library.lua"], "pinned library")
     TestRunner:assertTrue(refs["koassistant_book_groups.lua"], "groups (missing from every backup before the 2026-09-03 sweep)")
+    TestRunner:assertTrue(refs["koassistant_folder_settings.lua"], "folder settings (B108)")
     TestRunner:assertTrue(not refs["koassistant_settings.lua"], "settings file has its own path")
     TestRunner:assertTrue(not refs["koassistant_general_chats.lua"], "chat stores ride the chats JSON")
     TestRunner:assertTrue(not refs["koassistant_library_chats.lua"], "chat stores ride the chats JSON")

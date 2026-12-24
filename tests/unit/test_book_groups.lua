@@ -493,7 +493,13 @@ TestRunner:test("follow-group helpers: a marker of a group that no longer exists
     local GroupSettings = require("koassistant.books.group_settings")
     local g = BookGroups.create("Series")
     local key = "koassistant_book_research_mode"
-    local function fakeDS(marker) return { readRaw = function(_, k) if k == key then return marker end end } end
+    local function fakeDS(marker)
+        return {
+            readRaw = function(_, k) if k == key then return marker end end,
+            -- (the book's store hands no marker on)
+            readSetting = function(_, k) if k == key and not BookStore.isMarker(marker) then return marker end end,
+        }
+    end
     TestRunner:assertEqual(BookSettings.followingGroup(fakeDS(BookStore.marker(g.id)), key), g.id, "live group: following")
     TestRunner:assertEqual(BookSettings.followingGroup(fakeDS(BookStore.marker("gone")), key), nil, "missing group: not following")
     TestRunner:assertEqual(BookSettings.followGroupLabel(fakeDS(BookStore.marker("gone")), key, "On"), nil, "missing group: caller keeps its label")

@@ -51,7 +51,8 @@ TestRunner:test("movedPath: the folder and everything inside follow; nil outside
 end)
 
 -- The walk: every module it calls recorded, over a fake settings store
-local MOCKED = { "koassistant.books.book_groups", "koassistant.images.image_generator",
+local MOCKED = { "koassistant.books.book_groups", "koassistant.books.folder_settings",
+    "koassistant.images.image_generator",
     "koassistant.storage.book_store", "koassistant.xray.xray_merge", "koassistant.storage.storage_registry" }
 local saved_loaded = {}
 for _idx, name in ipairs(MOCKED) do
@@ -66,6 +67,12 @@ package.loaded["koassistant.books.book_groups"] = {
     updateForFolderMove = function(old_dir, new_dir)
         calls[#calls + 1] = { "groups", old_dir, new_dir }
         return 2
+    end,
+}
+package.loaded["koassistant.books.folder_settings"] = {
+    updateForFolderMove = function(old_dir, new_dir)
+        calls[#calls + 1] = { "folder_settings", old_dir, new_dir }
+        return 1
     end,
 }
 package.loaded["koassistant.images.image_generator"] = { updateIndexForMove = record("images") }
@@ -110,11 +117,13 @@ TestRunner:test("the indexes re-key every book inside; groups, pictures, store m
     TestRunner:assertEqual(art["/b/Done/sub/2.epub"].count, 1, "a subfolder's book")
     TestRunner:assertEqual(art["/b/other.epub"].count, 3, "outside stays")
     TestRunner:assertEqual(flushes, 1, "one flush for every index")
-    TestRunner:assertEqual(count, 4, "two index entries and two group members")
+    TestRunner:assertEqual(count, 5, "two index entries, two group members and one folder with settings")
     TestRunner:assertEqual(changed, false, "no settings handed")
     local seen = {}
     for _idx, c in ipairs(calls) do seen[c[1]] = c end
     TestRunner:assertEqual(seen.groups[2], "/b/Saga", "groups by the folder")
+    TestRunner:assertEqual(seen.folder_settings[2], "/b/Saga", "the folders' settings, too")
+    TestRunner:assertEqual(seen.folder_settings[3], "/b/Done")
     TestRunner:assertEqual(seen.images[5], true, "pictures by the folder")
     TestRunner:assertEqual(seen.links[2], "/b/Saga", "the sweep: old folder")
     TestRunner:assertEqual(seen.links[3], "/b/Done", "the sweep: new folder")
@@ -143,7 +152,7 @@ TestRunner:test("the folder settings follow: scan lists, the notebook and export
     TestRunner:assertTrue(changed, "reported")
     TestRunner:assertEqual(settings.saved, 1, "saved once")
     TestRunner:assertEqual(settings.flushed, 1, "flushed once")
-    TestRunner:assertEqual(count, 2, "the groups' two")
+    TestRunner:assertEqual(count, 3, "the groups' two, the folder settings' one")
 end)
 TestRunner:test("nothing to follow: the same folder, an empty name, no paths", function()
     calls = {}

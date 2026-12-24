@@ -864,6 +864,17 @@ function BackupManager:_restoreGroupsFile(src, dest, merge_mode)
     return true
 end
 
+--- The folder settings of a backup onto the device's, in Merge mode: a folder
+--- both hold takes the backup's settings, one set since keeps its own (B108).
+function BackupManager:_mergeFolderFile(src, dest)
+    local FolderSettings = require("koassistant.books.folder_settings")
+    local incoming, current = FolderSettings.readFile(src), FolderSettings.readFile(dest)
+    if not incoming or not current then return self:_copyFile(src, dest) end
+    for folder, values in pairs(incoming.folders) do current.folders[folder] = values end
+    if not FolderSettings.writeFile(dest, current) then return false, "Failed to write the folder settings" end
+    return true
+end
+
 --- A pin file of a backup onto the device's, in Merge mode: the pins joined
 --- by id, so a pin made after the backup stays (B660). A file that is no pin
 --- list on either side is copied as it is.
@@ -1816,7 +1827,7 @@ function BackupManager:restoreBackup(backup_path, options)
 
         -- Settings-dir stores (same registry list as the backup side): copied
         -- back as they are, except where the registry names a way to join
-        -- them (Merge mode keeps the pins and groups made after the backup,
+        -- them (Merge mode keeps the pins, groups and folders set after the backup,
         -- and the groups' id counter is never lowered, B660)
         -- (a copy that fails is the restore failing: the error reaches the
         -- rollback below and the reader, the sweep of 2026-11-06)
@@ -1830,6 +1841,8 @@ function BackupManager:restoreBackup(backup_path, options)
                     ok, e = self:_restoreGroupsFile(src, dest, options.merge_mode)
                 elseif kind == "pins" and options.merge_mode then
                     ok, e = self:_mergePinFile(src, dest)
+                elseif kind == "folders" and options.merge_mode then
+                    ok, e = self:_mergeFolderFile(src, dest)
                 else
                     ok, e = self:_copyFile(src, dest)
                 end
@@ -1839,8 +1852,10 @@ function BackupManager:restoreBackup(backup_path, options)
         -- The groups file is among them: the book groups module holds one
         -- handle on it for the session and would write the groups from
         -- before the restore back at the next group change (audit
-        -- 2026-11-12). It opens the file again at its next read.
+        -- 2026-11-12). It opens the file again at its next read. The folder
+        -- settings are held the same way.
         pcall(function() require("koassistant.books.book_groups").reload() end)
+        pcall(function() require("koassistant.books.folder_settings").reload() end)
         -- Old backups carry the library pinned store under its pre-rename name
         local backup_pinned_multi_old = temp_dir .. "/settings/koassistant_pinned_multi_book.lua"
         if lfs.attributes(temp_dir .. "/settings/koassistant_pinned_library.lua", "mode") ~= "file"

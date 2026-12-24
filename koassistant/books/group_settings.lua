@@ -27,6 +27,12 @@ is defined: every row opens the shared BookSettings picker on a GROUP FACADE
 (`GroupSettings.facade`) — an object with the doc_settings surface the
 pickers already speak, backed by the group's values, whose writes run the
 apply step.
+
+A FOLDER holds the same settings on the same screen (B108:
+`GroupSettings.show{ folder = path }`), on a facade of its own
+(koassistant/books/folder_settings.lua). Nothing is applied there: its books
+read it by where they lie, after their own values and their group's. A book
+that joins a group by itself keeps what its folder gives it (joinQuietly).
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -37,6 +43,7 @@ local logger = require("koassistant.core.logger")
 local GroupSettings = {}
 
 local function groups() return require("koassistant.books.book_groups") end
+local function folders() return require("koassistant.books.folder_settings") end
 local function bookStore() return require("koassistant.storage.book_store") end
 local function bookSettings() return require("koassistant.books.book_settings") end
 local function displayName(group)
@@ -194,7 +201,8 @@ function GroupSettings.outOfSync(group_id)
     return out
 end
 
--- Post-write refresh the pickers' on_commit hooks would have done for a book
+--- What the pickers' own hooks do after a write for a book, after one for a
+--- group or a folder. host = { plugin }
 local function afterApply(host, keys)
     local plugin = host and host.plugin
     if not plugin then return end
@@ -209,6 +217,8 @@ local function afterApply(host, keys)
         end
     end
 end
+
+GroupSettings.afterApply = afterApply
 
 -- The group's marker for `keys` into each of `paths`, a book's file written
 -- once. takes(st, path, key): whether this book gets this one (nil = always).
@@ -255,10 +265,11 @@ local function hasXray(path)
 end
 
 --- Books that joined by themselves (koassistant/books/group_sync.lua) take the
---- group's settings. Nobody is there to ask, so nothing of a book's own is
---- replaced: a value set for it (a Never for its text above all) and another
---- group's marker both stay. And nothing is spent by it: Automatic X-Ray comes
---- along only where the book has no X-Ray yet, since there it asks first.
+--- group's settings. Nobody is there to ask, so nothing the book had is
+--- replaced: a value set for it (a Never for its text above all), another
+--- group's marker and what its folder gives it all stay. And nothing is spent by
+--- it: Automatic X-Ray comes along only where the book has no X-Ray yet, since
+--- there it asks first.
 --- @return integer markers written
 function GroupSettings.joinQuietly(group_id, paths, host)
     local settings = groups().settingsOf(group_id)
@@ -268,7 +279,7 @@ function GroupSettings.joinQuietly(group_id, paths, host)
     table.sort(keys)
     local auto = bookSettings().KEY_XRAY_AUTO
     local _books, written = writeMarkers(group_id, keys, paths, function(st, path, key)
-        if st:readRaw(key) ~= nil then return false end
+        if st:readRaw(key) ~= nil or st:folderValue(key) ~= nil then return false end
         return key ~= auto or settings[auto] ~= "on" or not hasXray(path)
     end)
     if written > 0 then
@@ -353,16 +364,21 @@ local function offerApply(group_id, key, host, label)
     local paths = members(group_id)
     if #paths == 0 then return end
     local keys = type(key) == "table" and key or { key }
-    local own = 0
+    -- Books with a value of their own, and those whose folder gives another one
+    local own, from_folder = 0, 0
     for _idx, path in ipairs(paths) do
         local st = storeFor(path)
+        local has_own, has_folder = false, false
         for _k, k in ipairs(keys) do
             local raw = st and st:readRaw(k)
-            if raw ~= nil and not isOwnMarker(raw, group_id) then
-                own = own + 1
-                break
+            if raw ~= nil then
+                has_own = has_own or not isOwnMarker(raw, group_id)
+            else
+                local v = st and st:folderValue(k)
+                has_folder = has_folder or (v ~= nil and v ~= groups().getSetting(group_id, k))
             end
         end
+        if has_own then own = own + 1 elseif has_folder then from_folder = from_folder + 1 end
     end
     local group = groups().byId(group_id)
     local name = group and displayName(group) or ""
@@ -375,6 +391,9 @@ local function offerApply(group_id, key, host, label)
     local text = T(_("Apply %1 to all %2 books in %3?"), label or GroupSettings.keyLabel(keys[1]), #paths, name)
     if own > 0 then
         text = text .. "\n" .. T(_("%1 of them have their own value, which this replaces."), own)
+    end
+    if from_folder > 0 then
+        text = text .. "\n" .. T(_("%1 of them have another value from their folder. The group's then counts for them."), from_folder)
     end
     -- A group that follows a folder: what it means for the books to come
     local follow = group and group.follow
@@ -405,6 +424,12 @@ end
 --- host = { plugin, ui, refresh } (refresh = re-read the host screen after an apply).
 function GroupSettings.facade(group_id, host)
     local f = { _koa_group_facade = true, group_id = group_id }
+    -- (a group has no layers: BookStore's Store:lookup)
+    function f:lookup(key)
+        local v = groups().getSetting(group_id, key)
+        if v == nil then return nil end
+        return v, "own"
+    end
     function f:readSetting(key, default)
         local v = groups().getSetting(group_id, key)
         if v == nil then return default end
@@ -492,16 +517,18 @@ end
 -- of that second one: Close took two taps, and the copy underneath was stale.
 local shown_dialog
 
---- opts: { group_id, plugin, ui, on_close }
+--- opts: { group_id, or folder (its path as the file system spells it), plugin,
+--- ui, on_close }
 function GroupSettings.show(opts)
     opts = opts or {}
-    local group_id = opts.group_id
+    local group_id, folder = opts.group_id, opts.folder
     local BookGroups = groups()
     local group = BookGroups.byId(group_id)
-    if not group then
+    if not group and not folder then
         if opts.on_close then opts.on_close() end
         return
     end
+    local scope = folder and "folder" or "group"
     local BS = bookSettings()
     local ButtonDialog = require("ui/widget/buttondialog")
     local plugin, ui = opts.plugin, opts.ui
@@ -519,20 +546,32 @@ function GroupSettings.show(opts)
         GroupSettings.show(opts)
     end
     local host = { plugin = plugin, ui = ui, refresh = reopen }
-    local facade = GroupSettings.facade(group_id, host)
+    local facade
+    if folder then
+        facade = folders().facade(folder, { on_write = function(keys) afterApply(host, keys) end })
+    else
+        facade = GroupSettings.facade(group_id, host)
+    end
     local function picker(show_fn, extra)
         return function()
             closeDialog()
             local popts = {
-                plugin = plugin, ui = ui, doc_settings = facade, scope = "group",
+                plugin = plugin, ui = ui, doc_settings = facade, scope = scope,
                 target_override = "book", target = "book", on_close = reopen,
             }
             for k, v in pairs(extra or {}) do popts[k] = v end
             show_fn(popts)
         end
     end
+    -- A value in words; in a folder also "Follow folder X (value)" for what a
+    -- folder above it gives, and "Follow global" where it passes that one by
+    local function followed(key, label)
+        return BS.followGroupLabel(facade, key, label) or label
+    end
     local function value(key)
-        return GroupSettings.valueLabel(key, facade:readSetting(key), features, facade)
+        if key == BS.KEY_BACKGROUND then return BS.backgroundRowLabel(facade) end
+        if bookStore().isGlobalMarker(facade:readRaw(key)) then return _("Follow global") end
+        return followed(key, GroupSettings.valueLabel(key, facade:readSetting(key), features, facade))
     end
 
     local rows = {}
@@ -576,8 +615,8 @@ function GroupSettings.show(opts)
     row(privacy_set > 0 and T(_("Privacy & Data (%1 set) ▸"), privacy_set) or _("Privacy & Data ▸"),
         function() showSection("privacy") end)
     elseif on_privacy then
-    -- The shared picker on the facade: "For this group" holds Allow or Never
-    -- (Not set = the books follow the value for all books)
+    -- The shared picker on the facade: "For this group" (folder) holds Allow or
+    -- Never (Not set = the books follow the value for all books)
     for _idx, kind in ipairs(PRIVACY_KINDS) do
         local key = BS.PRIVACY_KEY_OF_KIND[kind]
         row(T(_("%1: %2"), GroupSettings.keyLabel(key), value(key)),
@@ -587,9 +626,9 @@ function GroupSettings.show(opts)
     row(T(_("Automatic X-Ray: %1"), value(BS.KEY_XRAY_AUTO)),
         picker(BS.showXrayAutoPicker, { on_change = reopen, on_cancel = reopen }))
     -- B383: one tap for the three dials below
-    row(T(_("New X-Ray preset: %1"), (facade:has(BS.KEY_XRAY_CATEGORIES) or facade:has(BS.KEY_XRAY_STATUS)
-            or facade:has(BS.KEY_XRAY_DEPTH))
-            and BS.xrayPresetLabel((BS.resolveXrayPreset(facade, features))) or _("not set")),
+    local preset, preset_set = BS.resolveXrayPreset(facade, features)
+    row(T(_("New X-Ray preset: %1"),
+            preset_set and followed(BS.XRAY_PRESET_KEYS, BS.xrayPresetLabel(preset)) or _("not set")),
         picker(BS.showXrayPresetPicker))
     -- One row for both keys of "What to track": the categories and the
     -- status block (B271), edited in the same picker
@@ -606,18 +645,13 @@ function GroupSettings.show(opts)
     if plugin and plugin._showXraySpacingPicker then
         row(T(_("Checkpoint spacing: %1"), value(BS.KEY_XRAY_SPACING)), function()
             closeDialog()
-            local set = BS.xraySpacingOverride(facade)
             plugin:_showXraySpacingPicker{
-                current = set or require("koassistant.xray.xray_auto").ladderSpacingFor(nil),
-                override = set,
-                title = _("Checkpoint spacing for this group's books:"),
+                ds = facade,
+                title = BS.byPlace(scope, nil, _("Checkpoint spacing for this group's books:"),
+                    _("Checkpoint spacing for the books in this folder:")),
                 reset_label = _("Not set (each book uses its recommended spacing)"),
-                on_pick = function(s)
-                    facade:saveSetting(BS.KEY_XRAY_SPACING, s)
-                    reopen()
-                end,
-                on_reset = function()
-                    facade:delSetting(BS.KEY_XRAY_SPACING)
+                on_pick = function(val)
+                    facade:saveSetting(BS.KEY_XRAY_SPACING, val)
                     reopen()
                 end,
                 on_back = reopen,
@@ -636,8 +670,8 @@ function GroupSettings.show(opts)
     row(langs > 0 and T(_("Languages (%1 set) ▸"), langs) or _("Languages ▸"), picker(BS.showLanguageConfig))
     end
 
-    local n_set = GroupSettings.setCount(group_id)
-    local out = on_main and GroupSettings.outOfSync(group_id) or {}
+    local n_set = folder and folders().count(folder) or GroupSettings.setCount(group_id)
+    local out = on_main and group and GroupSettings.outOfSync(group_id) or {}
     if #out > 0 then
         local names = {}
         for i, e in ipairs(out) do
@@ -662,7 +696,19 @@ function GroupSettings.show(opts)
             })
         end)
     end
-    if n_set > 0 and on_main then
+    if n_set > 0 and on_main and folder then
+        row(_("Clear all folder settings…"), function()
+            UIManager:show(require("ui/widget/confirmbox"):new{
+                text = _("Clear every setting of this folder? Its books go back to following the global settings."),
+                ok_text = _("Clear"),
+                ok_callback = function()
+                    folders().clear(folder)
+                    afterApply(host, GroupSettings.keys())
+                    reopen()
+                end,
+            })
+        end)
+    elseif n_set > 0 and on_main then
         row(_("Clear all group settings…"), function()
             UIManager:show(require("ui/widget/confirmbox"):new{
                 text = _("Clear every setting this group sets? Books that follow the group go back to following the global settings."),
@@ -686,13 +732,23 @@ function GroupSettings.show(opts)
         end }}
     end
 
-    local title = on_xray and T(_("%1: X-Ray settings of the group"), displayName(group))
-        or on_privacy and T(_("%1: privacy values of the group"), displayName(group))
-        or T(_("%1: group settings"), displayName(group))
-    if #group.books == 0 then
-        title = title .. "\n" .. _("No books in the group yet. Values set here apply to books as they join.")
+    local title
+    if folder then
+        local name = folders().nameOf(folder)
+        title = on_xray and T(_("%1: X-Ray settings of the folder"), name)
+            or on_privacy and T(_("%1: privacy values of the folder"), name)
+            or T(_("%1: folder settings"), name)
+        title = title .. "\n" .. _("For every book in this folder and its subfolders, the ones you add later too. A book's own setting and its group's count first.")
+        if on_privacy then
+            title = title .. " " .. _("Kept on this device: the same folder on another one does not have them.")
+        end
     else
-        title = title .. "\n" .. T(_("Applies to the %1 books in the group. A book that picks its own value stops following the group for that setting."), #group.books)
+        title = on_xray and T(_("%1: X-Ray settings of the group"), displayName(group))
+            or on_privacy and T(_("%1: privacy values of the group"), displayName(group))
+            or T(_("%1: group settings"), displayName(group))
+        title = title .. "\n" .. (#group.books == 0
+            and _("No books in the group yet. Values set here apply to books as they join.")
+            or T(_("Applies to the %1 books in the group. A book that picks its own value stops following the group for that setting."), #group.books))
     end
     dialog = ButtonDialog:new{
         title = title,

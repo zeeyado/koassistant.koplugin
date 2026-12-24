@@ -168,7 +168,7 @@ What a tap does not use has no mark. That includes a kind of data set to **Never
 
 ## Per-Book Values
 
-Every kind that concerns one book's data (book text, highlights, annotation notes, notebook, the text around what you tap) can have its own value for one book in **Book Settings → Privacy & Data**, the book's Privacy & Data screen (its **For this book** tab; the **Global** tab holds the values for all books). A row reads **Follow global (Ask)** (the value for all books), **Follow group …** when the book follows a [group's value](#group-values), **Allow** or **Never**, and opens the same picker as the book's other settings: its **For this book** tab offers Follow global, a Follow group row for each of the book's groups that sets a value, **Allow** (sent without asking for this book) or **Never** (not sent, whatever else says); its **Global** tab sets the value for all books (Ask, Allow or Never). **Book info** comes after the five, with its own levels on the same two tabs. The question writes these rows too: **Allow for this book** sets Allow, **Not for this book** sets Never.
+Every kind that concerns one book's data (book text, highlights, annotation notes, notebook, the text around what you tap) can have its own value for one book in **Book Settings → Privacy & Data**, the book's Privacy & Data screen (its **For this book** tab; the **Global** tab holds the values for all books). A row reads **Follow global (Ask)** (the value for all books), **Follow group …** when the book follows a [group's value](#group-values), **Follow folder …** when its [folder](#folder-values) sets one, **Allow** or **Never**, and opens the same picker as the book's other settings: its **For this book** tab offers Follow global, a Follow group row for each of the book's groups that sets a value, a Follow folder row, **Allow** (sent without asking for this book) or **Never** (not sent, whatever else says); its **Global** tab sets the value for all books (Ask, Allow or Never). **Book info** comes after the five, with its own levels on the same two tabs. The question writes these rows too: **Allow for this book** sets Allow, **Not for this book** sets Never.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-privacy-overrides.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-privacy-overrides.png" width="360" alt="Privacy & Data for one book: Highlights on Never, the rest following global"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -184,6 +184,14 @@ This lets you keep a kind on Ask or Never for all books and allow it for specifi
 ### Group values
 
 A group can hold the same five values in **Group Settings → Privacy & Data** ([Book Groups and Series](Book-Groups-and-Series#group-settings)). Setting one offers to apply it to every book in the group ("Apply Book text: Never to all 6 books in …?"), a book added to the group is asked once with each value named, and a book follows the group's value until it picks its own. A group's Never works like a book's own: that kind of every member stays out of every request, trusted providers included. Values are set at the group only, never from a book's screen or the question.
+
+### Folder values
+
+A folder can hold the same five values, for every book in it and in its subfolders: long-press it in KOReader's file browser → **Folder Settings** → **Privacy & Data** ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)). They count at once, for a book you have never opened and for one you add later too. A folder's Never works like a book's own: that kind of all its books stays out of every request, trusted providers included. A book with a value of its own keeps it, and so does one that follows a group's; a book that joins a group by itself keeps its folder's value.
+
+If you rename or move such a folder on a computer, its values count for no book until you say where it is now: KOAssistant asks when you next open a book. Renamed or moved in KOReader, the folder takes them along.
+
+### A closed book, and several at once
 
 A book that is not open is judged by its own values: an action on it from the file browser, or from a chat about that book (opened from its Book Hub, for example), reads its highlights, annotations and notebook from disk under the same gates, and checks that book's settings before it starts. A library action on several selected books applies each book's own values and asks once for the set.
 

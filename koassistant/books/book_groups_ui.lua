@@ -626,14 +626,15 @@ function GroupsUI.showKindDialog(group_id, opts, on_done, at)
     UIManager:show(dialog)
 end
 
--- KOReader's folder chooser: on_folder(path), or on_cancel() on any way out
--- without a pick.
-local function chooseFolder(on_folder, on_cancel)
+--- KOReader's folder chooser: on_folder(path), or on_cancel() on any way out
+--- without a pick. start = the folder it opens in, where that is there.
+function GroupsUI.chooseFolder(on_folder, on_cancel, start)
     local PathChooser = require("ui/widget/pathchooser")
     local picked = false
+    if start and require("libs/libkoreader-lfs").attributes(start, "mode") ~= "directory" then start = nil end
     UIManager:show(PathChooser:new{
         title = _("Select Folder"),
-        path = G_reader_settings:readSetting("home_dir")
+        path = start or G_reader_settings:readSetting("home_dir")
             or require("device").home_dir or require("datastorage"):getDataDir(),
         select_directory = true,
         select_file = false,
@@ -755,7 +756,7 @@ end
 --- the order kept). on_set() once the group follows it, on_cancel() on every
 --- other way out.
 function GroupsUI.followFolderFlow(group_id, opts, on_set, on_cancel)
-    chooseFolder(function(folder)
+    GroupsUI.chooseFolder(function(folder)
         local BookGroups, GroupSync = groups(), sync()
         folder = require("ffi/util").realpath(folder) or folder
         local source = { kind = "folder", path = folder }
@@ -1278,7 +1279,7 @@ end
 -- rows are for. Ticked as shipped: the group follows the folder afterwards
 -- (B105), its subfolders too.
 function GroupsUI.newGroupFromFolderFlow(opts)
-    chooseFolder(function(folder) GroupsUI.newGroupFromFolder(folder, opts) end,
+    GroupsUI.chooseFolder(function(folder) GroupsUI.newGroupFromFolder(folder, opts) end,
         function() GroupsUI.showManager(opts) end)
 end
 

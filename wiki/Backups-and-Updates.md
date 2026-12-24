@@ -82,6 +82,7 @@ Everything is on your device, in three places. KOReader's data folder is `.adds/
 | Settings, and API keys entered in Settings | settings folder: `koassistant_settings.lua` | yes (API keys only when included) |
 | General and library chats | settings folder: `koassistant_general_chats.lua`, `koassistant_library_chats.lua` | with Chat History |
 | General and library pinned items, book groups | settings folder: `koassistant_pinned_general.lua`, `koassistant_pinned_library.lua`, `koassistant_book_groups.lua` | yes |
+| The settings you made for folders ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)) | settings folder: `koassistant_folder_settings.lua` | yes |
 | A book's chats | the book's `.sdr` folder: `koassistant_chats.lua` | with Chat History |
 | Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | no |
 | A book's settings (its Book Settings picks, its privacy values) | `.sdr`: `koassistant_book_settings.lua` | yes |
@@ -106,7 +107,7 @@ Backups are selective:
 
 | Category | What is included | Default |
 |---|---|---|
-| **Core Settings** | provider and model, behaviors, domains, temperature, languages, every toggle, custom providers, custom models, action menu customizations, general and library pinned artifacts, book groups, and the per-book settings of every book KOAssistant can find (the same search as Rebuild Data Indexes) | always included |
+| **Core Settings** | provider and model, behaviors, domains, temperature, languages, every toggle, custom providers, custom models, action menu customizations, general and library pinned artifacts, book groups, folder settings, and the per-book settings of every book KOAssistant can find (the same search as Rebuild Data Indexes) | always included |
 | **API Keys** | your API keys and an OpenAI Subscription sign-in, in plain text | excluded by default |
 | **Config Files** | `configuration.lua`, `custom_actions.lua`, `custom_models.lua` (and `apikeys.lua` only when API keys are included), if they exist | included if the files exist |
 | **Domains & Behaviors** | your custom domains and behaviors (`.md` and `.txt` files; hidden files such as a macOS `._name.md` companion are left out) | included |
@@ -143,7 +144,7 @@ A restore point, a full backup with your API keys and chats, is created before e
 
 **Replace** replaces the current settings with the backup, after the restore point: what you backed up is exactly what you get. Restoring settings this way without API keys keeps the keys you have (entered in Settings, in `apikeys.lua`, or the OpenAI Subscription sign-in).
 
-**Merge** combines the backup with what is on the device. Plain settings take the backup's values. The things you made that are kept one by one are joined: custom domains, behaviors and providers created in the app, book groups, general and library pinned answers and chats made after the backup stay, and one that both hold takes the backup's version. Custom actions and the custom model list are taken from the backup wholesale, so an action you made after the backup is removed. API keys merge by provider with the backup winning; domain and behavior files merge by filename.
+**Merge** combines the backup with what is on the device. Plain settings take the backup's values. The things you made that are kept one by one are joined: custom domains, behaviors and providers created in the app, book groups, folders with settings, general and library pinned answers and chats made after the backup stay, and one that both hold takes the backup's version. Custom actions and the custom model list are taken from the backup wholesale, so an action you made after the backup is removed. API keys merge by provider with the backup winning; domain and behavior files merge by filename.
 
 In both modes a restore never hands out an old id again: a custom domain, behavior or book group you create after a restore gets a new id, even when the backup is older than the last one you had made (a book set to a domain or following a group that the restore removed must not silently take a new one).
 

@@ -223,14 +223,14 @@ A book can keep a style of its own: every picture of that book is then drawn in 
 
 Set it from the picture popup or in [Book Settings](Book-Settings-and-Book-Hub) → **Image style**; both open the same list, the one every per-book setting has:
 
-- **For this book**: **Follow global** (the default, which names the Style setting's value), each style of the list, and **Custom…** for your own words (the first 200 characters are sent). A book that belongs to a [group](Book-Groups-and-Series) with a style also has **Follow group …**.
+- **For this book**: **Follow global** (the default, which names the Style setting's value), each style of the list, and **Custom…** for your own words (the first 200 characters are sent). A book that belongs to a [group](Book-Groups-and-Series) with a style also has **Follow group …**, and one in a [folder](Book-Settings-and-Book-Hub#folder-settings) with a style **Follow folder …**.
 - **Global**: the Style setting itself, as in Settings.
 
 From the popup the list opens on **Global** until the book has a style of its own, so a pick there changes the setting as it always did; tap **For this book** to give the book its own. The popup's **Style** button then shows the book's style, marked "(book)". This is the same in Generate Image, in Illustrate… and in a gallery picture's Image settings…. A gallery picture whose book is no longer on the device (deleted, or moved outside KOReader) has the Style setting's list alone, and drawn again with the settings now it is drawn in that setting.
 
-A group can hold a style too (Group Settings → **Image style**), so the volumes of a series share one look without setting it book by book.
+A group can hold a style too (Group Settings → **Image style**), so the volumes of a series share one look without setting it book by book, and so can a folder (Folder Settings → **Image style**).
 
-A layout is kept the same way, apart from the style: Book Settings → **Image layout** or the popup's **Layout** button for a book (the same two tabs, without Custom…), Group Settings → **Image layout** for a group. So a book can be drawn as storyboards in the style of all your books, or keep a style of its own and follow the Layout setting.
+A layout is kept the same way, apart from the style: Book Settings → **Image layout** or the popup's **Layout** button for a book (the same two tabs, without Custom…), Group Settings → **Image layout** for a group, and the same row for a folder. So a book can be drawn as storyboards in the style of all your books, or keep a style of its own and follow the Layout setting.
 
 The book's style and layout go where the settings go: the prompt writer works them into the prompt, and with the writer off they are the prompt's first line; a book's Storyboard brings its panels as it does under the Layout setting. Like a typed Style and your note, your own words are sent to the provider that writes the prompt and to the one that draws, and have no privacy switch. A picture drawn before the book had its style or its layout, or before you changed one, keeps its own look when it is drawn again as it was made, and is restyled when it is drawn again with the settings now, as after a change of the Style or the Layout setting ([the gallery](#the-gallery)). For one picture in another look, say so in **Add a note…**: the prompt writer follows the note first.
 

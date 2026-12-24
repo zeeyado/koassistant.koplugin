@@ -137,6 +137,7 @@ stub("datastorage", { getDataDir = function() return "/" end, getSettingsDir = f
 -- The member books' own settings: { [path] = { [key] = value or a marker } }
 local own, writes = {}, 0
 local MARKER = "_follow_group"
+local by_folder = {}  -- [key] = what the folders give the books in them (B108)
 stub("koassistant.storage.book_store", {
     MARKER_FIELD = MARKER,
     marker = function(id) return { [MARKER] = id } end,
@@ -145,6 +146,7 @@ stub("koassistant.storage.book_store", {
         own[path] = own[path] or {}
         return {
             readRaw = function(_st, key) return own[path][key] end,
+            folderValue = function(_st, key) return by_folder[key] end,
             saveSettings = function(_st, values)
                 writes = writes + 1
                 for key, value in pairs(values) do own[path][key] = value end
@@ -538,6 +540,18 @@ test("every value the book has none of its own for; its own Never and another gr
     eq(own["/lib/saga/Vol 4.epub"][BS.KEY_DOMAIN][MARKER], "another")
     eq(writes, 2, "a book's file is written once")
     eq(next(own["/lib/saga/Vol 1.epub"] or {}), nil, "the books that were there are left alone")
+end)
+
+test("what a new book's folder gives it stays: a Never above all, which the group's Allow would lift", function()
+    local id = saga()
+    BookGroups.setSetting(id, BS.KEY_TEXT_EXTRACTION, true)
+    BookGroups.setSetting(id, BS.KEY_DOMAIN, "history")
+    put("/lib/saga/Vol 3.epub")
+    by_folder[BS.KEY_TEXT_EXTRACTION] = false
+    GroupSync.look(id, host)
+    by_folder[BS.KEY_TEXT_EXTRACTION] = nil
+    eq(own["/lib/saga/Vol 3.epub"][BS.KEY_TEXT_EXTRACTION], nil, "no marker: the folder's Never goes on counting")
+    eq(own["/lib/saga/Vol 3.epub"][BS.KEY_DOMAIN][MARKER], id, "what the folder does not set comes from the group")
 end)
 
 test("Automatic X-Ray: On comes along where the book asks first, never where it would go on silently", function()

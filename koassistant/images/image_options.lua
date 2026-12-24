@@ -503,8 +503,8 @@ local function shown(text, max)
 end
 
 --- The box a style is typed in: the Style list's Custom…, for all books
---- (the Settings row, the picture popup) or for one book or group (the Image
---- style picker). o = { scope ("book" | "group", nil = all books), current
+--- (the Settings row, the picture popup) or for one book, group or folder (the
+--- Image style picker). o = { scope ("book" | "group" | "folder", nil = all books), current
 --- (the words the box opens with), on_save(text), on_cancel() }. A Save of an
 --- empty box is a Cancel: Follow global is the list's own row.
 function ImageOptions.askStyle(o)
@@ -519,6 +519,9 @@ function ImageOptions.askStyle(o)
     elseif o.scope == "group" then
         title = _("Custom style (this group)")
         description = _("How the pictures of this group's books should look, in your words (for example: a 1970s science-fiction paperback painting).")
+    elseif o.scope == "folder" then
+        title = _("Custom style (this folder)")
+        description = _("How the pictures of the books in this folder should look, in your words (for example: a 1970s science-fiction paperback painting).")
     end
     local dialog
     dialog = InputDialog:new{

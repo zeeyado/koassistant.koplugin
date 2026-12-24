@@ -794,6 +794,8 @@ do
     local SETTINGS = TMP .. "/settings/koassistant_settings.lua"
     local GROUPS = TMP .. "/settings/koassistant_book_groups.lua"
     local PINS = TMP .. "/settings/koassistant_pinned_general.lua"
+    local FolderSettings = require("koassistant.books.folder_settings")
+    local FOLDERS = TMP .. "/settings/" .. FolderSettings.FILE
     local function writeSettings(features)
         writeFile(SETTINGS, "return " .. serialize({ features = features, provider = "anthropic" }) .. "\n")
     end
@@ -819,6 +821,7 @@ do
     writeGroups({ version = 1, next_id = 3, groups = {
         { id = "g1", name = "Series", books = { "/b/1.epub" } }, { id = "g2", name = "Project", books = {} } } })
     PinnedManager.writeFile(PINS, { { id = "pin_1", action_text = "Chat", result = "first", timestamp = 1 } })
+    FolderSettings.writeFile(FOLDERS, { folders = { ["/b/Papers"] = { a_key = "as backed up", a_never = false } } })
     local made = bm8:createBackup(BACKUP_OPTS)
 
     -- the device later: one more of each, and a change to an item the backup holds
@@ -837,6 +840,8 @@ do
             { id = "g3", name = "Made after the backup", books = { "/b/9.epub" } } } })
         PinnedManager.writeFile(PINS, { { id = "pin_1", action_text = "Chat", result = "first", timestamp = 1 },
             { id = "pin_2", action_text = "Chat", result = "made after the backup", timestamp = 2 } })
+        FolderSettings.writeFile(FOLDERS, { folders = { ["/b/Papers"] = { a_key = "changed since" },
+            ["/b/Novels"] = { a_key = "set after the backup" } } })
     end
     local RESTORE = { restore_settings = true, restore_configs = true, restore_content = true,
         restore_api_keys = true, skip_restore_point = true }
@@ -878,6 +883,13 @@ do
             and at.pin_2.result == "made after the backup", "both whole")
     end)
 
+    TestRunner:test("Merge keeps the settings of a folder set after the backup (B108)", function()
+        local at = FolderSettings.readFile(FOLDERS).folders
+        TestRunner:assertTrue(at["/b/Novels"] and at["/b/Novels"].a_key == "set after the backup", "still there")
+        TestRunner:assertTrue(at["/b/Papers"].a_key == "as backed up" and at["/b/Papers"].a_never == false,
+            "a folder both hold takes the backup's settings")
+    end)
+
     -- Replace is still "the backup's state", but the counters never go back
     later()
     RESTORE.merge_mode = false
@@ -893,6 +905,8 @@ do
         TestRunner:assertTrue(g.next_id == 4, "the next new group gets g4, never g3 (a book may still follow g3): " .. tostring(g.next_id))
         local pins = PinnedManager.readFile(PINS)
         TestRunner:assertTrue(type(pins) == "table" and #pins == 1, "the backup's one pin")
+        local at = FolderSettings.readFile(FOLDERS).folders
+        TestRunner:assertTrue(at["/b/Novels"] == nil and at["/b/Papers"].a_key == "as backed up", "the backup's one folder")
     end)
     TestRunner:test("the list merge: the device's order, the backup's version, the backup's own after", function()
         local out = BackupManager._mergeListById(

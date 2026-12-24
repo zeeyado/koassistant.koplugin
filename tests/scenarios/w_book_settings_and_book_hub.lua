@@ -34,4 +34,29 @@ if S.SHOTS then
     S.closeAll()
 end
 
+-- A folder of papers with settings of its own: what a long press on it offers,
+-- and the screen
+local FolderSettings = require("koassistant.books.folder_settings")
+local lfs = require("libs/libkoreader-lfs")
+local shelf = S.RUN .. "/shelf"
+lfs.mkdir(shelf)
+for name, files in pairs({ Articles = 14, Novels = 31, Papers = 26, ["Travel guides"] = 5 }) do
+    lfs.mkdir(shelf .. "/" .. name)
+    -- (empty files: the browser counts them, nothing opens one)
+    for n = 1, files do assert(io.open(shelf .. "/" .. name .. "/" .. n .. ".pdf", "w")):close() end
+end
+local papers = FolderSettings.realOf(shelf .. "/Papers")
+FolderSettings.set(papers, { [BookSettings.KEY_RESEARCH] = true, [BookSettings.KEY_SPOILER_FREE] = false,
+    [BookSettings.KEY_RESPONSE_LANG] = "Deutsch" })
+local fm = S.fileManager(shelf)
+fm.file_chooser:showFileDialog({ path = papers, is_file = false, text = "Papers/" })
+S.settle()
+S.note("a folder's long press:", table.concat(S.texts(), " | "))
+S.wiki("folder-long-press.png")
+S.tap({ "^Folder Settings" })
+S.settle()
+S.note("the folder's settings:", table.concat(S.texts(), " | "))
+S.wiki("folder-settings.png")
+S.closeAll()
+
 S.finish()

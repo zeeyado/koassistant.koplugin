@@ -7,13 +7,13 @@ Research mode adapts KOAssistant's prompts, X-Ray schema and web search behavior
 | Trigger | How it works |
 |---|---|
 | **DOI auto-detection** | When KOAssistant detects a DOI in your document, research mode turns on automatically. |
-| **Per-book setting** | Set by hand in the Domain & Research picker or Book Settings, and kept with the book. A book in a group can follow the group's setting. |
+| **Per-book setting** | Set by hand in the Domain & Research picker or Book Settings, and kept with the book. A book in a group can follow the group's setting, and a [folder](Book-Settings-and-Book-Hub#folder-settings) can set it for all its books. |
 | **Global setting** | Set on the picker's Global target; applies to every book without a setting of its own. |
 | **Per-action override** | An action can force research mode on or off, whatever the other settings say. |
 
 Whatever turns it on, research mode reaches only chats and actions about a book; general and library chats never carry it.
 
-**Resolution order:** action override > per-book setting > DOI auto-detection > global setting. A per-book **Off** keeps research mode off even when a DOI is detected.
+**Resolution order:** action override > per-book setting (the book's own, its group's or its folder's) > DOI auto-detection > global setting. A per-book **Off** keeps research mode off even when a DOI is detected.
 
 No built-in action carries an override; a file-based custom action can, with `research_mode = true` or `research_mode = false` ([Actions and Menus](Actions-and-Menus)).
 
@@ -27,7 +27,7 @@ A detected DOI turns research mode on for each request about the book as it is m
 | **Academic prompts** | About, Find Similar and X-Ray (Simple) switch to research-oriented prompts: the research context, methodology and cited works instead of characters and themes. About gives a research overview (the question the paper addresses, its contributions, its context in the field, its methods, its impact and reception), Find Similar recommends related academic works, and X-Ray (Simple) becomes a research companion. |
 | **Research note** | A note added to the system prompt tells the AI the text is an academic or research paper: ground the analysis in the provided text and, if web search is available, use it to verify technical claims, place the paper within its field, look up referenced works or foundational concepts, and search for the DOI for citation context and related work. It rides every request about the book: actions, your own questions in a chat, and chats about its artifacts. |
 | **Web search** | Actions that normally run with web search off follow your web search setting instead (the book's own, else the global one): X-Ray, Document Summary, Document Analysis, Key Arguments, Extract Key Insights, Analyze Notes, and on highlights Summarize and Thematic Connection. If web search is on, research texts get web-enriched analysis. Recap, Discussion Questions and Quiz keep web search off. |
-| **Spoiler protection stands down** | Research mode on for a book (set for the book, taken from its group when the book follows it, or globally) turns spoiler protection off for that book without touching your stored setting: the chat reminder stops, [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) may read the whole document, and X-Ray checkpoints install as soon as they are built. The Book Settings row says "off: research mode"; Book Settings → X-Ray → X-Ray updates → **Follow my reading position** keeps a book's checkpoints at your position. See [Spoiler Protection](Spoiler-Protection). |
+| **Spoiler protection stands down** | Research mode on for a book (set for the book, taken from the group it follows or from its folder, or globally) turns spoiler protection off for that book without touching your stored setting: the chat reminder stops, [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) may read the whole document, and X-Ray checkpoints install as soon as they are built. The Book Settings row says "off: research mode"; Book Settings → X-Ray → X-Ray updates → **Follow my reading position** keeps a book's checkpoints at your position. See [Spoiler Protection](Spoiler-Protection). |
 
 Recap, Key Arguments, Counterarguments, Discussion Questions, Quiz and Reading Guide carry an academic branch in their own prompts (methodology, evidence, the paper's place in its field), which they use for any paper, with research mode or without. See [Reading Analysis Actions](Reading-Analysis-Actions).
 
@@ -50,9 +50,9 @@ When a book is in scope, the picker's top row is a target toggle, **For this boo
 
 The domain rows above the research section are described in [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains), and so is the book's **Background** row, which the picker shows on the book target.
 
-**Where it shows.** When research mode is on for the book (set for the book or globally), the Domain chip swaps its 🏛️ icon for a microscope 🔬 (with **Settings → Display Settings → Emoji → Emoji Menu Icons** on), or puts "(research)" in front of the domain name, so you can tell at a glance. The Quick Settings Domain tile does the same (with Emoji Panel Icons on), or adds "(research)" after the name; it also marks a domain set for this book with "(book)". The Book Settings row reads **Research mode: Follow global (Off)**, **On**, **Off**, or the group the book follows.
+**Where it shows.** When research mode is on for the book (set for the book or globally), the Domain chip swaps its 🏛️ icon for a microscope 🔬 (with **Settings → Display Settings → Emoji → Emoji Menu Icons** on), or puts "(research)" in front of the domain name, so you can tell at a glance. The Quick Settings Domain tile does the same (with Emoji Panel Icons on), or adds "(research)" after the name; it also marks a domain set for this book with "(book)". The Book Settings row reads **Research mode: Follow global (Off)**, **On**, **Off**, or the group or the folder the book follows.
 
-**Groups.** A group can set research mode for all its books from its Group Settings, with the same picker ("For this group"): see [Book Groups and Series](Book-Groups-and-Series).
+**Groups and folders.** A group can set research mode for all its books from its Group Settings, with the same picker ("For this group"): see [Book Groups and Series](Book-Groups-and-Series). So can a folder, which is the quick way for a folder of papers ("For this folder"): see [Folder Settings](Book-Settings-and-Book-Hub#folder-settings).
 
 ## DOI detection
 

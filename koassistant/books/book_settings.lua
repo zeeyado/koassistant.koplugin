@@ -685,11 +685,24 @@ local function olderLayout(doc_settings)
     return styleThatIsALayout(doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE))
 end
 
--- Whether a book or a group holds nothing under a key itself (no value, no
--- follow-group marker)
-local function unset(doc_settings, key)
-    if type(doc_settings.readRaw) == "function" then return doc_settings:readRaw(key) == nil end
-    return doc_settings:readSetting(key) == nil
+-- Where the look and the layout come from (BookSettings.layerOf), an older
+-- stored style counted as the layout it stands for: it leaves the look to what
+-- comes after it, and it counts before a folder's layout.
+local function imageStyleLayer(doc_settings)
+    if olderLayout(doc_settings) then
+        local v, folder = BookSettings.folderValue(doc_settings, BookSettings.KEY_IMAGE_STYLE)
+        if v ~= nil then return "folder", folder end
+        return nil
+    end
+    return BookSettings.layerOf(doc_settings, BookSettings.KEY_IMAGE_STYLE)
+end
+
+local function imageLayoutLayer(doc_settings)
+    local layer, source = BookSettings.layerOf(doc_settings, BookSettings.KEY_IMAGE_LAYOUT)
+    if (layer == nil or layer == "folder") and olderLayout(doc_settings) then
+        return BookSettings.layerOf(doc_settings, BookSettings.KEY_IMAGE_STYLE)
+    end
+    return layer, source
 end
 
 --- This book's image style as stored (its own, or the group's it follows):
@@ -698,7 +711,9 @@ end
 function BookSettings.getImageStyle(doc_settings)
     doc_settings = BookStore.wrap(doc_settings)
     local stored = doc_settings and doc_settings:readSetting(BookSettings.KEY_IMAGE_STYLE)
-    if styleThatIsALayout(stored) then return nil end
+    if styleThatIsALayout(stored) then
+        stored = BookSettings.folderValue(doc_settings, BookSettings.KEY_IMAGE_STYLE)
+    end
     return require("koassistant.images.prompt_writer").cleanStyle(stored)
 end
 
@@ -708,9 +723,14 @@ end
 function BookSettings.getImageLayout(doc_settings)
     doc_settings = BookStore.wrap(doc_settings)
     if not doc_settings then return nil end
-    local stored = doc_settings:readSetting(BookSettings.KEY_IMAGE_LAYOUT)
-    if require("koassistant.images.prompt_writer").listedLayout(stored) then return stored end
-    return olderLayout(doc_settings)
+    local older = olderLayout(doc_settings)
+    local stored, layer = doc_settings:readSetting(BookSettings.KEY_IMAGE_LAYOUT),
+        BookSettings.layerOf(doc_settings, BookSettings.KEY_IMAGE_LAYOUT)
+    if require("koassistant.images.prompt_writer").listedLayout(stored)
+            and not (older and layer == "folder") then
+        return stored
+    end
+    return older
 end
 
 --- The global Layout as a value: a listed layout's, One scene otherwise.
@@ -731,7 +751,7 @@ end
 -- @param val string|table|nil a style, a follow-group marker, nil = follow
 function BookSettings.writeImageStyle(doc_settings, val)
     local old = olderLayout(doc_settings)
-    if old and unset(doc_settings, BookSettings.KEY_IMAGE_LAYOUT) then
+    if old and BookSettings.held(doc_settings, BookSettings.KEY_IMAGE_LAYOUT) == nil then
         if val ~= nil and type(doc_settings.saveSettings) == "function" then
             doc_settings:saveSettings({ [BookSettings.KEY_IMAGE_LAYOUT] = old,
                 [BookSettings.KEY_IMAGE_STYLE] = val }, _("the image style and layout"))
@@ -742,12 +762,12 @@ function BookSettings.writeImageStyle(doc_settings, val)
     doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, val)
 end
 
---- A pick in a book's or a group's layout list, written. Follow global also
---- clears an older stored style that stood for a layout, or the book would
---- keep that layout.
+--- A pick in a book's or a group's layout list, written. Follow global (and
+--- Follow folder) also clears an older stored style that stood for a layout, or
+--- the book would keep that layout.
 -- @param val string|table|nil a layout, a follow-group marker, nil = follow
 function BookSettings.writeImageLayout(doc_settings, val)
-    if val == nil and olderLayout(doc_settings) then
+    if (val == nil or BookStore.isGlobalMarker(val)) and olderLayout(doc_settings) then
         doc_settings:saveSetting(BookSettings.KEY_IMAGE_STYLE, nil)
     end
     doc_settings:saveSetting(BookSettings.KEY_IMAGE_LAYOUT, val)
@@ -1430,14 +1450,22 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_NEARBY_TEXT,
 }
 
---- Count how many per-book settings deviate from the global defaults (any non-nil key).
+--- Count how many per-book settings deviate from the global defaults: what the
+-- book holds itself, a group it follows included. What its folder gives is not
+-- the book's; passing the folder by ("Follow global") is.
+-- @param keys table|nil the keys to count (default: every per-book key)
 -- @return number
-function BookSettings.countCustomized(doc_settings)
+function BookSettings.countCustomized(doc_settings, keys)
     doc_settings = BookStore.wrap(doc_settings)
     if not doc_settings then return 0 end
     local n = 0
-    for _i, key in ipairs(BookSettings.SIDECAR_KEYS) do
-        if doc_settings:readSetting(key) ~= nil then n = n + 1 end
+    for _i, key in ipairs(keys or BookSettings.SIDECAR_KEYS) do
+        local layer = BookSettings.layerOf(doc_settings, key)
+        if layer == "own" or layer == "group" or (layer == nil
+                and BookStore.isGlobalMarker(BookSettings.held(doc_settings, key))
+                and BookSettings.folderValue(doc_settings, key) ~= nil) then
+            n = n + 1
+        end
     end
     return n
 end
@@ -1507,10 +1535,12 @@ function BookSettings.backgroundRowLabel(doc_settings)
     doc_settings = BookStore.wrap(doc_settings)
     local v = BookSettings.getBackground(doc_settings)
     if not v then return _("not set") end
-    local gid = BookSettings.followingGroup(doc_settings, BookSettings.KEY_BACKGROUND)
-    if gid then
-        local g = require("koassistant.books.book_groups").byId(gid)
-        return T(_("Follow group %1"), g and require("koassistant.books.book_groups_ui").displayName(g) or gid)
+    local layer, source = BookSettings.layerOf(doc_settings, BookSettings.KEY_BACKGROUND)
+    if layer == "group" then
+        local g = require("koassistant.books.book_groups").byId(source)
+        return T(_("Follow group %1"), g and require("koassistant.books.book_groups_ui").displayName(g) or source)
+    elseif layer == "folder" then
+        return T(_("Follow folder %1"), require("koassistant.books.folder_settings").nameOf(source))
     end
     v = v:gsub("%s+", " ")
     if #v > 28 then
@@ -1538,26 +1568,15 @@ function BookSettings.showBackgroundEditor(opts)
         UIManager:close(input)
         if opts.on_close then opts.on_close() end
     end
-    local is_group = opts.scope == "group"
-    -- G1: a book in a group that sets a Background can follow it from here
-    local group_rows = {}
-    if not is_group then
-        local path = opts.document_path or doc_settings._path
-            or (type(doc_settings.data) == "table" and doc_settings.data.doc_path) or nil
-        group_rows = BookSettings.groupFollowRows(doc_settings, path, BookSettings.KEY_BACKGROUND,
-            function(v)
-                v = (tostring(v):gsub("%s+", " "))
-                if #v > 24 then v = require("koassistant.request.attachments").truncate(v, 24, "head") .. "…" end
-                return v
-            end,
-            function(m)
-                doc_settings:saveSetting(BookSettings.KEY_BACKGROUND, m)
-                doc_settings:flush()
-                if opts.plugin and opts.plugin.updateConfigFromSettings then
-                    opts.plugin:updateConfigFromSettings()
-                end
-                finish()
-            end, function(active) return active and "● " or "○ " end)
+    local current = doc_settings:readSetting(BookSettings.KEY_BACKGROUND)
+    if type(current) ~= "string" then current = "" end
+    local own = BookSettings.layerOf(doc_settings, BookSettings.KEY_BACKGROUND) == "own"
+    local function write(val)
+        doc_settings:saveSetting(BookSettings.KEY_BACKGROUND, val)
+        doc_settings:flush()
+        if opts.plugin and opts.plugin.updateConfigFromSettings then
+            opts.plugin:updateConfigFromSettings()
+        end
     end
     local buttons = {{
         { text = _("Cancel"), id = "close", callback = function() finish() end },
@@ -1566,24 +1585,42 @@ function BookSettings.showBackgroundEditor(opts)
             is_enter_default = true,
             callback = function()
                 local text = input:getInputText() or ""
-                if text:match("^%s*$") then text = nil end
-                doc_settings:saveSetting(BookSettings.KEY_BACKGROUND, text)
-                doc_settings:flush()
-                if opts.plugin and opts.plugin.updateConfigFromSettings then
-                    opts.plugin:updateConfigFromSettings()
+                -- (a group's or a folder's text left as it is goes on being followed)
+                if own or text ~= current then
+                    if text:match("^%s*$") then
+                        text = BookSettings.globalPick(doc_settings, BookSettings.KEY_BACKGROUND)
+                    end
+                    write(text)
                 end
                 finish()
             end,
         },
     }}
-    for _idx, r in ipairs(group_rows) do buttons[#buttons + 1] = r end
-    local current = doc_settings:readSetting(BookSettings.KEY_BACKGROUND)
-    if type(current) ~= "string" then current = "" end
+    -- G1: a book in a group that sets a Background can follow it from here, and
+    -- so can one whose folder gives one (B108)
+    local path = nil
+    if opts.scope ~= "group" and opts.scope ~= "folder" then
+        path = opts.document_path or doc_settings._path
+            or (type(doc_settings.data) == "table" and doc_settings.data.doc_path) or nil
+    end
+    for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings, path, BookSettings.KEY_BACKGROUND,
+            function(v)
+                v = (tostring(v):gsub("%s+", " "))
+                if #v > 24 then v = require("koassistant.request.attachments").truncate(v, 24, "head") .. "…" end
+                return v
+            end,
+            function(val) write(val); finish() end,
+            function(active) return active and "● " or "○ " end)) do
+        buttons[#buttons + 1] = r
+    end
     input = InputDialog:new{
-        title = is_group and _("Background (this group)") or _("Background (this book)"),
-        description = is_group
-            and T(_("Standing context for every book in this group: why you're reading them, the stance you bring. Books that follow the group send it with every request about them, alongside your domain and behavior settings. Only the first %1 characters are sent. Leave empty to remove."), BookSettings.BACKGROUND_MAX_CHARS)
-            or T(_("Standing context for this book: why you're reading it, the stance you bring, anything the book's own description gets wrong. It is kept with this book and sent with every request about it, alongside your domain and behavior settings. Only the first %1 characters are sent. Leave empty to remove."), BookSettings.BACKGROUND_MAX_CHARS),
+        title = BookSettings.byPlace(opts.scope,
+            _("Background (this book)"), _("Background (this group)"), _("Background (this folder)")),
+        description = T(BookSettings.byPlace(opts.scope,
+            _("Standing context for this book: why you're reading it, the stance you bring, anything the book's own description gets wrong. It is kept with this book and sent with every request about it, alongside your domain and behavior settings. Only the first %1 characters are sent. Leave empty to remove."),
+            _("Standing context for every book in this group: why you're reading them, the stance you bring. Books that follow the group send it with every request about them, alongside your domain and behavior settings. Only the first %1 characters are sent. Leave empty to remove."),
+            _("Standing context for every book in this folder and its subfolders: why you're reading them, the stance you bring. It is sent with every request about them, alongside your domain and behavior settings, unless a book or its group has its own. Only the first %1 characters are sent. Leave empty to remove.")),
+            BookSettings.BACKGROUND_MAX_CHARS),
         input = current,
         input_hint = _("e.g. \"I'm reading this biography critically; I admire its subject and I think the author has an axe to grind\"\ne.g. \"for a seminar on X\" · \"this is the Arberry translation\""),
         allow_newline = true,
@@ -1602,18 +1639,20 @@ end
 -- @param state table:
 --   domains         array of {id, display_name|name, ...} (already sorted)
 --   has_book        bool   -- a book/doc_settings is in scope (show target toggle + book rows)
+--   scope           nil | "group" | "folder" -- whose values these are (nil: a book's)
 --   is_book_target  bool   -- currently editing the per-book layer (vs global)
---   book_domain     id | "_none" | nil
+--   book_domain     id | "_none" | nil -- the place's OWN pick (nil: it follows)
+--   domain_rows     rows of what it can follow (BookSettings.followRows; book target only)
 --   global_domain   id | nil
---   global_domain_label string|nil -- display name for the Follow-global row
---   book_research   true | false | nil
+--   book_research   true | false | nil -- its own pick
+--   research_rows   as domain_rows; the first one's button stands beside On and Off
 --   global_research bool
 --   background_label string|nil -- preview for the Background row (book target only)
 -- @param cb table (each fully performs write + close/refresh):
 --   set_target(new_target)               "book" | "global"
---   pick_book_domain(id | "_none" | nil)
+--   pick_book_domain(id | "_none" | nil | a marker)
 --   pick_global_domain(id | nil)
---   set_book_research(true | false | nil)
+--   set_book_research(true | false | nil | a marker)
 --   set_global_research(true | nil)
 --   edit_background()                    optional -- omit to hide the Background row
 --   close()
@@ -1627,7 +1666,7 @@ function BookSettings.buildDomainResearchButtons(state, cb, opts)
     if state.has_book then
         table.insert(buttons, {
             {
-                text = dot(state.is_book_target) .. (state.is_group and _("For this group") or _("For this book")),
+                text = dot(state.is_book_target) .. BookSettings.forThisPlace(state.scope),
                 callback = function()
                     if not state.is_book_target then cb.set_target("book") end
                 end,
@@ -1644,23 +1683,15 @@ function BookSettings.buildDomainResearchButtons(state, cb, opts)
     if state.is_book_target then
         -- Book target: "Follow global (<value>)" + "None" + each domain (Q3
         -- invariant: the follow row always names the current global value)
-        local following = state.following_domain
-        local global_label = state.global_domain_label or state.global_domain or _("None")
+        for _idx, row in ipairs(state.domain_rows) do table.insert(buttons, row) end
         table.insert(buttons, {{
-            text = dot(state.book_domain == nil and not following)
-                .. (state.is_group and T(_("Not set (books follow global: %1)"), global_label)
-                    or T(_("Follow global (%1)"), global_label)),
-            callback = function() cb.pick_book_domain(nil) end,
-        }})
-        for _idx, row in ipairs(state.group_rows or {}) do table.insert(buttons, row) end
-        table.insert(buttons, {{
-            text = dot(not following and state.book_domain == "_none") .. _("None"),
+            text = dot(state.book_domain == "_none") .. _("None"),
             callback = function() cb.pick_book_domain("_none") end,
         }})
         for _idx, domain in ipairs(state.domains) do
             local id = domain.id
             table.insert(buttons, {{
-                text = dot(not following and state.book_domain == id) .. (domain.display_name or domain.name or id),
+                text = dot(state.book_domain == id) .. (domain.display_name or domain.name or id),
                 callback = function() cb.pick_book_domain(id) end,
             }})
         end
@@ -1686,29 +1717,20 @@ function BookSettings.buildDomainResearchButtons(state, cb, opts)
     }})
 
     if state.is_book_target then
-        -- Book target: Follow global (<value>) / On / Off. G1: a group
-        -- facade reads "Not set (books follow global: X)"; a book following
-        -- a group for research dots none of the three and gets the
-        -- "Follow group X (value)" rows below, like the domain rows above
-        local following = state.following_research
-        local global_label = state.global_research and _("On") or _("Off")
+        -- Book target: Follow global (<value>) / On / Off in one row, what else
+        -- can be followed ("Follow group X (value)", G1) below it
         table.insert(buttons, {
+            state.research_rows[1][1],
             {
-                text = dot(state.book_research == nil and not following)
-                    .. (state.is_group and T(_("Not set (books follow global: %1)"), global_label)
-                        or T(_("Follow global (%1)"), global_label)),
-                callback = function() cb.set_book_research(nil) end,
-            },
-            {
-                text = dot(not following and state.book_research == true) .. _("On"),
+                text = dot(state.book_research == true) .. _("On"),
                 callback = function() cb.set_book_research(true) end,
             },
             {
-                text = dot(not following and state.book_research == false) .. _("Off"),
+                text = dot(state.book_research == false) .. _("Off"),
                 callback = function() cb.set_book_research(false) end,
             },
         })
-        for _idx, row in ipairs(state.research_group_rows or {}) do table.insert(buttons, row) end
+        for i = 2, #state.research_rows do table.insert(buttons, state.research_rows[i]) end
     else
         -- Global target: Off / On
         table.insert(buttons, {
@@ -1773,19 +1795,12 @@ function BookSettings.showDomainResearch(opts)
     local on_close = opts.on_close
     local document_path = opts.document_path
 
-    local is_group = opts.scope == "group"
     -- opts.global_only: the global values alone (a general or library chat's
     -- Domain chip beside an open book, B586)
     local doc_settings = nil
     if not opts.global_only then doc_settings = opts.doc_settings or resolveDocSettings(ui, document_path) end
     local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
     local all_domains = DomainLoader.getSortedDomains(features.custom_domains or {})
-
-    local book_domain = doc_settings and doc_settings:readSetting(BookSettings.KEY_DOMAIN) or nil
-    -- (an explicit if: the book's Off is false, which `and ... or nil` read as
-    -- not set, the sweep of 2026-11-06)
-    local book_research = nil
-    if doc_settings then book_research = doc_settings:readSetting(BookSettings.KEY_RESEARCH) end
 
     -- Default to "book" whenever a book is in hand (2026-09-07: it used to
     -- need an existing override, so the normal first visit opened on Global).
@@ -1817,17 +1832,10 @@ function BookSettings.showDomainResearch(opts)
         domains = all_domains,
         has_book = doc_settings ~= nil,
         is_book_target = (doc_settings and domain_target == "book") or false,
-        book_domain = book_domain,
+        scope = opts.scope,
         global_domain = features.selected_domain,
-        global_domain_label = domainDisplayName(features.selected_domain, features),
-        book_research = book_research,
         global_research = features.research_mode,
         background_label = doc_settings and BookSettings.backgroundRowLabel(doc_settings) or nil,
-        is_group = is_group,
-        following_domain = (not is_group and doc_settings)
-            and BookSettings.followingGroup(doc_settings, BookSettings.KEY_DOMAIN) or nil,
-        following_research = (not is_group and doc_settings)
-            and BookSettings.followingGroup(doc_settings, BookSettings.KEY_RESEARCH) or nil,
     }
 
     local cb = {
@@ -1879,15 +1887,25 @@ function BookSettings.showDomainResearch(opts)
         end,
     }
 
-    if state.is_book_target and not is_group then
-        local book_path = document_path or (ui and ui.document and ui.document.file)
-        local function mark(active) return active and "● " or "○ " end
-        state.group_rows = BookSettings.groupFollowRows(doc_settings, book_path, BookSettings.KEY_DOMAIN,
+    if state.is_book_target then
+        -- What the place follows, and its own pick (nothing while it follows)
+        local function follow(key, global_label, value_label, pick)
+            local rows, layer = BookSettings.followRows{
+                ds = doc_settings, path = document_path or (ui and ui.document and ui.document.file),
+                scope = opts.scope, key = key, global = global_label, value_label = value_label, pick = pick,
+                dot = function(active) return active and "● " or "○ " end,
+            }
+            if layer ~= "own" then return rows, nil end
+            return rows, doc_settings:readSetting(key)
+        end
+        state.domain_rows, state.book_domain = follow(BookSettings.KEY_DOMAIN,
+            domainDisplayName(features.selected_domain, features) or features.selected_domain or _("None"),
             function(v) return v == "_none" and _("None") or (domainDisplayName(v, features) or v) end,
-            cb.pick_book_domain, mark)
-        state.research_group_rows = BookSettings.groupFollowRows(doc_settings, book_path, BookSettings.KEY_RESEARCH,
+            cb.pick_book_domain)
+        state.research_rows, state.book_research = follow(BookSettings.KEY_RESEARCH,
+            features.research_mode and _("On") or _("Off"),
             function(v) return v and _("On") or _("Off") end,
-            cb.set_book_research, mark)
+            cb.set_book_research)
     end
     dialog = ButtonDialog:new{
         title = opts.note and _("Domain & Research") .. "\n" .. opts.note or _("Domain & Research"),
@@ -1926,12 +1944,14 @@ BookSettings.isPageBased = isPageBased
 --- a pick; refresh state + reopen your surface), on_cancel }.
 function BookSettings.showXrayAutoPicker(opts)
     opts = opts or {}
-    local is_group = opts.scope == "group"
+    -- a book's own setting, not a group's or a folder's for its books
+    local for_book = opts.scope ~= "group" and opts.scope ~= "folder"
     local doc_settings = opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)
     if not doc_settings then return end
     local features = opts.plugin and opts.plugin.settings
         and opts.plugin.settings:readSetting("features") or {}
     local cur = BookSettings.xrayAutoOverride(doc_settings, features)
+    local was = BookSettings.held(doc_settings, BookSettings.KEY_XRAY_AUTO)
     local global_on = features.xray_auto_update == true
     local function dot(on) return on and "● " or "○ " end
     local picker
@@ -1941,38 +1961,33 @@ function BookSettings.showXrayAutoPicker(opts)
         UIManager:close(picker)
         -- Round 19: picking On gets the same catch-up flow as the Create
         -- form's follow pick. 2026-09-04: that flow confirms first (Cancel
-        -- restores `cur`), so the surface reopen (on_change) is DEFERRED to
-        -- the confirm's outcome — reopening first and again after would
-        -- stack two copies of the popup. Only when the picker's book IS the
+        -- restores what the book held: `was`), so the surface reopen (on_change)
+        -- is DEFERRED to the confirm's outcome — reopening first and again after
+        -- would stack two copies of the popup. Only when the picker's book IS the
         -- open book: the engine and the revert both act on the open book's
         -- settings, and Book Settings can target any book from hub surfaces
-        local open_here = not is_group and (not opts.document_path
+        local open_here = for_book and (not opts.document_path
             or (opts.ui and opts.ui.document and opts.ui.document.file
                 and require("koassistant.storage.doc_settings").samePath(opts.ui.document.file, opts.document_path)))
         if val == "on" and open_here and opts.plugin and opts.plugin._onXrayAutoTurnedOn
-                and opts.plugin:_onXrayAutoTurnedOn(cur, opts.on_change) then
+                and opts.plugin:_onXrayAutoTurnedOn(cur, opts.on_change, was) then
             return
         end
         if opts.on_change then opts.on_change() end
     end
-    local following = not is_group and BookSettings.followingGroup(doc_settings, BookSettings.KEY_XRAY_AUTO) or nil
-    local rows = {}
-    if is_group then
-        rows[#rows + 1] = {{ text = dot(cur == nil) .. T(_("Not set (books follow global: %1)"), global_on and _("On") or _("Off")),
-            callback = function() pick(nil) end }}
-    else
-        rows[#rows + 1] = {{ text = dot(cur == nil and not following) .. T(_("Follow global (%1)"), global_on and _("On") or _("Off")),
-            callback = function() pick(nil) end }}
-        for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings,
-                opts.document_path or (opts.ui and opts.ui.document and opts.ui.document.file),
-                BookSettings.KEY_XRAY_AUTO,
-                function(v) return v == "on" and _("On") or _("Off") end, pick, dot)) do
-            rows[#rows + 1] = r
-        end
-    end
-    rows[#rows + 1] = {{ text = dot(not following and cur == "on") .. _("On: fully automatic"),
+    local rows, layer = BookSettings.followRows{
+        ds = doc_settings, path = opts.document_path or (opts.ui and opts.ui.document and opts.ui.document.file),
+        scope = opts.scope, key = BookSettings.KEY_XRAY_AUTO, global = global_on and _("On") or _("Off"),
+        value_label = function(v) return v == "on" and _("On") or _("Off") end, pick = pick, dot = dot,
+        -- (a value of an older version that says nothing any more is no pick)
+        layer_of = function(ds, key)
+            if cur == nil then return nil end
+            return BookSettings.layerOf(ds, key)
+        end,
+    }
+    rows[#rows + 1] = {{ text = dot(layer == "own" and cur == "on") .. _("On: fully automatic"),
         callback = function() pick("on") end }}
-    rows[#rows + 1] = {{ text = dot(not following and cur == "off") .. _("Off: never automatic"),
+    rows[#rows + 1] = {{ text = dot(layer == "own" and cur == "off") .. _("Off: never automatic"),
         callback = function() pick("off") end }}
     rows[#rows + 1] = {{ text = _("Cancel"), id = "close",
         callback = function()
@@ -1980,9 +1995,12 @@ function BookSettings.showXrayAutoPicker(opts)
             if opts.on_cancel then opts.on_cancel() end
         end }}
     picker = ButtonDialog:new{
-        title = (is_group and _("Automatic X-Ray (this group)") or _("Automatic X-Ray (this book)")) .. "\n"
-            .. _("On: build this book's X-Ray automatically as you read, in checkpoints, always keeping the next one ready ahead of you (background API calls; WiFi + text-extraction consent required).")
-            .. (isPageBased(opts.ui, opts.document_path)
+        title = BookSettings.byPlace(opts.scope, _("Automatic X-Ray (this book)"),
+                _("Automatic X-Ray (this group)"), _("Automatic X-Ray (this folder)")) .. "\n"
+            .. (for_book
+                and _("On: build this book's X-Ray automatically as you read, in checkpoints, always keeping the next one ready ahead of you (background API calls; WiFi + text-extraction consent required).")
+                or _("On: every book here builds its X-Ray as you read it, in checkpoints (background API calls; WiFi + text-extraction consent required). A book without an X-Ray asks before the first one is built; one that has an X-Ray goes on with it."))
+            .. (for_book and isPageBased(opts.ui, opts.document_path)
                 and ("\n" .. _("This book is page-based (PDF/DJVU): automatic X-Ray only runs on flowing books (EPUB), so this setting has no effect here."))
                 or ""),
         buttons = rows,
@@ -1991,9 +2009,120 @@ function BookSettings.showXrayAutoPicker(opts)
     UIManager:show(picker)
 end
 
---- G1 (group settings, docs/group_hub_plan.md §2.1): the group a book FOLLOWS
---- for a key — the marker its raw value holds (nil = an own value / follow
---- global / no raw read available, e.g. the group facade itself).
+-- ── Where a value comes from (a group G1, docs/group_hub_plan.md §2.1; a folder
+-- B108, docs/folder_groups_plan.md section 3) ───────────────────────────────────
+
+--- The words for the place whose values a screen shows.
+--- @param scope string|nil "group" | "folder"; anything else = a book
+function BookSettings.byPlace(scope, book_text, group_text, folder_text)
+    if scope == "group" then return group_text end
+    if scope == "folder" then return folder_text end
+    return book_text
+end
+
+--- The name of a two-layer picker's first tab.
+function BookSettings.forThisPlace(scope)
+    return BookSettings.byPlace(scope, _("For this book"), _("For this group"), _("For this folder"))
+end
+
+--- What a book holds under a key itself: a value, a marker (BookStore.marker,
+--- globalMarker), or nothing.
+function BookSettings.held(doc_settings, key)
+    doc_settings = BookStore.wrap(doc_settings)
+    if not doc_settings then return nil end
+    if type(doc_settings.readRaw) == "function" then return doc_settings:readRaw(key) end
+    return doc_settings:readSetting(key)
+end
+
+--- What the folder a book (or a folder) lies in gives for a key, whatever it
+--- holds itself.
+--- @param key string|table one key, or the several that one pick sets
+--- @return any value, string|nil folder
+function BookSettings.folderValue(doc_settings, key)
+    if type(key) == "table" then
+        for _idx, k in ipairs(key) do
+            local v, folder = BookSettings.folderValue(doc_settings, k)
+            if v ~= nil then return v, folder end
+        end
+        return nil
+    end
+    doc_settings = BookStore.wrap(doc_settings)
+    if not doc_settings or type(doc_settings.folderValue) ~= "function" then return nil end
+    return doc_settings:folderValue(key)
+end
+
+local LAYERS = { "own", "group", "folder" }
+
+--- Which layer gives a value: the place itself, the group a book follows for it,
+--- the folder it lies in (BookStore's Store:lookup); nil = the value for all
+--- books counts. Several keys that one pick sets: the nearest layer any has.
+--- @param key string|table
+--- @return string|nil layer "own" | "group" | "folder"
+--- @return string|nil source the group's id, or the folder
+function BookSettings.layerOf(doc_settings, key)
+    doc_settings = BookStore.wrap(doc_settings)
+    if not doc_settings then return nil end
+    if type(key) == "table" then
+        local sources = {}
+        for _idx, k in ipairs(key) do
+            local layer, source = BookSettings.layerOf(doc_settings, k)
+            if layer and sources[layer] == nil then sources[layer] = source or false end
+        end
+        for _idx, layer in ipairs(LAYERS) do
+            if sources[layer] ~= nil then return layer, sources[layer] or nil end
+        end
+        return nil
+    end
+    if type(doc_settings.lookup) == "function" then
+        local _value, layer, source = doc_settings:lookup(key)
+        return layer, source
+    end
+    -- (settings without layers: KOReader's own, a test's table)
+    local group_id = BookSettings.followingGroup(doc_settings, key)
+    if group_id then return "group", group_id end
+    if doc_settings:readSetting(key) ~= nil then return "own" end
+    return nil
+end
+
+--- What a pick of "Follow global" writes: nothing, or, where the folder gives a
+--- value, the mark that passes it by (BookStore.globalMarker).
+function BookSettings.globalPick(doc_settings, key)
+    if BookSettings.folderValue(doc_settings, key) ~= nil then return BookStore.globalMarker() end
+    return nil
+end
+
+--- A pick that follows, written for several keys that belong together: each gets
+--- the group's marker where the group sets it, and none otherwise; "Follow
+--- global" passes the folder by where it gives a value; nil takes them all away.
+--- @param val table|nil a marker (BookStore.marker, globalMarker)
+local function writeFollow(doc_settings, keys, val)
+    for _idx, key in ipairs(keys) do
+        local marker = nil
+        if BookStore.isGlobalMarker(val) then
+            marker = BookSettings.globalPick(doc_settings, key)
+        elseif val and require("koassistant.books.book_groups").getSetting(val[BookStore.MARKER_FIELD], key) ~= nil then
+            marker = val
+        end
+        if marker then doc_settings:saveSetting(key, marker) else doc_settings:delSetting(key) end
+    end
+end
+
+-- "Follow group X (value)", "Follow folder X (value)"; nil for a value of its own
+local function layerLabel(layer, source, value_label)
+    if layer == "group" then
+        local g = require("koassistant.books.book_groups").byId(source)
+        return T(_("Follow group %1 (%2)"),
+            g and require("koassistant.books.book_groups_ui").displayName(g) or source, value_label)
+    elseif layer == "folder" then
+        return T(_("Follow folder %1 (%2)"),
+            require("koassistant.books.folder_settings").nameOf(source), value_label)
+    end
+    return nil
+end
+
+--- The group a book FOLLOWS for a key: the marker its raw value holds (nil = an
+--- own value / follow global / no raw read available, e.g. the group facade
+--- itself).
 function BookSettings.followingGroup(doc_settings, key)
     if not doc_settings or type(doc_settings.readRaw) ~= "function" then return nil end
     local raw = doc_settings:readRaw(key)
@@ -2005,36 +2134,90 @@ function BookSettings.followingGroup(doc_settings, key)
     return gid
 end
 
---- Row label when the book follows a group for the key: "Follow group X
---- (<value>)", nil otherwise (callers keep their own label then).
+--- Row label when a value comes from a group or a folder: "Follow group X
+--- (<value>)", "Follow folder X (<value>)"; nil otherwise (callers keep their own
+--- label then).
+--- @param key string|table
 function BookSettings.followGroupLabel(doc_settings, key, value_label)
-    local gid = BookSettings.followingGroup(doc_settings, key)
-    if not gid then return nil end
-    local g = require("koassistant.books.book_groups").byId(gid)
-    local name = g and require("koassistant.books.book_groups_ui").displayName(g) or gid
-    return T(_("Follow group %1 (%2)"), name, value_label)
+    local layer, source = BookSettings.layerOf(doc_settings, key)
+    return layerLabel(layer, source, value_label)
 end
 
---- The pickers' "Follow group X (<value>)" rows for a book: one per group the
---- book is in that sets the key. pick(marker) writes the marker through the
---- picker's own book write; dot(active) is the picker's marker glyph.
-function BookSettings.groupFollowRows(doc_settings, path, key, value_label, pick, dot)
+--- The pickers' "Follow group X (<value>)" rows, one per group the book is in that
+--- sets the key, then "Follow folder X (<value>)" where the folder gives one.
+--- @param path string|nil the book (nil for a group's or a folder's own values: no
+---   group rows)
+--- @param key string|table one key, or the several that one pick sets (a group is
+---   asked for the first)
+--- @param pick function(value) the picker's own write: a group's marker, or nil =
+---   nothing of its own, so that the folder counts
+--- @param dot function(active) the picker's marker glyph
+--- @param from table|nil { layer, source = layerOf's answer, when the caller has it;
+---   folder_label = what the folder gives, in words }
+function BookSettings.groupFollowRows(doc_settings, path, key, value_label, pick, dot, from)
     local rows = {}
-    if not path or not doc_settings or type(doc_settings.readRaw) ~= "function" then return rows end
-    local BookGroups = require("koassistant.books.book_groups")
-    local following = BookSettings.followingGroup(doc_settings, key)
-    for _idx, g in ipairs(BookGroups.groupsFor(path)) do
-        local gv = BookGroups.getSetting(g.id, key)
-        if gv ~= nil then
+    if not doc_settings then return rows end
+    if not from then
+        from = {}
+        from.layer, from.source = BookSettings.layerOf(doc_settings, key)
+    end
+    if path and type(doc_settings.readRaw) == "function" then
+        local BookGroups = require("koassistant.books.book_groups")
+        for _idx, g in ipairs(BookGroups.groupsFor(path)) do
             local gid = g.id
-            rows[#rows + 1] = {{
-                text = dot(following == gid) .. T(_("Follow group %1 (%2)"),
-                    require("koassistant.books.book_groups_ui").displayName(g), value_label(gv)),
-                callback = function() pick(BookStore.marker(gid)) end,
-            }}
+            local gv = BookGroups.getSetting(gid, type(key) == "table" and key[1] or key)
+            if gv ~= nil then
+                rows[#rows + 1] = {{
+                    text = dot(from.layer == "group" and from.source == gid)
+                        .. layerLabel("group", gid, value_label(gv)),
+                    callback = function() pick(BookStore.marker(gid)) end,
+                }}
+            end
         end
     end
+    local fv, folder = BookSettings.folderValue(doc_settings, key)
+    if fv ~= nil then
+        rows[#rows + 1] = {{
+            text = dot(from.layer == "folder") .. layerLabel("folder", folder, from.folder_label or value_label(fv)),
+            callback = function() pick(nil) end,
+        }}
+    end
     return rows
+end
+
+-- The words of the row for the value for all books. A group has no value itself
+-- when nothing is set, and neither has a folder with none above it that sets one:
+-- its books follow the value for all books.
+local function globalRowText(scope, from_folder, global_label)
+    if scope == "group" or (scope == "folder" and not from_folder) then
+        return T(_("Not set (books follow global: %1)"), global_label)
+    end
+    return T(_("Follow global (%1)"), global_label)
+end
+
+--- The rows above a picker's own values, built one way for a book, a group and a
+--- folder: the value for all books, then what the place can follow instead
+--- (groupFollowRows, whose parameters most of these are).
+--- @param o table { ds, path, scope = nil | "group" | "folder", key, value_label,
+---   pick, dot, global = the value for all books in words, layer_of = layerOf's
+---   stand-in for a value that is read another way, folder_label }
+--- @return table rows
+--- @return string|nil layer where the value comes from: only an "own" one is
+---   marked among the picker's options
+function BookSettings.followRows(o)
+    local layer, source = (o.layer_of or BookSettings.layerOf)(o.ds, o.key)
+    local global_pick = BookSettings.globalPick(o.ds, o.key)
+    local rows = { {{
+        text = o.dot(layer == nil) .. globalRowText(o.scope, global_pick ~= nil, o.global),
+        callback = function() o.pick(global_pick) end,
+    }} }
+    local path = nil
+    if o.scope ~= "group" and o.scope ~= "folder" then path = o.path end
+    for _idx, row in ipairs(BookSettings.groupFollowRows(o.ds, path, o.key, o.value_label, o.pick, o.dot,
+            { layer = layer, source = source, folder_label = o.folder_label })) do
+        rows[#rows + 1] = row
+    end
+    return rows, layer
 end
 
 --- Canonical two-layer picker engine (book_global_consolidation_plan.md P1,
@@ -2046,7 +2229,9 @@ end
 -- spec wrappers; a NEW two-layer picker adds a spec, never a clone.
 -- spec fields:
 --   title        string, or fn(ctx) -> string (dynamic note lines, e.g. spoiler)
---   key          sidecar key (book layer; picking nil = follow global)
+--   key          sidecar key (book layer; picking nil = nothing of its own)
+--   keys         the several keys one pick sets together (the X-Ray presets),
+--                `key` among them
 --   options      { { value=..., label=... }, ... } radio rows, in order
 --   book_options optional radio rows for the book (and group) tab when its
 --                values differ from the global ones (privacy: a book holds
@@ -2057,14 +2242,16 @@ end
 --   set_global   fn(features_tbl, val) custom global write (mutate only;
 --                the engine saves + flushes)
 --   read_book    optional fn(doc_settings) -> value (legacy normalization)
---   raw_book     optional fn(raw, doc_settings) -> raw: what the book holds
---                under the key as the spec reads it, where an older stored
---                value changed its meaning (nil = the Follow global row is
---                the marked one)
+--   layer_of     optional fn(doc_settings) -> layer, source: BookSettings.layerOf
+--                as the spec reads the value, where an older stored value
+--                changed its meaning
+--   folder_label optional fn(doc_settings, features) -> what the folder gives, in
+--                words (default: value_label of its value)
 --   set_book     optional fn(doc_settings, val) custom book write for a pick
---                that sets several keys (the X-Ray presets); val nil = follow
---                global, a follow-group marker = follow that group. The
---                engine flushes. Default: saveSetting(spec.key, val)
+--                that sets several keys (the X-Ray presets); val nil = nothing
+--                of its own, a marker = follow that group, or the value for all
+--                books where a folder gives another (BookStore.globalMarker).
+--                The engine flushes. Default: saveSetting(spec.key, val)
 --   value_label  optional fn(value) -> short label for the Follow-global row
 --                (default: the matching option's label)
 --   top_rows     optional fn(ctx) -> button rows ABOVE the target toggle
@@ -2092,8 +2279,8 @@ function BookSettings.showLayeredPicker(spec, opts)
     local document_path = opts.document_path
 
     -- G1: opts.doc_settings = the group facade (scope "group") — the same
-    -- picker edits a GROUP's value; the book tab then reads "For this group"
-    local is_group = opts.scope == "group"
+    -- picker edits a GROUP's value; the book tab then reads "For this group".
+    -- A folder's (scope "folder", B108) likewise.
     local doc_settings = opts.doc_settings or resolveDocSettings(ui, document_path)
     -- A spec with no key and no rows has no per-book value (the position,
     -- library and habits privacy pickers): no book layer, no For this book
@@ -2190,7 +2377,7 @@ function BookSettings.showLayeredPicker(spec, opts)
     if doc_settings then
         table.insert(buttons, {
             {
-                text = dot(is_book_target) .. (is_group and _("For this group") or _("For this book")),
+                text = dot(is_book_target) .. BookSettings.forThisPlace(opts.scope),
                 callback = function()
                     if not is_book_target then setTarget("book") end
                 end,
@@ -2222,29 +2409,17 @@ function BookSettings.showLayeredPicker(spec, opts)
     if spec.rows then
         for _idx, row in ipairs(spec.rows(ctx)) do table.insert(buttons, row) end
     elseif is_book_target then
-        if is_group then
-            table.insert(buttons, {{
-                text = dot(book_val == nil) .. T(_("Not set (books follow global: %1)"), valueLabel(global_val)),
-                callback = function() pickBook(nil) end,
-            }})
-        else
-            -- G1: the raw value tells follow-global (nil) from a follow-group
-            -- marker; a followed group's value must not dot an option row too
-            local raw = doc_settings:readRaw(spec.key)
-            if spec.raw_book then raw = spec.raw_book(raw, doc_settings) end
-            table.insert(buttons, {{
-                text = dot(raw == nil) .. T(_("Follow global (%1)"), valueLabel(global_val)),
-                callback = function() pickBook(nil) end,
-            }})
-            for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings,
-                    document_path or (ui and ui.document and ui.document.file),
-                    spec.key, valueLabel, pickBook, dot)) do
-                table.insert(buttons, r)
-            end
-        end
-        local following = not is_group and BookSettings.followingGroup(doc_settings, spec.key) or nil
+        -- What the place can follow; a followed value never marks an option too
+        local rows, layer = BookSettings.followRows{
+            ds = doc_settings, path = document_path or (ui and ui.document and ui.document.file),
+            scope = opts.scope, key = spec.keys or spec.key, layer_of = spec.layer_of,
+            global = valueLabel(global_val), value_label = valueLabel,
+            folder_label = spec.folder_label and spec.folder_label(doc_settings, features),
+            pick = pickBook, dot = dot,
+        }
+        for _idx, r in ipairs(rows) do table.insert(buttons, r) end
         for _idx, o in ipairs(spec.book_options or spec.options) do
-            table.insert(buttons, optionRow(o, not following and book_val == o.value, pickBook))
+            table.insert(buttons, optionRow(o, layer == "own" and book_val == o.value, pickBook))
         end
     else
         for _idx, o in ipairs(spec.options) do
@@ -2297,7 +2472,8 @@ function BookSettings.imageStyleRowLabel(doc_settings, features)
             BookSettings.imageStyleLabel(BookSettings.globalImageStyle(features), features))
     end
     local label = BookSettings.imageStyleLabel(own, features)
-    return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_IMAGE_STYLE, label) or label
+    local layer, source = imageStyleLayer(doc_settings)
+    return layerLabel(layer, source, label) or label
 end
 
 --- Image style picker (For this book ↔ Global): the picture popup's Style
@@ -2311,7 +2487,6 @@ function BookSettings.showImageStylePicker(opts)
     opts = opts or {}
     local PromptWriter = require("koassistant.images.prompt_writer")
     local plugin = opts.plugin
-    local is_group = opts.scope == "group"
     local function saved()
         return plugin and plugin.settings and plugin.settings:readSetting("features") or {}
     end
@@ -2326,8 +2501,7 @@ function BookSettings.showImageStylePicker(opts)
         global = BookSettings.globalImageStyle,
         set_global = function(f, val) f.image_gen_style = val end,
         read_book = BookSettings.getImageStyle,
-        -- an older stored style that stands for a layout is no style
-        raw_book = function(raw) if styleThatIsALayout(raw) then return nil end return raw end,
+        layer_of = imageStyleLayer,
         set_book = BookSettings.writeImageStyle,
         value_label = function(v) return BookSettings.imageStyleLabel(v, saved()) end,
         bottom_rows = function(ctx)
@@ -2335,10 +2509,7 @@ function BookSettings.showImageStylePicker(opts)
             local words
             if ctx.is_book_target then
                 local style, custom = BookSettings.imageStyleOf(ctx.doc_settings)
-                if style == "custom" and (is_group
-                        or not BookSettings.followingGroup(ctx.doc_settings, BookSettings.KEY_IMAGE_STYLE)) then
-                    words = custom
-                end
+                if style == "custom" and imageStyleLayer(ctx.doc_settings) == "own" then words = custom end
             elseif BookSettings.globalImageStyle(ctx.features) == "custom" then
                 words = PromptWriter.cleanStyle(ctx.features.image_gen_style_custom)
             end
@@ -2353,7 +2524,7 @@ function BookSettings.showImageStylePicker(opts)
                     local to_book = ctx.is_book_target
                     ctx.closeDialog()
                     require("koassistant.images.image_options").askStyle({
-                        scope = to_book and (is_group and "group" or "book") or nil,
+                        scope = to_book and (opts.scope or "book") or nil,
                         current = words,
                         on_cancel = ctx.reopen,
                         on_save = function(text)
@@ -2387,7 +2558,8 @@ function BookSettings.imageLayoutRowLabel(doc_settings, features)
             BookSettings.imageLayoutLabel(BookSettings.globalImageLayout(features)))
     end
     local label = BookSettings.imageLayoutLabel(own)
-    return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_IMAGE_LAYOUT, label) or label
+    local layer, source = imageLayoutLayer(doc_settings)
+    return layerLabel(layer, source, label) or label
 end
 
 --- Image layout picker (For this book ↔ Global): the picture popup's Layout
@@ -2406,11 +2578,7 @@ function BookSettings.showImageLayoutPicker(opts)
         global = BookSettings.globalImageLayout,
         field = "image_gen_layout",
         read_book = BookSettings.getImageLayout,
-        -- an older stored style that stands for a layout is the book's layout
-        raw_book = function(raw, ds)
-            if raw ~= nil then return raw end
-            return olderLayout(ds)
-        end,
+        layer_of = imageLayoutLayer,
         set_book = BookSettings.writeImageLayout,
     }, opts)
 end
@@ -3356,24 +3524,31 @@ local function xrayPresetById(id)
     return nil
 end
 
---- The preset a book's (or a group's, or the global) dials amount to.
+-- The dials one pick of a preset sets, and those one pick of "What to track" does
+local PRESET_KEYS = { BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STATUS, BookSettings.KEY_XRAY_DEPTH }
+BookSettings.XRAY_PRESET_KEYS = PRESET_KEYS
+local TRACK_KEYS = { BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STATUS }
+
+-- A book's settings as its folders alone would have them (for the words of a
+-- "Follow folder" row that stands for several keys)
+local function foldersOnly(doc_settings)
+    return { readSetting = function(_self, key, default)
+        local v = BookSettings.folderValue(doc_settings, key)
+        if v == nil then return default end
+        return v
+    end }
+end
+
+--- The preset a book's (or a group's, a folder's, or the global) dials amount to.
 --- @return table|nil preset (nil = Custom), boolean own True when the book
----   sets at least one of the three dials itself (or follows a group for it)
+---   sets at least one of the three dials itself, or follows a group or its folder
+---   for it
 function BookSettings.resolveXrayPreset(doc_settings, features)
     local preset = BookSettings.xrayPresetFor(
         (BookSettings.resolveXrayCategories(doc_settings, features)),
         (BookSettings.resolveXrayStatus(doc_settings, features)),
         (BookSettings.resolveXrayDepth(doc_settings, features)))
-    local own = false
-    if doc_settings then
-        local read = type(doc_settings.readRaw) == "function" and doc_settings.readRaw
-            or doc_settings.readSetting
-        for _idx, key in ipairs({ BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STATUS,
-                BookSettings.KEY_XRAY_DEPTH }) do
-            if read(doc_settings, key) ~= nil then own = true end
-        end
-    end
-    return preset, own
+    return preset, BookSettings.layerOf(doc_settings, PRESET_KEYS) ~= nil
 end
 
 --- Row label for a preset state: its name, or "Custom".
@@ -3386,8 +3561,6 @@ end
 --- pick writes the three dials of the edited layer.
 --- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showXrayPresetPicker(opts)
-    local KEYS = { BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STATUS,
-        BookSettings.KEY_XRAY_DEPTH }
     local options = {}
     for _idx, p in ipairs(BookSettings.XRAY_PRESETS) do
         options[#options + 1] = { value = p.id, label = T(_("%1 (%2)"), p.label, p.desc) }
@@ -3401,6 +3574,10 @@ function BookSettings.showXrayPresetPicker(opts)
                 .. (now and "" or ("\n" .. _("Now: Custom (the dials match no preset).")))
         end,
         key = BookSettings.KEY_XRAY_CATEGORIES,
+        keys = PRESET_KEYS,
+        folder_label = function(ds, f)
+            return BookSettings.xrayPresetLabel((BookSettings.resolveXrayPreset(foldersOnly(ds), f)))
+        end,
         options = options,
         global = function(f)
             local p = BookSettings.resolveXrayPreset(nil, f)
@@ -3420,22 +3597,8 @@ function BookSettings.showXrayPresetPicker(opts)
             f.xray_default_depth = p.depth
         end,
         set_book = function(ds, val)
-            if val == nil then
-                for _idx, key in ipairs(KEYS) do ds:delSetting(key) end
-                return
-            end
-            if BookStore.isMarker(val) then
-                -- Follow a group: its marker on every dial the group sets, the
-                -- global default for the others
-                local gid = val[BookStore.MARKER_FIELD]
-                local BookGroups = require("koassistant.books.book_groups")
-                for _idx, key in ipairs(KEYS) do
-                    if BookGroups.getSetting(gid, key) ~= nil then
-                        ds:saveSetting(key, BookStore.marker(gid))
-                    else
-                        ds:delSetting(key)
-                    end
-                end
+            if val == nil or BookStore.isMarker(val) then
+                writeFollow(ds, PRESET_KEYS, val)
                 return
             end
             local p = xrayPresetById(val)
@@ -3449,7 +3612,7 @@ function BookSettings.showXrayPresetPicker(opts)
                 -- The group facade: one confirm for the three keys
                 ds:saveSettings(values, T(_("the X-Ray preset \"%1\""), p.label))
             else
-                for _idx, key in ipairs(KEYS) do ds:saveSetting(key, values[key]) end
+                for _idx, key in ipairs(PRESET_KEYS) do ds:saveSetting(key, values[key]) end
             end
         end,
         value_label = function(v)
@@ -3652,7 +3815,6 @@ function BookSettings.showXrayCategoriesPicker(opts)
     local is_global = opts.target == "global"
     local features = opts.plugin and opts.plugin.settings
         and opts.plugin.settings:readSetting("features") or {}
-    local is_group = opts.scope == "group"
     local doc_settings
     if not is_global then
         doc_settings = opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)
@@ -3660,14 +3822,6 @@ function BookSettings.showXrayCategoriesPicker(opts)
             if opts.on_close then opts.on_close() end
             return
         end
-    end
-    -- Explicit branch, never `is_global and X or Y`: with no global set,
-    -- X is nil and the fold would index the never-resolved doc_settings.
-    local raw
-    if is_global then
-        raw = features.xray_default_categories
-    else
-        raw = doc_settings:readSetting(BookSettings.KEY_XRAY_CATEGORIES)
     end
     -- Working checkbox set seeds from the EFFECTIVE selection (book mode
     -- follows the global while unset) so a toggle starts from what a build
@@ -3733,7 +3887,7 @@ function BookSettings.showXrayCategoriesPicker(opts)
         or (is_global and (opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)) ~= nil)
     if book_in_scope then
         buttons[#buttons + 1] = {
-            { text = dot(not is_global) .. (is_group and _("For this group") or _("For this book")),
+            { text = dot(not is_global) .. BookSettings.forThisPlace(opts.scope),
               callback = function()
                   if not is_global then return end
                   if dialog then UIManager:close(dialog); dialog = nil end
@@ -3754,39 +3908,26 @@ function BookSettings.showXrayCategoriesPicker(opts)
         }
     end
     if not is_global then
-        local raw_stored = doc_settings.readRaw and doc_settings:readRaw(BookSettings.KEY_XRAY_CATEGORIES) or raw
-        local global_label = BookSettings.xrayCategoriesLabel((BookSettings.resolveXrayCategories(nil, features)))
-        buttons[#buttons + 1] = {{ text = dot(raw_stored == nil)
-                .. (is_group and T(_("Not set (books follow global: %1)"), global_label)
-                    or T(_("Follow global (%1)"), global_label)),
-            callback = function()
-                -- "What to track" is one pick: the status block follows too
-                doc_settings:delSetting(BookSettings.KEY_XRAY_CATEGORIES)
-                doc_settings:delSetting(BookSettings.KEY_XRAY_STATUS)
+        local from_folders = foldersOnly(doc_settings)
+        for _idx, r in ipairs((BookSettings.followRows{
+            ds = doc_settings,
+            path = opts.document_path or (opts.ui and opts.ui.document and opts.ui.document.file),
+            scope = opts.scope, key = TRACK_KEYS,
+            global = BookSettings.xrayCategoriesLabel((BookSettings.resolveXrayCategories(nil, features))),
+            value_label = function(v) return BookSettings.xrayCategoriesLabel(v ~= "full" and v or nil) end,
+            folder_label = BookSettings.xrayTrackLabel(
+                (BookSettings.resolveXrayCategories(from_folders, features)),
+                (BookSettings.resolveXrayStatus(from_folders, features))),
+            -- "What to track" is one pick: the status block follows the same
+            -- way where a group or the folder sets it
+            pick = function(val)
+                writeFollow(doc_settings, TRACK_KEYS, val)
                 doc_settings:flush()
                 reshow()
-            end }}
-        if not is_group then
-            for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings,
-                    opts.document_path or (opts.ui and opts.ui.document and opts.ui.document.file),
-                    BookSettings.KEY_XRAY_CATEGORIES,
-                    function(v) return BookSettings.xrayCategoriesLabel(v ~= "full" and v or nil) end,
-                    function(m)
-                        doc_settings:saveSetting(BookSettings.KEY_XRAY_CATEGORIES, m)
-                        -- The status block follows the same group when the
-                        -- group sets it, and the global default otherwise
-                        local gid = type(m) == "table" and m[BookStore.MARKER_FIELD]
-                        if gid and require("koassistant.books.book_groups").getSetting(
-                                gid, BookSettings.KEY_XRAY_STATUS) ~= nil then
-                            doc_settings:saveSetting(BookSettings.KEY_XRAY_STATUS, BookStore.marker(gid))
-                        else
-                            doc_settings:delSetting(BookSettings.KEY_XRAY_STATUS)
-                        end
-                        doc_settings:flush()
-                        reshow()
-                    end, dot)) do
-                buttons[#buttons + 1] = r
-            end
+            end,
+            dot = dot,
+        })) do
+            buttons[#buttons + 1] = r
         end
     end
     -- B404: the four category sets that sat here (All categories, Characters
@@ -3833,8 +3974,8 @@ function BookSettings.showXrayCategoriesPicker(opts)
     -- category rows off the screen, so the picker had to be scrolled to reach
     -- the thing it exists for.
     local title = (is_global and _("What new X-Rays track (global)")
-            or is_group and _("What new X-Rays track (this group)")
-            or _("What new X-Rays track (this book)")) .. "\n"
+            or BookSettings.byPlace(opts.scope, _("What new X-Rays track (this book)"),
+                _("What new X-Rays track (this group)"), _("What new X-Rays track (this folder)"))) .. "\n"
         .. _("Applies to new builds and rebuilds. Fewer categories are faster and cheaper; without Current State every update is shorter.")
     dialog = ButtonDialog:new{
         title = title,
@@ -4158,6 +4299,14 @@ function BookSettings.show(opts)
                     on_close = function() BookSettings.show(opts) end,
                 })
             end })
+        -- The settings of the folder it lies in (B108)
+        local FolderUI = require("koassistant.books.folder_settings_ui")
+        addButton({ text = T(_("Folder: %1"), FolderUI.bookRowLabel(groups_file)),
+            callback = function()
+                closeDialog()
+                FolderUI.showForBook(groups_file, { plugin = plugin, ui = ui,
+                    on_close = function() BookSettings.show(opts) end })
+            end })
     end
     -- Image style (#132): the book's own look for its pictures, in place of
     -- the global Style; the same picker as the picture popup's Style button.
@@ -4176,15 +4325,11 @@ function BookSettings.show(opts)
             callback = function() sharedPicker(BookSettings.showPageHoldPicker) end })
     end
 
-    -- Sub-screen rows, each with that group's customized count (same non-nil
-    -- rule as the title's "(N customized)") so moved values stay findable from
-    -- the top screen.
+    -- Sub-screen rows, each with that group's customized count (as the title's
+    -- "(N customized)" is counted) so moved values stay findable from the top
+    -- screen.
     local function groupCount(keys)
-        local n = 0
-        for _i, k in ipairs(keys) do
-            if doc_settings:readSetting(k) ~= nil then n = n + 1 end
-        end
-        return n
+        return BookSettings.countCustomized(doc_settings, keys)
     end
     local function subScreenRow(label, n, show_fn)
         return {
@@ -4240,8 +4385,14 @@ function BookSettings.show(opts)
     if n_custom > 0 then
         addFullRow({ text = _("Reset book settings"), callback = function()
             local ConfirmBox = require("ui/widget/confirmbox")
+            local text = _("Reset all KOAssistant settings for this book to follow the global defaults?")
+            local _value, folder = BookSettings.folderValue(doc_settings, BookSettings.SIDECAR_KEYS)
+            if folder then
+                text = text .. "\n" .. T(_("What its folder %1 sets then counts for it."),
+                    require("koassistant.books.folder_settings").nameOf(folder))
+            end
             UIManager:show(ConfirmBox:new{
-                text = _("Reset all KOAssistant settings for this book to follow the global defaults?"),
+                text = text,
                 ok_text = _("Reset"),
                 ok_callback = function()
                     BookSettings.resetBook(doc_settings)
@@ -4607,7 +4758,9 @@ function BookSettings.showXrayConfig(opts)
     -- Preset for NEW X-Rays (B383): one tap for the three dials below it
     local preset_now, preset_own = BookSettings.resolveXrayPreset(doc_settings, features)
     table.insert(buttons, {{ text = T(_("New X-Ray preset: %1"),
-            preset_own and BookSettings.xrayPresetLabel(preset_now)
+            preset_own
+                and (BookSettings.followGroupLabel(doc_settings, PRESET_KEYS,
+                        BookSettings.xrayPresetLabel(preset_now)) or BookSettings.xrayPresetLabel(preset_now))
                 or T(_("Follow global (%1)"), BookSettings.xrayPresetLabel(preset_now))),
         callback = function()
             closeDialog()
@@ -4705,9 +4858,9 @@ function BookSettings.showXrayConfig(opts)
         end }})
 
     -- Checkpoint spacing (spacing slice): the sticky per-book override, edited
-    -- through the shared picker (P2 dots + reset). The recommendation falls
-    -- back to the formula default when this book isn't the open one (the
-    -- picker has no page count to size from).
+    -- through the shared picker. The recommendation falls back to the formula
+    -- default when this book isn't the open one (the picker has no page count to
+    -- size from).
     local sp_override = BookSettings.xraySpacingOverride(doc_settings)
     table.insert(buttons, {{ text = T(_("Checkpoint spacing: %1"),
             sp_override and (BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_SPACING,
@@ -4716,24 +4869,12 @@ function BookSettings.showXrayConfig(opts)
         callback = function()
             if not (plugin and plugin._showXraySpacingPicker) then return end
             closeDialog()
-            local cur
-            if open_here and plugin._xrayLadderSpacing then
-                cur = plugin:_xrayLadderSpacing()
-            else
-                cur = sp_override or require("koassistant.xray.xray_auto").ladderSpacingFor(nil)
-            end
             plugin:_showXraySpacingPicker{
-                current = cur,
-                override = sp_override,
+                ds = doc_settings,
+                path = opts.document_path or (ui and ui.document and ui.document.file),
                 title = _("Checkpoint spacing for this book:"),
-                on_pick = function(s)
-                    doc_settings:saveSetting(BookSettings.KEY_XRAY_SPACING, s)
-                    doc_settings:flush()
-                    syncConfig()
-                    BookSettings.showXrayConfig(opts)
-                end,
-                on_reset = function()
-                    doc_settings:saveSetting(BookSettings.KEY_XRAY_SPACING, nil)
+                on_pick = function(val)
+                    doc_settings:saveSetting(BookSettings.KEY_XRAY_SPACING, val)
                     doc_settings:flush()
                     syncConfig()
                     BookSettings.showXrayConfig(opts)
@@ -4979,13 +5120,9 @@ function BookSettings.showPrivacyConfig(opts)
             if book_tab then
                 local key = BookSettings.PRIVACY_KEY_OF_KIND[kind]
                 local v = ds:readSetting(key)
-                if BookSettings.followingGroup(ds, key) then
-                    label = BookSettings.followGroupLabel(ds, key,
-                        v == true and _("Allow") or v == false and _("Never") or global_label)
-                elseif v == true then
-                    label = _("Allow")
-                elseif v == false then
-                    label = _("Never")
+                if type(v) == "boolean" then
+                    label = v and _("Allow") or _("Never")
+                    label = BookSettings.followGroupLabel(ds, key, label) or label
                 else
                     label = T(_("Follow global (%1)"), global_label)
                 end
@@ -5004,7 +5141,7 @@ function BookSettings.showPrivacyConfig(opts)
         -- The rules, spelled out (device note 2026-08-13; the model of 2026-10-14)
         row(_("How this works…"), function()
             UIManager:show(require("ui/widget/infomessage"):new{
-                text = _("Each kind of data has a value for all books (the Global tab, also Settings → Privacy & Data), and a book can have its own (For this book), or follow a group's (Group Settings → Privacy & Data). Ask means KOAssistant asks the first time an action wants it, and \"Allow for this book\" in that question sets Allow here. Never wins over everything, trusted providers included. Allow lets the data go without a question; actions still take only the kinds they declare. Allowing annotation notes allows highlights; Never for highlights is Never for notes.\n\nBook info is not asked: it is what the AI is told about the book with every request (the title, the author, your position). None sends nothing that names the book."),
+                text = _("Each kind of data has a value for all books (the Global tab, also Settings → Privacy & Data), and a book can have its own (For this book), or follow a group's (Group Settings → Privacy & Data) or its folder's (Folder Settings → Privacy & Data). Ask means KOAssistant asks the first time an action wants it, and \"Allow for this book\" in that question sets Allow here. Never wins over everything, trusted providers included. Allow lets the data go without a question; actions still take only the kinds they declare. Allowing annotation notes allows highlights; Never for highlights is Never for notes.\n\nBook info is not asked: it is what the AI is told about the book with every request (the title, the author, your position). None sends nothing that names the book."),
             })
         end)
         return out
@@ -5360,7 +5497,8 @@ function BookSettings.showLanguageConfig(opts)
     local ui = opts.ui
     local on_close = opts.on_close
 
-    local is_group = opts.scope == "group"
+    -- a book's own screen, not a group's or a folder's for its books
+    local for_book = opts.scope ~= "group" and opts.scope ~= "folder"
     local doc_settings = opts.doc_settings or resolveDocSettings(ui, opts.document_path)
     if not doc_settings then return end
     local book_path = opts.document_path or (ui and ui.document and ui.document.file)
@@ -5391,7 +5529,8 @@ function BookSettings.showLanguageConfig(opts)
                     is_enter_default = true,
                     callback = function()
                         local v = input:getInputText()
-                        doc_settings:saveSetting(key, (v ~= "" and v) or nil)
+                        if v == "" then v = BookSettings.globalPick(doc_settings, key) end
+                        doc_settings:saveSetting(key, v)
                         doc_settings:flush()
                         syncConfig()
                         UIManager:close(input)
@@ -5402,6 +5541,16 @@ function BookSettings.showLanguageConfig(opts)
         }
         UIManager:show(input)
         input:onShowKeyboard()
+    end
+
+    -- (an empty value of an older version is no pick)
+    local function layerOf(ds, key)
+        if ds:readSetting(key) == "" then return nil end
+        return BookSettings.layerOf(ds, key)
+    end
+    local function followRows(key, global_display, value_label, pick)
+        return BookSettings.followRows{ ds = doc_settings, path = book_path, scope = opts.scope, key = key,
+            global = global_display, value_label = value_label, pick = pick, dot = dot, layer_of = layerOf }
     end
 
     -- Language picker for one key: Follow global / each language / Custom… / Cancel.
@@ -5416,21 +5565,9 @@ function BookSettings.showLanguageConfig(opts)
             UIManager:close(picker)
             BookSettings.showLanguageConfig(opts)
         end
-        local following = not is_group and BookSettings.followingGroup(doc_settings, key) or nil
-        local rows = {
-            {{ text = dot((cur == nil or cur == "") and not following)
-                    .. (is_group and T(_("Not set (books follow global: %1)"), global_display)
-                        or T(_("Follow global (%1)"), global_display)),
-                callback = function() setVal(nil) end }},
-        }
-        if not is_group then
-            for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings, book_path, key,
-                    Languages.getDisplay, setVal, dot)) do
-                table.insert(rows, r)
-            end
-        end
+        local rows, layer = followRows(key, global_display, Languages.getDisplay, setVal)
         for _i, id in ipairs(Languages.getAllIds()) do
-            table.insert(rows, {{ text = dot(not following and cur == id) .. Languages.getDisplay(id),
+            table.insert(rows, {{ text = dot(layer == "own" and cur == id) .. Languages.getDisplay(id),
                 callback = function() setVal(id) end }})
         end
         table.insert(rows, {{ text = _("Custom…"),
@@ -5451,7 +5588,8 @@ function BookSettings.showLanguageConfig(opts)
     local function showTextLangPicker()
         closeDialog()
         local key = BookSettings.KEY_TEXT_LANG
-        local dialog_title = is_group and _("Book text language (this group)") or _("Book text language (this book)")
+        local dialog_title = BookSettings.byPlace(opts.scope, _("Book text language (this book)"),
+            _("Book text language (this group)"), _("Book text language (this folder)"))
         local cur = doc_settings:readSetting(key)
         local picker
         local function setVal(v)
@@ -5461,26 +5599,15 @@ function BookSettings.showLanguageConfig(opts)
             UIManager:close(picker)
             BookSettings.showLanguageConfig(opts)
         end
-        local following = not is_group and BookSettings.followingGroup(doc_settings, key) or nil
         local function valueLabel(v) return BookSettings.textLanguageLabel(v, metadata_language) end
-        local rows = {
-            {{ text = dot((cur == nil or cur == "") and not following)
-                    .. (is_group and T(_("Not set (books follow global: %1)"), global_text_label)
-                        or T(_("Follow global (%1)"), global_text_label)),
-                callback = function() setVal(nil) end }},
-        }
-        if not is_group then
-            for _idx, r in ipairs(BookSettings.groupFollowRows(doc_settings, book_path, key,
-                    valueLabel, setVal, dot)) do
-                table.insert(rows, r)
-            end
-        end
-        table.insert(rows, {{ text = dot(not following and cur == "off") .. _("Off (say nothing about the language)"),
+        local rows, layer = followRows(key, global_text_label, valueLabel, setVal)
+        local own = layer == "own"
+        table.insert(rows, {{ text = dot(own and cur == "off") .. _("Off (say nothing about the language)"),
             callback = function() setVal("off") end }})
-        table.insert(rows, {{ text = dot(not following and cur == "metadata") .. valueLabel("metadata"),
+        table.insert(rows, {{ text = dot(own and cur == "metadata") .. valueLabel("metadata"),
             callback = function() setVal("metadata") end }})
         for _i, id in ipairs(Languages.getAllIds()) do
-            table.insert(rows, {{ text = dot(not following and cur == id) .. Languages.getDisplay(id),
+            table.insert(rows, {{ text = dot(own and cur == id) .. Languages.getDisplay(id),
                 callback = function() setVal(id) end }})
         end
         table.insert(rows, {{ text = _("Custom…"),
@@ -5499,14 +5626,10 @@ function BookSettings.showLanguageConfig(opts)
     -- P4: follow-global rows carry the effective global value
     local function langLabel(key, v, global_display)
         if v == nil or v == "" then
-            if is_group then return T(_("Not set (books follow global: %1)"), global_display) end
-            return T(_("Follow global (%1)"), global_display)
+            return globalRowText(opts.scope, BookSettings.folderValue(doc_settings, key) ~= nil, global_display)
         end
         return BookSettings.followGroupLabel(doc_settings, key, Languages.getDisplay(v))
             or Languages.getDisplay(v)
-    end
-    local function scoped(book_title, group_title)
-        return is_group and group_title or book_title
     end
 
     -- Effective global target languages (for the "Follow global (X)" hints).
@@ -5534,8 +5657,9 @@ function BookSettings.showLanguageConfig(opts)
     -- With Answer in the Book's Language on, following global answers a book in its own
     -- language when that is one of Your Languages: the row names what this book gets and
     -- says where it comes from ("Follow global (Arabic)" read as if the global language
-    -- were Arabic). A group has no one language, so its row keeps the primary.
-    if not is_group and features.answer_in_book_language == true then
+    -- were Arabic). A group has no one language, and neither has a folder, so
+    -- their row keeps the primary.
+    if for_book and features.answer_in_book_language == true then
         local book_response = BookSettings.responseLanguageFor(nil, true, function()
                 return BookSettings.bookLanguage(doc_settings, book_path, ui)
             end, features.interaction_languages or features.user_languages)
@@ -5552,23 +5676,26 @@ function BookSettings.showLanguageConfig(opts)
         {{ text = T(_("AI response language: %1"), langLabel(BookSettings.KEY_RESPONSE_LANG, cur_r, response_display)),
             callback = function()
                 showLangPicker(BookSettings.KEY_RESPONSE_LANG,
-                    scoped(_("AI response language (this book)"), _("AI response language (this group)")), response_display)
+                    BookSettings.byPlace(opts.scope, _("AI response language (this book)"),
+                        _("AI response language (this group)"), _("AI response language (this folder)")), response_display)
             end }},
         {{ text = T(_("Translation language: %1"), langLabel(BookSettings.KEY_TRANSLATION_LANG, cur_t, gdisp(global_trans))),
             callback = function()
                 showLangPicker(BookSettings.KEY_TRANSLATION_LANG,
-                    scoped(_("Translation language (this book)"), _("Translation language (this group)")), gdisp(global_trans))
+                    BookSettings.byPlace(opts.scope, _("Translation language (this book)"),
+                        _("Translation language (this group)"), _("Translation language (this folder)")), gdisp(global_trans))
             end }},
         {{ text = T(_("Dictionary language: %1"), langLabel(BookSettings.KEY_DICTIONARY_LANG, cur_d, gdisp(global_dict))),
             callback = function()
                 showLangPicker(BookSettings.KEY_DICTIONARY_LANG,
-                    scoped(_("Dictionary language (this book)"), _("Dictionary language (this group)")), gdisp(global_dict))
+                    BookSettings.byPlace(opts.scope, _("Dictionary language (this book)"),
+                        _("Dictionary language (this group)"), _("Dictionary language (this folder)")), gdisp(global_dict))
             end }},
         {{ text = T(_("Book text language: %1"), (function()
                 local cur_x = doc_settings:readSetting(BookSettings.KEY_TEXT_LANG)
                 if cur_x == nil or cur_x == "" then
-                    if is_group then return T(_("Not set (books follow global: %1)"), global_text_label) end
-                    return T(_("Follow global (%1)"), global_text_label)
+                    return globalRowText(opts.scope,
+                        BookSettings.folderValue(doc_settings, BookSettings.KEY_TEXT_LANG) ~= nil, global_text_label)
                 end
                 local own = BookSettings.textLanguageLabel(cur_x, metadata_language)
                 return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_TEXT_LANG, own) or own
@@ -5580,9 +5707,9 @@ function BookSettings.showLanguageConfig(opts)
         end }},
     }
 
-    -- Who translates, for this book (a group holds no such value): right under
-    -- the translation language it goes with
-    if not is_group then
+    -- Who translates, for this book (a group and a folder hold no such value):
+    -- right under the translation language it goes with
+    if for_book then
         local own_engine = doc_settings:readSetting(BookSettings.KEY_TRANSLATE_ENGINE)
         local engine_label
         if own_engine == "ai" or own_engine == "machine" then
@@ -5601,7 +5728,8 @@ function BookSettings.showLanguageConfig(opts)
             end }})
     end
 
-    dialog = ButtonDialog:new{ title = scoped(_("Languages (this book)"), _("Languages (this group)")), buttons = buttons,
+    dialog = ButtonDialog:new{ title = BookSettings.byPlace(opts.scope, _("Languages (this book)"),
+            _("Languages (this group)"), _("Languages (this folder)")), buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
     UIManager:show(dialog)
 end
