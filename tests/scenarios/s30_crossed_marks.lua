@@ -3,7 +3,7 @@ The crossed-out marks beside an action's name (B920) on KOReader's real fonts
 and text widgets.
 
 A mark after an action's name says what a tap will use; crossed out, it says
-the thing was asked for and this tap will not do it. The crossed copies are
+the action needs the thing and cannot have it here. The crossed copies are
 glyphs of a small font of the plugin's own, put at the end of KOReader's
 fallback fonts at run time. The unit tests hold the rule and the font's file;
 this holds what they cannot:
@@ -16,8 +16,11 @@ this holds what they cannot:
     character no font has (its box now comes from our font, the last one)
     keeps its room, and a face that had looked through all of KOReader's fonts
     finds ours;
-  * the input window's buttons follow its chips at once, and the highlight
-    menu and Quick Actions cross out only what stops an action.
+  * the input window's buttons follow its chips at once: a chip that is on
+    marks the actions that take it, and crosses out nothing;
+  * the window, the highlight menu, Quick Actions and the lists that name
+    actions cross out only what stops an action, and an action has the same
+    marks in all of them.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -129,14 +132,34 @@ says("the marks on, every chip off: nothing is crossed out", {
 S.check(#Font.fallbacks == own_fonts, "and the font is still not needed")
 S.shot("window_chips_off")
 
--- ── The Web chip tapped on: the buttons say at once who takes it ────────────
+-- ── The window's chips: a mark where the action takes it, else nothing ──────
 
 S.tap({ "^🌐 OFF" })
-says("the Web chip on: who searches, and who does not", {
-    ["ELI5"] = X.web, ["Elaborate"] = X.web, ["Explain"] = X.web, ["Summarize"] = X.web, ["Translate"] = X.web,
-    ["Explain in Context"] = MARKS.book_text .. X.web,
+says("the Web chip on: who searches, and no mark on who does not", {
+    ["ELI5"] = "", ["Elaborate"] = "", ["Explain"] = "", ["Summarize"] = "", ["Translate"] = "",
+    ["Explain in Context"] = MARKS.book_text,
     ["Connect"] = MARKS.web, ["Fact Check"] = MARKS.web, ["AI Wiki"] = MARKS.web, ["Counterpoint"] = MARKS.web })
 S.shot("window_web_on")
+S.tap({ "^🔍 OFF" })
+says("Text on too: who can search the book", {
+    ["Explain"] = "", ["Connect"] = MARKS.web, ["Fact Check"] = MARKS.web,
+    ["Explain in Context"] = MARKS.book_search })
+S.shot("window_web_and_text_on")
+S.tap({ "^⚡ OFF" })
+says("and Quick: who takes the preset, which turns the search of the book off", {
+    ["ELI5"] = MARKS.quick, ["Explain"] = MARKS.quick, ["Explain in Context"] = MARKS.book_text .. MARKS.quick,
+    ["Translate"] = "", ["Summarize"] = "", ["Fact Check"] = MARKS.web })
+S.shot("window_all_on")
+S.check(#Font.fallbacks == own_fonts, "nothing is crossed out whatever is on: the font is still not needed")
+
+-- ── An action that always searches, at a provider that cannot ───────────────
+
+S.closeAll()
+W.features({ provider = "mistral", api_keys = { mistral = "sk-scenario-not-a-key" }, enable_web_search = true })
+openWindow()
+says("a provider without web search: what always searches is crossed out, and nothing else", {
+    ["Fact Check"] = X.web, ["Connect"] = "", ["Explain"] = "" })
+S.shot("window_no_web")
 S.check(#Font.fallbacks == own_fonts + 1 and Font.fallbacks[#Font.fallbacks]:match("([^/]+)$") == OURS,
     "the marks' font stands after KOReader's own, once")
 -- KOReader's releases put their fonts folder before every name they are given, a
@@ -148,7 +171,7 @@ S.check(pcall(require("ffi/freetype").newFaceSize, require("fontlist").fontdir .
 do
     local shaped
     for _idx, b in ipairs(S.buttons()) do
-        local label = b.text == "Explain " .. X.web and b.button.label_widget
+        local label = b.text == "Fact Check " .. X.web and b.button.label_widget
         if label and label._xshaping then shaped = fontsOf(label) end
     end
     S.check(shaped ~= nil and shaped[#shaped] == OURS, "the button on the screen draws the crossed mark from it: "
@@ -191,36 +214,65 @@ do
     S.check(fontsOf(found)[1] == OURS, "a face that had looked through every font finds the new one")
 end
 
--- ── The other chips ─────────────────────────────────────────────────────────
+-- ── The menus and the lists: the same marks for the same action ─────────────
 
-S.tap({ "^🌐 ON" })
-says("the Web chip off again: nothing crossed out", { ["Explain"] = "", ["Translate"] = "", ["Connect"] = "" })
-S.tap({ "^🔍 OFF" })
-says("Tools on: who can search the book", {
-    ["Explain"] = X.book_search, ["Connect"] = X.book_search, ["Fact Check"] = MARKS.web .. X.book_search,
-    ["Explain in Context"] = MARKS.book_search })
-S.shot("window_tools_on")
-S.tap({ "^🔍 ON" })
-S.tap({ "^⚡ OFF" })
-says("Quick on: who takes the preset", {
-    ["ELI5"] = MARKS.quick, ["Explain"] = MARKS.quick, ["Explain in Context"] = MARKS.book_text .. MARKS.quick,
-    ["Translate"] = X.quick, ["Summarize"] = X.quick, ["Fact Check"] = MARKS.web .. X.quick })
-S.shot("window_quick_on")
 S.closeAll()
-
--- ── The menus: only what stops an action ────────────────────────────────────
-
-W.features({ enable_web_search = true })
+W.features({ provider = "anthropic", enable_book_tools = true })
 openMenu()
-says("the highlight menu with web search on for all books: no chip beside it, nothing crossed out", {
+says("the highlight menu with web search on for all books: nothing crossed out", {
     ["Explain"] = "", ["Quick Explain"] = "", ["Summarize"] = "", ["Quick Define"] = "" })
-
--- web search at a provider that has none: an action that always searches
-W.features({ provider = "mistral", api_keys = { mistral = "sk-scenario-not-a-key" } })
-openWindow()
-says("a provider without web search: an action that always searches is crossed out, the others asked for nothing", {
-    ["Fact Check"] = X.web, ["Connect"] = "", ["Explain"] = "" })
-S.closeAll()
+do
+    local AS = S.plugin.action_service
+    for _idx, id in ipairs({ "explain_in_context", "connect", "fact_check" }) do
+        if not AS:isInHighlightMenu(id) then AS:addToHighlightMenu(id) end
+    end
+    local function nameAndMarks(text)
+        for _idx, name in ipairs({ "Explain in Context", "Connect", "Fact Check", "Summarize" }) do
+            local at, to = text:find(name, 1, true)
+            -- (a tick, a place and a star may stand before the name, more words after the marks)
+            if at and not text:sub(1, at - 1):find("%a") then
+                return name, (text:sub(to + 1):match("^ ([\194-\244][\128-\244]*)") or "")
+            end
+        end
+    end
+    local function gather(texts)
+        local out = {}
+        for _idx, t in ipairs(texts) do
+            local name, found = nameAndMarks(type(t) == "string" and t or "")
+            if name and out[name] == nil then out[name] = found end
+        end
+        return out
+    end
+    local function rows(items)
+        local texts = {}
+        for _idx, item in ipairs(items or {}) do texts[#texts + 1] = item.text end
+        return texts
+    end
+    openMenu()
+    local menu = gather(S.texts())
+    S.tap({ "^Chat/Action" })
+    local places = { ["the chat window"] = gather(S.texts()) }
+    S.closeAll()
+    for place, open in pairs({ ["Manage Actions"] = "showPromptsManager", ["the menu's editor"] = "showHighlightMenuManager" }) do
+        S.plugin[open](S.plugin)
+        S.settle()
+        places[place] = gather(rows(S.top().item_table))
+        S.closeAll()
+    end
+    places["the bypass picker"] = gather(rows(S.plugin:buildHighlightBypassActionMenu()))
+    S.check(menu["Explain in Context"] == MARKS.book_search and menu["Connect"] == MARKS.web
+        and menu["Fact Check"] == MARKS.web and menu["Summarize"] == "",
+        "the highlight menu, Web and Text on for all books: a search of the book, the web, the web, nothing")
+    for place, there in pairs(places) do
+        local wrong = {}
+        for name, marks_there in pairs(menu) do
+            if there[name] ~= marks_there then
+                wrong[#wrong + 1] = name .. " \"" .. tostring(there[name]) .. "\", the menu \"" .. marks_there .. "\""
+            end
+        end
+        S.check(#wrong == 0, place .. " gives the four the same marks" .. (#wrong > 0 and (": " .. table.concat(wrong, "; ")) or ""))
+    end
+end
 
 W.features({ provider = "anthropic", enable_book_text_extraction = "never" })
 S.plugin:onKOAssistantQuickActions()
@@ -236,7 +288,7 @@ W.features({ enable_book_text_extraction = true })
 S.plugin:onKOAssistantBookChat()
 S.settle()
 says("the book's window with web search on: with the book's text to read they do not search", {
-    ["Key Arguments"] = MARKS.book_text .. X.web, ["Extract Key Insights"] = MARKS.book_text .. X.web,
+    ["Key Arguments"] = MARKS.book_text, ["Extract Key Insights"] = MARKS.book_text,
     ["About"] = MARKS.web, ["Reviews"] = MARKS.web })
 S.shot("book_window_web_on")
 S.closeAll()
@@ -245,7 +297,7 @@ S.plugin:onKOAssistantBookChat()
 S.settle()
 says("and in Research Mode they do", {
     ["Key Arguments"] = MARKS.book_text .. MARKS.web, ["Extract Key Insights"] = MARKS.book_text .. MARKS.web,
-    ["Discussion Questions"] = MARKS.book_text .. X.web })
+    ["Discussion Questions"] = MARKS.book_text })
 S.shot("book_window_research")
 S.closeAll()
 

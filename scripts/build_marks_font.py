@@ -43,13 +43,17 @@ MARKS = [
     ("quick", 0x26A1, 0x10E009),
 ]
 
-# The look (picked from pictures, 2026-12-22): the mark at full size, a bar
-# from its upper left to its lower right, and the mark's own lines cut away
-# beside the bar, so that the bar stands free at button size. In parts of the
-# mark's larger side.
+# The look: the mark at full size, a bar from its lower left to its upper
+# right, and the mark's own lines cut away beside the bar, so that the bar
+# stands free at button size. In parts of the mark's larger side.
 BAR = 0.095
 GAP = 0.13
 OVERSHOOT = 1.04
+# The other way, from the upper left to the lower right, for a mark whose own
+# strokes rise with the bar: beside them it would be one stroke more. (The
+# magnifying glass is why the bar rises: its handle falls to the right, and a
+# bar along the handle took it away.)
+FALLING = {"quick"}
 
 # The box for a character that no font has. KOReader draws it from the LAST of
 # its fallback fonts, which is this one from the moment it is registered: a
@@ -62,9 +66,9 @@ NOTDEF = (0.600, 0.034, 0.566, -0.071, 0.750, 0.034)
 FAMILY = "KOAssistant Marks"
 
 
-def bar(cx, cy, length, thick):
-    """A straight bar through (cx, cy), falling to the right at 45 degrees."""
-    a = math.radians(-45)
+def bar(cx, cy, length, thick, falling):
+    """A straight bar through (cx, cy) at 45 degrees, rising to the right (or falling)."""
+    a = math.radians(-45 if falling else 45)
     ux, uy = math.cos(a), math.sin(a)          # along the bar
     vx, vy = -uy, ux                            # across it
     h, t = length / 2.0, thick / 2.0
@@ -78,15 +82,15 @@ def bar(cx, cy, length, thick):
     return path
 
 
-def crossed_out(glyph_set, name, box):
+def crossed_out(glyph_set, name, box, falling):
     x_min, y_min, x_max, y_max = box
     cx, cy = (x_min + x_max) / 2.0, (y_min + y_max) / 2.0
     w, h = x_max - x_min, y_max - y_min
     size, length = max(w, h), math.hypot(w, h) * OVERSHOOT
     whole = Path()
     glyph_set[name].draw(whole.getPen(glyphSet=glyph_set))
-    result = op(whole, bar(cx, cy, length, size * (BAR + GAP)), PathOp.DIFFERENCE, clockwise=True)
-    result = op(result, bar(cx, cy, length, size * BAR), PathOp.UNION, clockwise=True)
+    result = op(whole, bar(cx, cy, length, size * (BAR + GAP), falling), PathOp.DIFFERENCE, clockwise=True)
+    result = op(result, bar(cx, cy, length, size * BAR, falling), PathOp.UNION, clockwise=True)
     pen = TTGlyphPen(None)
     result.draw(pen)
     return pen.glyph()
@@ -125,7 +129,7 @@ def main():
     made = {}
     for mark, _emoji, _to in MARKS:
         g = glyf[names[mark]]
-        made[mark] = crossed_out(glyph_set, names[mark], (g.xMin, g.yMin, g.xMax, g.yMax))
+        made[mark] = crossed_out(glyph_set, names[mark], (g.xMin, g.yMin, g.xMax, g.yMax), mark in FALLING)
     for mark, glyph in made.items():
         glyf[names[mark]] = glyph
         glyph.recalcBounds(glyf)

@@ -92,7 +92,7 @@ end)
 TestRunner:test("web search: an action that follows the reader's value shows the same mark, no parentheses", function()
     TestRunner:eq(DT({ text = "A" }, IND, { effective_web_search = true }), "A 🌐")
     TestRunner:eq(DT({ text = "A" }, IND, { effective_web_search = false }), "A")
-    -- a list that only names actions: the setting for all books
+    -- no state handed in: the setting for all books
     TestRunner:eq(DT({ text = "A" }, { enable_data_access_indicators = true, enable_web_search = true }), "A 🌐")
     TestRunner:eq(DT({ text = "A" }, IND), "A")
 end)
@@ -124,7 +124,7 @@ TestRunner:test("the book: the search's mark where a tap searches, else the text
         use_summary_cache = true, source_selection = true, smart_retrieval = true }
     TestRunner:eq(DT(in_context, IND, { book_search = true }), "Explain in Context 🔍")
     TestRunner:eq(DT(in_context, IND, { book_search = false }), "Explain in Context 📄")
-    TestRunner:eq(DT(in_context, IND), "Explain in Context 📄", "a list that only names actions")
+    TestRunner:eq(DT(in_context, IND), "Explain in Context 📄", "no state handed in")
     -- its search is the run's default, with a question first where the text
     -- is on Ask (B974): the silent gather's fact decides nothing for it
     TestRunner:eq(DT(in_context, IND, { book_search = false, book_gather = true }), "Explain in Context 📄")
@@ -211,7 +211,7 @@ end)
 TestRunner:test("a kind Privacy & Data holds back carries no mark", function()
     local all = { text = "A", use_book_text = true, use_highlights = true, use_annotations = true,
         use_notebook = true, use_library = true, use_advanced_stats = true }
-    TestRunner:eq(DT(all, IND), "A 📄📝📓📚📊", "a list that only names actions: what the action is built to use")
+    TestRunner:eq(DT(all, IND), "A 📄📝📓📚📊", "no state handed in: what the action is built to use")
     local every = { book_text = true, highlights = true, annotations = true, notebook = true,
         book_list = true, habits = true }
     TestRunner:eq(DT(all, IND, { usable = every }), "A 📄📝📓📚📊")
@@ -303,17 +303,18 @@ TestRunner:test("the input window's book mark is the source popup's own default"
 end)
 
 -- ── The crossed-out marks (B920) ────────────────────────────────────────────
--- A mark crossed out says: asked for, and this tap will not do it. Four cases,
--- after the marks of what the tap does use; never in a list that only names
--- actions, and never an empty box where the glyphs cannot be drawn.
+-- A mark crossed out says: the action needs this and cannot have it here. Two
+-- cases, a refused tap and a web search nothing here can do; nothing else is
+-- crossed out, whatever is switched on. Never an empty box where the glyphs
+-- cannot be drawn.
 
 TestRunner:test("crossed out: refused, because the data it needs is on Never", function()
     local xray = { text = "X-Ray", context = "book", use_book_text = true, use_highlights = true,
         requires = { "book_text" }, accept_quick_answer = true }
-    local never = { usable = { book_text = false }, effective_web_search = true, quick_on = true, tools_on = true }
+    local never = { usable = { book_text = false }, effective_web_search = true, quick_on = true }
     TestRunner:eq(DT(xray, IND, never), "X-Ray " .. X.book_text, "that kind alone: nothing is sent, so nothing else is said")
     TestRunner:eq(DT(xray, IND, { usable = { book_text = true } }), "X-Ray 📄🔖", "on Ask or Allow the run goes")
-    TestRunner:eq(DT(xray, IND), "X-Ray 📄🔖", "a list that only names actions says what it is built to use")
+    TestRunner:eq(DT(xray, IND), "X-Ray 📄🔖", "no state handed in: what it is built to use")
     TestRunner:eq(DT({ text = "N", requires = { "highlights" }, use_annotations = true }, IND,
         { usable = { highlights = false, annotations = false } }), "N " .. X.highlights)
     TestRunner:eq(DT({ text = "L", requires = { "library" }, use_library = true }, IND,
@@ -326,73 +327,58 @@ TestRunner:test("crossed out: refused, because the data it needs is on Never", f
         { usable = { book_text = false } }), "R 🔖")
 end)
 
-TestRunner:test("crossed out: what the Quick preset turns off for an action that takes it", function()
-    local follows = { text = "A", accept_quick_answer = true }
-    local quick = { quick_on = true, quick_web_strip = true, effective_web_search = true }
-    TestRunner:eq(DT(follows, IND, quick), "A ⚡" .. X.web, "what it uses first, then what it does not")
-    TestRunner:eq(DT(follows, IND, { quick_on = true, quick_web_strip = true, effective_web_search = false }), "A ⚡",
-        "web search is off anyway: nothing was asked for")
-    TestRunner:eq(DT(follows, IND, { quick_on = true, quick_web_strip = false, effective_web_search = true }), "A 🌐⚡",
-        "a preset that leaves web search alone")
-    -- the search of the book: the text goes in its place, and the search is crossed out
-    -- where Tools is switched on
-    local searches = { text = "E", context = "highlight", use_book_text = true, source_selection = true,
-        smart_retrieval = true, accept_quick_answer = true }
-    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true, tools_on = true }),
-        "E 📄⚡" .. X.book_search)
-    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true }), "E 📄⚡",
-        "a menu, where the search is the default and Tools is off: nobody asked for it")
-end)
-
-TestRunner:test("crossed out: a chip that is on in the window, and that the action does not take", function()
-    local never_web = { text = "Explain", context = "highlight", enable_web_search = false }
-    local window = { chips = true, effective_web_search = true }
-    TestRunner:eq(DT(never_web, IND, window), "Explain " .. X.web)
-    TestRunner:eq(DT(never_web, IND, { effective_web_search = true }), "Explain",
-        "a menu has no chips: a setting for all books says nothing there")
-    TestRunner:eq(DT(never_web, IND, { chips = true, effective_web_search = false }), "Explain", "the chip is off")
-    -- Tools: an action that has the book by its text is not crossed out for the search
-    TestRunner:eq(DT(never_web, IND, { chips = true, tools_on = true }), "Explain " .. X.book_search)
-    TestRunner:eq(DT({ text = "K", context = "book", use_book_text = true }, IND, { chips = true, tools_on = true }), "K 📄")
-    -- Quick
-    TestRunner:eq(DT(never_web, IND, { chips = true, quick_on = true }), "Explain " .. X.quick)
-    TestRunner:eq(DT({ text = "T", accept_quick_answer = true }, IND, { chips = true, quick_on = true }), "T ⚡")
-    TestRunner:eq(DT({ text = "S", accept_quick_answer = true, use_response_caching = true }, IND,
-        { chips = true, quick_on = true }), "S " .. X.quick, "one that saves a result does not take the preset")
-    -- all three on, with the preset leaving Web and Tools as they are
-    TestRunner:eq(DT(never_web, IND, { chips = true, quick_on = true, tools_on = true, effective_web_search = true }),
-        "Explain " .. X.book_search .. X.web .. X.quick, "the marks' own order")
-    -- under the preset the Web and Tools chips read off: nothing is on there to refuse
-    TestRunner:eq(DT(never_web, IND, { chips = true, quick_on = true, tools_on = true, effective_web_search = true,
-        quick_web_strip = true, quick_tools_strip = true }), "Explain " .. X.quick)
-    -- a button that sends no request of its own follows no chip
-    local all_on = { chips = true, quick_on = true, tools_on = true, effective_web_search = true }
+-- Until 2026-12-24 a chip of the chat window that was on and that an action
+-- does not take was crossed out on its button, and so was what the Quick
+-- preset turns off: with Web and Text on, the window's ten buttons carried
+-- twenty marks, fifteen of them crossed out (the maintainer that day: "a glut
+-- of icons", "maybe it should be mostly positive, and negative when something
+-- the action wants is not available").
+TestRunner:test("not crossed out: whatever is switched on and the action does not take", function()
+    local all_on = { quick_on = true, book_search = true, effective_web_search = true }
+    local plain = { text = "Explain", context = "highlight", enable_web_search = false }
+    TestRunner:eq(DT(plain, IND, all_on), "Explain", "it takes none of the three: no mark")
+    TestRunner:eq(DT({ text = "Connect", context = "highlight" }, IND, all_on), "Connect 🌐")
+    TestRunner:eq(DT({ text = "T", accept_quick_answer = true, enable_web_search = false }, IND, all_on), "T ⚡")
+    TestRunner:eq(DT({ text = "S", accept_quick_answer = true, use_response_caching = true, enable_web_search = false },
+        IND, all_on), "S", "one that saves a result does not take the preset")
+    TestRunner:eq(DT({ text = "K", context = "book", use_book_text = true, enable_web_search = false }, IND, all_on), "K 📄")
+    -- a button that sends no request of its own
     TestRunner:eq(DT({ text = "Generate Image", local_handler = "image_gen" }, IND, all_on), "Generate Image")
     TestRunner:eq(DT({ text = "Model", menu_button = true, enable_web_search = false }, IND, all_on), "Model")
 end)
 
+TestRunner:test("not crossed out: what the Quick preset turns off for an action that takes it", function()
+    local follows = { text = "A", accept_quick_answer = true }
+    TestRunner:eq(DT(follows, IND, { quick_on = true, quick_web_strip = true, effective_web_search = true }), "A ⚡",
+        "the preset's mark says it")
+    TestRunner:eq(DT(follows, IND, { quick_on = true, quick_web_strip = false, effective_web_search = true }), "A 🌐⚡",
+        "a preset that leaves web search alone")
+    -- the search of the book: the text goes in its place
+    local searches = { text = "E", context = "highlight", use_book_text = true, source_selection = true,
+        smart_retrieval = true, accept_quick_answer = true }
+    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = true, book_search = true }), "E 📄⚡")
+    TestRunner:eq(DT(searches, IND, { quick_on = true, quick_tools_strip = false, book_search = true }), "E 🔍⚡")
+end)
+
 TestRunner:test("where KOReader cannot draw them, no crossed-out mark and no empty box", function()
     MarkFont.ensure = function() return false end
-    TestRunner:eq(DT({ text = "Explain", enable_web_search = false }, IND,
-        { chips = true, effective_web_search = true, quick_on = true }), "Explain")
     TestRunner:eq(DT({ text = "X-Ray", use_book_text = true, requires = { "book_text" } }, IND,
         { usable = { book_text = false } }), "X-Ray")
-    TestRunner:eq(DT({ text = "T", accept_quick_answer = true }, IND,
-        { quick_on = true, quick_web_strip = true, effective_web_search = true }), "T ⚡", "the other marks stay")
+    TestRunner:eq(DT({ text = "Reviews", enable_web_search = true, use_highlights = true }, IND,
+        { web_supported = false }), "Reviews 🔖", "the other marks stay")
     MarkFont.ensure = function() return true end
     -- and with the marks off the font is not asked for at all
     local asked = 0
     MarkFont.ensure = function() asked = asked + 1 return true end
-    TestRunner:eq(DT({ text = "Explain", enable_web_search = false }, {}, { chips = true, effective_web_search = true }), "Explain")
-    TestRunner:eq(DT({ text = "Explain" }, IND, { chips = true, effective_web_search = true }), "Explain 🌐")
+    TestRunner:eq(DT({ text = "Reviews", enable_web_search = true }, {}, { web_supported = false }), "Reviews")
+    TestRunner:eq(DT({ text = "Explain" }, IND, { effective_web_search = true }), "Explain 🌐")
     TestRunner:eq(asked, 0, "the font is touched by a crossed-out mark alone")
     MarkFont.ensure = function() return true end
 end)
 
 -- ── "Never searches", as a run really goes (one rule with the request) ──────
 -- A run lifts an action's own "never" in Research Mode (an action that says
--- so) and when it answers from AI knowledge. The marks said nothing of it;
--- crossed out, they would have said the opposite of what the tap does.
+-- so) and when it answers from AI knowledge: the marks ask the same rule.
 
 TestRunner:test("webRule and runsInResearch: the two rules", function()
     local W, R = ActionService.webRule, ActionService.runsInResearch
@@ -420,18 +406,18 @@ TestRunner:test("webRule and runsInResearch: the two rules", function()
     TestRunner:eq(R({ research_mode = true }, { research = true, xray_type = "fiction" }), false)
 end)
 
-TestRunner:test("Research Mode: an action that searches in it is marked, never crossed out", function()
+TestRunner:test("Research Mode: an action that searches in it is marked", function()
     local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true,
         use_book_text = true }
-    local on_book = { chips = true, effective_web_search = true, research = { book = true, passage = false } }
+    local on_book = { effective_web_search = true, research = { book = true, passage = false } }
     TestRunner:eq(DT(paper, IND, on_book), "Key Arguments 📄🌐")
-    TestRunner:eq(DT(paper, IND, { chips = true, effective_web_search = true, research = { book = false, passage = true } }),
-        "Key Arguments 📄" .. X.web, "a run on the book itself reads the book's answer")
-    TestRunner:eq(DT(paper, IND, { chips = true, effective_web_search = false, research = { book = true } }),
-        "Key Arguments 📄", "it follows the chip: off")
+    TestRunner:eq(DT(paper, IND, { effective_web_search = true, research = { book = false, passage = true } }),
+        "Key Arguments 📄", "a run on the book itself reads the book's answer")
+    TestRunner:eq(DT(paper, IND, { effective_web_search = false, research = { book = true } }),
+        "Key Arguments 📄", "it follows the reader's value: off")
     local passage = { text = "Theme", context = "highlight", enable_web_search = false, doi_web_override = true }
-    TestRunner:eq(DT(passage, IND, on_book), "Theme " .. X.web, "a DOI found in the book is a book run's alone")
-    TestRunner:eq(DT(passage, IND, { effective_web_search = true, research = { passage = true } }), "Theme 🌐", "a menu too")
+    TestRunner:eq(DT(passage, IND, on_book), "Theme", "a DOI found in the book is a book run's alone")
+    TestRunner:eq(DT(passage, IND, { effective_web_search = true, research = { passage = true } }), "Theme 🌐")
     -- the X-Ray's type decides for the X-Ray, and for it alone
     local xray = { id = "xray", cache_as_xray = true, text = "X-Ray", context = "book", use_book_text = true,
         enable_web_search = false, doi_web_override = true }
@@ -445,18 +431,18 @@ end)
 TestRunner:test("the book's text on Never: the source popup opens with AI knowledge, and that run may search", function()
     local ideas = { text = "Ideas", context = "book", enable_web_search = false, use_book_text = true, source_selection = true }
     local function at(extra)
-        local o = { chips = true, effective_web_search = true, usable = { book_text = false }, can_pick_source = true }
+        local o = { effective_web_search = true, usable = { book_text = false }, can_pick_source = true }
         for k, v in pairs(extra or {}) do o[k] = v end
         return o
     end
     TestRunner:eq(DT(ideas, IND, at()), "Ideas 🌐")
     TestRunner:eq(DT(ideas, IND, at({ effective_web_search = false })), "Ideas")
-    TestRunner:eq(DT(ideas, IND, at({ usable = { book_text = true } })), "Ideas 📄" .. X.web, "with the text it never searches")
+    TestRunner:eq(DT(ideas, IND, at({ usable = { book_text = true } })), "Ideas 📄", "with the text it never searches")
     local passage = { text = "P", context = "highlight", enable_web_search = false, use_book_text = true, source_selection = true }
     TestRunner:eq(DT(passage, IND, at()), "P 🌐")
-    TestRunner:eq(DT(passage, IND, at({ can_pick_source = false })), "P " .. X.web, "words of another book: no popup, no source")
+    TestRunner:eq(DT(passage, IND, at({ can_pick_source = false })), "P", "words of another book: no popup, no source")
     passage.skip_source_popup = true
-    TestRunner:eq(DT(passage, IND, at()), "P " .. X.web, "the popup skipped: a run names no source and never searches")
+    TestRunner:eq(DT(passage, IND, at()), "P", "the popup skipped: a run names no source and never searches")
     ideas.requires = { "book_text" }
     TestRunner:eq(DT(ideas, IND, at()), "Ideas " .. X.book_text, "it needs the text: refused")
 end)
@@ -497,14 +483,13 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
                             local flag = request(action, action.context, nil, { features = { research_mode = research } },
                                 nil, source)
                             local searches = flag == true or flag == nil
-                            local label = DT(action, IND, { chips = true, effective_web_search = true,
+                            local label = DT(action, IND, { effective_web_search = true,
                                 usable = { book_text = text }, can_pick_source = true,
                                 research = { passage = research, book = research } })
                             local name = tostring(action.id) .. " research=" .. tostring(research) .. " text=" .. tostring(text)
                                 .. ": " .. label
                             -- (Research Mode is about a book: the request drops it elsewhere, and no such action asks for it)
                             TestRunner:eq(label:find("🌐", 1, true) ~= nil, searches, name)
-                            TestRunner:eq(label:find(X.web, 1, true) ~= nil, not searches, name)
                             checked = checked + 1
                             if action.enable_web_search == false and searches then lifted = lifted + 1 end
                         end
@@ -515,6 +500,49 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
     end
     TestRunner:eq(checked > 150, true, "every action in every case (" .. checked .. ")")
     TestRunner:eq(lifted > 20, true, "the lifted cases are among them (" .. lifted .. ")")
+end)
+
+TestRunner:test("every shipped action: a crossed-out mark is a need the place cannot meet, and nothing else", function()
+    local Actions = require("koassistant.prompts.actions")
+    local function crossedIn(label)
+        local names = {}
+        for name, glyph in pairs(X) do
+            if label:find(glyph, 1, true) then names[#names + 1] = name end
+        end
+        table.sort(names)
+        return table.concat(names, ",")
+    end
+    local NEEDS = { book_text = "book_text", highlights = "highlights", library = "library" }
+    local everything = { effective_web_search = true, quick_on = true, quick_web_strip = true, quick_tools_strip = true,
+        book_search = true, book_gather = true, can_pick_source = true, research = { book = true, passage = true } }
+    local nothing = { effective_web_search = false, web_supported = false, usable = { book_text = false, highlights = false,
+        annotations = false, notebook = false, book_list = false, habits = false } }
+    local refused, no_web, bare = 0, 0, 0
+    for _ctx, list in pairs({ Actions.highlight, Actions.book, Actions.library, Actions.general, Actions.special }) do
+        for _id, action in pairs(list or {}) do
+            if type(action) == "table" then
+                local id = tostring(action.id)
+                TestRunner:eq(crossedIn(DT(action, IND, everything)), "", id .. ": all switched on, nothing on Never")
+                local needs = {}
+                for _i, r in ipairs(action.requires or {}) do
+                    if NEEDS[r] then needs[#needs + 1] = NEEDS[r] end
+                end
+                table.sort(needs)
+                local own = action.provider ~= nil or action.model ~= nil or action.model_tier ~= nil
+                local want = table.concat(needs, ",")
+                if #needs > 0 then refused = refused + 1
+                elseif action.enable_web_search == true and not own and not action.local_handler then
+                    want = "web"
+                    no_web = no_web + 1
+                else
+                    bare = bare + 1
+                end
+                TestRunner:eq(crossedIn(DT(action, IND, nothing)), want, id .. ": all on Never, no web search here")
+            end
+        end
+    end
+    TestRunner:eq(refused > 5 and no_web > 2 and bare > 20, true,
+        string.format("each case is among them (%d refused, %d without web, %d with no mark)", refused, no_web, bare))
 end)
 
 -- ── The marks' state where an action is tapped outside the input window ─────
@@ -704,15 +732,14 @@ TestRunner:test("the menus' marks follow Privacy & Data: a kind set to Never is 
     TestRunner:eq(DT(recap, never, OPTS(plugin(OPEN), never)), "Recap")
 end)
 
-TestRunner:test("Research Mode, the X-Ray type, the source popup and Tools, as a tap in a menu finds them", function()
+TestRunner:test("Research Mode, the X-Ray type and the source popup, as a tap in a menu finds them", function()
     local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true }
     local features = on({ enable_web_search = true })
     BOOKS = { [OPEN] = {} }
     local o = OPTS(plugin(OPEN), features)
     TestRunner:eq(o.research.book, false)
     TestRunner:eq(o.can_pick_source, true, "buttons about the open book")
-    TestRunner:eq(o.chips, nil, "no chips beside a menu's buttons")
-    TestRunner:eq(DT(paper, features, o), "Key Arguments", "nothing asked for, nothing crossed out in a menu")
+    TestRunner:eq(DT(paper, features, o), "Key Arguments")
     BOOKS = { [OPEN] = { koassistant_book_research_mode = true } }
     o = OPTS(plugin(OPEN), features)
     TestRunner:eq(o.research.book, true)
@@ -732,12 +759,48 @@ TestRunner:test("Research Mode, the X-Ray type, the source popup and Tools, as a
     TestRunner:eq(OPTS(plugin(OPEN), on({ xray_default_type = "academic" })).research.xray_type, "academic")
     TestRunner:eq(OPTS(plugin(OPEN), features, OTHER).can_pick_source, false, "another book: no source popup")
     TestRunner:eq(OPTS(plugin(nil), features).can_pick_source, false, "no book open")
-    -- Tools: switched on for all books or for this one, and only where a search can run
+    BOOKS = {}
+end)
+
+-- A list that names actions and runs none (Manage Actions, a menu's editor, a
+-- bypass picker) had a rule of its own until 2026-12-24: what the action is
+-- built to use. Explain in Context was 📄 there and 🔍 in the menu itself.
+TestRunner:test("a list that only names actions: the menus' own state, with no book open as in one", function()
+    local LIST = ActionService.listIndicatorOpts
+    TestRunner:eq(LIST(plugin(OPEN), {}), nil, "marks off: nothing is read")
+    local features = on({ enable_web_search = true, enable_highlights_sharing = "never" })
+    BOOKS = { [OPEN] = { koassistant_book_web_search = false, koassistant_book_quick_answer = true } }
     tools_answer = true
-    TestRunner:eq(OPTS(plugin(OPEN), on()).tools_on, false, "off as shipped")
-    TestRunner:eq(OPTS(plugin(OPEN), on({ enable_book_tools = true })).tools_on, true)
+    local function same(a, b, path)
+        for k, v in pairs(a) do
+            if type(v) == "table" then same(v, b[k], path .. k .. ".")
+            else TestRunner:eq(b[k], v, path .. tostring(k)) end
+        end
+    end
+    local menu, list = OPTS(plugin(OPEN), features), LIST(plugin(OPEN), features)
+    same(menu, list, "a book open: ")
+    same(list, menu, "and the other way round: ")
+    TestRunner:eq(list.effective_web_search, false, "the open book's own value")
+    -- no book open: the settings for all books, and the search as in an open book
+    local answer, why = false, "no_book"
+    BookToolRunner.smartRetrievalAllowed = function() return answer, why end
+    local in_context = { text = "Explain in Context", context = "highlight", use_book_text = true,
+        source_selection = true, smart_retrieval = true }
+    local o = LIST(plugin(nil), features)
+    TestRunner:eq(o.effective_web_search, true)
+    TestRunner:eq(o.book_search, true, "all that is missing is the open book")
+    TestRunner:eq(o.can_pick_source, true)
+    TestRunner:eq(DT(in_context, features, o), "Explain in Context 🔍🌐", "as the highlight menu shows it in a book")
+    TestRunner:eq(OPTS(plugin(nil), features).book_search, false, "a tap with no book open searches nothing")
+    for _idx, reason in ipairs({ "provider", "consent" }) do
+        why = reason
+        TestRunner:eq(LIST(plugin(nil), features).book_search, false, "it could not search in a book either: " .. reason)
+    end
+    BookToolRunner.smartRetrievalAllowed = function(config, ui, opts)
+        tools_asked = { config = config, ui = ui, opts = opts }
+        return tools_answer
+    end
     tools_answer = false
-    TestRunner:eq(OPTS(plugin(OPEN), on({ enable_book_tools = true })).tools_on, false, "nothing to search with")
     BOOKS = {}
 end)
 
@@ -756,8 +819,8 @@ for name in pairs(package.loaded) do
     if not loaded_before[name] and name:match("^koassistant%.") then package.loaded[name] = nil end
 end
 
--- Every place a tap RUNS an action hands the marks their state; a list that
--- only names actions says so on the line above
+-- Every place hands the marks their state, the lists that only name actions
+-- too; one that hands none says why on the line above
 TestRunner:test("every call of getActionDisplayText hands in the state, or says why not", function()
     local info = debug.getinfo(1, "S")
     local unit_dir = info.source:match("@?(.*)"):match("(.+)/[^/]+$") or "."
@@ -766,8 +829,8 @@ TestRunner:test("every call of getActionDisplayText hands in the state, or says 
     local list = assert(io.popen('cd "' .. plugin_dir .. '" && ls main.lua && find koassistant -name "*.lua" | LC_ALL=C sort'))
     local with_state, static, bad = 0, 0, {}
     for file in list:lines() do
-        -- the function's own file; the action manager's lists name actions and run none
-        if file ~= "koassistant/prompts/action_service.lua" and file ~= "koassistant/ui/prompts_manager.lua" then
+        -- (not the function's own file)
+        if file ~= "koassistant/prompts/action_service.lua" then
             local f = assert(io.open(plugin_dir .. "/" .. file, "r"))
             local src = f:read("*a")
             f:close()
@@ -806,10 +869,11 @@ TestRunner:test("every call of getActionDisplayText hands in the state, or says 
     end
     list:close()
     TestRunner:eq(#bad, 0, "a call with no state and no reason: " .. table.concat(bad, " | "))
-    TestRunner:eq(with_state, 9, "the places a tap runs an action (the input window's two, the highlight menu, "
+    TestRunner:eq(with_state, 18, "nine places a tap runs an action (the input window's two, the highlight menu, "
         .. "the lookup window on both KOReader APIs, Quick Actions, the file browser, the dictionary popup, the menu "
-        .. "on a picture of the page); a new one changes this count")
-    TestRunner:eq(static, 4, "the lists that only name actions (the lookup-chat button twice, the two bypass pickers)")
+        .. "on a picture of the page) and nine lists that name them (the action manager's seven, the two bypass "
+        .. "pickers); a new one changes this count")
+    TestRunner:eq(static, 2, "the lookup window's chat button, on both KOReader APIs: no request of its own")
 end)
 
 TestRunner:test("the input window's follows-mark needs a provider that can search, as its Web chip does", function()

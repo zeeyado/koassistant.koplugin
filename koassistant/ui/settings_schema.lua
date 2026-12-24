@@ -439,7 +439,7 @@ local SettingsSchema = {
                             text = _("Emoji Action Indicators"),
                             path = "features.enable_data_access_indicators",
                             default = false,
-                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the text, 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading habits, 🌐 web search, ⚡ the Quick preset.\n\nA mark is crossed out where you turned something on, or the action needs it, and this tap will not use it: a chip of the Chat/Action window that the action does not take, web search or Text Search that the Quick preset turns off, web search your provider cannot do, or data set to Never that the action cannot run without.\n\nNeeds the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show marks after each action's name for what a tap on it will use, with your settings as they are: 📄 the book's text, 🔍 a search of the text, 🔖 your highlights, 📝 your notes, 📓 your notebook, 📚 your library list, 📊 your reading habits, 🌐 web search, ⚡ the Quick preset. What has no mark is not used.\n\nA crossed-out mark means that the action needs this and cannot have it now: data you set to Never, or web search when your model has none.\n\nNeeds the emoji font (the Emoji Font row above installs it)."),
                         },
                     },
                 },

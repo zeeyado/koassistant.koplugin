@@ -23634,11 +23634,11 @@ function AskGPT:buildHighlightBypassActionMenu()
     end
   end
 
+  local marks = ActionService.listIndicatorOpts(self_ref, features)
   for _i, item in ipairs(all_actions) do
     local action = item.action
     local action_id = action.id
-    -- static-marks: a list to pick which action a hold runs; it names actions, no tap runs one
-    local action_text = ActionService.getActionDisplayText(action, features)
+    local action_text = ActionService.getActionDisplayText(action, features, marks)
     table.insert(menu_items, {
       text = action_text,
       checked_func = function()
@@ -23693,11 +23693,11 @@ function AskGPT:buildDictionaryBypassActionMenu()
     end
   end
 
+  local marks = ActionService.listIndicatorOpts(self_ref, features)
   for _i, item in ipairs(all_actions) do
     local action = item.action
     local action_id = action.id
-    -- static-marks: a list to pick which action a hold runs; it names actions, no tap runs one
-    local action_text = ActionService.getActionDisplayText(action, features)
+    local action_text = ActionService.getActionDisplayText(action, features, marks)
     table.insert(menu_items, {
       text = action_text,
       checked_func = function()

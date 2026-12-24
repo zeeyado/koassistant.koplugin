@@ -38,18 +38,23 @@ S.note("quick actions:", table.concat(S.texts(), " | "))
 S.wiki("data-access-indicators.png")
 S.closeAll()
 
--- The input window of a selection with its Web chip turned on: who searches,
--- and who does not (the crossed-out marks). A provider that can search, with
--- a key that never leaves the run.
-W.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic },
-    enable_web_search = false, quick_answer_default = false })
-W.select(12, 9)
-W.highlightMenu()
-S.tap({ "^Chat/Action" })
-S.tap({ "^🌐 OFF" })
-S.note("the window with Web on:", table.concat(S.texts(), " | "))
-S.check(S.find("Explain " .. require("koassistant.ui.mark_font").CROSSED.web) ~= nil,
-    "with the Web chip on, an action that never searches carries the crossed-out mark")
+-- Quick Actions again with the book's text on Never for all books: the actions
+-- that need it carry the crossed-out mark, the ones that can do without it no
+-- mark for it.
+W.features({ enable_book_text_extraction = "never" })
+S.plugin:onKOAssistantQuickActions()
+S.settle()
+S.note("quick actions, the book's text on Never:", table.concat(S.texts(), " | "))
+do
+    local crossed = require("koassistant.ui.mark_font").CROSSED.book_text
+    local with = {}
+    for _idx, t in ipairs(S.texts()) do
+        if type(t) == "string" and t:find(crossed, 1, true) then with[#with + 1] = t:gsub(" *" .. crossed, "") end
+    end
+    table.sort(with)
+    S.check(table.concat(with, ", "):find("X%-Ray") ~= nil and S.find("Quiz") ~= nil,
+        "what needs the text is crossed out, what can do without it has no mark (" .. table.concat(with, ", ") .. ")")
+end
 S.wiki("crossed-out-marks.png")
 S.closeAll()
 

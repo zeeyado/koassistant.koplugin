@@ -9844,9 +9844,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- it said "can", never what the tap would do.
             book_search = session_book_tools == true
                 and BookToolRunner.smartRetrievalAllowed(configuration, ui_instance, { offer = true }) == true,
-            -- The buttons stand beside this window's chips: a chip that is on
-            -- and that an action does not take is crossed out on its button
-            chips = true,
             -- the kinds Privacy & Data holds back (Never) for this window's
             -- book and the provider its sends go to (a pending model pick
             -- included, as the Send's own consent check reads it); a library
@@ -9857,10 +9854,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 (not is_general_context and not is_library_context)
                     and { path = document_path, ui = ui_instance } or nil),
         }
-        -- (what the Tools chip reads: N/A in an X-Ray chat and beside a Scope
-        -- pick, whatever stands behind it)
-        indicator_opts.tools_on = indicator_opts.book_search and not is_xray_chat
-            and not configuration.features._session_scope
         -- Research Mode for this window's book, as a run started here reads it
         -- (a general or a library chat is about no book), and whether a tap
         -- here can open the scope and source popup: both can make an action

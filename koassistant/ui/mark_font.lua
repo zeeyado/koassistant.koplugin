@@ -3,7 +3,7 @@ The crossed-out marks beside an action's name (B920): the glyphs, and the one
 place that makes KOReader able to draw them.
 
 A mark after an action's name says what a tap will use; the same mark crossed
-out says it was asked for and this tap will not do it (ActionService decides
+out says the action needs it and cannot have it here (ActionService decides
 which, getActionDisplayText). No emoji has a crossed-out form and KOReader's
 text widgets draw one glyph over another only when a single font holds both,
 so each crossed mark is a glyph of a small font of our own

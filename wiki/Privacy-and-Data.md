@@ -133,7 +133,7 @@ Attaching your notebook with the Attach chip in a chat follows the notebook's va
 
 ### Seeing What an Action Uses
 
-If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager.
+If your device supports emoji fonts, turn on **Settings → Display Settings → Emoji → Emoji Action Indicators** (independent of Emoji Menu Icons). Each action's name is then followed by marks for what a tap on it will use, with your settings as they are now. The marks follow action names in Quick Actions, the highlight and dictionary menus, the file browser buttons, the buttons of an input dialog and the action manager. An action has the same marks in all of them. Only an input dialog's own **Web**, **Text** and **Quick** chips change them, for that dialog.
 
 How the action gets the book (one of the two at most):
 
@@ -151,23 +151,19 @@ What it reads of yours:
 How it answers:
 
 - 🌐 it can search the web: the action always does, or it follows your web search setting and that is on (the book's own value, else the default for all books; in an input dialog, its Web chip). It shows only with a provider and model that can search
-- ⚡ it takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books)
+- ⚡ it takes the Quick preset and a tap here runs with it: in an input dialog while its ⚡ chip is on, everywhere else while Quick Answer On by Default is on (for this book or for all books). What the preset turns off for it, web search or the search of the text, then has no mark
 
-A plain mark means this tap will use it. A kind of data set to **Never** (for this book or for all books) carries no mark when the action can do without it; on **Ask** the mark stays, and the run asks first. The action manager's lists run nothing: there the marks show what each action is built to use, with your web search setting for all books.
+What a tap does not use has no mark. That includes a kind of data set to **Never** (for this book or for all books) when the action can do without it: with the book's text on Never, Recap shows no 📄 and works from what the AI knows about the book. On **Ask** the mark stays, and the run asks first.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/data-access-indicators.png" width="360" alt="Quick Actions with the marks after each action"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-**A mark crossed out** means that you turned it on, or that the action needs it, and that this tap will not use it:
+**A mark crossed out** means that the action needs this and cannot have it now. There are two cases:
 
-- in an input dialog, a chip that is on and that the action does not take. Turn on **Web** and the actions that never search show a crossed-out 🌐 at once, so you see which ones will search and which will not; the same for **Text** (🔍; an action that gets the book's text shows 📄 instead) and **Quick** (⚡)
-- something the Quick preset turns off for an action that takes the preset: web search, or the search of the text
-- web search, on an action that always searches (Fact Check, Reviews), when your provider or model cannot
-- a kind of data the action cannot run without, set to **Never**: X-Ray with the book's text on Never. It shows that mark alone, and a tap says what to change
+- a kind of data the action cannot run without, set to **Never**: X-Ray and Document Summary with the book's text on Never. The action shows that mark alone, and a tap says what to change
+- web search, on an action that always searches (Fact Check, Reviews), when your provider or model cannot search
 
-The first is for an input dialog, where the chips stand beside the buttons; the other three show wherever you tap an action.
-
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/crossed-out-marks.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/crossed-out-marks.png" width="360" alt="An input dialog with the Web chip on: some actions carry the web mark, the others carry it crossed out"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/crossed-out-marks.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/crossed-out-marks.png" width="360" alt="Quick Actions with the book's text set to Never: X-Ray and Document Summary carry the text mark crossed out, the actions that can do without the text carry no mark for it"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 ## Per-Book Values

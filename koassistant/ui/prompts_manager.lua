@@ -660,6 +660,8 @@ function PromptsManager:_buildActionManagerItems()
     }
 
     local features = self.plugin.settings:readSetting("features") or {}
+    -- (every list here shows the marks the menus show: listIndicatorOpts)
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
 
     for _idx,context_info in ipairs(contexts) do
         local context_prompts = {}
@@ -680,7 +682,7 @@ function PromptsManager:_buildActionManagerItems()
 
             -- Add prompts for this context
             for _k,prompt in ipairs(context_prompts) do
-                local item_text = ActionService.getActionDisplayText(prompt, features)
+                local item_text = ActionService.getActionDisplayText(prompt, features, marks)
 
                 -- Add source indicator
                 if prompt.source == "ui" then
@@ -6085,6 +6087,7 @@ end
 
 function PromptsManager:_buildHighlightMenuItems(bold_id)
     local features = self.plugin.settings:readSetting("features") or {}
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
     local all_actions = self.plugin.action_service:getAllHighlightActionsWithMenuState()
     local menu_count = 0
     local menu_items = {}
@@ -6105,7 +6108,7 @@ function PromptsManager:_buildHighlightMenuItems(bold_id)
         elseif action.source == "config" then source_indicator = " ◆" end
 
         table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            text = prefix .. position .. ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action),
             action = action,
             in_menu = item.in_menu,
             menu_position = item.menu_position,
@@ -6213,6 +6216,7 @@ end
 
 function PromptsManager:_buildSelectionMenuItems(bold_id)
     local features = self.plugin.settings:readSetting("features") or {}
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
     local all_actions, following = self.plugin.action_service:getAllHighlightActionsWithSelectionMenuState()
     local menu_count = 0
     local menu_items = {}
@@ -6254,7 +6258,7 @@ function PromptsManager:_buildSelectionMenuItems(bold_id)
         -- "Chat/Action" is a row of the menu, no action: it opens the
         -- input window on the selection. Its tick is its own switch.
         local name = action.menu_row and _("Chat/Action")
-            or (ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action))
+            or (ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action))
         if action.menu_row then action.text = name end
 
         table.insert(menu_items, {
@@ -6414,6 +6418,7 @@ end
 
 function PromptsManager:_buildQuickActionsItems(bold_id)
     local features = self.plugin.settings:readSetting("features") or {}
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
     local all_actions = self.plugin.action_service:getAllBookActionsWithQuickActionsState()
     local quick_count = 0
     local menu_items = {}
@@ -6434,7 +6439,7 @@ function PromptsManager:_buildQuickActionsItems(bold_id)
         elseif action.source == "config" then source_indicator = " ◆" end
 
         table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            text = prefix .. position .. ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action),
             action = action,
             in_quick_actions = item.in_quick_actions,
             quick_actions_position = item.quick_actions_position,
@@ -7381,6 +7386,7 @@ local FB_UTILITY_ITEMS = {
 
 function PromptsManager:_buildFileBrowserItems(bold_id)
     local features = self.plugin.settings:readSetting("features") or {}
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
     local all_actions = self.plugin.action_service:getAllBookActionsWithFileBrowserState()
     local fb_count = 0
     local menu_items = {}
@@ -7429,7 +7435,7 @@ function PromptsManager:_buildFileBrowserItems(bold_id)
         elseif action.source == "config" then source_indicator = " ◆" end
 
         table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            text = prefix .. position .. ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action),
             action = action,
             in_file_browser = item.in_file_browser,
             file_browser_position = item.file_browser_position,
@@ -7533,6 +7539,7 @@ end
 
 function PromptsManager:_buildDictionaryPopupItems(bold_id)
     local features = self.plugin.settings:readSetting("features") or {}
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
     local all_actions = self.plugin.action_service:getAllHighlightActionsWithPopupState()
     local popup_count = 0
     local menu_items = {}
@@ -7553,7 +7560,7 @@ function PromptsManager:_buildDictionaryPopupItems(bold_id)
         elseif action.source == "config" then source_indicator = " ◆" end
 
         table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            text = prefix .. position .. ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action),
             action = action,
             in_popup = item.in_popup,
             popup_position = item.popup_position,
@@ -7735,6 +7742,7 @@ end
 
 function PromptsManager:_buildInputActionsItems(ctx_name, bold_id)
     local features = self.plugin.settings:readSetting("features") or {}
+    local marks = ActionService.listIndicatorOpts(self.plugin, features)
     local as = self.plugin.action_service
     local is_general = ctx_name == "general"
     local all_actions
@@ -7771,7 +7779,7 @@ function PromptsManager:_buildInputActionsItems(ctx_name, bold_id)
         elseif action.source == "config" then source_indicator = " ◆" end
 
         table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features) .. source_indicator .. dynamicSuffix(action),
+            text = prefix .. position .. ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action),
             action = action,
             in_input = item.in_input,
             input_position = item.input_position,
