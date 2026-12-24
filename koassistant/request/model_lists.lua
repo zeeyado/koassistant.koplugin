@@ -680,8 +680,8 @@ local ModelLists = {
         -- gateway's own catalog of 590 models. Meta router: NO tier placements. The
         -- first two are in NanoGPT's monthly plan, the Claude pair is paid from the
         -- credit. The default serves either reader and is quick of its own accord: the
-        -- first word of an explained passage in 2 to 4 seconds, where the Flash, in the
-        -- plan and the cheapest, takes 6 to more than 75, and one second on "low".
+        -- first word of an explained passage in 2 to 5 seconds, where the Flash, in the
+        -- plan and the cheapest, takes 6 seconds to 13 minutes, and 1 or 2 on "low".
         -- deepseek-v4.1-flash-1214 (listed first, in the plan, $0.1425/$0.57) lost 2 of
         -- 25 to the gateway's own 503; its rules and gpt-6.1-terra's stay in
         -- koassistant/request/model_constraints.lua for whoever adds them.
