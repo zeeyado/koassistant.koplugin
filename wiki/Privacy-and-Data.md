@@ -139,7 +139,7 @@ How the action gets the book:
 
 - 📄 it sends the book's text, or a saved summary, analysis or X-Ray made from it
 - 🔍 it searches the text: the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [Text Search](Reasoning-Web-Search-and-Text-Search#text-search))
-- 📄🔍 both can be picked, and the action asks you when it starts: Explain in Context and Analyze in Context, in an open book and with a model that can use tools (with one that cannot, 📄 alone). With **Skip the source popup** on there is nothing to pick: the action searches, and shows 🔍 alone
+- 📄🔍 both can be picked, and the action asks you when it starts: Explain in Context and Analyze in Context, in an open book and with a model that can use tools (with one that cannot, 📄 alone). With a source you [kept](Contexts-and-Chat#always-run-like-this) nothing is asked, and the mark is that source's: 🔍 for the search, 📄 for the text or its summary, neither for AI knowledge only
 
 What it reads of yours:
 

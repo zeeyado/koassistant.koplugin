@@ -463,6 +463,16 @@ function ActionHold.show(plugin, action, opts)
             opts.run(nil, nil, true)
         end } })
     end
+    -- What a tap takes of the book, kept by the reader (B202): the choice of all
+    -- times is a setting below; while a pick is kept, the popup itself stays one
+    -- long press away
+    local source = require("koassistant.ui.kept_source").holdRows(plugin, action, opts)
+    if source and source.once then
+        table.insert(buttons, { { text = source.once.text, callback = function()
+            UIManager:close(dialog)
+            source.once.callback()
+        end } })
+    end
     for _idx, spec in ipairs(opts.rows or {}) do
         local own = spec
         table.insert(buttons, { { text = own.text, callback = function()
@@ -490,7 +500,7 @@ function ActionHold.show(plugin, action, opts)
             end,
         })
     end
-    if #buttons > 0 and #manage > 0 then
+    if #buttons > 0 and (#manage > 0 or source) then
         -- KOReader's group separator (an empty row, as in the file browser's
         -- long-press dialog): what runs now above, what changes the action below
         table.insert(buttons, {})
@@ -500,6 +510,12 @@ function ActionHold.show(plugin, action, opts)
     if primary[1] and primary[1].id == "membership" then
         table.insert(buttons, { manage[1] })
         i = 2
+    end
+    if source then
+        table.insert(buttons, { { text = source.always.text, callback = function()
+            UIManager:close(dialog)
+            source.always.callback()
+        end } })
     end
     while i <= #manage do
         table.insert(buttons, { manage[i], manage[i + 1] })

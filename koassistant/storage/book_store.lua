@@ -245,6 +245,17 @@ function Store:has(key)
     return self.data[key] ~= nil
 end
 
+--- The keys the book holds something under itself that begin with `prefix`,
+--- sorted (a setting with one key for each action: BookSettings.SOURCE_PREFIX).
+function Store:heldKeys(prefix)
+    local keys = {}
+    for key in pairs(self.data) do
+        if type(key) == "string" and key:sub(1, #prefix) == prefix then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    return keys
+end
+
 --- Every write persists immediately: writes are rare (a user changing a
 --- per-book setting, one stamp per book open) and the file is tiny, so the
 --- crash-safety is worth more than a batched flush. flush() is then a no-op.
@@ -504,6 +515,11 @@ function Facade:has(key)
         return st ~= nil and st:has(key)
     end
     return self._raw:has(key)
+end
+
+function Facade:heldKeys(prefix)
+    local st = BookStore.isPluginKey(prefix) and self:_store()
+    return st and st:heldKeys(prefix) or {}
 end
 
 function Facade:saveSetting(key, value)

@@ -69,7 +69,8 @@ end
 local PRIVACY_KINDS = { "book_text", "highlights", "annotations", "notebook", "nearby_text" }
 
 --- Plain name of a setting, for confirms and toasts.
-function GroupSettings.keyLabel(key)
+--- @param host table|nil { plugin } (it names an action of the reader's own)
+function GroupSettings.keyLabel(key, host)
     local BS = bookSettings()
     local labels = {
         [BS.KEY_DOMAIN] = _("Domain"),
@@ -95,7 +96,9 @@ function GroupSettings.keyLabel(key)
         [BS.KEY_NOTEBOOK_SHARING] = _("Notebook"),
         [BS.KEY_NEARBY_TEXT] = _("Text around what you tap"),
     }
-    return labels[key] or key
+    if labels[key] then return labels[key] end
+    local action_name = require("koassistant.ui.kept_source").nameOfKey(key, host and host.plugin)
+    return action_name and T(_("Source of %1"), action_name) or key
 end
 
 -- The saved features, for the value labels that name a domain.
@@ -152,6 +155,8 @@ function GroupSettings.valueLabel(key, v, features, facade)
     end
     if key == BS.KEY_TEXT_LANG then return BS.textLanguageLabel(v) end
     if isPrivacyKey(key) then return v and _("Allow") or _("Never") end
+    local KeptSource = require("koassistant.ui.kept_source")
+    if KeptSource.nameOfKey(key) then return KeptSource.label(v) end
     return tostring(v)
 end
 
@@ -315,13 +320,12 @@ end
 function GroupSettings.clearMarkers(group_id, paths, keys, host)
     local BookStore = bookStore()
     paths = paths or members(group_id)
-    keys = keys or bookSettings().SIDECAR_KEYS
     local cleared = 0
     BookStore.suppress_marker_hook = true
     for _idx, path in ipairs(paths) do
         local st = storeFor(path)
         if st then
-            for _k, key in ipairs(keys) do
+            for _k, key in ipairs(keys or bookSettings().perBookKeys(st)) do
                 if isOwnMarker(st:readRaw(key), group_id) then
                     st:delSetting(key)
                     cleared = cleared + 1
@@ -332,7 +336,7 @@ function GroupSettings.clearMarkers(group_id, paths, keys, host)
     BookStore.suppress_marker_hook = false
     if cleared > 0 then
         logger.info("KOAssistant GroupSettings: cleared", cleared, "marker(s) of", group_id)
-        afterApply(host, keys)
+        afterApply(host, keys or bookSettings().SIDECAR_KEYS)
     end
     return cleared
 end
@@ -349,10 +353,10 @@ end
 
 --- The toast text when a book's own pick replaces a follow-group marker;
 --- nil when the group no longer exists (a stale marker: nothing to say).
-function GroupSettings.replacedNotice(key, group_id)
+function GroupSettings.replacedNotice(key, group_id, host)
     local group = groups().byId(group_id)
     if not group then return nil end
-    return T(_("%1: this book no longer follows the group %2."), GroupSettings.keyLabel(key), displayName(group))
+    return T(_("%1: this book no longer follows the group %2."), GroupSettings.keyLabel(key, host), displayName(group))
 end
 
 -- ---------------------------------------------------------------- apply confirm
@@ -384,11 +388,11 @@ local function offerApply(group_id, key, host, label)
     local name = group and displayName(group) or ""
     -- One key: the setting with its value ("Book text: Never", B316)
     if not label and #keys == 1 then
-        label = T(_("%1: %2"), GroupSettings.keyLabel(keys[1]),
+        label = T(_("%1: %2"), GroupSettings.keyLabel(keys[1], host),
             GroupSettings.valueLabel(keys[1], groups().getSetting(group_id, keys[1]), hostFeatures(host),
                 GroupSettings.facade(group_id, host)))
     end
-    local text = T(_("Apply %1 to all %2 books in %3?"), label or GroupSettings.keyLabel(keys[1]), #paths, name)
+    local text = T(_("Apply %1 to all %2 books in %3?"), label or GroupSettings.keyLabel(keys[1], host), #paths, name)
     if own > 0 then
         text = text .. "\n" .. T(_("%1 of them have their own value, which this replaces."), own)
     end
@@ -491,7 +495,7 @@ function GroupSettings.offerJoin(group_id, paths, host, done)
     table.sort(keys)
     local facade = GroupSettings.facade(group_id, host)
     for _idx, key in ipairs(keys) do
-        labels[#labels + 1] = T(_("%1 (%2)"), GroupSettings.keyLabel(key),
+        labels[#labels + 1] = T(_("%1 (%2)"), GroupSettings.keyLabel(key, host),
             GroupSettings.valueLabel(key, settings[key], hostFeatures(host), facade))
     end
     local group = groups().byId(group_id)
@@ -602,6 +606,11 @@ function GroupSettings.show(opts)
     -- #132: one look for the pictures of a series' volumes
     row(T(_("Image style: %1"), value(BS.KEY_IMAGE_STYLE)), picker(BS.showImageStylePicker))
     row(T(_("Image layout: %1"), value(BS.KEY_IMAGE_LAYOUT)), picker(BS.showImageLayoutPicker))
+    -- What a tap on Explain in Context and its like takes of the text (B202)
+    local KeptSource = require("koassistant.ui.kept_source")
+    if plugin and plugin.action_service then
+        row(KeptSource.listRowLabel(facade, plugin.action_service), picker(KeptSource.showList))
+    end
     local xray_set = 0
     for _idx, key in ipairs(XRAY_KEYS) do
         if facade:has(key) then xray_set = xray_set + 1 end

@@ -12,9 +12,12 @@
 --     before the search, the scope the tools read, the fallback)
 --   * Dialogs.executeDirectAction: the popup opens there for every direct
 --     door, a pick re-enters and runs, Try again repeats the pick without
---     the popup, a closed popup leaves nothing behind, the action's own
---     switch skips it
---   * the input window asks the same functions (its block read from the source)
+--     the popup, a closed popup leaves nothing behind
+--   * KeptSource.step (B202, "Always run like this"): with a pick the reader
+--     keeps for the action the tap runs at once, at both doors, and asks where
+--     that pick cannot run (what is stored: tests/unit/test_kept_source.lua)
+--   * the input window asks the same functions (its block cut from the source
+--     and run)
 --   * any other action flagged smart_retrieval keeps its silent gather, and
 --     a source picked for a run is never replaced by one
 --
@@ -35,6 +38,7 @@ local plugin_dir = setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 local Dialogs = require("koassistant.ui.dialogs")
+local KeptSource = require("koassistant.ui.kept_source")
 local Actions = require("koassistant.prompts.actions")
 
 local function read(rel)
@@ -154,9 +158,14 @@ end
 
 -- the popup a door opens: recorded with what it was handed
 local popups = {}
+-- what the reader keeps for all books, by action
+local kept_for_all
 local function plugin(ui)
     return {
-        ui = ui, settings = {},
+        ui = ui,
+        settings = { readSetting = function(_s, key)
+            return key == "features" and { action_sources = kept_for_all } or nil
+        end },
         _showUnifiedActionPopup = function(_self, action, action_id, opts)
             popups[#popups + 1] = { action = action, action_id = action_id, opts = opts }
         end,
@@ -170,7 +179,7 @@ end
 local function reset()
     popups, sent, asks, gathers, allowed_asked = {}, {}, {}, {}, {}
     can_search, standing_allow, ask_mode, gather_result = true, true, "nothing", "PASSAGES"
-    book_values = {}
+    book_values, kept_for_all = {}, nil
 end
 
 local EXPLAIN = assert(Actions.getById("explain_in_context"))
@@ -192,8 +201,6 @@ TestRunner:test("opensSourcePicker: a passage of the open book, for an action th
     for _idx, action in ipairs({ EXPLAIN, ANALYZE, THEMATIC }) do
         TestRunner:assertEqual(O(action, {}, ui), true, action.id)
     end
-    TestRunner:assertEqual(O(with(EXPLAIN, { skip_source_popup = true }), {}, ui), false,
-        "the reader's own switch for this action")
     TestRunner:assertEqual(O(with(EXPLAIN, { source_selection = false }), {}, ui), false, "an action without the popup")
     TestRunner:assertEqual(O(Actions.getById("explain"), {}, ui), false)
     TestRunner:assertEqual(O(EXPLAIN, {}, nil), false, "no book open: nothing to pick from")
@@ -651,26 +658,193 @@ TestRunner:test("a popup closed without a run leaves nothing behind", function()
     TestRunner:assertEqual(#sent, 0)
 end)
 
-TestRunner:test("Skip the source popup: the tap runs at once with the popup's default", function()
-    reset()
+-- ── a pick the reader keeps for the action ("Always run like this") ─────────
+
+local ACTION_KEY = require("koassistant.books.book_settings").SOURCE_PREFIX .. EXPLAIN.id
+local function keepForAll(value) kept_for_all = { [EXPLAIN.id] = value } end
+
+TestRunner:test("a kept search: the tap asks what it must, searches and runs, with no popup", function()
+    reset(); keepForAll("smart_retrieval")
     local ui = liveUi(10)
-    local skip = with(EXPLAIN, { skip_source_popup = true })
-    tap(skip, config(), ui)
+    tap(EXPLAIN, config(), ui)
     TestRunner:assertEqual(#popups, 0)
     TestRunner:assertEqual(#asks, 1, "the question before the search, where there is one to ask")
-    TestRunner:assertEqual(gathers[1].scope, "current", "never past the reader's place while the run keeps to it")
+    TestRunner:assertEqual(asks[1].source, "smart_retrieval", "and it names the search")
+    TestRunner:assertEqual(gathers[1].scope, "current", "up to the reader's place while protection holds")
     TestRunner:assertEqual(sent[1].source, "smart_retrieval")
-    -- no search possible: the dispatch takes the text by the same function
-    reset(); can_search = false; tap(skip, config(), ui)
+    -- where protection is off: the whole book
+    reset(); keepForAll("smart_retrieval")
+    tap(EXPLAIN, config({ spoiler_free_chat = false }), ui)
+    TestRunner:assertEqual(gathers[1].scope, "full")
+    reset(); keepForAll("smart_retrieval")
+    tap(EXPLAIN, config({ _spoiler_free_active = false }), ui)
+    TestRunner:assertEqual(gathers[1].scope, "full", "off for this chat alone")
+    -- the scope kept with it, whatever protection says
+    reset(); keepForAll("smart_retrieval/full")
+    tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(gathers[1].scope, "full")
+    reset(); keepForAll("smart_retrieval/read_so_far")
+    tap(EXPLAIN, config({ spoiler_free_chat = false }), ui)
+    TestRunner:assertEqual(gathers[1].scope, "current")
+    -- the question cancelled: nothing runs, and the pick stays kept
+    reset(); keepForAll("smart_retrieval"); ask_mode = "cancel"
+    tap(EXPLAIN, config({ enable_book_text_extraction = "ask" }), ui)
+    TestRunner:assertEqual(#gathers + #sent + #popups, 0)
+end)
+
+TestRunner:test("the text, AI knowledge and a summary, kept: what the same pick in the popup would send", function()
+    reset(); keepForAll("full_text")
+    local ui = liveUi(10)
+    tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(#popups + #gathers, 0)
+    TestRunner:assertEqual(sent[1].source, "full_text")
+    TestRunner:assertEqual(sent[1].scope.end_page, 10, "up to the reader's place")
+    reset(); keepForAll("full_text"); tap(EXPLAIN, config({ spoiler_free_chat = false }), ui)
+    TestRunner:assertEqual(sent[1].scope, nil, "protection off: whole")
+    reset(); keepForAll("full_text/full"); tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(sent[1].scope, nil, "kept whole")
+    -- an action whose text stops at the reader's place by itself is bounded by nothing here
+    reset(); keepForAll("full_text")
+    tap(with(EXPLAIN, { prompt = "Explain.\n\n{book_text_section}" }), config(), ui)
+    TestRunner:assertEqual(sent[1].source, "full_text")
+    TestRunner:assertEqual(sent[1].scope, nil)
+    reset(); keepForAll("ai_knowledge"); tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(sent[1].source, "ai_knowledge")
+    TestRunner:assertEqual(sent[1].scope, nil)
+    -- a summary: the saved one, never one made unasked
+    local CACHE = "koassistant.artifacts.action_cache"
+    local kept_cache = package.loaded[CACHE]
+    local summary = { result = "It is about.", used_book_text = true }
+    package.loaded[CACHE] = { getSummaryCache = function(file) return file == OPEN and summary or nil end }
+    reset(); keepForAll("summary"); tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(sent[1].source, "summary")
     TestRunner:assertEqual(#popups, 0)
-    TestRunner:assertEqual(#gathers, 0)
-    TestRunner:assertEqual(#sent, 1)
-    TestRunner:assertEqual(sent[1].source, nil)
-    -- an action without the search
-    reset(); tap(with(THEMATIC, { skip_source_popup = true }), config(), ui)
+    summary = nil
+    reset(); keepForAll("summary"); tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(#sent, 0)
+    TestRunner:assertEqual(#popups, 1, "none yet: the popup")
+    TestRunner:assertEqual(popups[1].opts.kept.cant, "no_summary")
+    TestRunner:assertEqual(popups[1].opts.kept.start.source, "summary", "which opens on making one")
+    -- the one there is was made from the text, which is on Never by now: it may not go
+    summary = { result = "It is about.", used_book_text = true }
+    reset(); keepForAll("summary"); tap(EXPLAIN, config({ enable_book_text_extraction = "never" }), ui)
+    TestRunner:assertEqual(#sent, 0)
+    TestRunner:assertEqual(popups[1].opts.kept.cant, "cant")
+    TestRunner:assertEqual(popups[1].opts.kept.start, nil)
+    package.loaded[CACHE] = kept_cache
+end)
+
+TestRunner:test("a kept pick that cannot run here opens the popup, which says so", function()
+    local ui = liveUi(10)
+    -- a model that cannot search
+    reset(); keepForAll("smart_retrieval"); can_search = false
+    tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(#sent, 0, "nothing else goes in its place")
+    TestRunner:assertEqual(#popups, 1)
+    TestRunner:assertEqual(popups[1].opts.kept.cant, "cant")
+    TestRunner:assertEqual(popups[1].opts.kept.start, nil, "it opens on its own default")
+    TestRunner:assertEqual(popups[1].opts.search_default, false)
+    -- the text on Never
+    reset(); keepForAll("full_text"); tap(EXPLAIN, config({ enable_book_text_extraction = "never" }), ui)
+    TestRunner:assertEqual(#sent, 0)
+    TestRunner:assertEqual(popups[1].opts.kept.cant, "cant")
+    -- on Ask it can: the dispatch asks
+    reset(); keepForAll("full_text"); tap(EXPLAIN, config({ enable_book_text_extraction = "ask" }), ui)
     TestRunner:assertEqual(#popups, 0)
-    TestRunner:assertEqual(#gathers, 0)
+    TestRunner:assertEqual(sent[1].source, "full_text")
+    -- a search kept for an action that has no search any more, a source for one that needs the text
+    reset(); keepForAll("smart_retrieval"); tap(with(EXPLAIN, { smart_retrieval = false }), config(), ui)
+    TestRunner:assertEqual(popups[1].opts.kept.cant, "cant")
+    for _idx, value in ipairs({ "ai_knowledge", "summary" }) do
+        reset(); keepForAll(value); tap(with(EXPLAIN, { requires = { "book_text" } }), config(), ui)
+        TestRunner:assertEqual(popups[1].opts.kept.cant, "cant", value)
+    end
+    -- the place not known: a pick that ends there cannot run, one of the whole text can
+    local nowhere = liveUi(10)
+    nowhere.view, nowhere.document.getXPointer = nil, function() return nil end
+    nowhere.document.getPageFromXPointer = function() return nil end
+    TestRunner:assertEqual(Dialogs.rangeToPlace(nowhere), nil, "the fixture: no place")
+    reset(); keepForAll("full_text/read_so_far"); tap(EXPLAIN, config(), nowhere)
+    TestRunner:assertEqual(popups[1].opts.kept.cant, "cant")
+    reset(); keepForAll("full_text/full"); tap(EXPLAIN, config(), nowhere)
+    TestRunner:assertEqual(#popups, 0)
+    -- judged for the model the run goes to, not the main one
+    reset(); keepForAll("smart_retrieval")
+    tap(EXPLAIN, config(), ui, { run_variant = { provider = "openai", model = "x" } })
+    TestRunner:assertEqual(allowed_asked[1].config.provider, "openai")
+    TestRunner:assertEqual(gathers[1].config.provider, "openai")
+end)
+
+TestRunner:test("which place counts: the book's own pick, its Ask every time, the one for all books", function()
+    local ui = liveUi(10)
+    reset(); keepForAll("smart_retrieval"); book_values = { [ACTION_KEY] = "full_text" }
+    tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(sent[1].source, "full_text")
+    reset(); keepForAll("smart_retrieval"); book_values = { [ACTION_KEY] = "ask" }
+    tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(#sent, 0)
+    TestRunner:assertEqual(popups[1].opts.kept.value, nil, "asked, as if nothing were kept")
+    TestRunner:assertEqual(popups[1].opts.kept.cant, nil)
+    -- another action's is its own, and nothing kept opens the popup with its row
+    reset(); keepForAll("smart_retrieval"); tap(ANALYZE, config(), ui)
+    TestRunner:assertEqual(#popups, 1)
+    TestRunner:assertEqual(popups[1].opts.kept.action, ANALYZE)
+    TestRunner:assertEqual(popups[1].opts.kept.value, nil)
+end)
+
+TestRunner:test("Scope and source… in the long-press menu: the popup all the same, on the kept pick", function()
+    reset(); keepForAll("full_text/full")
+    local ui = liveUi(10)
+    local once = { pick_source = true }
+    tap(EXPLAIN, config(), ui, { run_variant = once })
+    TestRunner:assertEqual(#sent, 0)
+    TestRunner:assertEqual(#popups, 1)
+    local kept = popups[1].opts.kept
+    TestRunner:assertEqual(kept.cant, nil)
+    TestRunner:assertEqual(kept.start.source, "full_text")
+    TestRunner:assertEqual(kept.start.scope, "full")
+    TestRunner:assertEqual(kept.layer, "global")
+    -- its pick runs once, and the next tap runs as kept
+    popups[1].opts.on_execute({ source = "ai_knowledge", scope = "full" })
+    TestRunner:assertEqual(#popups, 1)
+    TestRunner:assertEqual(sent[1].source, "ai_knowledge")
+    tap(EXPLAIN, config(), ui)
+    TestRunner:assertEqual(sent[2].source, "full_text")
+    -- with nothing to pick from, the row's option changes nothing
+    reset(); tap(EXPLAIN, config({ _xray_entry_book = OTHER }), ui, { run_variant = once })
+    TestRunner:assertEqual(#popups, 0)
     TestRunner:assertEqual(#sent, 1)
+end)
+
+TestRunner:test("a kept pick stands over Quick and over the chat's Text button", function()
+    reset(); keepForAll("smart_retrieval"); book_values = { koassistant_book_quick_answer = true }
+    local ui = liveUi(10)
+    local takes = with(EXPLAIN, { accept_quick_answer = true })
+    TestRunner:assertEqual(Dialogs.sourceForRun({ action = takes, config = config(), ui = ui }, {}).search, nil,
+        "the fixture: Quick leaves the search out of what the popup starts on")
+    tap(takes, config({ _session_book_tools = false }), ui)
+    TestRunner:assertEqual(#popups, 0)
+    TestRunner:assertEqual(#gathers, 1)
+end)
+
+-- The marks after an action's name are the doors' own decision
+TestRunner:test("a kept pick and the marks: what a tap takes, and both where it asks", function()
+    local ui = liveUi(10)
+    local function source(features, session)
+        return KeptSource.tapSource({ action = EXPLAIN, config = config(features), ui = ui, plugin = plugin(ui) }, session)
+    end
+    reset()
+    TestRunner:assertEqual(source(), nil, "nothing kept: the popup asks")
+    for _idx, value in ipairs({ "smart_retrieval", "full_text", "ai_knowledge" }) do
+        keepForAll(value)
+        TestRunner:assertEqual(source(), value)
+    end
+    keepForAll("full_text/full"); TestRunner:assertEqual(source(), "full_text")
+    TestRunner:assertEqual(source({ enable_book_text_extraction = "never" }), nil, "it cannot run: the popup asks")
+    keepForAll("smart_retrieval"); can_search = false
+    TestRunner:assertEqual(source(), nil)
+    TestRunner:assertEqual(source({ _xray_entry_book = OTHER }), nil, "words of another book: nothing to pick")
+    TestRunner:assertEqual(#popups + #sent + #gathers + #asks, 0, "asking runs nothing")
 end)
 
 TestRunner:test("where there is nothing to pick, no popup opens", function()
@@ -739,17 +913,45 @@ TestRunner:test("the input window's source branch asks the one rule and takes th
     local src = read("koassistant/ui/dialogs.lua")
     local branch = src:match("\n        %-%- Unified action popup for source_selection actions\n(.-)\n        runAction%(%)\n    end\n")
     TestRunner:assertTrue(branch ~= nil, "the branch")
-    TestRunner:assertTrue(branch:find('if passage_run and not require("koassistant.ui.dialogs").opensSourcePicker(\n'
-        .. "                    action, rf, ui_instance) then", 1, true) ~= nil, "the rule")
-    TestRunner:assertTrue(branch:find('require("koassistant.ui.dialogs").runDefaultSource(sourceSpec(), {', 1, true) ~= nil,
-        "a skipped popup: the default")
-    TestRunner:assertTrue(branch:find("showSourcePopup(is_highlight)", 1, true) ~= nil)
+    -- run on the real decision, as a tap in the window finds it
+    local run_branch = assert(load("local action, plugin, configuration, ui_instance, run_variant, from_window, "
+        .. "session_spoiler_free, sourceSpec, showSourcePopup = ...\n" .. branch .. "return 'fell through'"))
+    local kept_with, kept_default = Dialogs.runWithSource, Dialogs.runDefaultSource
+    local did
+    Dialogs.runWithSource = function(spec, pick) did = { "run", spec, pick } end
+    Dialogs.runDefaultSource = function(spec, opts) did = { "default", spec, opts } end
+    local ui = liveUi(10)
+    local function tapWindow(action, features, chip, variant)
+        did = nil
+        local left = run_branch(action, plugin(ui), config(features), ui, variant, { state = {} }, chip,
+            function() return "the spec" end,
+            function(is_highlight, kept) did = { "popup", is_highlight, kept } end)
+        TestRunner:assertEqual(left, nil, "the branch ends the tap")
+        return did
+    end
+    reset()
+    local d = tapWindow(EXPLAIN, nil, true)
+    TestRunner:assertEqual(d[1], "popup"); TestRunner:assertEqual(d[2], true)
+    TestRunner:assertEqual(d[3].action, EXPLAIN, "with the row for the action's own pick")
+    keepForAll("smart_retrieval")
+    d = tapWindow(EXPLAIN, nil, true)
+    TestRunner:assertEqual(d[1], "run"); TestRunner:assertEqual(d[2], "the spec")
+    TestRunner:assertEqual(d[3].source .. " " .. d[3].scope, "smart_retrieval read_so_far")
+    TestRunner:assertEqual(tapWindow(EXPLAIN, nil, false)[3].scope, "full", "the window's Spoiler chip off")
+    TestRunner:assertEqual(tapWindow(EXPLAIN, nil, true, { pick_source = true })[1], "popup", "asked for at a long press")
+    can_search = false
+    d = tapWindow(EXPLAIN, nil, true)
+    TestRunner:assertEqual(d[1], "popup"); TestRunner:assertEqual(d[3].cant, "cant")
+    TestRunner:assertEqual(tapWindow(EXPLAIN, { _xray_entry_book = OTHER }, true)[1], "default", "nothing to pick")
+    -- a run on the book itself opens its popup, with no row for a passage's pick
+    d = tapWindow(KEY_ARGUMENTS, { is_book_context = true }, true)
+    TestRunner:assertEqual(d[1], "popup"); TestRunner:assertEqual(d[2], false); TestRunner:assertEqual(d[3], nil)
+    Dialogs.runWithSource, Dialogs.runDefaultSource = kept_with, kept_default
     -- and a direct door: one block, one rule, one path
     local door = src:match("\nlocal function executeDirectAction%(ui, action, highlighted_text, configuration, plugin, opts%)(.-)\nend\n")
     TestRunner:assertTrue(door ~= nil, "executeDirectAction")
-    TestRunner:assertTrue(door:find("and opensSourcePicker(action, run_features, ui) then", 1, true) ~= nil)
     TestRunner:assertEqual(select(2, door:gsub("_showUnifiedActionPopup%(", "")), 1, "the popup is opened in one place")
-    TestRunner:assertEqual(select(2, door:gsub("runWithSource%(", "")), 1)
+    TestRunner:assertEqual(select(2, door:gsub("runWithSource%(", "")), 2, "the popup's pick, and a kept one")
     TestRunner:assertEqual(select(2, door:gsub("runDefaultSource%(", "")), 1)
     -- no door of main.lua or of a window decides the source itself any more
     for _idx, rel in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua" }) do

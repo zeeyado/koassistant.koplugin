@@ -80,7 +80,8 @@ do
     local body = source("main.lua"):match("\nfunction AskGPT:showQuickSettingsPopup%(title, menu_items, close_on_select, on_close_callback, anchor%)\n(.-)\nend\n")
     assert(body, "showQuickSettingsPopup is in main.lua as this test cuts it")
     local text = "return function(self, title, menu_items, close_on_select, on_close_callback, anchor)\n" .. body .. "\nend"
-    local env = setmetatable({ UIManager = require("ui/uimanager"), _ = require("koassistant.core.gettext") }, { __index = _G })
+    local env = setmetatable({ UIManager = require("ui/uimanager"), Screen = Device.screen,
+        _ = require("koassistant.core.gettext") }, { __index = _G })
     local chunk
     if setfenv then
         chunk = setfenv(assert(loadstring(text)), env)

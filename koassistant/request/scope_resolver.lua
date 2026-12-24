@@ -545,6 +545,19 @@ function ScopeResolver.chipScope(pick, p)
     return nil, "bad_pick"
 end
 
+--- Whether an action's prompt takes the whole of the work's text, so that its run can be
+--- told to stop at the reader's place instead. (One with {book_text_section} or
+--- {incremental_book_text_section} stops there by itself.) Read from the placeholders, so an
+--- action the reader made counts too.
+--- @param prompt string|nil
+--- @return boolean
+function ScopeResolver.takesWholeText(prompt)
+    local function has(name) return prompt:find("{" .. name .. "}", 1, true) ~= nil end
+    return type(prompt) == "string"
+        and (has("full_document_section") or has("document_context_section"))
+        and not (has("book_text_section") or has("incremental_book_text_section"))
+end
+
 --- The text after a selection, cut by an after-side limit: "none" drops it,
 -- "sentence" keeps the rest of the selection's sentence, "paragraph" the rest
 -- of its paragraph, nil keeps it all. THE rule (B436); trimContext and the

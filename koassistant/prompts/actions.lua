@@ -55,12 +55,10 @@ local Constants = require("koassistant.core.constants")
 --                      action on a passage it opens at EVERY door the action is tapped from
 --                      (the input window, the highlight menu, a gesture, the dictionary
 --                      popup, a window's selection menu; B974): Dialogs.opensSourcePicker
---                      decides, Dialogs.runWithSource runs the pick (optional)
---   skip_source_popup - The reader's switch for a passage action with source_selection
---                      (the action editor's "Skip the source popup"; a file
---                      action writes it itself): a tap runs at once, with what the popup
---                      would open with (Dialogs.defaultSource). Never set on a shipped
---                      definition (optional, default false)
+--                      decides, Dialogs.runWithSource runs the pick. A pick the reader
+--                      keeps ("Always run like this", koassistant/ui/kept_source.lua)
+--                      runs without the popup; it is stored with the settings, never on
+--                      the action (optional)
 --   smart_retrieval  - Offer "Smart retrieval" as a 4th source in the source popup: the AI
 --                      gathers relevant passages via the local book tools and they replace
 --                      full-text extraction (D3, tools_ux_plan.md §4). Only meaningful with

@@ -238,14 +238,13 @@ local function door(request, features)
     return all, without
 end
 
--- actions as a reader has them, their popups skipped
 local function with(action, extra)
     local copy = {}
     for k, v in pairs(action) do copy[k] = v end
     for k, v in pairs(extra or {}) do copy[k] = v end
     return copy
 end
-local EXPLAIN = with(assert(Actions.getById("explain")), { skip_source_popup = true })
+local EXPLAIN = assert(Actions.getById("explain"))
 local DEFINE = assert(Actions.getById("quick_define"))
 local TRANSLATE = assert(Actions.getById("translate"))
 local function run(action, text, cfg, opts) Dialogs.executeDirectAction(ui, action, text, cfg, plugin, opts) end

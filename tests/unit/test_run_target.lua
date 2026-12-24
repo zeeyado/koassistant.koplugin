@@ -104,8 +104,13 @@ end
 
 -- the scope and source popup of main.lua, recorded with what it was opened with
 local popups = {}
+-- (what the reader keeps for the action, for all books: a tap then runs at once)
+local kept_source = "smart_retrieval"
 local plugin = {
-    ui = ui, settings = { readSetting = function() end, saveSetting = function() end, flush = function() end },
+    ui = ui, settings = { saveSetting = function() end, flush = function() end,
+        readSetting = function(_s, key)
+            return key == "features" and { action_sources = { explain_in_context = kept_source } } or nil
+        end },
     getProviderDisplayName = function(_self, id) return "[" .. tostring(id) .. "]" end,
     _showUnifiedActionPopup = function(_self, action, _id, opts) popups[#popups + 1] = { action = action, opts = opts } end,
 }
@@ -124,14 +129,14 @@ BTR.queryWith = function(_query_fn, _messages, config)
 end
 
 local function reset()
+    kept_source = "smart_retrieval"
     popups, searched, answered = {}, {}, {}
     rec.stack, rec.shown = {}, {}
     book_values = {}
     MO.setGlobalTierPins(nil)
 end
 
--- an action about a passage that can search the book, its popup skipped (the
--- run then takes what the popup would have opened with)
+-- an action about a passage that can search the book
 local function with(action, extra)
     local copy = {}
     for k, v in pairs(action) do copy[k] = v end
@@ -139,7 +144,7 @@ local function with(action, extra)
     return copy
 end
 local EXPLAIN = assert(Actions.getById("explain_in_context"))
-local PLAIN = with(EXPLAIN, { skip_source_popup = true, accept_quick_answer = false, model_tier = false })
+local PLAIN = with(EXPLAIN, { accept_quick_answer = false, model_tier = false })
 PLAIN.model_tier = nil
 local QUICK = with(PLAIN, { accept_quick_answer = true })
 TestRunner:assertTrue(EXPLAIN.smart_retrieval == true and EXPLAIN.source_selection == true, "the fixture: it searches")
@@ -183,7 +188,7 @@ local DOORS = {
         local state = { _quick_answer_active = false }
         for k, v in pairs(case.window or {}) do state[k] = v end
         local from_window = { state = state }
-        Dialogs.runDefaultSource({
+        local spec = {
             action = action, action_id = action.id, text = "the passage", ui = ui, plugin = plugin, config = cfg,
             book = BOOK, run_variant = case.run_variant, from_window = from_window,
             run = function()
@@ -191,7 +196,10 @@ local DOORS = {
                 cfg.features._run_variant = case.run_variant
                 dispatch(action, "the passage", ui, cfg, nil, plugin, nil, function() end)
             end,
-        }, {})
+        }
+        local step, pick = require("koassistant.ui.kept_source").step(spec)
+        TestRunner:assertEqual(step, "run", "the pick the reader keeps can run on this model")
+        Dialogs.runWithSource(spec, pick)
     end,
 }
 
@@ -281,6 +289,9 @@ TestRunner:test("a model that cannot search gets the book's text, and nobody els
         reset()
         local action = with(PLAIN, P)
         local cfg = config()
+        TestRunner:assertEqual((require("koassistant.ui.kept_source").step({ action = action, config = cfg, ui = ui,
+            plugin = plugin })), "ask", "a search the reader keeps cannot run here: the popup says so")
+        kept_source = "full_text"
         local asked = run(door, action, cfg, {})
         TestRunner:assertEqual(#searched, 0, door .. ": no search")
         TestRunner:assertEqual(#asked, 1, door)
@@ -373,16 +384,16 @@ TestRunner:test("the source popup opens with the search or the text by the model
     reset()
     local cfg = config()
     cfg.provider, cfg.model, cfg.features.provider = "perplexity", nil, "perplexity"
+    kept_source = nil
     local action = with(PLAIN, G)
-    action.skip_source_popup = nil
     TestRunner:assertEqual(Dialogs.sourceForRun({ action = action, config = cfg, ui = ui }, {}).search, true)
     Dialogs.executeDirectAction(ui, action, "the passage", cfg, plugin, nil)
     TestRunner:assertEqual(#popups, 1)
     TestRunner:assertEqual(popups[1].opts.search_default, true, "a direct tap's popup opens with the search")
     -- the other way round
     reset()
+    kept_source = nil
     action = with(PLAIN, { provider = "perplexity" })
-    action.skip_source_popup = nil
     Dialogs.executeDirectAction(ui, action, "the passage", config(), plugin, nil)
     TestRunner:assertEqual(popups[1].opts.search_default, false, "with the text")
     -- Quick at a long press leaves the search out at both doors alike (its preset says so as shipped)

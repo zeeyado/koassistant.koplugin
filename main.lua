@@ -8607,6 +8607,12 @@ function AskGPT:showFolderSettings(touchmenu_instance)
   })
 end
 
+--- What a tap on Explain in Context and its like takes of the text, action by
+--- action (Settings → Text Search; koassistant/ui/kept_source.lua, B202)
+function AskGPT:showActionSources()
+  require("koassistant.ui.kept_source").showList({ plugin = self, ui = self.ui, target_override = "global" })
+end
+
 --- A folder with settings that is not there any more (renamed, moved or deleted
 --- outside KOReader): what was set for it, a Never for its books' text say,
 --- counts for no book, so the reader is asked where it is. Once for a folder, and
@@ -8793,7 +8799,7 @@ function AskGPT:_installGroupSeedingHooks()
     end
   end
   require("koassistant.storage.book_store").on_marker_replaced = function(_path, key, group_id)
-    local text = GroupSettings.replacedNotice(key, group_id)  -- nil = the group is gone
+    local text = GroupSettings.replacedNotice(key, group_id, { plugin = self_ref })  -- nil = the group is gone
     if text then
       UIManager:show(require("ui/widget/notification"):new{ text = text })
     end
@@ -9967,7 +9973,9 @@ end
 ---   session_spoiler = true|false|nil (the chat's Spoiler chip, R5),
 ---   search_default = true when the run's default is the search of the book
 ---   (Dialogs.defaultSource's `search`, asked by the caller with the run's own
----   configuration: B974, one default for every door), on_cancel = function()
+---   configuration: B974, one default for every door), kept = what the reader
+---   keeps for a passage's action (KeptSource.step's; nil = no row for it),
+---   on_cancel = function()
 ---   called when the popup ends with no run (its X, a tap outside, Back, a
 ---   cancelled or refused data question), run_variant = the long-press option
 ---   of this run and from_window = the chat window's part of it (WINDOW_STATE
@@ -10049,10 +10057,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- their "Full document" option, so adding it there would be redundant. Detected from placeholders
   -- so custom actions are covered too.
   local prompt_text = action.prompt or ""
-  local is_whole_doc = (prompt_text:find("{full_document_section}", 1, true)
-        or prompt_text:find("{document_context_section}", 1, true))
-      and not (prompt_text:find("{book_text_section}", 1, true)
-        or prompt_text:find("{incremental_book_text_section}", 1, true))
+  local is_whole_doc = require("koassistant.request.scope_resolver").takesWholeText(prompt_text)
   local reading_progress
   if self.ui and self.ui.document then
     local ContextExtractor = require("koassistant.request.context_extractor")
@@ -10173,6 +10178,14 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     section_entry = nil,
     section_label = nil,
   }
+  -- A pick the reader keeps for this action (koassistant/ui/kept_source.lua): the
+  -- popup, asked for all the same, starts on it
+  if opts.kept then
+    require("koassistant.ui.kept_source").startOn(opts.kept, state, {
+      so_far = read_so_far_available,
+      protected = require("koassistant.books.book_settings").resolveSpoilerFree(self.ui.doc_settings, features),
+    })
+  end
 
   local current_dialog
   -- Height of the first build, used to anchor the popup's top across rebuilds (see buildAndShow):
@@ -10303,6 +10316,18 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
         fgcolor = Blitbuffer.COLOR_DARK_GRAY,
       })
       table.insert(vgroup, VerticalSpan:new{ width = Size.padding.small })
+    end
+
+    -- A pick that is kept and cannot run as things are now
+    local kept_line = opts.kept and require("koassistant.ui.kept_source").cantLine(opts.kept)
+    if kept_line then
+      table.insert(vgroup, VerticalSpan:new{ width = Size.padding.large })
+      table.insert(vgroup, TextBoxWidget:new{
+        text = kept_line,
+        face = info_face,
+        width = content_width,
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+      })
     end
 
     -- === Scope section ===
@@ -10776,9 +10801,22 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       }))
       return row
     end
+    -- Always run like this (B202), for a passage's action: a row above Run
+    local function withKept(rows)
+      if opts.kept then
+        table.insert(rows, 1, { require("koassistant.ui.kept_source").popupButton(opts.kept, state, {
+          anchor = function() return action_buttons:getButtonById("kept_source").dimen end,
+          rebuild = function()
+            UIManager:close(current_dialog)
+            buildAndShow()
+          end,
+        }) })
+      end
+      return rows
+    end
     action_buttons = ButtonTable:new{
       width = content_width,
-      buttons = { withBackground({
+      buttons = withKept({ withBackground({
         {
           id = "run",
           text = _("Run"),
@@ -10921,6 +10959,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               explicit_span = covers_unread
             end
             local function afterConsent()
+              if opts.kept then require("koassistant.ui.kept_source").store(opts.kept, state) end
               if explicit_span then
                 -- Consenting to an EXPLICIT beyond-position span stands the
                 -- spoiler nudge down for this request (prompt and content
@@ -11021,7 +11060,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             askAtRun()
           end,
         },
-      }) },
+      }) }),
       zero_sep = true,
       show_parent = current_dialog,
     }
@@ -19331,6 +19370,9 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
     buttons = buttons,
     anchor = anchor and function() return anchor(self_ref._quick_settings_dialog) end,
     shrink_unneeded_width = anchor ~= nil,
+    -- (as wide as its rows, a hanging list with short ones would set its title
+    -- in a column of single words)
+    shrink_min_width = anchor and title and math.floor(math.min(Screen:getWidth(), Screen:getHeight()) * 0.6) or nil,
     -- Handle escape key and tap-outside to return to parent dialog
     tap_close_callback = function()
       self_ref._quick_settings_dialog = nil

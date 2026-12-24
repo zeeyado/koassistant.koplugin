@@ -171,7 +171,7 @@ TestRunner:test("one screen, right after Web Search, that begins with what the s
     local ids = {}
     for i = 2, #screen.items do ids[#ids + 1] = screen.items[i].id end
     TestRunner:assertEqual(table.concat(ids, " "),
-        "enable_book_tools tool_lookup_effort tool_whole_text tool_mode show_book_tools_indicator tool_workflow_diagnostics")
+        "enable_book_tools action_sources tool_lookup_effort tool_whole_text tool_mode show_book_tools_indicator tool_workflow_diagnostics")
     -- none of them is left outside of it
     for _idx, item in ipairs(parent.items) do
         for _j, id in ipairs(ids) do TestRunner:assertTrue(item.id ~= id, id .. " stands on its own") end

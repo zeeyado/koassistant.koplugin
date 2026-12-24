@@ -1267,7 +1267,7 @@ end
 --- takes in place of the text, and `source` and `scope` are what it falls
 --- back on (a run that cannot gather first: a headless one). ONE rule for
 --- every door: the scope and source popup opens with it picked
---- (AskGPT:_showUnifiedActionPopup) and a run with the popup skipped takes it
+--- (AskGPT:_showUnifiedActionPopup) and a run with nothing to pick takes it
 --- (runDefaultSource); the marks read the same two halves
 --- (ActionService.offersBookSearch, BookToolRunner.smartRetrievalAllowed).
 --- It is asked for only with `opts.config`, the configuration whose provider
@@ -1341,20 +1341,20 @@ local function defaultSource(action, features, ui, opts)
     return { source = "full_text", scope = scope, so_far = so_far, search = search }
 end
 
---- Whether a tap on a passage's action opens the scope and source popup
---- before it runs (B974; the maintainer, 2026-12-22: "all actions shouod
---- behave the same regardless of triggered from highlgiht menu or input").
---- THE one rule, asked by the input window and by executeDirectAction, which
---- every other door goes through (the highlight menu, the two bypasses, a
---- gesture, KOReader's lookup windows, the dictionary popup, text selected in
---- a window): never a door's own decision.
---- True when the action has the popup (`source_selection`), the reader did
---- not turn it off for this action (`skip_source_popup`, the editor's
---- checkbox), and there is something to pick: the run is a passage's of the
---- open book. Words of another book's window, of a general or a library
---- chat, or a run with no book open have no text to choose from (the popup
---- reads the open book), and a run on the book itself opens its popup with
---- its saved result's (AskGPT:executeBookLevelAction, the input window's
+--- Whether a tap on a passage's action has a scope and source to pick (B974;
+--- the maintainer, 2026-12-22: "all actions shouod behave the same regardless
+--- of triggered from highlgiht menu or input"). THE one rule, the same for the
+--- input window and for executeDirectAction, which every other door goes
+--- through (the highlight menu, the two bypasses, a gesture, KOReader's lookup
+--- windows, the dictionary popup, text selected in a window): never a door's
+--- own decision. Both ask KeptSource.step (koassistant/ui/kept_source.lua),
+--- which asks here first: the popup then opens, or the run takes the pick the
+--- reader keeps for the action.
+--- True when the action has the popup (`source_selection`) and the run is a
+--- passage's of the open book. Words of another book's window, of a general or
+--- a library chat, or a run with no book open have no text to choose from (the
+--- popup reads the open book), and a run on the book itself opens its popup
+--- with its saved result's (AskGPT:executeBookLevelAction, the input window's
 --- pre-flights).
 --- @param action table
 --- @param features table|nil the run's features
@@ -1362,7 +1362,6 @@ end
 --- @return boolean
 local function opensSourcePicker(action, features, ui)
     if type(action) ~= "table" or action.source_selection ~= true then return false end
-    if action.skip_source_popup == true then return false end
     features = features or {}
     if features.is_book_context or features.is_general_context or features.is_library_context then
         return false
@@ -7980,7 +7979,7 @@ end
 
 --- What a run takes when nobody picks a source: defaultSource, asked for the
 --- provider and the model the run goes out with. The scope and source popup
---- opens with it picked, at every door, and a run with the popup skipped takes
+--- opens with it picked, at every door, and a run with nothing to pick takes
 --- it (runDefaultSource).
 --- @param spec table  runWithSource's (its action, config, ui, run_variant, from_window)
 --- @param opts table|nil { session = the chat's Spoiler chip for this run }
@@ -7994,9 +7993,8 @@ local function sourceForRun(spec, opts)
     })
 end
 
---- A passage's run that nobody picked a source for (B974): the action's
---- scope and source popup is skipped (the reader's own checkbox for it), or
---- there is nothing to pick. It takes what the popup would have opened with,
+--- A passage's run that nobody picked a source for (B974): there is nothing
+--- to pick (opensSourcePicker). It takes what the popup would have opened with,
 --- by the one function (defaultSource): the search where that says so, and
 --- otherwise nothing is recorded here: the dispatch asks the same function
 --- for the text (up to the reader's place while the run keeps to it).
@@ -9028,7 +9026,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- sites below). What it opens with picked is THE default's answer
         -- (sourceForRun, B974), and this window's part of that default is
         -- its chips (Quick and Spoiler) and the model picked in it.
-        local function showSourcePopup(is_hl)
+        -- @param kept  what the reader keeps for the action (KeptSource.step)
+        local function showSourcePopup(is_hl, kept)
             local default = is_hl and require("koassistant.ui.dialogs").sourceForRun({
                 action = action, config = configuration, ui = ui_instance,
                 run_variant = run_variant, from_window = from_window,
@@ -9036,6 +9035,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             plugin:_showUnifiedActionPopup(action, action_id, {
                 for_highlight = is_hl or nil,
                 search_default = default ~= nil and default.search == true,
+                kept = kept,
                 session_spoiler = session_spoiler_free,
                 run_variant = run_variant,
                 from_window = from_window,
@@ -9251,21 +9251,30 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- Unified action popup for source_selection actions
         if action.source_selection and plugin and plugin._showUnifiedActionPopup then
             local is_highlight = action.context == "highlight" or action.context == "both"
-            -- A passage's run: ONE rule says whether the popup opens (B974),
-            -- asked here and by executeDirectAction for every other door
+            -- A passage's run: ONE function says whether the popup opens
+            -- (B974, B202), asked here and by executeDirectAction for every
+            -- other door
             local rf = configuration.features or {}
             local passage_run = is_highlight and not (rf.is_book_context
                 or rf.is_general_context or rf.is_library_context)
-            if passage_run and not require("koassistant.ui.dialogs").opensSourcePicker(
-                    action, rf, ui_instance) then
-                -- skipped for this action (its own checkbox), or nothing to
-                -- pick: what the popup would have opened with
+            local step, how
+            if passage_run then
+                step, how = require("koassistant.ui.kept_source").step({
+                    action = action, config = configuration, ui = ui_instance, plugin = plugin,
+                    run_variant = run_variant, from_window = from_window,
+                }, session_spoiler_free)
+            end
+            if step == "run" then
+                -- the pick the reader keeps for this action
+                require("koassistant.ui.dialogs").runWithSource(sourceSpec(), how)
+            elseif step == "default" then
+                -- nothing to pick: what the popup would have opened with
                 require("koassistant.ui.dialogs").runDefaultSource(sourceSpec(), {
                     session = configuration.features._spoiler_free_active,
                 })
-                return
+            else
+                showSourcePopup(is_highlight, how)
             end
-            showSourcePopup(is_highlight)
             return
         end
 
@@ -9962,6 +9971,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             else
                 indicator_opts.can_pick_source = require("koassistant.ui.dialogs").opensSourcePicker(
                     { source_selection = true }, cf, ui_instance)
+                -- (an action whose source the reader keeps: on the model and
+                -- the Quick chip as this window has them)
+                indicator_opts.kept_source = function(action)
+                    return require("koassistant.ui.kept_source").tapSource({
+                        action = action, config = configuration, ui = ui_instance, plugin = plugin,
+                        from_window = { state = { _quick_answer_active = indicator_opts.quick_on,
+                            _model_override_active = cf._session_model } },
+                    }, session_spoiler_free)
+                end
             end
         end
         -- Session chips (book_scoped_controls_plan.md §4): [Domain][Web][Tools][Scope]
@@ -15243,9 +15261,10 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
     -- One action, the same at every door (B974; the maintainer, 2026-12-22,
     -- reversing "no extra tap" of 2026-07-11): a passage's action that has the
     -- scope and source popup opens it HERE, for every door that runs through
-    -- this function, by the rule the input window asks (opensSourcePicker);
-    -- and a run nobody picked a source for takes the default the popup opens
-    -- with (runDefaultSource), never a rule of this door's own.
+    -- this function, or runs with the pick the reader keeps for it, by the
+    -- function the input window asks (KeptSource.step); and a run with nothing
+    -- to pick takes the default the popup opens with (runDefaultSource), never
+    -- a rule of this door's own.
     -- A pick re-enters with opts.source_pick, so that Try again repeats it
     -- without the popup.
     -- (Quick on a direct tap, R4: a run option's pick, else the Quick default
@@ -15277,8 +15296,14 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             runWithSource(source_spec, pick)
             return
         end
-        if source_pick == nil and plugin and plugin._showUnifiedActionPopup
-                and opensSourcePicker(action, run_features, ui) then
+        local step, how = "default", nil
+        if source_pick == nil then
+            step, how = require("koassistant.ui.kept_source").step(source_spec, run_features._spoiler_free_active)
+        end
+        if step == "run" then
+            runWithSource(source_spec, how)
+            return
+        elseif step == "ask" then
             local default = sourceForRun(source_spec, { session = run_features._spoiler_free_active })
             local function withPick(pick)
                 local again = {}
@@ -15289,6 +15314,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             plugin:_showUnifiedActionPopup(action, source_spec.action_id, {
                 for_highlight = true,
                 search_default = default ~= nil and default.search == true,
+                kept = how,
                 session_spoiler = run_features._spoiler_free_active,
                 run_variant = rv,
                 on_execute = withPick,
@@ -15299,7 +15325,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             })
             return
         end
-        -- The popup is skipped for this action, or there is nothing to pick
+        -- There is nothing to pick
         runDefaultSource(source_spec, { session = run_features._spoiler_free_active })
         return
     end

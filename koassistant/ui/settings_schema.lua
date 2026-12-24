@@ -3812,6 +3812,15 @@ local SettingsSchema = {
                             default = false,
                         },
                         {
+                            -- (features.action_sources: koassistant/ui/kept_source.lua)
+                            id = "action_sources",
+                            type = "action",
+                            text = _("Source for Each Action…"),
+                            help_text = _("Explain in Context, Analyze in Context and Thematic Connection ask what to take of the text each time: search it, send it, use its summary, or none of it. Pick an answer here, and a tap on that action runs at once.\n\nThe same choice is in the popup that asks (Always run like this) and behind a long-press on the action. A book, a group or a folder can have its own."),
+                            callback = "showActionSources",
+                            keep_menu_open = true,
+                        },
+                        {
                             id = "tool_lookup_effort",
                             type = "radio",
                             text_func = function(plugin)

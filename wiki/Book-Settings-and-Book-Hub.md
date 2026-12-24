@@ -48,6 +48,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Quick answer default** | Follow global / On / Off | whether the Quick chip starts on for a new chat on this book, and whether actions that take the Quick preset (such as Explain) run quick when started directly; the chip wins once tapped |
 | **Highlight context** | Follow global / None / Sentence / Paragraph(s) / Characters | how much surrounding text goes with highlight chats and actions on this book |
 | **Dictionary context** | Follow global / None / Sentence / Paragraph(s) / Characters | the same for dictionary lookups on this book |
+| **Source for each action** | a list: Explain in Context, Analyze in Context, Thematic Connection, each with Follow global / Ask every time / Search the text / Send the text / Use the summary / AI knowledge only | what a tap on the action takes of this book's text; anything but Ask every time runs at once, with no popup ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)). Thematic Connection has no search |
 
 ### X-Ray
 
@@ -114,7 +115,7 @@ What you set for a folder counts for every book in it and in its subfolders: the
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-long-press.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-long-press.png" width="300" alt="A folder held in KOReader's file browser: Folder Settings (3) beside New group from folder…"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-settings.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-settings.png" width="300" alt="The settings of a folder of papers: Research mode on, spoiler protection off, one language set"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-**What a folder can set:** what a group can ([Group settings](Book-Groups-and-Series#group-settings)): the domain, Research mode, a Background, spoiler protection, the image style and layout, the X-Ray settings, the five privacy values and the languages. Each row opens the picker Book Settings uses, with **For this folder** in place of **For this book**. **Clear all folder settings…** takes them all away again.
+**What a folder can set:** what a group can ([Group settings](Book-Groups-and-Series#group-settings)): the domain, Research mode, a Background, spoiler protection, the image style and layout, the source for each action, the X-Ray settings, the five privacy values and the languages. Each row opens the picker Book Settings uses, with **For this folder** in place of **For this book**. **Clear all folder settings…** takes them all away again.
 
 **What counts for a book:** its own value, then that of a group it follows, then its folder's, then the global setting. When folders lie inside one another, the nearest one that sets a thing decides. Book Settings says where a value comes from: "Spoiler protection: Follow folder Papers (Off)". To leave one book out, give it another value there, or pick **Follow global**. A subfolder can do the same.
 

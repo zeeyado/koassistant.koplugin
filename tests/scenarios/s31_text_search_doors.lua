@@ -79,7 +79,7 @@ local function withWindow(field)
 end
 
 local LINE = "The AI can search the text and read what it needs."
-local ROWS = LINE .. " | Enable Text Search | Lookup Effort: Standard"
+local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Lookup Effort: Standard"
     .. " | Read Short Texts Whole: Medium | When It Searches: Before the answer"
     .. " | Show Indicator in Chat | Show Lookups (debug)"
 

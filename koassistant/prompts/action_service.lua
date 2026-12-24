@@ -253,10 +253,6 @@ function ActionService:loadActions()
                     if override.accept_quick_answer ~= nil then
                         action_data.accept_quick_answer = override.accept_quick_answer
                     end
-                    -- Skip the source popup (B974): the editor's checkbox
-                    if override.skip_source_popup ~= nil then
-                        action_data.skip_source_popup = override.skip_source_popup
-                    end
                     -- Context extraction flag overrides
                     if override.use_book_text ~= nil then
                         action_data.use_book_text = override.use_book_text
@@ -754,6 +750,11 @@ function ActionService:forgetId(id)
         end
         for _idx, key in ipairs(ID_LIST_FEATURES) do
             if dropFrom(features[key], isIt) then changed = true end
+        end
+        -- (what a tap on it took of the text, for all books: kept_source.lua)
+        if type(features.action_sources) == "table" and features.action_sources[id] ~= nil then
+            features.action_sources[id] = nil
+            changed = true
         end
         if changed then self.settings:saveSetting("features", features) end
     end
@@ -2615,7 +2616,8 @@ end
 --         it needs; ActionService.offersBookSearch where opts.book_search, any
 --         other action flagged smart_retrieval where opts.book_gather)
 --     📄🔍 the tap opens the scope and source popup (asksSource) and either can
---         be picked in it. A tap that runs without asking shows the one it takes
+--         be picked in it. A tap that runs without asking shows the one it takes:
+--         the source the reader keeps for the action (kept_source below)
 --   what it reads of the reader's:
 --     🔖  highlights (use_highlights; and use_annotations where notes are
 --         held back and highlights are not)
@@ -2650,7 +2652,7 @@ end
 --                       first, so the mark stays
 --   book_search         a run started here can search the book: the scope
 --                       and source popup offers the search and opens with it
---                       picked, and a run with the popup skipped searches
+--                       picked, and a run with nothing to pick searches
 --                       (B974: one rule at every door, Dialogs.defaultSource)
 --   book_gather         a tap here gathers passages before its request with
 --                       no question: the book's text is on Allow (the silent
@@ -2677,6 +2679,9 @@ end
 --                       the text and the search, so both have their mark; where
 --                       the book's text is on Never it opens with AI knowledge
 --                       picked, and such a run follows the web search value too
+--   kept_source         function(action): the source a tap here takes with no
+--                       popup, where the reader keeps one for the action and it
+--                       can run (KeptSource.tapSource, the doors' own decision)
 -- Every place hands them in: the input window its chips, any other place where
 -- a tap runs the action tapIndicatorOpts, and a list that only names actions
 -- (the managers, a picker of which action a hold runs) listIndicatorOpts, the
@@ -2697,12 +2702,14 @@ ActionService.MARKS = {
     quick = "\u{26A1}",         -- ⚡ (the Quick chip's)
 }
 
-local function requiresBookText(action)
+--- Whether an action cannot do without the book's text.
+function ActionService.requiresBookText(action)
     for _idx, r in ipairs(action.requires or {}) do
         if r == "book_text" then return true end
     end
     return false
 end
+local requiresBookText = ActionService.requiresBookText
 
 --- Whether the search of the book is one of this action's sources (B974): an
 --- action of a passage with the scope and source popup (`source_selection`)
@@ -2790,17 +2797,15 @@ function ActionService.researchOf(ds, features, doi)
 end
 
 -- Whether a tap on this action opens the scope and source popup, from the
--- place's state (for a passage's action Dialogs.opensSourcePicker's answer). An
--- action on the book itself opens it with its saved result's, whatever its
--- switch for skipping the popup says. THE one reader of that switch here
-local function asksSource(action, opts)
-    if not (opts and opts.can_pick_source) or action.source_selection ~= true then return false end
-    return (action.original_context or action.context) == "book" or action.skip_source_popup ~= true
+-- place's state (for a passage's action Dialogs.opensSourcePicker's answer).
+-- kept = the source it takes without asking (opts.kept_source's answer)
+local function asksSource(action, opts, kept)
+    return opts ~= nil and opts.can_pick_source == true and action.source_selection == true and kept == nil
 end
 
 -- The run a tap starts, as far as the web rule reads it (webRule's `run`),
 -- from the place's state. nil = no state handed in
-local function runFor(action, opts, no_text)
+local function runFor(action, opts, no_text, kept)
     if not opts then return nil end
     local on_book = (action.original_context or action.context) == "book"
     local book = opts.research or {}
@@ -2809,9 +2814,9 @@ local function runFor(action, opts, no_text)
         xray_type = action.id == "xray" and action.cache_as_xray and book.xray_type or nil,
     }) }
     -- The source popup opens with AI knowledge picked where the book's text
-    -- may not go and the action can do without it; a run with the popup
-    -- skipped names no source then
-    if no_text and asksSource(action, opts) and not requiresBookText(action) then
+    -- may not go and the action can do without it
+    run.source = kept
+    if no_text and asksSource(action, opts, kept) and not requiresBookText(action) then
         run.source = "ai_knowledge"
     end
     return run
@@ -2869,11 +2874,13 @@ function ActionService.getActionDisplayText(action, features, opts)
 
     -- The book: its text and a search of it, both where the tap opens the
     -- scope and source popup and the reader picks one of them there; where it
-    -- runs without asking, the one it takes, which is the search where a run
-    -- can search (one rule at every door: Dialogs.defaultSource, B974). The
-    -- Quick preset turns the search off for an action that takes the preset.
-    local searches = false
-    if opts ~= nil and not (opts.quick_tools_strip and takes_quick) then
+    -- runs without asking, the one it takes: the one the reader keeps for the
+    -- action, whatever else is on, or the search where a run can search (one
+    -- rule at every door: Dialogs.defaultSource, B974). The Quick preset turns
+    -- that search off for an action that takes the preset.
+    local kept = action.source_selection == true and opts and opts.kept_source and opts.kept_source(action) or nil
+    local searches = kept == "smart_retrieval"
+    if kept == nil and opts ~= nil and not (opts.quick_tools_strip and takes_quick) then
         if ActionService.offersBookSearch(action) then
             searches = opts.book_search == true
         elseif action.smart_retrieval == true and action.source_selection ~= true then
@@ -2882,8 +2889,9 @@ function ActionService.getActionDisplayText(action, features, opts)
             searches = opts.book_gather == true
         end
     end
-    if (not searches or asksSource(action, opts)) and (action.use_book_text or action.use_xray_cache
-            or action.use_analyze_cache or action.use_summary_cache) and may("book_text") then
+    if (not searches or asksSource(action, opts, kept)) and kept ~= "ai_knowledge"
+            and (action.use_book_text or action.use_xray_cache
+                or action.use_analyze_cache or action.use_summary_cache) and may("book_text") then
         table.insert(indicators, M.book_text)
     end
     if searches then
@@ -2915,7 +2923,7 @@ function ActionService.getActionDisplayText(action, features, opts)
         effective_web = opts.effective_web_search == true
     end
     local own_target = action.provider ~= nil or action.model ~= nil or action.model_tier ~= nil
-    local web_rule = ActionService.webRule(action, runFor(action, opts, not may("book_text")))
+    local web_rule = ActionService.webRule(action, runFor(action, opts, not may("book_text"), kept))
     if action.local_handler then
         -- Runs a handler of its own (Generate Image, the X-Ray lookup): no search is sent
     elseif opts and opts.web_supported == false and not own_target then
@@ -2970,7 +2978,8 @@ end
 ---                search that has no popup
 ---   research     what the book says about Research Mode (a DOI found by an
 ---                earlier run included)
----   source popup whether the scope and source popup can open there
+---   source popup whether the scope and source popup can open there, and the
+---                source a tap takes without it (the reader's own for an action)
 ---   usable       the kinds Privacy & Data does not hold back for this book
 ---                (usableKinds)
 --- Until B920's first step only the input window handed its state in: every
@@ -3022,15 +3031,26 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a
         -- (an open book is the last thing it asks for)
         return can == true or (in_a_book and why == "no_book")
     end
+    local book_search = canSearch({ offer = true })
+    local function keptSource(action)
+        local KeptSource = require("koassistant.ui.kept_source")
+        if about_open then
+            return KeptSource.tapSource({ action = action, config = probe, ui = ui, plugin = plugin })
+        end
+        -- (no book open: what is kept for all of them)
+        local source = KeptSource.parse(KeptSource.forAll(features, action))
+        if source ~= "smart_retrieval" or book_search then return source end
+    end
     return {
         effective_web_search = web == true,
         web_supported = can_search,
         quick_on = quick_on,
         quick_web_strip = Dialogs.quickPresetForces("web", quick_on, preset),
         quick_tools_strip = Dialogs.quickPresetForces("tools", quick_on, preset),
-        book_search = canSearch({ offer = true }),
+        book_search = book_search,
         research = ActionService.researchOf(ds, features, ds and ds:readSetting("koassistant_doi")),
         can_pick_source = about_open or in_a_book,
+        kept_source = (about_open or in_a_book) and keptSource or nil,
         book_gather = canSearch(),
         usable = ActionService.usableKinds(features, probe.provider, { ds = ds, path = document_path }),
     }

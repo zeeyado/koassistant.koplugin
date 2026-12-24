@@ -14,7 +14,7 @@ If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your readi
 | X-Ray is refused ("needs book text, which is set to Never") | Book text set to Never for the book or for all books (**Settings → Privacy & Data → Text Extraction**); set it to Ask or Allow, or use X-Ray (Simple) instead |
 | Document Analysis or Document Summary is refused | Book text set to Never |
 | Recap uses only the book's title | Book text: answer Allow when it asks, or check for a Never |
-| Explain in Context or Analyze in Context use only the title | Book text: pick a text source in their popup and answer Allow, or check for a Never |
+| Explain in Context or Analyze in Context use only the title | Book text: pick a text source in their popup and answer Allow, or check for a Never. If no popup opens, hold the action: **Source** says what a tap takes |
 | Analyze in Context ignores your highlights or notes | Highlights; Annotation notes add your notes, Notebook your notebook: answer Allow when it asks |
 | A custom action with `{highlights}` stays empty | Highlights (or Annotation notes) allowed, and the action's own "Allow highlight use" flag |
 | A custom action with `{notebook}` stays empty | Notebook allowed, and the action's own "Allow notebook use" flag |

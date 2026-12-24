@@ -130,13 +130,32 @@ TestRunner:test("the book: both marks where the popup offers both, else the one 
     -- is on Ask (B974): the silent gather's fact decides nothing for it
     TestRunner:eq(DT(in_context, IND, { book_search = false, book_gather = true, can_pick_source = true }),
         "Explain in Context 📄")
-    -- a tap that runs without asking takes the search: the popup skipped for
-    -- this action, or none here
+    -- a tap that runs without asking takes the search: nothing to pick here
     TestRunner:eq(DT(in_context, IND, { book_search = true, can_pick_source = false }), "Explain in Context 🔍")
-    local at_once = { text = "Explain in Context", context = "highlight", use_book_text = true,
-        use_summary_cache = true, source_selection = true, smart_retrieval = true, skip_source_popup = true }
-    TestRunner:eq(DT(at_once, IND, { book_search = true, can_pick_source = true }), "Explain in Context 🔍")
-    TestRunner:eq(DT(at_once, IND, { book_search = false, can_pick_source = true }), "Explain in Context 📄")
+    -- or what the reader keeps for the action ("Always run like this"), whatever
+    -- the popup would have started on; nil from the place = the popup asks
+    local function keeping(source, extra)
+        local o = { book_search = true, can_pick_source = true, effective_web_search = true,
+            kept_source = function(action) return action == in_context and source or nil end }
+        for k, v in pairs(extra or {}) do o[k] = v end
+        return o
+    end
+    local no_web = {}
+    for k, v in pairs(in_context) do no_web[k] = v end
+    in_context.enable_web_search = false
+    TestRunner:eq(DT(in_context, IND, keeping("smart_retrieval")), "Explain in Context 🔍")
+    TestRunner:eq(DT(in_context, IND, keeping("full_text")), "Explain in Context 📄")
+    TestRunner:eq(DT(in_context, IND, keeping("summary")), "Explain in Context 📄")
+    TestRunner:eq(DT(in_context, IND, keeping("ai_knowledge")), "Explain in Context 🌐",
+        "nothing of the book, and such a run follows the web search value")
+    TestRunner:eq(DT(in_context, IND, keeping("ai_knowledge", { effective_web_search = false })), "Explain in Context")
+    TestRunner:eq(DT(in_context, IND, keeping(nil)), "Explain in Context 📄🔍")
+    TestRunner:eq(DT(no_web, IND, keeping("smart_retrieval")), "Explain in Context 📄🔍🌐", "another action asks")
+    TestRunner:eq(DT(in_context, IND, keeping("full_text", { usable = { book_text = true } })), "Explain in Context 📄")
+    -- Quick turns the search off in what the popup starts on, never one that is kept
+    in_context.accept_quick_answer = true
+    TestRunner:eq(DT(in_context, IND, keeping("smart_retrieval", { quick_on = true, quick_tools_strip = true })),
+        "Explain in Context 🔍⚡")
     -- an action that cannot search shows the text's mark whatever the place says
     TestRunner:eq(DT({ text = "Key Arguments", context = "book", use_book_text = true, source_selection = true },
         IND, { book_search = true, book_gather = true, can_pick_source = true }), "Key Arguments 📄")
@@ -292,7 +311,7 @@ TestRunner:test("the input window's marks for the book are what its source popup
     TestRunner:hasnt(src, "source_popup = true", "the marks' old option for this window is gone")
     -- the popup is opened by ONE helper of this window, which asks the default
     -- with the window's Quick and Spoiler chips; nothing hands it the Text chip
-    TestRunner:eq(select(2, src:gsub("\n        local function showSourcePopup%(is_hl%)\n", "")), 1)
+    TestRunner:eq(select(2, src:gsub("\n        local function showSourcePopup%(is_hl, kept%)\n", "")), 1)
     TestRunner:eq(select(2, src:gsub("showSourcePopup%(", "")), 4, "its definition and the window's three calls")
     TestRunner:eq(select(2, src:gsub("[ {]tools = session_book_tools", "")), 0)
     TestRunner:hasnt(src, "opts.tools", "and the default reads none")
@@ -456,8 +475,6 @@ TestRunner:test("the book's text on Never: the source popup opens with AI knowle
     local passage = { text = "P", context = "highlight", enable_web_search = false, use_book_text = true, source_selection = true }
     TestRunner:eq(DT(passage, IND, at()), "P 🌐")
     TestRunner:eq(DT(passage, IND, at({ can_pick_source = false })), "P", "words of another book: no popup, no source")
-    passage.skip_source_popup = true
-    TestRunner:eq(DT(passage, IND, at()), "P", "the popup skipped: a run names no source and never searches")
     ideas.requires = { "book_text" }
     TestRunner:eq(DT(ideas, IND, at()), "Ideas " .. X.book_text, "it needs the text: refused")
 end)
@@ -789,6 +806,7 @@ TestRunner:test("a list that only names actions: the menus' own state, with no b
     local function same(a, b, path)
         for k, v in pairs(a) do
             if type(v) == "table" then same(v, b[k], path .. k .. ".")
+            elseif type(v) == "function" then TestRunner:eq(type(b[k]), "function", path .. tostring(k))
             else TestRunner:eq(b[k], v, path .. tostring(k)) end
         end
     end
@@ -807,6 +825,16 @@ TestRunner:test("a list that only names actions: the menus' own state, with no b
     TestRunner:eq(o.can_pick_source, true)
     TestRunner:eq(DT(in_context, features, o), "Explain in Context 📄🔍🌐", "as the highlight menu shows it in a book")
     TestRunner:eq(OPTS(plugin(nil), features).book_search, false, "a tap with no book open searches nothing")
+    -- a source kept for the action in all books: what a tap takes in one
+    in_context.id = "explain_in_context"
+    local function kept(source) return on({ enable_web_search = false, action_sources = { explain_in_context = source } }) end
+    TestRunner:eq(DT(in_context, on(), LIST(plugin(nil), kept("smart_retrieval"))), "Explain in Context 🔍")
+    TestRunner:eq(DT(in_context, on(), LIST(plugin(nil), kept("full_text/full"))), "Explain in Context 📄")
+    TestRunner:eq(DT(in_context, on(), LIST(plugin(nil), kept(nil))), "Explain in Context 📄🔍")
+    why = "provider"
+    TestRunner:eq(DT(in_context, on(), LIST(plugin(nil), kept("smart_retrieval"))), "Explain in Context 📄",
+        "a search the reader's model cannot make: the popup would open")
+    why = "no_book"
     for _idx, reason in ipairs({ "provider", "consent" }) do
         why = reason
         TestRunner:eq(LIST(plugin(nil), features).book_search, false, "it could not search in a book either: " .. reason)

@@ -108,6 +108,7 @@ Registry.SETTINGS_SUBKEYS = {
         "session_chips", "_dismissed_session_chips",
         "_dismissed_gesture_actions",                        -- top-level (see TOPLEVEL_SUBKEYS): the gesture defaults the reader removed (B581)
         "minimal_popup_actions",
+        "action_sources",           -- what a tap on a passage's action takes of the book, for all books: { [action's key] = value } (a table, never none; B202, koassistant/ui/kept_source.lua)
         "auto_note_actions",        -- the actions whose answers are saved as a note automatically (none unless ticked; B722)
         "anki_export_actions",      -- the actions whose saved answers go into a book's file for Anki (nil = the defaults; B722)
         "selection_menu_actions",   -- the actions offered as rows of a selection's menu inside a window (nil = the Minimal Popup's list; B824)
@@ -401,7 +402,7 @@ Registry.entries = {
         location = "sidecar_file", ref = "koassistant_book_settings.lua",
         category = "config", backup = true,
         opt_in_reset = true,
-        notes = "Single key `settings` = { koassistant_book_* (BookSettings.SIDECAR_KEYS) + koassistant_notebook_ref + koassistant_doi + koassistant_last_opened + koassistant_written_notes (HighlightNote.RECORD_KEY: which of the book's highlight notes the plugin wrote, by the annotation's creation time) + koassistant_story_guide (StoryGuideImport.RECORD_KEY: an imported story guide's record, B840) + koassistant_picture_looks (ImageGenerator.LOOKS_KEY: how the people of the book's X-Ray look in pictures, in the reader's words, by the entry's name, B883) }. No dedicated index (per-book, small). Backed up as koassistant_book_settings.json.",
+        notes = "Single key `settings` = { koassistant_book_* (BookSettings.SIDECAR_KEYS; and one koassistant_book_source_<action> for each action a source is kept for: BookSettings.SOURCE_PREFIX) + koassistant_notebook_ref + koassistant_doi + koassistant_last_opened + koassistant_written_notes (HighlightNote.RECORD_KEY: which of the book's highlight notes the plugin wrote, by the annotation's creation time) + koassistant_story_guide (StoryGuideImport.RECORD_KEY: an imported story guide's record, B840) + koassistant_picture_looks (ImageGenerator.LOOKS_KEY: how the people of the book's X-Ray look in pictures, in the reader's words, by the entry's name, B883) }. No dedicated index (per-book, small). Backed up as koassistant_book_settings.json.",
     },
     {
         id = "sidecar_chats", label = "Per-book chats",

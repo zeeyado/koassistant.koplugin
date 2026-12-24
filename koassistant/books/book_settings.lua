@@ -1397,9 +1397,14 @@ function BookSettings.effectivePrivacyOverrides(doc_settings)
     return out
 end
 
+--- What a tap on a passage's action takes of this book, kept by the reader: one
+--- key for each action, this and the action's name (koassistant/ui/kept_source.lua)
+BookSettings.SOURCE_PREFIX = "koassistant_book_source_"
+
 -- Every DocSettings sidecar key this module owns. Single source of truth for the
 -- "reset book settings" action, the customized-count indicator, and (later) Track 33's
--- storage registry. Keep in sync when adding a per-book setting.
+-- storage registry. Keep in sync when adding a per-book setting. (The SOURCE_PREFIX
+-- keys are as many as the reader made: perBookKeys adds the ones a book holds.)
 BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_DOMAIN,
     BookSettings.KEY_RESEARCH,
@@ -1450,6 +1455,19 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_NEARBY_TEXT,
 }
 
+--- Every per-book key a book can hold a value under: the fixed ones, and those
+--- of the actions it keeps a source for (SOURCE_PREFIX).
+--- @param store table|nil a book's settings
+--- @param fixed table|nil the fixed keys of one screen (default: all of them)
+function BookSettings.perBookKeys(store, fixed)
+    local keys = {}
+    for _i, key in ipairs(fixed or BookSettings.SIDECAR_KEYS) do keys[#keys + 1] = key end
+    if store and type(store.heldKeys) == "function" then
+        for _i, key in ipairs(store:heldKeys(BookSettings.SOURCE_PREFIX)) do keys[#keys + 1] = key end
+    end
+    return keys
+end
+
 --- Count how many per-book settings deviate from the global defaults: what the
 -- book holds itself, a group it follows included. What its folder gives is not
 -- the book's; passing the folder by ("Follow global") is.
@@ -1459,7 +1477,7 @@ function BookSettings.countCustomized(doc_settings, keys)
     doc_settings = BookStore.wrap(doc_settings)
     if not doc_settings then return 0 end
     local n = 0
-    for _i, key in ipairs(keys or BookSettings.SIDECAR_KEYS) do
+    for _i, key in ipairs(keys or BookSettings.perBookKeys(doc_settings)) do
         local layer = BookSettings.layerOf(doc_settings, key)
         if layer == "own" or layer == "group" or (layer == nil
                 and BookStore.isGlobalMarker(BookSettings.held(doc_settings, key))
@@ -1474,11 +1492,12 @@ end
 function BookSettings.resetBook(doc_settings)
     doc_settings = BookStore.wrap(doc_settings)
     if not doc_settings then return end
+    local keys = BookSettings.perBookKeys(doc_settings)
     require("koassistant.core.logger").dbg("KOAssistant BookSettings: clearing all",
-        #BookSettings.SIDECAR_KEYS, "per-book overrides")
+        #keys, "per-book overrides")
     -- G1: markers go too (the reset IS the reader's pick); one reset, no toast per marker
     BookStore.suppress_marker_hook = true
-    for _i, key in ipairs(BookSettings.SIDECAR_KEYS) do
+    for _i, key in ipairs(keys) do
         if doc_settings:readSetting(key) ~= nil
             or (type(doc_settings.has) == "function" and doc_settings:has(key)) then
             doc_settings:saveSetting(key, nil)  -- nil = delete (facade + DocSettings alike)
@@ -4354,13 +4373,13 @@ function BookSettings.show(opts)
         BookSettings.KEY_XRAY_DEPTH, BookSettings.KEY_XRAY_TYPE,
         BookSettings.KEY_XRAY_CARRIED, BookSettings.KEY_XRAY_STATUS,
     }), BookSettings.showXrayConfig))
-    addButton(subScreenRow(_("Chat behavior"), groupCount({
+    addButton(subScreenRow(_("Chat behavior"), groupCount(BookSettings.perBookKeys(doc_settings, {
         BookSettings.KEY_TOOLS, BookSettings.KEY_WEB_SEARCH,
         BookSettings.KEY_QUICK_ANSWER,
         BookSettings.KEY_HIGHLIGHT_CONTEXT, BookSettings.KEY_DICTIONARY_CONTEXT,
         BookSettings.KEY_TOOL_EFFORT, BookSettings.KEY_WEB_EFFORT,
         BookSettings.KEY_TOOL_WHOLE_TEXT,
-    }), BookSettings.showChatBehaviorConfig))
+    })), BookSettings.showChatBehaviorConfig))
     addButton(subScreenRow(_("Privacy & Data"), groupCount({
         BookSettings.KEY_HIGHLIGHTS_SHARING, BookSettings.KEY_ANNOTATIONS_SHARING,
         BookSettings.KEY_NOTEBOOK_SHARING, BookSettings.KEY_TEXT_EXTRACTION,
@@ -4386,7 +4405,7 @@ function BookSettings.show(opts)
         addFullRow({ text = _("Reset book settings"), callback = function()
             local ConfirmBox = require("ui/widget/confirmbox")
             local text = _("Reset all KOAssistant settings for this book to follow the global defaults?")
-            local _value, folder = BookSettings.folderValue(doc_settings, BookSettings.SIDECAR_KEYS)
+            local _value, folder = BookSettings.folderValue(doc_settings, BookSettings.perBookKeys(doc_settings))
             if folder then
                 text = text .. "\n" .. T(_("What its folder %1 sets then counts for it."),
                     require("koassistant.books.folder_settings").nameOf(folder))
@@ -4515,11 +4534,17 @@ function BookSettings.showChatBehaviorConfig(opts)
         {{ text = T(_("Dictionary context: %1"), contextRowLabel(doc_settings:readSetting(BookSettings.KEY_DICTIONARY_CONTEXT),
                 features.dictionary_context_mode or "sentence")),
             callback = function() sharedPicker(BookSettings.showDictionaryContext) end }},
-        {{ text = _("Close"), id = "close", callback = function()
-            closeDialog()
-            if on_close then on_close() end
-        end }},
     }
+    -- What a tap on Explain in Context and its like takes of the text (B202)
+    local KeptSource = require("koassistant.ui.kept_source")
+    if plugin and plugin.action_service then
+        table.insert(buttons, {{ text = KeptSource.listRowLabel(doc_settings, plugin.action_service),
+            callback = function() sharedPicker(KeptSource.showList) end }})
+    end
+    table.insert(buttons, {{ text = _("Close"), id = "close", callback = function()
+        closeDialog()
+        if on_close then on_close() end
+    end }})
 
     dialog = ButtonDialog:new{ title = _("Chat behavior (this book)"), buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
