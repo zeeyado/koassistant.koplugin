@@ -9,6 +9,9 @@ own write replaces it = "latest set wins"). Setting a value here APPLIES it:
 the markers are written into every member behind a confirm naming the
 member count and how many had their own value. Followers read the group's
 value live; clearing a group value turns its markers into follow-global.
+A book that joined by itself (a group that follows a folder, B105) is given
+the markers without a question: only where it has nothing of its own, and an
+Automatic X-Ray only where it asks before its first request (joinQuietly).
 A member whose own pick replaced the marker is OUT OF SYNC: listed on the
 screen with "Re-apply to all". Leaving a group (or deleting it) turns that
 group's markers on the book into follow-global. Joining a group that has
@@ -167,14 +170,16 @@ function GroupSettings.setCount(group_id)
     return n
 end
 
---- Members that do not follow the group for at least one of its set keys.
+--- Members that do not follow the group for at least one of its set keys. A
+--- book whose file is away (its card is out) is not one of them: what it
+--- follows cannot be read now.
 --- @return table { { file, keys = { key, ... } }, ... }
 function GroupSettings.outOfSync(group_id)
     local out = {}
     local settings = groups().settingsOf(group_id)
     if next(settings) == nil then return out end
     for _idx, path in ipairs(members(group_id)) do
-        local st = storeFor(path)
+        local st = groups().fileExists(path) and storeFor(path)
         if st then
             local keys = {}
             for key in pairs(settings) do
@@ -205,26 +210,93 @@ local function afterApply(host, keys)
     end
 end
 
---- Write the group's marker for `keys` into `paths` (nil = every member).
---- @return integer books written
-function GroupSettings.apply(group_id, keys, paths, host)
+-- The group's marker for `keys` into each of `paths`, a book's file written
+-- once. takes(st, path, key): whether this book gets this one (nil = always).
+-- @return integer books, integer markers written
+local function writeMarkers(group_id, keys, paths, takes)
     local BookStore = bookStore()
-    paths = paths or members(group_id)
-    local written = 0
+    local books, markers = 0, 0
     BookStore.suppress_marker_hook = true
     for _idx, path in ipairs(paths) do
         local st = storeFor(path)
         if st then
+            local values = {}
             for _k, key in ipairs(keys) do
-                st:saveSetting(key, BookStore.marker(group_id))
+                if not takes or takes(st, path, key) then
+                    values[key] = BookStore.marker(group_id)
+                    markers = markers + 1
+                end
             end
-            written = written + 1
+            if next(values) then st:saveSettings(values) end
+            books = books + 1
         end
     end
     BookStore.suppress_marker_hook = false
+    return books, markers
+end
+
+--- Write the group's marker for `keys` into `paths` (nil = every member).
+--- @return integer books written
+function GroupSettings.apply(group_id, keys, paths, host)
+    local written = writeMarkers(group_id, keys, paths or members(group_id))
     logger.info("KOAssistant GroupSettings: applied", #keys, "setting(s) of", group_id, "to", written, "book(s)")
     afterApply(host, keys)
     return written
+end
+
+-- An Automatic X-Ray that is on asks in the book before its first request
+-- (main.lua, _fireXrayAutoCheckpoints), but goes on without a word where the
+-- book has an X-Ray: the same test as there.
+local function hasXray(path)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    return require("koassistant.xray.xray_auto").planAutoWork({
+        entry = ActionCache.get(path, "xray"), ladder = ActionCache.getXrayLadder(path),
+    }).has_any == true
+end
+
+--- Books that joined by themselves (koassistant/books/group_sync.lua) take the
+--- group's settings. Nobody is there to ask, so nothing of a book's own is
+--- replaced: a value set for it (a Never for its text above all) and another
+--- group's marker both stay. And nothing is spent by it: Automatic X-Ray comes
+--- along only where the book has no X-Ray yet, since there it asks first.
+--- @return integer markers written
+function GroupSettings.joinQuietly(group_id, paths, host)
+    local settings = groups().settingsOf(group_id)
+    local keys = {}
+    for key in pairs(settings) do keys[#keys + 1] = key end
+    if #keys == 0 or #(paths or {}) == 0 then return 0 end
+    table.sort(keys)
+    local auto = bookSettings().KEY_XRAY_AUTO
+    local _books, written = writeMarkers(group_id, keys, paths, function(st, path, key)
+        if st:readRaw(key) ~= nil then return false end
+        return key ~= auto or settings[auto] ~= "on" or not hasXray(path)
+    end)
+    if written > 0 then
+        logger.info("KOAssistant GroupSettings:", #paths, "book(s) joined", group_id, "by themselves and took",
+            written, "setting(s)")
+        afterApply(host, keys)
+    end
+    return written
+end
+
+--- What a group's settings mean for the books that join it by themselves, in
+--- words for the reader ("" when there is nothing to say): what may be sent
+--- comes along, and an Automatic X-Ray that asks.
+function GroupSettings.joinNote(group_id)
+    local group = groups().byId(group_id)
+    if not group or type(group.follow) ~= "table" or group.follow.settings == false then return "" end
+    local settings = groups().settingsOf(group_id)
+    local lines = {}
+    for key, value in pairs(settings) do
+        if value == true and isPrivacyKey(key) then
+            lines[1] = _("New books also take what this group allows to be sent.")
+            break
+        end
+    end
+    if settings[bookSettings().KEY_XRAY_AUTO] == "on" then
+        lines[#lines + 1] = _("Automatic X-Ray asks in each new book before it builds anything.")
+    end
+    return table.concat(lines, " ")
 end
 
 --- Turn this group's markers into follow-global on `paths` (nil = every
@@ -303,6 +375,15 @@ local function offerApply(group_id, key, host, label)
     local text = T(_("Apply %1 to all %2 books in %3?"), label or GroupSettings.keyLabel(keys[1]), #paths, name)
     if own > 0 then
         text = text .. "\n" .. T(_("%1 of them have their own value, which this replaces."), own)
+    end
+    -- A group that follows a folder: what it means for the books to come
+    local follow = group and group.follow
+    if type(follow) == "table" and follow.settings ~= false then
+        if keys[1] == bookSettings().KEY_XRAY_AUTO and groups().getSetting(group_id, keys[1]) == "on" then
+            text = text .. "\n" .. _("Books that join by themselves later take it too, and ask before anything is built.")
+        else
+            text = text .. "\n" .. _("Books that join by themselves later take it too.")
+        end
     end
     UIManager:nextTick(function()
         UIManager:show(require("ui/widget/confirmbox"):new{

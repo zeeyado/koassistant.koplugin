@@ -3225,6 +3225,14 @@ local SettingsSchema = {
                     help_text = _("Show 'Book Settings' button when long-pressing books in the file browser."),
                 },
                 {
+                    id = "show_folder_buttons_in_file_browser",
+                    type = "toggle",
+                    text = _("Show buttons for folders"),
+                    path = "features.show_folder_buttons_in_file_browser",
+                    default = true,
+                    help_text = _("Long-pressing a folder in the file browser offers a new group made from the books in it, or the Group Hub of the group that keeps in sync with it."),
+                },
+                {
                     id = "show_koa_suffix_in_file_browser",
                     type = "dropdown",
                     text = _("(KOA) Mark"),

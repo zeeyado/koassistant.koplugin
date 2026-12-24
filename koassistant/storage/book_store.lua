@@ -218,6 +218,22 @@ function Store:saveSetting(key, value)
     return self
 end
 
+--- Several values in one write of the file.
+--- @param values table { key = value }
+function Store:saveSettings(values)
+    local replaced = {}
+    for key, value in pairs(values) do
+        if self.data[key] ~= value or type(value) == "table" then
+            replaced[#replaced + 1] = { key, self.data[key], value }
+            self.data[key] = value
+            self.dirty = true
+        end
+    end
+    self:flush()
+    for _idx, r in ipairs(replaced) do markerReplaced(self.path, r[1], r[2], r[3]) end
+    return self
+end
+
 function Store:delSetting(key)
     if self.data[key] == nil then return self end
     local old = self.data[key]

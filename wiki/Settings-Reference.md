@@ -380,6 +380,7 @@ Explained on [Actions and Menus](Actions-and-Menus).
 | Show View Artifacts button | toggle | Show 'View Artifacts' button when long-pressing books in the file browser. Only appears for books with artifacts. | On |  | [Actions and Menus](Actions-and-Menus) |
 | Show Book Hub button | toggle | Show 'Book Hub' button when long-pressing books in the file browser. | On |  | [Actions and Menus](Actions-and-Menus) |
 | Show Book Settings button | toggle | Show 'Book Settings' button when long-pressing books in the file browser. | On |  | [Actions and Menus](Actions-and-Menus) |
+| Show buttons for folders | toggle | Long-pressing a folder in the file browser offers a new group made from the books in it, or the Group Hub of the group that keeps in sync with it. | On |  | [Actions and Menus](Actions-and-Menus) |
 | (KOA) Mark | choice | Which of KOAssistant's buttons in the file browser's long-press menu end with '(KOA)', to tell them apart from KOReader's own. Every KOAssistant button: all of them. Only names KOReader has too (the default): a button whose name one of KOReader's own buttons has as well, and About, whose name alone could be one of KOReader's. Never: no mark. | Only names KOReader has too | Every KOAssistant button / Only names KOReader has too / Never | [Actions and Menus](Actions-and-Menus) |
 | File Browser Items | action | Choose which buttons and actions appear in the file browser long-press menu. |  |  | [Actions and Menus](Actions-and-Menus) |
 | **Quick panels** | | | | | |

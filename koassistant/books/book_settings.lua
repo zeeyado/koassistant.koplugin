@@ -3943,6 +3943,10 @@ function BookSettings.show(opts)
 
     local doc_settings = resolveDocSettings(ui, opts.document_path)
     if not doc_settings then return end  -- per-book screen; nothing to configure without a book
+    -- A followed folder's new book joins its group, and takes the group's
+    -- settings, before the rows are read (B105)
+    require("koassistant.books.group_sync").bookSeen(
+        opts.document_path or (ui and ui.document and ui.document.file), { plugin = plugin, ui = ui })
 
     local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
 

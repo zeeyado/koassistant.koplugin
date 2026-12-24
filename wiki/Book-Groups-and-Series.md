@@ -1,6 +1,6 @@
 # Book Groups and Series
 
-A group is a named list of books: a series, a project on one subject, or just a list. The X-Rays of a series or a project share what they know, on their own and for free, and you can link names by hand. An AI merge, for one request per book, is there too; it is [experimental for now](#ai-merge-paid). In a series, reading order is spoiler order: a later book stays out of reach until the books before it are read.
+A group is a named list of books: a series, a project on one subject, or just a list. You add the books yourself, or let the group [keep in sync](#keeping-a-group-in-sync) with a folder or a KOReader collection. The X-Rays of a series or a project share what they know, on their own and for free, and you can link names by hand. An AI merge, for one request per book, is there too; it is [experimental for now](#ai-merge-paid). In a series, reading order is spoiler order: a later book stays out of reach until the books before it are read.
 
 ## Group kinds
 
@@ -35,11 +35,13 @@ Open the Groups list from Settings → Groups. Its create rows sit at the bottom
 
 - **New group…**: name it, then pick its kind.
 - **New group with this book…** (with a book open): the book's title is prefilled.
-- **New group from folder…**: every book in the folder joins, in natural filename order (volume 2 before volume 10, subfolders included), and the folder's name is prefilled.
-- **New group from collection…** (when you have KOReader collections): every book of the collection joins, in the collection's own order, and its name is prefilled.
+- **New group from folder…**: every book in the folder joins, in natural filename order (volume 2 before volume 10), and the folder's name is prefilled. The window counts the books in the folder and in its subfolders, and has two ticks, both on to start with: **Subfolders too** (when it has books in subfolders) and **Keep in sync with this folder** ([below](#keeping-a-group-in-sync)).
+- **New group from collection…** (when you have KOReader collections): every book of the collection joins, in the collection's own order, and its name is prefilled. The tick **Keep in sync with this collection** starts on.
 - **New group from series "*name*"…**: the series suggestion, below.
 
 **Series suggestion.** When the open book's metadata carries a series tag, including one typed into KOReader's own Book information editor, and no group has that name yet, a **New group from series "*name*"…** row creates a Series named after the tag, with the book in it. It then offers to find the rest: **Look in a folder…**, **Look in a collection…** or **Not now**. Books whose metadata carries the same series tag are listed for one confirm (**Add all (N)**), and the group sorts itself by series index.
+
+**From a folder.** Long-press a folder in KOReader's file browser: **New group from folder…** makes a group of its books, as the row above does. Once a group keeps in sync with that folder, the button is **Group Hub** and opens it. To hide it, turn off **Settings → Menus & Buttons → Show buttons for folders**.
 
 **From a book.** The **Group** row of Book Settings and of the [Book Hub](Book-Settings-and-Book-Hub) opens the book's memberships popup when you hold it, or when you tap it while the book is in no group (the Book Hub's row then reads **Add to group…**). The popup lists each group the book is in (**In *group* (book 2 of 5)** for a series, **In *group* (3 books)** otherwise; tap one for its hub), an **Add to *group*** row for every other group, **New group with this book…** and the series suggestion.
 
@@ -51,13 +53,38 @@ The Group Hub's add rows sit last (and again in its ☰ menu), one per source:
 - **Add from files (a book or a folder)…**: tap a book to add just that book, or long-press a folder for all its books. A folder asks **Add all (N)**, **Choose which…** (the picker with every book already ticked, so you can drop a few) or **Cancel**, and adds in filename order.
 - **Add from a collection…** (when you have KOReader collections): the same three choices, in the collection's order.
 
-Each picker stays on its own source; its menu filters, searches and confirms. New books join at the end, so an order you set by hand survives. A folder or collection is read once: books added to it later do not join on their own. When the group sets values, the books you add are asked once whether to take them (see [Group settings](#group-settings)).
+Each picker stays on its own source; its menu filters, searches and confirms. New books join at the end, so an order you set by hand survives. A folder or a collection is read once; tick **Keep in sync** in its question, and the books that come into it later join by themselves (next section). When the group sets values, the books you add are asked once whether to take them (see [Group settings](#group-settings)).
 
 To reorder, hold a book on the hub: **↑** and **↓** move it one place and the dialog stays open for the next press, and **Move to position…** jumps straight to a slot. The same dialog has **Open this book** and **Remove from group**. In a series the order is the reading order, so it decides which books count as earlier.
 
+## Keeping a group in sync
+
+A group can follow one folder, or one KOReader collection: a book that comes into it later joins the group by itself, at the end of the list. Only file names are read. Nothing is sent, and no book is opened.
+
+**Turning it on**
+
+- **When you make the group** from a folder or a collection: leave the tick **Keep in sync with this folder: new books join by themselves** (or "this collection") on.
+- **When you add a folder or a collection** to a group: its question has the same tick. It starts off, unless the group is still empty. With **Choose which…**, the books you leave out now stay out.
+- **For any other group**: **Keep in sync…** in the Group Hub's ☰ menu, or in the popup you get by holding the group in the Groups list. Pick a folder or a collection; a question says how many of its books join now.
+
+**When new books join.** When you open the Group Hub or the Groups list, and when you open a book from that folder, its Book Hub or its Book Settings. A short notice says so ("3 new books joined the group …"). The Groups list counts them ("Series · 4 books · 2 new"), and the Group Hub marks them "new" the first time you open it afterwards. In a series, look at the order then: a new book stands last, wherever it belongs, until you move it.
+
+**What stays, what stays out.** No book leaves a group by itself. One that is deleted, moved to another folder or taken off the collection stays, marked "(missing)", "not in the folder" or "not in the collection", until you take it out. A book you take out of the group yourself stays out, even though the folder still holds it. Books you added from somewhere else are left alone.
+
+**Changing it.** The Group Hub of such a group has the row **In sync with the folder "*name*"…** (or **the collection "*name*"…**). It opens:
+
+- **Subfolders too**: On or Off.
+- **New books take the group's settings**: On or Off, for a group that sets some ([Group settings](#group-settings)).
+- **Take out the N book(s) that are gone…**: all of them in one step. What you saved for them stays with them.
+- **Bring back the N book(s) you took out**.
+- **Another folder…**, **A collection instead…** and the like: follow something else. The books stay.
+- **Stop keeping in sync**: the books stay, and new ones no longer join by themselves.
+
+**A card that is out, a folder with a new name.** While the folder cannot be read, the row says "not there now" and nothing changes; when it is back, the group goes on where it was. A folder or a collection renamed in KOReader is followed. A folder you renamed or moved on a computer is not: tap the row, then **Another folder…**, and pick the folder where it is now. KOAssistant sees the same books in it and asks **Was the folder renamed or moved?** With **Yes, the books keep their places** nothing joins twice, and the order and the links between the books' X-Rays stay as they were.
+
 ## The Groups list
 
-The Groups list (Settings → Groups) shows every group with "Kind · N books" beside it, and an icon per kind if you turn on Settings → Display Settings → Emoji → Emoji Menu Icons. Tap a group for its hub. Hold it for **↑** and **↓** to move it in the list, **Kind: …**, **Group settings…**, **Rename…** and **Delete group…**. Deleting a group never touches the books or their artifacts; only the grouping is removed.
+The Groups list (Settings → Groups) shows every group with "Kind · N books" beside it (and "N new" when books [joined by themselves](#keeping-a-group-in-sync) since you last opened its hub), and an icon per kind if you turn on Settings → Display Settings → Emoji → Emoji Menu Icons. Tap a group for its hub. Hold it for **↑** and **↓** to move it in the list, **Kind: …**, **Keep in sync…**, **Group settings…**, **Rename…** and **Delete group…**. Deleting a group never touches the books or their artifacts; only the grouping is removed.
 
 The title-bar ☰ menu repeats the create rows and adds **Sort groups…** (**By name** or **By kind, then name**) and **Quick Settings**. A sort reorders the list once; you can still move groups by hand afterwards.
 
@@ -67,10 +94,11 @@ A full-screen page per group: the title is the group's name, the subtitle its au
 
 - **Group Settings…**, with how many values the group sets and how many books do not follow them (see [Group settings](#group-settings)).
 - **Series Chat/Action…**, **Project Chat/Action…** or **Group Chat/Action…**: the library chat with every book of the group already selected, for questions and comparisons across them (see [Contexts and Chat](Contexts-and-Chat)).
-- The books in order. Tap one for its Book Hub; hold it to move, open or remove it. The open book is marked "open", a book whose file is gone "(missing)".
+- **In sync with the folder "*name*"…** or **the collection "*name*"…**, on a group that [keeps in sync](#keeping-a-group-in-sync) with one.
+- The books in order. Tap one for its Book Hub; hold it to move, open or remove it. The open book is marked "open", a book whose file is gone "(missing)", one that just joined by itself "new".
 - The add rows.
 
-The ☰ menu has the add rows, **Kind: …**, **Rename…**, **Delete group…** and **Quick Settings**; the bottom-left up-arrow goes to the Groups list.
+The ☰ menu has the add rows, **Kind: …**, **Keep in sync…**, **Rename…**, **Delete group…** and **Quick Settings**; the bottom-left up-arrow goes to the Groups list.
 
 Other ways in: the **Group** row of a book's Book Settings or Book Hub (a **Which group?** chooser when the book is in several groups), the **Group Hub** button of the Quick Actions panel (shown only when the open book is in a group), the **→ Group** button in the window of a grouped book's saved artifact (a summary, an analysis and the like), and **Group hub…** in the group's member list (see [Moving between the group's X-Rays](#moving-between-the-groups-x-rays)). A grouped book's Book Hub has a bottom-left up-arrow back to its Group Hub.
 
@@ -87,7 +115,7 @@ Open the screen with the hub's **Group Settings…** row, or **Group settings…
 
 Setting a value asks **Apply *setting*: *value* to all N books in *group*?** (for example "Apply Book text: Never to all 6 books in …?"), and says how many of them have their own value, which it replaces. **Not now** keeps the value at the group without writing it into the books. A book that follows the group reads the group's value live; its Book Settings row and the pickers show **Follow group *name* (*value*)**. A book that picks its own value stops following the group for that setting, and a notice says so; the **Follow group…** row in a picker makes it follow again. The screen lists the books that do not follow in **Re-apply to all (N not following: …)**, which writes every group value into every book.
 
-Books added to a group that sets values are asked once per batch whether to take them, with each setting and its value named: **Apply** or **Keep their own**. A book that leaves the group, and every book of a deleted group, goes back to the global settings for what it followed from the group. **Clear all group settings…** does the same for every book at once, and clearing a single value at the group does it for that setting.
+Books added to a group that sets values are asked once per batch whether to take them, with each setting and its value named: **Apply** or **Keep their own**. A book that [joins by itself](#keeping-a-group-in-sync) takes the group's values without a question, except where it already has a value of its own (or another group's), and unless you turn that off in the group's **In sync with…** row. **Automatic X-Ray: On** comes along to a book that has no X-Ray yet: when you read in it, it asks before anything is built, with the number of requests, as it does in every book. A book that has an X-Ray already is left as it is. A book that leaves the group, and every book of a deleted group, goes back to the global settings for what it followed from the group. **Clear all group settings…** does the same for every book at once, and clearing a single value at the group does it for that setting.
 
 How a book resolves each setting (its own value, its group, or global) is on [Book Settings and Book Hub](Book-Settings-and-Book-Hub).
 
@@ -228,7 +256,7 @@ The input dialog of a grouped book has a **Group** button that lists the group's
 
 ## Where groups are kept
 
-Groups are stored in KOAssistant's settings folder, not inside the books, and are part of a backup (see [Backups and Updates](Backups-and-Updates)). They survive a book, or a folder of books, moved or renamed in KOReader's file browser, and so do the links the group's X-Rays keep to them (what was AI merged from them, their carried entries), updated a few seconds after the move. A move made outside KOReader (on a computer, say) is not followed. A copy of a book file joins no group. Deleting a book never silently edits a group: the missing book stays listed as "(missing)", so a book on a removed SD card keeps its place in the series, and removing it is up to you.
+Groups are stored in KOAssistant's settings folder, not inside the books, and are part of a backup (see [Backups and Updates](Backups-and-Updates)). They survive a book, or a folder of books, moved or renamed in KOReader's file browser, and so do the links the group's X-Rays keep to them (what was AI merged from them, their carried entries), updated a few seconds after the move. A move made outside KOReader (on a computer, say) is not followed by itself; a group that keeps in sync with a folder can be [led to its new place](#keeping-a-group-in-sync). A copy of a book file joins no group, unless it lies in a folder a group keeps in sync with. Deleting a book never silently edits a group: the missing book stays listed as "(missing)", so a book on a removed SD card keeps its place in the series, and removing it is up to you.
 
 A book in several groups takes its earlier books, its carried list and its lookups from the first series or project among them in the Groups list. A plain group is passed over, wherever it stands. When a book is in two groups that share, a series and a project or two series, put the one it should follow above the other. What it has already carried stays as long as any of its groups would give it.
 

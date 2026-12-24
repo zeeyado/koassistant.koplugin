@@ -13,6 +13,7 @@ runs the whole suite).
     ui:texts()               -- the top widget's buttons (or its text)
     ui:tap("Illustrate")     -- run that button's callback
     ui:type("at night")      -- what an InputDialog's getInputText returns
+    ui:toggle("Subfolders too")  -- a tick box under a dialog's text (addWidget)
     ui:tapOutside()          -- a tap outside the top dialog (or the Back key)
     ui:restore()
 
@@ -27,7 +28,12 @@ local Recorder = {}
 local WIDGETS = {
     "ui/widget/buttondialog", "ui/widget/inputdialog", "ui/widget/confirmbox",
     "ui/widget/multiconfirmbox", "ui/widget/infomessage", "ui/widget/notification",
-    "ui/widget/textviewer",
+    "ui/widget/textviewer", "ui/widget/checkbutton",
+}
+
+-- KOReader's dialogs that take widgets of ours under their text
+local TAKES_WIDGETS = {
+    ["ui/widget/buttondialog"] = true, ["ui/widget/inputdialog"] = true, ["ui/widget/confirmbox"] = true,
 }
 
 local R = {}
@@ -74,6 +80,13 @@ function Recorder.install(also)
             o._widget = name
             o.getInputText = o.getInputText or function(w) return w._typed or w.input end
             o.onShowKeyboard = o.onShowKeyboard or function() end
+            -- (`ui.no_added_widgets` = a KOReader whose dialogs take none)
+            if TAKES_WIDGETS[name] and not self.no_added_widgets then
+                o.addWidget = function(w, widget)
+                    w._added = w._added or {}
+                    w._added[#w._added + 1] = widget
+                end
+            end
             return setmetatable(o, { __index = cls })
         end
     end
@@ -139,6 +152,31 @@ end
 --- Type into an InputDialog (the top one by default).
 function R:type(text, w)
     (w or self:top())._typed = text
+end
+
+--- The tick boxes under a dialog's text (the top one by default), by text:
+--- { [text] = checked }.
+function R:ticks(w)
+    local out = {}
+    for _idx, box in ipairs((w or self:top())._added or {}) do
+        if box._widget == "ui/widget/checkbutton" then out[box.text] = box.checked == true end
+    end
+    return out
+end
+
+--- Tap a tick box, as a finger would: it turns over, then its callback runs.
+function R:toggle(text, w)
+    w = w or self:top()
+    for _idx, box in ipairs(w._added or {}) do
+        if box.text == text then
+            box.checked = not box.checked
+            if box.callback then box.callback() end
+            return true
+        end
+    end
+    local there = {}
+    for t in pairs(self:ticks(w)) do there[#there + 1] = t end
+    error(string.format("no tick box %q in: %s", tostring(text), table.concat(there, " | ")), 2)
 end
 
 --- A tap outside a ButtonDialog (the top one by default), or the Back key:

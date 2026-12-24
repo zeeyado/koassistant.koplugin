@@ -544,6 +544,8 @@ function BookPage.show(opts)
     BookPage.close()
 
     local ui = opts.ui
+    -- The Group row names a group that follows the folder this book is new in (B105)
+    require("koassistant.books.group_sync").bookSeen(file, { plugin = plugin, ui = ui })
     local is_open_book = ui and ui.document and ui.document.file == file or false
     local title = opts.title
     local author = opts.author

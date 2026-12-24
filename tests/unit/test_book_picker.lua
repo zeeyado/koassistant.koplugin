@@ -89,6 +89,16 @@ TestRunner:test("result is total and stable: equal filenames still order determi
     TestRunner:eq(out[1], "/a/same.epub", "full path breaks the tie")
 end)
 
+TestRunner:test("sortByName orders as pathOrderLess does", function()
+    local names = { "/b/Vol 10.epub", "/b/vol 2 Extra.epub", "/b/Vol 02.epub", "/b/Vol 2.epub", "/a/Vol 2.epub",
+        "/b/Vol 1.5.epub", "/b/Ch 001.epub", "/b/Ch 1b.epub", "/b/Ch.epub", "/b/x.epub", "/b/7.epub" }
+    local by_less, by_name = {}, {}
+    for i, p in ipairs(names) do by_less[i], by_name[i] = p, p end
+    table.sort(by_less, BookPicker.pathOrderLess)
+    BookPicker.sortByName(by_name)
+    TestRunner:eq(table.concat(by_name, "|"), table.concat(by_less, "|"))
+end)
+
 TestRunner:test("empty and nil selections are safe", function()
     TestRunner:eq(#BookPicker.orderedSelection({}), 0)
     TestRunner:eq(#BookPicker.orderedSelection(nil), 0)

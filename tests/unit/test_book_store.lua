@@ -279,6 +279,24 @@ TestRunner:test("follow-group markers: readSetting dereferences, readRaw keeps, 
     BookStore.on_marker_replaced = nil
 end)
 
+TestRunner:test("saveSettings: several values in one write, none when all are there already (B105)", function()
+    bookFile(BOOK)
+    local st = BookStore.settings(BOOK)
+    local writes = 0
+    local real = rawget(st, "flush")
+    st.flush = function(self, ...)
+        if self.dirty then writes = writes + 1 end
+        return getmetatable(st).__index.flush(self, ...)
+    end
+    st:saveSettings({ koassistant_book_domain = "history", koassistant_book_quiz = false })
+    eq(files[SFILE].data.settings.koassistant_book_domain, "history")
+    eq(files[SFILE].data.settings.koassistant_book_quiz, false)
+    eq(writes, 1, "one write")
+    st:saveSettings({ koassistant_book_domain = "history", koassistant_book_quiz = false })
+    eq(writes, 1, "nothing changed, nothing written")
+    st.flush = real
+end)
+
 TestRunner:test("saveSetting(nil) and delSetting remove; has() reflects the store; empty store removes its file", function()
     bookFile(BOOK)
     local f = BookStore.wrap(MockDS:open(BOOK), BOOK)

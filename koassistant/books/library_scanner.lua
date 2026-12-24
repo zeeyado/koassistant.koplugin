@@ -40,6 +40,15 @@ local function isDocumentFile(file_path)
     return DocumentRegistry:hasProvider(file_path)
 end
 
+--- Is this a picture? KOReader opens one like a document, but a cover beside
+--- a book (every folder calibre makes has a cover.jpg) is no book.
+--- @param file_path string
+--- @return boolean
+local function isPictureFile(file_path)
+    local DocumentRegistry = require("document/documentregistry")
+    return DocumentRegistry.isImageFile ~= nil and DocumentRegistry:isImageFile(file_path) == true
+end
+
 --- Extract metadata for a single book from its DocSettings sidecar
 --- @param doc_path string The document file path
 --- @return table metadata Per-book metadata table
@@ -131,13 +140,17 @@ end
 --- @param results table Array to append file paths to
 --- @param seen table Hash of already-seen paths (dedup across folders)
 --- @param exclude_path string|nil Path to exclude (current book)
+--- @param depth number|nil How deep the walk is (its own use)
+--- @param opts table|nil { books_only = true: pictures left out;
+---   flat = true: this folder alone, not its subfolders }
+--- @return boolean false when the folder cannot be read (gone, or its card is out)
 local MAX_SCAN_DEPTH = 12  -- cap recursion so a directory-symlink cycle can't loop forever
 
-local function scanFolder(folder_path, results, seen, exclude_path, depth)
+local function scanFolder(folder_path, results, seen, exclude_path, depth, opts)
     depth = depth or 0
     if depth > MAX_SCAN_DEPTH then
         logger.warn("KOAssistant: LibraryScanner max scan depth reached, skipping:", folder_path)
-        return
+        return false
     end
 
     -- lfs.dir RAISES (does not return nil) on a missing/unreadable folder — e.g. a removed
@@ -146,11 +159,12 @@ local function scanFolder(folder_path, results, seen, exclude_path, depth)
     local ok, iter, dir_obj = pcall(lfs.dir, folder_path)
     if not ok or not iter then
         logger.warn("KOAssistant: LibraryScanner cannot read folder:", folder_path)
-        return
+        return false
     end
 
     for entry in iter, dir_obj do
-        if entry == "." or entry == ".." or entry:sub(1, 1) == "." then
+        -- (a book's own .sdr folder holds settings, never books)
+        if entry == "." or entry == ".." or entry:sub(1, 1) == "." or entry:sub(-4) == ".sdr" then
             goto continue
         end
 
@@ -159,11 +173,14 @@ local function scanFolder(folder_path, results, seen, exclude_path, depth)
 
         if attr then
             if attr.mode == "directory" then
-                scanFolder(full_path, results, seen, exclude_path, depth + 1)
+                if not (opts and opts.flat) then
+                    scanFolder(full_path, results, seen, exclude_path, depth + 1, opts)
+                end
             elseif attr.mode == "file" then
                 if not seen[full_path]
                    and full_path ~= exclude_path
-                   and isDocumentFile(full_path) then
+                   and isDocumentFile(full_path)
+                   and not (opts and opts.books_only and isPictureFile(full_path)) then
                     seen[full_path] = true
                     table.insert(results, full_path)
                 end
@@ -172,11 +189,13 @@ local function scanFolder(folder_path, results, seen, exclude_path, depth)
 
         ::continue::
     end
+    return true
 end
 
--- Exposed for the index rebuilder (issue #92): plain recursive document walk
--- (pcall'd lfs.dir, depth cap, hasProvider filter) without the library
--- feature's metadata extraction, grouping, or budgets.
+-- Exposed for the index rebuilder (issue #92) and the groups' folder lists
+-- (BookPicker.listFolderBooks): the plain document walk (pcall'd lfs.dir,
+-- depth cap, hasProvider filter), names only, without the library feature's
+-- metadata extraction, grouping, or budgets.
 LibraryScanner.scanFolder = scanFolder
 
 --- Scan all configured folders and return structured library data
@@ -201,7 +220,7 @@ function LibraryScanner.scan(settings, current_book_path)
     local file_paths = {}
     local seen = {}
     for _idx, folder in ipairs(folders) do
-        scanFolder(folder, file_paths, seen, current_book_path)
+        scanFolder(folder, file_paths, seen, current_book_path, nil, { books_only = true })
     end
 
     -- Build ReadHistory index for recency data

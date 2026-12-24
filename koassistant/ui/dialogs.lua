@@ -9604,8 +9604,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             align = "left",
                             callback = function()
                                 UIManager:close(group_dialog)
+                                -- (its folder may hold books that came since: B105)
+                                require("koassistant.books.group_sync").look(captured.id,
+                                    { plugin = plugin, ui = ui_instance })
                                 local new_books = require("koassistant.books.book_groups")
-                                    .booksInfoFor(captured, ui_instance)
+                                    .booksInfoFor(require("koassistant.books.book_groups").byId(captured.id)
+                                        or captured, ui_instance)
                                 if #new_books == 0 then
                                     UIManager:show(InfoMessage:new{
                                         text = _("No books from this group are available on this device."),

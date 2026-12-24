@@ -234,6 +234,8 @@ function AskGPT:init()
   self:patchDocSettingsForChatIndex()
   -- ... and KOReader's History re-key for a folder's move or rename (B507)
   self:patchReadHistoryForFolderMoves()
+  -- ... and a collection's new name, for the groups that follow one (B105)
+  self:patchReadCollectionForRenames()
 
   -- Cross-book X-Ray knowledge (S4, ref #90): the lookup direction follows
   -- the current book's spoiler protection; group edits and live X-Ray writes
@@ -454,6 +456,10 @@ function AskGPT:init()
         if not ok then
           logger.warn("KOAssistant: index heal-on-open failed:", err)
         end
+        -- A book new in a folder or a collection that a group follows joins it (B105)
+        if self.ui and self.ui.document and self.ui.document.file == heal_file then
+          require("koassistant.books.group_sync").bookSeen(heal_file, { plugin = self, ui = heal_ui })
+        end
       end)
     end
   end
@@ -535,9 +541,9 @@ end
 function AskGPT:generateFileDialogRows(file, is_file, book_props)
   logger.dbg("KOAssistant: generateFileDialogRows called with file=" .. tostring(file))
 
-  -- Only show buttons for document files
+  -- Only show buttons for document files, and a folder's own
   if not is_file or not self:isDocumentFile(file) then
-    return nil
+    return self:_folderDialogRows(file)
   end
 
   -- Get features for settings (read fresh from settings, not stale CONFIG)
@@ -774,6 +780,27 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   -- Split into rows of max 4, equally distributed
   logger.dbg("KOAssistant: Returning " .. #buttons .. " button(s) in rows")
   return splitIntoRows(buttons, 4)
+end
+
+-- A folder's long press (B105): the hub of the group that follows it, or a
+-- new group made from it. KOReader's search says "file" of a folder too, so
+-- the folder itself is asked.
+function AskGPT:_folderDialogRows(path)
+  local features = self.settings:readSetting("features") or {}
+  if features.show_folder_buttons_in_file_browser == false then return nil end
+  if type(path) ~= "string" or require("libs/libkoreader-lfs").attributes(path, "mode") ~= "directory" then
+    return nil
+  end
+  local GroupsUI = require("koassistant.books.book_groups_ui")
+  local self_ref = self
+  return {{{
+    text = Constants.koaLabel(GroupsUI.folderRowLabel(path), "file_browser", features),
+    callback = function()
+      local current_dialog = UIManager:getTopmostVisibleWidget()
+      if current_dialog then UIManager:close(current_dialog) end
+      GroupsUI.openFolder(path, { plugin = self_ref, ui = self_ref.ui })
+    end,
+  }}}
 end
 
 -- Button generator for multiple file selection
@@ -8593,9 +8620,10 @@ end
 function AskGPT:openGroupHubFor(file, opts)
   if not file then return end
   opts = opts or {}
-  local BookGroups = require("koassistant.books.book_groups")
   local GroupsUI = require("koassistant.books.book_groups_ui")
-  local list = BookGroups.groupsFor(file)
+  -- A book that a followed folder holds is in its group before the group is asked for (B105)
+  require("koassistant.books.group_sync").bookSeen(file, { plugin = self, ui = self.ui })
+  local list = require("koassistant.books.book_groups").groupsFor(file)
   local enable_emoji = opts.enable_emoji
   if enable_emoji == nil then
     enable_emoji = configuration and configuration.features
@@ -8610,26 +8638,8 @@ function AskGPT:openGroupHubFor(file, opts)
   end
   if #list == 0 then
     GroupsUI.showBookRow(file, { plugin = self, ui = self.ui, on_close = opts.on_close })
-  elseif #list == 1 then
-    open(list[1])
   else
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dialog
-    local rows = {}
-    for _idx, group in ipairs(list) do
-      local captured = group
-      rows[#rows + 1] = {{
-        text = T(_("%1 (%2 books)"), GroupsUI.displayName(captured), #captured.books),
-        align = "left",
-        callback = function()
-          UIManager:close(dialog)
-          open(captured)
-        end,
-      }}
-    end
-    rows[#rows + 1] = {{ text = _("Cancel"), callback = function() UIManager:close(dialog) end }}
-    dialog = ButtonDialog:new{ title = _("Which group?"), buttons = rows }
-    UIManager:show(dialog)
+    GroupsUI.chooseGroup(list, open)
   end
 end
 
@@ -27191,6 +27201,23 @@ function AskGPT:patchReadHistoryForFolderMoves()
   end
   ReadHistory._koassistant_patched = true
   logger.dbg("KOAssistant: ReadHistory.updateItemsByPath() patched for folder moves")
+end
+
+-- Patch ReadCollection:renameCollection(): a group that follows a KOReader
+-- collection knows it by its name, and KOReader tells nobody of a new one (B105)
+function AskGPT:patchReadCollectionForRenames()
+  local ok_req, ReadCollection = pcall(require, "readcollection")
+  if not ok_req or type(ReadCollection.renameCollection) ~= "function" or ReadCollection._koassistant_patched then
+    return
+  end
+  local original = ReadCollection.renameCollection
+  ReadCollection.renameCollection = function(collections, old_name, new_name, ...)
+    original(collections, old_name, new_name, ...)
+    local ok, err = pcall(require("koassistant.books.book_groups").collectionRenamed, old_name, new_name)
+    if not ok then logger.warn("KOAssistant: could not follow a collection's new name:", tostring(err)) end
+  end
+  ReadCollection._koassistant_patched = true
+  logger.dbg("KOAssistant: ReadCollection.renameCollection() patched for followed collections")
 end
 
 --- Update notebook index for a document

@@ -5,14 +5,17 @@ singletons in the Book Hub's shape.
 - The GROUP HUB: THE per-group screen — GroupsUI.showGroup opens it, so every
   entry point and every group flow's reopen lands here. Rows: the ACTION
   rows first (Group Settings… = koassistant/books/group_settings.lua, the
-  kind-named Chat/Action row) so a long book list never pushes them onto the next
-  page, then a dim hint and the members in order (tap = that book's Book
-  Hub, hold = the move / open / remove dialog; the open book's row says
-  "open"), and LAST the add rows (Add from history…, Add from files (a book or a
+  kind-named Chat/Action row, and on a group that keeps in step with a folder
+  or a collection the row that says so, B105) so a long book list never pushes
+  them onto the next page, then a dim hint and the members in order (tap = that
+  book's Book Hub, hold = the move / open / remove dialog; the open book's row
+  says "open", one that joined by itself since the last visit "new", one that is
+  gone from the followed folder "not in the folder"), and LAST the add rows (Add
+  from history…, Add from files (a book or a
   folder)…, Add from a collection…). The title-bar hamburger is an anchored dropdown
   (round 7, the list's shape): the add flows again, Kind: X… (the stacked
-  radio popup), Rename…, Delete group…. Subtitle = the members' authors, the
-  kind and the count. Up-arrow = the Groups list.
+  radio popup), Keep in sync…, Rename…, Delete group…. Subtitle = the members'
+  authors, the kind and the count. Up-arrow = the Groups list.
 - The GROUPS LIST: THE all-groups screen — GroupsUI.showManager opens it.
   Rows: a dim hint, every group with its kind's emoji and "Kind · N books"
   on the right (tap = its hub, hold = the group's management popup,
@@ -24,7 +27,9 @@ singletons in the Book Hub's shape.
   hand; sorting is an action, not a second state).
 
 Both are strictly VIEWS: nothing generated, nothing stored. Group settings
-(G1) and the series view (G3) arrive as hub rows.
+(G1) and the series view (G3) arrive as hub rows. A group that follows a
+folder or a collection is looked at once its page is on the screen
+(GroupSync.look: names only): the hub looks at its own, the list at every one.
 
 Stacking rule: overlays (pickers, dialogs, the library input dialog, a
 member's Book Hub, an X-Ray browser a fold opens, the hub over the list)
@@ -50,6 +55,7 @@ local GroupPage = {}
 
 local function groups() return require("koassistant.books.book_groups") end
 local function groupsUI() return require("koassistant.books.book_groups_ui") end
+local function sync() return require("koassistant.books.group_sync") end
 
 -- Conditional emoji: the Book Hub's rule (only with the icons setting on)
 local function E(emoji, text, enable) return Constants.getEmojiText(emoji, text, enable) end
@@ -98,19 +104,20 @@ end
 --- (the flows' reopen; `ctx.front` forces a fresh page on top).
 --- build(ctx) → { title, subtitle, items } or nil (gone).
 --- extra: { hamburger = fn(ctx), on_return = fn(ctx) }
+--- @return boolean a new page came up (false = the open one is refreshed)
 local function openPage(slot, ctx, build, extra)
     local mk, ck, sk = slot .. "_menu", slot .. "_ctx", slot .. "_stale"
     local cur = GroupPage[ck]
     if GroupPage[mk] and cur and cur.key == ctx.key and not ctx.front then
         GroupPage[sk] = true
         UIManager:setDirty(GroupPage[mk], "ui")
-        return
+        return false
     end
     closePage(slot, { silent = true })
     GroupPage[ck] = ctx
     GroupPage[sk] = nil
     local first = build(ctx)
-    if not first then GroupPage[ck] = nil return end
+    if not first then GroupPage[ck] = nil return false end
     extra = extra or {}
     local menu
     menu = Menu:new{
@@ -177,6 +184,18 @@ local function openPage(slot, ctx, build, extra)
         return orig_paintTo(menu_self, ...)
     end
     UIManager:show(menu)
+    return true
+end
+
+-- Work for a page that is on the screen already: a task handed to nextTick
+-- would run before the first paint.
+local AFTER_PAINT_S = 0.1
+
+-- Rebuild an open page's rows, when it is still the page `ctx` came up with
+local function refreshPage(slot, ctx)
+    if GroupPage[slot .. "_ctx"] ~= ctx or not GroupPage[slot .. "_menu"] then return end
+    GroupPage[slot .. "_stale"] = true
+    UIManager:setDirty(GroupPage[slot .. "_menu"], "ui")
 end
 
 -- ---------------------------------------------------------------- the hub
@@ -224,6 +243,25 @@ local function hubBuild(ctx)
         row(E("\u{1F4AC}", chat_label, em),
             function() ctx.plugin:openLibraryDialogForGroup(ctx.group_id) end)
     end
+    -- What the group keeps in step with (B105); a group that follows nothing
+    -- finds it in the ☰ menu, like its kind
+    local follow = BookGroups.followOf(ctx.group_id)
+    local away = follow ~= nil and sync().isAway(follow)
+    ctx.new_books = ctx.new_books or {}
+    if follow then
+        items[#items + 1] = {
+            text = E("\u{1F504}", sync().label(follow) .. "\u{2026}", em),
+            mandatory = away and _("not there now") or nil,
+            callback = function() GroupsUI.showSyncDialog(ctx.group_id, flow_opts) end,
+        }
+        for path in pairs(BookGroups.takeNew(ctx.group_id)) do ctx.new_books[path] = true end
+    end
+    -- Gone from where the group's books come from, as far as that is known:
+    -- never while the place cannot be read or was not looked at yet
+    local function isGone(path)
+        return follow ~= nil and not away and sync().stateOf(ctx.group_id) == "here"
+            and not (follow.own and follow.own[path]) and not BookGroups.sourceHolds(follow, path)
+    end
     -- Help line above the members (maintainer): the hold gesture is the one
     -- thing a reader cannot see
     items[#items + 1] = {
@@ -255,9 +293,14 @@ local function hubBuild(ctx)
             end
         end
         local title = raw_title
+        local mark
         if not BookGroups.fileExists(captured) then
             title = title .. " " .. _("(missing)")
+        elseif isGone(captured) then
+            mark = sync().goneMark(follow)
         end
+        if captured == open_file then mark = _("open")
+        elseif ctx.new_books[captured] then mark = _("new") end
         if held[captured] then
             title = GroupsUI.laterLabel(title)
         end
@@ -271,7 +314,7 @@ local function hubBuild(ctx)
         end
         items[#items + 1] = {
             text = E("\u{1F4D6}", i .. ". " .. title, em),
-            mandatory = captured == open_file and _("open") or nil,
+            mandatory = mark,
             callback = held[captured]
                 and function() GroupsUI.confirmLaterVolume(raw_title, openHub) end
                 or openHub,
@@ -307,8 +350,8 @@ end
 
 -- Title-bar hamburger (round 7, maintainer: the same setup as the list's):
 -- an anchored dropdown with the add flows, then Kind: X… (the stacked radio
--- popup), Rename…, Delete group…. Flows land back here through their default
--- tail (GroupsUI.showGroup = this hub's refresh).
+-- popup), Keep in sync…, Rename…, Delete group…. Flows land back here through
+-- their default tail (GroupsUI.showGroup = this hub's refresh).
 local function hubHamburger(ctx, menu)
     local BookGroups = groups()
     local GroupsUI = groupsUI()
@@ -327,6 +370,8 @@ local function hubHamburger(ctx, menu)
     end
     rows[#rows + 1] = { text = T(_("Kind: %1…"), GroupsUI.kindLabel(BookGroups.kindOf(group))),
         callback = function() GroupsUI.showKindDialog(ctx.group_id, flow_opts) end }
+    rows[#rows + 1] = { text = GroupsUI.syncRowLabel(ctx.group_id),
+        callback = function() GroupsUI.showSyncDialog(ctx.group_id, flow_opts) end }
     rows[#rows + 1] = { text = _("Rename…"),
         callback = function() GroupsUI.renameFlow(ctx.group_id, flow_opts) end }
     rows[#rows + 1] = { text = _("Delete group…"),
@@ -336,6 +381,23 @@ end
 
 --- Close the hub. opts.silent = do not run on_close (code-driven closes).
 function GroupPage.close(opts) closePage("", opts) end
+
+-- The hub of a group that follows something is on the screen: one look at the
+-- folder, and the rows again when it changed what they say
+local function lookAtOwn(ctx)
+    if GroupPage._ctx ~= ctx then return end
+    local BookGroups, GroupSync = groups(), sync()
+    local known = GroupSync.stateOf(ctx.group_id)
+    local joined, state = GroupSync.look(ctx.group_id, { plugin = ctx.plugin, ui = ctx.ui })
+    if #joined > 0 then
+        refreshPage("", ctx)
+        UIManager:show(require("ui/widget/notification"):new{
+            text = GroupSync.joinedText(ctx.group_id, joined),
+        })
+    elseif state == "here" and known ~= "here" and #BookGroups.goneFromSource(BookGroups.byId(ctx.group_id)) > 0 then
+        refreshPage("", ctx)
+    end
+end
 
 --- Show (or refresh) the hub for one group.
 --- @param opts table { group_id (required), plugin, ui, on_close, front,
@@ -353,11 +415,12 @@ function GroupPage.show(opts)
         return
     end
     logger.dbg("KOAssistant GroupHub: show", group_id)
-    openPage("", {
+    local page = {
         key = group_id, group_id = group_id, plugin = opts.plugin, ui = opts.ui,
         file = opts.file, on_close = opts.on_close, front = opts.front,
         enable_emoji = emojiSetting(opts.plugin, opts.enable_emoji),
-    }, hubBuild, {
+    }
+    local fresh = openPage("", page, hubBuild, {
         hamburger = hubHamburger,
         on_return = function(ctx)
             -- Up = the Groups list: refreshed underneath when the hub was
@@ -367,6 +430,9 @@ function GroupPage.show(opts)
             GroupPage.showList({ plugin = ctx.plugin, ui = ctx.ui, enable_emoji = ctx.enable_emoji })
         end,
     })
+    if fresh and groups().followOf(group_id) then
+        UIManager:scheduleIn(AFTER_PAINT_S, function() lookAtOwn(page) end)
+    end
 end
 
 -- ---------------------------------------------------------------- the list
@@ -445,9 +511,11 @@ local function listBuild(ctx)
     for _idx, group in ipairs(list) do
         local captured = group
         local kind = BookGroups.kindOf(captured)
+        local new_books = BookGroups.newCount(captured)
         items[#items + 1] = {
             text = E(kindEmoji(kind), GroupsUI.displayName(captured), em),
-            mandatory = kindCount(kind, #captured.books),
+            mandatory = kindCount(kind, #captured.books)
+                .. (new_books > 0 and " \u{00B7} " .. T(_("%1 new"), new_books) or ""),
             callback = function()
                 GroupsUI.showGroup(captured.id, { plugin = ctx.plugin, ui = ctx.ui,
                     front = true, enable_emoji = em })
@@ -488,16 +556,39 @@ end
 --- Close the list. opts.silent = do not run on_close.
 function GroupPage.closeList(opts) closePage("_list", opts) end
 
+-- The list is on the screen: every group that follows something is looked
+-- at, one at a time with room for a touch between two, and the rows are built
+-- again at the end when books joined
+local function lookAtAll(ctx)
+    local due = {}
+    for _idx, group in ipairs(groups().all()) do
+        if type(group.follow) == "table" then due[#due + 1] = group.id end
+    end
+    local any = false
+    local function step()
+        if GroupPage._list_ctx ~= ctx then return end
+        local id = table.remove(due, 1)
+        if not id then
+            if any then refreshPage("_list", ctx) end
+            return
+        end
+        if #sync().look(id, { plugin = ctx.plugin, ui = ctx.ui }) > 0 then any = true end
+        UIManager:scheduleIn(AFTER_PAINT_S, step)
+    end
+    if #due > 0 then UIManager:scheduleIn(AFTER_PAINT_S, step) end
+end
+
 --- Show (or refresh) the Groups list.
 --- @param opts table { plugin, ui, on_close, front, enable_emoji }
 function GroupPage.showList(opts)
     opts = opts or {}
     logger.dbg("KOAssistant GroupHub: list")
-    openPage("_list", {
+    local page = {
         key = "list", plugin = opts.plugin, ui = opts.ui,
         on_close = opts.on_close, front = opts.front,
         enable_emoji = emojiSetting(opts.plugin, opts.enable_emoji),
-    }, listBuild, { hamburger = listHamburger })
+    }
+    if openPage("_list", page, listBuild, { hamburger = listHamburger }) then lookAtAll(page) end
 end
 
 return GroupPage

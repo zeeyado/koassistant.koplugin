@@ -28,6 +28,13 @@ member); DELETE keeps the entry — missing files show "(missing)" and are
 removed manually, never auto-pruned (a book on a removed SD card must not
 fall out of its series). Index rebuild/prune must NOT touch groups.
 
+A group can keep in step with a folder or a KOReader collection (B105): the
+`follow` record, its upkeep on every change of the books and on every move is
+here ("A group that follows a folder or a collection", below); looking at the
+folder and adding what is new is koassistant/books/group_sync.lua. A look only
+ever ADDS: a book that is gone from the folder stays a member, marked, until
+the reader takes it out.
+
 Pure-loadable: UI-free; disk access goes through LuaSettings lazily.
 ]]
 
@@ -36,12 +43,19 @@ local logger = require("koassistant.core.logger")
 local BookGroups = {}
 
 local settings  -- lazy LuaSettings handle
+local stamp     -- the file as this session last read or wrote it (freshen)
+
+local function fileStamp()
+    local ok, lfs = pcall(require, "libs/libkoreader-lfs")
+    local a = ok and lfs.attributes(BookGroups.filePath())
+    return type(a) == "table" and (tostring(a.modification) .. ":" .. tostring(a.size)) or "-"
+end
 
 local function store()
     if not settings then
-        local DataStorage = require("datastorage")
         local LuaSettings = require("luasettings")
-        settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/koassistant_book_groups.lua")
+        stamp = fileStamp()
+        settings = LuaSettings:open(BookGroups.filePath())
     end
     return settings
 end
@@ -54,9 +68,18 @@ function BookGroups.reload()
     settings = nil
 end
 
+--- The groups file as it is on disk now, if something else wrote it since
+--- this session last did (a sync tool, a second reader of the same folder).
+--- For a write no hand stands behind: a group that keeps in step with a
+--- folder calls this before it looks. Every change is saved at once, so
+--- there is nothing of ours to lose.
+function BookGroups.freshen()
+    if settings and stamp and fileStamp() ~= stamp then settings = nil end
+end
+
 --- Test seam: inject a fake LuaSettings-like handle (readSetting/saveSetting/flush).
 function BookGroups._setStoreForTests(s)
-    settings = s
+    settings, stamp = s, nil
 end
 
 local function load()
@@ -71,6 +94,7 @@ end
 local function save(data)
     store():saveSetting("book_groups", data)
     store():flush()
+    if stamp then stamp = fileStamp() end
 end
 
 --- All groups, in creation order. Returns the live stored array — treat as
@@ -361,6 +385,354 @@ local function indexOf(group, path)
     return nil
 end
 
+-- ── A group that follows a folder or a collection (B105) ────────────────────
+-- `group.follow`, absent on a group that follows nothing:
+--   kind = "folder", path, subfolders = true (or absent)
+--   kind = "collection", name (KOReader's own name for it)
+--   own  = { [path] = true }  members the source never held: added by hand,
+--          or in the group before it followed anything. Never marked as gone
+--   out  = { [path] = true }  books of the source the reader took out of the
+--          group. A look does not bring them back; adding one by hand does
+--   new  = { [path] = true }  joined by themselves since the reader last
+--          opened the group's hub
+--   settings = false          a book that joins by itself takes none of the
+--          group's settings (absent = it does)
+-- One source per group. The path or the name is this device's; a group that
+-- a backup or a sync tool brought to another device follows a folder of the
+-- same path there, and nothing where there is none.
+
+-- A path as the file system spells it (Android knows one folder by two
+-- names); nil when there is no such file to ask about.
+local function realOf(path)
+    local ok, ffiutil = pcall(require, "ffi/util")
+    if not ok or type(ffiutil.realpath) ~= "function" then return nil end
+    local ok_real, real = pcall(ffiutil.realpath, path)
+    return ok_real and real or nil
+end
+
+--- Does the source hold this path, by its name alone? A folder: the file lies
+--- in it; a collection: it is on KOReader's list. No folder is read, so a
+--- file deleted from the folder still counts (BookGroups.goneFromSource asks
+--- for the file as well).
+--- @param follow table|nil a group's `follow`
+--- @return boolean
+function BookGroups.sourceHolds(follow, path)
+    if type(follow) ~= "table" or type(path) ~= "string" then return false end
+    local function held(p)
+        if follow.kind == "collection" then
+            local ok, ReadCollection = pcall(require, "readcollection")
+            local coll = ok and type(ReadCollection.coll) == "table" and ReadCollection.coll[follow.name]
+            return type(coll) == "table" and coll[p] ~= nil
+        end
+        if not require("koassistant.storage.doc_settings").inFolder(p, follow.path) then return false end
+        return follow.subfolders == true or p:find("/", #follow.path + 2, true) == nil
+    end
+    if held(path) then return true end
+    local real = realOf(path)
+    return real ~= nil and real ~= path and held(real)
+end
+
+-- The reader put a book into the group: one they had taken out may stay
+-- again, and one the source does not hold is theirs
+local function noteAdded(group, path)
+    local follow = group.follow
+    if type(follow) ~= "table" then return end
+    if follow.out then
+        follow.out[path] = nil
+        if next(follow.out) == nil then follow.out = nil end
+    end
+    if not BookGroups.sourceHolds(follow, path) then
+        follow.own = follow.own or {}
+        follow.own[path] = true
+    end
+end
+
+-- The reader took a book out: it stays out while the source holds it
+local function noteRemoved(group, path)
+    local follow = group.follow
+    if type(follow) ~= "table" then return end
+    for _idx, name in ipairs({ "own", "new" }) do
+        if follow[name] then
+            follow[name][path] = nil
+            if next(follow[name]) == nil then follow[name] = nil end
+        end
+    end
+    if BookGroups.sourceHolds(follow, path) then
+        follow.out = follow.out or {}
+        follow.out[path] = true
+    end
+end
+
+-- The three lists beside the members know the books by path too.
+-- rename(path) -> its new path, or nil when it did not move
+local function rekeyFollow(group, rename)
+    local follow = group.follow
+    if type(follow) ~= "table" then return false end
+    local changed = false
+    for _idx, name in ipairs({ "own", "out", "new" }) do
+        local moved = {}
+        for p in pairs(follow[name] or {}) do
+            local to = rename(p)
+            if to and to ~= p then moved[p] = to end
+        end
+        for from, to in pairs(moved) do
+            follow[name][from] = nil
+            follow[name][to] = true
+            changed = true
+        end
+    end
+    return changed
+end
+
+--- What a group follows, as stored (read it, never write it); nil = nothing.
+function BookGroups.followOf(id)
+    local group = BookGroups.byId(id)
+    return group and type(group.follow) == "table" and group.follow or nil
+end
+
+--- The groups that follow this very folder (not one above it), in the order
+--- of the groups list.
+function BookGroups.followersOf(folder)
+    local out = {}
+    local real = type(folder) == "string" and (realOf(folder) or folder):gsub("/+$", "") or nil
+    for _idx, group in ipairs(load().groups) do
+        local follow = group.follow
+        if real and type(follow) == "table" and follow.path == real then out[#out + 1] = group end
+    end
+    return out
+end
+
+--- Let a group follow a folder or a collection, another one than before, or
+--- (nil) nothing. Books of the group a new source does not hold count as the
+--- reader's own from here on. With the SAME source (its subfolders switched on
+--- or off) what came from it goes on being its: the books of the subfolders
+--- are gone from it once those no longer count. Nothing joins here: that is
+--- the next look.
+--- @param source table|nil { kind = "folder", path, subfolders } or
+---   { kind = "collection", name }
+--- @return boolean changed
+function BookGroups.setFollow(id, source)
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        if group.id == id then
+            local before = type(group.follow) == "table" and group.follow or nil
+            if not source then
+                if not before then return false end
+                group.follow = nil
+                save(data)
+                return true
+            end
+            local follow
+            if source.kind == "collection" then
+                if type(source.name) ~= "string" or source.name == "" then return false end
+                follow = { kind = "collection", name = source.name }
+            else
+                if type(source.path) ~= "string" then return false end
+                local path = (realOf(source.path) or source.path):gsub("/+$", "")
+                if path == "" then return false end
+                follow = { kind = "folder", path = path, subfolders = source.subfolders and true or nil }
+            end
+            local same = before ~= nil and before.kind == follow.kind
+                and before.name == follow.name and before.path == follow.path
+            if before then follow.settings = before.settings end
+            if same then follow.out, follow.new = before.out, before.new end
+            for _b, p in ipairs(group.books) do
+                if (not same or (before.own and before.own[p])) and not BookGroups.sourceHolds(follow, p) then
+                    follow.own = follow.own or {}
+                    follow.own[p] = true
+                end
+            end
+            group.follow = follow
+            save(data)
+            return true
+        end
+    end
+    return false
+end
+
+--- The reader chose some of the source's books and wants the new ones from
+--- here on: those of `list` the group does not have count as taken out.
+function BookGroups.leaveOut(id, list)
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        if group.id == id and type(group.follow) == "table" then
+            local out, any = group.follow.out or {}, false
+            for _l, p in ipairs(list or {}) do
+                if not indexOf(group, p) and not out[p] then
+                    out[p] = true
+                    any = true
+                end
+            end
+            if not any then return false end
+            group.follow.out = out
+            save(data)
+            return true
+        end
+    end
+    return false
+end
+
+--- Whether a book that joins by itself takes the group's settings.
+--- @return boolean changed
+function BookGroups.setFollowSettings(id, on)
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        if group.id == id and type(group.follow) == "table" then
+            local value = nil
+            if on == false then value = false end
+            if group.follow.settings == value then return false end
+            group.follow.settings = value
+            save(data)
+            return true
+        end
+    end
+    return false
+end
+
+--- What a look found: `list` = every book the source holds now. The ones the
+--- group lacks go to its end, in the list's order or in the one `sort` puts
+--- them in, in one write (and one notify); never one the reader took out, and
+--- never a second copy of a member that is stored under another spelling of
+--- the same folder. A member leaves only by the reader's hand. Nothing new =
+--- no write, but for the upkeep of the lists: a taken-out book whose file was
+--- deleted is forgotten (it counts as new when it comes back), and a book of
+--- the reader's own that now lies in the source is the source's.
+--- @param list table paths, as the source holds them (never of a source that
+---   could not be read)
+--- @param sort function|nil sorts a list of paths in place
+--- @return table the paths that joined, in order
+function BookGroups.joinFromSource(id, list, sort)
+    local joined = {}
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        local follow = group.follow
+        if group.id == id and type(follow) == "table" then
+            local member, listed, changed = {}, {}, false
+            for _b, p in ipairs(group.books) do member[p] = true end
+            for _l, p in ipairs(list) do listed[p] = true end
+            for p in pairs(follow.out or {}) do
+                -- A deleted file is new when it comes back. A collection
+                -- forgets a book whose card is out, so there the file has to
+                -- be there to say that the reader dropped it from the list
+                if not listed[p] and BookGroups.fileExists(p) == (follow.kind == "collection") then
+                    follow.out[p] = nil
+                    changed = true
+                end
+            end
+            for p in pairs(follow.own or {}) do
+                if listed[p] then
+                    follow.own[p] = nil
+                    changed = true
+                end
+            end
+            local fresh = {}
+            for _l, p in ipairs(list) do
+                if not member[p] and not (follow.out and follow.out[p]) then fresh[#fresh + 1] = p end
+            end
+            if #fresh > 0 then
+                if sort then sort(fresh) end
+                local same_file, any = {}, false
+                local function known(p)
+                    local real = not listed[p] and realOf(p)
+                    if real then same_file[real], any = true, true end
+                end
+                for _b, p in ipairs(group.books) do known(p) end
+                for p in pairs(follow.out or {}) do known(p) end
+                for _f, p in ipairs(fresh) do
+                    if not member[p] and not (any and same_file[realOf(p) or p]) then
+                        member[p] = true
+                        group.books[#group.books + 1] = p
+                        joined[#joined + 1] = p
+                        follow.new = follow.new or {}
+                        follow.new[p] = true
+                    end
+                end
+            end
+            for _n, name in ipairs({ "own", "out" }) do
+                if follow[name] and next(follow[name]) == nil then follow[name] = nil end
+            end
+            if #joined > 0 or changed then save(data) end
+            if #joined > 0 then notify(id) end
+            return joined
+        end
+    end
+    return joined
+end
+
+--- How many books joined by themselves since the group's hub was last open.
+function BookGroups.newCount(group)
+    local n = 0
+    for _p in pairs(group and type(group.follow) == "table" and group.follow.new or {}) do n = n + 1 end
+    return n
+end
+
+--- The reader opens the group's hub: the books that joined by themselves
+--- since the last time, and from here on they are no longer new.
+--- @return table { [path] = true }
+function BookGroups.takeNew(id)
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        if group.id == id and type(group.follow) == "table" and group.follow.new then
+            local new = group.follow.new
+            group.follow.new = nil
+            save(data)
+            return new
+        end
+    end
+    return {}
+end
+
+--- Forget which books the reader took out: the next look brings them back.
+--- @return number how many there were
+function BookGroups.letBackIn(id)
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        if group.id == id and type(group.follow) == "table" and group.follow.out then
+            local n = 0
+            for _p in pairs(group.follow.out) do n = n + 1 end
+            group.follow.out = nil
+            save(data)
+            return n
+        end
+    end
+    return 0
+end
+
+--- Members that came from the source and are not in it any more: the file is
+--- gone or lies elsewhere, or the collection dropped it. Whether the source
+--- can be read at all is the caller's question (with its card out, every
+--- book looks gone).
+--- @return table paths
+function BookGroups.goneFromSource(group)
+    local gone = {}
+    local follow = group and group.follow
+    if type(follow) ~= "table" then return gone end
+    for _idx, p in ipairs(group.books) do
+        if not (follow.own and follow.own[p])
+            and not (BookGroups.sourceHolds(follow, p) and BookGroups.fileExists(p)) then
+            gone[#gone + 1] = p
+        end
+    end
+    return gone
+end
+
+--- KOReader renamed a collection: the groups that follow it follow it on.
+--- @return number groups
+function BookGroups.collectionRenamed(old_name, new_name)
+    if type(old_name) ~= "string" or type(new_name) ~= "string" then return 0 end
+    local data = load()
+    local n = 0
+    for _idx, group in ipairs(data.groups) do
+        local follow = group.follow
+        if type(follow) == "table" and follow.kind == "collection" and follow.name == old_name then
+            follow.name = new_name
+            n = n + 1
+        end
+    end
+    if n > 0 then save(data) end
+    return n
+end
+
 --- Append a book (no duplicates; order = add order until reordered).
 --- @return boolean added
 function BookGroups.addBook(id, path)
@@ -370,6 +742,7 @@ function BookGroups.addBook(id, path)
         if group.id == id then
             if indexOf(group, path) then return false end
             group.books[#group.books + 1] = path
+            noteAdded(group, path)
             save(data); notify(id)
             return true
         end
@@ -390,6 +763,7 @@ function BookGroups.addBooks(id, paths)
             for _p, path in ipairs(paths) do
                 if type(path) == "string" and path ~= "" and not indexOf(group, path) then
                     group.books[#group.books + 1] = path
+                    noteAdded(group, path)
                     added[#added + 1] = path
                 end
             end
@@ -440,6 +814,7 @@ function BookGroups.removeBook(id, path)
             local i = indexOf(group, path)
             if not i then return false end
             table.remove(group.books, i)
+            noteRemoved(group, path)
             save(data); notify(id)
             if type(BookGroups.on_leave) == "function" then
                 pcall(BookGroups.on_leave, id, path)
@@ -448,6 +823,35 @@ function BookGroups.removeBook(id, path)
         end
     end
     return false
+end
+
+--- Take several books out in one write (the ones that are gone from the
+--- folder the group follows).
+--- @return number taken out
+function BookGroups.removeBooks(id, paths)
+    local data = load()
+    for _idx, group in ipairs(data.groups) do
+        if group.id == id then
+            local taken = {}
+            for _p, path in ipairs(paths or {}) do
+                local i = indexOf(group, path)
+                if i then
+                    table.remove(group.books, i)
+                    noteRemoved(group, path)
+                    taken[#taken + 1] = path
+                end
+            end
+            if #taken == 0 then return 0 end
+            save(data); notify(id)
+            for _t, path in ipairs(taken) do
+                if type(BookGroups.on_leave) == "function" then
+                    pcall(BookGroups.on_leave, id, path)
+                end
+            end
+            return #taken
+        end
+    end
+    return 0
 end
 
 --- Move a book to an absolute 1-based position, clamped (kenken QoL, #90:
@@ -639,6 +1043,7 @@ function BookGroups.updateForMove(old_path, new_path, copy)
             end
             changed = true
         end
+        if rekeyFollow(group, function(p) return p == old_path and new_path or nil end) then changed = true end
     end
     if changed then
         save(data)
@@ -648,13 +1053,23 @@ end
 
 --- A folder moved or renamed in KOReader's file browser (B507): every member
 --- inside it follows, in its place in the order. A member whose new path is
---- already in the group drops its old slot, as a book's move does.
+--- already in the group drops its old slot, as a book's move does. A group
+--- that follows the folder, or one inside it, follows it on, with no member
+--- left in it too.
 --- @return number members re-keyed
 function BookGroups.updateForFolderMove(old_dir, new_dir)
     local movedPath = require("koassistant.storage.doc_settings").movedPath
+    local function renamed(p) return movedPath(p, old_dir, new_dir) end
     local data = load()
-    local count = 0
+    local count, changed = 0, false
     for _idx, group in ipairs(data.groups) do
+        if rekeyFollow(group, renamed) then changed = true end
+        local followed = type(group.follow) == "table" and group.follow.kind ~= "collection"
+            and renamed(group.follow.path)
+        if followed then
+            group.follow.path = followed
+            changed = true
+        end
         local books = group.books or {}
         for i = #books, 1, -1 do
             local new_path = movedPath(books[i], old_dir, new_dir)
@@ -668,7 +1083,7 @@ function BookGroups.updateForFolderMove(old_dir, new_dir)
             end
         end
     end
-    if count > 0 then
+    if count > 0 or changed then
         save(data)
         logger.info("KOAssistant BookGroups: re-keyed", count, "member(s) of a moved folder")
     end

@@ -69,12 +69,15 @@ package.loaded["apps/filemanager/filemanagerbookinfo"] = {
 package.loaded["koassistant.storage.doc_settings"] = nil
 
 -- Mock DocumentRegistry: all test files are "supported"
-local mock_supported_extensions = { epub = true, pdf = true, djvu = true, mobi = true, fb2 = true, txt = true }
+-- (KOReader opens pictures too, so it names a provider for them)
+local mock_supported_extensions = { epub = true, pdf = true, djvu = true, mobi = true, fb2 = true, txt = true,
+    jpg = true }
 package.loaded["document/documentregistry"] = {
     hasProvider = function(_self, file_path)
         local ext = file_path:match("%.([^%.]+)$")
         return ext and mock_supported_extensions[ext:lower()] or false
     end,
+    isImageFile = function(_self, file_path) return file_path:lower():match("%.jpg$") ~= nil end,
 }
 
 -- Mock ReadHistory
@@ -715,6 +718,29 @@ end)
 -- ----- Stats -----
 
 print("\nStats:")
+
+TestRunner:test("a cover beside a book is no book of the library; a book's own .sdr folder is no folder of it", function()
+    resetMocks()
+    setFilesystem({
+        ["/test/books"] = { "Vol 1.epub", "cover.jpg", "Vol 1.sdr", "extras" },
+        ["/test/books/Vol 1.sdr"] = { "backup.epub" },
+        ["/test/books/extras"] = { "Tales.epub", "map.JPG" },
+    })
+    local result = LibraryScanner.scan(DEFAULT_SETTINGS, nil)
+    TestRunner:assertEqual(result.stats.total, 2, "two books")
+end)
+
+TestRunner:test("scanFolder: this folder alone, and whether it could be read (B105)", function()
+    resetMocks()
+    setFilesystem({ ["/test/books"] = { "Vol 1.epub", "extras" }, ["/test/books/extras"] = { "Tales.epub" } })
+    local found = {}
+    TestRunner:assertEqual(LibraryScanner.scanFolder("/test/books", found, {}, nil, nil, { flat = true }), true)
+    TestRunner:assertEqual(table.concat(found, " "), "/test/books/Vol 1.epub")
+    local real_dir = mock_lfs.dir
+    mock_lfs.dir = function() error("cannot open") end
+    TestRunner:assertEqual(LibraryScanner.scanFolder("/gone", {}, {}), false, "a folder that is not there")
+    mock_lfs.dir = real_dir
+end)
 
 TestRunner:test("stats counts are accurate", function()
     resetMocks()

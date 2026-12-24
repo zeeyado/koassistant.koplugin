@@ -7463,6 +7463,8 @@ local FB_UTILITY_ITEMS = {
     { key = "show_book_hub_in_file_browser",
       label = function() return require("koassistant.books.book_page").pageName() end },
     { key = "show_book_settings_in_file_browser", label = function() return _("Book Settings") end },
+    -- (its popup is a folder's, not a book's)
+    { key = "show_folder_buttons_in_file_browser", label = function() return _("Buttons for folders") end },
 }
 
 function PromptsManager:_buildFileBrowserItems(bold_id)

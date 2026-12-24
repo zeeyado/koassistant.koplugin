@@ -452,6 +452,29 @@ function BookPicker:_browseFolder()
     UIManager:show(path_chooser)
 end
 
+-- A path's file name as a key that sorts as readers count: small letters, no
+-- extension, and each run of digits written as "0", its length and its digits
+-- without leading zeros. Compared byte by byte, "vol 2" then comes before
+-- "vol 10", exact at any length; a number against a letter decides as its own
+-- first digit would, since no other byte lies between "0" and "9"; and a name
+-- that ends first comes first ("Vol 2" before "Vol 2 Extra").
+local function nameKey(path)
+    local name = (type(path) == "string" and (path:match("([^/]+)$") or path)) or ""
+    -- Drop ONE trailing extension: it must not participate in ordering, or a
+    -- mixed-format series splits (".epub" vs ".pdf" reordering volumes) and
+    -- "Vol 2.epub" falls behind "Vol 2 - Special.epub" on a byte compare of
+    -- "." against " ". `%w+` (not a 4-char cap) so KOReader's 5-char
+    -- providers — .epub3, .xhtml, .htmlz — strip too. Deliberately NOT
+    -- repeated: a second pass would eat the ".5" of "Vol 3.5.epub", and
+    -- decimal side-volumes are real. A double extension like ".fb2.zip"
+    -- keeps its inner part, which is consistent across such files anyway.
+    name = name:gsub("%.%w+$", ""):lower()
+    return (name:gsub("%d+", function(run)
+        local digits = run:gsub("^0+", "")
+        return "0" .. string.char(math.min(#digits, 254) + 1) .. digits
+    end))
+end
+
 --- Natural-order comparison of two file paths by FILENAME, digit runs compared
 --- numerically ("vol 2" before "vol 10"). Round 29: the picker hands callers a
 --- SET (hash keyed by path), so anything that cares about order — a group's
@@ -459,79 +482,57 @@ end
 --- 30-volume folder add.
 ---
 --- CONTRACT: this is a table.sort comparator, so it must be a strict weak
---- ordering — irreflexive, antisymmetric AND TRANSITIVE. Two ways the obvious
---- implementation breaks that, both caught by the round-29 audit:
----   * Comparing TOTAL name lengths as the final tie-break. Equal-but-differently
----     padded runs ("Vol 0002" vs "Vol 2b") advance the two cursors by different
----     amounts, so total length no longer reflects what is left UNREAD — that
----     produced real cycles ("Vol 1b" < "Vol 001" < "Vol 1 Bonus" < "Vol 1b").
----     The tie-break must ask which side ran out of name first.
----   * tonumber() on the digit run. LuaJIT gives doubles, so runs past 2^53 that
----     differ only in low digits compare EQUAL (and desktop Lua 5.4+ parses them
----     exactly, so a test would pass here and fail on device). Digit runs are
----     compared as strings instead — exact at any length, no float involved.
+--- ordering — irreflexive, antisymmetric AND TRANSITIVE. The round-29 audit
+--- caught two ways of breaking that: comparing TOTAL name lengths where equal
+--- numbers are padded differently ("Vol 0002" vs "Vol 2b"), and tonumber() on
+--- a run of digits (LuaJIT's doubles are not exact past 2^53). Keys compared
+--- as strings, then the paths, can break neither.
 --- @param a string
 --- @param b string
 --- @return boolean a_before_b
 function BookPicker.pathOrderLess(a, b)
-    local function name(p)
-        local n = (type(p) == "string" and (p:match("([^/]+)$") or p)) or ""
-        -- Drop ONE trailing extension: it must not participate in ordering, or a
-        -- mixed-format series splits (".epub" vs ".pdf" reordering volumes) and
-        -- "Vol 2.epub" falls behind "Vol 2 - Special.epub" on a byte compare of
-        -- "." against " ". `%w+` (not a 4-char cap) so KOReader's 5-char
-        -- providers — .epub3, .xhtml, .htmlz — strip too. Deliberately NOT
-        -- repeated: a second pass would eat the ".5" of "Vol 3.5.epub", and
-        -- decimal side-volumes are real. A double extension like ".fb2.zip"
-        -- keeps its inner part, which is consistent across such files anyway.
-        return (n:gsub("%.%w+$", ""))
-    end
-    local na, nb = name(a):lower(), name(b):lower()
-    local ia, ib = 1, 1
-    while ia <= #na and ib <= #nb do
-        local da, ea = na:find("^%d+", ia)
-        local db, eb = nb:find("^%d+", ib)
-        if da and db then
-            -- Exact numeric compare without tonumber: strip leading zeros, then
-            -- longer digit string = larger value, equal length = lexicographic
-            local sa = (na:sub(da, ea):gsub("^0+", ""))
-            local sb = (nb:sub(db, eb):gsub("^0+", ""))
-            if #sa ~= #sb then return #sa < #sb end
-            if sa ~= sb then return sa < sb end
-            ia, ib = ea + 1, eb + 1
-        else
-            local ca, cb = na:sub(ia, ia), nb:sub(ib, ib)
-            if ca ~= cb then return ca < cb end
-            ia, ib = ia + 1, ib + 1
-        end
-    end
-    -- Whichever name ran out first sorts first ("Vol 2" before "Vol 2 Extra").
-    -- Comparing what REMAINS, never the total lengths — see the contract above.
-    local a_done, b_done = ia > #na, ib > #nb
-    if a_done ~= b_done then return a_done end
+    local ka, kb = nameKey(a), nameKey(b)
+    if ka ~= kb then return ka < kb end
     return tostring(a) < tostring(b)
+end
+
+--- Sort paths in place as pathOrderLess orders them, each name read once (a
+--- sort compares every name some twenty times; a folder of a thousand books
+--- took most of a second on a computer that way).
+--- @return table paths
+function BookPicker.sortByName(paths)
+    local keys = {}
+    for _idx, path in ipairs(paths) do keys[path] = nameKey(path) end
+    table.sort(paths, function(a, b)
+        if keys[a] ~= keys[b] then return keys[a] < keys[b] end
+        return a < b
+    end)
+    return paths
 end
 
 --- Every book in a folder, in natural filename order — WITHOUT showing the
 --- picker. Round 29 (maintainer: "is there no way to just add the whole folder
 --- and its contents?"): adding a library SCAN folder needs no list because it
 --- stores the folder PATH and re-resolves it per request; a group stores member
---- PATHS, so it has to enumerate. This is that enumeration, sharing the picker's
---- own scanner call so the two paths can never disagree about what counts as a
---- book. Recurses (LibraryScanner's depth cap) like the picker's folder source.
+--- PATHS, so it has to enumerate. This is that enumeration, on the walk the
+--- picker's folder source makes (LibraryScanner.scanFolder, pictures left out)
+--- so the two can never disagree about what counts as a book. File names
+--- alone: no book's metadata is read, which is what lets a group look at its
+--- folder whenever it is opened (B105).
 --- @param folder_path string
+--- @param opts table|nil { flat = this folder alone, not its subfolders;
+---   unsorted = as they are found, for a caller that orders what it takes }
 --- @return table|nil paths Array of file paths, or nil on failure/empty
 --- @return string|nil err
-function BookPicker.listFolderBooks(folder_path)
+--- @return boolean|nil read false = the folder cannot be read (gone, or its card is out)
+function BookPicker.listFolderBooks(folder_path, opts)
     if type(folder_path) ~= "string" or folder_path == "" then return nil, nil end
-    local entries, err = BookPicker:_loadFolderEntries(folder_path)
-    if not entries then return nil, err end
     local paths = {}
-    for _idx, entry in ipairs(entries) do
-        if entry.file then paths[#paths + 1] = entry.file end
-    end
-    table.sort(paths, BookPicker.pathOrderLess)
-    return paths
+    local read = require("koassistant.books.library_scanner").scanFolder(folder_path, paths, {}, nil, nil,
+        { books_only = true, flat = opts and opts.flat })
+    if #paths == 0 then return nil, T(_("No books found in:\n%1"), folder_path), read end
+    if not (opts and opts.unsorted) then BookPicker.sortByName(paths) end
+    return paths, nil, read
 end
 
 --- Selected set → array in natural filename order (see pathOrderLess).
@@ -540,8 +541,7 @@ end
 function BookPicker.orderedSelection(selected)
     local out = {}
     for path in pairs(selected or {}) do out[#out + 1] = path end
-    table.sort(out, BookPicker.pathOrderLess)
-    return out
+    return BookPicker.sortByName(out)
 end
 
 --- Show the book picker

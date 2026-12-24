@@ -400,7 +400,7 @@ Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu Actions
 
 ### File browser
 
-Listed in the order the buttons appear in the long-press popup. The eight switches are on by default.
+Listed in the order the buttons appear in the long-press popup. The nine switches are on by default.
 
 - **Show KOAssistant actions**: KOAssistant's buttons in the file browser's long-press menu (changes apply the next time the menu opens).
 - **Show Chat/Action button**: the main "Chat/Action" button.
@@ -410,6 +410,7 @@ Listed in the order the buttons appear in the long-press popup. The eight switch
 - **Show View Artifacts button**: that book's cached artifacts, for books that have some.
 - **Show Book Hub button**: the "Book Hub" button ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
 - **Show Book Settings button**: that book's per-book settings.
+- **Show buttons for folders**: a long press on a folder offers **New group from folder…**, or **Group Hub** when a group keeps in sync with that folder ([Book Groups and Series](Book-Groups-and-Series#keeping-a-group-in-sync)).
 - **(KOA) Mark** (Only names KOReader has too): the same choice for this menu. **About** keeps its mark under it, since "About" alone reads like one of KOReader's own rows; no other KOAssistant button here has a name KOReader's buttons have.
 - **File Browser Items**: the same buttons as one list of toggles, then the actions pinned to the menu (About is the only default).
 
