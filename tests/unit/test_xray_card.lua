@@ -504,6 +504,232 @@ TestRunner:test("an upcoming entry: nothing of it with the name alone, then unde
     assert(#c.role <= 243, "a card set to the whole entry stays staged for an upcoming one: " .. #c.role)
 end)
 
+-- The names on a card were words like any other: who somebody's father is took
+-- the full entry, his page, and the way back (B1047; the maintainer,
+-- 2026-12-24: "links/underlines, connections etc in the popups and footnotes").
+TestRunner:suite("the names on a card lead on (B1047)")
+local NameLinks = require("koassistant.xray.name_links")
+-- A name as a link in a card's HTML
+local function a(n, text)
+    local n_word = 0
+    return (text:gsub("%S+", function(word)
+        n_word = n_word + 1
+        return '<a href="koaentry://' .. n .. "." .. n_word .. '" style="color:#000000; text-decoration:none">' .. word .. "</a>"
+    end))
+end
+-- Runs `fn` on a touch screen (or a reader with keys alone), KOReader's
+-- settings as given
+local function touched(fn, settings, keys_alone)
+    local Device, UIManager = require("device"), require("ui/uimanager")
+    local saved = { Device.isTouchDevice, _G.G_reader_settings, Device.screen, UIManager.close }
+    Device.isTouchDevice = function() return not keys_alone end
+    Device.screen = { scaleByDPI = function(_s, n) return n end }
+    _G.G_reader_settings = setmetatable({
+        isFalse = function(_s, k) return settings and settings[k] == false or false end,
+        isTrue = function(_s, k) return settings and settings[k] == true or false end,
+    }, { __index = saved[2] })
+    local ok, err = pcall(fn)
+    Device.isTouchDevice, _G.G_reader_settings, Device.screen, UIManager.close = saved[1], saved[2], saved[3], saved[4]
+    if not ok then error(err, 0) end
+end
+local function person(name, role, description, connections, aliases)
+    return { name = name, role = role, description = description, connections = connections, aliases = aliases }
+end
+local function ferryTown()
+    put({ characters = {
+        person("Osric Fenn", "Son of Edric Fenn", "Keeps the gate with Mira Dunmere & a dog. He sold the mill to Hollis.",
+            { "Edric Fenn (father)", "Hollis (rival <now>)", "Nobody Known (friend)" }),
+        person("Edric Fenn", "Toll keeper", "Dead since the flood."),
+        person("Mira Dunmere", "Ferryman", "Rows by night.", { "Osric Fenn (owes him a crossing)" }),
+        person("Hollis", "Miller", "Grinds for the town."),
+    } })
+end
+
+TestRunner:test("who the entry's role and text name, and who it is connected with, in both styles; a line of words in Plain Text", function()
+    ferryTown()
+    touched(function()
+        local hit, c = cardOf("Osric Fenn")
+        local links = XrayCard._linksOf(hit, c)
+        TestRunner:eq(XrayCard._popupPage(c, {}, links), "<p><strong>Osric Fenn</strong> · Cast (Son of " .. a(1, "Edric Fenn") .. ")</p>"
+            .. "<p>Keeps the gate with " .. a(2, "Mira Dunmere") .. " &amp; a dog.</p>"
+            .. '<p><span style="font-size:85%">Connections: ' .. a(3, "Edric Fenn") .. " (father), " .. a(4, "Hollis")
+            .. " (rival &lt;now&gt;), " .. a(5, "Mira Dunmere") .. "</span></p>",
+            "the entry's own ties with what they are, then who names it")
+        local panel = XrayCard._footnotePage(c, {}, XrayCard._linksOf(hit, c))
+        assert(panel:find("Cast (Son of " .. a(1, "Edric Fenn") .. ")</div>", 1, true), panel)
+        assert(panel:find('<div class="koa-line">Keeps the gate with ' .. a(2, "Mira Dunmere") .. " &amp; a dog.</div>"
+            .. '<div class="koa-role">Connections: ' .. a(3, "Edric Fenn") .. " (father), ", 1, true), panel)
+        assert(panel:find('<div class="koa-meta">Tap for the full entry</div>', 1, true), "and the hint last: " .. panel)
+        TestRunner:eq(XrayCard._popupText(c), "**Osric Fenn** · Cast (Son of Edric Fenn)\n\nKeeps the gate with Mira Dunmere & a dog."
+            .. "\n\nConnections: Edric Fenn (father), Hollis (rival <now>), Mira Dunmere")
+        -- the card of the whole entry: its later lines too
+        c = XrayCard._cardContent(hit, { card_length = "full" })
+        assert(XrayCard._popupPage(c, {}, XrayCard._linksOf(hit, c)):find("He sold the mill to " .. a(3, "Hollis") .. ".</p>", 1, true),
+            "the text's second sentence")
+        -- nobody named and nobody tied to: no line
+        TestRunner:eq(select(2, cardOf("Edric Fenn")).connections and "a line" or "none", "a line", "somebody names him")
+        put({ characters = { person("Hollis", "Miller", "Grinds for the town.") } })
+        hit, c = cardOf("Hollis")
+        TestRunner:eq(c.connections, nil)
+        assert(not XrayCard._linksOf(hit, c):any(), "and no link")
+    end)
+end)
+
+TestRunner:test("connections as far as two small lines go: whole names, the first however long, the rest counted", function()
+    local ties, people = {}, {}
+    for i, word in ipairs({ "Aldwin", "Bertram", "Cuthwin", "Dunstan", "Eadgar", "Frithu", "Godric", "Hereward", "Ingram", "Joscelin" }) do
+        people[i] = person(word .. " Marsh", nil, "Of the marsh.")
+        ties[i] = word .. " Marsh (cousin)"
+    end
+    table.insert(people, 1, person("Osric Fenn", nil, "Keeps the gate.", ties))
+    put({ characters = people })
+    local _hit, c = cardOf("Osric Fenn")
+    local line = XrayCard._popupText(c):match("Connections: (.*)$")
+    TestRunner:eq(#c.connections, 10)
+    TestRunner:eq(line, "Aldwin Marsh (cousin), Bertram Marsh (cousin), Cuthwin Marsh (cousin), Dunstan Marsh (cousin), Eadgar Marsh (cousin) and 5 more")
+    -- a tie as long as a paragraph
+    local tie = string.rep("keeper of the third gate and ", 9) .. "friend"
+    put({ characters = { person("Osric Fenn", nil, "Keeps the gate.", { "Aldwin Marsh (" .. tie .. ")", "Bertram Marsh" }), people[2], people[3] } })
+    _hit, c = cardOf("Osric Fenn")
+    line = XrayCard._popupText(c):match("Connections: (.*)$")
+    TestRunner:eq(line, "Aldwin Marsh (" .. tie:sub(1, 77) .. "…), Bertram Marsh", "cut at a word")
+end)
+
+-- The widget a card is drawn in, as far as its links need it, and a finger on
+-- the link of number n
+local function linkBox()
+    local box = { page_number = 1, dimen = { x = 0, y = 0 }, paintTo = function() end }
+    box.document = { openPage = function() return { close = function() end, getPageLinks = function()
+        local out = {}
+        for n = 1, 9 do out[n] = { uri = "koaentry://" .. n, x0 = 0, y0 = n * 100, x1 = 50, y1 = n * 100 + 20 } end
+        return out
+    end } end }
+    function box.tap(n) box.html_link_tapped_callback(box:getLinkByPosition({ x = 10, y = n * 100 + 10 })) end
+    return box
+end
+-- One card after the other in the style named: what each shows, and its taps
+local function cards(style, go)
+    local MODULES = { "koassistant.ui.minimal_popup", "ui/widget/footnotewidget", "koassistant.ui.chatgptviewer" }
+    local saved = {}
+    for i, name in ipairs(MODULES) do saved[i] = package.loaded[name] end
+    local now, closed = nil, 0
+    package.loaded[MODULES[3]] = { hasDominantRTL = function() return false end }
+    package.loaded[MODULES[1]] = {
+        windowBehind = function() return {}, function() end end,
+        showForResponse = function(spec)
+            local popup = {}
+            now = { widget = popup, html = spec.html, box = linkBox(), full = spec.on_expand }
+            if spec.dress then spec.dress(now.box) end
+            return true, popup
+        end,
+    }
+    package.loaded[MODULES[2]] = { new = function(_class, params)
+        local box = linkBox()
+        local panel = { htmlwidget = { htmlbox_widget = box, setTapScrollEnabled = function() end } }
+        now = { widget = panel, html = params.html, box = box, full = params.follow_callback }
+        return panel
+    end }
+    require("ui/uimanager").close = function(_self, w)
+        TestRunner:eq(w, now.widget, "the card on the screen is the one that closes")
+        closed = closed + 1
+    end
+    local ok, err = pcall(go, style, function() return now end, function() return closed end)
+    for i, name in ipairs(MODULES) do package.loaded[name] = saved[i] end
+    if not ok then error(style .. ": " .. err, 0) end
+end
+
+TestRunner:test("a tap on a name: that entry's card in this one's place, the full entry that card's own, and ← the way back", function()
+    ferryTown()
+    local function walk(style, now, closed)
+        local full = {}
+        local hit = assert(XrayCard.resolve(DOC, "Osric Fenn", { include_ahead = false }))
+        XrayCard.show(hit, { style = style, features = {}, on_full = function(h) full[#full + 1] = h end })
+        assert(not now().html:find("\u{2190}", 1, true), "the first card has no way back")
+        now().box.tap(1)
+        TestRunner:eq(closed(), 1)
+        assert(now().html:find(">Edric Fenn<", 1, true) and now().html:find("Dead since the flood.", 1, true), now().html)
+        assert(now().html:find(a(2, "\u{2190} Osric Fenn"), 1, true), "back to who led here: " .. now().html)
+        -- his own connection is who names him; the way back is the last link
+        assert(now().html:find("Connections: " .. a(1, "Osric Fenn"), 1, true), now().html)
+        now().box.tap(1)
+        assert(now().html:find(a(6, "\u{2190} Edric Fenn"), 1, true), "a step further on")
+        -- (this card: Edric, Mira, Edric, Hollis, Mira, then the way back)
+        now().box.tap(6)
+        assert(now().html:find("Dead since the flood.", 1, true) and now().html:find(a(2, "\u{2190} Osric Fenn"), 1, true),
+            "back at Edric's, whose own way back is still there")
+        now().full()
+        TestRunner:eq(#full, 1)
+        TestRunner:eq(full[1].name .. "/" .. full[1].query .. "/" .. full[1].source, "Edric Fenn/Edric Fenn/live")
+        TestRunner:eq(full[1].category_key .. " " .. tostring(full[1].others), "characters nil")
+        assert(type(full[1].built_from) == "table", "what the X-Ray was built from goes with it")
+    end
+    touched(function()
+        cards("popup", walk)
+        cards("footnote", walk)
+    end)
+end)
+
+TestRunner:test("a first name alone leads to the person by the full name; a term to its own card", function()
+    put({ characters = {
+        person("Osric Fenn", nil, "Quarrels with Mira over the salt road."),
+        person("Mira Dunmere", nil, "She is tired. Mira rows by night, and so does Mira."),
+    }, lexicon = { { term = "Salt road", definition = "The way to the weir." } } })
+    touched(function()
+        local hit, c = cardOf("Osric Fenn")
+        assert(XrayCard._popupPage(c, {}, XrayCard._linksOf(hit, c)):find(a(1, "Mira") .. " over the " .. a(2, "salt road") .. ".", 1, true),
+            "both are named")
+        cards("popup", function(style, now)
+            local full
+            XrayCard.show(hit, { style = style, features = {}, on_full = function(h) full = h end })
+            now().box.tap(1)
+            now().full()
+            TestRunner:eq(full.query, "Mira Dunmere", "looked up by the name the entry has, not by the word tapped")
+            XrayCard.show(hit, { style = style, features = {}, on_full = function(h) full = h end })
+            now().box.tap(2)
+            now().full()
+            TestRunner:eq(full.name .. "/" .. full.category_key .. "/" .. full.category_label, "Salt road/lexicon/Lexicon")
+        end)
+    end)
+end)
+
+TestRunner:test("an upcoming entry leads nowhere; a carried one and a section's lead into their X-Ray", function()
+    ferryTown()
+    touched(function()
+        local ahead = aheadHit("the Ferryman")
+        local c = XrayCard._cardContent(ahead, { stage = "sentence" })
+        TestRunner:eq(c.connections, nil)
+        TestRunner:eq(XrayCard._linksOf(ahead, c), nil)
+        -- carried from an earlier book: the names in its text are this book's
+        put({ characters = { person("Osric Fenn", nil, "Keeps the gate.") },
+            __dormant = { carried(person("Orrin Blackwood", nil, "Taught Osric Fenn the knots.")) } })
+        local hit
+        hit, c = cardOf("Orrin Blackwood")
+        TestRunner:eq(hit.source, "carried")
+        assert(XrayCard._popupPage(c, {}, XrayCard._linksOf(hit, c)):find("Taught " .. a(1, "Osric Fenn") .. " the knots.", 1, true))
+        local other = hit.within.other({ item = hit.within.data.characters[1], category_key = "characters", category_label = "Cast" })
+        TestRunner:eq(other.source .. " " .. other.name, "live Osric Fenn")
+        -- a section's X-Ray: its own entries, and the section said on each card
+        assert(ActionCache.set(DOC, "_xray_section:Ch. 4", assert(XrayParser.serialize({ characters = {
+            person("Petra Lund", nil, "Hums with Jory Wick."), person("Jory Wick", nil, "Whistles.") } })),
+            0.4, { model = "m", used_book_text = true, scope_label = "Ch. 4" }))
+        hit = assert(XrayCard.resolve(DOC, "Petra Lund", { include_ahead = false }))
+        other = hit.within.other({ item = hit.within.data.characters[2], category_key = "characters", category_label = "Cast" })
+        TestRunner:eq(XrayCard._cardContent(other, {}).line, "From the section X-Ray: Ch. 4")
+        TestRunner:eq(#other.within.data.characters, 2, "and from there on")
+    end)
+end)
+
+TestRunner:test("where a tap on a link does nothing no name looks like one; who it is connected with is still said", function()
+    ferryTown()
+    touched(function()
+        local hit, c = cardOf("Osric Fenn")
+        TestRunner:eq(XrayCard._linksOf(hit, c), nil)
+        local page = XrayCard._popupPage(c, {}, nil)
+        assert(not page:find("<a", 1, true) and page:find("Connections: Edric Fenn (father), Hollis (rival &lt;now&gt;), Mira Dunmere</span>", 1, true), page)
+    end, { tap_to_follow_links = false })
+    touched(function() TestRunner:eq(NameLinks.followed(), false, "nor on a reader with keys alone") end, nil, true)
+end)
+
 -- The footnote panel is KOReader's own widget: its page got none of the faces
 -- the plugin's windows give Arabic, Hebrew and Devanagari text, and KOReader
 -- hands MuPDF no folder to read a face from (the maintainer, 2026-11-21:

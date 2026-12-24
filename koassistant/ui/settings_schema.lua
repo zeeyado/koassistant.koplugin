@@ -1311,7 +1311,7 @@ local SettingsSchema = {
                                 { value = "sentence", text = _("First sentence only") },
                                 { value = "full", text = _("Full entry") },
                             },
-                            help_text = _("How much of an entry the card shows for entities already in your installed X-Ray. First sentence keeps the card to a one-line identification, with the full entry a tap away. Full entry shows the entry's own text: its description and what its page has under it, such as its other names and its Significance (swipe to scroll it). Its connections stay on the entry's page. Can be overridden per book."),
+                            help_text = _("How much of an entry the card shows for entities already in your installed X-Ray. First sentence keeps the card to a one-line identification, with the full entry a tap away. Full entry shows the entry's own text: its description and what its page has under it, such as its other names and its Significance (swipe to scroll it). Either way a small line under the text names the entry's connections. Can be overridden per book."),
                         },
                         {
                             id = "xray_card_landing",
@@ -1347,7 +1347,7 @@ local SettingsSchema = {
                                 { value = "footnote", text = _("Footnote panel (bottom of the screen)") },
                                 { value = "popup", text = _("Floating popup (near the tapped word)") },
                             },
-                            help_text = _("How the entity card is presented. The footnote panel slides in at the bottom of the screen, like KOReader's footnote popups, and follows the book's margins and font size. The floating popup is a small window anchored next to the tapped word. In both, tapping the card opens the full entry (an upcoming entity's card moves to its next stage); tapping elsewhere dismisses it."),
+                            help_text = _("How the entity card is presented. The footnote panel slides in at the bottom of the screen, like KOReader's footnote popups, and follows the book's margins and font size. The floating popup is a small window anchored next to the tapped word. In both, a tap on an underlined name in the card shows that entry's card, a tap on the rest of it opens the full entry (an upcoming entity's card moves to its next stage), and a tap outside closes it."),
                         },
                         {
                             id = "xray_marking_density",

@@ -16,6 +16,13 @@ Two tiers (maintainer design 2026-08-14; the upcoming rules of B269 and #120):
   behind a confirm, whatever the spoiler setting (it exists only while the
   install waits); the confirm box also offers Matching… (B590).
 
+Names on a card lead on (B1047): the entries its text names, and those its
+entry is connected with (a small line under the text), are links with the
+dotted line of a marked name; a tap on one shows that entry's card in this
+one's place, with a way back. They lead to entries of the X-Ray the card's
+entry is from (`hit.within`), so to nothing that X-Ray does not show anyway.
+An upcoming entry has none.
+
 Two presentation styles (round 15, `features.xray_card_style`):
 - "footnote" (default): KOReader's FootnoteWidget — the bottom panel readers
   know from footnote popups, rendered with the book's margins/font size.
@@ -35,7 +42,8 @@ local logger = require("koassistant.core.logger")
 local T = require("ffi/util").template
 local _ = require("koassistant.core.gettext")
 local XrayPage = require("koassistant.xray.xray_page")
-local esc = XrayPage.escape
+local NameLinks = require("koassistant.xray.name_links")
+local esc = NameLinks.escape
 
 local XrayCard = {}
 
@@ -267,8 +275,8 @@ end
 --- The card's body at "Full entry": the entry as its own page words it
 --- (XrayParser.formatItemDetail: other names, the description, details,
 --- evidence, significance, what other books add), without the name line the
---- card's head already carries and without the connections (names by the
---- dozen, buttons on the entry's page). It was the description alone, so the
+--- card's head already carries and without the connections (the card's own
+--- line under it: connectionsLine). It was the description alone, so the
 --- Significance of a place, an idea or an argument never reached a card that
 --- was set to show the full entry. Pure.
 local function fullBody(hit)
@@ -325,13 +333,13 @@ end
 
 --- "Category (Role)" — the classification half of the identity line. A role
 --- that is too long to stand there has its own line (roleLine).
+--- @return string
+--- @return string|nil the role in it
 local function kindLabel(hit, no_role)
     local label = type(hit.category_label) == "string" and hit.category_label or ""
     local role = no_role and "" or roleOf(hit)
-    if role ~= "" and #role <= ROLE_BESIDE then
-        label = label ~= "" and (label .. " (" .. role .. ")") or role
-    end
-    return label
+    if role == "" or #role > ROLE_BESIDE then return label end
+    return label ~= "" and (label .. " (" .. role .. ")") or role, role
 end
 
 --- Who somebody is, when that takes more words than fit beside the category:
@@ -342,6 +350,37 @@ local function roleLine(hit, opts)
     local role = roleOf(hit)
     if #role <= ROLE_BESIDE then return nil end
     return opts.card_length == "full" and hit.source ~= "ahead" and role or capped(role, ROLE_BYTES)
+end
+
+-- How much of an entry's connections a card names, in letters: whole names,
+-- as many as two small lines hold
+local CONNECTIONS_LETTERS = 140
+-- and how much of what ties the two, in bytes
+local TIE_BYTES = 80
+
+local function letters(s)
+    return select(2, s:gsub("[^\128-\191]", ""))
+end
+
+--- The entries a card's entry is connected with, as its page lists them: its
+--- own ties first, each with what ties the two, then the entries that name it
+--- (by their name alone: that tie is in the other entry's words and would read
+--- the wrong way round here).
+--- @return table|nil the rows, { name, tie, item, category_key, category_label }
+---   each, `shown` = how many of them the card names
+local function connectionsFor(hit)
+    local data = hit.within and hit.within.data
+    if not data then return nil end
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local rows, room = {}, CONNECTIONS_LETTERS
+    for _idx, r in ipairs(XrayParser.connectionsOf(data, hit.item, hit.category_key)) do
+        local tie = type(r.relationship) == "string" and r.relationship ~= "" and capped(r.relationship, TIE_BYTES) or nil
+        rows[#rows + 1] = { name = r.name, tie = tie, item = r.item, category_key = r.category_key,
+            category_label = XrayParser.categoryLabel(data, r.category_key) }
+        room = room - letters(r.name) - (tie and letters(tie) + 3 or 0) - 2
+        if room >= 0 or #rows == 1 then rows.shown = #rows end
+    end
+    return rows.shown and rows or nil
 end
 
 --- The ahead-entity warning line, or nil. ONE line on every surface (both
@@ -460,7 +499,8 @@ end
 --- it is, and the full entry stays behind its confirm (the rule that skipped
 --- the sentence stage for a tapped handle unlike the entry's name, 2026-08-25,
 --- was dropped 2026-10-26: one rule the reader can predict, #120).
---- @return table { name, kind, role, line, shared, body, hint, next_stage }
+--- @return table { name, kind, beside = the role in it, role, line, shared,
+---   body, connections, hint, next_stage }
 local function cardContent(hit, opts)
     opts = opts or {}
     if hit.source == "ahead" then
@@ -473,29 +513,32 @@ local function cardContent(hit, opts)
         return { name = name, kind = kindLabel(hit), role = roleLine(hit, opts), line = aheadLine(hit), warn = true,
             body = XrayCard.firstSentence(itemText(hit.item)), hint = _("Tap for the full entry") }
     end
+    -- An entry the reader has met; `line` = where it comes from
+    local function known(line)
+        local kind, beside = kindLabel(hit)
+        return { name = hit.name or "", kind = kind, beside = beside, role = roleLine(hit, opts), line = line,
+            shared = sharedLine(hit), body = bodyFor(hit, opts), connections = connectionsFor(hit),
+            hint = tapHint(opts, hit) }
+    end
     if hit.source == "carried" then
         -- Carried stub (S1): known identity from an earlier book — the
         -- provenance line rides the ahead-warning slot, without the glyph.
         -- S3 parity: the same "Name · Category (role)" head as every other
         -- card (stubs store the role since S3); the line says "Carried from"
-        return { name = hit.name or "", kind = kindLabel(hit), role = roleLine(hit, opts), line = carriedLine(hit),
-            shared = sharedLine(hit), body = bodyFor(hit, opts), hint = tapHint(opts, hit) }
+        return known(carriedLine(hit))
     end
     if hit.source == "predecessor" then
         -- Earlier book's entry (S2): identity + provenance; the tap-through
         -- opens the read-only predecessor view (buttons live there)
-        return { name = hit.name or "", kind = kindLabel(hit), role = roleLine(hit, opts), line = carriedLine(hit),
-            shared = sharedLine(hit), body = bodyFor(hit, opts), hint = tapHint(opts, hit) }
+        return known(carriedLine(hit))
     end
-    local text = bodyFor(hit, opts)
     local line, also = sectionLine(hit), alsoLine(hit)
     if line and also then
         line = line .. " \u{00B7} " .. also
     else
         line = line or also
     end
-    return { name = hit.name or "", kind = kindLabel(hit), role = roleLine(hit, opts), line = line,
-        shared = sharedLine(hit), body = text, hint = tapHint(opts, hit) }
+    return known(line)
 end
 XrayCard._cardContent = cardContent  -- test seam
 
@@ -517,6 +560,61 @@ local function smallLines(c)
     return out
 end
 
+--- The names on a card that lead to another card, for the two styles' pages:
+--- those in the entry's role and text, the connections' and the way back's
+--- (which are links whatever the text says). Nil where a tap on a name does
+--- nothing, and for an entry that leads nowhere (an upcoming one).
+--- @param back table|nil opts.back
+local function linksOf(hit, c, back)
+    if not (hit.within or back) or not NameLinks.followed() then return nil end
+    local find
+    if hit.within then
+        local linked = {}
+        for _idx, row in ipairs(c.connections or {}) do linked[row.item] = true end
+        find = require("koassistant.xray.xray_parser").nameFinder(hit.within.data,
+            table.concat({ c.beside or c.role or "", c.body }, "\n"), { own = hit.item, linked = linked })
+    end
+    return NameLinks.new(find)
+end
+XrayCard._linksOf = linksOf  -- test seam
+
+-- A line of a card's own text as HTML, the names in it as links
+local function words(text, links)
+    return links and links:html(text) or esc(text)
+end
+
+-- "Category (Role)" as HTML, the names in the role as links
+local function kindHtml(c, links)
+    local s, e = nil, nil
+    if links and c.beside then s, e = c.kind:find(c.beside, 1, true) end
+    if not s then return esc(c.kind) end
+    return esc(c.kind:sub(1, s - 1)) .. words(c.beside, links) .. esc(c.kind:sub(e + 1))
+end
+
+--- The line under a card's text that names who the entry is connected with.
+--- @param c table cardContent's
+--- @param html boolean|nil true = HTML, each name a link where `links` are
+--- @return string|nil
+local function connectionsLine(c, html, links)
+    local rows = c.connections
+    if not rows then return nil end
+    local function plain(s) return html and esc(s) or s end
+    local out = {}
+    for i = 1, rows.shown do
+        local row = rows[i]
+        out[i] = (html and links and links:link(row.name, row) or plain(row.name))
+            .. (row.tie and (" (" .. plain(row.tie) .. ")") or "")
+    end
+    local list = table.concat(out, ", ")
+    if #rows > rows.shown then list = T(plain(_("%1 and %2 more")), list, #rows - rows.shown) end
+    return plain(_("Connections:")) .. " " .. list
+end
+
+-- The way back to the card before, in the hint's small grey; nil without one
+local function backHtml(back, links)
+    return back and links and links:link("\u{2190} " .. back.hit.name, { back = back }) or nil
+end
+
 --- The inside-tap action for a card: advance a staged card in place
 --- (close + re-show with the next stage — FootnoteWidget builds its HTML
 --- once, and the panel auto-sizes to the grown content, so this reads as
@@ -530,6 +628,29 @@ local function tapAction(hit, opts, content)
     elseif opts and opts.on_full then
         opts.on_full(hit)
     end
+end
+
+--- A name tapped on a card: that entry's card in this one's place (closed by
+--- now), or the card before it (`name.back`).
+local function followName(hit, opts, name)
+    local next_opts = {}
+    for k, v in pairs(opts) do next_opts[k] = v end
+    if name.back then
+        next_opts.back = name.back.back
+        return XrayCard.show(name.back.hit, next_opts)
+    end
+    next_opts.back = { hit = hit, back = opts.back }
+    return XrayCard.show(hit.within.other(name), next_opts)
+end
+
+-- What a card's names lead to: the X-Ray its entry is from, parsed, and how
+-- another entry of it becomes a hit of its own. That one is asked for by its
+-- main name (a full entry is looked up by the words tapped, and those can be
+-- a first name alone)
+local function within(data, make)
+    return { data = data, other = function(r)
+        return make(r, require("koassistant.xray.xray_parser").getItemName(r.item, r.category_key))
+    end }
 end
 
 -- One entry as the cards take it
@@ -594,12 +715,19 @@ end
 --- @param opts table { query = the words tapped, entry = the X-Ray it is in
 ---   (its stamps), file = its book, when the card may say which other books
 ---   of the group have the entry, section_label = the section, when that
----   X-Ray is a section's }
+---   X-Ray is a section's, data = that X-Ray, parsed: the names on the card
+---   lead to its other entries }
 --- @return table hit
 function XrayCard.hitOf(r, opts)
     local hit = makeHit(r, opts.query, opts.section_label and "section" or "live")
     hit.section_label = opts.section_label
     hit.built_from = builtFrom(opts.entry)
+    if opts.data then
+        hit.within = within(opts.data, function(o, name)
+            return XrayCard.hitOf(o, { query = name, entry = opts.entry, file = opts.file,
+                section_label = opts.section_label, data = opts.data })
+        end)
+    end
     return opts.file and withAlsoIn(hit, opts.file) or hit
 end
 
@@ -622,7 +750,9 @@ end
 ---   far as the chain reaches — ActionCache.alsoInGroup's rows); a hit whose
 ---   name other entries of the same X-Ray hold too has them in `others`
 ---   ({ name, item, category_label } each; B012). An upcoming hit never says
----   so: who else will be called that is ahead of the reader as well }
+---   so: who else will be called that is ahead of the reader as well. Every
+---   hit but an upcoming one has `within`: { data = the X-Ray the names on its
+---   card lead into, other(row) → the hit of another entry of it } }
 function XrayCard.resolve(file, query, opts)
     if not file or type(query) ~= "string" or query == "" then return nil end
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -636,7 +766,7 @@ function XrayCard.resolve(file, query, opts)
         if type(data) ~= "table" or data.error then return nil end
         XrayParser.mergeUserAliases(data, user_aliases)
         local results = XrayParser.searchAll(data, query, { exact = true })
-        if results and #results > 0 then return results[1], othersOf(data, results, {}) end
+        if results and #results > 0 then return results[1], othersOf(data, results, {}), data end
     end
 
     local live = ActionCache.getXrayCache(file)
@@ -651,7 +781,7 @@ function XrayCard.resolve(file, query, opts)
                 live_data = data
                 local results = XrayParser.searchAll(data, query, { exact = true })
                 if results and #results > 0 then
-                    local hit = XrayCard.hitOf(results[1], { query = query, entry = live, file = file })
+                    local hit = XrayCard.hitOf(results[1], { query = query, entry = live, file = file, data = data })
                     hit.others = othersOf(data, results, XrayParser.searchLedger(data, query, { exact = true }))
                     return hit
                 end
@@ -660,10 +790,10 @@ function XrayCard.resolve(file, query, opts)
     end
     for _idx, sec in ipairs(ActionCache.getSectionXrays(file)) do
         if sec.data and sec.data.result then
-            local r, others = findIn(sec.data.result)
+            local r, others, data = findIn(sec.data.result)
             if r then
                 local hit = XrayCard.hitOf(r, { query = query, entry = sec.data, file = file,
-                    section_label = sec.label })
+                    section_label = sec.label, data = data })
                 hit.others = others
                 return hit
             end
@@ -699,6 +829,11 @@ function XrayCard.resolve(file, query, opts)
                 stub_idx = s.stub_idx,
                 query = query,
                 others = othersOf(live_data, {}, stubs),
+                -- (its text is an earlier book's; the names in it lead to
+                -- whom this book's own X-Ray has under them)
+                within = within(live_data, function(o, name)
+                    return XrayCard.hitOf(o, { query = name, entry = live, file = file, data = live_data })
+                end),
             }
             local _ar, ap = aheadProbe()
             hit.also_ahead = ap
@@ -715,15 +850,21 @@ function XrayCard.resolve(file, query, opts)
     -- checkpoint sits closer to what the reader is reading than another
     -- book's take.
     local group_list = ActionCache.groupXrays(file)
+    -- an entry of another book of the group, asked for by `name`
+    local function memberHit(g, r, name)
+        local hit = makeHit(r, name, "predecessor")
+        hit.source_title = g.title
+        hit.pred_file = g.file
+        hit.pred_title = g.title
+        hit.direction = g.direction
+        hit.within = within(g.data, function(o, own_name) return memberHit(g, o, own_name) end)
+        return hit
+    end
     local function groupHit(g)
         local results = XrayParser.searchAll(g.data, query, { exact = true })
         local stubs = XrayParser.searchLedger(g.data, query, { exact = true })
         if #results > 0 then
-            local hit = makeHit(results[1], query, "predecessor")
-            hit.source_title = g.title
-            hit.pred_file = g.file
-            hit.pred_title = g.title
-            hit.direction = g.direction
+            local hit = memberHit(g, results[1], query)
             hit.others = othersOf(g.data, results, stubs)
             return hit
         end
@@ -742,6 +883,7 @@ function XrayCard.resolve(file, query, opts)
                 direction = g.direction,
                 query = query,
                 others = othersOf(g.data, {}, stubs),
+                within = within(g.data, function(o, name) return memberHit(g, o, name) end),
             }
         end
         return nil
@@ -818,6 +960,7 @@ local function popupText(c)
     -- warning; the carried "From <title>" provenance rides the same slot)
     for _idx, line in ipairs(smallLines(c)) do parts[#parts + 1] = line.text end
     if c.body ~= "" then parts[#parts + 1] = c.body end
+    parts[#parts + 1] = connectionsLine(c)
     if c.next_stage or c.shared then parts[#parts + 1] = c.hint end
     return table.concat(parts, "\n\n")
 end
@@ -841,14 +984,21 @@ end
 --- read as Markdown, an underscore inside a term set half a line in italics
 --- and a line that opens with a number became a list. Every line of the text
 --- is a paragraph of its own (HTML reads a line break as a space).
-local function popupPage(c, features)
+--- @param links table|nil linksOf's: the names that lead on
+--- @param back table|nil opts.back: the card before this one
+local function popupPage(c, features, links, back)
     local out = { "<p" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<strong>" .. esc(c.name) .. "</strong>"
-        .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</p>" }
-    for _idx, line in ipairs(smallLines(c)) do
-        out[#out + 1] = "<p>" .. (line.role and ROLE or MUTED) .. esc(line.text) .. "</span></p>"
+        .. (c.kind ~= "" and (" · " .. kindHtml(c, links)) or "") .. "</p>" }
+    local function small(look, html)
+        if html then out[#out + 1] = "<p>" .. look .. html .. "</span></p>" end
     end
-    out[#out + 1] = XrayPage.paragraphs(c.body)
-    if c.next_stage or c.shared then out[#out + 1] = "<p>" .. MUTED .. esc(c.hint) .. "</span></p>" end
+    for _idx, line in ipairs(smallLines(c)) do
+        small(line.role and ROLE or MUTED, line.role and words(line.text, links) or esc(line.text))
+    end
+    out[#out + 1] = XrayPage.paragraphs(c.body, nil, links)
+    small(ROLE, connectionsLine(c, true, links))
+    small(MUTED, (c.next_stage or c.shared) and esc(c.hint) or nil)
+    small(MUTED, backHtml(back, links))
     return table.concat(out)
 end
 XrayCard._popupPage = popupPage  -- test seam
@@ -866,6 +1016,7 @@ local function showPopupCard(hit, opts)
     local MinimalPopup = require("koassistant.ui.minimal_popup")
     local c = cardContent(hit, opts)
     local text = popupText(c)
+    local links = linksOf(hit, c, opts.back)
     -- The card's bold name is the card's own Markdown, whatever the reader's
     -- Plain Text view does with an answer's
     local features = {}
@@ -886,9 +1037,17 @@ local function showPopupCard(hit, opts)
         ui = opts.ui,
         fields = fields,
     })
-    local shown = MinimalPopup.showForResponse({
+    local shown, popup
+    shown, popup = MinimalPopup.showForResponse({
         text = text,
-        html = popupPage(c, features),
+        html = popupPage(c, features, links, opts.back),
+        dress = links and function(box)
+            links:dress(box, function(name)
+                UIManager:close(popup)
+                release()
+                followName(hit, opts, name)
+            end, { close = true })
+        end or nil,
         viewer = viewer,
         selection_data = opts.sboxes and { sboxes = opts.sboxes, page = opts.page } or nil,
         word_boxes = opts.word_boxes,
@@ -938,20 +1097,23 @@ XrayCard._withFontFolder = withFontFolder  -- test seam
 --- shipped every line begins on its own script's side): KOReader justifies
 --- its footnote popup unless its switch for the book's own footnotes is off
 --- (B1017). The panel appends our rules after its own, so the last one counts.
+--- @param links table|nil linksOf's: the names that lead on
+--- @param back table|nil opts.back: the card before this one
 --- @return string html, string css, string|nil font_dir
-local function footnotePage(c, features)
+local function footnotePage(c, features, links, back)
     local Bidi = require("koassistant.ui.bidi")
     local text_align = features and features.text_align
     local lines = { main = Bidi.mainDirection(c.body), text_align = text_align }
-    local function block(class, words, inner)
-        return '<div class="' .. class .. '"' .. Bidi.blockAttributes(words, lines) .. ">" .. (inner or esc(words)) .. "</div>"
+    local function block(class, text, inner)
+        return '<div class="' .. class .. '"' .. Bidi.blockAttributes(text, lines) .. ">" .. (inner or esc(text)) .. "</div>"
     end
     -- Ahead hits: the NAME line leads with the triangle too (device round
     -- 2026-08-17); the warning line below stays
     local html = "<div" .. nameLineAttrs(c, features) .. ">" .. (c.warn and "\u{26A0} " or "") .. "<b>" .. esc(c.name) .. "</b>"
-        .. (c.kind ~= "" and (" · " .. esc(c.kind)) or "") .. "</div>"
+        .. (c.kind ~= "" and (" · " .. kindHtml(c, links)) or "") .. "</div>"
     for _idx, line in ipairs(smallLines(c)) do
-        html = html .. block(line.role and "koa-role" or "koa-meta", line.text)
+        html = html .. (line.role and block("koa-role", line.text, words(line.text, links))
+            or block("koa-meta", line.text))
     end
     -- One block per paragraph of the body (a full entry has several: the
     -- description, the significance, the other names). As one block with line
@@ -959,12 +1121,18 @@ local function footnotePage(c, features)
     -- together, and left the room under the first lines blank.
     for para in (c.body .. "\n\n"):gmatch("(.-)\n\n+") do
         if para:find("%S") then
-            html = html .. block("koa-line", para, (esc(para):gsub("\n", "<br/>")))
+            local inner = {}
+            for line in (para .. "\n"):gmatch("(.-)\n") do inner[#inner + 1] = words(line, links) end
+            html = html .. block("koa-line", para, table.concat(inner, "<br/>"))
         end
     end
+    local ties = connectionsLine(c)
+    if ties then html = html .. block("koa-role", ties, connectionsLine(c, true, links)) end
     -- Affordance: stock footnote panels do nothing on an inside tap, ours
     -- advances the card / opens the full entry — say so, muted
-    html = Bidi.holdBrackets(html .. block("koa-meta", c.hint))
+    local way_back = backHtml(back, links)
+    html = Bidi.holdBrackets(html .. block("koa-meta", c.hint,
+        way_back and (esc(c.hint) .. " · " .. way_back) or nil))
     local css = Bidi.pageRule(text_align)
         .. " .koa-line { margin-top: 0.4em; } .koa-role { margin-top: 0.3em; font-size: 85%; }"
         .. " .koa-meta { margin-top: 0.5em; font-size: 80%; color: #555555; }"
@@ -993,7 +1161,8 @@ local function showFootnoteCard(hit, opts)
         return showPopupCard(hit, opts)
     end
     local c = cardContent(hit, opts)
-    local html, css, font_dir = footnotePage(c, opts.features)
+    local links = linksOf(hit, c, opts.back)
+    local html, css, font_dir = footnotePage(c, opts.features, links, opts.back)
 
     local ui = opts.ui
     local doc = ui and ui.document
@@ -1042,6 +1211,12 @@ local function showFootnoteCard(hit, opts)
     if popup.htmlwidget and popup.htmlwidget.setTapScrollEnabled then
         popup.htmlwidget:setTapScrollEnabled(false)
     end
+    if links and links:any() and popup.htmlwidget and popup.htmlwidget.htmlbox_widget then
+        links:dress(popup.htmlwidget.htmlbox_widget, function(name)
+            UIManager:close(popup)
+            followName(hit, opts, name)
+        end, { close = true })
+    end
     popup.onTapClose = function(fw, _arg, ges)
         if ges.pos:notIntersectWith(fw.container.dimen) then
             UIManager:close(fw)
@@ -1062,8 +1237,9 @@ end
 --- the popup's text), plugin and document_path (the popup style: the plugin
 --- and the card's own book, for a word or a passage held in the card),
 --- on_full(hit), card_length ("sentence"|"full"), ahead_card ("entry"|"name"),
---- stage (internal: the staged card's current stage) } — on_full opens the
---- full entry (router-owned).
+--- stage (internal: the staged card's current stage), back (internal: { hit,
+--- back } = the card whose name led to this one) } — on_full opens the full
+--- entry (router-owned), of whichever entry's card the reader has come to.
 function XrayCard.show(hit, opts)
     opts = opts or {}
     if opts.style == "popup" then

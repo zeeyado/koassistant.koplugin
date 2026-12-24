@@ -471,6 +471,76 @@ function S.marks(opts)
     return out
 end
 
+--- The names that are links in a text KOReader's HTML widget shows (an X-Ray's
+--- page, a card), in the order the text has them: { { number, text = the words
+--- there, x, y, w, h = its place on the screen }, ... }, a place for each line a
+--- name is written on. From the page engine's own links, not the plugin's
+--- reading of them.
+function S.nameLinks(box)
+    local pg = box.document:openPage(box.page_number)
+    local links, lines = pg:getPageLinks(), pg:getPageText()
+    pg:close()
+    local out, by_line = {}, {}
+    for _idx, l in ipairs(links) do
+        local number = tonumber(tostring(l.uri):match("^koaentry://(%d+)"))
+        local key = tostring(number) .. " " .. math.floor(l.y0 + 0.5)
+        local x0, x1 = math.min(l.x0, l.x1), math.max(l.x0, l.x1)
+        local found = by_line[key]
+        if found then
+            found.x0, found.x1 = math.min(found.x0, x0), math.max(found.x1, x1)
+        elseif number then
+            found = { number = number, x0 = x0, x1 = x1, y0 = l.y0, y1 = l.y1 }
+            by_line[key] = found
+            out[#out + 1] = found
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.number ~= b.number then return a.number < b.number end
+        if a.y0 ~= b.y0 then return a.y0 < b.y0 end
+        return a.x0 < b.x0
+    end)
+    for _idx, l in ipairs(out) do
+        l.x, l.y = box.dimen.x + l.x0, box.dimen.y + l.y0
+        l.w, l.h = l.x1 - l.x0, l.y1 - l.y0
+        local said = {}
+        for _i, line in ipairs(lines) do
+            for _j, w in ipairs(line) do
+                if type(w) == "table" and type(w.word) == "string" then
+                    local x, y = (w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2
+                    if x >= l.x0 and x < l.x1 and y >= l.y0 - 4 and y < l.y1 + 4 then said[#said + 1] = w.word end
+                end
+            end
+        end
+        -- (KOReader's list of a page's words keeps a mark with the word before it)
+        l.text = (table.concat(said, " "):gsub("’$", ""):gsub("[%)%.,;:]+$", ""))
+    end
+    return out
+end
+
+--- The dotted line under a name, read off the screen: how many gray dots a row
+--- of dots has near the foot of the place `l` ({ x, y, w, h }), the row's top
+--- as a share of the place's height, and the darkest dot of the name itself
+--- (0 = black)
+function S.dottedLine(l)
+    local best, at, darkest = 0, 0, 255
+    local gray = require("ffi/blitbuffer").COLOR_DARK_GRAY.a
+    for y = math.floor(l.y), math.ceil(l.y + l.h * 1.3) do
+        local dots, inside = 0, 0
+        for x = math.floor(l.x), math.ceil(l.x + l.w) do
+            local a = Screen.bb:getPixel(x, y):getColor8().a
+            if y < l.y + l.h * 0.8 then darkest = math.min(darkest, a) end
+            if math.abs(a - gray) < 3 then
+                inside = inside + 1
+            else
+                if inside >= 2 and inside <= Screen:scaleBySize(3) + 1 then dots = dots + 1 end
+                inside = 0
+            end
+        end
+        if dots > best then best, at = dots, (y - l.y) / l.h end
+    end
+    return best, at, darkest
+end
+
 --- The window on top (the last shown)
 function S.top()
     local stack = UIManager._window_stack

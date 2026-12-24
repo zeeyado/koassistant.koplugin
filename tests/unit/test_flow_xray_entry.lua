@@ -1632,9 +1632,10 @@ TestRunner:test("a name in the text: its card over the page, then its page, and 
     local h = connectionsHarness()
     local Device, XrayCard = require("device"), require("koassistant.xray.xray_card")
     local before = { touch = Device.isTouchDevice, reader = _G.G_reader_settings, show = XrayCard.show,
-        also = ActionCache.alsoInGroup }
-    Device.isTouchDevice = function() return true end
-    _G.G_reader_settings = setmetatable({ isFalse = function() return false end }, { __index = before.reader })
+        also = ActionCache.alsoInGroup, dpi = Device.screen.scaleByDPI }
+    Device.isTouchDevice, Device.screen.scaleByDPI = function() return true end, function(_s, n) return n end
+    _G.G_reader_settings = setmetatable({ isFalse = function() return false end, isTrue = function() return false end },
+        { __index = before.reader })
     local card, asked_group
     XrayCard.show = function(hit, opts) card = { hit = hit, opts = opts } end
     ActionCache.alsoInGroup = function(file) asked_group = file return {} end
@@ -1645,13 +1646,25 @@ TestRunner:test("a name in the text: its card over the page, then its page, and 
         b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         local page = ui:top()
         local html = page.full_page.html
-        TestRunner:assertTrue(html:find('from <a href="koaentry://1">Gil Rook</a>, she says. '
-            .. '<a href="koaentry://2">Jory</a> brings the sacks to Gil Rook.', 1, true) ~= nil, html)
+        local function a(n, text)
+            local n_word = 0
+            return (text:gsub("%S+", function(word)
+                n_word = n_word + 1
+                return '<a href="koaentry://' .. n .. "." .. n_word .. '" style="color:#000000; text-decoration:none">' .. word .. "</a>"
+            end))
+        end
+        TestRunner:assertTrue(html:find("from " .. a(1, "Gil Rook") .. ", she says. "
+            .. a(2, "Jory") .. " brings the sacks to Gil Rook.", 1, true) ~= nil, html)
         function page:capturePlace() return { ratio = 0.4 } end
+        -- a finger on the page's link number n, in the widget that shows it
         local function tap(n)
             card = nil
-            TestRunner:assertEqual(ui:top().full_page.on_link({ uri = "koaentry://" .. n, x0 = 1, y0 = 2, x1 = 31, y1 = 14 },
-                { dimen = { x = 10, y = 20 } }), true)
+            local box = { page_number = 1, dimen = { x = 10, y = 20 }, paintTo = function() end,
+                document = { openPage = function() return { close = function() end, getPageLinks = function()
+                    return { { uri = "koaentry://" .. n, x0 = 1, y0 = 2, x1 = 31, y1 = 14 } }
+                end } end } }
+            ui:top().full_page.dress(box)
+            box.html_link_tapped_callback(box:getLinkByPosition({ x = 5, y = 5 }))
         end
         asked_group = nil
         tap(1)
@@ -1696,6 +1709,7 @@ TestRunner:test("a name in the text: its card over the page, then its page, and 
     end)
     features.xray_card_landing, features.xray_card_style = nil, nil
     Device.isTouchDevice, _G.G_reader_settings = before.touch, before.reader
+    Device.screen.scaleByDPI = before.dpi
     XrayCard.show, ActionCache.alsoInGroup = before.show, before.also
     if not ok then error(err, 0) end
 end)

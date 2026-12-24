@@ -30,6 +30,13 @@ window built for it and never shown draws the text and takes what is held).
      tapped on the page.
  12. Who somebody is, when it takes a line of its own (B1046): in small letters
      under the name, before the description, in both styles.
+ 13. The names on a card lead on (B1047), in both styles, in an X-Ray written
+     for this: who the entry's role and text name and who it is connected with
+     stand over the dotted line of a name marked in the book, an Arabic one
+     too. A tap on one shows that entry's card in this one's place, where it
+     stood; ← leads back; a tap beside the names opens the entry of the card
+     that is on the screen. With KOReader's setting for links off the same
+     words lead nowhere, and in the popup's Plain Text view they are words.
 
 Parts 7 to 10 and 12 hand the card an entry the fixture does not hold (the
 same call a tapped name ends in).
@@ -524,6 +531,157 @@ do
     end
 end
 away()
+
+-- 13. The names on a card lead on
+do
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local before = ActionCache.getXrayCache(file)
+    local meta = {}
+    for k, v in pairs(before) do meta[k] = v end
+    meta.result = nil
+    ActionCache.setXrayCache(file, '{"type": "fiction", "characters": ['
+        .. '{"name": "Osric Fenn", "role": "Son of Edric Fenn", "description": "Osric Fenn keeps the lower gate with Mira Dunmere and '
+        .. 'a dog that belongs to nobody. He sold the mill.", "connections": ["Edric Fenn (father)", "Hollis (rival)", '
+        .. '"سلمى بنت طارق (friend)"]},'
+        .. '{"name": "Edric Fenn", "role": "Toll keeper", "description": "Dead since the flood, he kept the toll box."},'
+        .. '{"name": "Mira Dunmere", "role": "Ferryman", "description": "Rows by night.", "connections": ["Osric Fenn (owes him a crossing)"]},'
+        .. '{"name": "Hollis", "role": "Miller", "description": "Grinds for the town."},'
+        .. '{"name": "سلمى بنت طارق", "role": "حارسة البستان", "description": "جاءت سلمى إلى الوادي مع هوليس في الشتاء الأخير."}],'
+        .. ' "locations": [], "themes": [], "lexicon": [], "timeline": []}', before.progress_decimal, meta)
+    local pitch = Screen:scaleBySize(3) + Screen:scaleBySize(2)
+    -- the HTML widget of the card on top, whichever its style
+    local function cardBox()
+        local top = S.top()
+        if type(top) ~= "table" then return nil end
+        return top.scroll_w and top.hasOverflow and top.scroll_w.htmlbox_widget
+            or top.container and top.htmlwidget and top.htmlwidget.htmlbox_widget or nil
+    end
+    -- (a name that goes on in the next line has two places)
+    local function names()
+        local box, out, numbers = cardBox(), {}, {}
+        for _idx, l in ipairs(box and S.nameLinks(box) or {}) do
+            if l.number == numbers[#numbers] then
+                out[#out] = out[#out] .. " " .. l.text
+            else
+                out[#out + 1], numbers[#numbers + 1] = l.text, l.number
+            end
+        end
+        return table.concat(out, " | "), #out
+    end
+    local function said()
+        local box, out = cardBox(), {}
+        if not box then return "" end
+        local pg = box.document:openPage(box.page_number)
+        for _i, line in ipairs(pg:getPageText()) do
+            for _j, w in ipairs(line) do
+                if type(w) == "table" and type(w.word) == "string" then out[#out + 1] = w.word end
+            end
+        end
+        pg:close()
+        return table.concat(out, " ")
+    end
+    -- a finger on the card's link that says `words` (the `nth` of them)
+    local function follow(words, nth)
+        for _idx, l in ipairs(S.nameLinks(cardBox())) do
+            if l.text == words then
+                nth = (nth or 1) - 1
+                if nth == 0 then
+                    gesture("tap", math.floor(l.x + l.w / 2), math.floor(l.y + l.h / 2))
+                    S.settle()
+                    UIManager:forceRePaint()
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    local function set(values)
+        for k, v in pairs(values) do features[k] = v end
+        S.plugin.settings:saveSetting("features", features)
+        S.plugin.settings:flush()
+        S.plugin:updateConfigFromSettings()
+        features = S.plugin.settings:readSetting("features")
+    end
+    -- beside the name it is about, as a tapped name's card is asked for
+    local name_box = { x = 120, y = 180, w = 100, h = 26 }
+    for _idx, style in ipairs({ "popup", "footnote" }) do
+        set({ xray_card_style = style, render_markdown = true })
+        S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })
+        S.settle()
+        UIManager:forceRePaint()
+        local first = S.top()
+        local listed, n = names()
+        S.check(listed:find("^Edric Fenn | Mira Dunmere | Edric Fenn | Hollis | ") ~= nil
+            and listed:find(" | Mira Dunmere$") ~= nil and n == 6,
+            style .. ": the names in his role and text, then who he is connected with (" .. listed .. ")")
+        S.check(said():find("Connections: Edric Fenn (father), Hollis (rival), ", 1, true) ~= nil,
+            style .. ": each with what ties the two (" .. said() .. ")")
+        for _i, l in ipairs(S.nameLinks(cardBox())) do
+            local dots, at, darkest = S.dottedLine(l)
+            S.check(darkest < 40 and dots >= 0.6 * l.w / pitch and dots <= l.w / pitch + 1,
+                string.format("%s: %s over %d dots (of %.0f, at %.2f of its height, darkest %d)", style, l.text, dots,
+                    l.w / pitch, at, darkest))
+        end
+        S.shot("names_" .. style)
+        S.check((follow("Mira Dunmere") or follow("Mira")) and S.top() ~= first and not UIManager:isWidgetShown(first)
+            and said():find("Rows by night.", 1, true) ~= nil, style .. ": a tap on a name shows her card in this one's place")
+        S.check(names():find("^Osric Fenn | ") ~= nil and names():find("Osric Fenn$") ~= nil,
+            style .. ": who she is connected with, and the way back (" .. names() .. ")")
+        if style == "popup" then
+            local f = S.top().frame.dimen
+            S.check(f.y >= name_box.y + name_box.h - 2 or f.y + f.h <= name_box.y + 2,
+                string.format("the popup still stands beside the name in the book (%d to %d)", f.y, f.y + f.h))
+        end
+        S.shot("names_second_" .. style)
+        S.check(follow("Osric Fenn", 2) == false and follow("← Osric Fenn") and said():find("keeps the lower gate", 1, true) ~= nil
+            and names():find("←", 1, true) == nil, style .. ": ← shows his card again, the first one")
+        -- the Arabic one, whose own words begin at the right
+        local at = nil
+        for i, l in ipairs(S.nameLinks(cardBox())) do if l.text:find("سلمى", 1, true) then at = i end end
+        local arabic = at and S.nameLinks(cardBox())[at]
+        if S.check(arabic ~= nil, style .. ": the Arabic name is one of them") then
+            gesture("tap", math.floor(arabic.x + arabic.w * 0.9), math.floor(arabic.y + arabic.h / 2))
+            S.settle()
+            UIManager:forceRePaint()
+            S.check(said():find("الوادي", 1, true) ~= nil, style .. ": tapped on its first word, its card (" .. said() .. ")")
+            S.shot("names_arabic_" .. style)
+        end
+        follow("← Osric Fenn")
+        -- a tap beside the names is the card's
+        follow("Hollis")
+        local box = cardBox()
+        local last = S.nameLinks(box)[1]
+        gesture("tap", box.dimen.x + math.floor(box.dimen.w * 0.8), last and math.floor(last.y - last.h * 1.2) or box.dimen.y + 10)
+        S.settle()
+        UIManager:forceRePaint()
+        local opened = S.top()
+        S.check(type(opened) == "table" and opened.full_page ~= nil and opened.text:find("^Hollis") ~= nil,
+            style .. ": a tap beside them opens the entry of the card shown (" .. tostring(opened and opened.text and opened.text:match("^[^\n]*")) .. ")")
+        away()
+        S.closeAll()
+    end
+    -- links off
+    G_reader_settings:makeFalse("tap_to_follow_links")
+    S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(cardBox() ~= nil and #S.nameLinks(cardBox()) == 0
+        and said():find("Connections: Edric Fenn (father), Hollis (rival), ", 1, true) ~= nil,
+        "with KOReader's Tap to follow links off the names are said and lead nowhere")
+    away()
+    G_reader_settings:delSetting("tap_to_follow_links")
+    -- the popup in Plain Text
+    set({ xray_card_style = "popup", render_markdown = false })
+    S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })
+    S.settle()
+    UIManager:forceRePaint()
+    local plain = card()
+    S.check(plain ~= nil and plain.scroll_w.text_widget ~= nil
+        and plain.scroll_w.text_widget.text:find("Connections: Edric Fenn (father), Hollis (rival), ", 1, true) ~= nil,
+        "in Plain Text they are words")
+    S.shot("names_plain")
+    away()
+end
 
 dict.onLookupWord = own_lookup
 Viewer.buildTextSelectionPopup = buildMenu

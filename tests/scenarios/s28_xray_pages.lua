@@ -26,11 +26,12 @@ On the third book of the series, with an X-Ray written for this run:
   9. Where things stand: its labels as headings, its lines as lists.
  10. The history: a step's page, the way to the earlier one, the page key at
      the end of the text to the later one.
- 11. The names of other entries in a page's text: underlined where the page
-     first names each, an Arabic one too, a person by the first name alone, and
-     in a list. A tap on one, or just
-     beside it, opens its card over the page, in each of the reader's three
-     styles; a tap further off is the page's. A tap outside the card leaves
+ 11. The names of other entries in a page's text: over the dotted line of a
+     name marked in the book, where the page first names each, an Arabic one
+     too, a person by the first name alone, and in a list. A tap on one, or
+     just beside it, opens its card over the page, in each of the reader's
+     three styles (an Arabic name of two words too, on either of them); a tap
+     further off is the page's. A tap outside the card leaves
      the page as it was; one on it opens the entry's page, and ← leads back to
      the words the reader was at, as the way back from Appearances does. None
      are links with KOReader's own setting for them off, or in Plain Text. The
@@ -68,11 +69,12 @@ local PEOPLE = {
     '{"name": "سلمى", "role": "حارسة البستان", "description": "جاءت سلمى إلى الوادي بعد أحد عشر عاماً في الميناء."}',
 }
 local function xray(people, state)
-    return '{"type": "fiction", "characters": [' .. table.concat(people, ", ") .. '], "locations": [], "themes": [],'
+    return '{"type": "fiction", "characters": [' .. table.concat(people, ", ") .. '], "locations": ['
+        .. '{"name": "وادي الزيتون", "description": "الوادي الذي تسقيه الساقية القديمة."}], "themes": [],'
         .. ' "lexicon": [], "timeline": [], "current_state": ' .. state .. "}"
 end
 local STATE = '{"summary": "The orchard is failing.", "conflicts": ["Salt against the graft", "The count nobody'
-    .. ' reports"], "questions": ["Who salted the lower rows, Gil Rook or the sea?"]}'
+    .. ' reports"], "questions": ["Who salted the lower rows, Gil Rook or the sea?", "Is there water in وادي الزيتون still?"]}'
 
 -- a reader with page keys and a keyboard, as well as a touch screen
 Device.hasKeys = function() return true end
@@ -384,44 +386,15 @@ do
 end
 
 -- ── 11. The names in its text ───────────────────────────────────────────────
--- the links the page on top shows, each with its box on the screen, in the
--- order the text names them (MuPDF lists an Arabic one first)
-local function links(win)
-    local box = win.scroll_text_w.htmlbox_widget
-    local pg = box.document:openPage(box.page_number)
-    local found = pg:getPageLinks()
-    pg:close()
-    for _idx, l in ipairs(found) do
-        l.x, l.y = box.dimen.x + l.x0, box.dimen.y + l.y0
-        l.w, l.h = l.x1 - l.x0, l.y1 - l.y0
-        l.number = tonumber(l.uri:match("(%d+)$")) or 0
-    end
-    table.sort(found, function(a, b)
-        if a.number ~= b.number then return a.number < b.number end
-        if a.y0 ~= b.y0 then return a.y0 < b.y0 end
-        return a.x0 < b.x0
-    end)
-    return found
-end
--- the words under the page's links, one string for each name (KOReader's list
--- of a page's words keeps an apostrophe with the word before it: left out here)
+-- the links the page on top shows, each with its place on the screen, in the
+-- order the text names them, and what they say
+local function links(win) return S.nameLinks(win.scroll_text_w.htmlbox_widget) end
 local function linkWords(win)
-    local by_uri, order = {}, {}
-    local all = words(win)
+    local out, last = {}, nil
     for _idx, l in ipairs(links(win)) do
-        if not by_uri[l.uri] then
-            by_uri[l.uri] = {}
-            order[#order + 1] = l.uri
-        end
-        for _idx2, word in ipairs(all) do
-            local x, y = (word.x0 + word.x1) / 2, (word.y0 + word.y1) / 2
-            if x >= l.x0 and x < l.x1 and y >= l.y0 - 4 and y < l.y1 + 4 then
-                by_uri[l.uri][#by_uri[l.uri] + 1] = word.word
-            end
-        end
+        if l.number == last then out[#out] = out[#out] .. " " .. l.text else out[#out + 1] = l.text end
+        last = l.number
     end
-    local out = {}
-    for _idx, uri in ipairs(order) do out[#out + 1] = (table.concat(by_uri[uri], " "):gsub("’$", "")) end
     return table.concat(out, " | ")
 end
 local function tapLink(win, n, dy)
@@ -431,20 +404,13 @@ local function tapLink(win, n, dy)
     UIManager:forceRePaint()
     return l
 end
--- a box of the screen as it is drawn: its darkest dot (0 = black), and the
--- longest line without a gap in it
-local function ink(l)
-    local darkest, longest = 255, 0
-    for y = math.floor(l.y), math.ceil(l.y + l.h) + 3 do
-        local run = 0
-        for x = math.floor(l.x), math.ceil(l.x + l.w) do
-            local a = Screen.bb:getPixel(x, y):getColor8().a
-            darkest = math.min(darkest, a)
-            run = a < 200 and run + 1 or 0
-            longest = math.max(longest, run)
-        end
-    end
-    return darkest, longest
+-- whether a name stands over a dotted line of its own width, and says so
+local function dotted(l)
+    local dots, at, darkest = S.dottedLine(l)
+    local pitch = Screen:scaleBySize(3) + Screen:scaleBySize(2)
+    return darkest < 16 and dots >= 0.6 * l.w / pitch and dots <= l.w / pitch + 1,
+        string.format("%s in the text's own black over %d dots (of %.0f, at %.2f of its height, darkest %d)",
+            l.text, dots, l.w / pitch, at, darkest)
 end
 -- a text without its spaces, to compare what is shown with what was written
 local function tight(text) return (text:gsub("%s+", "")) end
@@ -470,11 +436,7 @@ do
     S.check(tight(shown(w)):find(tight("Tamsin Vael’s first friend here, she brings سلمى her post, and Tamsin Vael pays. She keeps a graft for Gil too."), 1, true) ~= nil,
         "and the text reads as it did (" .. shown(w):sub(-90) .. ")")
     UIManager:forceRePaint()
-    for _idx, l in ipairs(links(w)) do
-        local darkest, line = ink(l)
-        S.check(darkest < 16 and line > 0.9 * l.w,
-            string.format("in the text's own black, underlined (darkest dot %d, a line of %d under %d)", darkest, line, l.w))
-    end
+    for _idx, l in ipairs(links(w)) do S.check(dotted(l)) end
     S.shot("names")
     -- on the name, then just under it, then well under it
     tapLink(w, 1)
@@ -561,13 +523,28 @@ do
     openXray()
     S.tap({ "^" .. tr("Current State") })
     w = page()
-    S.check(w ~= nil and linkWords(w) == "Gil Rook" and ink(links(w)[1]) < 16,
-        "a name in a list's line too (" .. tostring(w and linkWords(w)) .. ")")
+    -- (the words of an Arabic name as the screen has them, from the left)
+    S.check(w ~= nil and linkWords(w):find("^Gil Rook | ") ~= nil and linkWords(w):find("وادي", 1, true) ~= nil
+        and linkWords(w):find("الزيتون", 1, true) ~= nil and #links(w) == 2,
+        "a name in a list's line too, and an Arabic one of two words is one name (" .. tostring(w and linkWords(w)) .. ")")
+    for _idx, l in ipairs(links(w)) do S.check(dotted(l)) end
+    S.shot("names_current_state")
     tapLink(w, 1)
     S.check(card() ~= nil and tostring(S.top().html):find("Gil Rook", 1, true) ~= nil, "with its card")
     UIManager:close(S.top())
     S.settle(1)
-    S.shot("names_current_state")
+    -- (the engine's own place for a link of words from right to left is the
+    -- gap between them)
+    for _idx, word in ipairs({ "وادي", "الزيتون" }) do
+        local at, box = wordBox(w, word), w.scroll_text_w.htmlbox_widget
+        gesture("tap", box.dimen.x + math.floor((at.x0 + at.x1) / 2), box.dimen.y + math.floor((at.y0 + at.y1) / 2))
+        S.settle()
+        S.check(card() ~= nil and tostring(S.top().html):find("تسقيه", 1, true) ~= nil, "the Arabic one's too, on its word " .. word)
+        if card() then
+            UIManager:close(S.top())
+            S.settle(1)
+        end
+    end
 end
 do
     -- KOReader's own setting for the links of a text, off

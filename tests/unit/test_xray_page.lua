@@ -11,7 +11,8 @@
 --   * the names of other entries in its running text are links: which entry a
 --     name means (or none, when there is no telling), a person's first or last
 --     name alone too, each one once, to the letter; none where a tap on a link
---     does nothing
+--     does nothing (a link itself, its dotted line and a tap on it:
+--     tests/unit/test_name_links.lua)
 --   * the window: its text's ends lead to the page before and after, its
 --     keys, its gear, the mouse wheel, a turned screen
 -- What a screen shows of it: tests/scenarios/s28_xray_pages.lua.
@@ -33,6 +34,7 @@ require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 local XrayPage = require("koassistant.xray.xray_page")
 local XrayParser = require("koassistant.xray.xray_parser")
+local NameLinks = require("koassistant.xray.name_links")
 local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
 
 -- The object a function of the window itself holds under a name (one Lua
@@ -59,6 +61,15 @@ end
 local function eq(got, want, what) TestRunner:assertEqual(got, want, what) end
 local function has(text, part, what)
     TestRunner:assertTrue(text:find(part, 1, true) ~= nil, (what and what .. ": " or "") .. part .. " in: " .. text)
+end
+
+-- A name as a link in the page's HTML: word by word
+local function a(n, text)
+    local n_word = 0
+    return (text:gsub("%S+", function(word)
+        n_word = n_word + 1
+        return '<a href="koaentry://' .. n .. "." .. n_word .. '" style="color:#000000; text-decoration:none">' .. word .. "</a>"
+    end))
 end
 
 local MIRA = {
@@ -392,18 +403,18 @@ TestRunner:test("the page: links in running text, a list and other books' words,
     local function find(line)
         asked[#asked + 1] = line
         local s, e = line:find("Osric", 1, true)
-        return s and { { s = s, e = e, uri = "u:" .. #asked } } or {}
+        return s and { { s = s, e = e } } or {}
     end
     eq(XrayPage.html({
         { kind = "title", text = "Osric 1" }, { kind = "name", text = "Osric 2", note = "Osric 3" },
         { kind = "quiet", text = "Osric 4" }, { kind = "text", text = "<Osric> & co.\n\nNobody." },
         { kind = "labelled", label = "Osric 5:", text = "by Osric" }, { kind = "list", label = "Osric 6:", items = { "Osric", "b < c" } },
         { kind = "heading", text = "Osric 7" }, { kind = "book", title = "Osric 8", text = "Osric!" },
-    }, find), "<h1>Osric 1</h1><h3>Osric 2</h3><h6>Osric 3</h6><h6>Osric 4</h6>"
-        .. '<p>&lt;<a href="u:1">Osric</a>&gt; &amp; co.</p><p>Nobody.</p>'
-        .. '<p><b>Osric 5:</b> by <a href="u:3">Osric</a></p>'
-        .. '<h3>Osric 6</h3><ul><li><a href="u:4">Osric</a></li><li>b &lt; c</li></ul>'
-        .. '<h3>Osric 7</h3><h4>Osric 8</h4><p><a href="u:6">Osric</a>!</p>')
+    }, NameLinks.new(find)), "<h1>Osric 1</h1><h3>Osric 2</h3><h6>Osric 3</h6><h6>Osric 4</h6>"
+        .. "<p>&lt;" .. a(1, "Osric") .. "&gt; &amp; co.</p><p>Nobody.</p>"
+        .. "<p><b>Osric 5:</b> by " .. a(2, "Osric") .. "</p>"
+        .. "<h3>Osric 6</h3><ul><li>" .. a(3, "Osric") .. "</li><li>b &lt; c</li></ul>"
+        .. "<h3>Osric 7</h3><h4>Osric 8</h4><p>" .. a(4, "Osric") .. "!</p>")
     eq(table.concat(asked, "|"), "<Osric> & co.|Nobody.|by Osric|Osric|b < c|Osric!", "the lines in the page's order")
 end)
 
@@ -428,26 +439,33 @@ TestRunner:test("a tapped name is handed over with its place on the screen; no l
         }
         XrayPage.show(opts)
         local html = shown.full_page.html
-        has(html, '<a href="koaentry://1">Osric</a> waits at <a href="koaentry://2">the weir</a>.')
+        has(html, a(1, "Osric") .. " waits at " .. a(2, "the weir") .. ".")
         eq(shown._initial_place.ratio, 0.5, "opened where the reader left it")
-        eq(shown.full_page.on_link({ uri = "koaentry://2", x0 = 5, y0 = 10, x1 = 45, y1 = 30 }, { dimen = { x = 100, y = 200 } }), true)
+        -- the widget that shows the page, as far as its links need it
+        local box = { page_number = 1, dimen = { x = 100, y = 200 }, paintTo = function() end,
+            document = { openPage = function() return { close = function() end, getPageLinks = function()
+                return { { uri = "koaentry://1", x0 = 5, y0 = 10, x1 = 25, y1 = 30 }, { uri = "koaentry://2", x0 = 60, y0 = 10, x1 = 100, y1 = 30 } }
+            end } end } }
+        shown.full_page.dress(box)
+        with({ { require("device"), "screen", { scaleByDPI = function(_self, n) return n end } },
+            { _G, "G_reader_settings", { isTrue = function() return false end } } }, function()
+            box.html_link_tapped_callback(box:getLinkByPosition({ x = 70, y = 20 }))
+        end)
         eq(tapped[1].name .. ">" .. tapped[1].item.name, "the weir>The Weir")
-        eq(table.concat({ tapped[2].x, tapped[2].y, tapped[2].w, tapped[2].h }, " "), "105 210 40 20")
-        eq(shown.full_page.on_link({ uri = "https://a.example/koaentry://1" }, { dimen = {} }), false, "another link is not the page's")
-        eq(shown.full_page.on_link({}, { dimen = {} }), false)
+        eq(table.concat({ tapped[2].x, tapped[2].y, tapped[2].w, tapped[2].h }, " "), "160 210 40 20")
         -- KOReader's "Tap to follow links" off; a reader with keys alone; nobody named; nobody to tell
         follow = false
         XrayPage.show(opts)
-        TestRunner:assertTrue(shown.full_page.html:find("<a", 1, true) == nil and shown.full_page.on_link == nil)
+        TestRunner:assertTrue(shown.full_page.html:find("<a", 1, true) == nil and shown.full_page.dress == nil)
         follow, touch = nil, false
         XrayPage.show(opts)
-        TestRunner:assertTrue(shown.full_page.html:find("<a", 1, true) == nil and shown.full_page.on_link == nil)
+        TestRunner:assertTrue(shown.full_page.html:find("<a", 1, true) == nil and shown.full_page.dress == nil)
         touch, opts.names = true, function() return nil end
         XrayPage.show(opts)
-        eq(shown.full_page.on_link, nil)
+        eq(shown.full_page.dress, nil)
         opts.names, opts.on_name = function() error("not asked") end, nil
         XrayPage.show(opts)
-        eq(shown.full_page.on_link, nil)
+        eq(shown.full_page.dress, nil)
     end)
 end)
 
@@ -540,43 +558,27 @@ TestRunner:test("at the text's ends a page key, or a tap there, leads to the pag
     end
 end)
 
-TestRunner:test("a page's link takes a tap just beside it, the nearest one's; an answer's only a tap on it", function()
+TestRunner:test("the widget that shows a page is handed to the page (its names as links); an answer's is KOReader's own", function()
     local widget = held(ChatGPTViewer._htmlWidget, "ScrollHtmlWidget")
-    local larger, seen = false, nil
-    local links = { { uri = "a", x0 = 100, y0 = 100, x1 = 160, y1 = 120 }, { uri = "b", x0 = 175, y0 = 100, x1 = 200, y1 = 120 } }
     local function made(_self, o)
-        o.htmlbox_widget = { page_number = 3, own = true, getLinkByPosition = function() return "KOReader's" end,
-            document = { openPage = function(_doc, n)
-                eq(n, 3)
-                return { getPageLinks = function() return links end, close = function() end }
-            end } }
+        o.htmlbox_widget = { own = true }
         return o
     end
     with({ { widget, "new", made },
         { held(ChatGPTViewer._htmlWidget, "Screen"), "scaleBySize", function(_self, n) return n end },
-        { held(ChatGPTViewer._htmlWidget, "Screen"), "scaleByDPI", function(_self, n) return n end },
-        { _G, "G_reader_settings", { isTrue = function(_self, k) return larger and k == "larger_tap_area_to_follow_links" end } },
         { package.loaded, "koassistant.ui.html_selection", { install = function() end } } }, function()
-        local page = { css = "", on_link = function(link, box) seen = { link, box } return true end }
+        local dressed = {}
+        local page = { css = "", dress = function(box) dressed[#dressed + 1] = box end }
         local w = window({ full_page = page, markdown_font_size = 20, text_align = "auto" })
-        local shown = w:_htmlWidget("<p>x</p>", 100, 100)
-        local box = shown.htmlbox_widget
-        local function at(x, y) local l = box:getLinkByPosition({ x = x, y = y }) return l and l.uri end
-        eq(at(130, 110), "a")
-        eq(at(130, 129), "a", "under the word, where its underline is")
-        eq(at(130, 131), nil, "further off the tap is the page's")
-        eq(at(92, 92), nil, "the corner is as far as it is")
-        eq(at(166, 110), "a", "between two: the nearer one")
-        eq(at(169, 110), "b")
-        larger = true
-        eq(at(130, 149), "a", "KOReader's larger tap area around links")
-        shown.html_link_tapped_callback(links[1])
-        TestRunner:assertTrue(seen[1] == links[1] and seen[2] == box, "the page's own, with the widget it is in")
-        -- a page without names, and an answer: KOReader's own way
-        page.on_link = nil
-        eq(w:_htmlWidget("<p>x</p>", 100, 100).htmlbox_widget:getLinkByPosition({}), "KOReader's")
+        local box = w:_htmlWidget("<p>x</p>", 100, 100).htmlbox_widget
+        TestRunner:assertTrue(#dressed == 1 and dressed[1] == box)
+        w:_htmlWidget("<p>x</p>", 100, 100, {})
+        eq(#dressed, 1, "not an answer drawn for another window")
+        page.dress = nil
+        w:_htmlWidget("<p>x</p>", 100, 100)
         w.full_page = nil
-        eq(w:_htmlWidget("<p>x</p>", 100, 100).htmlbox_widget:getLinkByPosition({}), "KOReader's")
+        w:_htmlWidget("<p>x</p>", 100, 100)
+        eq(#dressed, 1, "nor a page that names nobody, nor a chat's answer")
     end)
 end)
 

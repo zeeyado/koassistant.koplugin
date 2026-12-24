@@ -105,29 +105,12 @@ local st = nil
 -- 16) paint short DASHES instead: same gray, same weight, visibly "new /
 -- identification only", so the reader knows the full entry sits behind the
 -- spoiler gate before tapping.
+-- The painter itself is name_links.lua's: a name on an X-Ray's own pages and
+-- cards has the same line under it.
 local paint_widget = {
   paintTo = function(_w, bb, _x, _y)
     local boxes = st and st.paint_boxes
-    if not boxes then return end
-    local Screen = require("device").screen
-    local Blitbuffer = require("ffi/blitbuffer")
-    local strip = math.max(2, Screen:scaleBySize(2))
-    local dot = math.max(3, Screen:scaleBySize(3))
-    local dash = math.max(7, Screen:scaleBySize(7))
-    local gap = math.max(2, Screen:scaleBySize(2))
-    for _i, box in ipairs(boxes) do
-      if box.x and box.y and box.w and box.h and box.w > 0 and box.h > strip then
-        local seg = box.ahead and dash or dot
-        local y = box.y + box.h - strip
-        local x_end = box.x + box.w
-        local x = box.x
-        while x < x_end do
-          bb:paintRect(x, y, math.min(seg, x_end - x), strip,
-            Blitbuffer.COLOR_DARK_GRAY)
-          x = x + seg + gap
-        end
-      end
-    end
+    if boxes then require("koassistant.xray.name_links").dots(bb, boxes) end
   end,
 }
 

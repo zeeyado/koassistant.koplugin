@@ -1722,7 +1722,10 @@ end
 --               what the answer is (settingsRows; the window's to say when
 --               nil) and cap_share = how tall the text may be; html = the text as
 --               paragraphs of the caller's own making, for that window's
---               Markdown view (ChatGPTViewer:answerWidget; the X-Ray card) }
+--               Markdown view (ChatGPTViewer:answerWidget; the X-Ray card),
+--               dress = function(box): adds what is the caller's own to the
+--               HTML widget that shows it, each time one is laid out (the
+--               names on the card as links) }
 --        viewer: the chat window a tap opens (built, not shown). The popup
 --        shows the answer the way that window would (answerWidget): its view
 --        mode, font, size, alignment and direction; a word or a passage held
@@ -1806,8 +1809,10 @@ function MinimalPopup.showForResponse(opts)
         local size = MinimalPopup.ownFontSize(MinimalPopup.liveFeatures(viewer))
         spec.viewer = viewer
         spec.content = function(w, h, dialog)
-            return viewer:answerWidget(text, w, h, dialog,
+            local widget = viewer:answerWidget(text, w, h, dialog,
                 (size or opts.html) and { font_size = size, html = opts.html } or nil)
+            if opts.dress and widget.htmlbox_widget then opts.dress(widget.htmlbox_widget) end
+            return widget
         end
         spec.font_size = size or viewer.markdown_font_size
         -- (a caller's own drawing at that size: an entry of KOReader's

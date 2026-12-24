@@ -3359,7 +3359,8 @@ function XrayBrowser:_openName(name, box, open)
     -- (which other books of the group have it: not from a section's page or
     -- an earlier version's, as on the pages themselves)
     local whole = not self.scope and not self.metadata.checkpoint
-    local hit = XrayCard.hitOf(name, { query = name.name, entry = self.metadata, file = whole and file or nil })
+    local hit = XrayCard.hitOf(name, { query = name.name, entry = self.metadata, file = whole and file or nil,
+        data = self.xray_data })
     local features = plugin and plugin.settings and plugin.settings:readSetting("features")
         or (self.metadata.configuration or {}).features or {}
     local marking = require("koassistant.books.book_settings").resolveXrayMarking(
