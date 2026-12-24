@@ -450,8 +450,7 @@ local function showSet(set, on_close)
                         return
                     end
                     -- over the hold view: closing it comes back here; the
-                    -- provider question first when the chat provider
-                    -- cannot draw
+                    -- provider question first when nobody can draw
                     require("koassistant.images.image_generator").providerFirst(plugin, function()
                         require("koassistant.images.image_options").show(plugin, {
                             -- a book's picture is drawn again in the book's own style
@@ -573,8 +572,7 @@ local function showSet(set, on_close)
         -- book nobody's. An X-Ray entry's set has its own door, Illustrate
         local book = set.key ~= "all" and set.key ~= "none" and set.key or nil
         if plugin and plugin.newPicture and type(set.key) == "string"
-                and (not book or ImageGenerator.bookThere(book))
-                and plugin.action_service:offersAction({ requires_image_provider = true }) then
+                and (not book or ImageGenerator.bookThere(book)) then
             rows[#rows + 1] = { text = _("New picture…"), callback = function()
                 -- it leads the set once its viewer closes
                 plugin:newPicture(book, function() reload(1) end)

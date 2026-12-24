@@ -46,11 +46,10 @@ end
 
 -- Helper: manager-row suffix for conditionally-visible actions (A9 sitting
 -- 2026-08-17, maintainer): X-Ray lookup renders only when the book has an
--- X-Ray, Generate Image only when a configured provider supports images —
--- the label explains a registered-but-absent menu row. Managers only; the
--- real menus never show it (they simply omit the row).
+-- X-Ray — the label explains a registered-but-absent menu row. Managers only;
+-- the real menus never show it (they simply omit the row).
 local function dynamicSuffix(action)
-    if action and (action.requires_xray_cache or action.requires_image_provider) then
+    if action and action.requires_xray_cache then
         return " " .. _("(dynamic)")
     end
     return ""

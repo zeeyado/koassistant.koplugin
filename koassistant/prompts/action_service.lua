@@ -1156,19 +1156,6 @@ function ActionService:moveHighlightMenuAction(action_id, direction)
     end
 end
 
---- Whether an action has anybody to run it: one that needs an image provider
---- (requires_image_provider) shows only while a picture could be drawn
---- (ImageGenerator.offered). THE rule of every list: the highlight menu, the
---- dictionary popup, the input windows and their Show More Actions, the
---- general chat window, Quick Actions, a book's menu in the file browser. The
---- managers list it whatever the keys are.
-function ActionService:offersAction(action)
-    if not (type(action) == "table" and action.requires_image_provider) then return true end
-    local features = self.settings:readSetting("features") or {}
-    return require("koassistant.images.image_generator").offered(features,
-        require("koassistant.core.config_helper").mainProvider(features), self.settings) and true or false
-end
-
 -- Get full action objects for highlight menu (resolved, in order)
 -- @param has_open_book: boolean indicating if a book is currently open (for filtering)
 -- @param document_path: optional string path to check cache requirements
@@ -1186,7 +1173,7 @@ function ActionService:getHighlightMenuActionObjects(has_open_book, document_pat
                     include = false
                 end
             end
-            if include and self:offersAction(action) then
+            if include then
                 table.insert(result, action)
             end
         end
@@ -1582,7 +1569,7 @@ function ActionService:getDictionaryPopupActionObjects(has_open_book, document_p
                     include = false
                 end
             end
-            if include and self:offersAction(action) then
+            if include then
                 table.insert(result, action)
             end
         end
@@ -1767,7 +1754,7 @@ function ActionService:getGeneralMenuActionObjects()
     local result = {}
     for _, id in ipairs(action_ids) do
         local action = self:getAction("general", id)
-        if action and action.enabled and self:offersAction(action) then
+        if action and action.enabled then
             table.insert(result, action)
         end
     end
@@ -3209,7 +3196,7 @@ function ActionService:getInputActionObjects(ctx_name, document_path)
                     include = false
                 end
             end
-            if include and self:offersAction(action) then
+            if include then
                 table.insert(result, action)
             end
         end

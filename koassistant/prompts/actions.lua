@@ -739,7 +739,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         local_handler = "xray_lookup",
         requires_open_book = true,
         requires_xray_cache = true,
-        in_highlight_menu = 8,  -- 2026-08-21: second-to-last, beside image_gen — it is conditional (maintainer)
+        in_highlight_menu = 8,  -- 2026-08-21: second-to-last — it is conditional (maintainer)
         in_dictionary_popup = 6,
         exclude_from_compact = true,
         no_duplicate = true,
@@ -748,8 +748,10 @@ Use plain language first, adding the technical term in parentheses when it helps
     -- Image generation (PR #96) as a real action (2026-08-13): membership and
     -- order via the Highlight Menu manager replaced the old hardcoded button +
     -- buried "Show Generate Image button" toggle. Local dispatch to
-    -- ImageGenerator — never the chat pipeline; hidden while no configured
-    -- provider supports image output (requires_image_provider gate).
+    -- ImageGenerator — never the chat pipeline. It always shows (B1045; the
+    -- maintainer, 2026-12-24: "just let it show", "Can remove if not wanted"):
+    -- a tap while nobody can draw asks who makes the images, and takes a key
+    -- there (ImageGenerator.providerFirst).
     image_gen = {
         id = "image_gen",
         text = _("Generate Image"),
@@ -757,8 +759,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         context = "highlight",
         local_handler = "image_gen",
         local_note = _("This action skips the chat pipeline. With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt from the material below (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider, as the prompt below. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
-        requires_image_provider = true,
-        in_highlight_menu = 9,  -- A9 pare-down 2026-08-17: last, it is conditional (maintainer)
+        in_highlight_menu = 9,  -- A9 pare-down 2026-08-17: last (maintainer)
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,
@@ -1664,8 +1665,7 @@ end
 -- an id of its own: `image_gen` is the highlight's, and an id is looked up
 -- across the contexts. What was typed in the chat window is what to draw;
 -- with nothing typed the action asks. Local dispatch to ImageGenerator, as
--- the highlight's, and hidden while nobody can draw
--- (ActionService:offersAction).
+-- the highlight's, and always there, as that one is.
 local IMAGE_WORDS = {
     id = "image_words",
     text = _("Generate Image"),
@@ -1673,7 +1673,6 @@ local IMAGE_WORDS = {
     context = "book+general",
     local_handler = "image_words",
     local_note = _("This action skips the chat pipeline: your words go to the image provider as you typed them, after the style (left out when your words say how the picture is made, such as \"a photo of …\"). Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. From the general chat nothing about a book goes along."),
-    requires_image_provider = true,
     in_general_menu = 1,
     exclude_from_compact = true,
     no_duplicate = true,

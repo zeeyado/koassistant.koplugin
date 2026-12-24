@@ -3,8 +3,8 @@
 -- him. The picture is planted through the plugin's own save; nothing is drawn
 -- by a provider. (B535's picks are the picture popup's, s06.)
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
--- An image provider with a key so Illustrate… is offered beside it (a fake
--- key in the run's own settings; the network is blocked)
+-- An image provider with a key, so that no question stands in front of a
+-- picture (a fake key in the run's own settings; the network is blocked)
 S.features({ image_gen_provider = "openai", api_keys = { openai = "sk-scenario-not-a-key" } })
 
 local ui = S.open("Mock Series 3")

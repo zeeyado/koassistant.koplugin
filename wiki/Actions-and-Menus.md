@@ -30,7 +30,7 @@ The names carry markers:
 - **[gesture]** is in KOReader's gesture menu
 - **Action indicators**, when Settings → Display Settings → Emoji → Emoji Action Indicators is on: marks after the name for what a tap on the action will use, with your settings as they are (📄 the book's text, 🔍 a search of the text, 🔖 highlights, 📝 notes, 🌐 web search, ⚡ the Quick preset and the rest). An action that can search the book (`smart_retrieval = true`) shows 🔍 where a tap would search and 📄 where it would send the text, never both; a kind of data set to Never is not marked. A mark crossed out says the tap will not use it although you turned it on or the action needs it. In the lists of this manager nothing runs, so the marks there show what the action is built to use, and none is crossed out. The legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses).
 
-The lists that place actions in a menu (Highlight Menu Actions and the others) mark their entries their own way: **✓** and a position number for the entries in that menu, **★** your own action, **◆** an action from `custom_actions.lua`, and **(dynamic)** for an entry that shows only when it applies (Look up in X-Ray when the book has an X-Ray, Generate Image when an image provider is configured, the file browser's Chat History and View Artifacts buttons for books that have some).
+The lists that place actions in a menu (Highlight Menu Actions and the others) mark their entries their own way: **✓** and a position number for the entries in that menu, **★** your own action, **◆** an action from `custom_actions.lua`, and **(dynamic)** for an entry that shows only when it applies (Look up in X-Ray when the book has an X-Ray, the file browser's Chat History and View Artifacts buttons for books that have some).
 
 ### The details screen
 
@@ -318,7 +318,7 @@ Add the highlight actions you use most to KOReader's highlight popup, for faster
 6. **Quick Define**: a short definition of the selected word.
 7. **Dictionary**: a fuller dictionary-style entry.
 8. **Look up in X-Ray**: a local search of the book's X-Ray (only when the book has one; [Using X-Ray](Using-X-Ray)).
-9. **Generate Image**: an illustration of the passage (only when an image-capable provider is configured; [Image Generation](Image-Generation)).
+9. **Generate Image**: an illustration of the passage ([Image Generation](Image-Generation)).
 
 Propagation runs one way. A built-in that gains a default placement **is** injected into an existing install's menu at its default position on the next read, unless that install removed it before (removals are remembered). A built-in that *loses* its default placement stays where it is; only ids that no longer resolve at all are pruned.
 
@@ -368,7 +368,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 - **Show quick actions** (on): the action buttons (Explain, Translate and the rest of Highlight Menu Actions, the model button included).
 - **Show Add to Notebook button** (off): an **Add to notebook** button that saves the selected text straight to this book's notebook.
 - **(KOA) Mark** (Only names KOReader has too): which of KOAssistant's buttons end with "(KOA)", to tell them apart from KOReader's own. **Only names KOReader has too** marks only a button whose name one of KOReader's own buttons has as well, such as Translate and Dictionary; Explain and the rest read without the mark. **Every KOAssistant button** marks all of them. **Never** marks none.
-- **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image; the last two appear only when the book has an X-Ray, and when an image provider is configured. **Select from Page** is there to add: a button that shows the page with a frame around your selection, to send a picture of a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)). See [Highlight menu actions](#highlight-menu-actions).
+- **Highlight Menu Actions**: which actions appear, and their order (up to 30 shown). Defaults, in order: Switch model, Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray (only when the book has an X-Ray), Generate Image. **Select from Page** is there to add: a button that shows the page with a frame around your selection, to send a picture of a scanned page, a table, a formula or a figure ([Select from Page](Select-from-Page)). See [Highlight menu actions](#highlight-menu-actions).
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/highlight_menu_manager.png" width="360" alt="Highlight Menu Actions: the actions in the highlight menu, ticked and numbered in order"></a><br>
 <sub>KOAssistant 0.26.0</sub>

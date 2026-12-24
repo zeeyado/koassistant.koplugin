@@ -56,7 +56,7 @@ Two faster routes skip the dialog:
 | **Look up in X-Ray** | Local, no AI call, works offline: searches the book's X-Rays (the main one and section X-Rays) by name and alias for the selected text. An exact match opens that entry (or its compact entity card first), several entries with the same name give a short chooser, and partial matches open a results list grouped by X-Ray. In the highlight menu and the dictionary popup, only when the book has an X-Ray. See [Using X-Ray](Using-X-Ray) |
 | **Generate Image** | Turns the selected text into an image (below) |
 
-**Generate Image** is a highlight action like the others, last in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. Its **Generate Image** button shows when the image provider in effect can generate images and has an API key, or, while the image Provider setting is on Follow main provider and your chat provider is not one of the image providers, when any image provider has a key (the first tap asks who makes your images), and you place it from the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation). The book and general windows have a **Generate Image** of their own, which draws what you type ([A picture in your own words](Image-Generation#a-picture-in-your-own-words)).
+**Generate Image** is a highlight action like the others, last in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. If nobody can make a picture yet, the first tap asks who makes your images, and you can add an API key right there. You place the button, or take it out, in the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation). The book and general windows have a **Generate Image** of their own, which draws what you type ([A picture in your own words](Image-Generation#a-picture-in-your-own-words)).
 
 **Something you cannot select** (a diagram, a table that is a picture, a formula, a page of a scanned book): [Select from Page](Select-from-Page) runs these actions, and your own questions, on a picture of it.
 
@@ -167,7 +167,7 @@ Some actions work from the file browser, using the document's metadata (title, a
 | **Document Summary** | Comprehensive summary, saved as a Summary artifact that other actions can use as their document source. Supports section scope. ⚠️ *Requires: book text (asked the first time)* |
 | **Extract Key Insights** | The most important takeaways: ideas worth remembering, novel perspectives, actionable conclusions. Source selection: full text, summary, or AI knowledge. Supports section scope |
 | **Suggest from Library** | What to read next from your own library, based on the current book and your reading patterns. Also offered by the end-of-book popup. ⚠️ *Requires: Library Scan and a folder ticked for the run ([the folder window](Privacy-and-Data#the-folder-window))* |
-| **Generate Image** | A picture in your own words: type what to draw, then tap it. The entries of the book's X-Ray that your words name, and the book's image style, go along. Shown while an image provider is set up. See [Image Generation](Image-Generation#a-picture-in-your-own-words) |
+| **Generate Image** | A picture in your own words: type what to draw, then tap it. The entries of the book's X-Ray that your words name, and the book's image style, go along. See [Image Generation](Image-Generation#a-picture-in-your-own-words) |
 
 **What the AI sees:** the document's metadata (title, author, and the DOI when one is detected). How much book information goes with freeform chats and book-aware actions is set in **Settings → Privacy & Data → Book info**: None, Title only, Title & author (the default), or Title, author & position, which adds reading progress, chapter and page when Reading position is on (a book that is not open sends its saved progress only). A book whose metadata has no title is named by its file name, as a file name: an action's context line says the metadata has no title and gives the name, and the action's own words say "this book" (an AI title set in Book Settings counts as a title). None sends nothing that names the book, the title in an action's own prompt included, so the actions that answer only from what the AI knows about the book (About, Find Similar, Reviews and the like) say they cannot run ([Privacy and Data](Privacy-and-Data#what-gets-sent)). For Analyze Notes: your annotations. For full-document actions: the entire document text. For Suggest from Library: your library catalog (title, author, series, reading status, and progress for the books you are reading or have on hold). For library scan actions, when reading habits are allowed: curated engagement groups (lists of books sorted by reading patterns; see [Privacy and Data](Privacy-and-Data)).
 
@@ -217,7 +217,7 @@ A free-form conversation without document context. If you start it while a book 
 
 | Action | What it does |
 |---|---|
-| **Generate Image** | A picture of anything, in your own words: type what to draw, then tap it. Shown while an image provider is set up. See [Image Generation](Image-Generation#a-picture-in-your-own-words) |
+| **Generate Image** | A picture of anything, in your own words: type what to draw, then tap it. See [Image Generation](Image-Generation#a-picture-in-your-own-words) |
 | **News Update** | Today's top news stories from Al Jazeera, with links. ⚠️ *Requires: Web Search* |
 
 News Update is in the gesture menu by default but not in the general input dialog; to add it there, see [Actions in the input dialog](#actions-in-the-input-dialog). It shows the per-action web search override (`enable_web_search = true`): even with web search off globally, this action uses it. See [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
@@ -273,8 +273,6 @@ To change which actions appear:
 - **In the dialog:** gear icon → **Choose and Sort Actions…**.
 - **In the Action Manager** (Settings → Actions & Prompts → Manage Actions): hold an action → **+ Input Dialog** adds it to its context's dialog.
 - **For any context:** Settings → Menus & Buttons → Input Dialog Actions, then pick Book, Closed Book, Highlight, X-Ray Chat, Library or General.
-
-Generate Image shows in these windows only while an image provider is set up.
 
 The general input dialog starts with Generate Image alone and shows the actions you add. To add one, open Settings → Actions & Prompts → Manage Actions, find the action under the **General Context** heading, hold it, and tap **+ General Input**.
 

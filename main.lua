@@ -381,8 +381,8 @@ function AskGPT:init()
     end)
     -- The old hardcoded "Generate Image" button is RETIRED (2026-08-13): image
     -- generation is the `image_gen` ACTION now — membership/order via the
-    -- Highlight Menu manager, provider-capability gate in the action getters
-    -- (requires_image_provider), dispatch through handleLocalAction. The old
+    -- Highlight Menu manager (it always shows while it is a member; who draws
+    -- is asked at the tap), dispatch through handleLocalAction. The old
     -- "Show Generate Image button" toggle is migrated in initSettings.
 
     logger.dbg("KOAssistant: highlight-menu buttons registered (visibility resolved per menu open)")
@@ -821,13 +821,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   end
 
   -- Pinned file browser actions (user-selected via Action Manager hold menu)
-  local fb_actions = {}
-  for _idx, item in ipairs(self.action_service and self.action_service:getFileBrowserActions() or {}) do
-    -- (one that needs an image provider only while a picture could be drawn)
-    if self.action_service:offersAction(self.action_service:getAction("book", item.id)) then
-      fb_actions[#fb_actions + 1] = item
-    end
-  end
+  local fb_actions = self.action_service and self.action_service:getFileBrowserActions() or {}
   if #fb_actions > 0 then
     local self_ref = self
     -- the marks say what a tap runs with for THIS book (read once for the menu)
@@ -20923,7 +20917,7 @@ function AskGPT:onKOAssistantQuickActions()
   local quick_action_ids = self.action_service:getQuickActions()
   for _idx, action_id in ipairs(quick_action_ids) do
     local action = self.action_service:getAction("book", action_id)
-    if action and action.enabled ~= false and self.action_service:offersAction(action) then
+    if action and action.enabled ~= false then
       addButton({
         text = ActionService.getActionDisplayText(action, features, qa_marks),
         allow_hold_when_disabled = true,

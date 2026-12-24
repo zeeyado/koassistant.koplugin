@@ -759,9 +759,8 @@ local function runInputInjectionTests()
     TestRunner:test("fresh highlight-menu defaults: model button first, conditional rows last", function()
         local service = createService({})
         local result = service:getHighlightMenuActions()
-        -- xray_lookup (requires_xray_cache) and image_gen (requires_image_provider)
-        -- are conditional, so they sit at the end where a hidden row cannot skew
-        -- the positions of the always-present ones.
+        -- xray_lookup (requires_xray_cache) is conditional, so it sits near the
+        -- end, where a hidden row skews no position but the last one's.
         local expected = { "model_switch", "translate", "explain", "quick_explain", "summarize",
             "quick_define", "dictionary", "xray_lookup", "image_gen" }
         TestRunner:assertEqual(#result, #expected, "exactly " .. #expected .. " default rows")

@@ -11871,8 +11871,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         if input_context == "general" then
             local all_general = action_service:getAllActions("general", false, has_open_book)
             for _idx2, action in ipairs(all_general) do
-                if action.id and not shown_set[action.id] and action.enabled
-                        and action_service:offersAction(action) then
+                if action.id and not shown_set[action.id] and action.enabled then
                     table.insert(more_actions, action)
                 end
             end
@@ -11896,8 +11895,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 excluded = true
                             end
                         end
-                        -- Same provider gate as the action_service getters
-                        if not excluded and action_service:offersAction(action) then
+                        if not excluded then
                             table.insert(more_actions, action)
                         end
                     end
@@ -14397,7 +14395,7 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
             -- a note and X-Ray entries for this picture, then the settings it
             -- is drawn with (a pick is the setting), then Generate, from the
             -- selection taken at the start. The provider question first,
-            -- when the chat provider cannot draw
+            -- when nobody can draw as the settings stand
             require("koassistant.images.image_generator").providerFirst(plugin, function()
                 -- B535: the entries the prompt writer reads start as the
                 -- ones the passage and the note name and can be changed by hand

@@ -98,9 +98,9 @@ stub("ui/font", { getFace = function(_self, _name, size) return { size = size } 
 stub("ui/size", { padding = { default = 0, large = 0, fullscreen = 0, button = 0 }, margin = { default = 0 },
     line = { thick = 1, medium = 1 }, border = { default = 1 } })
 stub("ui/network/manager", { runWhenConnected = function(_self, fn) fn() end })
--- The keys file is the machine's own: with no stand-in, the rows that need an
--- image provider's key (Illustrate…) depend on where the suite runs. No keys
--- here; a test that needs one brings it (withKeys).
+-- The keys file is the machine's own: with no stand-in, who can draw a picture
+-- (Illustrate…) depends on where the suite runs. No keys here; a test that
+-- needs one brings it (withKeys).
 stub("apikeys", {})
 -- luasocket's mime is not in the shared mock; the image generator calls it
 -- only at response time
@@ -156,9 +156,9 @@ local XrayParser = require("koassistant.xray.xray_parser")
 local ImageGenerator = require("koassistant.images.image_generator")
 
 -- ------------------------------------------------------------------ fixture
--- The plugin as the browser sees it: settings with an image provider that has
--- a key, so Illustrate is offered (the keys are fake and nothing is sent: the
--- picture itself is stubbed below)
+-- The plugin as the browser sees it: settings with an image provider, whose
+-- key withKeys brings (the keys are fake and nothing is sent: the picture
+-- itself is stubbed below)
 local features = { image_gen_provider = "openai", provider = "anthropic" }
 local plugin = {
     settings = { data = { features = features },
@@ -307,6 +307,38 @@ TestRunner:test("Illustrate… opens the picture popup: a note for this picture,
         TestRunner:assertTrue(drawn ~= nil and drawn.gen_opts.note == nil, "no note typed: none sent")
     end)
     ImageGenerator.generate, ImageOptions.show = saved_generate, saved_show
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Illustrate… is there with no key at all: the tap asks who draws, takes a key and goes on (B1045)", function()
+    local ImageOptions = require("koassistant.images.image_options")
+    local saved_show, saved_box = ImageOptions.show, plugin.showApiKeyDialog
+    local spec, box
+    ImageOptions.show = function(_plugin, s) spec = s end
+    plugin.showApiKeyDialog = function(_self, provider, _name, _optional, on_change, _append, on_cancel)
+        box = { provider = provider, on_change = on_change, on_cancel = on_cancel }
+    end
+    local ok, err = pcall(function()
+        local data, file = KoaMock.xray("Mock Series 3")
+        moreOf(browser(data, file), entry(data, "characters", "Gil Rook"), "characters")
+        ui:tap("Illustrate…")
+        TestRunner:assertTrue(spec == nil, "no picture popup before somebody can draw")
+        TestRunner:assertEqual((ui:top().title:gsub("\n.*", "")), "OpenAI is your image provider, but it has no API key yet. "
+            .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
+        ui:tap("OpenAI (no key)")
+        TestRunner:assertEqual(box.provider, "openai")
+        -- left without a key: the question is back
+        box.on_cancel()
+        TestRunner:assertTrue(ui:has("OpenAI (no key)"), "the question again")
+        ui:tap("OpenAI (no key)")
+        features.api_keys = { openai = "sk-flow-test" }
+        box.on_change()
+        TestRunner:assertTrue(spec ~= nil, "the picture's popup")
+        TestRunner:assertEqual(spec.title, "Illustrate \"Gil Rook\"")
+        TestRunner:assertEqual(features.image_gen_provider, "openai")
+    end)
+    features.api_keys = nil
+    ImageOptions.show, plugin.showApiKeyDialog = saved_show, saved_box
     if not ok then error(err, 0) end
 end)
 
@@ -1698,7 +1730,7 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
             for _j, button in ipairs(row) do TestRunner:assertEqual(button.align, "left", button.text) end
         end
         TestRunner:assertEqual(table.concat(ui:texts(more), " | "),
-            "AI Wiki | Edit this entry: | Names and matching… | Merge with another entry…"
+            "AI Wiki | Illustrate… | Edit this entry: | Names and matching… | Look in pictures… | Merge with another entry…"
             .. " | Buttons on this page… | Entry Page Connections: One Button ▾",
             "no row for what the page shows as a button, and no Cancel: a tap outside closes it")
         local line
@@ -1798,7 +1830,7 @@ TestRunner:test("More… has what fits the page: where things stand has no names
             features.xray_entry_buttons = {}
             local event = b.xray_data.timeline[1]
             page = open("timeline", event)
-            TestRunner:assertEqual(moreRows(page), "Chat about this | Edit this entry: | Rename…"
+            TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | Edit this entry: | Rename…"
                 .. " | Buttons on this page… | Entry Page Connections: One Button ▾")
             ui:tap("More…", page)
             ui:tap("Rename…", ui:top())
@@ -1818,7 +1850,7 @@ TestRunner:test("More… has what fits the page: where things stand has no names
             b.xray_data = { type = "nonfiction", key_figures = {}, locations = {}, core_concepts = {},
                 arguments = { argument }, terminology = {}, argument_development = {} }
             page = open("arguments", argument)
-            TestRunner:assertEqual(moreRows(page), "Chat about this | → Group | Edit this entry: | Rename…"
+            TestRunner:assertEqual(moreRows(page), "Chat about this | Illustrate… | → Group | Edit this entry: | Rename…"
                 .. " | Merge with another entry… | Link with a group member's entry…"
                 .. " | Buttons on this page… | Entry Page Connections: One Button ▾")
         end)

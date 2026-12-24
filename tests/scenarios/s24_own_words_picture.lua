@@ -358,13 +358,41 @@ S.tap("Generate Image")
 S.tap("Generate")
 S.check(drawn and drawn.book_info and drawn.book_info.file == other, "and the picture is that book's")
 
--- ── Nobody can draw: the button is not there ──
+-- ── No key anywhere: the button is there, and a tap asks who draws and takes a key (B1045) ──
 S.closeAll()
-S.features({ image_gen_provider = "auto", provider = "anthropic", api_keys = {} })
+S.features({ image_gen_provider = "auto", provider = "anthropic", api_keys = {}, api_key_selected = {} })
 S.plugin:onKOAssistantGeneralChat()
 S.settle()
-S.check(S.plugin.current_input_dialog ~= nil and S.find("Generate Image") == nil,
-    "without an image provider the general chat window does not offer it")
+S.plugin.current_input_dialog:setInputText("a lighthouse in the fog")
+S.check(S.find("Generate Image") ~= nil, "without any key the general chat window still has it")
+S.tap("Generate Image")
+S.settle()
+do
+    local rows = S.texts()
+    S.check(table.concat(rows, " | "):find("OpenAI (no key) | xAI (Grok) (no key) | Gemini (no key) | "
+        .. "OpenRouter (no key) | Replicate (no key) | Another provider… | Cancel", 1, true) ~= nil,
+        "the question lists the image providers, each to add its key: " .. table.concat(rows, " | "))
+end
+S.shot("no_key_question")
+S.tap("Gemini (no key)")
+S.settle()
+S.check(tostring(S.top().title):find("Gemini", 1, true) ~= nil and S.find("Save") ~= nil, "a row opens its key's box")
+S.shot("no_key_box")
+S.tap("Cancel")
+S.settle()
+S.check(S.find("Gemini (no key)") ~= nil, "the box left without a key: the question again")
+S.tap("Gemini (no key)")
+S.settle()
+S.top():setInputText("gm-scenario-not-a-key")
+S.tap("Save")
+S.settle()
+do
+    local rows = table.concat(S.texts(), " | ")
+    S.check(rows:find("a lighthouse in the fog", 1, true) ~= nil and rows:find("Provider: Gemini", 1, true) ~= nil,
+        "a key saved: the picture's popup, with the words typed and the new provider: " .. rows)
+end
+S.shot("no_key_popup")
+S.check(S.plugin.settings:readSetting("features").image_gen_provider == "gemini", "the answer saved as Provider")
 S.closeAll()
 
 S.finish()

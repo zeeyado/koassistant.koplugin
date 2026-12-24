@@ -85,6 +85,13 @@ local function withApikeys(keys, fn)
     if not ok then error(err, 0) end
 end
 
+--- askChoices' rows in one line: the provider's id, "?" after one without its key
+local function listed(choices)
+    local out = {}
+    for _idx, c in ipairs(choices) do out[#out + 1] = c.provider .. (c.no_key and "?" or "") end
+    return table.concat(out, " ")
+end
+
 -- Index test helpers ---------------------------------------------------------
 -- The index helpers lazily require("luasettings") per call, so an in-memory
 -- mock can be swapped in around each test. Image files are real files under
@@ -230,21 +237,162 @@ local function runAll()
         TestRunner:assertEquals(reason, "no_endpoint")
     end)
 
-    print("  [When the chat provider cannot draw (S4)]")
-    TestRunner:test("offered: the button shows for a text-only chat provider when an image key exists", function()
+    print("  [When nobody can draw as the settings stand (S4, B1045)]")
+    TestRunner:test("askChoices: who lacks only its key first, then who can draw; the ones without a key when no image provider has one", function()
         withApikeys({ gemini = "gm-real-key", openrouter = "sk-or-real-key" }, function()
             local settings = mockSettings({})
-            TestRunner:assertEquals(ImageGenerator.offered({}, "anthropic", settings), true)
-            local keyed = ImageGenerator.keyedProviders(settings)
-            TestRunner:assertEquals(table.concat(keyed, ","), "gemini,openrouter", "keyed only, the settings' order")
-            TestRunner:assertEquals(ImageGenerator.offered({ image_gen_provider = "auto" }, "deepseek", settings), true)
-            TestRunner:assertEquals(ImageGenerator.offered({ image_gen_provider = "openai" }, "anthropic", settings), false,
-                "an explicit pick without a key stays hidden")
-            TestRunner:assertEquals(ImageGenerator.offered({}, "openai", settings), false,
-                "a chat provider that can draw but has no key: hidden, as before")
+            TestRunner:assertEquals(table.concat(ImageGenerator.keyedProviders(settings), ","), "gemini,openrouter",
+                "keyed only, the settings' order")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({}, "anthropic", settings)), "gemini openrouter")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({ image_gen_provider = "auto" }, "deepseek", settings)),
+                "gemini openrouter")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({ image_gen_provider = "openai" }, "anthropic", settings)),
+                "openai? gemini openrouter", "the pick whose key is missing leads")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({}, "openai", settings)),
+                "openai? gemini openrouter", "and so does a chat provider that draws, without its key")
         end)
         withApikeys({}, function()
-            TestRunner:assertEquals(ImageGenerator.offered({}, "anthropic", mockSettings({})), false, "no key at all")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({}, "anthropic", mockSettings({}))),
+                "openai? xai? gemini? openrouter? replicate?", "no key at all: every image provider, to add one")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({ image_gen_provider = "gemini" }, "anthropic", mockSettings({}))),
+                "gemini? openai? xai? openrouter? replicate?", "each once")
+        end)
+    end)
+    -- The key's box, as the plugin opens it: Save with a key, or left
+    local function withKeyBox(features)
+        local box
+        local plugin = {
+            settings = { readSetting = function(_self, k) return k == "features" and features or nil end,
+                saveSetting = function(_self, k, v) if k == "features" then features = v end end,
+                flush = function() end },
+            updateConfigFromSettings = function() end,
+            showApiKeyDialog = function(_self, provider, name, optional, on_change, append, on_cancel)
+                box = { provider = provider, name = name, optional = optional, append = append,
+                    save = function(key)
+                        features.api_keys = features.api_keys or {}
+                        features.api_keys[provider] = key
+                        on_change()
+                    end,
+                    cancel = on_cancel }
+            end,
+        }
+        return plugin, function() return box end
+    end
+    TestRunner:test("a tap with no key anywhere: a row opens its key's box, and a key saved there is the pick", function()
+        withApikeys({}, function()
+            local UIManager = require("ui/uimanager")
+            local real_show = UIManager.show
+            local shown = {}
+            UIManager.show = function(_self, w) shown[#shown + 1] = w end
+            local ok, err = pcall(function()
+                local features = { provider = "deepseek" }
+                local plugin, box = withKeyBox(features)
+                local ready = 0
+                ImageGenerator.providerFirst(plugin, function() ready = ready + 1 end)
+                TestRunner:assertEquals(ready, 0, "asked first")
+                TestRunner:assert(shown[1].title:find("deepseek is not one of the image providers KOAssistant knows.", 1, true),
+                    shown[1].title)
+                local texts = {}
+                for _i, row in ipairs(shown[1].buttons) do texts[#texts + 1] = row[1].text end
+                TestRunner:assertEquals(table.concat(texts, " | "), "OpenAI (no key) | xAI (Grok) (no key) | "
+                    .. "Gemini (no key) | OpenRouter (no key) | Replicate (no key) | Cancel")
+                shown[1].buttons[3][1].callback()  -- Gemini
+                TestRunner:assertEquals(box().provider, "gemini")
+                TestRunner:assertEquals(box().name, "Gemini")
+                TestRunner:assertEquals(features.image_gen_provider, nil, "nothing saved before there is a key")
+                -- left without a key: the question again
+                box().cancel()
+                TestRunner:assertEquals(#shown, 2)
+                TestRunner:assertEquals(shown[2].title, shown[1].title)
+                TestRunner:assertEquals(ready, 0)
+                -- a key that is none (a placeholder pasted in): the question again
+                shown[2].buttons[3][1].callback()
+                box().save("YOUR_GEMINI_API_KEY")
+                TestRunner:assertEquals(#shown, 3)
+                TestRunner:assertEquals(features.image_gen_provider, nil)
+                -- a key: the pick, saved, and the popup opens
+                shown[3].buttons[3][1].callback()
+                box().save("gm-real-key")
+                TestRunner:assertEquals(features.image_gen_provider, "gemini", "the answer is saved as Provider")
+                TestRunner:assertEquals(ready, 1, "and the tap goes on")
+                TestRunner:assertEquals(#shown, 3, "nothing asked twice")
+            end)
+            UIManager.show = real_show
+            if not ok then error(err, 0) end
+        end)
+    end)
+    TestRunner:test("the provider in effect without its key: said by name, its row first, and its key changes no setting", function()
+        withApikeys({ xai = "xai-real-key" }, function()
+            local UIManager = require("ui/uimanager")
+            local real_show = UIManager.show
+            local shown = {}
+            UIManager.show = function(_self, w) shown[#shown + 1] = w end
+            local ok, err = pcall(function()
+                for _i, case in ipairs({ { image_gen_provider = "openai", provider = "deepseek" }, { provider = "openai" } }) do
+                    shown = {}
+                    local plugin, box = withKeyBox(case)
+                    local was, ready = case.image_gen_provider, 0
+                    ImageGenerator.providerFirst(plugin, function() ready = ready + 1 end)
+                    TestRunner:assertEquals(shown[1].title, "OpenAI is your image provider, but it has no API key yet. "
+                        .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."
+                        .. "\n\nMake images with:")
+                    TestRunner:assertEquals(shown[1].buttons[1][1].text, "OpenAI (no key)")
+                    TestRunner:assertEquals(shown[1].buttons[2][1].text, "xAI (Grok)", "then who can draw now")
+                    TestRunner:assertEquals(#shown[1].buttons, 3, "one image provider has a key: the others without one are not listed")
+                    shown[1].buttons[1][1].callback()
+                    box().save("sk-real-key")
+                    TestRunner:assertEquals(ready, 1)
+                    TestRunner:assertEquals(case.image_gen_provider, was, "Provider stays as it was")
+                    -- the other row is a pick, and is saved
+                    case.api_keys = nil
+                    ImageGenerator.providerFirst(plugin, function() ready = ready + 1 end)
+                    shown[2].buttons[2][1].callback()
+                    TestRunner:assertEquals(case.image_gen_provider, "xai")
+                    TestRunner:assertEquals(ready, 2)
+                end
+            end)
+            UIManager.show = real_show
+            if not ok then error(err, 0) end
+        end)
+    end)
+    TestRunner:test("a pick that can no longer be asked is said, and a Cancel in a run brings the picture's popup back", function()
+        withApikeys({ openai = "sk-real-key" }, function()
+            local UIManager = require("ui/uimanager")
+            local real_show = UIManager.show
+            local shown = {}
+            UIManager.show = function(_self, w) shown[#shown + 1] = w end
+            local ok, err = pcall(function()
+                local plugin = withKeyBox({ image_gen_provider = "custom_gone" })
+                local back = 0
+                ImageGenerator._generateImpl("a castle", { provider = "deepseek", features = { image_gen_provider = "custom_gone" } },
+                    plugin.settings, nil, { plugin = plugin, back = function() back = back + 1 end })
+                TestRunner:assertEquals(shown[1].title, "The image provider you picked can no longer be asked for images. "
+                    .. "Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."
+                    .. "\n\nMake images with:")
+                TestRunner:assertEquals(shown[1].buttons[1][1].text, "OpenAI")
+                shown[1].buttons[2][1].callback()  -- Cancel
+                TestRunner:assertEquals(back, 1, "the popup, with all it had")
+                shown[1].tap_close_callback()
+                TestRunner:assertEquals(back, 2, "a tap outside, too")
+            end)
+            UIManager.show = real_show
+            if not ok then error(err, 0) end
+        end)
+    end)
+    TestRunner:test("with no plugin to add a key through, a run without a provider still says what is missing", function()
+        withApikeys({}, function()
+            local UIManager = require("ui/uimanager")
+            local real_show = UIManager.show
+            local shown = {}
+            UIManager.show = function(_self, w) shown[#shown + 1] = w end
+            local ok, err = pcall(function()
+                ImageGenerator._generateImpl("a castle", { provider = "openai", features = {} }, mockSettings({}), nil, {})
+                TestRunner:assertEquals(#shown, 1)
+                TestRunner:assertEquals(shown[1].buttons, nil, "a notice, no question without a row")
+                TestRunner:assert(tostring(shown[1].text):find("No API key found", 1, true), shown[1].text)
+            end)
+            UIManager.show = real_show
+            if not ok then error(err, 0) end
         end)
     end)
     TestRunner:test("the first tap asks; a pick is saved as Provider and the run goes on; Cancel saves nothing", function()
@@ -2080,11 +2228,11 @@ local function runAll()
         end)
     end)
 
-    TestRunner:test("providerFirst: the question before the popup only when the chat provider cannot draw", function()
+    TestRunner:test("providerFirst: the question before the popup only when nobody can draw", function()
         local saved_ask = ImageGenerator.askProvider
         local asked, picked_cb
-        ImageGenerator.askProvider = function(main, keyed, _plugin, on_pick)
-            asked = { main = main, keyed = table.concat(keyed, ",") }
+        ImageGenerator.askProvider = function(main, choices, _plugin, on_pick)
+            asked = { main = main, keyed = listed(choices) }
             picked_cb = on_pick
         end
         local features = {}
@@ -2116,7 +2264,8 @@ local function runAll()
                 local ready = 0
                 features.image_gen_provider = "auto"
                 ImageGenerator.providerFirst(plugin, function() ready = ready + 1 end)
-                TestRunner:assert(ready == 1 and asked == nil, "no key at all: nothing to ask, the generator's notice says it")
+                TestRunner:assert(ready == 1 and asked == nil,
+                    "no key at all and no box to enter one in: nothing to ask, the generator's notice says it")
             end)
         end)
         ImageGenerator.askProvider = saved_ask
@@ -2865,16 +3014,15 @@ local function runAll()
             local provider, reason = ImageGenerator.effectiveProvider(follow, LOCAL.id, settings)
             TestRunner:assertEquals(provider, nil)
             TestRunner:assertEquals(reason, "no_endpoint")
-            TestRunner:assertEquals(ImageGenerator.offered(follow, LOCAL.id, settings), false, "no button without an image key")
             -- picked: a server that takes no key draws without one
             local picked = customFeatures(LOCAL, { image_gen_provider = LOCAL.id })
             TestRunner:assertEquals(ImageGenerator.effectiveProvider(picked, "anthropic", settings), LOCAL.id)
-            TestRunner:assertEquals(ImageGenerator.offered(picked, "anthropic", settings), true)
             -- one that needs a key, without it and with it
             local gw = customFeatures(GATEWAY, { image_gen_provider = GATEWAY.id })
             provider, reason = ImageGenerator.effectiveProvider(gw, "anthropic", settings)
             TestRunner:assertEquals(reason, "no_key")
-            TestRunner:assertEquals(ImageGenerator.offered(gw, "anthropic", settings), false)
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices(gw, "anthropic", settings)),
+                GATEWAY.id .. "? openai? xai? gemini? openrouter? replicate?", "its row leads to its key")
             TestRunner:assertEquals(ImageGenerator.effectiveProvider(gw, "anthropic",
                 mockSettings({ api_keys = { [GATEWAY.id] = "gw-real-key" } })), GATEWAY.id)
             -- a pick that is gone, or whose address gives no images route
@@ -2884,9 +3032,8 @@ local function runAll()
         withApikeys({ gemini = "gm-real-key" }, function()
             local settings = mockSettings({})
             local follow = customFeatures(LOCAL)
-            TestRunner:assertEquals(ImageGenerator.offered(follow, LOCAL.id, settings), true,
-                "an image key: the button, and the first tap asks, as for any chat provider that cannot draw")
-            TestRunner:assertEquals(ImageGenerator.effectiveProvider(follow, LOCAL.id, settings), nil)
+            TestRunner:assertEquals(ImageGenerator.effectiveProvider(follow, LOCAL.id, settings), nil,
+                "an image key: still asked first, as for any chat provider that cannot draw")
         end)
     end)
     TestRunner:test("askChoices: a custom chat server first, the keyed image providers, then the other custom servers", function()
@@ -2894,20 +3041,21 @@ local function runAll()
             { id = "custom_ollama", name = "Ollama", base_url = "http://localhost:11434/api/chat" } } }
         withApikeys({ gemini = "gm-real-key", openai = "sk-real-key" }, function()
             local settings = mockSettings({})
-            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, LOCAL.id, settings), " "),
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices(both, LOCAL.id, settings)),
                 "custom_local openai gemini", "the chat server itself first; a server without its key is no choice")
-            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, "anthropic", settings), " "),
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices(both, "anthropic", settings)),
                 "openai gemini custom_local", "another chat provider: the image providers, then the reader's server")
-            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, "custom_ollama", settings), " "),
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices(both, "custom_ollama", settings)),
                 "openai gemini custom_local", "a chat server with no images address is never first")
             local keyed = mockSettings({ api_keys = { [GATEWAY.id] = "gw-real-key" } })
-            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices(both, GATEWAY.id, keyed), " "),
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices(both, GATEWAY.id, keyed)),
                 "custom_gw openai gemini custom_local", "with its key, a server that needs one")
-            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices({}, "anthropic", settings), " "), "openai gemini")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({}, "anthropic", settings)), "openai gemini")
         end)
         withApikeys({}, function()
-            TestRunner:assertEquals(#ImageGenerator.askChoices(both, LOCAL.id, mockSettings({})), 0,
-                "no image key: no question, as there is no button (a custom server is picked in the settings)")
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices(both, LOCAL.id, mockSettings({}))),
+                "custom_local openai? xai? gemini? openrouter? replicate?",
+                "no image key: the reader's server, then the image providers, to add a key")
         end)
     end)
     TestRunner:test("the first tap with a custom chat server: it is offered, and not said to make no images", function()
@@ -3471,8 +3619,7 @@ local function runAll()
             local provider, reason = ImageGenerator.effectiveProvider({}, "ollama", settings)
             TestRunner:assertEquals(provider, nil)
             TestRunner:assertEquals(reason, "no_endpoint")
-            TestRunner:assertEquals(ImageGenerator.offered({}, "ollama", settings), true, "an image key: the button, and the question")
-            TestRunner:assertEquals(table.concat(ImageGenerator.askChoices({}, "ollama", settings), " "), "openai",
+            TestRunner:assertEquals(listed(ImageGenerator.askChoices({}, "ollama", settings)), "openai",
                 "the question lists the image providers with a key, never a provider nobody picked")
             -- picked: Ollama needs no key, a service needs its own
             TestRunner:assertEquals(ImageGenerator.effectiveProvider({ image_gen_provider = "ollama" }, "anthropic", settings), "ollama")
@@ -3485,9 +3632,8 @@ local function runAll()
             TestRunner:assertEquals(reason, "no_endpoint")
         end)
         withApikeys({}, function()
-            TestRunner:assertEquals(ImageGenerator.offered({}, "ollama", mockSettings({})), false,
-                "no image key and nothing picked: no button")
-            TestRunner:assertEquals(ImageGenerator.offered({ image_gen_provider = "ollama" }, "ollama", mockSettings({})), true)
+            TestRunner:assertEquals(ImageGenerator.effectiveProvider({ image_gen_provider = "ollama" }, "ollama", mockSettings({})),
+                "ollama", "picked, it draws without any key")
         end)
     end)
     local function named(_self, id)
@@ -3694,7 +3840,7 @@ local function runAll()
                 end
                 -- no chat provider known: the sentence about it is left out
                 shown = {}
-                ImageGenerator.askProvider(nil, { "openai" }, plugin, function() end, {})
+                ImageGenerator.askProvider(nil, { { provider = "openai" } }, plugin, function() end, {})
                 TestRunner:assertEquals(shown[1].title, SAVED .. "\n\nMake images with:")
             end)
             UIManager.show = real_show

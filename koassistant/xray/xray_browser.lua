@@ -4303,7 +4303,8 @@ end
 --- Whether an entry can be illustrated (image round S8, D16): an entry of this
 --- book's own installed X-Ray (the live main view: not a section, not a
 --- checkpoint or other version; a carried row and another book's entry open
---- in their own views), while Generate Image is offered.
+--- in their own views). Whether anybody can draw it yet is asked at the tap
+--- (ImageGenerator.providerFirst), never here (B1045).
 function XrayBrowser:_canIllustrate(item, category_key)
     -- (where things stand is no entry to draw: no name, no description)
     if isStatus(category_key) then return false end
@@ -4311,10 +4312,7 @@ function XrayBrowser:_canIllustrate(item, category_key)
     local plugin = self.metadata.plugin
     if type(item) ~= "table" or not (plugin and plugin.settings and self.metadata.configuration) then return false end
     local name = XrayParser.getItemName(item, category_key)
-    if type(name) ~= "string" or name == "" then return false end
-    local feats = plugin.settings:readSetting("features") or {}
-    return require("koassistant.images.image_generator").offered(feats,
-        require("koassistant.core.config_helper").mainProvider(feats), plugin.settings)
+    return type(name) == "string" and name ~= ""
 end
 
 --- The pictures that show an entry of this book (B486), for its More… row:
@@ -4385,7 +4383,7 @@ function XrayBrowser:_illustrate(item, category_key)
     }
     local book_info = { file = file, title = title }
     local state = {}
-    -- the provider question first, when the chat provider cannot draw
+    -- the provider question first, when nobody can draw as the settings stand
     ImageGenerator.providerFirst(plugin, function()
         require("koassistant.images.image_options").show(plugin, {
             title = T(_("Illustrate \"%1\""), XrayParser.getItemName(item, category_key)),
