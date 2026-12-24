@@ -35,7 +35,16 @@ function ResponseParser.interruptedNotice(detail)
     return ResponseParser.INTERRUPTED_NOTICE
 end
 
---- True when a response carries EITHER incomplete-response marker. Cache guards
+--- The line under an answer the reader ended with Stop (B1030): it says what
+--- they did and warns of nothing, so it is in their language. Those who ask
+--- whether an answer is whole do so as it arrives, in that same language.
+--- @return string
+function ResponseParser.stoppedNotice()
+    local _ = require("koassistant.core.gettext")
+    return "\n\n---\n*" .. _("You stopped the answer here.") .. "*"
+end
+
+--- True when a response carries any incomplete-response marker. Cache guards
 --- must use this rather than a bare TRUNCATION_NOTICE find, or an interrupted
 --- response gets stored as if it were whole.
 --- @param text string|nil
@@ -45,6 +54,7 @@ function ResponseParser.isIncomplete(text)
     return text:find(ResponseParser.TRUNCATION_NOTICE, 1, true) ~= nil
         or text:find(ResponseParser.INTERRUPTED_PREFIX, 1, true) ~= nil
         or text:find(ResponseParser.STOP_PREFIX, 1, true) ~= nil
+        or text:find(ResponseParser.stoppedNotice(), 1, true) ~= nil
 end
 
 --- Why an answer is not whole, in the reader's words; nil for a whole one.
@@ -60,6 +70,9 @@ function ResponseParser.cutReason(text)
     local _ = require("koassistant.core.gettext")
     if text:find(ResponseParser.TRUNCATION_NOTICE, 1, true) then
         return _("the answer was cut off at its length limit")
+    end
+    if text:find(ResponseParser.stoppedNotice(), 1, true) then
+        return _("you stopped the answer")
     end
     -- (a notice is one line, and its last asterisk closes it)
     local function said(prefix)

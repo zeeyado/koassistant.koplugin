@@ -1224,6 +1224,11 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             stream_markdown = require("koassistant.request.stream_markdown").applies(config.features),
             features = config.features,
             text_align = config.features and config.features.text_align,
+            -- Stop keeps the words that had come (B1030), except where half an
+            -- answer is of no use: one that is data, one nobody sees, one its
+            -- run can only take whole (an action's whole_answer)
+            stop_keeps = not (config._whole_answer or config.features
+                and (config.features.hidden_streaming or config.features.plain_streaming)),
             -- A request that may leave its window (B930): the offer it
             -- carries gives the window its Background button
             background = require("koassistant.ui.background_tasks").offerOf(config),

@@ -502,6 +502,8 @@ do
     local saved_stream = package.loaded["koassistant.request.stream_handler"]
     -- What the fake provider refuses with, per case: a function of the budget sent.
     local refusal_for = nil
+    -- What the last streaming window was told
+    local window
     handler.query = function(_self, _message_history, cfg)
         calls[#calls + 1] = { max_tokens = cfg.api_params and cfg.api_params.max_tokens, cfg = cfg }
         return function() end  -- a stream_fn
@@ -509,7 +511,8 @@ do
     package.loaded["koassistant.request.stream_handler"] = {
         new = function()
             return {
-                showStreamDialog = function(_s, _fn, _prov, _model, _settings, cb)
+                showStreamDialog = function(_s, _fn, _prov, _model, settings, cb)
+                    window = settings
                     if #calls == 1 and refusal_for then
                         local sent = calls[1].max_tokens
                             or ModelConstraints.effectiveMaxTokens("ollama",
@@ -602,6 +605,22 @@ do
         refusal_for = afford(0)
         runStreaming({ provider = "ollama", features = {} }, 300)
         TestRunner:assertEqual(#calls, 1, "nothing worth resending at")
+    end)
+
+    -- Stop in the streaming window (B1030): stream_handler.lua keeps the words
+    -- where the router says so
+    TestRunner:test("Stop keeps the words, except where half an answer is of no use", function()
+        refusal_for = nil
+        runStreaming({ provider = "ollama", features = {} }, 300)
+        TestRunner:assertEqual(window.stop_keeps, true, "a chat, an action")
+        for _idx, case in ipairs({
+            { "one nobody sees (a quiz)", { provider = "ollama", features = { hidden_streaming = true } } },
+            { "one that is data (an X-Ray)", { provider = "ollama", features = { plain_streaming = true } } },
+            { "one its run can only take whole", { provider = "ollama", features = {}, _whole_answer = true } },
+        }) do
+            runStreaming(case[2], 300)
+            TestRunner:assertEqual(window.stop_keeps, false, case[1])
+        end
     end)
 
     refusal_for = nil

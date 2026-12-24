@@ -3880,12 +3880,17 @@ local function viewSavedResult(place)
     plugin:viewCachedAction(place.section_xray and { cache_as_xray = true } or action, action.id, entry, opts)
 end
 
+-- The text of a conversation's newest message
+local function newestText(history)
+    local messages = history and history.getMessages and history:getMessages() or {}
+    local last = messages[#messages]
+    return last and type(last.content) == "string" and last.content or ""
+end
+
 -- Why a run that reached its end saved nothing, in a sentence
 local function notSavedReason(temp_config, history)
     local why = temp_config._not_saved
-    local messages = history and history.getMessages and history:getMessages() or {}
-    local last = messages[#messages]
-    local text = last and type(last.content) == "string" and last.content or ""
+    local text = newestText(history)
     if why and type(why) ~= "string" then
         why = require("koassistant.api.response_parser").cutReason(text) or why
     end
@@ -3983,7 +3988,15 @@ local function offerBackground(on_complete, temp_config, action, features, cache
             if features then features._quiz_requested_count = nil end
             return
         end
-        return on_complete(history, config_or_err)
+        on_complete(history, config_or_err)
+        -- One that was cut off opened as a chat, which looks like the result
+        -- the book keeps and is not (an X-Ray's own question says it itself)
+        local cut = history and temp_config._not_saved == true
+            and require("koassistant.api.response_parser").cutReason(newestText(history))
+        if cut then
+            UIManager:show(require("ui/widget/notification"):new{
+                text = T(_("%1 not saved: %2."), _(action.text or action.id), cut), timeout = 4 })
+        end
     end
 end
 
@@ -4541,6 +4554,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         temp_config.features = temp_config.features or {}
         temp_config.features.plain_streaming = true
     end
+    -- Half of its answer is of no use: Stop cancels it (B1030)
+    temp_config._whole_answer = prompt.whole_answer or nil
 
     -- NEW ARCHITECTURE (v0.5.2+): Unified request config for all providers
     -- System prompt is built by buildUnifiedRequestConfig and passed in config.system
@@ -15413,6 +15428,12 @@ local function generateSummaryCache(ui, configuration, plugin, book_metadata, on
         if on_done then on_done(false) end
         return
     end
+
+    -- Half a summary is of no use to the run that waits for it: Stop in the
+    -- streaming window ends both (B1030)
+    local whole = { whole_answer = true }
+    for k, v in pairs(summary_action) do whole[k] = v end
+    summary_action = whole
 
     -- For section scope: clone and modify the action
     if section_scope then

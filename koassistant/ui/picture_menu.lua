@@ -495,6 +495,7 @@ local function readWord(plugin, pick, name, done)
         local action = {}
         for k, v in pairs(require("koassistant.prompts.actions").getById("read_as_text")) do action[k] = v end
         action.text, action.waiting = name, _("Reading the word…")
+        action.whole_answer = true  -- (a cut answer's notice is no word to look up)
         -- (read right more often with the lines around it: they go as for any action)
         action.use_surrounding_context = nil
         local config, label = runConfig(plugin, pick)

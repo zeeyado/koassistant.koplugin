@@ -128,7 +128,7 @@ The Reply box keeps what you type for as long as the chat window stays open. You
 
 The draft is cleared when you send the message or start a new chat. Closing the chat window drops it.
 
-**When a reply fails, or you stop it,** what you typed is back in the Reply box: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or Text Search, a rate limit also offers to try again without them, for that reply only.
+**When a reply fails, or you cancel it,** what you typed is back in the Reply box: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or Text Search, a rate limit also offers to try again without them, for that reply only.
 
 ## Streaming
 
@@ -139,7 +139,7 @@ With streaming on (the default), responses appear in real time as the AI generat
 
 **Buttons:**
 
-- **Stop** cancels the request.
+- **Stop** ends the answer where it is. The words that have arrived stay, a line under them says that you stopped it, and your next question goes out with them. The **X** in the title bar (and the Back key) cancels instead: nothing of the answer is kept. **Stop** cancels too while no word of the answer has come, and where half an answer is of no use: an X-Ray, a quiz, an AI merge, or a summary that is made on the way to another action.
 - **Background**: the window closes, the answer goes on arriving behind the page, and you are told when it is ready ([Background tasks](#background-tasks)). A reply's window takes its chat's window with it. A dictionary window has no such button, and while the AI searches the text first ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)) it comes with the answer itself.
 - **Auto ↓ OFF** / **Auto ↓ ON** (auto-scroll): the button says what the window does now. Tap it to make the window follow the arriving text for this response, or to stop it.
 - **⚡** (**Quick** without emoji icons): drops this answer and asks again with your Quick Answer preset's speed settings (by default reasoning, web search and Text Search off), and the chat's replies stay quick. It is shown for questions you type and for actions that accept Quick Answer, not for X-Ray and other artifact actions, and is grayed out when the request already runs quick.
@@ -161,7 +161,7 @@ While [spoiler protection](Spoiler-Protection#the-models-thinking) is on for the
 
 **Hidden output:** a quiz streams behind "Generating quiz" so its answers stay hidden, and an AI merge behind "AI merge in progress". Tap **Show** to watch the text arrive.
 
-**When an answer breaks off**, because the connection is lost or the provider stops with an error of its own, what had arrived stays: the window opens with it, and a line under it says that the response was interrupted, and by what. Ask for the rest in a reply (the AI sees what it had already written), or send your question again. A half answer is never saved as a book's result, such as a Recap or an X-Ray: an earlier one stays.
+**When an answer breaks off**, because the connection is lost or the provider stops with an error of its own, what had arrived stays: the window opens with it, and a line under it says that the response was interrupted, and by what. Ask for the rest in a reply (the AI sees what it had already written), or send your question again. A half answer, one you ended with **Stop** included, is never saved as a book's result, such as a Recap or an X-Ray: a notice says so, and an earlier one stays.
 
 **With streaming off**, a notice names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. Tap it to cancel. A page button does nothing meanwhile.
 

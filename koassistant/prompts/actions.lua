@@ -47,9 +47,10 @@ local Constants = require("koassistant.core.constants")
 --                      nil/unset: Default (current document, or __GENERAL_CHATS__ for general context)
 --                      "__SKIP__": Don't save this chat at all
 --                      Custom string: Save to that pseudo-document
---   whole_answer     - A run that saves its answer itself (Dialogs.executeActionForResult) and
---                      has no use for half of one, the AI merges: an answer that was cut off
---                      comes back to it as an error that says so (optional)
+--   whole_answer     - A run that has no use for half an answer (the AI merges, a summary made
+--                      on the way to another run): Stop in the streaming window cancels it,
+--                      and one through Dialogs.executeActionForResult gets an answer that was
+--                      cut off as an error that says so (optional)
 --   source_selection - Open the scope and source popup before the action runs. For an
 --                      action on a passage it opens at EVERY door the action is tapped from
 --                      (the input window, the highlight menu, a gesture, the dictionary

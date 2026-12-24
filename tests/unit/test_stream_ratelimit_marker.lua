@@ -1771,6 +1771,134 @@ TestRunner:test("an answer that already reached its end is not thrown away by a 
     BackgroundTasks._reset()
 end)
 
+TestRunner:suite("Stop keeps the words that had arrived (B1030)")
+
+local KEEPS = { stop_keeps = true }
+local MINE = ResponseParser.stoppedNotice()
+local CANCELLED = "Request cancelled by user."
+-- `text` arrives, the rest of the answer a long time after it
+local function halfway(text, extra)
+    local settings = {}
+    for k, v in pairs(KEEPS) do settings[k] = v end
+    for k, v in pairs(extra or {}) do settings[k] = v end
+    local run = startStream({ { text = text, delay = 0 }, { text = chunk(" and more.") .. FINISH, delay = 1000000 } }, settings)
+    run.step(4)
+    TestRunner:assertEqual(run.calls, 0, "the answer is still on its way")
+    return run
+end
+local function stop(run)
+    run.button("close").callback()
+    TestRunner:assertEqual(run.calls, 1, "the tap ends it at once")
+    run.drain()
+    TestRunner:assertEqual(run.calls, 1, "and nothing ends it a second time")
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "off the wire")
+end
+local function assertCancelled(run, msg)
+    TestRunner:assertTrue(not run.ok and run.content == nil, msg .. ": no answer, " .. tostring(run.content))
+    TestRunner:assertEqual(run.err, CANCELLED, msg)
+    TestRunner:assertTrue(run.handler.user_interrupted == true, msg .. ": known as the reader's cancel")
+end
+
+TestRunner:test("Stop ends the answer with the words that are there, under a line that says so", function()
+    _G.KOAssistantStreaming = nil
+    local seen = watchWindows()
+    local ended = 0
+    local FFI = package.loaded["ffi/util"]
+    local real_end = FFI.terminateSubProcess
+    FFI.terminateSubProcess = function() ended = ended + 1 end
+    local run = halfway(chunk("The toll was set") .. chunk(" in the first winter"))
+    stop(run)
+    FFI.terminateSubProcess = real_end
+    seen.restore()
+    TestRunner:assertTrue(run.ok, "an answer, not a cancel: " .. tostring(run.err))
+    TestRunner:assertEqual(run.content, "The toll was set in the first winter" .. MINE)
+    TestRunner:assertTrue(ResponseParser.isIncomplete(run.content), "nobody saves it as a whole answer")
+    TestRunner:assertTrue(not run.handler.user_interrupted, "and no completion takes it for a cancel")
+    TestRunner:assertEqual(ended, 1, "the request itself is over: nothing more is paid for")
+    TestRunner:assertEqual(seen.times("closed", run.dialog), 1, "the window closes once")
+end)
+
+TestRunner:test("with no word of the answer there yet, Stop cancels: nothing, thinking alone, spaces, the words before a search", function()
+    local THINKS = 'data: {"choices":[{"index":0,"delta":{"reasoning_content":"Let me see."},"finish_reason":null}]}\n\n'
+    for _idx, case in ipairs({
+        { "nothing yet", ": keep-alive\n\n" },
+        { "thinking alone", THINKS },
+        { "a leading think block", chunk("<think>Let me see.") },
+        { "spaces", chunk(" \\n") },
+        { "the words before a search", chunk("Let me check.") .. DS_START },
+    }) do
+        local run = halfway(case[2])
+        stop(run)
+        assertCancelled(run, case[1])
+    end
+end)
+
+TestRunner:test("the title bar's X, the Back key and a tap beside a small window cancel, words or none", function()
+    for _idx, case in ipairs({
+        { "the X", function(d) d.title_bar.close_callback() end },
+        -- (KOReader's dialog calls it for both)
+        { "Back", function(d) TestRunner:assertEqual(d:onCloseDialog(), true, "the key is taken") end },
+    }) do
+        local run = halfway(chunk("The toll was set"))
+        case[2](run.dialog)
+        run.drain()
+        TestRunner:assertEqual(run.calls, 1, case[1] .. ": once")
+        assertCancelled(run, case[1])
+    end
+end)
+
+TestRunner:test("where half an answer is of no use, Stop cancels with words on the way too", function()
+    for _idx, keeps in ipairs({ false, "unset" }) do
+        local extra = { stop_keeps = false }
+        if keeps == "unset" then extra = nil end
+        local run = startStream({ { text = chunk('{\\"characters\\": ['), delay = 0 }, { text = FINISH, delay = 1000000 } }, extra)
+        run.step(4)
+        stop(run)
+        assertCancelled(run, tostring(keeps))
+    end
+end)
+
+TestRunner:test("an answer the provider had already finished is whole, with no line under it", function()
+    -- finished, and the provider's own end of the stream not there yet
+    local run = halfway(chunk("A coin.") .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n')
+    stop(run)
+    TestRunner:assertTrue(run.ok and run.content == "A coin.", tostring(run.content))
+    -- all of it there, the stream only waits for a late marker
+    run = startStream({ { text = SSE_BODY, delay = 0 }, { text = MARKER, delay = 1000000 } }, KEEPS)
+    while pipe.idx == 1 do run.step(1) end
+    TestRunner:assertEqual(run.calls, 0, "it waits")
+    stop(run)
+    TestRunner:assertTrue(run.ok and run.content == "ok", tostring(run.content))
+end)
+
+TestRunner:test("what came around the words stays with them: the thinking, a search and what it found", function()
+    local out = replay({ { text = chunk("The toll was set") .. 'data: {"choices":[{"index":0,"delta":{"reasoning_content":"Let me see."},"finish_reason":null}]}\n\n',
+        delay = 0 }, { text = chunk(" and more.") .. FINISH, delay = 1000000 } }, KEEPS,
+        function(text, dialog)
+            if text:find("The toll was set", 1, true) then dialog.buttons[1][1].callback() end
+        end)
+    TestRunner:assertEqual(out.content, "The toll was set" .. MINE)
+    TestRunner:assertEqual(out.reasoning, "Let me see.", "for Show Reasoning")
+    -- a search begun after real prose: the prose is the answer so far
+    local PROSE = "The toll was set in the first winter, and the keeper was told to take a coin from every cart that crossed the bridge, whatever it carried."
+    local run = halfway(chunk(PROSE) .. DS_START)
+    stop(run)
+    TestRunner:assertTrue(run.ok, tostring(run.err))
+    TestRunner:assertEqual(run.content, PROSE .. MINE, "with no mark of a search that brought nothing")
+end)
+
+TestRunner:test("Background tasks' Stop is a cancel still: nobody watched those words arrive", function()
+    BackgroundTasks._reset()
+    local offer = newOffer()
+    local run = halfway(chunk("First words."), { background = offer })
+    run.button("background").callback()
+    BackgroundTasks.rows()[1].task.stop()
+    run.drain()
+    TestRunner:assertEqual(run.calls, 1)
+    assertCancelled(run, "stopped from the list")
+    BackgroundTasks._reset()
+end)
+
 -- A waiting and a streaming window's row has the look of every row of our
 -- windows (window_buttons.lua; test_window_buttons.lua has the rule itself):
 -- one size of words, not bold, the two arrows KOReader's dialog adds a

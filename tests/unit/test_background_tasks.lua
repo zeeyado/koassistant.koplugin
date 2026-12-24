@@ -1710,6 +1710,40 @@ TestRunner:test("the hand-off runs: a run that stays in its window ends through 
     TestRunner:assertFalse(BackgroundTasks.any(), "nothing joined the list")
 end)
 
+TestRunner:test("in its window, an answer that was cut off opens as a chat, and a notice says that it is not the saved result (B1030)", function()
+    local Parser = require("koassistant.api.response_parser")
+    local function ended(action, not_saved, content, extra)
+        fresh()
+        local r = started(action, extra)
+        r.temp_config._not_saved = not_saved
+        r.completion({ getMessages = function() return { { role = "assistant", content = content } } end }, r.temp_config)
+        TestRunner:assertEqual(#r.calls, 1, "the caller's completion shows it")
+        TestRunner:assertEqual(count("message") + count("confirm"), 0, "the list says nothing")
+        return last("toast") and last("toast").text
+    end
+    for _idx, cut in ipairs({
+        { Parser.stoppedNotice(), "Recap not saved: you stopped the answer." },
+        { Parser.TRUNCATION_NOTICE, "Recap not saved: the answer was cut off at its length limit." },
+        { Parser.interruptedNotice(require("koassistant.api.base").lostConnection("closed")),
+            "Recap not saved: Connection lost before the answer was complete." },
+    }) do
+        TestRunner:assertEqual(ended(RECAP, true, "It began" .. cut[1]), cut[2])
+    end
+    TestRunner:assertEqual(ended(RECAP, nil, "What happened so far."), nil, "a whole one says nothing")
+    -- a part of the work has a place of its own with the book
+    TestRunner:assertEqual(ended(RECAP, true, "It began" .. Parser.stoppedNotice(),
+        { features = { _section_scope = { cache_key = "section:recap:Part 1", label = "Part 1" } } }),
+        "Recap not saved: you stopped the answer.")
+    -- an X-Ray that saved nothing asks its own question
+    local XRAY = { id = "xray", text = "X-Ray", cache_as_xray = true }
+    TestRunner:assertEqual(ended(XRAY, "the answer was cut off at its length limit", "It began" .. Parser.TRUNCATION_NOTICE), nil)
+    TestRunner:assertEqual(ended(XRAY, true, "I cannot write about this book."), nil, "nor is a refusal a cut answer")
+    -- a chat is no saved result
+    fresh()
+    local r = started({ id = "explain", text = "Explain" })
+    TestRunner:assertTrue(r.completion == r.shows, "a run that saves nothing keeps its own completion")
+end)
+
 TestRunner:test("the hand-off runs: sent away, then failed, cut off, saved nothing or stopped: one message or none, never the caller's window", function()
     local Parser = require("koassistant.api.response_parser")
     local function away(action, extra)

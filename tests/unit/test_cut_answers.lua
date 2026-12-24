@@ -103,12 +103,16 @@ local CUTS = {
     { RP.interruptedNotice(LOST), "Connection lost before the answer was complete (timeout)" },
     { RP.interruptedNotice(), "the answer stopped before it finished" },
     { RP.stopNotice("SAFETY"), "the provider stopped the answer early (SAFETY)" },
+    { RP.stoppedNotice(), "you stopped the answer" },
 }
 
--- the request's answer: what every send of the plugin gets back here
-local answer
+-- the request's answer: what every send of the plugin gets back here, and
+-- whether the last one could take half of it (then Stop in its window keeps
+-- the words, B1030)
+local answer, whole_only
 local saved_query = BTR.queryWith
-BTR.queryWith = function(_query_fn, _messages, _config, callback)
+BTR.queryWith = function(_query_fn, _messages, sent, callback)
+    whole_only = sent._whole_answer == true
     if answer.text then callback(true, answer.text) else callback(false, nil, answer.err) end
 end
 
@@ -326,6 +330,7 @@ TestRunner:test("cut off, it is shown and says that it is not saved; the next lo
     for _idx, cut in ipairs(CUTS) do
         local win = look("The east ba" .. cut[1])
         TestRunner:assertTrue(win ~= nil, "a window")
+        TestRunner:assertFalse(whole_only, "half of it can be read: Stop in its window keeps the words")
         TestRunner:assertEqual(win.text, "The east ba" .. cut[1], "what came, with the line that says it is not whole")
         TestRunner:assertEqual(win.title, "AI Wiki: the east bank · not saved")
         TestRunner:assertTrue(win.on_delete == nil and win.on_regenerate ~= nil, "nothing to delete; it can be made again")
@@ -453,7 +458,10 @@ TestRunner:test("cut off, there is none: the run does not go out, and the messag
         told, message, saved_now = summary("The ferry crossed, and nobody spoke.", nil, part)
         TestRunner:assertEqual(saved_now, "The ferry crossed, and nobody spoke.", "a whole one is saved")
         TestRunner:assertEqual(told, true, "and the run goes on: " .. tostring(message))
+        TestRunner:assertTrue(whole_only, "its request says that half of it is of no use: Stop cancels it")
     end
+    TestRunner:assertEqual(Actions.getById("summarize_full_document").whole_answer, nil,
+        "a summary the reader asked for itself is theirs to stop and read")
 end)
 
 ContextExtractor.extractForAction = saved_extract

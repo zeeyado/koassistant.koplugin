@@ -1394,6 +1394,8 @@ TestRunner:test("KOReader's dictionary and the X-Ray get the word as text: one s
         TestRunner:assertTrue(reading.asks and reading.picture.record == record and Pictures.has(record))
         TestRunner:assertEqual(reading.action.use_surrounding_context, nil, "its lines go as for any action")
         TestRunner:assertEqual(Actions.getById("read_as_text").use_surrounding_context, false, "Read as Text itself keeps to what was picked")
+        TestRunner:assertTrue(reading.action.whole_answer, "half a word is no word to look up: Stop cancels")
+        TestRunner:assertEqual(Actions.getById("read_as_text").whole_answer, nil, "Read as Text itself keeps what had come")
         reading.on_result(" **horn**\n")
         TestRunner:assertEqual(looked, "horn")
         -- what cannot be read is said, and nothing is looked up

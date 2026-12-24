@@ -388,7 +388,7 @@ If you keep every answer of some action, let KOAssistant do it: **Settings → S
 
 - In the [Minimal Popup](Chat-Windows#minimal-popup) such an answer arrives with a tick; tap the tick to take that one back out.
 - In a full window a short notice says the answer was saved.
-- An answer that was cut off is not saved automatically; you can still save it with the button.
+- An answer that was cut off, or that you ended with **Stop**, is not saved automatically; you can still save it with the button.
 - Together with highlight bypass and the Minimal Popup this gives a one-step flow: select a sentence, read its translation beside it, and it is already kept.
 
 **Use cases:** save explanations of difficult passages for later reference; keep translations alongside foreign text; build a glossary of term definitions within your book; annotate with AI-generated insights that become part of your reading notes.

@@ -305,7 +305,8 @@ end
 
 local StreamHandler = {
     interrupt_stream = nil,      -- function to interrupt the stream query
-    user_interrupted = false,    -- flag to indicate if the stream was interrupted
+    user_interrupted = false,    -- the reader cancelled: nothing of the answer is kept
+    stopped_here = nil,          -- the reader's Stop: the answer ends with the words that had come (B1030)
 }
 
 --- Index of the "}" matching the "{" at `open`, honoring strings and escapes
@@ -1030,7 +1031,9 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             end
         end
 
-        if self.user_interrupted then
+        -- (Stop with nothing to keep: spaces, or filler before a search)
+        if self.user_interrupted or (self.stopped_here and result == "") then
+            self.user_interrupted = true
             if on_complete then on_complete(false, nil, _("Request cancelled by user.")) end
             return
         end
@@ -1197,6 +1200,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         elseif self.abnormal_stop then
             local ResponseParser = require("koassistant.api.response_parser")
             result = result .. ResponseParser.stopNotice(self.abnormal_stop)
+        elseif self.stopped_here and not pause.ended then
+            result = result .. require("koassistant.api.response_parser").stoppedNotice()
         end
 
         -- Append Perplexity citation footnotes (captured during streaming)
@@ -1270,6 +1275,19 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         if not completed then
             self.user_interrupted = true
         end
+        finishStream()
+    end
+
+    -- The Stop button (B1030): the words of the answer that are there are the
+    -- reader's, so the answer ends with them, under a line that says so, and
+    -- goes the way of every answer that is not whole. With none there yet, or
+    -- where half an answer is of no use (settings.stop_keeps, set where the
+    -- request is sent), Stop cancels as the title bar's X does.
+    local function stopStream()
+        if completed or not (has_streamed_content and settings and settings.stop_keeps) then
+            return _closeStreamDialog()
+        end
+        self.stopped_here = true
         finishStream()
     end
 
@@ -1693,7 +1711,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 text = _("Stop"),
                 id = "close",
                 koa_icon = "stop",
-                callback = _closeStreamDialog,
+                callback = stopStream,
             },
             {
                 -- Button shows current state, click toggles
@@ -1834,6 +1852,12 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             } or nil,
         }
     end, window_height, markdown_stream and "markdown" or "plain", _closeStreamDialog)
+    -- The Back key, and a tap beside a small window, do what the title bar's X
+    -- does (KOReader would run the button named "close", which is Stop)
+    streamDialog.onCloseDialog = function()
+        _closeStreamDialog()
+        return true
+    end
     if large_dialog then clampDialogToChatRegion(streamDialog) end
     if pause.detached then
         -- built, never shown: the task takes this request's Stop and its
