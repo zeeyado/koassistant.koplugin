@@ -618,7 +618,9 @@ function WindowChat.where(wc, no_book)
         return "a saved AI-generated result" .. (no_book and "" or " about this book")
     elseif kind == "xray" then
         local entry = wc.entry
-        if type(entry) == "table" and entry.name then
+        if type(entry) == "table" and entry.name and entry.status then
+            return string.format('the "%s" section of the X-Ray%s', entry.name, of_book)
+        elseif type(entry) == "table" and entry.name then
             return string.format('the X-Ray entry for "%s" (%s)%s', entry.name, entry.category or "entry",
                 entry.elsewhere and ", carried from another book's X-Ray" or of_book)
         end

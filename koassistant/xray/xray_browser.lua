@@ -981,10 +981,19 @@ local DISTRIBUTION_EXCLUDED = {
     figures_data = true,
 }
 
--- The kinds that say where things stand (and, in the last version of a work,
--- how it ended): one block a version, with no name, and no entry among
--- entries (no connections, no highlights, no pictures)
-local STATUS_KINDS = { current_state = true, current_position = true, conclusion = true }
+-- Where things stand (and, in the last version of a work, how it ended): one
+-- block a version, with no name, and no entry among entries (no connections,
+-- no highlights, no pictures)
+local function isStatus(category_key)
+    return XrayParser.kindOf(category_key) == "status"
+end
+
+-- What a page goes by: its entry's name, and for where things stand its own
+-- title
+local function pageName(item, category_key, title)
+    if isStatus(category_key) and title then return title end
+    return XrayParser.getItemName(item, category_key)
+end
 
 --- Show the top-level X-Ray category menu
 --- @param xray_data table Parsed JSON structure
@@ -3800,7 +3809,7 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
             if button then
                 picked[#picked + 1] = { text = button.short or button.text, callback = button.callback }
                 shown[id] = true
-            elseif empty[id] and not STATUS_KINDS[category_key] then
+            elseif empty[id] and not isStatus(category_key) then
                 picked[#picked + 1] = { text = empty[id], enabled = false }
             end
         end
@@ -3874,8 +3883,17 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
     end
 
     -- More…: the rows of the entry's menu the page does not show as buttons,
-    -- then the page's own settings
-    if self.metadata.plugin or self.metadata.book_file then
+    -- then the page's own settings (which are in the page's gear too: no
+    -- button for those alone). An entry always has a row there, its names;
+    -- what has none to change is asked.
+    local function hasMenuRows()
+        if menu_ctx.can_edit_terms then return true end
+        local ctx = {}
+        for key, value in pairs(menu_ctx) do ctx[key] = value end
+        ctx.only, ctx.shown = nil, shown
+        return #self:_entryMenuRows(ctx) > 0
+    end
+    if (self.metadata.plugin or self.metadata.book_file) and hasMenuRows() then
         table.insert(row, {
             text = _("More…"),
             id = "more",
@@ -3923,8 +3941,9 @@ function XrayBrowser:showItemDetail(item, category_key, title, source, nav_conte
                 kind = "xray",
                 text = XrayPage.text(blocks),
                 entry = {
-                    name = XrayParser.getItemName(item, category_key),
+                    name = pageName(item, category_key, title),
                     category = (nav_context and nav_context.category_label) or category_key,
+                    status = isStatus(category_key) or nil,
                 },
                 kinds = require("koassistant.request.privacy_gates").stampedList(self_ref.metadata or {}),
             }
@@ -4138,9 +4157,9 @@ function XrayBrowser:_historyRows(item, category_key)
         local data = XrayParser.parse(src.result)
         if not data then return end
         local found, found_key, other_kind
-        if STATUS_KINDS[category_key] then
+        if isStatus(category_key) then
             for _i, cat in ipairs(XrayParser.getCategories(data)) do
-                if STATUS_KINDS[cat.key] and type(cat.items) == "table" and type(cat.items[1]) == "table" then
+                if isStatus(cat.key) and type(cat.items) == "table" and type(cat.items[1]) == "table" then
                     found, found_key = cat.items[1], cat.key
                     -- (the last version has the conclusion in this place: say so)
                     if cat.key ~= category_key then other_kind = cat.label end
@@ -4285,13 +4304,9 @@ end
 --- book's own installed X-Ray (the live main view: not a section, not a
 --- checkpoint or other version; a carried row and another book's entry open
 --- in their own views), while Generate Image is offered.
--- The X-Ray's status block (where things stand, the conclusion) is no entry
--- to draw: it has no name and no description of its own
-local ILLUSTRATE_SKIPS = { current_state = true, current_position = true, conclusion = true,
-    reader_engagement = true }
-
 function XrayBrowser:_canIllustrate(item, category_key)
-    if ILLUSTRATE_SKIPS[category_key] then return false end
+    -- (where things stand is no entry to draw: no name, no description)
+    if isStatus(category_key) then return false end
     if self.scope or self.metadata.checkpoint or not self.metadata.book_file then return false end
     local plugin = self.metadata.plugin
     if type(item) ~= "table" or not (plugin and plugin.settings and self.metadata.configuration) then return false end
@@ -4435,8 +4450,11 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- views too (same walk), sections excluded (main-lineage versions would
     -- mislead about a section entity)
     local live_main = self:_editableMain()
-    local entry_name = XrayParser.getItemName(item, category_key)
-    local named = type(entry_name) == "string" and entry_name ~= ""
+    -- What can be done with it follows what it is: where things stand has no
+    -- name to change, join or look for in another book, an event has a title
+    local kind = XrayParser.kindOf(category_key)
+    local entry_name = pageName(item, category_key, title)
+    local named = kind ~= "status" and type(entry_name) == "string" and entry_name ~= ""
     local searchable = not DISTRIBUTION_EXCLUDED[category_key]
     -- Reading rows, in one order everywhere. From the page a row keeps the
     -- page's way back and its arrows; from a list it comes back to the list.
@@ -4502,6 +4520,7 @@ function XrayBrowser:_entryMenuRows(ctx)
                     name = entry_name,
                     category = (nav_context and nav_context.category_label) or category_key,
                     highlights = hl_record,
+                    status = kind == "status" or nil,
                 })
             end,
         }})
@@ -4510,7 +4529,7 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- per-entity walk across the current lineage (ladder rungs + installed);
     -- only offered when rungs exist (O(1) header count): ring archives are
     -- out of the walk, so a ring-only book has no history to show
-    if wanted("history") and not self.scope and named and self.metadata.book_file then
+    if wanted("history") and not self.scope and (named or kind == "status") and self.metadata.book_file then
         local ActionCache = require("koassistant.artifacts.action_cache")
         local vcount = ActionCache.getXrayLadderCount(self.metadata.book_file) or 0
         if vcount > 0 then
@@ -4520,11 +4539,9 @@ function XrayBrowser:_entryMenuRows(ctx)
                 short = _("History"),
                 callback = function()
                     close()
-                    -- (where things stand has no name: its page's title;
-                    -- from the entry's page the window closes onto that page)
-                    local history_name = (STATUS_KINDS[category_key] and title) or entry_name
+                    -- (from the entry's page the window closes onto that page)
                     self_ref:showEntityHistory(item, category_key,
-                        { name = history_name, back = not from_list and history_name or nil })
+                        { name = entry_name, back = not from_list and entry_name or nil })
                 end,
             }})
         end
@@ -4601,8 +4618,9 @@ function XrayBrowser:_entryMenuRows(ctx)
     if #picture_row > 0 then table.insert(buttons, picture_row) end
     -- "→ Group": this entry in the group's other books. On the page only: the
     -- jump carries the page's own location, the entry's identity, so the
-    -- next book resolves it even under another name.
-    if ctx.on_page and wanted("group")
+    -- next book resolves it even under another name. An event, or where things
+    -- stand, is this book's alone.
+    if ctx.on_page and wanted("group") and kind == "entry"
         and not self.scope and not self.metadata.checkpoint
         and self.metadata.plugin and self.metadata.book_file
         and self.metadata.plugin._inBookGroup
@@ -4640,13 +4658,25 @@ function XrayBrowser:_entryMenuRows(ctx)
     local ops_start = #buttons
     -- B533: the entry's names, what each matches, Rename… and Reset in one
     -- screen (Rename is on live main views only: its commit writes the MAIN
-    -- artifact; the screen offers what the view allows)
+    -- artifact; the screen offers what the view allows). An event or an
+    -- argument is not looked for in the text: it has a title to change, and
+    -- the screen only once it has another to go back to.
     if ctx.can_edit_terms or (live_main and named) then
+        local rename_only = false
+        if not searchable then
+            local rec = XrayParser.recordOf(require("koassistant.artifacts.action_cache").getUserAliases(
+                self.metadata.book_file), item, entry_name)
+            rename_only = #XrayBrowser.nameRows(item, category_key, rec) < 2
+        end
         table.insert(buttons, {{
-            text = _("Names and matching…"),
+            text = searchable and _("Names and matching…") or rename_only and _("Rename…") or _("Names…"),
             callback = function()
                 close()
-                self_ref:editSearchTerms(item, category_key, title, source, nav_context)
+                if rename_only then
+                    self_ref:_renameEntity(item, category_key, self_ref:_shownDetail())
+                else
+                    self_ref:editSearchTerms(item, category_key, title, source, nav_context)
+                end
             end,
         }})
     end
@@ -4676,8 +4706,9 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- same commit (+ ring archive). The entry page stays under the pick, so
     -- Cancel and Back land on it; only a merge that lands rebuilds the
     -- browser (it rewrote the data the stacked pages hold), onto the kept
-    -- entry, as rename and link do.
-    if live_main and named and self.metadata.plugin then
+    -- entry, as rename and link do. (Of the kinds that flow takes: two events
+    -- are never one.)
+    if kind == "entry" and live_main and named and self.metadata.plugin then
         table.insert(buttons, {{
             text = _("Merge with another entry…"),
             callback = function()
@@ -4710,7 +4741,7 @@ function XrayBrowser:_entryMenuRows(ctx)
     -- identity): each side gains the other's names as aliases, so group
     -- navigation, carry/wake matching and future folds treat them as one
     -- entity. Aliases only: no content copied, no request made.
-    if live_main and named and self.metadata.plugin
+    if kind == "entry" and live_main and named and self.metadata.plugin
         and self.metadata.plugin._inBookGroup
         and self.metadata.plugin:_inBookGroup(self.metadata.book_file) then
         table.insert(buttons, {{
@@ -4806,7 +4837,9 @@ function XrayBrowser:_showEntityManagePopup(item, category_key, title, source, n
                 require("koassistant.ui.prompts_manager"):new(plugin):showEntryButtonsManager(redraw)
             end,
         }})
-        local dial = require("koassistant.ui.quick_panel").row(plugin, "xray_entry_connections")
+        -- (where things stand has no connections)
+        local dial = not isStatus(category_key)
+            and require("koassistant.ui.quick_panel").row(plugin, "xray_entry_connections")
         if dial then
             table.insert(buttons, {{
                 text = dial.text,
@@ -5119,7 +5152,9 @@ function XrayBrowser:_renameEntity(item, category_key, viewer)
     input = InputDialog:new{
         title = T(_("Rename \"%1\""), old_name),
         input = old_name,
-        description = _("The old name is kept as an alias, so the AI still knows who this is in updates and merges."),
+        description = XrayParser.kindOf(category_key) == "event"
+            and _("The old title is kept with it, so you can go back to it.")
+            or _("The old name is kept as an alias, so the AI still knows who this is in updates and merges."),
         buttons = {{
             { text = _("Cancel"), id = "close", callback = function()
                 UIManager:close(input)
@@ -6035,7 +6070,9 @@ function XrayBrowser:chatAboutItem(detail_text, entity)
     -- ENTRY for a named entity, so replies treated the entry text as book prose.
     -- Model-facing string, deliberately untranslated (like its predecessor).
     local subject
-    if entity and entity.name then
+    if entity and entity.name and entity.status then
+        subject = string.format('the "%s" section', entity.name)
+    elseif entity and entity.name then
         subject = string.format('the X-Ray entry for "%s" (%s)',
             entity.name, entity.category or "entry")
     else

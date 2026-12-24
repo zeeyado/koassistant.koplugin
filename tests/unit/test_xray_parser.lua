@@ -1662,5 +1662,26 @@ TestRunner:test("the browser's page leaves the line out: the names are its butto
     end
 end)
 
+print("  [what the entries of a list are (B1043)]")
+TestRunner:test("every list of the three types is an entry's, an event's or the status block's", function()
+    local kinds = { entry = {}, event = {}, status = {} }
+    for _idx, data in ipairs({
+        { type = "fiction", characters = {}, current_state = {} }, { type = "fiction", characters = {}, conclusion = {} },
+        { type = "nonfiction", key_figures = {}, current_position = {} }, { type = "academic", key_concepts = {} },
+    }) do
+        for _idx2, cat in ipairs(XrayParser.getCategories(data)) do kinds[XrayParser.kindOf(cat.key)][cat.key] = true end
+    end
+    local function list(of)
+        local keys = {}
+        for key in pairs(of) do keys[#keys + 1] = key end
+        table.sort(keys)
+        return table.concat(keys, " ")
+    end
+    TestRunner:eq(list(kinds.event), "argument_development timeline")
+    TestRunner:eq(list(kinds.status), "conclusion current_position current_state")
+    TestRunner:eq(list(kinds.entry), "arguments characters core_concepts figures_data findings foundations"
+        .. " key_concepts key_figures lexicon locations methodology referenced_works technical_terms terminology themes")
+end)
+
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

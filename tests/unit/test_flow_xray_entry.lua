@@ -26,6 +26,8 @@
 --     back saying where it goes, a button with nothing for the entry greyed
 --     out), its connections as a popup over the page, More… with the page's
 --     settings under a double line, name buttons for a reader who asked
+--   * B1043: More… has what fits the page: nothing about names where things
+--     stand, a title to change for an event, and no More… with nothing in it
 --   * a name in the page's text: the card a tap on a marked name in the book
 --     opens, from it that entry's page, and back to where the reader was
 --   * B012: a card's name that two entries hold: the card's tap asks which,
@@ -1751,6 +1753,105 @@ TestRunner:test("More…: what the page does not show, then the page's settings;
     package.loaded["koassistant.ui.prompts_manager"] = saved_pm
     plugin.showFeaturePanel = nil
     h.restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("More… has what fits the page: where things stand has no names, an event a title (B1043)", function()
+    local h = connectionsHarness()
+    run(h, function()
+        local b = h.b
+        b:_dismissDetail(h.page)
+        local saved_group = plugin._inBookGroup
+        plugin._inBookGroup = function() return true end
+        local ok, err = pcall(function()
+            local function open(cat, item, title)
+                b:showItemDetail(item, cat, title or XrayParser.getItemName(item, cat))
+                return ui:top()
+            end
+            local function lastRow(page) return pageRows(page)[#page.buttons_table] end
+            local function moreRows(page)
+                ui:tap("More…", page)
+                local texts = table.concat(ui:texts(ui:top()), " | ")
+                ui:tapOutside()
+                return texts
+            end
+            -- where things stand: its one button is on the page, so no More…
+            b.xray_data.current_state = { summary = "The salt is rising." }
+            for _idx, label in ipairs({ "Current State", "Conclusion" }) do
+                local page = open(label == "Conclusion" and "conclusion" or "current_state",
+                    b.xray_data.current_state, label)
+                TestRunner:assertEqual(pageRows(page)[1], "Chat about this", label)
+                TestRunner:assertEqual(lastRow(page), "← | ⇱ | ⇲", label .. ": nothing is left for a More…")
+                b:_dismissDetail(page)
+            end
+            -- the same page with that button taken off: More… has it, and the
+            -- page's buttons; nothing to rename, join, link or look for in the
+            -- group, and no dial for connections it cannot have
+            features.xray_entry_buttons = { "connections" }
+            local page = open("current_state", b.xray_data.current_state, "Current State")
+            TestRunner:assertEqual(#page.buttons_table, 1, "no place is kept for connections either")
+            TestRunner:assertEqual(moreRows(page), "Chat about this | Buttons on this page…")
+            b:_dismissDetail(page)
+            -- an event: its title can be changed, and that is all
+            features.xray_entry_buttons = {}
+            local event = b.xray_data.timeline[1]
+            page = open("timeline", event)
+            TestRunner:assertEqual(moreRows(page), "Chat about this | Edit this entry: | Rename…"
+                .. " | Buttons on this page… | Entry Page Connections: One Button ▾")
+            ui:tap("More…", page)
+            ui:tap("Rename…", ui:top())
+            TestRunner:assertEqual(ui:top().title, 'Rename "' .. event.event .. '"')
+            TestRunner:assertEqual(ui:top().description, "The old title is kept with it, so you can go back to it.")
+            UIManager:close(ui:top())
+            b:_dismissDetail(page)
+            -- once it was renamed the names screen has the way back
+            event.aliases = { "As it was called" }
+            page = open("timeline", event)
+            TestRunner:assertTrue(moreRows(page):find("| Names… |", 1, true) ~= nil, moreRows(page))
+            event.aliases = nil
+            b:_dismissDetail(page)
+            -- an argument is an entry (it can be joined and known elsewhere), but
+            -- nothing is looked for in the text under its name
+            local argument = { name = "The tide argument", claim = "Salt follows the moon." }
+            b.xray_data = { type = "nonfiction", key_figures = {}, locations = {}, core_concepts = {},
+                arguments = { argument }, terminology = {}, argument_development = {} }
+            page = open("arguments", argument)
+            TestRunner:assertEqual(moreRows(page), "Chat about this | → Group | Edit this entry: | Rename…"
+                .. " | Merge with another entry… | Link with a group member's entry…"
+                .. " | Buttons on this page… | Entry Page Connections: One Button ▾")
+        end)
+        plugin._inBookGroup = saved_group
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("a chat about where things stand names it, not an entry called Unknown (B1043)", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    data.current_state = { summary = "The salt is rising." }
+    local b = browser(data, file)
+    local saved_dialogs, sent = package.loaded["koassistant.ui.dialogs"], nil
+    package.loaded["koassistant.ui.dialogs"] = { showChatGPTDialog = function(_ui, _text, config) sent = config end }
+    local ok, err = pcall(function()
+        ui.stack = {}
+        b:showItemDetail(data.current_state, "current_state", "Current State")
+        local page = ui:top()
+        ui:tap("Chat about this", page)
+        local note = sent.features._xray_context_prefix
+        TestRunner:assertTrue(note:find('The following is the "Current State" section from the X-Ray of this book',
+            1, true) ~= nil, note)
+        TestRunner:assertTrue(not note:find("Unknown", 1, true), note)
+        -- the same for words selected on the page
+        local where = require("koassistant.ui.window_chat").where(page.describe_window())
+        TestRunner:assertEqual(where, 'the "Current State" section of the X-Ray of this book')
+        -- an entry's words are as they were
+        b:showItemDetail(entry(data, "characters", "Gil Rook"), "characters", "Gil Rook")
+        ui:tap("Chat about this", ui:top())
+        note = sent.features._xray_context_prefix
+        TestRunner:assertTrue(note:find('The following is the X-Ray entry for "Gil Rook"', 1, true) ~= nil, note)
+        TestRunner:assertEqual(require("koassistant.ui.window_chat").where(ui:top().describe_window()),
+            'the X-Ray entry for "Gil Rook" (characters) of this book')
+    end)
+    package.loaded["koassistant.ui.dialogs"] = saved_dialogs
     if not ok then error(err, 0) end
 end)
 

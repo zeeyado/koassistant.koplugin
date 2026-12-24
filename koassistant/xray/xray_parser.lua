@@ -4768,6 +4768,21 @@ local APPEND_CATEGORIES = {
     argument_development = true,
 }
 
+--- What the entries of a list are, for what can be done with one:
+---   "entry"   somebody or something with a name (a person, a place, a term, an
+---             idea, an argument): it can go by other names, be joined with
+---             another entry, be known to the group's other books
+---   "event"   a step of the story or of the argument: its title says what
+---             happened, nobody is called by it
+---   "status"  where things stand, or how it ended: one block, with no name
+--- @param category_key string
+--- @return string
+function XrayParser.kindOf(category_key)
+    if SINGLETON_CATEGORIES[category_key] then return "status" end
+    if APPEND_CATEGORIES[category_key] then return "event" end
+    return "entry"
+end
+
 --- Merge cross-book background entries (arrays of { source, text }): an
 --- addition REPLACES an existing entry from the same source (re-merging an
 --- updated book never duplicates) and appends otherwise. Returns a NEW array,

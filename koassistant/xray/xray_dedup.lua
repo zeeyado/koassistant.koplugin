@@ -40,16 +40,11 @@ XrayDedup.API_PARAMS = { temperature = 0.7, max_tokens = 8192 }
 -- resolving pairs frees slots on the next scan)
 XrayDedup.MAX_PAIRS = 30
 
--- Event/phrase and singleton categories: their "names" are descriptive
+-- Events and the status block are left out: their "names" are descriptive
 -- sentences, not entity identifiers — pair proposals there are noise
-local SCAN_EXCLUDED = {
-    timeline = true,
-    argument_development = true,
-    reader_engagement = true,
-    conclusion = true,
-    current_state = true,
-    current_position = true,
-}
+local function takes(cat_key)
+    return require("koassistant.xray.xray_parser").kindOf(cat_key) == "entry"
+end
 
 -- Contained-name heuristic ("Jack" ⊂ "Jack Torrance") only where names are
 -- proper nouns; concept/term categories legitimately nest ("inflation" vs
@@ -196,7 +191,7 @@ function XrayDedup.findDuplicates(data, never_pairs)
     local results = {}
     local truncated = false
     for _idx, cat in ipairs(XrayParser.getCategories(data or {})) do
-        if not SCAN_EXCLUDED[cat.key] and type(cat.items) == "table" and #cat.items > 1 then
+        if takes(cat.key) and type(cat.items) == "table" and #cat.items > 1 then
             local infos = {}
             for i, item in ipairs(cat.items) do
                 local raw = rawName(item)
@@ -325,7 +320,7 @@ function XrayDedup.findCarriedMatches(data, never_pairs)
         rows[#rows + 1] = row
     end
     for _idx, cat in ipairs(XrayParser.getCategories(data)) do
-        if not SCAN_EXCLUDED[cat.key] and type(cat.items) == "table" then
+        if takes(cat.key) and type(cat.items) == "table" then
             for _i, item in ipairs(cat.items) do
                 local name = type(item) == "table" and rawName(item) or nil
                 -- The link addresses the entry by the name its page shows
@@ -1286,7 +1281,7 @@ function XrayDedup.startFlow(opts)
         end
         local cats = {}
         for _idx, cat in ipairs(XrayParser.getCategories(res.data or {})) do
-            if not SCAN_EXCLUDED[cat.key] and type(cat.items) == "table" then
+            if takes(cat.key) and type(cat.items) == "table" then
                 local named = 0
                 for _i, item in ipairs(cat.items) do
                     if rawName(item) then named = named + 1 end
