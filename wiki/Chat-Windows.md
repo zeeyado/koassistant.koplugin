@@ -168,7 +168,7 @@ While [spoiler protection](Spoiler-Protection#the-models-thinking) is on for the
 
 **When an answer breaks off**, because the connection is lost or the provider stops with an error of its own, what had arrived stays: the window opens with it, and a line under it says that the response was interrupted, and by what. Ask for the rest in a reply (the AI sees what it had already written), or send your question again. A half answer, one you ended with **Stop** included, is never saved as a book's result, such as a Recap or an X-Ray: a notice says so, and an earlier one stays.
 
-**With streaming off**, a notice names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. Tap it to cancel. A page button does nothing meanwhile.
+**With streaming off**, a small window names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. It has **Stop** and **Background** ([Background tasks](#background-tasks)). A dictionary lookup, or an answer for the [Minimal Popup](#minimal-popup), shows a notice instead: tap it to cancel; a page button does nothing meanwhile.
 
 **Settings → Chat & Export Settings → Streaming**:
 

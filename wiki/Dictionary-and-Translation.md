@@ -96,7 +96,7 @@ The **Ctx** button in the dictionary window turns context on or off for one look
 
 ### Show Excerpt
 
-**Settings → Dictionary Settings → Show Excerpt** (off by default; also on the gear menu of the dictionary windows) opens the answer with a short excerpt of the text around the word, the word in bold. It is for display only: nothing extra is sent, and it appears only for lookups that sent context (Ctx on). In the full chat window, **More… → Hide Quote** hides it.
+**Settings → Dictionary Settings → Show Excerpt** (off by default; also on the gear menu of the dictionary windows) opens the answer with a short excerpt of the text around the word, the word in bold. It is for display only: nothing extra is sent, and it appears only for lookups that sent context (Ctx on). In the full chat window, **Hide Quote** in the gear menu hides it.
 
 ### The text after the word
 
@@ -404,7 +404,7 @@ With the row on, the menu of the **+** holds the popup's switches and settings a
 
 Dictionary lookups are **not auto-saved** by default (**Disable Auto-save for Dictionary** is on), so single-word lookups do not clutter your chat history.
 
-- **Auto-save off** (the default): to keep a lookup, or to ask more about it, tap **→ Chat** in the dictionary window (compact or full-size). The full chat window opens with an active **Save** button that saves to the current document, and you can ask follow-up questions there, for example about etymology or usage patterns.
+- **Auto-save off** (the default): to keep a lookup, or to ask more about it, tap **→ Chat** in the dictionary window (compact or full-size). The full chat window opens. **Save**, under its **More…**, keeps the chat with the current document, and you can ask follow-up questions there, for example about etymology or usage patterns.
 - **Auto-save on** (turn the row off): dictionary chats follow your general chat saving settings, **Auto-save All Chats** or **Auto-save Continued Chats** ([Conversations, Notebooks and Export](Conversations-Notebooks-and-Export#auto-save)).
 
 Translations work the same way with **Settings → Translate Settings → Disable Auto-Save for Translate** (on by default): save one through **→ Chat**.

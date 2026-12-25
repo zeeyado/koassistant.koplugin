@@ -106,7 +106,7 @@ Notebooks are cumulative (new entries append), portable (plain `.md`), migrated 
 
 ## Tags, starring and pinning
 
-**Tags** are plain labels: no context attached, added or removed at any time, several per chat. Add them with the chat window's **#** button or a chat's **Tags** option in Chat History; browse by tag from Chat History's ☰ menu.
+**Tags** are plain labels: no context attached, added or removed at any time, several per chat. Add them with **# Tags** under the chat window's **More…**, or with a chat's **Tags** option in Chat History; browse by tag from Chat History's ☰ menu.
 
 **Starring** marks a whole conversation worth coming back to: a ★ prefix, and a place in the Starred folder at the top of Chat History. A starred chat stays an ordinary chat you can continue.
 
@@ -128,7 +128,7 @@ Chats sit in three places: **book chats** next to the book, in the `.sdr` folder
 
 ## Related
 
-- [Chat Windows](Chat-Windows): the Reply, Notebook and Save buttons, and Export under More….
+- [Chat Windows](Chat-Windows): the Reply and Notebook buttons, and Save and Export under More….
 - [Artifacts and Caching](Artifacts-and-Caching): pinned responses beside the generated artifacts.
 - [Privacy and Data](Privacy-and-Data): whether a notebook may be sent to the AI.
 - [Backups and Updates](Backups-and-Updates): backing chats up, the data indexes.

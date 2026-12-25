@@ -362,6 +362,43 @@ TestRunner:test("every 'Settings → …' path in the wiki is a path of the KOAs
     TestRunner:assertEqual(table.concat(problems, "\n      "), "", "menu paths")
 end)
 
+-- What says how a window shows its text is in the gear menu and never under
+-- More… (WindowButtons.IN_GEAR); the wiki has said otherwise. Each such row by
+-- the words a reader sees: its name on the list of buttons, the other word of
+-- a Show / Hide pair, and "View: …", as the gear has the Markdown switch.
+TestRunner:test("no page puts a row of the gear menu under More…", function()
+    local WindowButtons = require("koassistant.ui.window_buttons")
+    local gear = { "View:" }
+    for id in pairs(WindowButtons.IN_GEAR) do
+        for name in (WindowButtons.words(id) .. " / "):gmatch("(.-) / ") do
+            gear[#gear + 1] = name
+            local verb, rest = name:match("^(%a+)( .*)$")
+            local other = verb == "Hide" and "Show" or verb == "Show" and "Hide"
+            if other then gear[#gear + 1] = other .. rest end
+        end
+    end
+    TestRunner:assertTrue(#gear >= 7, "the gear's rows have names: " .. table.concat(gear, ", "))
+    local problems, seen = {}, 0
+    local function look(where, text)
+        for at, row in text:gmatch("()More…%*?%*? → %*?%*?([^\n]*)") do
+            seen = seen + 1
+            for _idx, name in ipairs(gear) do
+                if row:sub(1, #name) == name then
+                    local line_no = select(2, text:sub(1, at):gsub("\n", "")) + 1
+                    problems[#problems + 1] = string.format("%s:%d: '%s' is a row of the gear menu", where, line_no, name)
+                end
+            end
+        end
+    end
+    for _idx, name in ipairs(pages) do
+        -- (a release's notes say what was so then)
+        if not name:match("^Release%-Notes") then look(name, page_text[name]) end
+    end
+    look("README", readme)
+    TestRunner:assertTrue(seen >= 5, "the pages name rows of More… (" .. seen .. ")")
+    TestRunner:assertEqual(table.concat(problems, "\n      "), "", "rows of the gear menu")
+end)
+
 TestRunner:test("every 'Settings → …' path in the README is a path of the KOAssistant menu", function()
     local problems = checkPaths("README.md", readme)
     TestRunner:assertEqual(table.concat(problems, "\n      "), "", "README menu paths")

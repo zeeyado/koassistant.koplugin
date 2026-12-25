@@ -489,6 +489,27 @@ function TestConstants:runAll()
         end
     end)
 
+    -- The emoji font draws every one of these as a black box, the only ones
+    -- among its line drawings; Constants.SIGNS has an icon for what they say
+    self:test("no sign is one of the arrow emojis", function()
+        local offenders, scanned = {}, 0
+        local handle = assert(io.popen("ls main.lua; find koassistant -name '*.lua'"))
+        for path in handle:lines() do
+            scanned = scanned + 1
+            local fh = assert(io.open(path, "r"))
+            local source = fh:read("*a")
+            fh:close()
+            for _idx, code in ipairs({ 0x1F500, 0x1F501, 0x1F502, 0x1F503, 0x1F504, 0x23E9, 0x23EA, 0x21A9 }) do
+                if source:find(utf8.char(code), 1, true) or source:lower():find("\\u{" .. ("%x"):format(code) .. "}", 1, true) then
+                    offenders[#offenders + 1] = ("%s: U+%X"):format(path, code)
+                end
+            end
+        end
+        handle:close()
+        self:assert(scanned > 20, "source listing failed (" .. scanned .. " files)")
+        self:assert(#offenders == 0, table.concat(offenders, ", "))
+    end)
+
     self:test("a page has one sign wherever it is named: the Settings menu, Quick Settings, Quick Actions", function()
         local fh = assert(io.open("main.lua", "r"))
         local source = fh:read("*a")

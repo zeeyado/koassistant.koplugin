@@ -487,12 +487,16 @@ end
 -- its interface with), standing where an emoji would and shown by the emojis'
 -- switches. The globe is the language's alone (Quick Settings had it on
 -- Translate and Dictionary too). `other_panel` = a tap swaps the panel for the
--- other one: Quick Settings' door to Quick Actions, and the one back.
+-- other one: Quick Settings' door to Quick Actions, and the one back. `follows`
+-- = a group that keeps in step with a folder or a collection. (The emojis of
+-- arrows are all black boxes.)
 Constants.SIGNS = {
     translate = "\u{ECC9}",
     bypass = "\u{EDD0}",
     continue_chat = "\u{EC4C}",
     other_panel = "\u{EB55}",
+    follows = "\u{EBE5}",
+    restore_point = "\u{E76E}",
 }
 -- An icon of that font stands in a narrower cell than an emoji (0.946 of the
 -- letter size against 1.270), each in the middle of its own. With a thin space

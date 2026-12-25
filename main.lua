@@ -25308,7 +25308,7 @@ function AskGPT:showRestoreBackupDialog()
 
     if backup.is_restore_point then
       local enable_emoji = self.configuration.features.enable_emoji_icons == true
-      backup_info = Constants.getEmojiText("🔄", backup_info, enable_emoji) .. " (" .. _("Restore Point") .. ")"
+      backup_info = Constants.getEmojiText(Constants.SIGNS.restore_point, backup_info, enable_emoji) .. " (" .. _("Restore Point") .. ")"
     end
 
     table.insert(buttons, {
@@ -25735,7 +25735,7 @@ function AskGPT:showBackupListDialog()
 
     if backup.is_restore_point then
       local enable_emoji = self.configuration.features.enable_emoji_icons == true
-      backup_info = Constants.getEmojiText("🔄", backup_info, enable_emoji)
+      backup_info = Constants.getEmojiText(Constants.SIGNS.restore_point, backup_info, enable_emoji)
     end
 
     table.insert(buttons, {

@@ -250,7 +250,7 @@ local function hubBuild(ctx)
     ctx.new_books = ctx.new_books or {}
     if follow then
         items[#items + 1] = {
-            text = E("\u{1F504}", sync().label(follow) .. "\u{2026}", em),
+            text = E(Constants.SIGNS.follows, sync().label(follow) .. "\u{2026}", em),
             mandatory = away and _("not there now") or nil,
             callback = function() GroupsUI.showSyncDialog(ctx.group_id, flow_opts) end,
         }
