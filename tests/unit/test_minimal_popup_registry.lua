@@ -68,5 +68,18 @@ TestRunner:test("non-table garbage falls back to defaults", function()
         "string value treated as never-customized")
 end)
 
+TestRunner:test("the actions on a picture of the page have a list of their own", function()
+    TestRunner:assertTrue(Constants.resolvePicturePopupActions(nil)["read_as_text"], "Read as Text as shipped")
+    TestRunner:assertEqual(count(Constants.resolvePicturePopupActions({})), 0, "taken off stays off")
+    TestRunner:assertEqual(count(Constants.resolvePicturePopupActions({ "explain_figure" })), 1)
+    -- a reader's list of the others from before it came has it too, and theirs is untouched
+    TestRunner:assertTrue(Constants.answersInPopup({ minimal_popup_actions = { "translate" } }, "read_as_text"))
+    TestRunner:assertFalse(Constants.answersInPopup({ picture_popup_actions = {} }, "read_as_text"))
+    TestRunner:assertTrue(Constants.answersInPopup({ picture_popup_actions = {} }, "translate"))
+    -- the selection menu follows the others' list: a text in a window has no picture
+    local list = table.concat((Constants.resolveSelectionMenuList(nil, nil)), ",")
+    TestRunner:assertEqual(list, "translate,quick_define,quick_explain")
+end)
+
 local ok = TestRunner:summary()
 return ok

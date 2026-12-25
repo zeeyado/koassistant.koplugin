@@ -9,6 +9,7 @@ strokes the size of letters, set as words and lines, and where each word stands.
     page:atMost(60, 40)                              -- the sign for "at most"
     page:arabic(400, 40, { { 26, 14 }, { 30 } })     -- from the right: words of joined
                                                      -- groups so many pixels wide
+    page:printed("one", 400, 40)                     -- a line of real letter shapes
     page.at(x, y)                                    -- how dark a pixel is, 0 to 200
 
 A letter is 6 pixels wide and 12 high at `size` 1, with 2 pixels between two of them
@@ -131,6 +132,51 @@ function PrintPage:arabic(x, y, words, opts)
         row[i] = box
         x = x - (opts.space or 10)
     end
+    return row
+end
+
+-- The lines of tests/fixtures/arabic_print.txt by name: { w, h, row = the row its
+-- letters stand on, words, runs = { { x0, x1, y }, .. } }
+local printed
+
+local function readPrinted()
+    local dir = debug.getinfo(1, "S").source:match("@?(.*)[/\\][^/\\]+$") or "."
+    local lines, line = {}, nil
+    for text in io.lines(dir .. "/../fixtures/arabic_print.txt") do
+        local name, w, h, row = text:match("^line (%S+) (%d+) (%d+) (%d+)$")
+        if name then
+            line = { w = tonumber(w), h = tonumber(h), row = tonumber(row), words = {}, runs = {}, y = 0 }
+            lines[name] = line
+        elseif text:match("^words ") then
+            for l, t, r, b in text:gmatch("(%-?%d+),(%-?%d+),(%-?%d+),(%-?%d+)") do
+                line.words[#line.words + 1] = { l = tonumber(l), t = tonumber(t), r = tonumber(r), b = tonumber(b) }
+            end
+        else
+            -- runs of white and black by turns, each a character counted from "0"
+            local x = 0
+            for white, black in text:gmatch("(.)(.)") do
+                x = x + white:byte() - 48
+                line.runs[#line.runs + 1] = { x, x + black:byte() - 49, line.y }
+                x = x + black:byte() - 48
+            end
+            line.y = line.y + 1
+        end
+    end
+    return lines
+end
+
+--- A line of real letter shapes, a letter about 17 pixels high in it: "one" to "four"
+--- in Arabic, set so tightly that a gap inside a word is as wide as a space;
+--- "contents" (two words, dots, a page number); "english" (three words).
+--- @param x number  its right edge ("english": its left one)
+--- @param y number  the row its letters stand on
+--- @return table  the words' boxes, the first one read first
+function PrintPage:printed(name, x, y)
+    printed = printed or readPrinted()
+    local line, row = printed[name], {}
+    local left, top = name == "english" and x or x - line.w + 1, y - line.row
+    for _idx, r in ipairs(line.runs) do self:fill(left + r[1], top + r[3], left + r[2], top + r[3]) end
+    for i, w in ipairs(line.words) do row[i] = { l = left + w.l, t = top + w.t, r = left + w.r, b = top + w.b } end
     return row
 end
 

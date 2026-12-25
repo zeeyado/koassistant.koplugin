@@ -301,6 +301,12 @@ Constants.DEFAULT_MINIMAL_POPUP_ACTIONS = {
     "translate", "quick_define", "quick_explain",
 }
 
+--- The actions made for a picture of the page (`picture_only`) whose answers arrive in
+--- the popup by default. They have a list of their own (features.picture_popup_actions,
+--- read as the one above): the selection menu follows the list above, where they have no
+--- business, and a reader who picked that list before these came has their default too.
+Constants.DEFAULT_PICTURE_POPUP_ACTIONS = { "read_as_text" }
+
 --- The Minimal Popup's view for a reader who never picked one: every answer of
 --- a listed action, a long one scrolling beside its selection. It was "short"
 --- (When it fits) until v0.26; migrations.lua moved the stored old default once.
@@ -331,6 +337,12 @@ function Constants.resolveMinimalPopupActions(saved)
     return set
 end
 
+--- The same for the actions on a picture of the page.
+--- @param saved table|nil features.picture_popup_actions
+function Constants.resolvePicturePopupActions(saved)
+    return Constants.resolveMinimalPopupActions(type(saved) == "table" and saved or Constants.DEFAULT_PICTURE_POPUP_ACTIONS)
+end
+
 --- THE rule whether an action's answers arrive in the Minimal Popup: the view
 --- is on and the action is on the popup's list. PURE. (What else a run needs
 --- to end there is the dispatch's own: a highlight action, no page
@@ -340,8 +352,9 @@ end
 --- @return boolean
 function Constants.answersInPopup(features, action_id)
     if action_id == nil or Constants.minimalPopupMode(features) == "off" then return false end
-    local saved = type(features) == "table" and features.minimal_popup_actions or nil
-    return Constants.resolveMinimalPopupActions(saved)[action_id] == true
+    local f = type(features) == "table" and features or {}
+    return Constants.resolveMinimalPopupActions(f.minimal_popup_actions)[action_id] == true
+        or Constants.resolvePicturePopupActions(f.picture_popup_actions)[action_id] == true
 end
 
 --- The actions whose saved answers go into a book's file for Anki (Highlight

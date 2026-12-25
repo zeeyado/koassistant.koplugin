@@ -123,7 +123,7 @@ TestRunner:test("a word in its lines: what stands in for it, and the note, as th
     local stand_in, headword = Pictures.standIn(r)
     TestRunner:assertEqual(stand_in, "[the word in the box in the attached picture]")
     TestRunner:assertEqual(headword, "[that word, as it is printed]")
-    TestRunner:assertEqual(Pictures.passageNote(r), "The reader picked a word of the book they are reading. "
+    TestRunner:assertEqual(Pictures.passageNote(r), "The reader picked a word of the text they are reading. "
         .. "The lines it stands in are attached as a picture, with a box drawn around it, and the word in the box is "
         .. "the passage this request speaks of. Read it as it is drawn: its words, tables, figures and formulas. "
         .. "If something in it cannot be read, say so and do not guess.")
@@ -135,7 +135,7 @@ TestRunner:test("each other pick by its name, with a box, with several, and with
         local r = pickedRecord(o)
         local stand_in, headword = Pictures.standIn(r)
         local note = Pictures.passageNote(r)
-        return stand_in .. " | " .. tostring(headword) .. " | " .. note:match("^The reader picked (.-) of the book")
+        return stand_in .. " | " .. tostring(headword) .. " | " .. note:match("^The reader picked (.-) of the text")
             .. " | " .. note:match("reading%. (.-) this request speaks of%.")
     end
     for _idx, case in ipairs({

@@ -252,11 +252,26 @@ TestRunner:test("the lines go where the text around a selection would, and as ma
     TestRunner:assertEqual(linesOf(explain, { highlight_context_mode = "characters", highlight_context_chars = 5000 }), "8/8", "eight at most")
     TestRunner:assertEqual(linesOf(explain, {}, nil, { koassistant_book_highlight_context = "none" }), "itself", "the book's own")
     TestRunner:assertEqual(linesOf(explain, { _highlight_context_active = "none" }), "itself", "the run's own")
-    -- an action that wants none, and Translate, whose own switch decides
-    TestRunner:assertEqual(linesOf({ id = "x", context = "highlight", prompt = "p", use_surrounding_context = false }, {}), "itself")
-    local translate = Actions.getById("translate")
-    TestRunner:assertEqual(linesOf(translate, {}), "itself")
-    TestRunner:assertEqual(linesOf(translate, { translate_use_context = true }), "2/2")
+end)
+
+TestRunner:test("a word goes in its lines for every action while Surrounding Context is on: it is read right far more often", function()
+    local translate, read = Actions.getById("translate"), Actions.getById("read_as_text")
+    local none = { id = "x", context = "highlight", prompt = "p", use_surrounding_context = false }
+    for _i, action in ipairs({ translate, read, none }) do
+        TestRunner:assertEqual(linesOf(action, {}), "2/2", action.id)
+        TestRunner:assertEqual(linesOf(action, {}, { unit = false, words = 3 }), "2/2", action.id .. ": a few words")
+        TestRunner:assertEqual(linesOf(action, { highlight_context_mode = "none" }), "itself", action.id .. ": off")
+        TestRunner:assertEqual(linesOf(action, {}, nil, { koassistant_book_highlight_context = "none" }), "itself", action.id .. ": off for the book")
+        TestRunner:assertEqual(linesOf(action, { _highlight_context_active = "none" }), "itself", action.id .. ": off for the run")
+        -- (as many as the reading needs, not what the setting would send as context)
+        TestRunner:assertEqual(linesOf(action, { highlight_context_mode = "paragraph" }), "2/2", action.id)
+        -- what is long enough to be read by itself goes by the action's own rule
+        TestRunner:assertEqual(linesOf(action, {}, { unit = "line", words = 9 }), "itself", action.id .. ": a line")
+        TestRunner:assertEqual(linesOf(action, {}, { unit = "paragraph", words = 60 }), "itself", action.id .. ": a paragraph")
+    end
+    TestRunner:assertEqual(linesOf(translate, { translate_use_context = true }, { unit = "line", words = 9 }), "2/2", "Translate with its context on")
+    TestRunner:assertEqual(linesOf(translate, { translate_use_context = true, highlight_context_mode = "paragraph" }), "8/8")
+    TestRunner:assertEqual(linesOf(translate, { spoiler_context_limit = "selection" }), "2/nil", "nothing after it, where that is the reader's limit")
 end)
 
 TestRunner:test("a dictionary goes by its own setting, and by its window's Ctx button", function()
@@ -583,7 +598,7 @@ TestRunner:test("the picture goes with the message that speaks of it, once", fun
     local msg = sent_messages[with[1]]
     TestRunner:assertEqual(#msg.pictures, 1)
     TestRunner:assertEqual(msg.pictures[1].id, r.id)
-    has(msg.content, "The reader picked a part of a page of the book they are reading.")
+    has(msg.content, "The reader picked a part of a page of the text they are reading.")
     has(msg.content, Pictures.STAND_IN, "the prompt speaks of it")
     hasNot(msg.content, "Picture: part of page 12", "not by the reader's name for it")
     hasNot(msg.content, "Selected text", "and no text is claimed")
@@ -724,7 +739,7 @@ TestRunner:test("an attached picture rides in a message of its own after the act
     TestRunner:assertEqual(sent, 1)
     local last = sent_messages[#sent_messages]
     TestRunner:assertEqual(last.pictures and last.pictures[1].id, r.id)
-    has(last.content, "[Attached as a picture: a whole page of the book the reader is reading]")
+    has(last.content, "[Attached as a picture: a whole page of the text the reader is reading]")
     local all = {}
     for _i, m in ipairs(sent_messages) do all[#all + 1] = m.content end
     has(table.concat(all, "\n"), "a passage of words", "the passage is still the words")
@@ -876,6 +891,23 @@ TestRunner:test("Translate on a picture is a model's work, whoever translates wo
     run(Actions.getById("translate"), (onPicture({ translate_engine = "google" })))
     TestRunner:assertEqual(sent, 1, "a request to the model")
     TestRunner:assertEqual(sent_config and sent_config.provider, "anthropic")
+end)
+
+TestRunner:test("Read as Text answers in the popup as shipped, whatever list the reader made for the others; a whole page has its window", function()
+    reset({ _picture_notice_seen = true })
+    local read = Actions.getById("read_as_text")
+    local function inPopup(action, kind, more)
+        run(action, (onPicture(more, kind)))
+        TestRunner:assertEqual(sent, 1, action.id .. " " .. kind)
+        return sent_config.features._minimal_popup_eligible == true
+    end
+    TestRunner:assertTrue(inPopup(read, "area"))
+    TestRunner:assertTrue(inPopup(read, "area", { minimal_popup_actions = { "translate" } }), "a list made before it came")
+    TestRunner:assertFalse(inPopup(read, "area", { picture_popup_actions = {} }), "the reader took it off")
+    TestRunner:assertFalse(inPopup(read, "area", { minimal_popup_mode = "off" }), "the view is off")
+    TestRunner:assertFalse(inPopup(read, "page"), "all of a page")
+    TestRunner:assertFalse(inPopup(Actions.getById("explain_figure"), "area"), "Explain Figure in its window")
+    TestRunner:assertTrue(inPopup(Actions.getById("explain_figure"), "area", { picture_popup_actions = { "explain_figure" } }))
 end)
 
 TestRunner:test("a whole page's translation opens the translate window, a part's may stay in the popup", function()
@@ -1455,8 +1487,7 @@ TestRunner:test("KOReader's dictionary and the X-Ray get the word as text: one s
         TestRunner:assertEqual(picker.closed, 1)
         TestRunner:assertEqual(reading.action.text, "Open KOReader's dictionary", "the question names what was tapped")
         TestRunner:assertTrue(reading.asks and reading.picture.record == record and Pictures.has(record))
-        TestRunner:assertEqual(reading.action.use_surrounding_context, nil, "its lines go as for any action")
-        TestRunner:assertEqual(Actions.getById("read_as_text").use_surrounding_context, false, "Read as Text itself keeps to what was picked")
+        TestRunner:assertEqual(reading.action.id, "read_as_text")
         TestRunner:assertTrue(reading.action.whole_answer, "half a word is no word to look up: Stop cancels")
         TestRunner:assertEqual(Actions.getById("read_as_text").whole_answer, nil, "Read as Text itself keeps what had come")
         -- (as models write a word: with the mark that touches it)
@@ -1721,7 +1752,7 @@ TestRunner:test("what is attached goes on the record of the chat it goes to", fu
         { type = "note", text = "typed" },
     })
     has(text, "NOTES") has(text, "typed")
-    has(text, "[Attached as a picture: a part of a page of the book the reader is reading]")
+    has(text, "[Attached as a picture: a part of a page of the text the reader is reading]")
     TestRunner:assertEqual(#pictures, 1)
     TestRunner:assertEqual(table.concat(kinds, ","), "notebook,nearby_text")
     TestRunner:assertEqual((Attachments.buildMessage({})), nil)

@@ -2403,13 +2403,13 @@ local SettingsSchema = {
                     type = "submenu",
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
-                        local set = Constants.resolveMinimalPopupActions(f.minimal_popup_actions)
                         local n = 0
-                        for _k in pairs(set) do n = n + 1 end
+                        for _k in pairs(Constants.resolveMinimalPopupActions(f.minimal_popup_actions)) do n = n + 1 end
+                        for _k in pairs(Constants.resolvePicturePopupActions(f.picture_popup_actions)) do n = n + 1 end
                         return T(_("Actions Using Minimal Popup: %1"), n)
                     end,
                     callback = "buildMinimalPopupActionsMenu",
-                    help_text = _("Which highlight actions open in the minimal popup. Translate, Quick Define and Quick Explain by default."),
+                    help_text = _("Which highlight actions open in the minimal popup. Translate, Quick Define and Quick Explain by default, and Read as Text for a part of the page picked with Select from Page."),
                 },
             },
         },

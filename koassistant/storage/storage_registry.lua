@@ -108,6 +108,7 @@ Registry.SETTINGS_SUBKEYS = {
         "session_chips", "_dismissed_session_chips",
         "_dismissed_gesture_actions",                        -- top-level (see TOPLEVEL_SUBKEYS): the gesture defaults the reader removed (B581)
         "minimal_popup_actions",
+        "picture_popup_actions",    -- the same for the actions made for a picture of the page (nil = Read as Text; B1098)
         "action_sources",           -- what a tap on a passage's action takes of the book, for all books: { [action's key] = value } (a table, never none; B202, koassistant/ui/kept_source.lua)
         "auto_note_actions",        -- the actions whose answers are saved as a note automatically (none unless ticked; B722)
         "anki_export_actions",      -- the actions whose saved answers go into a book's file for Anki (nil = the defaults; B722)

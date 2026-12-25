@@ -619,7 +619,13 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
         and opener:find("self_ref:_minimalPopupActionRows(redraw)", 1, true) ~= nil, "whose own rows are the popup's actions")
     local tiles = main:match("function AskGPT:_minimalPopupActionRows%(redraw%)(.-)\nend\n")
     TestRunner:assertTrue(tiles ~= nil and tiles:find("ButtonDialog", 1, true) == nil, "which build no dialog of their own")
-    TestRunner:assertTrue(tiles:find("_toggleMinimalPopupAction", 1, true) ~= nil, "a tile flips its action")
+    TestRunner:assertTrue(tiles:find("_toggleActionList(entry.key, action_id)", 1, true) ~= nil, "a tile flips its action")
+    -- the tiles and the Settings screen's list are one list, the actions on a picture of the page at its end
+    local list = main:match("function AskGPT:_tickableActions%(key%)(.-)\nend\n")
+    TestRunner:assertTrue(tiles:find('self:_tickableActions("minimal_popup_actions")', 1, true) ~= nil
+        and main:match("function AskGPT:_actionListMenu%(key%)(.-)\nend\n"):find("self:_tickableActions(key)", 1, true) ~= nil)
+    TestRunner:assertTrue(list:find('key == "minimal_popup_actions"', 1, true) ~= nil
+        and list:find('getPictureActions()', 1, true) ~= nil and list:find('key = "picture_popup_actions"', 1, true) ~= nil)
     local _q, shows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.show%(', "")
     TestRunner:assertEqual(shows, 1, "a panel is shown from one place in main.lua")
     local _s, help_rows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.helpRow%(', "")

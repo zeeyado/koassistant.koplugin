@@ -1069,6 +1069,16 @@ local function runSelectionButtonsTests()
         TestRunner:assertEqual(Actions.getById("selection_chat").text, "Chat/Action")
         TestRunner:assertEqual(Actions.getById("add_to_notebook").text, "Add to Notebook")
     end)
+
+    TestRunner:test("the actions made for a picture of the page are in no list of actions; who is about them asks for them", function()
+        local service = createService({})
+        local names = {}
+        for i, action in ipairs(service:getPictureActions()) do names[i] = action.id end
+        TestRunner:assertEqual(table.concat(names, ","), "explain_figure,read_as_text", "by name")
+        for _i, action in ipairs(service:getAllActions("highlight", true, true)) do
+            TestRunner:assertTrue(not action.picture_only, action.id)
+        end
+    end)
 end
 
 -- Quick Answer on or off from the highlight menu (B1051) is the quick_switch

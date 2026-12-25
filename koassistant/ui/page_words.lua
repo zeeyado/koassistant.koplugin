@@ -6,8 +6,9 @@ some files say the wrong thing.
 How it reads: the ink is joined into pieces (a letter, a dot, a group of joined
 Arabic letters), the pieces that are no print are left out (a border, a rule, a
 photograph), the rows where print is densest are followed across the page (a line;
-it may run aslant), and each line is cut where the gaps are wide. Arabic has gaps
-inside its words, so what is wide is worked out from the page's own gaps.
+it may run aslant), and each line is cut where the gaps are wide: how wide that is
+is worked out from the page's own gaps. Arabic has gaps inside its words, often as
+wide as its spaces: there the letters beside a gap say it (arabic_print.lua).
 
 The picture (`ink`) is page_ink.lua's: { w, h, at = function(x, y) -> how dark a
 pixel is, 0 (the paper) to 255 }. A letter should be about a dozen pixels high in
@@ -30,6 +31,8 @@ Pure: no KOReader requires.
 
 @module koassistant.ui.page_words
 ]]
+
+local ArabicPrint = require("koassistant.ui.arabic_print")
 
 local PageWords = {}
 
@@ -271,7 +274,10 @@ local function gridOf(runs, letter)
     local stride = strips + 1
     local sums, inked, drawn = {}, {}, {}
     for i = 0, h * stride + strips do sums[i] = 0 end
-    for c = -3, cells + 3 do inked[c], drawn[c] = {}, {} end
+    -- (a few empty cells all around: who looks beside a cell need not ask for the edge)
+    local wide = strips + 8
+    for i = 0, (cells + 6) * wide do inked[i] = 0 end
+    for c = 0, cells do drawn[c] = {} end
     local x0, x1, piece, row = runs.x0, runs.x1, runs.piece, runs.row
     for i = 1, runs.n do
         local print = piece[i].print
@@ -281,7 +287,7 @@ local function gridOf(runs, letter)
                 local from, to = max(x0[i], s * strip), min(x1[i], (s + 1) * strip - 1)
                 if print then
                     sums[base + s + 1] = sums[base + s + 1] + to - from + 1
-                    inked[c][s + 1] = true
+                    inked[(c + 3) * wide + s + 5] = 1
                 else
                     drawn[c][s + 1] = (drawn[c][s + 1] or 0) + to - from + 1
                 end
@@ -292,31 +298,38 @@ local function gridOf(runs, letter)
         local base = y * stride
         for s = 1, strips do sums[base + s] = sums[base + s] + sums[base + s - 1] end
     end
-    -- sums[y * stride + s]: the ink of a row in the strips up to s
+    -- how far the print around a cell goes on beside it, to the left and to the right, up
+    -- to paper that is white over about two lines; 0 = the cell stands in such paper
+    local from, to = {}, {}
+    for c = 0, cells - 1 do
+        local base, first, last = (c + 3) * wide + 4, 0, 0
+        for k = base + 1, base + strips do
+            local ink = inked[k] + inked[k - wide] + inked[k + wide] + inked[k - 2 * wide] + inked[k + 2 * wide]
+            first = ink > 0 and (first > 0 and first or k - base) or 0
+            from[k] = first
+        end
+        for k = base + strips, base + 1, -1 do
+            last = from[k] > 0 and (last > 0 and last or k - base) or 0
+            to[k] = last
+        end
+    end
+    -- sums[y * stride + s]: the ink of a row in the strips up to s;
+    -- inked, from, to[(c + 3) * wide + 4 + s]: of cell c in strip s
     return { strip = strip, cell = cell, strips = strips, cells = cells, stride = stride, sums = sums, inked = inked,
-        drawn = drawn, h = h }
-end
-
--- Whether a strip is white over about two lines around a cell
-local function whiteAt(grid, s, c)
-    local inked = grid.inked
-    return not (inked[c][s] or inked[c - 1][s] or inked[c + 1][s] or inked[c - 2][s] or inked[c + 2][s])
+        from = from, to = to, wide = wide, drawn = drawn, h = h }
 end
 
 -- Whether a strip is the white space between two columns there: print on both its
 -- sides in the lines above and below as well
 local function betweenColumns(grid, s, c)
-    local seen = 0
+    local seen, inked, wide = 0, grid.inked, grid.wide
     for _idx, step in ipairs({ -1, 1 }) do
         local at = c + step
-        while at >= 0 and at < grid.cells and abs(at - c) <= 14 and not grid.inked[at][s] do
-            local left, right = false, false
-            for off = 1, 4 do
-                left = left or grid.inked[at][s - off]
-                right = right or grid.inked[at][s + off]
-            end
-            if left and right then seen = seen + 1 end
-            at = at + step
+        local k = (at + 3) * wide + 4 + s
+        while at >= 0 and at < grid.cells and abs(at - c) <= 14 and inked[k] == 0 do
+            if inked[k - 1] + inked[k - 2] + inked[k - 3] + inked[k - 4] > 0
+                and inked[k + 1] + inked[k + 2] + inked[k + 3] + inked[k + 4] > 0 then seen = seen + 1 end
+            at, k = at + step, k + step * wide
         end
     end
     return seen >= 7
@@ -330,29 +343,28 @@ local function peaksOf(grid, letter)
     local h, strips, stride, sums, cell = grid.h, grid.strips, grid.stride, grid.sums, grid.cell
     local reach = max(1, floor(letter * 5 / grid.strip + 0.5))
     local half = max(1, floor(letter * 0.45))
-    local peaks, raw = {}, {}
+    -- raw[y + over]: how dense row y is, with white rows over and under the page
+    local peaks, raw, over = {}, {}, half + 1
+    for i = 0, h + 2 * over do raw[i] = 0 end
     for s = 1, strips do
-        local c, a, b = -1, 1, 0
-        for y = 0, h - 1 do
-            if floor(y / cell) ~= c then
-                c = floor(y / cell)
-                a, b = s, s
-                if whiteAt(grid, s, c) then
-                    a, b = 1, 0
-                else
-                    while a > 1 and s - a < reach and not whiteAt(grid, a - 1, c) do a = a - 1 end
-                    while b < strips and b - s < reach and not whiteAt(grid, b + 1, c) do b = b + 1 end
-                end
+        for c = 0, grid.cells - 1 do
+            local k = (c + 3) * grid.wide + 4 + s
+            local top, bottom = c * cell, min(h, (c + 1) * cell) - 1
+            if grid.from[k] == 0 then
+                for y = top, bottom do raw[y + over] = 0 end
+            else
+                local a, b = max(grid.from[k], s - reach) - 1, min(grid.to[k], s + reach)
+                local whole = (b - a) * grid.strip
+                for y = top, bottom do raw[y + over] = (sums[y * stride + b] - sums[y * stride + a]) / whole end
             end
-            raw[y] = b >= a and (sums[y * stride + b] - sums[y * stride + a - 1]) / ((b - a + 1) * grid.strip) or 0
         end
         -- smoothed over about a letter's height, and its peaks: up and down count
         -- where they are a good part of what is there
         local list, sum = {}, 0
-        for y = 0, half - 1 do sum = sum + (raw[y] or 0) end
+        for y = 0, half - 1 do sum = sum + raw[y + over] end
         local rising, best, at, low, low_at = true, 0, nil, 0, 0
         for y = 0, h - 1 do
-            sum = sum + (y + half < h and raw[y + half] or 0) - (y - half - 1 >= 0 and raw[y - half - 1] or 0)
+            sum = sum + raw[y + half + over] - raw[y - half - 1 + over]
             local v = sum / (2 * half + 1)
             if rising then
                 if v > best then best, at = v, y end
@@ -513,9 +525,10 @@ end
 
 -- A line's letters from left to right, those that stand over each other together:
 -- { l, r = from where to where in the rows of the letters, out_l, out_r = the same
--- with the tails under those rows, gap = the white before it, bare = the same
--- between the letters alone, in letter heights }. Vowel marks over and under the
--- line reach across the spaces, and so does the arm of a kaf: they are out.
+-- with the tails under those rows, t, b = its rows with those, of = its pieces, gap =
+-- the white before it, bare = the same between the letters alone, in letter heights }.
+-- Vowel marks over and under the line reach across the spaces, and so does the arm of
+-- a kaf: they are out.
 local function lettersOf(line, runs, grid)
     local x0, x1, row, piece = runs.x0, runs.x1, runs.row, runs.piece
     local around, under = line.letter * 0.55, line.letter * 1.1
@@ -526,10 +539,11 @@ local function lettersOf(line, runs, grid)
         if off >= -around and off <= under then
             local p = ends[piece[i]]
             if not p then
-                p = { out_l = x0[i], out_r = x1[i] }
+                p = { out_l = x0[i], out_r = x1[i], t = row[i], b = row[i], of = { piece[i] } }
                 ends[piece[i]] = p
             end
             p.out_l, p.out_r = min(p.out_l, x0[i]), max(p.out_r, x1[i])
+            p.t, p.b = min(p.t, row[i]), max(p.b, row[i])
             if off <= around then
                 if not p.l then stands[#stands + 1] = p end
                 p.l, p.r = min(p.l or x0[i], x0[i]), max(p.r or x1[i], x1[i])
@@ -542,6 +556,8 @@ local function lettersOf(line, runs, grid)
         local last = letters[#letters]
         if last and p.l <= last.r + 1 then
             last.r, last.out_l, last.out_r = max(last.r, p.r), min(last.out_l, p.out_l), max(last.out_r, p.out_r)
+            last.t, last.b = min(last.t, p.t), max(last.b, p.b)
+            last.of[#last.of + 1] = p.of[1]
         else
             letters[#letters + 1] = p
         end
@@ -613,22 +629,30 @@ local function wideIn(line, cut)
     return at
 end
 
--- A line's words: { l, t, r, b } from left to right
-local function wordsOf(line, runs, cut)
+-- A line's words: { l, t, r, b } from left to right. ends = before which letters one
+-- ends, where that is known; without it the widths of the gaps say it.
+local function wordsOf(line, runs, cut, ends)
     local words = {}
     for i, p in ipairs(line.letters) do
-        -- (a tail may reach under the next word: the letters themselves are then
-        -- far apart, further than a tail inside a word sets them)
-        if i == 1 or p.gap >= cut or p.bare >= cut * 1.5 then
-            words[#words + 1] = { l = p.out_l, r = p.out_r, letters = 1 }
+        local begins = i == 1
+        if ends then
+            begins = begins or ends[i]
+        else
+            -- (a tail may reach under the next word: the letters themselves are then
+            -- far apart, further than a tail inside a word sets them)
+            begins = begins or p.gap >= cut or p.bare >= cut * 1.5
+        end
+        if begins then
+            words[#words + 1] = { l = p.out_l, t = p.t, r = p.out_r, b = p.b, letters = 1 }
         else
             local w = words[#words]
             w.l, w.r, w.letters = min(w.l, p.out_l), max(w.r, p.out_r), w.letters + 1
+            w.t, w.b = min(w.t, p.t), max(w.b, p.b)
         end
     end
     -- everything of the line belongs to a word: its marks and dots over and under,
     -- a comma right behind it
-    local x0, x1, row, piece = runs.x0, runs.x1, runs.row, runs.piece
+    local x0, x1, row, read = runs.x0, runs.x1, runs.row, runs.read
     local beside = cut * line.letter
     for _idx, i in ipairs(line.runs) do
         local mid = (x0[i] + x1[i]) / 2
@@ -637,9 +661,9 @@ local function wordsOf(line, runs, cut)
             local d = mid < w.l and w.l - mid or mid > w.r and mid - w.r or 0
             if not far or d < far then word, far = w, d end
         end
-        if far <= beside then
-            piece[i].read = (piece[i].read or 0) + x1[i] - x0[i] + 1
-            word.t, word.b = min(word.t or row[i], row[i]), max(word.b or row[i], row[i])
+        read[i] = far <= beside
+        if read[i] then
+            word.t, word.b = min(word.t, row[i]), max(word.b, row[i])
             if far > 0 then word.l2, word.r2 = min(word.l2 or x0[i], x0[i]), max(word.r2 or x1[i], x1[i]) end
         end
     end
@@ -678,7 +702,7 @@ end
 -- What stands beside the text (a note in the margin, a column of a few lines) was
 -- followed as one line with it: cut where a wide gap ends at the edge at which the
 -- other lines around begin, or begins where they end.
-local function partAside(lines)
+local function partAside(lines, runs)
     local out = {}
     -- how many lines near a row begin (or end) at a column
     local function edgeAt(side, x, line)
@@ -709,6 +733,9 @@ local function partAside(lines)
                 for _k, p in ipairs(line.letters) do
                     if p.l >= part.l and p.r <= part.r then part.letters[#part.letters + 1] = p end
                 end
+                for _k, i in ipairs(line.runs) do
+                    if runs.x1[i] >= part.l and runs.x0[i] <= part.r then part.runs[#part.runs + 1] = i end
+                end
                 part.whole = line
                 out[#out + 1] = part
                 from = to
@@ -722,75 +749,55 @@ end
 -- Which way a line is read, and what is one paragraph
 --------------------------------------------------------------------------------
 
--- Whether a line is Arabic script, by its shape: letters joined into wide groups
--- that stand on one dark row (in Hindi and its kind they hang from it).
+-- line.mid = how far the middle of a line's ink is from its densest row, line.solid =
+-- how many letters it has: the dots that lead to a page number are none (p.dot)
 local function shapeOf(line, runs, strip)
-    local sum, squares, widest = 0, 0, 0
+    line.solid = 0
     for _idx, p in ipairs(line.letters) do
-        local w = p.r - p.l + 1
-        sum, squares, widest = sum + w, squares + w * w, max(widest, w)
+        p.dot = max(p.r - p.l, p.b - p.t) + 1 <= line.letter * 0.4
+        if not p.dot then line.solid = line.solid + 1 end
     end
-    line.joined, line.widest = squares / sum / line.letter, widest / line.letter
-    local by, most, at = {}, 0, 0
     local ink, offs = 0, 0
     for _idx, i in ipairs(line.whole and line.whole.runs or line.runs) do
         local s = floor((runs.x0[i] + runs.x1[i]) / 2 / strip) + 1
-        local off, dark = runs.row[i] - line[max(line.from, min(line.to, s))], runs.x1[i] - runs.x0[i] + 1
-        by[off] = (by[off] or 0) + dark
-        ink, offs = ink + dark, offs + off * dark
+        local dark = runs.x1[i] - runs.x0[i] + 1
+        ink, offs = ink + dark, offs + (runs.row[i] - line[max(line.from, min(line.to, s))]) * dark
     end
-    -- how far the middle of its ink is from its densest row
     line.mid = offs / ink
-    for off, dark in pairs(by) do
-        if dark > most or dark == most and off < at then most, at = dark, off end
-    end
-    line.stands = at / line.letter > -0.2
 end
 
-local function directions(lines, hint)
-    local joined, stands = {}, {}
+-- Which way each line is read, by what its letters say (script = arabic_print.lua's,
+-- of a line): line.arabic = it is Arabic script, line.rtl = it is read from the right,
+-- line.sure = its letters leave no doubt. hint = the book is read from the right.
+local function directions(lines, hint, script)
+    local sum, count = 0, 0
     for _idx, line in ipairs(lines) do
-        if #line.letters >= 4 then
-            joined[#joined + 1] = { line.joined, #line.letters }
-            stands[#stands + 1] = { line.stands and 1 or 0, #line.letters }
-        end
+        line.told = script(line)
+        if line.told then sum, count = sum + line.told * line.solid, count + line.solid end
     end
-    local usual = weightedMedian(joined) or 0
-    local arabic = usual >= 1.22 and weightedMedian(stands) == 1
+    -- the page has a say where a line is too short to tell, or tells little (5: all
+    -- its lines are surely Arabic, -5: none is)
+    local page = count > 0 and sum / count or 0
     for _idx, line in ipairs(lines) do
-        local n, wide = #line.letters, line.widest >= 2.2
-        if arabic then
-            -- (a line in another script in an Arabic book; figures alone are narrower)
-            line.rtl = not (n >= 12 and not wide and line.joined >= 0.6 and line.joined <= 0.92)
-        else
-            -- (a line of Arabic in a book in another script)
-            line.rtl = hint == true or line.stands and wide and n >= 4 and line.joined >= 1.3 and usual < 1.22 or false
-        end
-        line.sure = n >= 6 and (line.rtl and line.joined >= 1.25 or not line.rtl and line.joined <= 1.1) or false
+        local told = line.told or 0
+        line.arabic = told + 0.3 * page > 0.5
+        -- (a page of a book read from the right that is not in Arabic: Hebrew)
+        line.rtl = line.arabic or hint == true and page <= 0
+        line.sure = line.solid >= 6 and (line.arabic and told > 3 or not line.rtl and told < -3)
     end
 end
 
--- In Arabic an alef that begins a word, or ends one behind a letter that joins
--- nothing, stands alone, and no word is an alef: one that a wide gap cut off goes
--- back to the letters it is nearer to.
-local function lonelyAlefs(lines, cut)
+-- The words of the lines of Arabic, by their letters: the gaps alone cut them
+-- until here. Returns those lines.
+local function arabicWords(lines, runs, cut, look)
+    local list, looks = {}, {}
     for _idx, line in ipairs(lines) do
-        local words = line.rtl and line.stands and line.words or {}
-        for i = #words, 1, -1 do
-            local w = words[i]
-            local wide, tall = w.r - w.l + 1, w.b - w.t + 1
-            if w.letters == 1 and #words > 1 and wide <= 0.45 * line.letter and tall >= 1.8 * wide then
-                local left, right = words[i - 1], words[i + 1]
-                local gap, k = left and w.l - left.r - 1, i - 1
-                if not left or right and right.l - w.r - 1 < gap then gap, k = right.l - w.r - 1, i + 1 end
-                if gap <= 1.4 * cut * line.letter then
-                    local o = words[k]
-                    o.l, o.t, o.r, o.b = min(o.l, w.l), min(o.t, w.t), max(o.r, w.r), max(o.b, w.b)
-                    table.remove(words, i)
-                end
-            end
+        if line.arabic and #line.letters > 1 then
+            list[#list + 1], looks[#looks + 1] = line, look(line)
         end
     end
+    for k, ends in ipairs(ArabicPrint.ends(looks)) do list[k].words = wordsOf(list[k], runs, cut, ends) end
+    return list
 end
 
 -- The line right under each line, in the same column: line.next, line.before,
@@ -945,6 +952,7 @@ end
 --- @return number|nil letter  where the letters are too small: how high they are
 function PageWords.read(ink, opts)
     local runs = runsOf(ink, levelOf(ink))
+    runs.read = {}      -- which of them are in a word
     local pieces = piecesOf(runs)
     local letter = letterHeight(pieces, runs)
     if letter and opts and opts.least and letter < opts.least then return nil, letter end
@@ -983,21 +991,26 @@ function PageWords.read(ink, opts)
         if wider then line.words = wordsOf(line, runs, wider) end
         around(line)
     end
-    lines = partAside(lines)
+    lines = partAside(lines, runs)
     for _idx, line in ipairs(lines) do
         around(line)
         shapeOf(line, runs, grid.strip)
     end
-    directions(lines, opts and opts.rtl)
-    lonelyAlefs(lines, cut)
+    local function asked(what) return function(line) return what(line, runs, grid.strip, wideIn(line, cut), cut) end end
+    directions(lines, opts and opts.rtl, asked(ArabicPrint.script))
+    for _idx, line in ipairs(arabicWords(lines, runs, cut, asked(ArabicPrint.look))) do around(line) end
     chain(lines, rules)
     breaks(lines)
     -- (what only the reading needed goes: the page is kept while it is on the screen)
     for _idx, line in ipairs(lines) do
-        line.runs, line.heights, line.letters, line.box, line.whole = nil, nil, nil, nil, nil
+        line.runs, line.heights, line.letters, line.box, line.whole, line.told = nil, nil, nil, nil, nil, nil
         for i, w in ipairs(line.words) do w.at, w.letters = i, nil end
     end
     local loose = {}
+    for i, read in pairs(runs.read) do
+        local p = runs.piece[i]
+        if read then p.read = (p.read or 0) + runs.x1[i] - runs.x0[i] + 1 end
+    end
     for _idx, p in ipairs(pieces) do
         if (p.print or p.drawn) and (p.read or 0) < p.ink then
             loose[#loose + 1] = { l = p.l, t = p.t, r = p.r, b = p.b, drawn = p.drawn }

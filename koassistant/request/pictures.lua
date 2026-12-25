@@ -266,7 +266,7 @@ local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas
 --- providers put it before the text or after it. The words for a picked word in its
 --- lines are the ones that were measured: docs/vision_plan.md 16.5.)
 function Pictures.passageNote(record)
-    local note = "The reader picked " .. Pictures.what(record) .. " of the book they are reading. "
+    local note = "The reader picked " .. Pictures.what(record) .. " of the text they are reading. "
     if record.lines then
         local box, name = inBox(record)
         local many = name == "words"
@@ -283,7 +283,7 @@ end
 
 --- The same for a picture attached beside a message or an action.
 function Pictures.attachedNote(record)
-    return "[Attached as a picture: " .. Pictures.what(record) .. " of the book the reader is reading]\n" .. READ_IT
+    return "[Attached as a picture: " .. Pictures.what(record) .. " of the text the reader is reading]\n" .. READ_IT
 end
 
 --------------------------------------------------------------------------------

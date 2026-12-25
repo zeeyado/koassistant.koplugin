@@ -6550,16 +6550,10 @@ end
 -- koassistant/ui/dialogs.lua createTempConfig. Highlight-only actions listed, to
 -- match the dispatch gate (prompt.context == "highlight"); local_handler
 -- pseudo actions (xray_lookup, image_gen) excluded — they never enter the
--- chat pipeline, so a minimal-popup registration would be meaningless.
+-- chat pipeline, so a minimal-popup registration would be meaningless. The
+-- actions on a picture of the page end the list (_tickableActions).
 function AskGPT:buildMinimalPopupActionsMenu()
   return self:_actionListMenu("minimal_popup_actions")
-end
-
--- Toggle one action's minimal-popup registration. Shared by the Settings
--- screen picker above and the QS tile's hold popup below — one persistence
--- truth for both surfaces.
-function AskGPT:_toggleMinimalPopupAction(action_id)
-  self:_toggleActionList("minimal_popup_actions", action_id)
 end
 
 -- Saved Answers & Anki, Export All Books' Saved Answers for Anki (B788): one
@@ -6773,40 +6767,57 @@ function AskGPT:_showKeptNote(hl, index)
   })
 end
 
--- A list of highlight actions the reader ticks, as a set: the three such
+-- A list of highlight actions the reader ticks, as a set: the four such
 -- lists share this reader, the picker and the writer below
 function AskGPT:_actionListSet(key)
   local f = self.settings:readSetting("features") or {}
   if key == "minimal_popup_actions" then
     return Constants.resolveMinimalPopupActions(f[key])
+  elseif key == "picture_popup_actions" then
+    return Constants.resolvePicturePopupActions(f[key])
   elseif key == "anki_export_actions" then
     return Constants.resolveAnkiExportActions(f[key])
   end
   return Constants.resolveAutoNoteActions(f[key])
 end
 
--- The picker: one checkbox per highlight action that goes through the chat
--- pipeline (the dispatch gates' own rule)
+-- What such a list offers: the highlight actions that go through the chat
+-- pipeline (the dispatch gates' own rule), each with the setting its tick is
+-- kept in. The Minimal Popup's ends with those made for a picture of the page,
+-- whose setting is their own (Constants.DEFAULT_PICTURE_POPUP_ACTIONS).
+function AskGPT:_tickableActions(key)
+  local list = {}
+  local service = self.action_service
+  for _idx, action in ipairs(service and service:getAllActions("highlight", true, true) or {}) do
+    if (action.original_context or action.context) == "highlight" and action.id
+        and not action.local_handler then
+      list[#list + 1] = { action = action, key = key }
+    end
+  end
+  if service and key == "minimal_popup_actions" then
+    for _idx, action in ipairs(service:getPictureActions()) do
+      list[#list + 1] = { action = action, key = "picture_popup_actions" }
+    end
+  end
+  return list
+end
+
+-- The picker: one checkbox for each
 function AskGPT:_actionListMenu(key)
   local self_ref = self
   local menu_items = {}
-  local actions = self.action_service
-    and self.action_service:getAllActions("highlight", true, true) or {}
-  for _idx, action in ipairs(actions) do
-    if (action.original_context or action.context) == "highlight" and action.id
-        and not action.local_handler then
-      local action_id = action.id
-      table.insert(menu_items, {
-        text = action.text or action_id,
-        checked_func = function()
-          return self_ref:_actionListSet(key)[action_id] == true
-        end,
-        keep_menu_open = true,
-        callback = function()
-          self_ref:_toggleActionList(key, action_id)
-        end,
-      })
-    end
+  for _idx, entry in ipairs(self:_tickableActions(key)) do
+    local action_id = entry.action.id
+    table.insert(menu_items, {
+      text = entry.action.text or action_id,
+      checked_func = function()
+        return self_ref:_actionListSet(entry.key)[action_id] == true
+      end,
+      keep_menu_open = true,
+      callback = function()
+        self_ref:_toggleActionList(entry.key, action_id)
+      end,
+    })
   end
   return menu_items
 end
@@ -6973,26 +6984,19 @@ end
 function AskGPT:_minimalPopupActionRows(redraw)
   local self_ref = self
   local function dot(active) return active and "\u{25CF} " or "\u{25CB} " end
-  local f = self.settings:readSetting("features") or {}
-  local set = Constants.resolveMinimalPopupActions(f.minimal_popup_actions)
-  local actions = self.action_service
-    and self.action_service:getAllActions("highlight", true, true) or {}
   local rows, row = {}, {}
-  for _idx, action in ipairs(actions) do
-    if (action.original_context or action.context) == "highlight" and action.id
-        and not action.local_handler then
-      local action_id = action.id
-      table.insert(row, {
-        text = dot(set[action_id] == true) .. (action.text or action_id),
-        callback = function()
-          self_ref:_toggleMinimalPopupAction(action_id)
-          redraw()
-        end,
-      })
-      if #row == 2 then
-        table.insert(rows, row)
-        row = {}
-      end
+  for _idx, entry in ipairs(self:_tickableActions("minimal_popup_actions")) do
+    local action_id = entry.action.id
+    table.insert(row, {
+      text = dot(self:_actionListSet(entry.key)[action_id] == true) .. (entry.action.text or action_id),
+      callback = function()
+        self_ref:_toggleActionList(entry.key, action_id)
+        redraw()
+      end,
+    })
+    if #row == 2 then
+      table.insert(rows, row)
+      row = {}
     end
   end
   if #row > 0 then table.insert(rows, row) end

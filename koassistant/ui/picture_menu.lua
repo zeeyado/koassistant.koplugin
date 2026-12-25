@@ -171,10 +171,14 @@ end
 local MOST, SENTENCE, LINE = 8, 2, 50
 
 -- How many lines above and below a word (a line, a passage) go with it: what the run
--- would get of the text around a selection, by the same settings, counted in lines.
+-- would get of the text around a selection, by the same settings, counted in lines. A
+-- word, or a few, needs them to be read right: there they go for an action too that
+-- takes no text around a selection (Translate, as shipped), while Surrounding Context
+-- is on.
+-- @param few boolean  what was picked is a word or a few
 -- @return number|nil above  nil: none at all
 -- @return number|nil below  nil: nothing that stands after it
-local function linesFor(action, features, path, ui)
+local function linesFor(action, features, path, ui, few)
     local BookSettings = require("koassistant.books.book_settings")
     local ds = path and require("koassistant.storage.doc_settings").resolve(path, ui) or nil
     local prompt = action and action.prompt or ""
@@ -185,10 +189,11 @@ local function linesFor(action, features, path, ui)
             or BookSettings.resolveDictionaryContext(ds, features)
         characters = features.dictionary_context_chars
     else
-        mode = require("koassistant.prompts.actions").effectiveSurroundingContextMode(action, features,
-            features._highlight_context_active or not action and features._session_highlight_context
-                or BookSettings.resolveHighlightContext(ds, features))
+        local around = features._highlight_context_active or not action and features._session_highlight_context
+            or BookSettings.resolveHighlightContext(ds, features)
+        mode = require("koassistant.prompts.actions").effectiveSurroundingContextMode(action, features, around)
         characters = action and action.context_chars or features._session_ctx_chars or features.highlight_context_chars
+        if not mode and few and around and around ~= "none" then mode = "sentence" end
     end
     if not mode or mode == "none" then return nil end
     local lines = SENTENCE
@@ -215,7 +220,7 @@ end
 --- @return table record
 function PictureMenu.sent(entry, action, features, ui)
     if not entry.around then return entry.record end
-    local above, below = linesFor(action, features, entry.path, ui)
+    local above, below = linesFor(action, features, entry.path, ui, Pictures.isFewWords(entry.record))
     if not above then return entry.record end
     local key = above .. "/" .. tostring(below)
     entry.lines = entry.lines or {}
@@ -489,8 +494,6 @@ local function readWord(plugin, pick, name, done)
         for k, v in pairs(require("koassistant.prompts.actions").getById("read_as_text")) do action[k] = v end
         action.text, action.waiting = name, _("Reading the word…")
         action.whole_answer = true  -- (a cut answer's notice is no word to look up)
-        -- (read right more often with the lines around it: they go as for any action)
-        action.use_surrounding_context = nil
         local config, label = runConfig(plugin, pick)
         if plugin:_checkRequirements(action) then return end
         local Dialogs = require("koassistant.ui.dialogs")

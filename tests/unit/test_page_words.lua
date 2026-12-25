@@ -110,13 +110,92 @@ TestRunner:test("Arabic too: its gaps inside a word are no spaces, an alef alone
     end
 end)
 
-TestRunner:test("an alef that a wide gap cuts off goes back to its word", function()
-    local drawn, rows = arabic()
-    -- a line whose alefs stand as far from their words as other words do from each other
-    rows[6] = drawn:arabic(400, 180, { { 34 }, { 2, 24 }, { 36 }, { 28, 2 }, { 30 } }, { inside = 7 })
-    local _name, names = naming(rows)
+-- Which words a line that was read has, against those of a line of real letter shapes:
+-- "ok" for each that stands whole and alone (a dot more or less is nothing), as they are
+-- drawn
+local function against(line, row)
+    local out = {}
+    for i, want in ipairs(row) do
+        local found, close = 0, false
+        for _idx, w in ipairs(line and line.words or {}) do
+            if math.min(w.r, want.r) - math.max(w.l, want.l) >= 3 then
+                found = found + 1
+                close = math.abs(w.l - want.l) <= 3 and math.abs(w.r - want.r) <= 3
+            end
+        end
+        out[i] = found == 1 and close and "ok" or found == 1 and "joined" or found .. " parts"
+    end
+    return table.concat(out, " ")
+end
+local function allOk(row) return (("ok "):rep(#row):sub(1, -2)) end
+
+TestRunner:test("Arabic set tightly: its letters say where a word ends, where a gap's width does not", function()
+    local drawn, rows = PrintPage.new(560, 280), {}
+    for i, name in ipairs({ "one", "two", "three", "four" }) do rows[i] = drawn:printed(name, 540, i * 56) end
     local page = PageWords.read(drawn)
-    TestRunner:assertEqual(names(page.lines[6].words), "6.5 6.4 6.3 6.2 6.1")
+    TestRunner:assertEqual(#page.lines, 4)
+    for i, line in ipairs(page.lines) do
+        TestRunner:assertTrue(line.rtl, "line " .. i .. " is read from the right")
+        TestRunner:assertEqual(against(line, rows[i]), allOk(rows[i]), "line " .. i)
+    end
+    -- (and no width would do: inside words there is white as wide as between them)
+    local inside, space = 0, 99
+    for _idx, row in ipairs(rows) do
+        for k, w in ipairs(row) do
+            if k > 1 then space = math.min(space, row[k - 1].l - w.r - 1) end
+            local white = 0
+            for x = w.l, w.r do
+                local ink = false
+                for y = w.t, w.b do ink = ink or drawn.at(x, y) > 0 end
+                white = ink and 0 or white + 1
+                inside = math.max(inside, white)
+            end
+        end
+    end
+    TestRunner:assertTrue(inside >= space, "inside a word " .. inside .. ", between two " .. space)
+end)
+
+TestRunner:test("in a list of contents the dots are no letters: the words and the number stand alone", function()
+    local drawn = PrintPage.new(560, 220)
+    drawn:printed("one", 540, 50)
+    drawn:printed("two", 540, 106)
+    local row = drawn:printed("contents", 540, 162)
+    local page = PageWords.read(drawn)
+    TestRunner:assertEqual(against(page.lines[3], row), "ok ok ok")
+    TestRunner:assertTrue(page.lines[3].rtl)
+end)
+
+TestRunner:test("each line is read its own way, whatever the page: English among Arabic, Arabic among English", function()
+    local drawn = PrintPage.new(560, 220)
+    drawn:printed("one", 540, 50)
+    local english = drawn:printed("english", 40, 106)
+    drawn:printed("two", 540, 162)
+    local page = PageWords.read(drawn)
+    TestRunner:assertTrue(page.lines[1].rtl and page.lines[3].rtl)
+    TestRunner:assertFalse(page.lines[2].rtl, "from the left")
+    TestRunner:assertEqual(against(page.lines[2], english), "ok ok ok")
+
+    -- one line of it in a book that is in English
+    drawn = PrintPage.new(560, 330)
+    drawn:paragraph(20, 30, { { 3, 5, 2, 7, 4, 6 }, { 4, 6, 3, 5, 2, 8, 3 }, { 5, 2, 7, 3, 6, 4, 4 } })
+    local arabic_row = drawn:printed("three", 500, 150)
+    drawn:paragraph(20, 190, { { 5, 3, 6, 2, 4, 6 }, { 2, 7, 4, 3, 6, 5, 4 }, { 3, 5, 4 } })
+    page = PageWords.read(drawn)
+    TestRunner:assertEqual(#page.lines, 7)
+    for i, line in ipairs(page.lines) do TestRunner:assertEqual(line.rtl, i == 4, "line " .. i) end
+    TestRunner:assertEqual(against(page.lines[4], arabic_row), allOk(arabic_row))
+end)
+
+TestRunner:test("a word that stands whole over the tail of the one before it is still a word", function()
+    local drawn = PrintPage.new(420, 200)
+    local rows = drawn:paragraph(20, 30, { { 3, 5, 2, 7 }, { 4, 6, 1, 5 }, { 5, 2, 7, 3 } }, { space = 13 })
+    local first, second = rows[2][2], rows[2][3]
+    -- the tail of the second word runs on under the third one, a letter
+    drawn:fill(first.r - 1, 68, first.r, 77):fill(first.r - 1, 76, second.r + 3, 77)
+    local page = PageWords.read(drawn)
+    TestRunner:assertEqual(#page.lines[2].words, 4)
+    local w = page.lines[2].words[3]
+    TestRunner:assertTrue(w.l == second.l and w.r == second.r and w.t <= second.t + 1 and w.b == second.b, box(w))
 end)
 
 TestRunner:test("a comma and the dots go with their word", function()

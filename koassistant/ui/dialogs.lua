@@ -4498,8 +4498,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         if prompt.id and prompt.context == "highlight"
                 and not (temp_config.features and temp_config.features.is_full_page_translate)
                 and temp_config.features._start_in_background ~= true
-                -- (a whole page as a picture is Translate Page by another door, B085)
-                and not (prompt.translate_view and picture and picture.record.kind == "page")
+                -- (a whole page as a picture: Translate Page by another door, B085, or
+                -- all its words; that is a window's)
+                and not ((prompt.translate_view or prompt.picture_not_kept) and picture and picture.record.kind == "page")
                 and require("koassistant.core.constants").answersInPopup(f, prompt.id) then
             -- Dict-window guard, dispatch side: launched FROM an open dictionary
             -- window (KOA buttons on DictQuickLookup — it stays up during the

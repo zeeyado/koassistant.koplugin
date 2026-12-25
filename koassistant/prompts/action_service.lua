@@ -115,6 +115,20 @@ function ActionService:getAllActions(context, include_disabled, has_open_book)
     return actions
 end
 
+--- The actions made for a picture of the page (`picture_only`), by name: what
+--- getAllActions leaves out, for a list that is about them too.
+function ActionService:getPictureActions()
+    if not self.actions_cache then
+        self:loadActions()
+    end
+    local actions = {}
+    for _idx, action in ipairs(self.actions_cache["highlight"] or {}) do
+        if action.picture_only then actions[#actions + 1] = action end
+    end
+    table.sort(actions, function(a, b) return (a.text or ""):lower() < (b.text or ""):lower() end)
+    return actions
+end
+
 -- Get a specific action by ID
 -- @param context: Context to search in (or nil for all)
 -- @param action_id: The action's unique identifier
@@ -582,7 +596,7 @@ local ID_LIST_KEYS = {
     "file_browser_actions", "_dismissed_file_browser_actions",
 }
 local ID_LIST_FEATURES = {
-    "minimal_popup_actions", "auto_note_actions", "anki_export_actions",
+    "minimal_popup_actions", "picture_popup_actions", "auto_note_actions", "anki_export_actions",
     "selection_menu_actions", "selection_menu_order",
 }
 
