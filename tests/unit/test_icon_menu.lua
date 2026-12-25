@@ -227,17 +227,19 @@ TestRunner:test("every page with a ☰ icon opens its rows under the icon", func
         local text = source(rel)
         local has_icon = false
         for line in text:gmatch("[^\n]+") do
-            if line:find("title_bar_left_icon%s*=") and line:find('"appbar.menu"', 1, true) then has_icon = true end
+            -- (a page's own title bar, or a window's: the quiz window's)
+            if line:find("left_icon%s*=") and line:find('"appbar.menu"', 1, true) then has_icon = true end
         end
         if has_icon then
             pages = pages + 1
+            -- (the gallery's grid hands the tap to its page: image_browser.lua)
             local hangs = text:find('icon_menu").show(', 1, true) or text:find("[^%w]IconMenu%.show%(")
-                or text:find("[%s%.]anchor%s*=%s*function")
+                or text:find("[%s%.]anchor%s*=%s*function") or text:find("left_icon_tap_callback = function() if self.on_menu", 1, true)
             if not hangs then floating[#floating + 1] = rel end
         end
     end
     list:close()
-    TestRunner:assertTrue(pages >= 10, "the pages were found (" .. pages .. ")")
+    TestRunner:assertTrue(pages >= 12, "the pages were found (" .. pages .. ")")
     TestRunner:assertEqual(table.concat(floating, ", "), "", "a ☰ menu that hangs from nothing")
 end)
 

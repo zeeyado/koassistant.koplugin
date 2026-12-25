@@ -96,7 +96,7 @@ Widget.__index = Widget
 function Widget.extend(cls, o) return setmetatable(o or {}, { __index = cls }) end
 function Widget.new(cls, o) return setmetatable(o or {}, { __index = cls }) end
 for _idx, name in ipairs({
-    "ui/bidi", "ffi/blitbuffer", "ui/widget/buttondialog", "ui/widget/buttontable",
+    "ui/bidi", "ffi/blitbuffer", "ui/widget/buttondialog", "ui/widget/buttontable", "ui/widget/confirmbox",
     "ui/widget/container/centercontainer", "ui/widget/container/framecontainer", "ui/geometry",
     "ui/gesturerange", "ui/widget/infomessage", "ui/widget/container/inputcontainer",
     "ui/widget/container/movablecontainer", "ui/widget/scrollhtmlwidget", "ui/widget/titlebar",

@@ -99,8 +99,7 @@ end
 local SITES = {
     -- X-Ray popup and its checkpoint, section and version screens
     { "main.lua", "title = group_title", 1, "self_ref:_showXrayScopePopup(action, action_id, on_update, cached_entry, opts)" },
-    { "main.lua", 'title = T(_("Section X-Ray: %1"), sec.label)', 1, "self_ref:_showSectionXrayList(opts)" },
-    { "main.lua", 'title = T(_("Delete Section X-Ray: %1?"), sec.label)', 1, "self_ref:_showSectionXrayList(opts)" },
+    -- (a section's long press asks over its list, which stays open: test_quiz_delete.lua)
     { "main.lua", "They include your complete version (100%), which is not installed", 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", 'title = T(_("Delete all %1 checkpoints?"), #ladder)', 1, "self_ref:_showXrayCheckpointList(opts)" },
     { "main.lua", "title = spoiler_confirm", 1, "self_ref:_showXrayLadderRungOptions(rung, opts)" },

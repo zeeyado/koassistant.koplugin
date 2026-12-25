@@ -11799,7 +11799,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- Don't close input dialog yet — only close when an artifact is selected
                         local ButtonDialog = require("ui/widget/buttondialog")
                         local btn_rows = {}
-                        for _idx, cache in ipairs(caches) do
+                        -- (read again at the tap: a section can be deleted or merged from
+                        -- here, and this box stays open under that)
+                        for _idx, cache in ipairs(ActionCache.getAvailableArtifactsWithPinned(artifact_file, nil, open_doc)) do
                             table.insert(btn_rows, {{
                                 text = require("koassistant.artifacts.artifact_browser").rowLabel(cache),
                                 callback = function()
@@ -11813,8 +11815,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         plugin = plugin, file = artifact_file,
                                         title = book_metadata and book_metadata.title,
                                         author = book_metadata and book_metadata.author,
-                                        before_open = function()
+                                        before_open = function(dest)
                                             UIManager:close(selector)
+                                            -- (nothing opens: what is typed here stays)
+                                            if dest == "list" then return end
                                             UIManager:close(input_dialog)
                                             if plugin then plugin.current_input_dialog = nil end
                                         end,
@@ -14699,12 +14703,20 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                     local quiz_title = book_metadata and book_metadata.title or ""
                     local chapter_title = configuration and configuration.features
                         and configuration.features._chapter_quiz_title
-                    local quiz_file = ui and ui.document and ui.document.file
+                    local quiz_file = temp_config._cache_file or (ui and ui.document and ui.document.file)  -- where the request wrote it (B387)
                     -- Determine cache key: section-scoped quizzes use the section cache key
                     local section_scope = configuration and configuration.features
                         and configuration.features._section_scope
                     local quiz_cache_key = (section_scope and section_scope.cache_key)
                         or action.id or "quiz"
+                    -- What the book keeps of this quiz: nothing when its answer was
+                    -- cut off or stopped. The window then has no Delete, and its
+                    -- answers are not written to the older quiz under that name
+                    local quiz_saved = quiz_file and temp_config._result_saved and not nothing_saved
+                        and require("koassistant.artifacts.action_cache").get(quiz_file, quiz_cache_key) or nil
+                    local quiz_info = quiz_saved and plugin and plugin.cacheInfoText(quiz_saved) or nil
+                    local quiz_delete = quiz_saved and plugin and plugin:_resultDeleter(quiz_file, quiz_cache_key,
+                        action.text or _("Quiz"), section_scope and section_scope.label) or nil
                     UIManager:show(QuizViewer:new{
                         quiz_data = parsed,
                         opts = {
@@ -14714,10 +14726,12 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                             ui = ui,
                             plugin = plugin,
                             document_path = quiz_file,
-                            on_save_state = quiz_file and function(state)
+                            on_save_state = quiz_saved and function(state)
                                 local ActionCache = require("koassistant.artifacts.action_cache")
                                 ActionCache.updateField(quiz_file, quiz_cache_key, "quiz_state", state)
                             end,
+                            on_delete = quiz_delete,
+                            info_text = quiz_info,
                         },
                     })
                     if requested_count and #parsed.questions ~= requested_count then

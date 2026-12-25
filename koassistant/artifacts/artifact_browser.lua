@@ -1189,6 +1189,54 @@ function ArtifactBrowser:getAskGPTInstance()
     return nil
 end
 
+--- A long press on a section's row, one way in every list of them (an action's
+--- own popup, the X-Ray's, the lists of saved results): asked over the list,
+--- so that Cancel, or a tap outside, is back on it.
+--- @param sec table { key, label } from ActionCache.getSections
+--- @param file string the book
+--- @param plugin table|nil the plugin's instance
+--- @param gone function runs once it is deleted: the list is shown again without it
+function ArtifactBrowser.askDeleteSection(sec, file, plugin, gone)
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("Delete section '%1'?"), sec.label or sec.key),
+        buttons = {
+            {{ text = _("Delete"), callback = function()
+                UIManager:close(dialog)
+                ActionCache.clear(file, sec.key)
+                -- (the file browser's rows count the saved results)
+                if plugin then plugin._file_dialog_row_cache = { file = nil, rows = nil } end
+                gone()
+            end }},
+            {{ text = _("Cancel"), callback = function() UIManager:close(dialog) end }},
+        },
+    }
+    UIManager:show(dialog)
+end
+
+--- The long press of a row in one of the two popups below, which are handed
+--- their list: the surface under the popup hears that its rows have changed,
+--- and the popup comes again when a row is left for it. nil for Attach, where
+--- the rows are picks.
+--- @param again function shows the popup for the sections that are left
+local function sectionHold(self, sec, sections, excluded_key, file, plugin, on_select, opts, again)
+    if opts and opts.select_mode then return nil end
+    return function()
+        ArtifactBrowser.askDeleteSection(sec, file, plugin, function()
+            UIManager:close(self._section_group_dialog)
+            if on_select then on_select("list") end
+            local left, shown = {}, false
+            for _idx, other in ipairs(sections) do
+                if other ~= sec then
+                    left[#left + 1] = other
+                    shown = shown or other.key ~= excluded_key
+                end
+            end
+            if shown then again(left) end
+        end)
+    end
+end
+
 --- Show popup listing individual section X-Rays from a group entry
 --- @param sections table Array from getSectionXrays()
 --- @param doc_path string Document file path
@@ -1233,6 +1281,11 @@ function ArtifactBrowser:_showSectionXrayGroupPopup(sections, doc_path, doc_titl
                         name = label, key = captured.key, data = captured.data,
                         book_title = doc_title, book_author = doc_author, file = doc_path })
                 end,
+                hold_callback = sectionHold(self, captured, sections, excluded_key, doc_path, AskGPT, on_select, opts,
+                    function(left)
+                        self_ref:_showSectionXrayGroupPopup(left, doc_path, doc_title, AskGPT,
+                            excluded_key, on_select, opts, doc_author)
+                    end),
             }})
         end
     end
@@ -1330,6 +1383,11 @@ function ArtifactBrowser:_showSectionGroupPopup(sections, doc_path, doc_title, A
                             book_title = doc_title, book_author = doc_author, file = doc_path })
                     end
                 end,
+                hold_callback = sectionHold(self, captured, sections, excluded_key, doc_path, AskGPT, on_select, opts,
+                    function(left)
+                        self_ref:_showSectionGroupPopup(left, doc_path, doc_title, AskGPT, section_type,
+                            excluded_key, on_select, opts, doc_author)
+                    end),
             }})
         end
     end

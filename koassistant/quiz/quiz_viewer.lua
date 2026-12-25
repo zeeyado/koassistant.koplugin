@@ -6,6 +6,7 @@ local Blitbuffer = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local ButtonTable = require("ui/widget/buttontable")
 local CenterContainer = require("ui/widget/container/centercontainer")
+local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
 local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
@@ -46,7 +47,8 @@ end
 
 local QuizViewer = InputContainer:extend{
     quiz_data = nil,      -- parsed quiz data from QuizParser
-    opts = nil,           -- { title, chapter, book_author, ui, plugin, document_path, on_save_state }
+    opts = nil,           -- { title, chapter, book_author, ui, plugin, document_path, on_save_state,
+                          --   on_delete, info_text } (the last three for a quiz the book keeps)
     width = nil,
     height = nil,
 
@@ -88,6 +90,8 @@ function QuizViewer:init()
 
     if Device:hasKeys() then
         self.key_events.Close = { { Device.input.group.Back } }
+        -- (as KOReader's own lists open the menu behind their icon)
+        if self:_menuRows() then self.key_events.ShowQuizMenu = { { "Menu" } } end
     end
     if Device:isTouchDevice() then
         local range = Geom:new{ w = Screen:getWidth(), h = Screen:getHeight() }
@@ -116,6 +120,58 @@ function QuizViewer:init()
     self:_buildUI()
 end
 
+--- The rows behind the title bar's icon, for a quiz the book keeps: how it was
+--- made, and Delete. nil for an answer that was not saved (cut off, stopped):
+--- there is nothing to delete, and what stands under its name is another quiz.
+function QuizViewer:_menuRows()
+    local opts = self.opts or {}
+    local rows = {}
+    if opts.info_text then
+        rows[#rows + 1] = { text = _("About this result…"), callback = function()
+            UIManager:show(InfoMessage:new{ text = opts.info_text })
+        end }
+    end
+    if opts.on_delete then
+        rows[#rows + 1] = { text = _("Delete"), callback = function() self:_confirmDelete() end }
+    end
+    return #rows > 0 and rows or nil
+end
+
+function QuizViewer:onShowQuizMenu()
+    require("koassistant.ui.icon_menu").show(self, self:_menuRows())
+    return true
+end
+
+--- Delete asks, then the window goes and the quiz with it. Its answers are not
+--- saved on the way out, as onClose would.
+function QuizViewer:_confirmDelete()
+    UIManager:show(ConfirmBox:new{
+        text = T(_("Delete this %1?"), _("Quiz")),
+        ok_text = _("Delete"),
+        ok_callback = function()
+            UIManager:close(self)
+            self.opts.on_delete()
+        end,
+    })
+end
+
+--- The title bar of both screens (kept: the menu hangs from its icon)
+function QuizViewer:_buildTitleBar(title)
+    local has_menu = self:_menuRows() ~= nil
+    self.title_bar = TitleBar:new{
+        width = self.width,
+        align = "left",
+        with_bottom_line = true,
+        title = title,
+        title_face = Font:getFace("smallinfofont"),
+        left_icon = has_menu and "appbar.menu" or nil,
+        left_icon_tap_callback = has_menu and function() self:onShowQuizMenu() end or nil,
+        close_callback = function() self:onClose() end,
+        show_parent = self,
+    }
+    return self.title_bar
+end
+
 --- Build or rebuild the full UI for the current question
 function QuizViewer:_buildUI()
     local questions = self.quiz_data and self.quiz_data.questions or {}
@@ -139,15 +195,7 @@ function QuizViewer:_buildUI()
         title_text = T(_("Quiz: Question %1/%2"), self.current_index, total)
     end
 
-    local titlebar = TitleBar:new{
-        width = self.width,
-        align = "left",
-        with_bottom_line = true,
-        title = title_text,
-        title_face = Font:getFace("smallinfofont"),
-        close_callback = function() self:onClose() end,
-        show_parent = self,
-    }
+    local titlebar = self:_buildTitleBar(title_text)
 
     -- Build buttons for this question type
     local buttons = self:_buildQuestionButtons(q, self.current_index)
@@ -534,16 +582,7 @@ function QuizViewer:_buildCompletionUI()
 
     local html_body = table.concat(parts, "\n")
 
-    -- Title bar
-    local titlebar = TitleBar:new{
-        width = self.width,
-        align = "left",
-        with_bottom_line = true,
-        title = _("Quiz Results"),
-        title_face = Font:getFace("smallinfofont"),
-        close_callback = function() self:onClose() end,
-        show_parent = self,
-    }
+    local titlebar = self:_buildTitleBar(_("Quiz Results"))
 
     -- Buttons
     local self_ref = self

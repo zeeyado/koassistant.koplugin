@@ -138,7 +138,7 @@ An interactive comprehension quiz, one question at a time:
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quiz.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quiz.gif" width="360" alt="A multiple choice question about a chapter is answered: the right answer and why"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-Questions come grouped by type, multiple choice first. The bottom row moves between them (**‹ Prev**, **Next ›**, the question number to jump to any question, **Close**), and **Finish** on the last question shows your score, overall and per type, with **Copy**, **Export**, **Notebook** (adds the results to the book's notebook) and **Review All**. The quiz is written in your response language even when the book is in another one. Its answer is not streamed onto the screen, so nothing gives the answers away while it arrives, and a notification says so when the AI returns a different number of questions than you asked for. If the answer can't be read as a quiz, the raw response is shown instead.
+Questions come grouped by type, multiple choice first. The bottom row moves between them (**‹ Prev**, **Next ›**, the question number to jump to any question, **Close**), and **Finish** on the last question shows your score, overall and per type, with **Copy**, **Export**, **Notebook** (adds the results to the book's notebook) and **Review All**. The ☰ menu at the top left has **About this result…** (how the quiz was made) and **Delete**, which takes the quiz and your answers to it; a quiz whose answer was cut off is not saved and has no menu. The quiz is written in your response language even when the book is in another one. Its answer is not streamed onto the screen, so nothing gives the answers away while it arrives, and a notification says so when the AI returns a different number of questions than you asked for. If the answer can't be read as a quiz, the raw response is shown instead.
 
 Run it from Quick Actions: its popup offers the usual scopes and sources (full document or a section; full text, summary or AI knowledge) plus two quiz-only scopes, **Current chapter** and **Current chapter so far**, resolved at the same chapter level as the [chapter-end quiz](#chapter-quiz). **Current chapter so far** shows only when you are partway through a chapter, and while spoiler protection is on, mid-chapter it replaces **Current chapter**. **Run in background** in the popup lets you go on reading while the questions are written ([Background tasks](Chat-Windows#background-tasks)). The result is saved as an artifact: tap Quiz again to view it (**Continue / Review** where you left off, or **Take Again**) or to start a **New Quiz…**.
 
@@ -158,7 +158,7 @@ No offer comes:
 - after a jump (a move of more than five pages, such as a table-of-contents jump), when you move back, or while a KOReader search is open;
 - when you move from the front matter into the first chapter (there is no finished chapter to quiz);
 - for a chapter shorter than **Minimum Chapter Length**, or one you spent less time in than **Minimum Reading Time**;
-- for a chapter that already has a saved quiz.
+- for a chapter that already has a saved quiz (once you delete it, the offer comes the next time you finish the chapter).
 
 The book's last chapter has no next chapter to cross into, so its quiz is offered when you reach the end of the book; the next-read suggestion then waits ([End of book](#end-of-book)).
 

@@ -14077,29 +14077,10 @@ function AskGPT:_showSectionList(action, action_id)
         })
       end,
       hold_callback = function()
-        UIManager:close(section_dialog)
-        -- Delete section on hold
-        local confirm
-        confirm = ButtonDialog:new{
-          title = T(_("Delete section '%1'?"), sec.label),
-          buttons = {
-            {{
-              text = _("Delete"),
-              callback = function()
-                UIManager:close(confirm)
-                ActionCache.clear(file, sec.key)
-                self_ref:_showSectionList(action, action_id)
-              end,
-            }},
-            {{
-              text = _("Cancel"),
-              callback = function()
-                UIManager:close(confirm)
-              end,
-            }},
-          },
-        }
-        UIManager:show(confirm)
+        require("koassistant.artifacts.artifact_browser").askDeleteSection(sec, file, self_ref, function()
+          UIManager:close(section_dialog)
+          if #sections > 1 then self_ref:_showSectionList(action, action_id) end
+        end)
       end,
     }})
   end
@@ -14175,8 +14156,10 @@ function AskGPT:_showSectionXrayList(opts)
         })
       end,
       hold_callback = function()
-        UIManager:close(section_dialog)
-        self_ref:_showSectionXrayOptions(sec, file, opts)
+        require("koassistant.artifacts.artifact_browser").askDeleteSection(sec, file, self_ref, function()
+          UIManager:close(section_dialog)
+          if #sections > 1 then self_ref:_showSectionXrayList(opts) end
+        end)
       end,
     }})
   end
@@ -14357,66 +14340,6 @@ function AskGPT:maybeOfferDedupAsk(file, opts)
       cancel_text = _("Not now"),
     })
   end)
-end
-
---- Show options (rename/delete) for a section X-Ray.
---- @param sec table: { key, label, data } from getSectionXrays
---- @param file string: Document file path
---- @param opts table|nil: Context opts for re-opening list
-function AskGPT:_showSectionXrayOptions(sec, file, opts)
-  local ActionCache = require("koassistant.artifacts.action_cache")
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local self_ref = self
-
-  local options_dialog
-  options_dialog = ButtonDialog:new{
-    title = T(_("Section X-Ray: %1"), sec.label),
-    buttons = {
-      {{
-        text = _("Delete"),
-        callback = function()
-          UIManager:close(options_dialog)
-          local confirm_dialog
-          confirm_dialog = ButtonDialog:new{
-            title = T(_("Delete Section X-Ray: %1?"), sec.label),
-            buttons = {
-              {{
-                text = _("Delete"),
-                callback = function()
-                  UIManager:close(confirm_dialog)
-                  ActionCache.clear(file, sec.key)
-                  self_ref._file_dialog_row_cache = { file = nil, rows = nil }
-                  UIManager:show(Notification:new{
-                    text = T(_("Section X-Ray '%1' deleted"), sec.label),
-                    timeout = 2,
-                  })
-                end,
-              }},
-              {{
-                text = _("Cancel"),
-                callback = function()
-                  UIManager:close(confirm_dialog)
-                  self_ref:_showSectionXrayList(opts)
-                end,
-              }},
-            },
-            -- A tap outside is Cancel (B360)
-            tap_close_callback = function() self_ref:_showSectionXrayList(opts) end,
-          }
-          UIManager:show(confirm_dialog)
-        end,
-      }},
-      {{
-        text = _("Cancel"),
-        callback = function()
-          UIManager:close(options_dialog)
-          self_ref:_showSectionXrayList(opts)
-        end,
-      }},
-    },
-    tap_close_callback = function() self_ref:_showSectionXrayList(opts) end,
-  }
-  UIManager:show(options_dialog)
 end
 
 --- Display label for an archived X-Ray version: "43% · 3 days ago"
@@ -15200,6 +15123,23 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
   end)
 end
 
+--- What Delete does with one saved result, for the window that shows it: the
+--- entry goes, the file browser's rows are read again, the corner says so.
+--- @param file string the book
+--- @param key string the result's key among the book's saved results
+--- @param name string the action's name
+--- @param section string|nil the section's, for the result of a part of the book
+--- @return function
+function AskGPT:_resultDeleter(file, key, name, section)
+  if section then name = T(_("Section %1: %2"), name, section) end
+  return function()
+    require("koassistant.artifacts.action_cache").clear(file, key)
+    -- Invalidate file browser row cache so deleted artifacts don't reappear
+    self._file_dialog_row_cache = { file = nil, rows = nil }
+    UIManager:show(Notification:new{ text = T(_("%1 deleted"), name), timeout = 2 })
+  end
+end
+
 --- View a cached action result, routing to the appropriate viewer.
 --- For actions with cache_as_xray/analyze/summary, uses the document cache viewer.
 --- For other cacheable actions (e.g., Recap), shows in ChatGPTViewer simple_view.
@@ -15264,6 +15204,12 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
     end
   end
 
+  -- Prefer explicit file (artifact browser may pass a different book than the one open)
+  local file = (opts and opts.file) or (self.ui and self.ui.document and self.ui.document.file)
+  local cache_key = (opts and opts.section_key) or action_id
+  local action_name = action.text or action_id
+  local on_delete = file and self:_resultDeleter(file, cache_key, action_name, opts and opts.section_label) or nil
+
   -- Interactive quiz: parse cached JSON and open quiz viewer
   if action.interactive_quiz and cached_entry and cached_entry.result then
     local QuizParser = require("koassistant.quiz.quiz_parser")
@@ -15272,8 +15218,7 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
       local quiz_book_title = (opts and opts.book_title) or (self.ui and self.ui.doc_props and (self.ui.doc_props.display_title or self.ui.doc_props.title)) or ""
       local quiz_book_author = (opts and opts.book_author) or (self.ui and self.ui.doc_props and self.ui.doc_props.authors) or ""
       local section_label = opts and opts.section_label
-      local file = (opts and opts.file) or (self.ui and self.ui.document and self.ui.document.file)
-      local cache_key = (opts and opts.section_key) or action_id
+      local info_text = AskGPT.cacheInfoText(cached_entry)
 
       local function openQuizViewer(saved_state)
         local QuizViewer = require("koassistant.quiz.quiz_viewer")
@@ -15290,6 +15235,8 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
               local ActionCache = require("koassistant.artifacts.action_cache")
               ActionCache.updateField(file, cache_key, "quiz_state", state)
             end,
+            on_delete = on_delete,
+            info_text = info_text,
           },
         }
         -- Restore saved state if provided
@@ -15335,7 +15282,6 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
 
   -- Generic viewer for per-action caches (e.g., Recap)
   local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
-  local action_name = action.text or action_id
 
   -- Build title (same pattern as showCacheViewer)
   -- Only show progress for incremental actions with partial progress (< 100%)
@@ -15384,25 +15330,6 @@ function AskGPT:viewCachedAction(action, action_id, cached_entry, opts)
     scope_label = cached_entry.scope_label,
     scope_page_summary = cached_entry.scope_page_summary,
   }
-
-  -- Delete callback (open book or file browser via opts.file)
-  -- Prefer explicit file (artifact browser may pass a different book than the one open)
-  local on_delete
-  local file = (opts and opts.file) or (self.ui and self.ui.document and self.ui.document.file)
-  if file then
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local delete_key = (opts and opts.section_key) or action_id
-    local delete_name = (opts and opts.section_label) and title or action_name
-    on_delete = function()
-      ActionCache.clear(file, delete_key)
-      -- Invalidate file browser row cache so deleted artifacts don't reappear
-      self._file_dialog_row_cache = { file = nil, rows = nil }
-      UIManager:show(require("ui/widget/notification"):new{
-        text = T(_("%1 deleted"), delete_name),
-        timeout = 2,
-      })
-    end
-  end
 
   -- Update/Regenerate button (skip for section entries — regenerate via section flow)
   local on_regenerate
