@@ -11,14 +11,16 @@ does nothing, and the page under the popup never turns. A word or a passage
 held in the text is its caller's (on_select): for an answer, what the chat
 window does with one (a word is looked up, a passage gets the selection menu).
 
-The box moves as KOReader's own windows do, by a hold and a drag, and a hold
-is the box's wherever it lands on no text (holdOwner): on the frame's margin,
-in a strip just outside its border, on the white inside the text's area. A
-hold on a line of text is the text's, so every selection stays. Lifted where
-it began, a hold on the box puts it back where it first stood, and there it
-turns the box see-through, or solid again (onBoxLifted: KOReader's own switch
-for its windows, which would send a box placed by a selection to the middle
-of the screen first).
+The box moves by its grip, a short grey bar in the blank over its text: a
+drag that starts there takes the box along at once (Grip, gripPlace). It moves
+as KOReader's own windows do too, by a hold and a drag, and a hold is the
+box's wherever it lands on no text (holdOwner): on the frame's margin, in a
+strip just outside its border, on the white inside the text's area. A hold on
+a line of text is the text's, so every selection stays. Lifted where it began,
+a hold on the box puts it back where it first stood, and there it turns the
+box see-through, or solid again (onBoxLifted: KOReader's own switch for its
+windows, which would send a box placed by a selection to the middle of the
+screen first).
 
 The text sits as far from the frame's top and bottom as from its sides: the
 content starts at the top of its area (no margin of its own above the first
@@ -89,9 +91,10 @@ order, as many as fit, the rest under More…: the engine of the windows' rows
 (window_buttons.lua), for which this popup is the window. A popup with a row
 is always as wide as it gets, and a touch between two buttons does nothing.
 
-No swipe and no drag moves the box, as the text of KOReader's dictionary
-window moves nothing: a swipe is the text's (it scrolls) or turns to the next
-answer, and what moves the box is a hold on white and a drag.
+No swipe and no drag that starts anywhere but on the grip moves the box, as
+the text of KOReader's dictionary window moves nothing: a swipe is the text's
+(it scrolls) or turns to the next answer, and elsewhere what moves the box is
+a hold on white and a drag.
 
 A kept note shown again carries the other sign in the same corner (`more`,
 its caller's menu): a tap on the sign or anywhere inside the popup opens the
@@ -234,6 +237,8 @@ MinimalPopup.LINE_SLACK = 4
 -- How much of the page shows through a box made see-through (KOReader's own
 -- value for its windows)
 MinimalPopup.SEE_THROUGH = 0.7
+-- The grip's bar (KOReader's screen units), in the blank a box has over its text
+MinimalPopup.GRIP = { w = 32, h = 3 }
 
 --- Whose a hold is, pure: "box" (the popup itself: dragged it moves, lifted
 --- where it began it is KOReader's own switch, see-through and back) or
@@ -268,6 +273,36 @@ function MinimalPopup.holdOwner(pos, frame, text, strip, lines, slack)
         end
     end
     return "box"
+end
+
+--- A box's grip, pure: the bar in the middle of the blank over the text, and
+--- where a drag that starts is the box's. That is a finger to each side of the
+--- bar's middle and a finger high, its foot a quarter of a finger into the
+--- text: most of it lies on the bar and over the frame, where nothing else
+--- takes a drag, and a swipe on the text stays the text's all but there.
+-- @param s { border, inset = the frame's border and its padding over the text, bar_w, bar_h, finger }
+-- @return table two rectangles in the frame, each { x, y, w, h }: bar, zone
+function MinimalPopup.gripPlace(frame_w, s)
+    local middle = math.floor(frame_w / 2)
+    local half = math.min(s.finger, middle)
+    return {
+        bar = { x = middle - math.floor(s.bar_w / 2), y = s.border + math.floor((s.inset - s.bar_h) / 2),
+            w = s.bar_w, h = s.bar_h },
+        zone = { x = middle - half, y = s.border + s.inset + math.floor(s.finger / 4) - s.finger,
+            w = 2 * half, h = s.finger },
+    }
+end
+
+--- How far a box goes with a finger that went (dx, dy), pure: as far as the
+--- finger, and no further than the screen's edges, so that it stays whole. (A
+--- hold and a drag can leave a part of it outside, as KOReader's windows allow.)
+-- @param box { x, y, w, h } the box on screen
+-- @return number, number
+function MinimalPopup.slide(box, dx, dy, screen_w, screen_h)
+    local function along(at, size, by, room)
+        return math.max(0, math.min(at + by, room - size)) - at
+    end
+    return along(box.x, box.w, dx, screen_w), along(box.y, box.h, dy, screen_h)
 end
 
 --- Where the text sits, pure. The box is as wide as KOReader's own dictionary
@@ -566,6 +601,67 @@ local function cornerSign(which, side)
             bold = which ~= "more",
         },
     }
+end
+
+-- The grip's bar: a short grey line with round ends
+local function gripBar(w, h)
+    return FrameContainer:new{
+        radius = math.floor(h / 2),
+        bordersize = 0,
+        padding = 0,
+        margin = 0,
+        background = Blitbuffer.COLOR_DARK_GRAY,
+        WidgetContainer:new{ dimen = Geom:new{ w = w, h = h } },
+    }
+end
+
+-- What takes a drag that starts on the grip. It draws nothing: it stands in
+-- the popup before the text, because KOReader asks a window's parts in their
+-- order and the text would scroll by the drag. The box moves when the finger
+-- lifts, as KOReader's own windows do; a tap and a hold there are the popup's
+-- as anywhere.
+local Grip = InputContainer:extend{
+    popup = nil,
+    drag = nil,     -- { x, y = where the finger came down, dx, dy = how far it has gone }
+}
+
+function Grip:init()
+    self.dimen = Geom:new{ x = 0, y = 0, w = 0, h = 0 }
+    -- (a drag is known by where it started, wherever the finger is by now)
+    local whole = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+    local function on(ges) return GestureRange:new{ ges = ges, range = whole } end
+    self.ges_events = {
+        GripPan = { on("pan") },
+        GripPanRelease = { on("pan_release") },
+        -- (a drag that ends within a second comes as one of these)
+        GripSwipe = { on("swipe"), on("multiswipe") },
+    }
+end
+
+function Grip:onGripPan(_arg, ges)
+    local by = ges.relative
+    if not by then return false end
+    local from = { x = ges.pos.x - by.x, y = ges.pos.y - by.y, dx = by.x, dy = by.y }
+    self.drag = self.popup:onGrip(from) and from or nil
+    return self.drag ~= nil
+end
+
+function Grip:onGripPanRelease(_arg, ges)
+    local drag = self.drag
+    self.drag = nil
+    if not drag then return false end
+    return self.popup:moveBox(ges.pos.x - drag.x, ges.pos.y - drag.y)
+end
+
+function Grip:onGripSwipe(_arg, ges)
+    local drag = self.drag
+    self.drag = nil
+    -- (its place is where it started)
+    if not self.popup:onGrip(ges.pos) then return false end
+    local to = ges.end_pos
+    if to then return self.popup:moveBox(to.x - ges.pos.x, to.y - ges.pos.y) end
+    -- (a KOReader that does not say where it ended: as far as it was last seen)
+    return drag ~= nil and self.popup:moveBox(drag.dx, drag.dy)
 end
 
 --- The plain-text content, for a caller with no chat window of its own
@@ -1038,8 +1134,21 @@ function MinimalPopup:init()
         end
     end
     local whole = Geom:new{ x = 0, y = 0, w = screen_w, h = screen_h }
-    -- The mark is drawn over the frame's foot corner
-    local framed = self.frame
+    -- What is drawn over the frame, in the blank it keeps around its text: a
+    -- box's grip and the mark in the foot corner
+    local over = {}
+    if not g.panel and Device:isTouchDevice() then
+        self.grip_place = MinimalPopup.gripPlace(self.frame:getSize().w, {
+            border = border, inset = inset,
+            bar_w = Screen:scaleBySize(MinimalPopup.GRIP.w), bar_h = Screen:scaleBySize(MinimalPopup.GRIP.h),
+            -- (where the screen's density is not known, the mark's own reach)
+            finger = math.max(finger, Screen:scaleBySize(MinimalPopup.KEEP_SIDE + 2 * MinimalPopup.KEEP_MARGIN)),
+        })
+        self.grip = Grip:new{ popup = self }
+        local bar = self.grip_place.bar
+        over[1] = gripBar(bar.w, bar.h)
+        over[1].overlap_offset = { bar.x, bar.y }
+    end
     if sign then
         -- by the frame's own measure (a content widget is not always exactly
         -- as tall as the area it was asked to fill)
@@ -1053,12 +1162,17 @@ function MinimalPopup:init()
             self.keep_mark,
         }
         self.keep_holder.overlap_offset = { place.sign.x, place.sign.y }
-        framed = OverlapGroup:new{
-            allow_mirroring = false,
-            dimen = Geom:new{ w = size.w, h = size.h },
-            self.frame,
-            self.keep_holder,
-        }
+        over[#over + 1] = self.keep_holder
+    end
+    local framed = self.frame
+    if #over > 0 then
+        local size = self.frame:getSize()
+        -- (asked for a touch in this order: the grip before the text)
+        table.insert(over, 1, self.frame)
+        if self.grip then table.insert(over, 1, self.grip) end
+        over.allow_mirroring = false
+        over.dimen = Geom:new{ w = size.w, h = size.h }
+        framed = OverlapGroup:new(over)
     end
     -- The popup as it stands on the screen: the frame, or the frame and the
     -- buttons under it in one border
@@ -1090,10 +1204,10 @@ function MinimalPopup:init()
     else
         -- A hold is this popup's to hand out (onPopupHold): the text's where
         -- it lands on text, else the box's. KOReader's container is given no
-        -- swipe and no drag at all: a swipe is the text's (it scrolls) or
-        -- turns to the next answer (onSwipe), and only a hold and a drag
-        -- moves the box, as the text of KOReader's dictionary window moves
-        -- nothing (B921: the dictionary's popup first, then every popup)
+        -- swipe and no drag at all: one that starts on the grip is the
+        -- grip's, any other swipe the text's (it scrolls) or a turn to the
+        -- next answer (onSwipe), as the text of KOReader's dictionary window
+        -- moves nothing (B921: the dictionary's popup first, then every popup)
         self.movable = MovableContainer:new{
             anchor = self:buildAnchor(),
             ignore_events = { "hold", "hold_pan", "hold_release", "swipe", "touch", "pan", "pan_release" },
@@ -1216,6 +1330,12 @@ function MinimalPopup:onKeepMark(pos)
     local z = pos and self.keep_place and onScreen(self.frame, self.keep_place.zone)
     if not z then return false end
     return pos.x >= z.x and pos.x <= z.x + z.w and pos.y >= z.y and pos.y <= z.y + z.h
+end
+
+--- Whether a point is where a drag that starts takes the box along (gripPlace)
+function MinimalPopup:onGrip(pos)
+    local z = pos and self.grip_place and onScreen(self.frame, self.grip_place.zone)
+    return z ~= nil and pos.x >= z.x and pos.x < z.x + z.w and pos.y >= z.y and pos.y < z.y + z.h
 end
 
 --- Where the popup's menu opens, pure: the rectangle to hand KOReader as a
@@ -1584,11 +1704,36 @@ function MinimalPopup:paintTo(bb, x, y)
     end
 end
 
+-- The box about to stand elsewhere or to look otherwise: everything between
+-- the old place and the new is drawn again, as KOReader's container does after
+-- a move
+local function redrawBox(movable)
+    local before = movable.dimen and movable.dimen:copy()
+    UIManager:setDirty("all", function()
+        local now = movable.dimen
+        return "ui", before and now and before:combine(now) or now
+    end)
+end
+
+--- The box taken along by its grip, as far as the finger went (slide)
+function MinimalPopup:moveBox(dx, dy)
+    local movable = self.movable
+    local d = movable and movable.dimen
+    if not (d and d.x and d.y) then return false end
+    dx, dy = MinimalPopup.slide(d, dx, dy, Screen:getWidth(), Screen:getHeight())
+    if dx ~= 0 or dy ~= 0 then
+        redrawBox(movable)
+        local at = movable:getMovedOffset()
+        movable:setMovedOffset(Geom:new{ x = at.x + dx, y = at.y + dy })
+    end
+    return true
+end
+
 --- A hold on the box lifted where it began: the box goes back to where it
 --- first stood; there, it turns see-through, and solid again at the next
 function MinimalPopup:onBoxLifted()
     local movable = self.movable
-    local before = movable.dimen and movable.dimen:copy()
+    redrawBox(movable)
     local at, home = movable:getMovedOffset(), self.home
     if home and (at.x ~= home.x or at.y ~= home.y) then
         movable:setMovedOffset(Geom:new{ x = home.x, y = home.y })
@@ -1597,12 +1742,6 @@ function MinimalPopup:onBoxLifted()
     else
         movable.alpha = nil
     end
-    -- everything between the old place and the new is drawn again, as
-    -- KOReader's container does after a move
-    UIManager:setDirty("all", function()
-        local now = movable.dimen
-        return "ui", before and now and before:combine(now) or now
-    end)
     return true
 end
 
@@ -1627,6 +1766,8 @@ function MinimalPopup:onPopupHold(arg, ges)
             -- a selection, the whole box is the box's
             owner = MinimalPopup.holdOwner(ges.pos, frame, { x = 0, y = 0, w = 0, h = 0 }, strip)
         end
+        -- (the grip reaches further over the frame than the strip does)
+        if not owner and self:onGrip(ges.pos) then owner = "box" end
         -- on an arrow: the first answer or the last, at once (what is left of
         -- the hold lands in the popup that takes this one's place, or here
         -- where that answer is shown already). An arrow's touch reaches up

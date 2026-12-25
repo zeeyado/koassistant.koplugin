@@ -23,6 +23,10 @@ What a reader must see:
 - a tap inside opens the full window, a tap outside closes the popup;
 - a word held in the text is looked up and a passage gets the selection
   menu, as in the chat window; the popup stays;
+- the box is moved by its grip (a short bar in the blank over its text): a
+  drag that starts there takes it along at once, slow or quick, never past
+  the screen's edges; a drag that starts anywhere else scrolls the text or
+  does nothing;
 - a popup handed bare text and no chat window (the popup's own fallback, which
   no window of the plugin uses now) shows it as plain text and takes its tap;
   the X-Ray card's popup style has a scenario of its own
@@ -469,6 +473,94 @@ if S.check(r.popup ~= nil, "a popup placed by its selection") then
     hold(mx, first.y + math.floor(first.h / 2), 0, 0)
     S.check(r.popup.movable.alpha == nil and frameAt().y == first.y, "and solid again")
 end
+done(r)
+-- 7c. The grip: a drag that starts on the bar over the text moves the box, with
+-- no hold before it. Through KOReader's own widgets: the text under the bar
+-- scrolls by a drag, and must not get this one.
+local function sendDrag(kind, x, y, dx, dy, over)
+    local ges = {
+        ges = kind, relative = { x = dx, y = dy }, distance = math.floor(math.sqrt(dx * dx + dy * dy)),
+        direction = math.abs(dx) > math.abs(dy) and (dx > 0 and "east" or "west") or (dy > 0 and "south" or "north"),
+        pos = Geom:new{ x = x + dx, y = y + dy, w = 0, h = 0 }, time = require("ui/time").now(),
+    }
+    for k, v in pairs(over or {}) do ges[k] = v end
+    UIManager:sendEvent(Event:new("Gesture", ges))
+end
+-- a drag that ends with the finger at rest, and a quick one (KOReader names it
+-- by where it started and says where it ended)
+local function drag(x, y, dx, dy)
+    sendDrag("pan", x, y, math.floor(dx / 2), math.floor(dy / 2))
+    sendDrag("pan", x, y, dx, dy)
+    sendDrag("pan_release", x, y, dx, dy, { relative = false })
+    S.settle(1)
+    UIManager:forceRePaint()
+end
+local function flick(x, y, dx, dy, kind)
+    sendDrag("pan", x, y, dx, dy)
+    sendDrag(kind or "swipe", x, y, dx, dy, {
+        pos = Geom:new{ x = x, y = y, w = 0, h = 0 }, end_pos = Geom:new{ x = x + dx, y = y + dy, w = 0, h = 0 },
+    })
+    S.settle(1)
+    UIManager:forceRePaint()
+end
+r = ask(long(), { ui = lookup_ui })
+if S.check(r.popup ~= nil and r.popup.grip_place ~= nil, "a long answer's popup, with its grip") then
+    local p = r.popup
+    local first = frameAt()
+    local bar = p.grip_place.bar
+    local _y0, _y1 = ink(p, 1)
+    S.check(first.y + bar.y > first.y + p.frame.bordersize and first.y + bar.y + bar.h < p.scroll_w.htmlbox_widget.dimen.y + _y0,
+        "the bar stands in the blank between the border and the first line")
+    local mid = first.x + math.floor(first.w / 2)
+    S.check(math.abs(first.x + bar.x + bar.w / 2 - mid) <= 1, "in the middle of the box")
+    local function onBar() local f = frameAt() return f.x + bar.x + 10, f.y + bar.y + 1 end
+    local x, y = onBar()
+    drag(x, y, 0, 120)
+    local now = frameAt()
+    S.check(now.x == first.x and now.y == first.y + 120, ("a drag from the grip, 120 down: the box went %d,%d"):format(now.x - first.x, now.y - first.y))
+    S.check(page(r) == 1 and isUp(r) and r.expanded == 0 and r.closed == 0, "the text did not scroll, nothing opened or closed")
+    x, y = onBar()
+    flick(x, y, 0, -80)
+    S.check(frameAt().y == now.y - 80 and page(r) == 1, ("a quick one, 80 up: the box went %d, the text stays (page %d)"):format(frameAt().y - now.y, page(r)))
+    x, y = onBar()
+    flick(x, y, 6, 50, "multiswipe")
+    S.check(frameAt().y == now.y - 30, "and one that changed its way (" .. (frameAt().y - now.y) .. ")")
+    -- from a finger's reach over the frame: the grip is no narrow line
+    local f = frameAt()
+    drag(mid, f.y - 20, 0, 40)
+    S.check(frameAt().y == f.y + 40, "a drag that starts a little over the box is the grip's too (" .. (frameAt().y - f.y) .. ")")
+    -- never past the screen's edges, wherever the finger goes
+    x, y = onBar()
+    drag(x, y, 0, 1 - y)
+    S.check(frameAt().y == 0, "dragged to the screen's top edge: there, whole (" .. frameAt().y .. ")")
+    x, y = onBar()
+    drag(x, y, Screen:getWidth() - 2 - x, sh - 2 - y)
+    f = frameAt()
+    S.check(f.y + f.h == sh and f.x + f.w == Screen:getWidth(), "and to the foot on the right: in the corner, whole")
+    x, y = onBar()
+    drag(x, y, first.x - f.x, first.y - f.y)
+    -- anywhere else a drag is the text's, or nobody's
+    f = frameAt()
+    local box = p.scroll_w.htmlbox_widget.dimen
+    flick(box.x + 60, box.y + box.h - 40, 0, -200)
+    S.check(page(r) == 2 and frameAt().y == f.y, "a swipe on the text scrolls it (page " .. page(r) .. ") and moves nothing")
+    flick(mid, box.y + math.floor(box.h / 2), 0, 200)
+    S.check(page(r) == 1 and frameAt().y == f.y, "and back, in the middle of the box too (page " .. page(r) .. ")")
+    drag(f.x + 6, f.y + math.floor(f.h / 2), 0, 90)
+    drag(f.x + 40, f.y + 8, 0, 90)
+    S.check(frameAt().y == f.y and frameAt().x == f.x, "a drag from the frame's margin, or over the text's corner, moves nothing")
+    -- the grip goes with a tap and a hold as the rest of the frame does
+    x, y = onBar()
+    hold(x, y, 0, 70)
+    S.check(frameAt().y == f.y + 70, "a finger that rests on it first moves the box too (" .. (frameAt().y - f.y) .. ")")
+    S.shot("popup_box_moved")
+    x, y = onBar()
+    gesture("tap", x, y)
+    S.check(r.expanded == 1, "a tap on it opens the full window, as one on the text does")
+end
+done(r)
+r = ask(SHORT, { ui = lookup_ui, style = "panel" })
+S.check(r.popup ~= nil and r.popup.grip == nil, "the panel at the screen's foot has no grip")
 done(r)
 -- the Plain Text view's widget selects too
 looked = {}

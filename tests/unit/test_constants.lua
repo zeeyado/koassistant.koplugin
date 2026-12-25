@@ -477,6 +477,59 @@ function TestConstants:runAll()
         self:assertEquals(notebook_rows, 1, "the notebook's own format row")
     end)
 
+    self:test("a sign stands one space from its text, one of KOReader's narrower icons two; with icons off neither", function()
+        self:assertEquals(Constants.getEmojiText("\u{1F50D}", "Text", true), "\u{1F50D} Text")
+        for _name, sign in pairs(Constants.SIGNS) do
+            self:assertEquals(Constants.getEmojiText(sign, "Text", true), sign .. "  Text")
+            self:assertEquals(Constants.getEmojiText(sign, "Text", false), "Text")
+        end
+    end)
+
+    self:test("a page has one sign wherever it is named: the Settings menu, Quick Settings, Quick Actions", function()
+        local fh = assert(io.open("main.lua", "r"))
+        local source = fh:read("*a")
+        fh:close()
+        local function value(expression)
+            return assert(load("local Constants = ... return " .. expression))(Constants)
+        end
+        -- the first argument of a tile's E(sign, text), and of a line of the actions panel's map
+        local function tile(id)
+            local at = assert(source:find('button_defs["' .. id .. '"] = {', 1, true), "no tile " .. id)
+            return value(assert(source:match("E%(([^,]+),", at), id))
+        end
+        local function utility(id)
+            local map = assert(source:match("local qa_emoji_map = (%b{})"))
+            return value(assert(map:match("\n%s+" .. id .. " = ([^,]+),"), id))
+        end
+        local menu = {}
+        for _idx, item in ipairs(require("koassistant.ui.settings_schema").items) do menu[item.id] = item.emoji end
+        for _idx, page in ipairs({
+            { "quick_settings_panel", nil, "ai_quick_settings" },
+            { "quick_actions_panel", "quick_actions" },
+            { "chat_about_book", nil, "new_book_chat" },
+            { "book_hub", nil, "book_overview" },
+            { "new_general_chat", "general_chat", "general_chat" },
+            { "library_actions", "library_actions" },
+            { "chat_history", "chat_history", "chat_history" },
+            { "browse_notebooks", "browse_notebooks", "notebook" },
+            { "browse_artifacts", "browse_artifacts", "view_caches" },
+            { "book_groups", "book_groups", "book_group" },
+            { "ai_language_settings", "language" },
+            { "translate_settings", "translation_language" },
+            { "dictionary_settings", "dictionary_language" },
+            { "minimal_popup_settings", "minimal_popup" },
+        }) do
+            local sign = menu[page[1]]
+            self:assert(type(sign) == "string" and sign ~= "", page[1] .. " has a sign in the Settings menu")
+            if page[2] then self:assertEquals(tile(page[2]), sign, page[1] .. " on Quick Settings") end
+            if page[3] then self:assertEquals(utility(page[3]), sign, page[1] .. " on Quick Actions") end
+        end
+        self:assertEquals(tile("continue_last_chat"), utility("continue_last_chat"))
+        self:assertEquals(tile("h_bypass"), tile("d_bypass"))
+        self:assert(tile("language") ~= tile("translation_language") and tile("language") ~= tile("dictionary_language")
+            and tile("translation_language") ~= tile("dictionary_language"), "language, translation and dictionary each have their own")
+    end)
+
     -- Summary
     print(string.format("\nResults: %d passed, %d failed\n", self.passed, self.failed))
     return self.failed == 0

@@ -220,7 +220,7 @@ local function labelFor(v, st)
     if v.provider then
         return withIcon("\u{1F916}", v.model, st)
     elseif v.engine == "machine" then
-        return withIcon("\u{1F30D}", _("With Google Translate"), st)
+        return withIcon(require("koassistant.core.constants").SIGNS.translate, _("With Google Translate"), st)
     elseif v.engine == "ai" then
         return withIcon("\u{1F916}", _("With AI"), st)
     elseif v.quick == true then

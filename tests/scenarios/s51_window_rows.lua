@@ -5,8 +5,8 @@ fonts and the translations a reader has.
   1. The icons: each one is a glyph of KOReader's own symbols font, and no font
      that is asked before it has a glyph of its own at that place.
   2. The chat window as shipped: Reply with its icon and its word, icons for
-     the rest, no Close; the buttons are equally wide, equally high, and fill
-     the window's width to the pixel.
+     the rest, Close in the corner; the buttons are equally wide, equally high,
+     and fill the window's width to the pixel.
   3. A long press on an icon says its name, a greyed one's too, and the words
      are still there once the finger has lifted (KOReader takes a notice off at
      the next touch); one whose button has choices of its own opens those.
@@ -40,7 +40,11 @@ do
     local charcode = require("ffi/util").utf8charcode
     local fonts = { "cfont" }
     for _idx, name in ipairs(Font.fallbacks) do fonts[#fonts + 1] = name end
-    for name, icon in pairs(WindowButtons.ICONS) do
+    -- (the rows' icons, and the few that stand among the menus' emojis)
+    local all = {}
+    for name, icon in pairs(WindowButtons.ICONS) do all[name] = icon end
+    for name, icon in pairs(require("koassistant.core.constants").SIGNS) do all["sign of " .. name] = icon end
+    for name, icon in pairs(all) do
         n = n + 1
         local code, found = charcode(icon), nil
         for _idx, font in ipairs(fonts) do
@@ -102,10 +106,11 @@ end
 local v = chatWindow()
 if not S.check(v and #v.button_table.buttons_layout == 1, "the chat opens, with one row of buttons") then S.finish() end
 local icons = row(v)
-S.check(each(icons, "id") == "ask_another_question copy_chat save_to_note save_to_notebook top bottom more",
-    "Reply, Copy, Save to Note, Notebook, the two arrows, More…, and no Close (" .. each(icons, "id") .. ")")
+S.check(each(icons, "id") == "ask_another_question copy_chat save_to_note save_to_notebook top bottom more close",
+    "Reply, Copy, Save to Note, Notebook, the two arrows, More… and Close (" .. each(icons, "id") .. ")")
 S.check(icons[1].text == WindowButtons.ICONS.ask_another_question .. "  " .. gettext("Reply")
-    and icons[2].text == WindowButtons.ICONS.copy_chat and icons[7].text == WindowButtons.ICONS.more,
+    and icons[2].text == WindowButtons.ICONS.copy_chat and icons[7].text == WindowButtons.ICONS.more
+    and icons[8].text == WindowButtons.ICONS.close,
     "Reply with its word, icons for the rest")
 S.check(spread(icons, "h") == 0 and spread(icons, "w", 2) <= 1, "equally high, and all but Reply equally wide ("
     .. each(icons, "w") .. ", " .. each(icons, "h") .. ")")

@@ -20465,7 +20465,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
 
   local trans_ov = bookLangOverride(BookSettingsQS.KEY_TRANSLATION_LANG)
   button_defs["translation_language"] = {
-    text = E("\u{1F30D}", T(_("Translate: %1"),
+    text = E(Constants.SIGNS.translate, T(_("Translate: %1"),
       trans_ov and (getLanguageDisplay(trans_ov) .. _(" (book)")) or trans_display)),
     callback = function()
       opening_subdialog = true
@@ -20478,7 +20478,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
 
   local dict_ov = bookLangOverride(BookSettingsQS.KEY_DICTIONARY_LANG)
   button_defs["dictionary_language"] = {
-    text = E("\u{1F30D}", T(_("Dictionary: %1"),
+    text = E(Constants.SIGNS.dictionary, T(_("Dictionary: %1"),
       dict_ov and (getLanguageDisplay(dict_ov) .. _(" (book)")) or dict_display)),
     callback = function()
       opening_subdialog = true
@@ -20489,10 +20489,10 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     hold_callback = holdPanel("dictionary_settings"),
   }
 
-  -- ⏩ = the bypass class icon; ⚡ is reserved for Quick Answer (A7b de-collision)
+  -- the bypasses' own icon; ⚡ is reserved for Quick Answer (A7b de-collision)
   button_defs["h_bypass"] = {
     -- on while KOReader's Long-press action is "Do nothing": the tile says so (B792, B799)
-    text = E("\u{23E9}", not highlight_bypass and _("H.Bypass: OFF")
+    text = E(Constants.SIGNS.bypass, not highlight_bypass and _("H.Bypass: OFF")
       or (self:_longPressBlocks("highlight") and _("H.Bypass: ON (not running)") or _("H.Bypass: ON"))),
     callback = function()
       local f = self_ref.settings:readSetting("features") or {}
@@ -20516,7 +20516,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
   }
 
   button_defs["d_bypass"] = {
-    text = E("\u{23E9}", not dict_bypass and _("D.Bypass: OFF")
+    text = E(Constants.SIGNS.bypass, not dict_bypass and _("D.Bypass: OFF")
       or (self:_longPressBlocks("dictionary") and _("D.Bypass: ON (not running)") or _("D.Bypass: ON"))),
     callback = function()
       local f = self_ref.settings:readSetting("features") or {}
@@ -20645,7 +20645,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
   }
 
   button_defs["continue_last_chat"] = {
-    text = E("\u{21A9}\u{FE0F}", _("Continue Last Chat")),
+    text = E(Constants.SIGNS.continue_chat, _("Continue Last Chat")),
     callback = function()
       opening_subdialog = true
       UIManager:close(dialog)
@@ -20676,8 +20676,8 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     -- (new_book_chat tile retired 2026-08-17, maintainer: it only rendered
     -- with a book open, exactly when the QA panel carries the same entry.)
     button_defs["quick_actions"] = {
-      -- 🔁 = cross-panel link (pairs with the QA panel's Quick Settings utility)
-      text = E("\u{1F501}", _("Quick Actions...")),
+      -- 🚀 as on the Settings menu's Quick Actions row
+      text = E("\u{1F680}", _("Quick Actions...")),
       callback = function()
         opening_subdialog = true
         UIManager:close(dialog)
@@ -20840,15 +20840,16 @@ function AskGPT:onKOAssistantQuickActions()
     -- translate_page and select_from_page intentionally omitted (action-like,
     -- the first utilities)
     new_book_chat = "\u{1F4AC}",       -- 💬
-    continue_last_chat = "\u{21A9}\u{FE0F}", -- ↩️
+    continue_last_chat = Constants.SIGNS.continue_chat,
     general_chat = "\u{1F5E8}\u{FE0F}", -- 🗨️
     chat_history = "\u{1F4DC}",        -- 📜
     notebook = "\u{1F4D3}",            -- 📓
     view_caches = "\u{1F4E6}",         -- 📦
     background_tasks = require("koassistant.ui.background_tasks").EMOJI, -- ⏳
     book_group = "\u{1F5C2}\u{FE0F}",  -- 🗂️ (one icon for groups everywhere)
-    book_overview = "\u{1F4CB}",       -- 📋 (the overview page)
-    ai_quick_settings = "\u{1F501}",   -- 🔁 cross-panel link (pairs with QS's Quick Actions tile)
+    -- (these two as on the Settings menu's own rows)
+    book_overview = "\u{1F4D6}",       -- 📖
+    ai_quick_settings = "\u{1F39B}\u{FE0F}", -- 🎛️
     book_settings = "\u{1F4D5}",       -- 📕
   }
 

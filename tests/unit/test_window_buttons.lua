@@ -87,9 +87,10 @@ local WindowButtons = require("koassistant.ui.window_buttons")
 local PromptsManager = require("koassistant.ui.prompts_manager")
 
 local CHAT = WindowButtons.LISTS.chat
-local SHIPPED = "ask_another_question copy_chat save_to_note save_to_notebook top bottom more"
--- The same row for a reader who added Close
-local WITH_CLOSE = { "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "top", "bottom", "more", "close" }
+local SHIPPED = "ask_another_question copy_chat save_to_note save_to_notebook top bottom more close"
+local ROW = CHAT.shipped
+-- The same row for a reader who took Close off
+local NO_CLOSE = { "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "top", "bottom", "more" }
 
 print("")
 print("  [Which buttons, in which order]")
@@ -125,7 +126,7 @@ TestRunner:test("the chat window's list: every button once, the shipped rows are
             had[id] = true
         end
         TestRunner:assertTrue(had.more, which .. " has More…")
-        TestRunner:assertTrue(not had.close, which .. " has no Close: the X in the corner closes")
+        TestRunner:assertEqual(CHAT[which][#CHAT[which]], "close", which .. " ends with Close, in the window's corner")
     end
     TestRunner:assertEqual(table.concat(CHAT.shipped, " "), SHIPPED)
     TestRunner:assertEqual(WindowButtons.listName("chat"), "Chat Window Buttons")
@@ -177,8 +178,10 @@ TestRunner:test("one row: the picks that fit, in the reader's order; the rest is
     TestRunner:assertEqual(line, SHIPPED)
     TestRunner:assertTrue(on_row.more and on_row.copy_chat)
     TestRunner:assertTrue(not on_row.pin_star and not on_row.export_chat, "not picked: under More…")
-    TestRunner:assertTrue(not on_row.close, "nor Close, which is on the row of a reader who put it there")
-    TestRunner:assertEqual((laid(WITH_CLOSE, ALL, 1, upTo(8))), SHIPPED .. " close")
+    TestRunner:assertTrue(on_row.close)
+    line, on_row = laid(NO_CLOSE, ALL, 1, upTo(8))
+    TestRunner:assertEqual(line, table.concat(NO_CLOSE, " "), "a reader took Close off: it is nowhere, the corner X closes")
+    TestRunner:assertTrue(not on_row.close)
 end)
 
 TestRunner:test("a row too long loses its last picks, never More… or Close", function()
@@ -201,36 +204,36 @@ TestRunner:test("a button with words gives way before an arrow does: an arrow un
     local function line(picked, n)
         return table.concat(WindowButtons.layout(picked, ALL, 1, upTo(n), arrows)[1], " ")
     end
-    TestRunner:assertEqual(line(WITH_CLOSE, 7), "ask_another_question copy_chat save_to_note top bottom more close")
-    TestRunner:assertEqual(line(WITH_CLOSE, 5), "ask_another_question top bottom more close")
-    TestRunner:assertEqual(line(WITH_CLOSE, 3), "top more close", "no words left to take off: then an arrow")
-    TestRunner:assertEqual(line(WITH_CLOSE, 2), "more close")
-    TestRunner:assertEqual(line(WindowButtons.picked("chat", {}), 6), "ask_another_question copy_chat save_to_note top bottom more")
+    TestRunner:assertEqual(line(ROW, 7), "ask_another_question copy_chat save_to_note top bottom more close")
+    TestRunner:assertEqual(line(ROW, 5), "ask_another_question top bottom more close")
+    TestRunner:assertEqual(line(ROW, 3), "top more close", "no words left to take off: then an arrow")
+    TestRunner:assertEqual(line(ROW, 2), "more close")
+    TestRunner:assertEqual(line(NO_CLOSE, 6), "ask_another_question copy_chat save_to_note top bottom more")
     -- without the arrows' mark every pick is alike, from the row's end
-    TestRunner:assertEqual((laid(WITH_CLOSE, ALL, 1, upTo(6))),
+    TestRunner:assertEqual((laid(ROW, ALL, 1, upTo(6))),
         "ask_another_question copy_chat save_to_note save_to_notebook more close")
 end)
 
 TestRunner:test("room for one or two buttons: More… stays, Close goes last (the corner X closes)", function()
-    TestRunner:assertEqual((laid(WITH_CLOSE, ALL, 1, upTo(2))), "more close")
-    TestRunner:assertEqual((laid(WITH_CLOSE, ALL, 1, upTo(1))), "more")
+    TestRunner:assertEqual((laid(ROW, ALL, 1, upTo(2))), "more close")
+    TestRunner:assertEqual((laid(ROW, ALL, 1, upTo(1))), "more")
     TestRunner:assertEqual((laid({ "close", "more" }, ALL, 1, upTo(1))), "more")
     TestRunner:assertEqual((laid({}, ALL, 1, upTo(6))), "more", "an empty list still has the way to every button")
 end)
 
 TestRunner:test("a button the window lacks takes no place", function()
     local window_has = has({ "copy_chat", "close", "top", "export_chat", "tag_chat" })
-    local line, on_row = laid(WITH_CLOSE, window_has, 1, upTo(6))
+    local line, on_row = laid(ROW, window_has, 1, upTo(6))
     TestRunner:assertEqual(line, "copy_chat top more close")
     TestRunner:assertTrue(not on_row.save_to_note)
-    TestRunner:assertEqual((laid(WindowButtons.picked("chat", {}), window_has, 1, upTo(6))), "copy_chat top more")
+    TestRunner:assertEqual((laid(NO_CLOSE, window_has, 1, upTo(6))), "copy_chat top more")
 end)
 
 TestRunner:test("More… is there while it would hold two buttons: nothing left, no More…; one left, that button", function()
-    local picked = WITH_CLOSE
+    local picked = ROW
     local window_has = has({ "copy_chat", "close", "top" })
     TestRunner:assertEqual((laid(picked, window_has, 1, upTo(6))), "copy_chat top close")
-    TestRunner:assertEqual((laid(WindowButtons.picked("chat", {}), window_has, 1, upTo(6))), "copy_chat top",
+    TestRunner:assertEqual((laid(NO_CLOSE, window_has, 1, upTo(6))), "copy_chat top",
         "Close is no row of a menu: nobody opens one to close a window")
     window_has.toggle_markdown = true
     TestRunner:assertEqual((laid(picked, window_has, 1, upTo(6))), "copy_chat top close", "the view is a row of the gear")
@@ -253,15 +256,10 @@ TestRunner:test("More… is there while it would hold two buttons: nothing left,
 end)
 
 TestRunner:test("two rows share the picks evenly: six and six, and only the second gives way to More…", function()
-    TestRunner:assertEqual((laid(WindowButtons.picked("chat", { window_button_rows = 2 }), ALL, 2, upTo(6))),
-        "ask_another_question copy_chat save_to_note save_to_notebook pin_star tag_chat"
-            .. " | toggle_markdown toggle_highlight top bottom more", "as shipped: six and five")
-    -- with Close, twelve
     local two = WindowButtons.picked("chat", { window_button_rows = 2 })
-    two[#two + 1] = "close"
     local as_they_were = "ask_another_question copy_chat save_to_note save_to_notebook pin_star tag_chat"
         .. " | toggle_markdown toggle_highlight top bottom more close"
-    TestRunner:assertEqual((laid(two, ALL, 2, upTo(6))), as_they_were)
+    TestRunner:assertEqual((laid(two, ALL, 2, upTo(6))), as_they_were, "as shipped")
     -- a wide screen, where one row would hold all twelve small: still six and six
     TestRunner:assertEqual((laid(two, ALL, 2, upTo(20))), as_they_were)
     -- a narrower window: five a row, and the second row's last picks are under More…
@@ -465,7 +463,7 @@ local function window(features, opts)
     local w = {
         -- (wide enough for the shipped row of these stand-in buttons, too
         -- narrow for one with words more)
-        width = 430, button_padding = 0,
+        width = 470, button_padding = 0,
         render_markdown = true,
         default_hold_callback = function() ran[#ran + 1] = "hold-close" end,
         _plugin = not opts.no_plugin and {
@@ -534,12 +532,12 @@ TestRunner:test("the rows a window gets: its own buttons in the reader's order, 
         TestRunner:assertEqual(d.font_size .. " " .. tostring(d.font_bold), "16 false", d.id)
         total = total + d.width
     end
-    TestRunner:assertEqual(total, 430 - 6)
+    TestRunner:assertEqual(total, 470 - 7)
     TestRunner:assertEqual(rows[1][5].width .. " " .. rows[1][6].width, "46 46")
     local w2, rows2 = window({ window_button_rows = 2 })
     TestRunner:assertEqual(#rows2, 2)
     TestRunner:assertEqual(ids(rows2[1]), "ask_another_question copy_chat save_to_note save_to_notebook pin_star tag_chat")
-    TestRunner:assertEqual(ids(rows2[2]), "toggle_markdown toggle_highlight top bottom more")
+    TestRunner:assertEqual(ids(rows2[2]), "toggle_markdown toggle_highlight top bottom more close")
     TestRunner:assertTrue(not w2._row_buttons.on_row.save_chat, "Save is a row of More… then")
     local _w3, rows3 = window({ chat_window_buttons = { "close", "export_chat", "show_sources" } })
     TestRunner:assertEqual(ids(rows3[1]), "close export_chat show_sources more")
@@ -720,12 +718,12 @@ TestRunner:test("what an answer came with changes no row: a More… with nothing
     rows2[2][6].callback()
     TestRunner:assertEqual(table.concat(ui:texts(), " / "), "Show Reasoning")
     ui:tapOutside()
-    -- the model's reasoning opened by itself: Copy and the arrows
+    -- the model's reasoning opened by itself: Copy, the arrows, Close
     local small = { width = 420, button_padding = 0, render_markdown = true, configuration = { features = {} } }
     local function def(id, text, sign) return { id = id, text = text, koa_sign = sign, callback = function() end } end
     local few = WindowButtons.rows(small, "result", { def("copy_cache", "Copy"), def("toggle_markdown", "MD ON"),
         def("top", "<<", true), def("bottom", ">>", true), def("close", "Close") })
-    TestRunner:assertEqual(ids(few[1]), "copy_cache top bottom")
+    TestRunner:assertEqual(ids(few[1]), "copy_cache top bottom close")
     TestRunner:assertEqual(WindowButtons.showMore(small), nil, "no menu either")
 end)
 
@@ -938,16 +936,16 @@ TestRunner:test("the list: the row's buttons ticked and numbered, then the other
     local closed = 0
     pm:showWindowButtonsManager("chat", function() closed = closed + 1 end)
     local menu = pm.window_buttons_menu
-    TestRunner:assertEqual(menu.title, "Chat Window Buttons (7 ticked)", "no window built yet: what is ticked")
+    TestRunner:assertEqual(menu.title, "Chat Window Buttons (8 ticked)", "no window built yet: what is ticked")
     TestRunner:assertEqual(#menu.item_table, 18 + 4, "a line of help, the buttons, the two dials, a closing line")
     TestRunner:assertEqual(menu.item_table[1].text, "✓ = on the row | Tap = toggle | Hold = move | ☰ = navigate")
     TestRunner:assertTrue(menu.item_table[1].dim == true and menu.item_table[1].button_id == nil)
     TestRunner:assertEqual(menu.item_table[#menu.item_table].text, "What is not ticked, or does not fit, is under More…")
     TestRunner:assertEqual(listRows(pm), "✓ [1] Reply / ✓ [2] Copy / ✓ [3] Save to Note / ✓ [4] Notebook / ✓ [5] ⇱ / ✓ [6] ⇲"
-        .. " / ✓ [7] More…"
+        .. " / ✓ [7] More… / ✓ [8] Close"
         .. " /   Pin / ★ /   # Tags /   Save / Autosaved /   Export /   Show Picture /   Show Reasoning /   Show Sources"
-        .. " /   → Popup /   MD ON / TXT ON /   Hide Quote /   Close")
-    TestRunner:assertEqual(listRow(pm, "close").mandatory, "the X in the corner closes the window")
+        .. " /   → Popup /   MD ON / TXT ON /   Hide Quote")
+    TestRunner:assertEqual(listRow(pm, "close").mandatory, "the X at the top closes too")
     TestRunner:assertEqual(listRow(pm, "top").mandatory, "first page")
     TestRunner:assertEqual(dial(pm).text, "Button Rows: One")
     TestRunner:assertEqual(dial(pm, 2).text, "Button Icons: Off")
@@ -959,19 +957,19 @@ TestRunner:test("a tap ticks a button, placed before More… and Close, and unti
     local pm, data, flushed = world()
     pm:showWindowButtonsManager("chat")
     listRow(pm, "pin_star").callback()
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 ticked)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (9 ticked)")
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
-        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more")
+        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more close")
     TestRunner:assertEqual(flushed(), 1)
     listRow(pm, "close").callback()
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
-        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more close",
-        "Close comes as the last")
-    listRow(pm, "tag_chat").callback()
+        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more",
+        "Close can go: the corner X closes")
+    listRow(pm, "close").callback()
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
-        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star tag_chat more close",
-        "and the next one before both")
-    for _idx, id in ipairs({ "tag_chat", "close", "pin_star" }) do listRow(pm, id).callback() end
+        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more close",
+        "and comes back as the last")
+    listRow(pm, "pin_star").callback()
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "), SHIPPED)
 end)
 
@@ -981,11 +979,11 @@ TestRunner:test("once a window was built the list counts what is on the row, and
     TestRunner:assertTrue(on_row.copy_chat and on_row.more and not on_row.pin_star)
     local pm, data = world()
     pm:showWindowButtonsManager("chat")
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (7 on the row)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 on the row)")
     TestRunner:assertEqual(listRow(pm, "save_to_notebook").mandatory, "add to this book's notebook")
-    -- an eighth pick: the row has no room for more words
+    -- a ninth pick: the row has no room for more words
     listRow(pm, "pin_star").callback()
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (7 on the row)", "eight ticked, seven on the row")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 on the row)", "nine ticked, eight on the row")
     TestRunner:assertEqual(listRow(pm, "pin_star").text, "✓ [7] Pin / ★")
     TestRunner:assertEqual(listRow(pm, "pin_star").mandatory, "no room: under More…")
     TestRunner:assertEqual(listRow(pm, "save_to_notebook").mandatory, "add to this book's notebook", "the others are on the row")
@@ -998,7 +996,7 @@ TestRunner:test("once a window was built the list counts what is on the row, and
     TestRunner:assertEqual(listRow(pm, "pin_star").text, "✓ [6] Pin / ★")
     TestRunner:assertEqual(listRow(pm, "pin_star").mandatory, "pin the answer, star the chat")
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
-        "ask_another_question copy_chat save_to_note top bottom pin_star more")
+        "ask_another_question copy_chat save_to_note top bottom pin_star more close")
 end)
 
 TestRunner:test("the list counts by the look its own switch gives, whichever one the open window was built in", function()
@@ -1006,13 +1004,13 @@ TestRunner:test("the list counts by the look its own switch gives, whichever one
     local pm = world()
     pm:showWindowButtonsManager("chat")
     listRow(pm, "pin_star").callback()
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (7 on the row)", "in words an eighth has no room")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 on the row)", "in words a ninth has no room")
     dial(pm, 2).callback()
     TestRunner:assertEqual(dial(pm, 2).text, "Button Icons: On")
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 on the row)", "among icons it has")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (9 on the row)", "among icons it has")
     TestRunner:assertEqual(listRow(pm, "pin_star").mandatory, "pin the answer, star the chat")
     dial(pm, 2).callback()
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (7 on the row)", "and in words again it has not")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 on the row)", "and in words again it has not")
     TestRunner:assertEqual(listRow(pm, "pin_star").mandatory, "no room: under More…")
 end)
 
@@ -1027,14 +1025,14 @@ TestRunner:test("a saved result's list, seen from a recap: a ticked button that 
         def("info_cache", "Info"), def("toggle_markdown", "MD ON"), sign("top", "<<"), sign("bottom", ">>"),
         def("close", "Close") })
     local on_row, had = WindowButtons.onRow("result", {})
-    TestRunner:assertTrue(on_row.launch_chat and on_row.regenerate_cache and on_row.more and not on_row.close)
+    TestRunner:assertTrue(on_row.launch_chat and on_row.regenerate_cache and on_row.more and on_row.close)
     TestRunner:assertTrue(not on_row.edit_notebook and not had.edit_notebook, "a recap has no Edit")
     TestRunner:assertTrue(had.export_cache and not on_row.export_cache, "it has Export, under More…")
     TestRunner:assertEqual(WindowButtons.onRow("chat", {}), nil, "each kind of window is measured on its own")
     local pm, data = world()
     pm:showWindowButtonsManager("result")
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Artifact Window Buttons (6 on the row)",
-        "eight ticked, six of them this window's")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Artifact Window Buttons (7 on the row)",
+        "nine ticked, seven of them this window's")
     TestRunner:assertEqual(listRow(pm, "edit_notebook").text, "✓ [4] Edit")
     TestRunner:assertEqual(listRow(pm, "edit_notebook").mandatory, "a notebook", "ticked and another kind's: its own words")
     TestRunner:assertEqual(listRow(pm, "open_reader").mandatory, "a notebook")
@@ -1043,9 +1041,9 @@ TestRunner:test("a saved result's list, seen from a recap: a ticked button that 
     -- a pick more is on the row; the one after it leaves one button for More…,
     -- which stands in More…'s place as long as it has the room
     listRow(pm, "toggle_markdown").callback()
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Artifact Window Buttons (7 on the row)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Artifact Window Buttons (8 on the row)")
     TestRunner:assertEqual(table.concat(data.features.result_window_buttons, " "),
-        "launch_chat copy_cache regenerate_cache edit_notebook open_reader top bottom toggle_markdown more")
+        "launch_chat copy_cache regenerate_cache edit_notebook open_reader top bottom toggle_markdown more close")
     TestRunner:assertEqual(listRow(pm, "toggle_markdown").mandatory, "Markdown or plain, also in the gear", "on the row")
     TestRunner:assertEqual(listRow(pm, "edit_notebook").mandatory, "a notebook", "still not short of room: not this window's")
     TestRunner:assertEqual(data.features.chat_window_buttons, nil, "the chat window's list is untouched")
@@ -1070,7 +1068,7 @@ TestRunner:test("a hold moves a button of the row, More… too; one that is not 
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓")
     ui:tap("↑")
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
-        "ask_another_question copy_chat save_to_note save_to_notebook top more bottom")
+        "ask_another_question copy_chat save_to_note save_to_notebook top more bottom close")
     ui:tapOutside()
     local shown = #ui.shown
     menu.onMenuHold(menu, listRow(pm, "export_chat"))
@@ -1086,18 +1084,18 @@ TestRunner:test("Button Rows: a tap switches between one and two, and an unarran
     dial(pm).callback()
     TestRunner:assertEqual(data.features.window_button_rows, 2)
     TestRunner:assertEqual(data.features.chat_window_buttons, nil, "the list itself is not stored by the dial")
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (11 on the rows)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (12 on the rows)")
     TestRunner:assertEqual(pm.window_buttons_menu.item_table[1].text,
         "✓ = on the rows | Tap = toggle | Hold = move | ☰ = navigate")
     TestRunner:assertEqual(dial(pm).text, "Button Rows: Two")
     TestRunner:assertTrue(listRows(pm):find("✓ [5] Pin / ★", 1, true) ~= nil, listRows(pm))
     dial(pm).callback()
     TestRunner:assertEqual(data.features.window_button_rows, 1)
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (7 on the row)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (8 on the row)")
     -- a list the reader arranged stays theirs under both
     listRow(pm, "copy_chat").callback()
     dial(pm).callback()
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (6 on the rows)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (7 on the rows)")
 end)
 
 TestRunner:test("Button Icons: on as shipped, a tap turns them off for every window, and the list says which icon is which", function()
@@ -1152,7 +1150,7 @@ TestRunner:test("the menu: Reset to defaults asks, then stores \"as shipped\", w
     TestRunner:assertEqual(data.features.chat_window_buttons, false, "false, never nil: a key taken out stays in the running plugin")
     TestRunner:assertEqual(data.features.window_button_rows, 2, "the rows setting is not the list's")
     TestRunner:assertTrue(pm.window_buttons_menu ~= first, "the list is shown again")
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (11 on the rows)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Chat Window Buttons (12 on the rows)")
 end)
 
 TestRunner:test("from a window: the gear's row and a long press on More… open the list; a change builds the window again", function()
@@ -1176,7 +1174,7 @@ TestRunner:test("from a window: the gear's row and a long press on More… open 
     door[1].callback()
     TestRunner:assertEqual(#managers, 1)
     local menu = managers[1].window_buttons_menu
-    TestRunner:assertEqual(menu.title, "Chat Window Buttons (7 on the row)")
+    TestRunner:assertEqual(menu.title, "Chat Window Buttons (8 on the row)")
     -- closed with nothing changed: the window stays as it is
     menu.close_callback()
     TestRunner:assertEqual(rebuilt, 0)
@@ -1188,7 +1186,7 @@ TestRunner:test("from a window: the gear's row and a long press on More… open 
         if item.button_id == "pin_star" then item.callback() end
     end
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
-        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more")
+        "ask_another_question copy_chat save_to_note save_to_notebook top bottom pin_star more close")
     pm.window_buttons_menu.close_callback()
     TestRunner:assertEqual(rebuilt, 1, "the open window shows the new row")
     -- a window that cannot build itself again says when the change shows
@@ -1270,7 +1268,7 @@ TestRunner:test("Window Buttons → asks which window; the open list's own row i
     TestRunner:assertTrue(ui.UIManager:isWidgetShown(first), "the list stays until something is picked")
     ui:tap("Translate Window Buttons")
     TestRunner:assertTrue(not ui.UIManager:isWidgetShown(first))
-    TestRunner:assertEqual(pm.window_buttons_menu.title, "Translate Window Buttons (7 ticked)")
+    TestRunner:assertEqual(pm.window_buttons_menu.title, "Translate Window Buttons (8 ticked)")
     pm.window_buttons_menu.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
@@ -1331,7 +1329,7 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     local function label(item, features)
         return item.text_func({ settings = { readSetting = function() return features end } })
     end
-    TestRunner:assertEqual(label(door, {}), "Chat Window Buttons: 7")
+    TestRunner:assertEqual(label(door, {}), "Chat Window Buttons: 8")
     TestRunner:assertEqual(label(door, { chat_window_buttons = { "copy_chat" } }), "Chat Window Buttons: 2")
     local rows = find("window_button_rows")
     TestRunner:assertEqual(rows.path, "features.window_button_rows")
@@ -1361,8 +1359,8 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     local translate = find("translate_window_buttons")
     TestRunner:assertEqual(translate.callback, "showTranslateWindowButtons")
     TestRunner:assertEqual(translate.keep_menu_open, true)
-    TestRunner:assertEqual(label(translate, {}), "Translate Window Buttons: 7")
-    TestRunner:assertEqual(label(translate, { chat_window_buttons = { "copy_chat" } }), "Translate Window Buttons: 7",
+    TestRunner:assertEqual(label(translate, {}), "Translate Window Buttons: 8")
+    TestRunner:assertEqual(label(translate, { chat_window_buttons = { "copy_chat" } }), "Translate Window Buttons: 8",
         "a list of its own")
     -- every list has its row: a new kind of window gets one with its list
     for name, list in pairs(WindowButtons.LISTS) do
@@ -1549,6 +1547,28 @@ TestRunner:test("Settings: the switch, off as shipped, and two doors to one list
     TestRunner:assertTrue(main:find('showWindowButtonsManager("dictionary"', 1, true) ~= nil)
 end)
 
+TestRunner:test("the wiki's settings page counts each list's buttons as they ship", function()
+    -- (its generator has the labels of rows that count written out)
+    local Schema = require("koassistant.ui.settings_schema")
+    local shown = {}
+    local function walk(items)
+        for _idx, item in ipairs(items or {}) do
+            if item.id and item.text_func then
+                local ok, text = pcall(item.text_func, { settings = { readSetting = function() return {} end } })
+                shown[item.id] = ok and text or nil
+            end
+            walk(item.items)
+        end
+    end
+    walk(Schema.items)
+    local written = source("tests/tools/gen_settings_reference.lua")
+    for name, list in pairs(WindowButtons.LISTS) do
+        local label = written:match("\n    " .. list.key .. ' = "([^"]+)"')
+        TestRunner:assertTrue(label ~= nil, list.key .. " has its label")
+        TestRunner:assertEqual(label, shown[list.key], name)
+    end
+end)
+
 print("")
 print("  [The translate window]")
 
@@ -1570,20 +1590,20 @@ TestRunner:test("its list: every button once with its words, what is shipped, on
             TestRunner:assertTrue(not had[id], which .. " names a button twice: " .. id)
             had[id] = true
         end
-        TestRunner:assertTrue(had.more and not had.close, which .. " has More… and no Close")
+        TestRunner:assertTrue(had.more and LIST[which][#LIST[which]] == "close", which .. " has More…, and Close at its end")
     end
     TestRunner:assertEqual(WindowButtons.listName("translate"), "Translate Window Buttons")
     TestRunner:assertEqual(table.concat(WindowButtons.picked("translate", {}), " "),
-        "expand_view copy_chat save_to_note toggle_quote top bottom more")
+        "expand_view copy_chat save_to_note toggle_quote top bottom more close")
     TestRunner:assertEqual(table.concat(WindowButtons.picked("translate", { translate_window_buttons = { "change_language" } }), " "),
         "change_language more")
-    -- two rows, never arranged: what the two old rows held, less Close
+    -- two rows, never arranged: what the two old rows held
     local has = {}
     for _idx, id in ipairs(ids) do has[id] = true end
     local rows = WindowButtons.layout(WindowButtons.picked("translate", { window_button_rows = 2 }), has, 2,
         function() return true end)
     TestRunner:assertEqual(table.concat(rows[1], " "), "expand_view copy_chat save_to_note toggle_quote")
-    TestRunner:assertEqual(table.concat(rows[2], " "), "change_language toggle_markdown more")
+    TestRunner:assertEqual(table.concat(rows[2], " "), "change_language toggle_markdown more close")
 end)
 
 TestRunner:test("its window: its own four buttons, the chat window's for the rest, every id of the list among them", function()

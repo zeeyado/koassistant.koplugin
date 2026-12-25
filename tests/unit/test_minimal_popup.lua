@@ -1492,6 +1492,146 @@ TestRunner:test("the panel does not move: a hold in it is the text's or nobody's
     end)
 end)
 
+-- ── The grip: a drag that starts on it moves the box at once ────────────────
+TestRunner:test("where the grip sits: its bar in the middle of the blank over the text, a drag taken a finger around it", function()
+    -- a box 929 wide with a border of 3 and 24 of blank over its text, on a screen where a finger is 107 wide
+    local s = { border = 3, inset = 24, bar_w = 57, bar_h = 5, finger = 107 }
+    local place = MinimalPopup.gripPlace(929, s)
+    TestRunner:assertEqual(place.bar.x + 28, 464, "in the middle of the box")
+    TestRunner:assertTrue(place.bar.y >= s.border and place.bar.y + place.bar.h <= s.border + s.inset,
+        "wholly in the blank: it covers no letter, and the box is as tall as without it")
+    TestRunner:assertEqual(place.zone.w, 2 * 107, "a finger to each side of the middle")
+    TestRunner:assertEqual(place.zone.x + 107, 464)
+    TestRunner:assertEqual(place.zone.h, 107, "a finger high")
+    local foot = place.zone.y + place.zone.h
+    TestRunner:assertEqual(foot - (s.border + s.inset), 26, "a quarter of a finger into the text")
+    TestRunner:assertTrue(place.zone.y < 0, "the rest of it over the frame, where nothing else takes a drag")
+    TestRunner:assertTrue(place.bar.y > place.zone.y and place.bar.y + place.bar.h < foot, "the bar inside it")
+    -- a box narrower than two fingers: no wider than the box
+    place = MinimalPopup.gripPlace(180, s)
+    TestRunner:assertEqual(place.zone.x, 0)
+    TestRunner:assertEqual(place.zone.w, 180)
+end)
+
+TestRunner:test("how far a box goes with the finger: as far, and no further than the screen's edges", function()
+    local box = { x = 71, y = 300, w = 929, h = 200 }
+    local function goes(dx, dy, from)
+        local x, y = MinimalPopup.slide(from or box, dx, dy, 1072, 1448)
+        return x .. "," .. y
+    end
+    TestRunner:assertEqual(goes(0, 150), "0,150")
+    TestRunner:assertEqual(goes(20, -90), "20,-90")
+    TestRunner:assertEqual(goes(-300, -900), "-71,-300", "to the left edge and the top, whole")
+    TestRunner:assertEqual(goes(300, 5000), "72,948", "to the right edge and the foot")
+    -- one that a hold and a drag left partly outside comes back whole
+    TestRunner:assertEqual(goes(0, -10, { x = 71, y = 1400, w = 929, h = 200 }), "0,-152")
+end)
+
+-- A popup on a touch screen, painted, with KOReader's container as far as a move asks it
+local function withGrip(fn)
+    local had = rawget(Device, "isTouchDevice")
+    Device.isTouchDevice = function() return true end
+    local ok, err = pcall(withWidgets, fn)
+    Device.isTouchDevice = had
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("a box has a grip, a panel and a device without touch have none; the grip is asked before the text", function()
+    withGrip(function()
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}) })
+        local p = shown
+        TestRunner:assertTrue(p.grip ~= nil and p.grip_place ~= nil)
+        local parts = p.movable[1]
+        TestRunner:assertEqual(parts[1], p.grip, "asked for a touch first")
+        TestRunner:assertEqual(parts[2], p.frame, "then the text's frame")
+        TestRunner:assertEqual(parts[4], p.keep_holder, "the bar and the keep mark are drawn over it")
+        TestRunner:assertEqual(parts[3].overlap_offset[1], p.grip_place.bar.x)
+        TestRunner:assertEqual(parts[3].overlap_offset[2], p.grip_place.bar.y)
+        -- one that cannot be kept has no mark, and its grip all the same
+        local bare = MinimalPopup:new{ content = htmlWidget(100), font_size = 20 }
+        TestRunner:assertEqual(bare.keep_place, nil)
+        TestRunner:assertEqual(#bare.movable[1], 3)
+        TestRunner:assertEqual(bare.movable[1][1], bare.grip)
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}), style = "panel" })
+        TestRunner:assertEqual(shown.grip, nil, "a panel stays at the screen's foot")
+        TestRunner:assertEqual(shown.grip_place, nil)
+    end)
+    withWidgets(function()
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}) })
+        TestRunner:assertEqual(shown.grip, nil, "nothing to drag with")
+    end)
+end)
+
+TestRunner:test("a drag from the grip takes the box along, slow or quick; one from anywhere else is not the grip's", function()
+    withGrip(function()
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}) })
+        local p = shown
+        painted(p)
+        local m = standInBox(p, { x = 0, y = -20 })
+        local redrawn = 0
+        local real_dirty = rawget(UIManager, "setDirty")
+        UIManager.setDirty = function(_um, what) if what == "all" then redrawn = redrawn + 1 end end
+        local grip = p.grip
+        local z = p.grip_place.zone
+        local on = { x = 100 + z.x + math.floor(z.w / 2), y = 100 + z.y + math.floor(z.h / 2) }
+        local function pan(from, dx, dy)
+            return grip:onGripPan(nil, { pos = at(from.x + dx, from.y + dy), relative = { x = dx, y = dy } })
+        end
+        local function offset() return m.offset.x .. "," .. m.offset.y end
+        -- slow: the drag, then its release
+        TestRunner:assertEqual(pan(on, 0, 60), true, "the text never gets it")
+        TestRunner:assertEqual(pan(on, 15, 110), true)
+        TestRunner:assertEqual(offset(), "0,-20", "nothing moves while the finger is down")
+        TestRunner:assertEqual(grip:onGripPanRelease(nil, { pos = at(on.x + 15, on.y + 120) }), true)
+        TestRunner:assertEqual(offset(), "15,100", "as far as the finger went")
+        TestRunner:assertEqual(redrawn, 1)
+        TestRunner:assertEqual(grip:onGripPanRelease(nil, { pos = at(on.x, on.y + 300) }), false, "one release for one drag")
+        -- quick: a swipe says where it started and, on KOReader as it is now, where it ended
+        TestRunner:assertEqual(grip:onGripSwipe(nil, { pos = at(on.x, on.y), end_pos = at(on.x - 5, on.y - 60), direction = "north" }), true)
+        TestRunner:assertEqual(offset(), "10,40")
+        pan(on, 0, 30)
+        TestRunner:assertEqual(grip:onGripSwipe(nil, { pos = at(on.x, on.y), direction = "south" }), true)
+        TestRunner:assertEqual(offset(), "10,70", "an older one: as far as the drag was last seen")
+        -- from the text, from beside the box: not the grip's, and nothing moves
+        for _i, from in ipairs({ { x = on.x, y = 180 }, { x = 110, y = 105 }, { x = on.x, y = 100 + z.y - 5 } }) do
+            TestRunner:assertEqual(pan(from, 0, 80), false)
+            TestRunner:assertEqual(grip:onGripPanRelease(nil, { pos = at(from.x, from.y + 80) }), false)
+            TestRunner:assertEqual(grip:onGripSwipe(nil, { pos = at(from.x, from.y), end_pos = at(from.x, from.y + 80) }), false)
+        end
+        TestRunner:assertEqual(offset(), "10,70")
+        -- a release that no drag came before (a mouse wheel's) is the text's
+        TestRunner:assertEqual(grip:onGripPanRelease(nil, { pos = at(on.x, on.y), from_mousewheel = true }), false)
+        UIManager.setDirty = real_dirty
+    end)
+end)
+
+TestRunner:test("a finger that rests on the grip before it drags holds the box, over the frame too", function()
+    withGrip(function()
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}) })
+        local p = shown
+        painted(p)
+        p.scroll_w.htmlbox_widget.dimen = { x = 125, y = 125, w = 550, h = 150 }
+        local m = standInBox(p, { x = 0, y = 0 })
+        local held
+        -- (KOReader's container takes a hold that is on the box, and no other)
+        m.onMovableHold = function(_m, _arg, ges)
+            held = at(ges.pos.x, ges.pos.y):intersectWith(m.dimen) and ges.pos or nil
+            return held ~= nil
+        end
+        local z = p.grip_place.zone
+        local x, y = 100 + z.x + 5, 100 + z.y + 2
+        TestRunner:assertTrue(100 - y > MinimalPopup.GRAB, "higher over the frame than a hold elsewhere counts")
+        TestRunner:assertEqual(p:onPopupHold(nil, { pos = at(x, y) }), true)
+        TestRunner:assertEqual(held.y, 101, "handed to KOReader's container as a hold on the box")
+        p:onPopupHoldRelease(nil, { pos = at(x, y + 90) })
+        TestRunner:assertEqual(m.releases, 1)
+        -- as high over the frame beside the grip: nobody's, as before
+        held = nil
+        p:onPopupHold(nil, { pos = at(110, y) })
+        TestRunner:assertEqual(held, nil)
+    end)
+end)
+
 -- ── a kept answer shown again (showForNote) ─────────────────────────────────
 -- The chat window the popup builds for a note, as a stand-in: what it was
 -- built with, and a drawing of `needs` pixels
@@ -2623,7 +2763,7 @@ TestRunner:test("the next answer is laid out for the place it takes, and says wh
     end)
 end)
 
-TestRunner:test("no swipe and no drag moves a popup: a swipe sideways turns, a hold is handed out as ever (B921)", function()
+TestRunner:test("no swipe and no drag moves a popup but by its grip: a swipe sideways turns, a hold is handed out as ever (B921)", function()
     withFoot(function()
         local went = {}
         local turning = turningTo(went)

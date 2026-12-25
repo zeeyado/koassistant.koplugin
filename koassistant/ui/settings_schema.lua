@@ -1644,9 +1644,8 @@ local SettingsSchema = {
             id = "ai_language_settings",
             type = "submenu",
             text = _("AI Language Settings"),
-            -- 🌍 like every other language surface (QS Language/Translate/Dictionary
-            -- chips, Translate Settings) — 🌐 is the web-search glyph (action
-            -- indicators, Web chip) and must not double as language
+            -- 🌍 as on Quick Settings' Language button; 🌐 is the web-search glyph
+            -- (action indicators, Web chip) and must not double as language
             emoji = "🌍",
             items = {
                 {
@@ -1736,7 +1735,7 @@ local SettingsSchema = {
             id = "dictionary_settings",
             type = "submenu",
             text = _("Dictionary Settings"),
-            emoji = "📖",
+            emoji = Constants.SIGNS.dictionary,
             items = {
                 -- Grouped under headers (B785): the language row leads without
                 -- one (it names itself; with a "Language" header a later header
@@ -2070,7 +2069,7 @@ local SettingsSchema = {
             id = "translate_settings",
             type = "submenu",
             text = _("Translate Settings"),
-            emoji = "🌍",
+            emoji = Constants.SIGNS.translate,
             items = {
                 -- Who translates (B785): the AI model, or KOReader's translator
                 -- with no AI. One value for all books; a book's own is in Book
@@ -2278,7 +2277,7 @@ local SettingsSchema = {
             id = "minimal_popup_settings",
             type = "submenu",
             text = _("Minimal Popup"),
-            emoji = "💬",
+            emoji = "💭",
             items = {
                 {
                     id = "minimal_popup_mode",
@@ -3391,7 +3390,7 @@ local SettingsSchema = {
                     end,
                     callback = "showChatWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, and More…. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
+                    help_text = _("The buttons under an answer in the chat window: tick the ones you want on the row and move them into your order. As shipped: Reply, Copy, Save to Note, Notebook, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window. How the window shows its text (Markdown or plain, with or without the quote) is in its gear menu, on the row or not. One setup for all chats. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "result_window_buttons",
@@ -3403,7 +3402,7 @@ local SettingsSchema = {
                     end,
                     callback = "showArtifactWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, and More…; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
+                    help_text = _("The buttons under a saved result (a summary, a recap, a pinned answer, an AI Wiki entry, the X-Ray's Full View, your notebook): tick the ones you want on the row and move them into your order. As shipped: → Chat, Copy, Regenerate (or Update), the arrows to the first and the last page, More… and Close; a notebook has Edit and Open in Reader where a result has Regenerate. A window shows the buttons its result has; what is not ticked, or does not fit, is under More… there. Markdown or plain text is in its gear menu, on the row or not. One setup for every kind of saved result. This list is also in that gear menu, and a long press on More… opens it."),
                 },
                 {
                     id = "translate_window_buttons",
@@ -3415,7 +3414,7 @@ local SettingsSchema = {
                     end,
                     callback = "showTranslateWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, and More…. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
+                    help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
                 },
                 {
                     -- The row under an entry of KOReader's dictionary in the

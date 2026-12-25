@@ -89,12 +89,12 @@ TestRunner:test("the list: every button once with its words, the shipped rows ar
             TestRunner:assertTrue(not had[id], which .. " names a button twice: " .. id)
             had[id] = true
         end
-        TestRunner:assertTrue(had.more and not had.close, which .. " has More…, and no Close: the X in the corner closes")
+        TestRunner:assertTrue(had.more and RESULT[which][#RESULT[which]] == "close", which .. " has More…, and Close at its end")
     end
     TestRunner:assertEqual(WindowButtons.listName("result"), "Artifact Window Buttons")
     TestRunner:assertEqual(RESULT.key, "result_window_buttons")
     TestRunner:assertEqual(table.concat(WindowButtons.picked("result", {}), " "),
-        "launch_chat copy_cache regenerate_cache edit_notebook open_reader top bottom more")
+        "launch_chat copy_cache regenerate_cache edit_notebook open_reader top bottom more close")
     TestRunner:assertEqual(table.concat(WindowButtons.picked("result", { result_window_buttons = { "copy_cache" } }), " "),
         "copy_cache more", "More… cannot be taken off")
     TestRunner:assertEqual(table.concat(WindowButtons.picked("chat", { result_window_buttons = { "copy_cache" } }), " "),
@@ -111,21 +111,21 @@ TestRunner:test("each kind shows the buttons it has: one shipped list, five diff
     end
     -- an action's result: a summary, a recap
     TestRunner:assertEqual(row(kind({ "copy_cache", "artifacts", "export_cache", "launch_chat", "info_cache",
-        "regenerate_cache", "delete_cache" })), "launch_chat copy_cache regenerate_cache top bottom more")
+        "regenerate_cache", "delete_cache" })), "launch_chat copy_cache regenerate_cache top bottom more close")
     -- a pinned answer has nothing to make again
     TestRunner:assertEqual(row(kind({ "copy_cache", "export_cache", "launch_chat", "info_cache", "delete_cache" })),
-        "launch_chat copy_cache top bottom more")
+        "launch_chat copy_cache top bottom more close")
     -- a notebook: Edit and Open in Reader where a result has Regenerate
     TestRunner:assertEqual(row(kind({ "copy_cache", "export_cache", "launch_chat", "open_reader", "edit_notebook" })),
-        "launch_chat copy_cache edit_notebook open_reader top bottom export_cache",
+        "launch_chat copy_cache edit_notebook open_reader top bottom export_cache close",
         "the one button left stands where More… would")
     -- Reasoning, Sources, a notebook whose book is gone
-    TestRunner:assertEqual(row(kind({ "copy_cache", "export_cache" })), "copy_cache top bottom export_cache")
-    TestRunner:assertEqual(row(kind({ "copy_cache" })), "copy_cache top bottom", "nothing is left for a More…")
+    TestRunner:assertEqual(row(kind({ "copy_cache", "export_cache" })), "copy_cache top bottom export_cache close")
+    TestRunner:assertEqual(row(kind({ "copy_cache" })), "copy_cache top bottom close", "nothing is left for a More…")
     -- two rows, never arranged: most of what the two rows held, six and six at most
     TestRunner:assertEqual(row(kind({ "copy_cache", "artifacts", "export_cache", "launch_chat", "info_cache",
         "regenerate_cache", "delete_cache" }), { window_button_rows = 2 }),
-        "launch_chat copy_cache regenerate_cache export_cache artifacts | toggle_markdown info_cache delete_cache more")
+        "launch_chat copy_cache regenerate_cache export_cache artifacts | toggle_markdown info_cache delete_cache more close")
     -- the reader's own order, with a button from under More… on the row
     TestRunner:assertEqual(row(kind({ "copy_cache", "export_cache", "launch_chat", "info_cache", "delete_cache" }),
         { result_window_buttons = { "close", "info_cache", "export_cache", "more" } }), "close info_cache export_cache more")
@@ -471,7 +471,7 @@ TestRunner:test("Settings: the list's row under Menus & Buttons, its key registe
     local function label(features)
         return door.text_func({ settings = { readSetting = function() return features end } })
     end
-    TestRunner:assertEqual(label({}), "Artifact Window Buttons: 8")
+    TestRunner:assertEqual(label({}), "Artifact Window Buttons: 9")
     TestRunner:assertEqual(label({ result_window_buttons = { "copy_cache", "close" } }), "Artifact Window Buttons: 3")
     TestRunner:assertTrue(main_src:find("function AskGPT:showArtifactWindowButtons(touchmenu_instance)", 1, true) ~= nil)
     TestRunner:assertTrue(main_src:find('showWindowButtonsManager("result"', 1, true) ~= nil)

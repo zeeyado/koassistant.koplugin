@@ -470,6 +470,18 @@ function Constants.getQsItemText(id, _)
     return texts[id] or id
 end
 
+-- The signs of what no emoji says, or only as a black box among line drawings:
+-- KOReader's own icons (its symbols font, which every KOReader has and draws
+-- its interface with), standing where an emoji would and shown by the emojis'
+-- switches. The globe is the language's alone (Quick Settings had it on
+-- Translate and Dictionary too).
+Constants.SIGNS = {
+    translate = "\u{ECC9}",
+    dictionary = "\u{ED1C}",
+    bypass = "\u{EDD0}",
+    continue_chat = "\u{EC4C}",
+}
+
 --- Get text with optional emoji prefix
 --- Returns emoji version if enable_emoji_icons is true, otherwise text-only version
 --- @param emoji string: The emoji to show when enabled (e.g., "🔍")
@@ -478,7 +490,9 @@ end
 --- @return string: Either "🔍 Web ON" or "Web ON" depending on setting
 function Constants.getEmojiText(emoji, text, enable_emoji)
     if enable_emoji then
-        return emoji .. " " .. text
+        -- (one of SIGNS is a letter narrower than an emoji: a second space puts
+        -- its text under the others' in a column)
+        return emoji .. (emoji:byte() == 0xEE and "  " or " ") .. text
     end
     return text
 end

@@ -47,8 +47,9 @@ end
 ---                a list without that one has one row whatever the setting says
 ---   switch       the setting that turns the whole row on (off as shipped), for
 ---                a window that goes without one (the Minimal Popup)
---- A window shows the buttons it has: an id it lacks takes no place. No list
---- ships with Close: the X in the title bar closes, and so does Back.
+--- A window shows the buttons it has: an id it lacks takes no place. The
+--- windows' rows end with Close as shipped, in the corner under the thumb, and
+--- the X in the title bar and Back close too.
 WindowButtons.LISTS = {
     -- The chat window
     chat = {
@@ -61,11 +62,11 @@ WindowButtons.LISTS = {
             "", "close", "more",
         },
         shipped = {
-            "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "top", "bottom", "more",
+            "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "top", "bottom", "more", "close",
         },
         shipped_two = {
             "ask_another_question", "copy_chat", "save_to_note", "save_to_notebook", "pin_star", "tag_chat",
-            "toggle_markdown", "toggle_highlight", "top", "bottom", "more",
+            "toggle_markdown", "toggle_highlight", "top", "bottom", "more", "close",
         },
     },
     -- A saved result's window, every kind of it: an action's result, a pinned
@@ -83,11 +84,11 @@ WindowButtons.LISTS = {
         },
         shipped = {
             "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "top", "bottom",
-            "more",
+            "more", "close",
         },
         shipped_two = {
             "launch_chat", "copy_cache", "regenerate_cache", "edit_notebook", "open_reader", "export_cache",
-            "artifacts", "toggle_markdown", "info_cache", "delete_cache", "more",
+            "artifacts", "toggle_markdown", "info_cache", "delete_cache", "more", "close",
         },
     },
     -- The translate window. A translation no model wrote has With AI at the
@@ -101,11 +102,11 @@ WindowButtons.LISTS = {
             "", "close", "more",
         },
         shipped = {
-            "expand_view", "copy_chat", "save_to_note", "toggle_quote", "top", "bottom", "more",
+            "expand_view", "copy_chat", "save_to_note", "toggle_quote", "top", "bottom", "more", "close",
         },
         shipped_two = {
             "expand_view", "copy_chat", "save_to_note", "toggle_quote", "change_language", "toggle_markdown",
-            "more",
+            "more", "close",
         },
     },
     -- An entry of KOReader's dictionary in the Minimal Popup (B1009,
@@ -280,7 +281,7 @@ function WindowButtons.words(id)
     if id == "save_to_note" then return _("Save to Note"), _("the answer as the passage's note") end
     if id == "save_to_notebook" then return _("Notebook"), _("add to this book's notebook") end
     if id == "more" then return _("More…"), _("every other button") end
-    if id == "close" then return _("Close"), _("the X in the corner closes the window") end
+    if id == "close" then return _("Close"), _("the X at the top closes too") end
     if id == "pin_star" then return _("Pin") .. " / \u{2605}", _("pin the answer, star the chat") end
     if id == "tag_chat" then return "# " .. _("Tags"), "" end
     if id == "save_chat" then return _("Save") .. " / " .. _("Autosaved"), "" end
@@ -360,14 +361,14 @@ WindowButtons.ICONS = {
     pin_star = "\u{EB02}", tag_chat = "\u{EBFB}", save_chat = "\u{EF16}",
     export_chat = "\u{E906}", export_cache = "\u{E906}",
     show_picture = "\u{F40F}", show_reasoning = "\u{EA35}", show_sources = "\u{EA38}", to_popup = "\u{EC25}",
-    toggle_highlight = "\u{EE55}", toggle_quote = "\u{EE55}", change_language = "\u{ECC9}",
+    toggle_highlight = "\u{EE55}", toggle_quote = "\u{EE55}", change_language = Constants.SIGNS.translate,
     regenerate_cache = "\u{EB4F}", edit_notebook = "\u{EAEC}", open_reader = "\u{E28B}",
     artifacts = "\u{E978}", group_hub = "\u{E955}", open_book = "\u{E28B}",
     delete_cache = "\u{F014}", info_cache = "\u{E9FC}",
     more = "\u{E8D7}", close = "\u{E855}",
     -- the Minimal Popup's over KOReader's dictionary (its AI action keeps its
     -- name: which one it is, is the reader's)
-    wikipedia = "\u{ECAB}", search = "\u{EA48}", translate = "\u{ECC9}", ai_actions = "\u{E767}",
+    wikipedia = "\u{ECAB}", search = "\u{EA48}", translate = Constants.SIGNS.translate, ai_actions = "\u{E767}",
     highlight = "\u{ED51}", copy_definition = "\u{E88E}", vocab_add = "\u{EB73}", look_up = "\u{EA0B}",
 }
 
