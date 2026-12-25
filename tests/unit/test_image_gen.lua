@@ -1663,6 +1663,112 @@ local function runAll()
             TestRunner:assertEquals(ImageGenerator.recordedStyle(index["c.png"]), "", "drawn under Style None")
         end)
     end)
+    TestRunner:test("shownIn (B881): who and what a book's pictures show, people first, then the most pictures", function()
+        withImageIndex(function()
+            local data = { type = "fiction", characters = {
+                { name = "Gil Rook", aliases = { "the grafter", "Jory" } },
+                { name = "Jory", description = "The carter." },
+                { name = "Mara Voss", description = "She has no picture." },
+            }, locations = { { name = "The Mill" }, { name = "Black Rocks" } } }
+            local records = {
+                ["1.png"] = { entries = { "Gil Rook", "The Mill" } },
+                ["2.png"] = { entries = { "the grafter", "The Mill" } },  -- an earlier name of his
+                ["3.png"] = { entries = { "Jory", "The Mill" } },         -- another's own name is that one's
+                ["4.png"] = { description = "Black Rocks lay in fog." },  -- from before the names were kept
+                ["5.png"] = { entries = { "Old Tam" } },                  -- in no X-Ray (any more)
+                ["6.png"] = { entries = { "old tam" } },
+                ["7.png"] = { description = "Nobody at all." },
+                ["8.png"] = { entries = { "Gil Rook" }, book_file = "/b/two.epub" },
+                -- the passage has a name that is his other name and the carter's own
+                ["9.png"] = { description = "Jory drove the cart." },
+            }
+            local index = {}
+            for name, rec in pairs(records) do
+                touchFile(name)
+                rec.book_file = rec.book_file or "/b/one.epub"
+                rec.created = tonumber(name:match("%d+")) * 100
+                index[name] = rec
+            end
+            index["gone.png"] = { book_file = "/b/one.epub", created = 1, entries = { "Mara Voss" } }
+            local function said(with)
+                local out = {}
+                for _idx, shown in ipairs(ImageGenerator.shownIn("/b/one.epub", with, index)) do
+                    out[#out + 1] = shown.name:lower() .. (shown.person and "*" or "") .. " " .. table.concat(shown.files, ",")
+                    -- its set is the entry's own (Pictures (N)… on its page)
+                    local e = shown.entry
+                    TestRunner:assertEquals(table.concat(ImageGenerator.picturesOf(e.book_file, e.names, e.others, e.main, index, e.named), ","),
+                        table.concat(shown.files, ","), shown.name)
+                end
+                return table.concat(out, " | ")
+            end
+            TestRunner:assertEquals(said(data), "gil rook* 2.png,1.png | jory* 9.png,3.png | the mill 3.png,2.png,1.png | "
+                .. "old tam 6.png,5.png | black rocks 4.png",
+                "a deleted file, another book's picture and a passage that names nobody count for nobody")
+            TestRunner:assertEquals(said(nil), "the mill 3.png,2.png,1.png | old tam 6.png,5.png | "
+                .. "gil rook 1.png | jory 3.png | the grafter 2.png",
+                "a book without an X-Ray: the names on the records stand for themselves")
+            TestRunner:assertEquals(#ImageGenerator.shownIn("/b/three.epub", data, index), 0)
+        end)
+    end)
+    TestRunner:test("placeEarlier (B881): a picture that kept no place stands where the reader was; a passage's all where its first does", function()
+        withImageIndex(function()
+            local real = { there = ImageGenerator.bookThere, settings = package.loaded["koassistant.storage.doc_settings"],
+                stats = package.loaded["koassistant.books.stats_reader"] }
+            local asked = {}
+            ImageGenerator.bookThere = function(path) return path ~= "/b/gone.epub" end
+            package.loaded["koassistant.storage.doc_settings"] = { resolve = function(file)
+                return { readSetting = function(_self, key) return key == "partial_md5_checksum" and "md5 of " .. file or nil end }
+            end }
+            -- the reader went on a tenth of the book every thousand seconds
+            package.loaded["koassistant.books.stats_reader"] = { sharesAt = function(md5, times)
+                local out = {}
+                for key, time in pairs(times) do
+                    asked[#asked + 1] = md5 .. " " .. time
+                    if md5 == "md5 of /b/one.epub" and time >= 1000 then out[key] = time / 10000 end
+                end
+                return out
+            end }
+            local ok, err = pcall(function()
+                index_store[IMAGES_DIR .. "/" .. ImageGenerator.getIndexFilename()] = { images = {
+                    ["own.png"] = { book_file = "/b/one.epub", created = 2000 },
+                    ["scene.png"] = { book_file = "/b/one.epub", created = 3000, description = "They crossed." },
+                    ["again.png"] = { book_file = "/b/one.epub", created = 9000, description = "They crossed." },
+                    ["mara.png"] = { book_file = "/b/one.epub", created = 4000, description = "Mara", entries = { "Mara" } },
+                    ["mara2.png"] = { book_file = "/b/one.epub", created = 5000, description = "Mara", entries = { "Mara" } },
+                    ["kept.png"] = { book_file = "/b/one.epub", created = 6000, description = "He slept.", place = { share = 0.12, page = 7 } },
+                    ["kept2.png"] = { book_file = "/b/one.epub", created = 8000, description = "He slept." },
+                    ["early.png"] = { book_file = "/b/one.epub", created = 500 },
+                    ["other.png"] = { book_file = "/b/two.epub", created = 2000 },
+                    ["gone.png"] = { book_file = "/b/gone.epub", created = 2000 },
+                    ["none.png"] = { created = 2000 },
+                } }
+                local index = ImageGenerator.placeEarlier()
+                local function share(name) return index[name].place and index[name].place.share end
+                TestRunner:assertEquals(share("own.png"), 0.2)
+                TestRunner:assertEquals(share("scene.png"), 0.3)
+                TestRunner:assertEquals(share("again.png"), 0.3, "drawn again later: where the passage is")
+                TestRunner:assertEquals(share("mara.png"), 0.4)
+                TestRunner:assertEquals(share("mara2.png"), 0.5, "an X-Ray entry's pictures each stand where they were asked for")
+                TestRunner:assertEquals(share("kept2.png"), 0.12, "a passage whose first picture has its place")
+                TestRunner:assertEquals(index["kept2.png"].place.page, 7)
+                for _idx, name in ipairs({ "early.png", "other.png", "gone.png", "none.png" }) do
+                    TestRunner:assertEquals(share(name), nil, name)
+                end
+                table.sort(asked)
+                TestRunner:assertEquals(table.concat(asked, " | "), "md5 of /b/one.epub 2000 | md5 of /b/one.epub 3000 | "
+                    .. "md5 of /b/one.epub 4000 | md5 of /b/one.epub 500 | md5 of /b/one.epub 5000 | md5 of /b/two.epub 2000",
+                    "a book that is gone is not asked about")
+                TestRunner:assertEquals(ImageGenerator.readIndex()["own.png"].place.share, 0.2, "kept on the record")
+                asked = {}
+                ImageGenerator.placeEarlier()
+                TestRunner:assertEquals(#asked, 0, "once a session")
+            end)
+            ImageGenerator.bookThere = real.there
+            package.loaded["koassistant.storage.doc_settings"] = real.settings
+            package.loaded["koassistant.books.stats_reader"] = real.stats
+            if not ok then error(err, 0) end
+        end)
+    end)
     TestRunner:test("placeOf (B881): where the passage begins, else the page the reader is on; of the open book alone", function()
         local epub = { file = "/b/one.epub", info = { number_of_pages = 200 },
             getPageFromXPointer = function(_self, xp) return ({ ["/body/p[7].0"] = 86, ["/body/p[2].0"] = 10 })[xp] end,
@@ -1932,6 +2038,34 @@ local function runAll()
         TestRunner:assertEquals(g[2].key, "none")
         g = B.groups({ { name = "y.png" } }, { ["y.png"] = { book_file = "/books/three.epub" } })
         TestRunner:assertEquals(g[2].title, "three.epub", "no title recorded: the file name")
+    end)
+    TestRunner:test("inBookOrder and styles (B881): the gallery's other order, and its page of looks", function()
+        local B = loadBrowser()
+        local files, index = {}, {
+            a = { book_file = "/b/two.epub", place = { share = 0.9 }, style = "a woodcut print" },
+            b = { book_file = "/b/one.epub", place = { share = 0.5 } },
+            c = { book_file = "/b/one.epub", style = "a woodcut print" },
+            d = { style = "in crayon" },
+            e = { book_file = "/b/one.epub", place = { share = 0.1 }, style = "in crayon" },
+            f = { book_file = "/b/two.epub", place = { share = 0.2 }, style = "a woodcut print" },
+            g = { book_file = "/b/one.epub", place = { share = 0.5 }, style = "" },
+            h = { style = require("koassistant.images.prompt_writer").LAYOUTS[2].prompt .. ", drawn as a woodcut print" },
+        }
+        for i, name in ipairs({ "a", "b", "c", "d", "e", "f", "g" }) do files[i] = { name = name } end
+        local out = {}
+        for i, f in ipairs(B.inBookOrder(files, index)) do out[i] = f.name end
+        TestRunner:assertEquals(table.concat(out, " "), "f a e b g c d",
+            "the book with the newest picture first; one place: newest first; no place, then no book, last")
+        TestRunner:assertEquals(files[1].name .. files[7].name, "ag", "the list handed in stays as it was")
+        files[8] = { name = "h" }
+        out = {}
+        for i, s in ipairs(B.styles(files, index)) do
+            local names = {}
+            for j, f in ipairs(s.files) do names[j] = f.name end
+            out[i] = tostring(s.look) .. " " .. table.concat(names, "")
+        end
+        TestRunner:assertEquals(table.concat(out, " | "), "Woodcut acfh | in crayon de | Storyboard h | false bg",
+            "a woodcut storyboard is among both")
     end)
     TestRunner:test("holdText: who drew it, the provenance, then the prompt", function()
         local B = loadBrowser()

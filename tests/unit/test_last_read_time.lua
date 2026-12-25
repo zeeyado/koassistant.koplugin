@@ -6,6 +6,8 @@ read, not the book file's access time (opening a book reads its file, so that
 said "Just now" at every open):
 - ContextExtractor.timeSinceText: the wording ladder (pure)
 - StatsReader.getLastReadTime: the query and its failure modes (stubbed sqlite)
+- StatsReader.sharesAt: how far into a book its reader was at moments in the past,
+  for the pictures made before they kept their place (B881)
 - ContextExtractor:extractForAction: the reading-position gate is unchanged, the
   database is read only for a prompt that carries the placeholder, and nothing is
   sent when the database has no record of the book
@@ -123,6 +125,7 @@ local function withStatsDb(stub, fn)
                 exec = function(_self, sql)
                     seen.sql = sql
                     if stub.exec_error then error("no such table: page_stat_data") end
+                    if stub.answer then return stub.answer(sql) end
                     return stub.result
                 end,
                 close = function() seen.closed = true end,
@@ -197,6 +200,62 @@ TestRunner:test("an md5 that is not plain hex never reaches the database", funct
         TestRunner:assertEqual(StatsReader.getLastReadTime(""), nil)
         TestRunner:assertEqual(StatsReader.getLastReadTime(nil), nil, "a book never opened has no md5")
         TestRunner:assertEqual(StatsReader.getLastReadTime(12345), nil)
+        TestRunner:assertEqual(seen.opened, 0)
+    end)
+end)
+
+-- ============================================================
+-- StatsReader.sharesAt: the reader's place at moments in the past
+-- ============================================================
+
+print("\n--- StatsReader.sharesAt ---")
+
+TestRunner:test("each moment gets the page view that began last before it, as a share of the pages then", function()
+    -- page views: at 100 page 10 of 200, at 500 page 90 of 180 (another font size)
+    local function answer(sql)
+        local before = tonumber(sql:match("start_time <= (%d+)"))
+        if before >= 500 then return { page = { 90 }, total_pages = { 180 } } end
+        if before >= 100 then return { page = { "10" }, total_pages = { "200" } } end
+        return nil
+    end
+    withStatsDb({ db = "/stub/statistics.sqlite3", answer = answer }, function(seen)
+        local shares = StatsReader.sharesAt("0123abcdef", { early = 40, first = 100.7, later = 499, last = 90000 })
+        TestRunner:assertEqual(shares.early, nil, "before the first page view: nobody can say")
+        TestRunner:assertEqual(shares.first, 0.05)
+        TestRunner:assertEqual(shares.later, 0.05)
+        TestRunner:assertEqual(shares.last, 0.5)
+        TestRunner:assertEqual(seen.opened, 1, "opened once for all of them")
+        TestRunner:assertEqual(seen.mode, "ro", "never writes the reader's statistics")
+        TestRunner:assertContains(seen.sql, "md5 = '0123abcdef'")
+        TestRunner:assertContains(seen.sql, "ORDER BY start_time DESC LIMIT 1")
+        TestRunner:assertEqual(seen.closed, true, "the connection is closed")
+    end)
+end)
+
+TestRunner:test("a page past the end is the end, and a view without pages is no place", function()
+    withStatsDb({ db = "/stub/s.sqlite3", result = { page = { 12 }, total_pages = { 10 } } }, function()
+        TestRunner:assertEqual(StatsReader.sharesAt("0123abcdef", { 5 })[1], 1)
+    end)
+    withStatsDb({ db = "/stub/s.sqlite3", result = { page = { 12 }, total_pages = { 0 } } }, function()
+        TestRunner:assertEqual(StatsReader.sharesAt("0123abcdef", { 5 })[1], nil)
+    end)
+end)
+
+TestRunner:test("what cannot be asked is nil: a failing query, no database, an md5 that is not hex", function()
+    withStatsDb({ db = "/stub/s.sqlite3", exec_error = true }, function(seen)
+        TestRunner:assertEqual(StatsReader.sharesAt("0123abcdef", { 5 }), nil)
+        TestRunner:assertEqual(seen.closed, true)
+    end)
+    withStatsDb({ db = "/stub/s.sqlite3", open_error = true }, function()
+        TestRunner:assertEqual(StatsReader.sharesAt("0123abcdef", { 5 }), nil)
+    end)
+    withStatsDb({ db = nil }, function(seen)
+        TestRunner:assertEqual(StatsReader.sharesAt("0123abcdef", { 5 }), nil)
+        TestRunner:assertEqual(seen.opened, 0)
+    end)
+    withStatsDb({ db = "/stub/s.sqlite3", result = { page = { 1 }, total_pages = { 2 } } }, function(seen)
+        TestRunner:assertEqual(StatsReader.sharesAt("x'; DROP TABLE book;--", { 5 }), nil)
+        TestRunner:assertEqual(StatsReader.sharesAt(nil, { 5 }), nil, "a book never opened has no md5")
         TestRunner:assertEqual(seen.opened, 0)
     end)
 end)

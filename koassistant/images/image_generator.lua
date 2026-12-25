@@ -1121,6 +1121,80 @@ function ImageGenerator.placeOf(ui, file, pos)
     return ok and place or nil
 end
 
+-- What a picture's record says it is of, when that is a passage (or the
+-- reader's own words) of its book: the pictures with the same one belong
+-- together. nil for an X-Ray entry's picture and for one that kept no words
+local function passageOf(rec)
+    local text = rec.description
+    if type(text) ~= "string" or text == "" then return nil end
+    for _idx, name in ipairs(type(rec.entries) == "table" and rec.entries or {}) do
+        if name == text then return nil end
+    end
+    return rec.book_file .. "\0" .. text
+end
+
+-- The pictures whose place was asked for this session (placeEarlier)
+local place_asked = {}
+
+--- Gives the pictures from before v0.27.0, which kept no place, one in their
+--- book (B881): the page KOReader's reading statistics have the reader on when
+--- the picture was made. The pictures of one passage all stand where the first
+--- of them does: a later one may have been asked for from the gallery, with the
+--- reader elsewhere. What is found is kept on the record; a picture the
+--- statistics say nothing about is asked for once a session. Read on the
+--- device alone, nothing is sent.
+--- @param ui table|nil the reader's UI, when a book is open
+--- @return table the images index
+function ImageGenerator.placeEarlier(ui)
+    local index = ImageGenerator.readIndex()
+    local function hasPlace(rec) return type(rec.place) == "table" and tonumber(rec.place.share) ~= nil end
+    local first, without = {}, {}
+    for filename, rec in pairs(index) do
+        if type(rec) == "table" and type(rec.book_file) == "string" and tonumber(rec.created) then
+            local passage = passageOf(rec)
+            if passage and (not first[passage] or tonumber(rec.created) < tonumber(first[passage].created)) then
+                first[passage] = rec
+            end
+            if not hasPlace(rec) and not place_asked[filename] then
+                place_asked[filename] = true
+                without[#without + 1] = rec
+            end
+        end
+    end
+    if #without == 0 then return index end
+    -- each one's place is the first of its passage's, else its own
+    local asked = {}  -- [book] = { [record] = when it was made }
+    for _idx, rec in ipairs(without) do
+        local from = first[passageOf(rec) or false] or rec
+        if not hasPlace(from) then
+            asked[rec.book_file] = asked[rec.book_file] or {}
+            asked[rec.book_file][from] = tonumber(from.created)
+        end
+    end
+    local found = {}
+    for file, times in pairs(asked) do
+        local ok, shares = pcall(function()
+            local ds = ImageGenerator.bookThere(file) and require("koassistant.storage.doc_settings").resolve(file, ui)
+            return ds and require("koassistant.books.stats_reader").sharesAt(ds:readSetting("partial_md5_checksum"), times)
+        end)
+        for rec, share in pairs(ok and shares or {}) do
+            found[rec] = { share = math.floor(share * 1e6 + 0.5) / 1e6 }
+        end
+    end
+    local changed = 0
+    for _idx, rec in ipairs(without) do
+        local from = first[passageOf(rec) or false] or rec
+        local place = hasPlace(from) and from.place or found[from]
+        if place then
+            rec.place = { share = place.share, page = place.page, xpointer = place.xpointer }
+            changed = changed + 1
+        end
+    end
+    logger.dbg("KOAssistant images: a place in the book for", changed, "of", #without, "earlier pictures")
+    if changed > 0 then writeIndex(index) end
+    return index
+end
+
 -- The frame around a passage or an X-Ray entry until v0.26.0, as recorded
 -- prompts still have it: how it opens (restyleFramed), its label for the text
 -- around the passage and its words for an entry (promptKinds: a prompt
@@ -1215,6 +1289,75 @@ function ImageGenerator.entryNames(data, item, category_key)
     return names, others, main, function(text)
         return require("koassistant.images.prompt_writer").namesEntry(text, data, item, category_key, others)
     end
+end
+
+--- Who and what a book's pictures show (B881: the gallery's People and
+--- things): the entries of its X-Ray that have pictures, and each name on a
+--- picture's record that no entry has (any more), which stands for itself.
+--- People first, then the most pictures. Each one's pictures are picturesOf's,
+--- so its set here is the one behind its entry's own Pictures (N)….
+--- @param book_file string
+--- @param data table|nil the book's parsed X-Ray
+--- @param index table|nil the images index (read when nil)
+--- @return table { { name, person, files = { filename, ... newest first },
+---   entry = { book_file, names, others, main, named, title } }, ... }
+---   (entry = what ImageBrowser.show opens a set with)
+function ImageGenerator.shownIn(book_file, data, index)
+    local PromptWriter = require("koassistant.images.prompt_writer")
+    local rows, by = {}, {}
+    local function row(name, item, category_key)
+        local key = item or name:lower()
+        if not by[key] then
+            local entry = { book_file = book_file, title = name }
+            if item then
+                entry.title = require("koassistant.xray.xray_parser").getItemName(item, category_key)
+                entry.names, entry.others, entry.main, entry.named = ImageGenerator.entryNames(data, item, category_key)
+            else
+                entry.names, entry.main = { [key] = true }, key
+            end
+            by[key] = { name = entry.title, person = item ~= nil and PromptWriter.isPerson(category_key), entry = entry }
+            rows[#rows + 1] = by[key]
+        end
+        return by[key]
+    end
+    -- the book's records with the names each counts under: its own (whose each
+    -- is, is looked up once), or, where it has none, the entries that what it
+    -- was made from names (found once a picture, not once for each entry)
+    local records, known = {}, {}
+    for filename, rec in pairs(index or ImageGenerator.readIndex()) do
+        if type(rec) == "table" and rec.book_file == book_file then
+            local names = {}
+            if type(rec.entries) == "table" then
+                for _idx, name in ipairs(rec.entries) do
+                    if type(name) == "string" and name ~= "" then
+                        if not known[name] then
+                            known[name] = true
+                            row(name, ImageGenerator.entryNamed(data, name))
+                        end
+                        names[#names + 1] = name
+                    end
+                end
+            elseif data then
+                local text = madeFrom(rec)
+                for _idx, hit in ipairs(PromptWriter.namedIn(text, data)) do
+                    local of = row(nil, hit.item, hit.key)
+                    if of.entry.named(text) then names[#names + 1] = of.name end
+                end
+            end
+            records[filename] = { book_file = book_file, created = rec.created, entries = names }
+        end
+    end
+    local out = {}
+    for _idx, of in ipairs(rows) do
+        of.files = ImageGenerator.picturesOf(book_file, of.entry.names, of.entry.others, of.entry.main, records)
+        if #of.files > 0 then out[#out + 1] = of end
+    end
+    table.sort(out, function(a, b)
+        if a.person ~= b.person then return a.person end
+        if #a.files ~= #b.files then return #a.files > #b.files end
+        return a.name:lower() < b.name:lower()
+    end)
+    return out
 end
 
 -- ---------------------------------------------------------------------------

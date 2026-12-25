@@ -127,6 +127,7 @@ Registry.SETTINGS_SUBKEYS = {
         "result_window_buttons",    -- a saved result's row of buttons, in the reader's order (anything but a list = as shipped; B744)
         "translate_window_buttons", -- the translate window's row of buttons, the same way
         "image_window_buttons",     -- the row under a generated image on the whole screen, the same way (B881)
+        "image_gallery_order",      -- the order of the Generated Images: "book" = as in the book, anything else = newest first (B881)
         "dict_popup_buttons",       -- the buttons under an entry of KOReader's dictionary in the Minimal Popup, the same way (B1009)
         "xray_carried_entries",     -- where carried entries are listed (categories/list; nil = categories; #116, B393)
         "xray_default_status",      -- global default for new X-Rays' status block (on/off; nil = on; B271)

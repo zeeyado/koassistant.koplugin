@@ -8,8 +8,12 @@
 -- moves the picture, as in KOReader. Delete goes on with the next picture, a
 -- picture just made opens with its book's others behind it, and closing leaves
 -- the grid on the page of the picture shown last. The ☰ of the gallery and of
--- the three other lists that cross all books lead to one another. The pictures
--- are planted through the plugin's own save; no provider is asked.
+-- the three other lists that cross all books lead to one another. The gallery
+-- stands newest first or as in the book, and shows a book's pictures by who and
+-- what is in them, or by style, each a page of tiles; a picture from before the
+-- place was kept gets it from KOReader's own reading statistics, a real
+-- database here. The pictures are planted through the plugin's own save; no
+-- provider is asked.
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 S.features({ image_gen_provider = "openai", api_keys = { openai = "sk-scenario-not-a-key" } })
 
@@ -415,6 +419,252 @@ do
     S.check(place ~= nil and place.xpointer == start and math.abs(place.share - 3 / pages) < 0.001, "one of a passage where the passage begins")
     S.check(ImageGenerator.placeOf(ui, OTHER.file) == nil and ImageGenerator.placeOf(nil, file) == nil,
         "a book that is not open: nobody can say")
+end
+
+-- ── 14. The book's order, with pictures from before they kept their place ──
+do
+    ImageGenerator.deleteImages(onRecord())
+    require("koassistant.artifacts.action_cache").setXrayCache(file, '{"type":"fiction","characters":['
+        .. '{"name":"Wren Haskett","aliases":["the grafter"],"role":"Keeps the trees"},'
+        .. '{"name":"Tobias Hale","role":"Buys the fruit"},{"name":"Odile","role":"In no picture"}],'
+        .. '"locations":[{"name":"The Salt Row"}]}', 1, { model = "scenario", used_book_text = true })
+    local WATER, INK = "a watercolor painting", "an ink drawing"
+    local at = {}
+    -- (planted oldest first; share nil = from before the place was kept)
+    for _idx, p in ipairs({
+        { "Tobias Hale shut the gate.", 200, nil, nil, WATER },           -- (its passage names him)
+        { "The late frost", 190, 0.8, { "Wren Haskett" }, WATER },
+        { "The first graft", 180, 0.2, { "the grafter", "The Salt Row" }, INK },
+        { "A cart on the road", 170, 0.5, { "Tobias Hale", "The Salt Row" }, WATER },
+        { "Tobias Hale shut the gate.", 160, nil, nil, WATER },           -- drawn again, much later
+        { "Seeds", 150, 0.02 }, { "A wall", 140, 0.04 }, { "Rain", 130, 0.06 }, { "Bees", 120, 0.08 },
+        { "Wren's hands", 110, 0.95, { "Wren Haskett" }, WATER },
+    }) do
+        at[#at + 1] = plant(p[1], p[2], THIS, { place = p[3] and { share = p[3] }, entries = p[4], style = p[5] })
+    end
+    local mill = plant("A mill wheel", 240, OTHER)
+    plant("The mill at night", 230, OTHER)
+    -- the two old ones as v0.24 saved them: made in 2020, a day and a month in
+    local store = require("luasettings"):open(ImageGenerator.getImagesDir() .. "/" .. ImageGenerator.getIndexFilename())
+    local index = store:readSetting("images")
+    index[at[1]].created, index[at[5]].created = 1600086400, 1602600000
+    store:saveSetting("images", index)
+    store:flush()
+    -- what KOReader's statistics have of that time: 30 of 100 pages, a month later 90 of 100
+    local SQ3 = require("lua-ljsqlite3/init")
+    local db = require("datastorage"):getSettingsDir() .. "/statistics.sqlite3"
+    S.note("a statistics database of KOReader's own:", tostring(lfs.attributes(db, "mode")))
+    local md5 = ui.doc_settings:readSetting("partial_md5_checksum")
+    S.check(type(md5) == "string" and md5:find("^%x+$") ~= nil, "KOReader keeps the book's checksum: " .. tostring(md5))
+    local conn = SQ3.open(db)
+    conn:exec([[
+        CREATE TABLE IF NOT EXISTS book (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, authors TEXT, notes INTEGER,
+            last_open INTEGER, highlights INTEGER, pages INTEGER, series TEXT, language TEXT, md5 TEXT,
+            total_read_time INTEGER, total_read_pages INTEGER);
+        CREATE TABLE IF NOT EXISTS page_stat_data (id_book INTEGER, page INTEGER NOT NULL DEFAULT 0,
+            start_time INTEGER NOT NULL DEFAULT 0, duration INTEGER NOT NULL DEFAULT 0,
+            total_pages INTEGER NOT NULL DEFAULT 0, UNIQUE (id_book, page, start_time));]])
+    conn:exec(string.format("INSERT INTO book (id, title, authors, md5) VALUES (90001, 'as it was', 'A', '%s');", md5))
+    for _idx, v in ipairs({ { 29, 1600000000 }, { 30, 1600086000 }, { 31, 1600087000 }, { 90, 1602590000 } }) do
+        conn:exec(string.format("INSERT INTO page_stat_data VALUES (90001, %d, %d, 30, 100);", v[1], v[2]))
+    end
+    conn:close()
+
+    local function open(title)
+        S.plugin:showImageBrowser()
+        S.settle()
+        S.tap(title, S.top())
+        S.settle()
+        return S.top()
+    end
+    local function order(g)
+        local out = {}
+        for i, item in ipairs(g.items) do
+            for n, name in ipairs(at) do if item.name == name then out[i] = tostring(n) end end
+            out[i] = out[i] or "?"
+        end
+        return table.concat(out, " ")
+    end
+    grid = open(TITLE)
+    S.check(order(grid) == "10 9 8 7 6 5 4 3 2 1", "newest first, as shipped: " .. order(grid))
+    rows = menuRows(grid)
+    S.note("its ☰:", rows)
+    S.check(rows == "Order: Newest first | People and things… | Styles… | New picture… | Delete these images… | Quick Settings",
+        "the ☰ of a book's pictures: " .. rows)
+    S.shot("set_menu")
+    S.tap("Order: Newest first")
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(S.top() == grid and grid.page == 1 and order(grid) == "6 7 8 9 3 5 1 4 2 10",
+        "as in the book: the two old ones at 30%, the newer first: " .. order(grid))
+    S.check(ImageGenerator.readIndex()[at[5]].place.share == 0.3, "what the statistics say is kept with the picture")
+    rows = menuRows(grid)
+    S.check(rows:find("^Order: As in the book | ") ~= nil, "the row says so: " .. rows)
+    UIManager:close(S.top())
+    S.settle()
+    grid.on_tap(grid.items[6])
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(at[5]) and line() == "6 of 10 · 30% · Watercolor", "the line of an old picture: " .. line())
+    tapAt(0.9)
+    tapAt(0.9)
+    S.check(shows(at[4]) and line():find("^8 of 10 · 50%%") ~= nil, "turning goes on through the book: " .. line())
+    view():onClose()
+    S.settle()
+    -- a picture made from here stands in its place, and the grid is on its page
+    local newPicture = rawget(S.plugin, "newPicture")
+    local asked_for
+    S.plugin.newPicture = function(_self, book, on_close)
+        asked_for = book
+        local name, made = plant("The last apples", 100, THIS, { place = { share = 0.99 } })
+        at[11] = name
+        ImageBrowser.showNew(name, on_close, made)
+    end
+    icon(grid).callback()
+    S.settle()
+    S.tap("New picture…")
+    S.settle()
+    UIManager:forceRePaint()
+    S.plugin.newPicture = newPicture
+    S.check(asked_for == file and shows(at[11]) and line() == "11 of 11 · 99%", "a new picture opens in its place: " .. line())
+    view():onClose()
+    S.settle()
+    S.check(S.top() == grid and grid.page == 2 and grid.items[11].name == at[11], "and closed, the grid shows its page")
+
+    -- ── 15. People and things ──
+    local function tiles(page)
+        local out = {}
+        for i, tile in ipairs(page.items) do out[i] = tile.label .. " " .. tile.count end
+        return table.concat(out, ", ")
+    end
+    icon(grid).callback()
+    S.settle()
+    S.tap("People and things…")
+    S.settle()
+    UIManager:forceRePaint()
+    local people = S.top()
+    S.check(people ~= grid and people.title == "People and things (3)"
+        and tiles(people) == "Tobias Hale 3, Wren Haskett 3, The Salt Row 2",
+        "who and what the pictures show, people first: " .. tiles(people))
+    S.check(people.items[2].name == at[10] and people.items[2].thumb ~= nil, "a tile is that one's newest picture")
+    S.shot("people")
+    people.on_tap(people.items[2])
+    S.settle()
+    local his = S.top()
+    S.check(his.title == "Pictures of Wren Haskett (3)" and order(his) == "3 2 10", "a tap opens that one's pictures, as in the book: "
+        .. his.title .. " " .. order(his))
+    rows = menuRows(his)
+    S.check(rows == "Order: As in the book | Delete these images… | Quick Settings", "whose ☰ has the order too: " .. rows)
+    UIManager:close(S.top())
+    S.settle()
+    his.on_tap(his.items[1])
+    S.settle()
+    view().button_table:getButtonById("delete_image").callback()
+    S.settle()
+    S.top().ok_callback()
+    UIManager:close(S.top())
+    S.settle()
+    view():onClose()
+    S.settle()
+    his:onClose()
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(S.top() == people and tiles(people) == "Tobias Hale 3, Wren Haskett 2, The Salt Row 1",
+        "one of them deleted: the tiles are counted again: " .. tiles(people))
+    rows = menuRows(people)
+    S.check(rows == "Quick Settings", "the page's own ☰: " .. rows)
+    UIManager:close(S.top())
+    S.settle()
+    people:onClose()
+    S.settle()
+    S.check(S.top() == grid and #grid.items == 10, "and so is the book's grid under it")
+
+    -- ── 16. Styles ──
+    icon(grid).callback()
+    S.settle()
+    S.tap("Styles…")
+    S.settle()
+    UIManager:forceRePaint()
+    local styles = S.top()
+    S.check(styles.title == "Styles (2)" and tiles(styles) == "Watercolor 5, Without a style 5", "the styles, the ones without last: "
+        .. styles.title .. ": " .. tiles(styles))
+    S.shot("styles")
+    styles.on_tap(styles.items[1])
+    S.settle()
+    S.check(S.top().title == "Generated Images: Watercolor (5)" and order(S.top()) == "5 1 4 2 10", "a tap opens that style's: "
+        .. S.top().title .. " " .. order(S.top()))
+    S.closeAll()
+
+    -- ── 17. All images: book after book, and a book of which nothing is known ──
+    grid = open("All images")
+    S.check(order(grid) == "6 7 8 9 5 1 4 2 10 11 ? ?", "one book after the other, the one with the newest picture first: " .. order(grid))
+    icon(grid).callback()
+    S.settle()
+    S.tap("Styles…")
+    S.settle()
+    S.top().on_tap(S.top().items[1])
+    S.settle()
+    S.top().on_tap(S.top().items[1])
+    S.settle()
+    S.check(line():find("^1 of 5 · Mock Series 3 .- · 30%% · Watercolor$") ~= nil, "a style's pictures from all books name the book: " .. line())
+    S.closeAll()
+    S.plugin:showImageBrowser()
+    S.settle()
+    S.tap(OTHER.title, S.top())
+    S.settle()
+    grid = S.top()
+    icon(grid).callback()
+    S.settle()
+    S.tap("Order: As in the book")
+    S.settle()
+    S.check(#grid.items == 2 and grid.items[2].name == mill, "back to the newest first")
+    icon(grid).callback()
+    S.settle()
+    spoken = {}
+    S.tap("Order: Newest first")
+    S.check(said("It is not known where in the book these pictures belong."), "a book the statistics do not know: said")
+    UIManager:close(S.top())
+    S.settle()
+    rows = menuRows(grid)
+    S.check(rows:find("^Order: Newest first | ") ~= nil, "and nothing is changed")
+    S.tap("People and things…")
+    S.check(said("comes from the book's X-Ray"), "and without an X-Ray nobody is known in them")
+    S.closeAll()
+    -- (pictures of no book have styles, and no book's order)
+    plant("A fox in the snow", 210, nil, { style = INK })
+    plant("A ship of glass", 220, nil, { style = INK })
+    plant("A quiet street", 225, nil, { style = WATER })
+    grid = open("Without a book")
+    rows = menuRows(grid)
+    S.check(rows == "Styles… | New picture… | Delete these images… | Quick Settings", "the ☰ of the pictures of no book: " .. rows)
+    S.tap("Styles…")
+    S.settle()
+    S.top().on_tap(S.top().items[1])
+    S.settle()
+    local inks = S.top()
+    rows = menuRows(inks)
+    S.check(inks.title == "Generated Images: Ink drawing (2)" and rows == "Delete these images… | Quick Settings",
+        "and of a style's among them: " .. inks.title .. ": " .. rows)
+    S.closeAll()
+
+    -- ── 18. A device without a touchscreen: lists of names ──
+    local touch = Device.isTouchDevice
+    Device.isTouchDevice = function() return false end
+    local list = open(TITLE)
+    S.check(#list.item_table == 10 and list.items == nil and list.item_table[1].text:find("The last apples", 1, true) ~= nil,
+        "a list of names: " .. tostring(list.item_table[1].text))
+    icon(list).callback()
+    S.settle()
+    S.tap("People and things…")
+    S.settle()
+    local names_list = S.top()
+    S.check(names_list.title == "People and things (3)" and names_list.item_table[1].text == "Tobias Hale"
+        and names_list.item_table[1].mandatory == "3", "People and things as one too")
+    S.tap("Tobias Hale", names_list)
+    S.settle()
+    S.check(S.top().title == "Pictures of Tobias Hale (3)", "a tap opens the person's list")
+    Device.isTouchDevice = touch
+    S.closeAll()
 end
 
 S.finish()

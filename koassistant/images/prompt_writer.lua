@@ -208,15 +208,15 @@ function PromptWriter.layoutLabel(features)
 end
 
 --- The style a picture's record keeps (the words its prompt carried), in the
---- words of the pickers: "Ink drawing", "Storyboard", "Storyboard, Ink
---- drawing", a typed style as it was typed. nil for no style, and for a picture
---- with none on record. Pure.
-function PromptWriter.recordedLook(style)
-    if type(style) ~= "string" or style == "" then return nil end
-    local parts, look = {}, style
+--- words of the pickers: its layout ("Storyboard", nil for One scene) and its
+--- look ("Ink drawing", a typed one as it was typed, nil for none). Pure.
+--- @return string|nil layout, string|nil look
+function PromptWriter.lookParts(style)
+    if type(style) ~= "string" or style == "" then return nil, nil end
+    local layout, look = nil, style
     for _idx, l in ipairs(PromptWriter.LAYOUTS) do
         if l.prompt and style:sub(1, #l.prompt) == l.prompt then
-            parts[1] = l.text
+            layout = l.text
             -- (how styleText joins the two)
             look = style:sub(#l.prompt + 1):gsub("^, drawn as ", ""):gsub("^, in this style: ", "")
         end
@@ -224,8 +224,15 @@ function PromptWriter.recordedLook(style)
     for _idx, s in ipairs(PromptWriter.STYLES) do
         if s.prompt ~= "" and s.prompt == look then look = s.text end
     end
-    if look ~= "" then parts[#parts + 1] = look end
-    return table.concat(parts, ", ")
+    return layout, look ~= "" and look or nil
+end
+
+--- Both in one line: "Ink drawing", "Storyboard", "Storyboard, Ink drawing".
+--- nil for no style, and for a picture with none on record. Pure.
+function PromptWriter.recordedLook(style)
+    local layout, look = PromptWriter.lookParts(style)
+    if layout and look then return T(_("%1, %2"), layout, look) end
+    return layout or look
 end
 
 --- The style and the layout in words, for a sentence that names how a
@@ -499,6 +506,9 @@ local function namedIn(text, data)
     end)
     return found
 end
+
+-- (the gallery's People and things reads a picture's passage with it)
+PromptWriter.namedIn = namedIn
 
 --- Whether an X-Ray holds entries carried from other books (withCarried's). Pure.
 function PromptWriter.hasCarried(data)

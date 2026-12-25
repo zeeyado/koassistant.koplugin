@@ -273,6 +273,42 @@ function StatsReader.getLastReadTime(md5)
     return ts
 end
 
+--- How far into a book its reader was at some moments in the past: for each of `times`, the
+--- newest page view stored for the book that began at or before it, as a share of the book's
+--- pages the way they were laid out then. For pictures made before they kept their place
+--- (B881). A moment before the first stored page view has none. Read-only and local; all
+--- failures return nil.
+--- @param md5 string  the book's partial_md5_checksum (hex, as the statistics plugin stores it)
+--- @param times table  Unix times, by any key
+--- @return table|nil  { [the time's key] = share, 0 to 1 }
+function StatsReader.sharesAt(md5, times)
+    -- Only hex and whole numbers reach the SQL text below
+    if type(md5) ~= "string" or md5 == "" or md5:find("%X") then return nil end
+    local db_path = StatsReader.getDbPath()
+    if not db_path then return nil end
+
+    local sq3_ok, SQ3 = pcall(require, "lua-ljsqlite3/init")
+    if not sq3_ok then return nil end
+
+    local conn_ok, conn = pcall(SQ3.open, db_path, "ro")
+    if not conn_ok or not conn then return nil end
+
+    local shares = {}
+    local query_ok = pcall(function()
+        for key, time in pairs(times) do
+            local result = conn:exec(string.format(
+                "SELECT page, total_pages FROM page_stat_data "
+                .. "WHERE id_book IN (SELECT id FROM book WHERE md5 = '%s') AND start_time <= %d "
+                .. "ORDER BY start_time DESC LIMIT 1", md5, math.floor(time)))
+            local page = result and result.page and tonumber(result.page[1])
+            local total = result and result.total_pages and tonumber(result.total_pages[1])
+            if page and total and page > 0 and total > 0 then shares[key] = math.min(1, page / total) end
+        end
+    end)
+    pcall(conn.close, conn)
+    return query_ok and shares or nil
+end
+
 --- Compute engagement group for a single book
 --- @param book table Book metadata (from scanner: title, author, status, progress, md5)
 --- @param stats table Stats data (from DB: total_read_time, last_open, etc.)

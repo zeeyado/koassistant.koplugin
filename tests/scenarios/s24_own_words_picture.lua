@@ -321,7 +321,7 @@ for _idx, case in ipairs({
     grid.on_menu()
     S.settle()
     S.note(case.what .. ", menu:", texts())
-    S.check(S.texts()[1] == "New picture…", case.what .. ": the menu starts with New picture…")
+    S.check(S.find("New picture…") ~= nil, case.what .. ": the menu has New picture…")
     if case.book then S.shot("gallery_menu") end
     S.tap("New picture…")
     box = wordsBox()

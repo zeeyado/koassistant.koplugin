@@ -252,7 +252,7 @@ local FULL_PAGES = {
     { file = "koassistant/chat/chat_history_dialog.lua", menus = 2 },   -- one book's chats; one builder for the views across books
     { file = "koassistant/chat/notebook_manager.lua", menus = 1 },
     { file = "koassistant/artifacts/artifact_browser.lua", menus = 1 },
-    { file = "koassistant/images/image_browser.lua", menus = 2 },   -- one builder, the grid's and the list's; the list of places
+    { file = "koassistant/images/image_browser.lua", menus = 3 },   -- one builder, the grid's and the list's; the list of places; the pages of tiles
 }
 
 TestRunner:test("every full page's menu ends with the way to the settings", function()

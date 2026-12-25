@@ -6,7 +6,8 @@ hold = on_hold(item), ☰ = on_menu(); swipes and page keys turn pages, a
 swipe down closes. Before a page is built, before_page(items) may make the
 thumbnails it lacks.
 
-items = { { thumb = path|nil (nil = a placeholder), label = string, ... } };
+items = { { thumb = path|nil (nil = a placeholder), label = string, count =
+number|nil (how many a tile stands for, shown after its label), ... } };
 setItems(items) after a change keeps the page where it can.
 ]]
 
@@ -52,10 +53,13 @@ function GridCell:init()
         HoldSelect = { GestureRange:new{ ges = "hold", range = self.dimen } },
     }
     local inner_w = self.width - 2 * Size.padding.small
+    local face = Font:getFace("cfont", 16)
+    -- (a long label is cut, its number never)
+    local count = self.item.count and TextWidget:new{ text = " (" .. self.item.count .. ")", face = face }
     local label = TextWidget:new{
         text = self.item.label or "",
-        face = Font:getFace("cfont", 16),
-        max_width = inner_w,
+        face = face,
+        max_width = inner_w - (count and count:getSize().w or 0),
     }
     local box = Geom:new{
         w = inner_w,
@@ -98,7 +102,7 @@ function GridCell:init()
             align = "center",
             CenterContainer:new{ dimen = box, picture },
             VerticalSpan:new{ width = Size.padding.small },
-            label,
+            count and HorizontalGroup:new{ align = "center", label, count } or label,
         },
     }
 end

@@ -43,14 +43,22 @@ if pics then
     local ImageGenerator = require("koassistant.images.image_generator")
     local lfs = require("libs/libkoreader-lfs")
     local set = dofile(pics .. "/pictures.lua")
+    -- (who is in them: the page of people and things)
+    require("koassistant.artifacts.action_cache").setXrayCache(ui.document.file, set.xray, 1,
+        { model = "scenario", used_book_text = true })
     local shown
     for i, pic in ipairs(set) do
         local f = assert(io.open(pics .. "/" .. pic.file, "rb"))
         local bytes = f:read("*a")
         f:close()
+        -- (each made a minute after the one before it, by its record too)
+        local time, made = os.time, 1700000000 + i * 60
+        os.time = function() return made end  -- luacheck: ignore
         local path, bb = ImageGenerator.saveImage(bytes, pic.subject, { file = ui.document.file, title = set.book }, pic.prompt,
-            nil, { provider = pic.provider, model = pic.model, style = pic.style, place = { share = pic.share } })
-        lfs.touch(path, 1700000000 + i * 60)
+            nil, { provider = pic.provider, model = pic.model, style = pic.style, place = { share = pic.share },
+                entries = pic.entries })
+        os.time = time  -- luacheck: ignore
+        lfs.touch(path, made)
         if bb then bb:free() end
         if pic.file == set.view then shown = path:match("([^/]+)$") end
     end
@@ -64,6 +72,13 @@ if pics then
     S.settle()
     S.note("on the whole screen:", S.top().title_bar.title, "|", S.top().title_bar.subtitle)
     S.wiki("generated-image-view.png")
+    S.top():onClose()
+    S.settle()
+    grid.title_bar.left_button.callback()
+    S.settle()
+    S.tap("People and things…")
+    S.settle()
+    S.wiki("generated-images-people.png")
     S.closeAll()
 end
 
