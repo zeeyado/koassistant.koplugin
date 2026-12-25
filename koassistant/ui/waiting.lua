@@ -8,8 +8,10 @@ awake: in a reader's log a 9-minute wait stayed awake with only the chat
 window's waiting dots moving. So every wait that can run past a few seconds
 shows something that moves at this pace, built here once: the dots, the tick,
 the waiting line and the waiting message. A wait whose loop is blocked (a
-synchronous fetch) cannot move, and waits with no window are left as they are
-(the maintainer's ruling of 2026-11-17).
+synchronous fetch) cannot move, and a run with no window has nothing to move.
+
+Where KOReader itself puts the device to sleep (a Kobo, a Kindle), a wait that
+moves also holds that off (koassistant/core/keep_awake.lua).
 
 Work that would block the loop goes to a child process: runInSubprocess for a
 task of its own, Waiting.run and beside for one long thing in the middle of a
@@ -48,22 +50,30 @@ function Waiting.dots()
 end
 
 --- step() every INTERVAL until the returned stop() is called or step returns
---- false (its window is gone); a step that fails stops the tick.
+--- false (its window is gone); a step that fails stops the tick. The device is
+--- kept awake as long as it runs: what is waited for is on its way.
 --- @param step function
+--- @param opts table|nil { awake = false: the wait may last for hours (a build
+---   that waits for the connection), and whoever runs it keeps the device awake }
 --- @return function stop
-function Waiting.tick(step)
+function Waiting.tick(step, opts)
     local running = true
+    local release = not (opts and opts.awake == false) and require("koassistant.core.keep_awake").hold() or nil
+    local function over()
+        running = false
+        if release then release() end
+    end
     local fn
     fn = function()
         if not running then return end
         local ok, keep = pcall(step)
         if not ok then
-            running = false
+            over()
             logger.warn("KOAssistant: a waiting tick stopped:", keep)
             return
         end
         if keep == false then
-            running = false
+            over()
             return
         end
         uiManager():scheduleIn(Waiting.INTERVAL, fn)
@@ -71,7 +81,7 @@ function Waiting.tick(step)
     uiManager():scheduleIn(Waiting.INTERVAL, fn)
     return function()
         if not running then return end
-        running = false
+        over()
         uiManager():unschedule(fn)
     end
 end

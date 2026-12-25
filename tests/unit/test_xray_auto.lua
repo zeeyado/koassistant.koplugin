@@ -2101,13 +2101,7 @@ TestRunner:test("B898: a build has one place to say where it is, and its window 
   TestRunner:assertTrue(wait and wait:find("self:_sayXrayBuildStep(self:_xrayNoConnectionLine(build),", 1, true),
     "the wait's line")
   TestRunner:assertTrue(dialogs:find("plugin:_sayXrayBuildStep(toast)", 1, true), "the first request's line, at the send")
-  -- The window opens once, for a build of several steps the reader started
-  local say = main:match("\nfunction AskGPT:_sayXrayBuildStep%(text, quiet%)\n(.-)\nend\n")
-  TestRunner:assertTrue(say, "the one place found")
-  TestRunner:assertTrue(say:find("if build and not build.silent and not build.single_step and not build.window_shown then", 1, true),
-    "never for an automatic build or a single request")
-  TestRunner:assertTrue(say:find("if self._xray_build_window then return end\n  UIManager:show(Notification:new{ text = text })", 1, true),
-    "no notice over the open window")
+  -- (when the window opens, and what is said without it: the next test runs it)
   -- Built on the shared status window and the shared tick, never a ticker of its own
   local window = main:match("\nfunction AskGPT:_showXrayBuildWindow%(%)\n(.-)\nend\n")
   TestRunner:assertTrue(window, "the window found")
@@ -2138,6 +2132,58 @@ TestRunner:test("B898: a build has one place to say where it is, and its window 
   TestRunner:assertTrue(stream:find("dialog.onCloseDialog = function()\n            opts.on_hide()", 1, true),
     "the Back key reaches the caller (no button is named close then)")
   TestRunner:assertTrue(not stream:find("hide_text", 1, true), "the status window builds no hide button of its own")
+end)
+
+TestRunner:test("B898, B1089: what a build says at its steps: its window, one line behind the page, or a notice", function()
+  local here = debug.getinfo(1, "S").source:match("@?(.*)")
+  local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
+  local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
+  local body = f:read("*a"):match("\nfunction AskGPT:_sayXrayBuildStep%(text, quiet%)\n(.-)\nend\n")
+  f:close()
+  TestRunner:assertTrue(body, "the one place found")
+  local build, said
+  local env = setmetatable({
+    require = function(name)
+      if name == "koassistant.xray.xray_auto" then return { ladderBuild = function() return build end } end
+      return require(name)
+    end,
+    UIManager = { show = function(_self, w) said[#said + 1] = "notice: " .. w.text end },
+    Notification = { new = function(_self, o) return o end },
+  }, { __index = _G })
+  local say = assert(load("return function(self, text, quiet)\n" .. body .. "\nend", "say", "t", env))()
+  -- a build and the plugin around it; steps(...) = what is said of these lines
+  local function steps(b, ...)
+    build, said = b, {}
+    local plugin = {
+      _showXrayBuildWindow = function(self) said[#said + 1] = "window" self._xray_build_window = {} end,
+      _syncXrayBuildTask = function()
+        build.task = build.task or { sentAway = function() said[#said + 1] = "you will be told" end }
+      end,
+    }
+    for _i, line in ipairs({ ... }) do
+      if type(line) == "function" then line(plugin) else say(plugin, line) end
+    end
+    return table.concat(said, " | ")
+  end
+  local function away(plugin) plugin._xray_build_window = nil end
+  local function offline(on) return function() build.awaiting_network = on or nil end end
+
+  TestRunner:assertEqual(steps({}, "1 of 3", "2 of 3", "3 of 3"), "window", "Build: its window, and nothing over it")
+  TestRunner:assertEqual(steps({}, "1 of 3", away, "2 of 3", "3 of 3"), "window",
+    "sent behind the page it is quiet: 40 steps were 40 notices")
+  TestRunner:assertEqual(steps({}, "1 of 3", away, "2 of 3", offline(true), "no connection", offline(false), "2 of 3"),
+    "window | notice: no connection", "but for the wait for the connection")
+  TestRunner:assertEqual(build.status_text, "2 of 3", "its line is kept for the window")
+  TestRunner:assertEqual(steps({ behind = true }, "1 of 3", "2 of 3", "3 of 3"), "you will be told",
+    "Build in background: no window, the one line every run sent behind the page has")
+  TestRunner:assertEqual(steps({ behind = true }, offline(true), "no connection", offline(false), "1 of 3", "2 of 3"),
+    "notice: no connection | you will be told", "started with no connection, it says so first")
+  TestRunner:assertEqual(steps({ single_step = true }, "in the background"), "notice: in the background", "one request: a notice")
+  TestRunner:assertEqual(steps({ silent = true }, "1 of 3", "2 of 3"), "notice: 1 of 3 | notice: 2 of 3",
+    "an automatic build, once the reader turned its notices on")
+  build, said = { silent = true }, {}
+  say({}, "1 of 3", true)
+  TestRunner:assertEqual(#said, 0, "and kept only, when they are off")
 end)
 
 TestRunner:test("B929: the version a book that follows its reader shows (rungAtPosition)", function()

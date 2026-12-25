@@ -106,6 +106,14 @@ The provider did not recognize the key it was sent. Under such an error, KOAssis
 6. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Advanced → Provider Settings → Content Filter**.
 7. If the connection breaks in the middle of an answer that streams, what had arrived stays, with a line under it that says so. Ask for the rest in a reply, or send the question again ([Streaming](Chat-Windows#streaming)).
 
+## The e-reader goes to sleep in the middle of a long run
+
+A Kobo, a Kindle, a PocketBook and most other e-readers go to sleep when nothing was touched for a while (in KOReader 15 minutes, unless you changed it). While KOAssistant waits for an answer, or something you started is on its way behind the page (an X-Ray, a picture, a saved answer), it holds that sleep off. When the last one is done, the device goes to sleep as usual. Your settings are not changed.
+
+The power button and the cover put the device to sleep at once, as always. What is on its way stops then on a device that turns Wi-Fi off for its sleep, and goes on when Wi-Fi is back ([Background tasks](Chat-Windows#background-tasks)). A task that waits for the connection lets the device sleep too.
+
+An Android e-reader goes to sleep by its own rules, not by KOReader's: see the next section.
+
 ## A wait stops until you touch the screen
 
 Some Android e-readers put the processor to sleep a few seconds after the last touch, even while a page is on screen; on a Boox it was about 5 seconds. KOReader stops with the device and goes on when it wakes, at your next touch or the next change on screen. While KOAssistant waits, something on the screen keeps moving, which keeps such a device awake: the chat window's waiting dots, a line with the seconds and dots under a waiting message, and dots after an answer that pauses (during a web search, or when the provider is slow).
@@ -113,7 +121,7 @@ Some Android e-readers put the processor to sleep a few seconds after the last t
 These can still stop until you touch the screen:
 
 - **KOReader's start.** KOReader draws nothing while it starts, so a start that takes longer than those few seconds goes on only when the device wakes. Every plugin adds a little to the start.
-- **Work in the background.** X-Ray updates while you read, checkpoint builds, AI merges and a picture or an answer sent to the background ([Background tasks](Chat-Windows#background-tasks)) go on at each page turn.
+- **Work in the background.** X-Ray updates while you read, checkpoint builds, AI merges and a picture or an answer sent to the background ([Background tasks](Chat-Windows#background-tasks)) go on at each page turn. For a checkpoint build, leave its window open instead: the window keeps moving.
 - **Work that holds the screen still.** A backup or a restore, an update's install, an index rebuild and Ollama's **Refresh installed models** show nothing moving while they run.
 
 What helps is a touch: tap the screen once when a start or a wait seems stuck. KOReader's own **Keep screen on** (gear menu → Screen → Screen timeout) does not stop this sleep: on the Boox where it was tried, starts stayed as slow with it, while touching the screen during a start cut it from 30 seconds or more to about 10. A start that finishes within those few seconds is never interrupted, which is why the same device starts in 3 seconds one time and in a minute the next. Your device may have a power-saving option of its own for the app. The background is in [issue #126](https://github.com/zeeyado/koassistant.koplugin/issues/126).

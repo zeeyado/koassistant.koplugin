@@ -213,7 +213,7 @@ S.check(not row("[Aa]utomatic"), "Automatic X-Ray on for all books: a PDF's popu
 S.shot("popup")
 S.tap("Create X-Ray…")
 S.note("the form: " .. table.concat(S.texts(), " | "))
-S.check(row("^In checkpoints, now %(%d+ background steps%)$") ~= nil, "a PDF's X-Ray can be built in checkpoints: "
+S.check(row("^In checkpoints, now %(%d+ steps%)$") ~= nil, "a PDF's X-Ray can be built in checkpoints: "
     .. tostring(row("^In checkpoints, now")))
 S.check(picked("^In checkpoints, now") ~= nil and picked("^The whole book") ~= nil,
     "that is what is picked for a long one, as for an EPUB")
@@ -224,7 +224,7 @@ S.check(row("^Spacing: every 20%%") ~= nil, "with the spacing of the checkpoints
 S.shot("form")
 
 -- ── 2. The build ────────────────────────────────────────────────────────────
-local steps_said = tonumber(row("^In checkpoints, now"):match("(%d+) background"))
+local steps_said = tonumber(row("^In checkpoints, now"):match("(%d+) steps"))
 S.tap("Create")
 S.check(title():find("^Build X%-Ray checkpoints%?") ~= nil and title():find("Covers the whole book from the beginning.", 1, true) ~= nil,
     "the confirm: " .. title())

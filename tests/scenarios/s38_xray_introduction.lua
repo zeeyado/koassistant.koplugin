@@ -132,7 +132,7 @@ local function case(share, want, o)
     hold()
     -- in checkpoints, now
     openForm(o.rebuild)
-    local shown = tonumber((row("^In checkpoints, now") or ""):match("%((%d+) background step"))
+    local shown = tonumber((row("^In checkpoints, now") or ""):match("%((%d+) steps?%)"))
     S.tap({ "^In checkpoints, now" })
     S.tap(o.rebuild and "Rebuild" or "Create")
     local said = title()

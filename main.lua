@@ -12935,8 +12935,8 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       -- still the ladder path, the count says so
       local shown = n_steps + (planIntroStep() and 1 or 0)
       del_rows[#del_rows + 1] = { { text = shown == 1
-          and _("In checkpoints, now (1 background step)")
-          or T(_("In checkpoints, now (%1 background steps)"), shown),
+          and _("In checkpoints, now (1 step)")
+          or T(_("In checkpoints, now (%1 steps)"), shown),
         provider = "checkpoints", checked = cr.delivery == "checkpoints" } }
     end
     if by_itself and (cr.coverage == "whole" or cr.coverage == "target") then
@@ -17336,7 +17336,9 @@ function AskGPT:_startXrayLadderBuild(build_opts)
         or _("Covers the whole book from the beginning.")
     end
     local plan_line, cost_line
-    if one_shot then
+    -- (planned as one request, checkpoints are worded and built as one too)
+    local steps = #rungs + (plan_intro and 1 or 0)
+    if one_shot or steps == 1 then
       plan_line = _("One background request.")
       cost_line = _("Keep reading; the book must stay open. You are told when it is ready, and it waits under Background tasks.")
     else
@@ -17357,11 +17359,40 @@ function AskGPT:_startXrayLadderBuild(build_opts)
             #rungs, math.floor(spacing * 100 + 0.5))
       end
       if plan_intro then
-        plan_line = plan_line .. " " .. T(_("An introduction is generated first (%1 requests in total)."), #rungs + 1)
+        plan_line = plan_line .. " " .. T(_("An introduction is generated first (%1 requests in total)."), steps)
       end
-      cost_line = _("Small background requests; keep reading, cancel anytime, resume later.")
+      cost_line = _("One request after the other. You can keep reading, cancel at any time and resume later.")
+      if require("koassistant.core.keep_awake").works() then
+        cost_line = cost_line .. " " .. _("The device stays awake until the last one.")
+      end
     end
     local confirm
+    local function begin(behind)
+      UIManager:close(confirm)
+      -- Round 22 (D3): an explicit build start ends any cancel pause
+      XrayAuto.clearAutoSuppression(file)
+      XrayAuto.beginLadderBuild(file, rungs, rung_labels,
+        { intro = plan_intro, has_intro = has_intro, rebuild = chain_rebuild, one_shot = one_shot,
+          to_position = build_opts and build_opts.to_position or nil,
+          -- a run option (B345) rides a one-shot build only; chains keep the default
+          run_variant = one_shot and build_opts and build_opts.run_variant or nil,
+          -- the start's allowance (B395) covers every rung, and so does
+          -- the Send book info switch of the window it came from
+          data_once = build_opts and build_opts.data_once or nil,
+          book_info = build_opts and build_opts.book_info })
+      -- (_sayXrayBuildStep: its window does not open by itself)
+      if behind then XrayAuto.ladderBuild().behind = true end
+      self_ref:_fireXrayLadderRung()
+    end
+    local buttons = {
+      {{ text = one_shot and _("Generate") or resume and _("Resume") or _("Build"),
+        callback = function() begin() end }},
+      {{ text = _("Cancel"), callback = function() UIManager:close(confirm) end }},
+    }
+    if not one_shot and steps > 1 then
+      table.insert(buttons, 2, {{ text = resume and _("Resume in background") or _("Build in background"),
+        callback = function() begin(true) end }})
+    end
     confirm = ButtonDialog:new{
       title = (one_shot and _("Generate the X-Ray?")
           or resume and _("Resume building X-Ray checkpoints?")
@@ -17369,32 +17400,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
         .. "\n" .. state_line
         .. "\n" .. plan_line
         .. "\n" .. cost_line,
-      buttons = {
-        {{
-          text = one_shot and _("Generate") or resume and _("Resume") or _("Build"),
-          callback = function()
-            UIManager:close(confirm)
-            -- Round 22 (D3): an explicit build start ends any cancel pause
-            XrayAuto.clearAutoSuppression(file)
-            XrayAuto.beginLadderBuild(file, rungs, rung_labels,
-              { intro = plan_intro, has_intro = has_intro, rebuild = chain_rebuild, one_shot = one_shot,
-                to_position = build_opts and build_opts.to_position or nil,
-                -- a run option (B345) rides a one-shot build only; chains keep the default
-                run_variant = one_shot and build_opts and build_opts.run_variant or nil,
-                -- the start's allowance (B395) covers every rung, and so does
-                -- the Send book info switch of the window it came from
-                data_once = build_opts and build_opts.data_once or nil,
-                book_info = build_opts and build_opts.book_info })
-            self_ref:_fireXrayLadderRung()
-          end,
-        }},
-        {{
-          text = _("Cancel"),
-          callback = function()
-            UIManager:close(confirm)
-          end,
-        }},
-      },
+      buttons = buttons,
     }
     UIManager:show(confirm)
   end
@@ -17891,19 +17897,28 @@ end
 
 --- The one place a running build says where it is. The line is kept on the
 --- build (its window shows it), and said: the first line of a build of
---- several steps that the reader started opens the build's window (B898),
---- any other line is a notice unless that window is open.
+--- several steps that the reader started opens the build's window (B898), or,
+--- where it was started with Build in background, says what every run sent
+--- behind the page says. Without its window such a build is quiet until it ends
+--- (its row under Background tasks brings the window back), but for a wait for
+--- the connection. Any other build's lines are notices.
 --- @param text string
 --- @param quiet boolean|nil kept only (an automatic build that tells nothing)
 function AskGPT:_sayXrayBuildStep(text, quiet)
   local build = require("koassistant.xray.xray_auto").ladderBuild()
   if build then build.status_text = text end
   if quiet then return end
-  if build and not build.silent and not build.single_step and not build.window_shown then
+  local of_steps = build and not build.silent and not build.single_step
+  if of_steps and not build.window_shown and not (build.behind and build.awaiting_network) then
     build.window_shown = true
-    self:_showXrayBuildWindow()
+    if build.behind then
+      self:_syncXrayBuildTask()
+      if build.task then build.task:sentAway() end
+    else
+      self:_showXrayBuildWindow()
+    end
   end
-  if self._xray_build_window then return end
+  if self._xray_build_window or of_steps and not build.awaiting_network then return end
   UIManager:show(Notification:new{ text = text })
 end
 
@@ -17918,9 +17933,11 @@ function AskGPT:_xrayNoConnectionLine(build)
 end
 
 --- B898: the running build's own window. Its last line moves
---- (koassistant/ui/waiting.lua), which keeps awake a device that sleeps a
---- few seconds after the last screen update, where a build behind the page
---- only moves at each page turn. Background, the button every waiting window
+--- (koassistant/ui/waiting.lua), which keeps awake an Android reader that
+--- sleeps a few seconds after the last screen update, where a build behind the
+--- page only moves at each page turn. Where KOReader itself puts the device to
+--- sleep, the build keeps it awake with or without this window
+--- (koassistant/core/keep_awake.lua). Background, the button every waiting window
 --- has (the title bar's X and the Back key do the same here), takes the
 --- window away and the build goes on behind the page; the build's row under
 --- Background tasks and the X-Ray popup's row bring it back; it closes itself
@@ -17935,11 +17952,18 @@ function AskGPT:_showXrayBuildWindow()
   local self_ref = self
   local dots = Waiting.dots()
   local handle, stop_tick
+  local about = _("To read on, tap Background: the build goes on behind the page.")
+  local awake
+  if require("koassistant.core.keep_awake").works() then
+    awake = _("The device stays awake until the build is done.") .. " " .. about
+  elseif Device:isAndroid() then
+    about = about .. " " .. _("If this device sleeps between page turns, leave this window open: with it the build runs without pauses.")
+  end
   local function text()
     local live = XrayAuto.ladderBuild()
-    local line = live and (live.awaiting_network and self_ref:_xrayNoConnectionLine(live) or live.status_text) or ""
-    return line .. "\n\n"
-      .. _("On a device that sleeps between page turns, the build runs without pauses while this window is open. Or keep reading: it goes on in the background.")
+    local waits = live and live.awaiting_network
+    local line = live and (waits and self_ref:_xrayNoConnectionLine(live) or live.status_text) or ""
+    return line .. "\n\n" .. (not waits and awake or about)
       .. "\n\n" .. Waiting.line(os.time() - ((live and live.started_at) or os.time()), dots.getNextFrame())
   end
   local function close()
@@ -17978,7 +18002,7 @@ function AskGPT:_showXrayBuildWindow()
       return false
     end
     handle.setText(text())
-  end)
+  end, { awake = false })  -- (the build itself does that, and not while it waits for the connection)
 end
 
 --- The X-Ray popup's row that brings the build's window back (both copies

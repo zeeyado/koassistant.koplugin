@@ -252,7 +252,7 @@ Text extraction sends actual book or document content to the AI, enabling featur
 [Automatic X-Ray and X-Ray checkpoint builds](Using-X-Ray) extract text and spend tokens **without a per-request confirmation**, under a standing Allow for book text: the book's own value, Allow for all books, or a trusted provider. See [Background features](#background-features) above for how a book still on Ask is asked once.
 
 - They re-check the value when they fire, so setting it to Never stops them.
-- Their size is bounded by their own guards: the progress-gap window and incremental checkpoint steps.
+- Their size is bounded: each request reads one step of the book, and the book's checkpoint spacing says how long a step is.
 - The interactive warnings don't interrupt them. A background run whose text is over Max Text Characters or Max Pages stops instead of sending a part of it: the notice names the limit and has **Change the limit…**. A checkpoint step that would be a large request pauses the build ("Checkpoint build paused at N of M: the next step is a large request") until you resume it. Only the first request of a build you start yourself can show the size warning, right after you confirm; accepting it covers the rest of that build.
 
 ### Two Text Extraction Types

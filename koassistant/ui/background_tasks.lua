@@ -460,6 +460,7 @@ end
 --- A run with an engine of its own says where it stands: "running", or
 --- "waiting" (for the connection: its row offers Resume, which calls `wake`).
 function Task:report(state)
+    if state == "running" then require("koassistant.core.keep_awake").alive() end
     if self.state == state or self.state == "ready" or not self:listed() then return end
     self.state = state
     refreshList()
@@ -1165,10 +1166,27 @@ function BackgroundTasks.show()
     UIManager:show(list_dialog)
 end
 
+-- A run on its way keeps the device awake. One that waits (for the connection,
+-- for the reader's Resume) or is ready does not.
+local awake
+local function keepAwake()
+    local running = false
+    for _idx, task in ipairs(tasks) do
+        if task.state == "running" then running = true end
+    end
+    if running and not awake then
+        awake = require("koassistant.core.keep_awake").hold()
+    elseif awake and not running then
+        awake()
+        awake = nil
+    end
+end
+
 -- What is on screen follows a change (a task that finished, failed, left or
 -- was stopped by a sleep): a task's page is built again for where the task
 -- stands now and closes with a task that left, and so does the list
 refreshList = function()
+    keepAwake()
     if task_dialog then
         local task = task_shown
         closeTaskPage()
@@ -1265,6 +1283,7 @@ end
 --- For tests: an empty list.
 function BackgroundTasks._reset()
     tasks = {}
+    keepAwake()
     list_dialog = nil
     task_dialog, task_shown = nil, nil
     reconnect_fire = nil
