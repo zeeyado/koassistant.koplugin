@@ -533,14 +533,27 @@ TestRunner:test("marks: the step offers the three answers, one to a row, and eac
     local s1 = assert(src:find("\nend\n", s0, true), "its end")
     local body = src:sub(s0, s1)
     local order = {}
-    for label, value in body:gmatch('text = _%("([^"]+)"%), callback = function%(%) pick%(([^)]+)%) end') do
+    for label, value in body:gmatch('choice%(_%("([^"]+)"%), "[%w_]+", ([^)]+)%)') do
         order[#order + 1] = label .. " = " .. value
     end
     TestRunner:assertEqual(table.concat(order, " | "),
-        "Mark only names KOReader has too = Constants.KOA_SAME_NAME | Mark every button = true | Hide the mark = false",
-        "the shipped choice first")
+        "Only names KOReader has too: Translate (KOA) = Constants.KOA_SAME_NAME | Every button: Explain (KOA) = true | No mark = false",
+        "the shipped choice first, each with a name as it then reads")
     TestRunner:assertTrue(body:find("for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end", 1, true) ~= nil,
         "one answer writes the three keys")
+    -- which of the three is marked as set now: what the three menus agree on
+    local Constants = require("koassistant.core.constants")
+    local function mode(value)
+        local features = {}
+        for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do features[key] = value end
+        return SetupWizard.marksMode(features)
+    end
+    TestRunner:assertEqual(mode(nil), "same_name", "as shipped")
+    TestRunner:assertEqual(mode(Constants.KOA_SAME_NAME), "same_name")
+    TestRunner:assertEqual(mode(true), "all")
+    TestRunner:assertEqual(mode(false), "none")
+    local _surface, one = next(Constants.KOA_SUFFIX_KEYS)
+    TestRunner:assertEqual(SetupWizard.marksMode({ [one] = true }), nil, "set menu by menu: none of the three")
 end)
 
 TestRunner:test("marks: the step sits in the chain, the topic menu, the probes and the inspector", function()
@@ -548,7 +561,7 @@ TestRunner:test("marks: the step sits in the chain, the topic menu, the probes a
     local src = f:read("*a")
     f:close()
     local n = select(2, src:gsub('key = "marks"', ""))
-    TestRunner:assertEqual(n, 2, "CHAIN and the topic menu list the step")
+    TestRunner:assertEqual(n, 1, "CHAIN lists the step, and the topic menu is made from it")
     TestRunner:assertTrue(src:find("marks = true", 1, true) ~= nil, "PROBED lists it")
     TestRunner:assertTrue(src:find('"dictionary", "selection", "marks", "gestures", "icons"', 1, true) ~= nil, "the probe inspector lists it")
     TestRunner:assertTrue(src:find('elseif name == "marks" then', 1, true) ~= nil, "probeRaw answers it")

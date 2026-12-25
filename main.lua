@@ -5555,13 +5555,13 @@ function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change
   local address = require("koassistant.request.model_lists").keyAddress(provider, features)
   if address then
     hint_text = hint_text .. "\n\n" .. T(_("Where to get one: %1"), address)
-      .. "\n\n" .. _("Long to type? With a computer you can put it in a file instead: apikeys.lua.sample in koreader/plugins/koassistant.koplugin says how.")
+      .. "\n\n" .. _("Long to type? Put it in a file from a computer: apikeys.lua.sample in koreader/plugins/koassistant.koplugin says how.")
   end
   -- KOReader's selection starts at the start of the letters and digits under
   -- the finger, and a dot, dash or underscore ends them: a key copied in a
   -- file opened in KOReader loses its start ("AQ.", "sk-") unless the hold
   -- began on its first character, and nothing at Save can tell (#125).
-  hint_text = hint_text .. "\n\n" .. _("Copied the key in KOReader? Check its start after pasting: a selection that does not begin on the key's first character can leave out its first few characters.")
+  hint_text = hint_text .. "\n\n" .. _("Copied it in KOReader? Check its first characters after pasting: a selection can leave them out.")
 
   local InputDialog = require("ui/widget/inputdialog")
   local input_dialog
@@ -24470,7 +24470,7 @@ function AskGPT:quickResetFreshStart()
   UIManager:nextTick(function()
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
-      text = _("Fresh start complete. Your API keys, languages and chats are kept.\n\nRun the Setup Wizard now? It goes through every topic again, from the connection to the gestures."),
+      text = _("Fresh start complete. Your API keys, languages and chats are kept.\n\nRun the Setup Wizard now? It asks every question again."),
       ok_text = _("Run the wizard"),
       cancel_text = _("Later"),
       ok_callback = function()
@@ -24587,7 +24587,7 @@ function AskGPT:showPrivacyPresetPicker(touchmenu_instance)
 end
 
 -- A preset ("default", "full" or "minimal") for the Setup Wizard's privacy
--- step: its next question would cover the popup, and its summary names the pick
+-- step: its next question would cover the popup, and its last window names it
 function AskGPT:applyPrivacyPresetQuietly(preset)
   applyPrivacyPreset(self, preset, nil, true)
 end
@@ -26609,157 +26609,6 @@ function AskGPT:checkLanguagePrompt()
     end,
   })
   return true
-end
-
--- Step 2: Language selection
-function AskGPT:showSetupStep2Language(next_step)
-  -- Skip if languages already configured (e.g., re-running wizard)
-  do
-    local f = self.settings:readSetting("features") or {}
-    if (f.interaction_languages and #f.interaction_languages > 0)
-        or (f.user_languages and f.user_languages ~= "") then
-      next_step()
-      return
-    end
-  end
-
-  local ConfirmBox = require("ui/widget/confirmbox")
-
-  -- Auto-detect from KOReader UI language
-  local detected = Languages.detectFromKOReader()
-  local detected_display = detected and Languages.getDisplay(detected) or nil
-
-  local function saveLanguageAndAdvance(lang_id)
-    local features = self.settings:readSetting("features") or {}
-    features.interaction_languages = { lang_id }
-    features.user_languages = lang_id  -- backward compat
-    self.settings:saveSetting("features", features)
-    self.settings:flush()
-    self:updateConfigFromSettings()
-    next_step()
-  end
-
-  if detected and detected ~= "English" then
-    -- Non-English detected: confirm or let them choose differently
-    local text = _("LANGUAGE SETUP") .. "\n\n" ..
-      T(_("Your KOReader language is %1."), detected_display) .. "\n" ..
-      T(_("Use %1 as your AI language?"), detected_display) .. "\n\n" ..
-      _("You can add more languages later in Settings.")
-
-    local wizard_advancing = false
-    UIManager:show(ConfirmBox:new{
-      text = text,
-      ok_text = T(_("Use %1"), detected_display),
-      cancel_text = _("Choose different"),
-      ok_callback = function()
-        wizard_advancing = true
-        saveLanguageAndAdvance(detected)
-      end,
-      cancel_callback = function()
-        if not wizard_advancing then
-          wizard_advancing = true
-          self:showWizardLanguagePicker(next_step)
-        end
-      end,
-    })
-  else
-    -- English detected or detection failed: confirm or choose different
-    local text = _("LANGUAGE SETUP") .. "\n\n" ..
-      _("KOAssistant will respond in English by default.") .. "\n" ..
-      _("If you prefer a different language, tap \"Choose Language\".") .. "\n\n" ..
-      _("You can add more languages later in Settings.")
-
-    local wizard_advancing = false
-    UIManager:show(ConfirmBox:new{
-      text = text,
-      ok_text = _("Keep English"),
-      cancel_text = _("Choose language"),
-      ok_callback = function()
-        wizard_advancing = true
-        saveLanguageAndAdvance("English")
-      end,
-      cancel_callback = function()
-        if not wizard_advancing then
-          wizard_advancing = true
-          self:showWizardLanguagePicker(next_step)
-        end
-      end,
-    })
-  end
-end
-
--- Helper: Show language picker for wizard. With languages set (the wizard run
--- again) it names them and offers to keep them first, as the connection step
--- does: a pick takes the place of them all.
-function AskGPT:showWizardLanguagePicker(next_step)
-  -- Build button rows (2 columns) from REGULAR languages
-  local buttons = {}
-  local row = {}
-  local picker_dialog
-  -- Guard so picking a language and dismissing the dialog can't both advance.
-  local picker_advancing = false
-  local set_now = self.settings:readSetting("features") or {}
-  local names = {}
-  for _i, lang in ipairs(set_now.interaction_languages or {}) do
-    names[#names + 1] = getLanguageDisplay(lang)
-  end
-  -- (an install from before the list keeps them as one text)
-  local set_names = #names > 0 and table.concat(names, ", ") or set_now.user_languages
-  local has_languages = type(set_names) == "string" and set_names ~= ""
-  if has_languages then
-    table.insert(buttons, {{
-      text = _("Keep as it is"),
-      callback = function()
-        if picker_advancing then return end
-        picker_advancing = true
-        UIManager:close(picker_dialog)
-        next_step()
-      end,
-    }})
-  end
-  for _i, lang in ipairs(Languages.REGULAR) do
-    local lang_id = lang.id
-    local lang_display = lang.display
-    table.insert(row, {
-      text = lang_display,
-      callback = function()
-        if picker_advancing then return end
-        picker_advancing = true
-        UIManager:close(picker_dialog)
-        -- Save selected language
-        local features = self.settings:readSetting("features") or {}
-        features.interaction_languages = { lang_id }
-        features.user_languages = lang_id  -- backward compat
-        self.settings:saveSetting("features", features)
-        self.settings:flush()
-        self:updateConfigFromSettings()
-        next_step()
-      end,
-    })
-    if #row == 2 then
-      table.insert(buttons, row)
-      row = {}
-    end
-  end
-  if #row > 0 then
-    table.insert(buttons, row)
-  end
-
-  picker_dialog = ButtonDialog:new{
-    title = has_languages and _("LANGUAGE") .. "\n" ..
-      T(_("Your Languages: %1"), set_names) .. "\n" ..
-      _("Keep this, or pick one language to use instead. More can be added in Settings → AI Language Settings.") or
-      _("Choose your AI language"),
-    buttons = buttons,
-    -- Dismissing (tap outside / Back) must not strand the wizard: continue
-    -- without forcing a language (auto-detect stays in effect).
-    tap_close_callback = function()
-      if picker_advancing then return end
-      picker_advancing = true
-      next_step()
-    end,
-  }
-  UIManager:show(picker_dialog)
 end
 
 --- The Chat button for a lookup window that takes no button a plugin

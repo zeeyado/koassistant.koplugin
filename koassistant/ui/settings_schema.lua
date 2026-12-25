@@ -417,7 +417,7 @@ local SettingsSchema = {
                                 local SetupWizard = require("koassistant.ui.setup_wizard")
                                 return SetupWizard.fontRowLabel(SetupWizard.readFontState())
                             end,
-                            help_text = _("KOReader ships no emoji font, so the icons below show as empty boxes without one. This row installs the bundled Noto Emoji font into KOReader's fonts folder and enables it as a UI fallback font (KOReader restarts afterwards); once installed, it shows a display test that turns the icons on."),
+                            help_text = _("KOReader ships no emoji font, so the icons below show as empty boxes without one. This row installs the bundled Noto Emoji font into KOReader's fonts folder and enables it as a UI fallback font (KOReader restarts afterwards). Once it is there, the row shows the icons and asks whether you see them: a yes turns them on."),
                             callback = "showEmojiFontSetup",
                             keep_menu_open = true,
                             separator = true,
@@ -3522,7 +3522,7 @@ local SettingsSchema = {
             emoji = "🪄",
             callback = "rerunSetupWizard",
             keep_menu_open = true,
-            help_text = _("Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows whether it is set up."),
+            help_text = _("Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows what it is set to."),
         },
         -- Backup & Reset submenu
         {

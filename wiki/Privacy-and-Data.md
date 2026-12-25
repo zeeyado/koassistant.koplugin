@@ -328,7 +328,7 @@ A result also records the notebook when it read it and the provider that made it
 
 ## Upgrading from an earlier version
 
-Earlier versions had on/off switches. On the first start after the upgrade, every sharing switch becomes **Ask**, the ones that were on included (Reading position keeps its on or off); your per-book values (a book's On or Off) and your trusted providers are kept, since they are exactly "Allow for this book" and "Not for this book". The first time you open KOAssistant, the [Setup Wizard's update check](Setup-Gestures-and-Panels#setup-wizard) says so, and its Privacy step offers **Keep Default (Ask)**, **Allow everything**, **Block everything** or **Decide later** (when the update check does not run, a one-time notice says so instead). The first action that wants a kind of data then asks, and your answer can be kept for the book.
+Earlier versions had on/off switches. On the first start after the upgrade, every sharing switch becomes **Ask**, the ones that were on included (Reading position keeps its on or off); your per-book values (a book's On or Off) and your trusted providers are kept, since they are exactly "Allow for this book" and "Not for this book". The first time you open KOAssistant, the [Setup Wizard's update check](Setup-Gestures-and-Panels#setup-wizard) says so, and its Privacy question offers **Default (Ask)**, **Allow everything** and **Block everything** (when the update check does not run, a one-time notice says so instead). The first action that wants a kind of data then asks, and your answer can be kept for the book.
 
 ## Local Processing
 

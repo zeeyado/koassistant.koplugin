@@ -58,17 +58,18 @@ end
 -- More steps up than any folder is deep (above the top folder is the top folder)
 local TO_THE_TOP = ("../"):rep(40)
 
---- The font file under the name KOReader opens it by; nil when it is not there.
+--- A font file of the plugin's (the marks', or `file` under the plugin's root)
+--- under the name KOReader opens it by; nil when it is not there.
 --- KOReader puts its own fonts folder before a name it is given, and its
 --- releases do so before a full path too (up to 2026.07 at least; nightlies of
 --- November 2026 take a path as it is): a plain path drew the marks on a nightly
 --- and nowhere else. So the name leads out of that folder, up to the top and
 --- down to the file, which every version opens.
-function MarkFont._path()
+function MarkFont._path(file)
     local ok, Paths = pcall(require, "koassistant.core.paths")
     local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
     if not ok or not ok_lfs or type(Paths.ROOT) ~= "string" then return nil end
-    local path = Paths.ROOT .. MarkFont.FILE
+    local path = Paths.ROOT .. (file or MarkFont.FILE)
     if lfs.attributes(path, "mode") ~= "file" then return nil end
     if path:sub(1, 1) ~= "/" then
         local here = lfs.currentdir()

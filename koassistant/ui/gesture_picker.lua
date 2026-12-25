@@ -1,7 +1,7 @@
 --[[
 The gesture picker (B489, ruled 2026-10-19): ONE picker over every gesture
 slot KOReader's Gestures plugin has, in KOReader's own sections, for the
-Setup Wizard's "Open it fast" step (both faces) and the Gestures screen
+Setup Wizard's gestures question (both faces) and the Gestures screen
 (Settings → Gestures). A free slot is assigned on a tap; a taken slot shows
 what holds it and asks before it is replaced (the slot's other actions are
 removed: this picker gives a gesture one action, KOReader's own gesture

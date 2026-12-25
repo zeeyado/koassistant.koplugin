@@ -88,7 +88,8 @@ TestRunner:test("the Setup Wizard's privacy answers are presets the plugin knows
     local Gates = require("koassistant.request.privacy_gates")
     local wizard = source("koassistant/ui/setup_wizard.lua")
     local walked, unknown = 0, {}
-    for preset in wizard:gmatch('applyPreset%(%s*"([%w_]+)"') do
+    local step = wizard:match("\nfunction SetupWizard%.stepPrivacy%(.-\nend\n") or ""
+    for preset in step:gmatch('choice%("([%w_]+)"%)') do
         walked = walked + 1
         local f = {}
         Gates.applyPreset(f, preset)
@@ -96,7 +97,7 @@ TestRunner:test("the Setup Wizard's privacy answers are presets the plugin knows
     end
     assert(walked >= 3, "presets walked: " .. walked)
     assert(#unknown == 0, "presets the plugin does not know: " .. table.concat(unknown, "; "))
-    local method = wizard:match("plugin:(applyPrivacyPreset[%w_]*)%(preset%)")
+    local method = step:match("plugin:(applyPrivacyPreset[%w_]*)%(preset%)")
     assert(method, "the wizard hands the preset to a method")
     local missing = missingOf({ { name = method, where = "wizard preset" } })
     assert(missing == "", "a preset's method that is not there: " .. missing)

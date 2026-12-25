@@ -16,6 +16,10 @@ serves both first-run onboarding and the completer re-run (maintainer
 2026-08-11: the wizard must respect what is already set — never re-ask, only
 offer change). The topic menu runs any single step with `force = true`.
 
+Every question is one window, question_window.lua: a tap on an answer is the
+answer, ● marks what is set now, and one word passes the question by (Skip in a
+chain, Back in a topic opened from the menu).
+
 Font install target (maintainer rule 2026-08-11): the user koreader folder's
 fonts/ everywhere KOReader scans it — that is `data_dir/fonts` (the install
 dir on e-ink/PocketBook, <external storage>/koreader/fonts on Android).
@@ -181,25 +185,35 @@ function SetupWizard.probePrivacyF(features)
     return true, require("koassistant.ui.data_access").presetLabel(Gates.presetOf(features))
 end
 
+--- Which mark the three menus show: "all", "same_name" or "none"; nil where
+--- they differ. Pure.
+function SetupWizard.marksMode(features)
+    local Constants = require("koassistant.core.constants")
+    local first
+    for surface in pairs(Constants.KOA_SUFFIX_KEYS) do
+        local mode = Constants.koaMode(surface, features)
+        if first == nil then first = mode elseif mode ~= first then return nil end
+    end
+    return first
+end
+
 -- The (KOA) mark on KOAssistant's buttons (B511, B875): three per-surface
 -- keys (Constants.KOA_SUFFIX_KEYS), each a choice of three read through
 -- Constants.koaMode. Decided when any of them is explicitly present; an
 -- answer here writes all three, so a kept default reads as a decision (the
 -- privacy stamp's lesson). The detail says what the three menus show.
 function SetupWizard.probeMarksF(features)
-    local Constants = require("koassistant.core.constants")
-    local decided, first, same = false, nil, true
-    for surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do
+    local decided = false
+    for _surface, key in pairs(require("koassistant.core.constants").KOA_SUFFIX_KEYS) do
         if features[key] ~= nil then decided = true end
-        local mode = Constants.koaMode(surface, features)
-        if first == nil then first = mode elseif mode ~= first then same = false end
     end
+    local mode = SetupWizard.marksMode(features)
     local detail
-    if not same then
+    if mode == nil then
         detail = _("set menu by menu")
-    elseif first == "none" then
+    elseif mode == "none" then
         detail = _("hidden")
-    elseif first == "same_name" then
+    elseif mode == "same_name" then
         detail = _("shown only on names KOReader has too")
     else
         detail = _("shown")
@@ -389,10 +403,10 @@ function SetupWizard.faceFor(completed, configured, last_version, this_version, 
     return "none"
 end
 
---- The icons step's branch in the update check (pure): icons_on = any icon
---- switch on, font_state from readFontState. "test" = the glyph test,
---- "install" = the font offer, "restart" = the restart ask, "offer" = ask to
---- turn the icons on (the font installs with them).
+--- The icons step's branch (pure): icons_on = any icon switch on, font_state
+--- from readFontState. "test" = icons on and the font there (nothing for an
+--- update check to do), "install" = the font offer, "restart" = the restart
+--- ask, "offer" = ask to turn the icons on (the font installs with them).
 function SetupWizard.iconsPlan(icons_on, font_state)
     if not icons_on then return "offer" end
     if font_state == "installed" then return "test" end
@@ -406,16 +420,16 @@ end
 SetupWizard.NOT_IN_WELCOME = { marks = true, selection = true }
 
 --- Whether the chain runs a step (pure). In an update check the listed
---- steps run, forced, plus any CONFIGURE step its probe says is not set;
---- welcome and restore belong to the fresh face; finish always runs. In the
---- fresh chain every step but NOT_IN_WELCOME's runs and decides for itself
---- (its probe, or force).
+--- steps run, forced, plus any CONFIGURE step its probe says is not set; the
+--- welcome belongs to the fresh face; finish always runs. In the fresh chain
+--- every step but NOT_IN_WELCOME's runs and decides for itself (its probe, or
+--- force).
 --- @return boolean run, boolean forced
 function SetupWizard.shouldRun(key, opts, configured)
     opts = opts or {}
     if key == "finish" then return true, opts.force or false end
     if opts.update then
-        if key == "welcome" or key == "restore" then return false, false end
+        if key == "welcome" then return false, false end
         if opts.only and opts.only[key] then return true, true end
         return not configured, false
     end
@@ -434,6 +448,12 @@ end
 local function saveFeats(plugin, features)
     plugin.settings:saveSetting("features", features)
     plugin.settings:flush()
+end
+
+-- Whether any of the icon switches is on
+local function iconsOn(features)
+    return (features.enable_emoji_icons or features.enable_emoji_panel_icons
+        or features.enable_data_access_indicators) and true or false
 end
 
 -- The emoji font as KOReader sees it now: registered in font_ui_fallbacks,
@@ -590,13 +610,21 @@ function SetupWizard.sendsSentence(plugin)
 end
 
 --- Whether a step has something to ask this install, for a chain and for the
---- update check (update = true); the topic menu opens every step. Every step
---- has but the one about a long-pressed word (dictionaryAsks): a question
---- whose answer nobody could see is not asked.
-function SetupWizard.applies(plugin, key, update)
+--- update check (update = true); the topic menu opens every step. A question
+--- whose answer nobody could see is not asked: the one about a long-pressed
+--- word (dictionaryAsks), and in an update check the icons where they are on
+--- and the font is there (the maintainer, 2026-10-19).
+--- @param provider_to_come boolean|nil the provider is still being asked about:
+---   count the questions that need one as if it were connected
+function SetupWizard.applies(plugin, key, update, provider_to_come)
+    if key == "icons" and update then
+        local f = feats(plugin)
+        return f._wizard_font_pending_confirm == true
+            or SetupWizard.iconsPlan(iconsOn(f), (SetupWizard.readFontState())) ~= "test"
+    end
     if key ~= "dictionary" then return true end
     return SetupWizard.dictionaryAsks(feats(plugin), SetupWizard.dictionariesInUse(plugin), update,
-        probeRaw(plugin, "provider") == true)
+        provider_to_come == true or probeRaw(plugin, "provider") == true)
 end
 
 --- This plugin's version, from its own _meta.lua.
@@ -618,14 +646,196 @@ function SetupWizard.face(plugin)
 end
 
 --========================================================================--
---  Font install
+--  The windows
 --========================================================================--
+
+-- Every question of the setup is this one window (question_window.lua). In a
+-- chain it also shows how far along the reader is, and stands on the chain's
+-- page (ctx.step, ctx.page: runChain).
+local function ask(ctx, spec)
+    if ctx then spec.step, spec.page = ctx.step, ctx.page end
+    return require("koassistant.ui.question_window").show(spec)
+end
+
+local function addPairs(rows, items)
+    return require("koassistant.ui.question_window").addPairs(rows, items)
+end
+
+-- A chain stands on a page of its own (runChain): it goes when the chain ends
+-- (or went at a tap that reached it)
+local function leave(ctx)
+    local UIManager = require("ui/uimanager")
+    if ctx.page and UIManager:isWidgetShown(ctx.page) then UIManager:close(ctx.page) end
+    ctx.page = nil
+end
+
+-- The way past a question, one word in every window: on to the next one, or
+-- back to the list of topics it was opened from.
+local function pastRow(ctx, run)
+    return { { text = ctx.single and _("Back") or _("Skip"), quiet = true, run = run } }
+end
+
+-- A topic's name: in the topic menu, the update note and the last window
+local function topicLabel(key)
+    if key == "provider" then return _("AI provider") end
+    if key == "privacy" then return _("Privacy") end
+    if key == "language" then return _("Language") end
+    if key == "icons" then return _("Icons") end
+    if key == "marks" then return _("Button marks") end
+    if key == "selection" then return _("Text selection") end
+    if key == "dictionary" then return _("Long press on a word") end
+    if key == "gestures" then return _("Gestures") end
+    return tostring(key)
+end
+
+-- The two panels, each in its own mode (the Quick Actions panel is a reader
+-- gesture, the Quick Settings panel a file-browser one)
+local PANELS = {
+    { id = "koassistant_quick_actions", label = _("Quick Actions"), section_key = "gesture_reader" },
+    { id = "koassistant_ai_settings", label = _("Quick Settings"), section_key = "gesture_fm" },
+}
+
+-- A panel's gestures in words, with the mode only where it is not the panel's
+-- own; nil when it has none
+local function panelGestures(data, panel)
+    local GesturePicker = require("koassistant.ui.gesture_picker")
+    local parts = {}
+    for _idx, b in ipairs(GesturePicker.bindingsFor(data, panel.id)) do
+        local slot = GesturePicker.slotLabel(b.slot)
+        parts[#parts + 1] = b.section == panel.section_key and slot
+            or T(_("%1 (%2)"), slot, GesturePicker.modeLabel(b.section))
+    end
+    return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+-- The languages in use, by their own names; nil when none is set
+local function languageNames(features)
+    local Languages = require("koassistant.core.languages")
+    local names = {}
+    for _idx, id in ipairs(features.interaction_languages or {}) do names[#names + 1] = Languages.getDisplay(id) end
+    if #names > 0 then return table.concat(names, ", ") end
+    -- (an install from before the list keeps them as one text)
+    local text = features.user_languages
+    return type(text) == "string" and text ~= "" and text or nil
+end
+
+--- What a topic is set to now, in a few words, for the topic menu and the last
+--- window.
+function SetupWizard.stateOf(plugin, key)
+    local f = feats(plugin)
+    if key == "privacy" then
+        return require("koassistant.ui.data_access").presetLabel(
+            require("koassistant.request.privacy_gates").presetOf(f))
+    elseif key == "language" then
+        local names = languageNames(f)
+        if names then return names end
+        local Languages = require("koassistant.core.languages")
+        local detected = Languages.detectFromKOReader()
+        return detected and T(_("%1 (auto)"), Languages.getDisplay(detected)) or _("not set")
+    elseif key == "icons" then
+        if f._wizard_font_pending_confirm or (iconsOn(f) and SetupWizard.readFontState() == "restart") then
+            return _("on after a restart")
+        end
+        return iconsOn(f) and _("on") or _("off")
+    end
+    return (select(2, probeRaw(plugin, key))) or _("not set")
+end
+
+-- The last window's lines about a topic: { name, what it is set to }, one for
+-- each of the two panels where it is their gestures
+local function topicFacts(plugin, key)
+    if key ~= "gestures" then
+        return { { topicLabel(key), SetupWizard.stateOf(plugin, key),
+            as_is = key == "provider" and probeRaw(plugin, key) == true } }
+    end
+    local facts, data = {}, (readGesturesData(plugin))
+    for _idx, panel in ipairs(PANELS) do
+        facts[#facts + 1] = { panel.label, panelGestures(data, panel) or _("not set") }
+    end
+    return facts
+end
+
+--========================================================================--
+--  The emoji font
+--========================================================================--
+
+-- The icons themselves. In the menus' own font they show what every menu
+-- shows; from the bundled file they show what it would bring, before it is
+-- installed (nil where KOReader cannot open the file).
+local SAMPLE = "📄 📝 📓 🔍 🌐 🎭 📜 🔖 📖"
+-- (that font's space is as wide as an icon)
+local function iconSample(installed)
+    if installed then return { text = SAMPLE } end
+    local path = require("koassistant.ui.mark_font")._path("fonts/" .. SetupWizard.FONT_FILE)
+    local ok, face = pcall(function() return path and require("ui/font"):getFace(path, 26) end)
+    return ok and face and { text = (SAMPLE:gsub(" ", "")), face = face } or nil
+end
+
+-- KOAssistant's three icon switches: its menus and buttons, its panels, the
+-- marks beside an action's name
+local function setIcons(plugin, on)
+    local f = feats(plugin)
+    f.enable_emoji_icons = on
+    f.enable_emoji_panel_icons = on
+    f.enable_data_access_indicators = on
+    f._wizard_font_pending_confirm = nil
+    saveFeats(plugin, f)
+    plugin:updateConfigFromSettings()
+end
+
+-- The heading of a window about the font: the question it belongs to, or the
+-- row in Settings it was opened from (ctx.font_row)
+local function fontTitle(ctx)
+    return ctx and not ctx.font_row and _("Icons") or _("Emoji font")
+end
+
+-- KOReader reads its fonts when it starts. In a chain Restart now keeps what
+-- is left of it (_wizard_resume): after the restart the icons are looked at
+-- and the last window ends the setup. Restart later goes on now, and that look
+-- comes at a later start (resumePending). A device that cannot restart itself
+-- (Android, a Mac): a chain says nothing here, its last window asks for it.
+local function askRestart(plugin, ctx, done)
+    local UIManager = require("ui/uimanager")
+    local chain = ctx ~= nil and not ctx.single
+    if ctx then ctx.restart_needed = true end
+    local can = require("device"):canRestart()
+    if chain and not can then return done(true) end
+    local function later() done(true) end
+    local rows = { { { text = _("OK"), run = later } } }
+    if can then
+        rows = { {
+            { text = _("Restart now"), run = function()
+                if chain then
+                    local f = feats(plugin)
+                    -- (a chain that asks everything goes on asking everything; an
+                    -- update check's own steps are in `steps`; the question about
+                    -- the icons is the one that comes again)
+                    f._wizard_resume = { update = ctx.update or false, mark_complete = ctx.mark_complete or false,
+                        force = not ctx.update and ctx.force or false, steps = ctx.steps, topics = ctx.topics,
+                        asked = math.max(0, (ctx.asked or 0) - 1) }
+                    saveFeats(plugin, f)
+                end
+                UIManager:broadcastEvent(require("ui/event"):new("Restart"))
+            end },
+            { text = _("Restart later"), quiet = true, run = later },
+        } }
+    end
+    local words
+    if not can then
+        words = _("The emoji font is installed. Restart KOReader to use it.")
+    elseif chain then
+        words = _("The emoji font is installed. KOReader has to restart to use it; the setup then goes on from here.")
+    else
+        words = _("The emoji font is installed. KOReader has to restart to use it.")
+    end
+    ask(ctx, { title = fontTitle(ctx), text = words, rows = rows, outside = later })
+end
 
 -- Install the bundled font into KOReader's fonts folder and enable it as a UI
 -- fallback: ONE installer, run by the wizard's Icons step and by the Emoji
--- Font row in Settings (B397). opts.wizard = the wizard's session (its results
--- line, its restart flag, the glyph test after the restart); opts.done(installed)
--- runs when the flow's last popup closes.
+-- Font row in Settings (B397). opts.wizard = the wizard's session (its restart
+-- flag, the look at the icons after the restart); opts.done(installed) runs
+-- when the flow's last window closes.
 function SetupWizard.installFont(plugin, opts)
     opts = opts or {}
     local ctx = opts.wizard
@@ -677,62 +887,14 @@ function SetupWizard.installFont(plugin, opts)
     local f = feats(plugin)
     f._wizard_font_install = { path = dest, fallback_added = fallback_added }
     logger.info("KOAssistant: emoji font installed at", dest, fallback_added and "and registered" or "(the fallback list is full)")
-    if ctx then
+    -- The look at the icons after the restart: for the wizard, and for whoever
+    -- has them off (it turns them on)
+    if ctx or not iconsOn(f) then
         f._wizard_font_pending_confirm = true
     end
     saveFeats(plugin, f)
 
-    local pending = _("Emoji font installed (restart pending)")
-    if ctx then
-        table.insert(ctx.results, pending)
-        ctx.restart_needed = true
-    end
-
-    local function restartThen()
-        local UIM = require("ui/uimanager")
-        -- A device that cannot restart itself (Android, a Mac): the words
-        -- before this one, or the setup's last window, ask the reader to do
-        -- it. KOReader's own note would say it again, over that window.
-        if not require("device"):canRestart() then return done(true) end
-        if not ctx or ctx.single then
-            -- outside the chain, or a single topic (Settings > Setup Wizard >
-            -- Icons: no chain to resume, the glyph test alone comes at the
-            -- next start through resumePending; the sweep of 2026-11-06):
-            -- KOReader's own ask
-            UIM:askForRestart()
-            done(true)
-            return
-        end
-        -- In the chain, KOReader's own ask landed on top of the next step,
-        -- and Restart now lost the rest of the chain (no stamp written, so
-        -- the next start greeted a new install with the update note). Ask
-        -- here: Restart now resumes the chain at the icons step after the
-        -- restart (the glyph test, then the summary: the icons are the last
-        -- question); Restart later goes on now, and the glyph test comes at
-        -- a later start (resumePending).
-        local ConfirmBox = require("ui/widget/confirmbox")
-        UIM:show(ConfirmBox:new{
-            text = _("The emoji font is installed. Restart KOReader now to load it? The setup then ends with a quick look at the icons."),
-            ok_text = _("Restart now"),
-            cancel_text = _("Restart later"),
-            ok_callback = function()
-                local ff = feats(plugin)
-                -- what was set so far, for the summary after the restart
-                local results = {}
-                for _idx, line in ipairs(ctx.results) do
-                    if line ~= pending then results[#results + 1] = line end
-                end
-                -- (a chain that asks everything goes on asking everything; an
-                -- update check's own steps are in `steps`)
-                ff._wizard_resume = { update = ctx.update or false, mark_complete = ctx.mark_complete or false,
-                    force = not ctx.update and ctx.force or false, steps = ctx.steps, results = results }
-                saveFeats(plugin, ff)
-                UIM:broadcastEvent(require("ui/event"):new("Restart"))
-            end,
-            cancel_callback = function() done(true) end,
-        })
-    end
-
+    local function restartThen() askRestart(plugin, ctx, done) end
     if reason == "cap" then
         UIManager:show(InfoMessage:new{
             icon = "notice-warning",
@@ -741,138 +903,80 @@ function SetupWizard.installFont(plugin, opts)
         })
         return
     end
-
-    -- (in the chain nothing is said here: the question about the restart says
-    -- it, or the last window, which follows, where there is no such question)
-    if ctx and not ctx.single then return restartThen() end
-
-    local text
-    if ctx then
-        text = _("The emoji font is installed. Restart KOReader to load it. A quick look at the icons then comes with the first thing of KOAssistant you open.")
-    else
-        text = _("Noto Emoji is installed and enabled as a UI fallback font. Restart KOReader to load it, then tap Emoji Font again to test the icons.")
-    end
-    UIManager:show(InfoMessage:new{
-        text = text,
-        dismiss_callback = restartThen,
-    })
+    restartThen()
 end
 
--- The install offer, ONE copy: the wizard's Icons step (opts.wizard = its
--- session), the Emoji Font row in Settings, and the one-time offer when icons
--- are on without a font (opts.intro replaces the first sentence, opts.later
--- names the row for next time).
+-- The install offer, ONE copy: icons that are on and show as empty boxes in
+-- the wizard's Icons step (opts.wizard = its session), the Emoji Font row in
+-- Settings, and the one-time offer when icons are on without a font
+-- (opts.later names the row for next time).
 function SetupWizard.offerFontInstall(plugin, opts)
     opts = opts or {}
-    local UIManager = require("ui/uimanager")
-    local ConfirmBox = require("ui/widget/confirmbox")
     local ctx = opts.wizard
     local done = opts.done or function() end
-    local intro = opts.intro
-        or _("KOReader ships no emoji font, so KOAssistant's menu icons show as empty boxes. Install the bundled Noto Emoji font (about 860 KB) into KOReader now?")
-    local tail
-    if ctx then
-        tail = _("KOReader has to restart for it, and a quick look at the icons follows.")
-    else
-        tail = _("Icons appear in plugin menus, buttons, panels and plain-text windows; the Markdown chat view draws emoji on its own. Requires a KOReader restart; the Emoji Font row then offers a display test.")
-    end
-    local parts = {}
-    if ctx then table.insert(parts, _("ICONS")) end
-    table.insert(parts, intro)
-    table.insert(parts, tail)
-    if opts.later then table.insert(parts, opts.later) end
-    local advancing = false
-    UIManager:show(ConfirmBox:new{
-        text = table.concat(parts, "\n\n"),
-        ok_text = _("Install"),
-        cancel_text = ctx and _("Skip") or _("Not now"),
-        ok_callback = function()
-            advancing = true
-            SetupWizard.installFont(plugin, { wizard = ctx, done = done })
-        end,
-        cancel_callback = function()
-            if not advancing then
-                advancing = true
-                done(false)
-            end
-        end,
+    local function no() done(false) end
+    ask(ctx, {
+        title = fontTitle(ctx),
+        text = iconsOn(feats(plugin))
+            and _("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes. Install the one KOAssistant brings (860 KB)? KOReader has to restart for it.")
+            or _("KOAssistant's icons need an emoji font, and KOReader has none. Install the one KOAssistant brings (860 KB)? KOReader has to restart for it."),
+        note = opts.later,
+        rows = { {
+            { text = _("Install the font"), run = function()
+                SetupWizard.installFont(plugin, { wizard = ctx, done = done })
+            end },
+            { text = _("Not now"), quiet = true, run = no },
+        } },
+        outside = no,
+        modal = true,
     })
 end
 
-local function showGlyphTest(plugin, ctx, next_step)
-    local UIManager = require("ui/uimanager")
-    local ConfirmBox = require("ui/widget/confirmbox")
-    local text = _("EMOJI DISPLAY TEST") .. "\n\n" ..
-        _("Do these icons display correctly on your device?") .. "\n\n" ..
-        "📄 Document  📝 Notes  📓 Notebook\n" ..
-        "🔍 Search  🌐 Web  🎭 Behavior\n" ..
-        "📜 History  🔖 Bookmark  📖 Book" .. "\n\n" ..
-        _("This font serves the plugin's menus, buttons, panels and plain-text windows; the Markdown chat view draws emoji on its own.") .. "\n\n" ..
-        _("If you see blank boxes or question marks, choose \"No\".")
+-- The bundled font copied again over a file that does not work
+local function reinstallFont(plugin, ctx, done)
+    os.remove(fontInstallDir() .. "/" .. SetupWizard.FONT_FILE)
+    SetupWizard.installFont(plugin, { wizard = ctx, done = done })
+end
 
-    local advancing = false
-    local function clearPending()
+-- The look at the icons once the font is there. Icons off: a yes turns them
+-- on; on already: a no copies the font again.
+local function showGlyphTest(plugin, ctx, next_step)
+    local on = iconsOn(feats(plugin))
+    local function no()
         local f = feats(plugin)
         if f._wizard_font_pending_confirm then
             f._wizard_font_pending_confirm = nil
             saveFeats(plugin, f)
         end
+        next_step()
     end
-    -- Icons already on (the topic menu, the test after a reinstall): the
-    -- test confirms them or reinstalls the font; off: it enables them
-    local already_on = feats(plugin).enable_emoji_icons == true
-    UIManager:show(ConfirmBox:new{
-        icon = "notice-info",
-        text = text,
-        ok_text = already_on and _("Yes, looks good") or _("Yes, enable"),
-        cancel_text = already_on and _("No, reinstall the font") or _("No, skip"),
-        ok_callback = function()
-            advancing = true
-            local f = feats(plugin)
-            f.enable_emoji_icons = true
-            f.enable_emoji_panel_icons = true
-            f.enable_data_access_indicators = true
-            f._wizard_font_pending_confirm = nil
-            saveFeats(plugin, f)
-            plugin:updateConfigFromSettings()
-            if not already_on then table.insert(ctx.results, _("Emoji icons enabled")) end
-            next_step()
-        end,
-        cancel_callback = function()
-            if not advancing then
-                advancing = true
-                clearPending()
-                if already_on then
-                    -- the bundled font copied again, then the restart ask
-                    os.remove(fontInstallDir() .. "/" .. SetupWizard.FONT_FILE)
-                    return SetupWizard.installFont(plugin, { wizard = ctx, done = next_step })
-                end
+    ask(ctx, {
+        title = fontTitle(ctx),
+        sample = iconSample(true),
+        text = _("Do you see small pictures here, and no empty boxes?"),
+        rows = { {
+            { text = on and _("Yes") or _("Yes, turn the icons on"), run = function()
+                setIcons(plugin, true)
                 next_step()
-            end
-        end,
+            end },
+            on and { text = _("No, install the font again"), quiet = true, run = function() reinstallFont(plugin, ctx, next_step) end }
+                or { text = _("No"), quiet = true, run = no },
+        } },
+        outside = no,
+        modal = true,
     })
 end
 
 -- The Emoji Font row, Settings → Display Settings → Emoji (B397): the install
 -- offer while the font is missing, the restart ask while KOReader has not
--- loaded it, the display test (which turns the icons on) once it has.
+-- loaded it, the look at the icons (which turns them on) once it has.
 function SetupWizard.showFontRow(plugin)
     local state = SetupWizard.readFontState()
     if state == "installed" then
-        return showGlyphTest(plugin, { results = {} }, function() end)
+        return showGlyphTest(plugin, { font_row = true, single = true }, function() end)
     end
     if state == "restart" then
-        local UIManager = require("ui/uimanager")
-        local ConfirmBox = require("ui/widget/confirmbox")
-        UIManager:show(ConfirmBox:new{
-            text = _("Noto Emoji is installed and enabled as a UI fallback font, but KOReader loads fonts at startup. Restart KOReader now?"),
-            ok_text = _("Restart"),
-            cancel_text = _("Later"),
-            ok_callback = function()
-                UIManager:askForRestart()
-            end,
-        })
-        return
+        return askRestart(plugin, nil, function() end)
     end
     SetupWizard.offerFontInstall(plugin, {})
 end
@@ -885,10 +989,7 @@ function SetupWizard.maybeOfferFont(plugin)
         return false
     end
     local f = feats(plugin)
-    if f._emoji_font_offered then
-        return false
-    end
-    if not (f.enable_emoji_icons or f.enable_emoji_panel_icons or f.enable_data_access_indicators) then
+    if f._emoji_font_offered or not iconsOn(f) then
         return false
     end
     if SetupWizard.readFontState() ~= "missing" then
@@ -896,68 +997,52 @@ function SetupWizard.maybeOfferFont(plugin)
     end
     f._emoji_font_offered = true
     saveFeats(plugin, f)
-    SetupWizard.offerFontInstall(plugin, {
-        intro = _("Emoji icons are on, but KOReader has no emoji font, so they show as empty boxes. Install the bundled Noto Emoji font (about 860 KB) into KOReader now?"),
-        later = _("Later: Settings → Display Settings → Emoji → Emoji Font."),
-    })
+    SetupWizard.offerFontInstall(plugin, { later = _("Later: Settings → Display Settings → Emoji → Emoji Font.") })
     return true
 end
 
 --========================================================================--
 --  Steps (each: function(plugin, ctx, next_step); self-skips on its probe
---  unless ctx.force)
+--  unless ctx.force). A tap beside a window passes its question by.
 --========================================================================--
 
-function SetupWizard.stepWelcome(plugin, ctx, next_step)
-    if ctx.single or ctx.update then return next_step() end
-    local UIManager = require("ui/uimanager")
-    local InfoMessage = require("ui/widget/infomessage")
-    UIManager:show(InfoMessage:new{
-        text = _("Welcome to KOAssistant!") .. "\n\n" ..
-            _("A few short questions set it up: the AI provider you want to use, what may be sent to it, your language, what a long press on a word brings up, how you open KOAssistant, and its icons.") .. "\n\n" ..
-            _("Each one can be skipped, and changed later in Settings. Tap to continue."),
-        dismiss_callback = next_step,
-    })
-end
-
-function SetupWizard.stepRestore(plugin, ctx, next_step)
-    -- Only meaningful on a fresh-looking install (no provider configured)
-    -- with a backup archive present — the reinstall / new-device story.
-    if ctx.update or (not ctx.force and SetupWizard.probe(plugin, "provider")) then
-        return next_step()
-    end
-    local BackupManager = require("koassistant.storage.backup_manager")
-    local manager = BackupManager:new()
-    local ok, backups = pcall(function() return manager:listBackups() end)
-    local real = {}
-    if ok then
-        for _idx, b in ipairs(backups or {}) do
-            if not b.is_restore_point then table.insert(real, b) end
+-- The day of the newest backup on this device; nil when there is none
+local function backupDay()
+    local ok, backups = pcall(function()
+        return require("koassistant.storage.backup_manager"):new():listBackups()
+    end)
+    for _idx, backup in ipairs(ok and backups or {}) do
+        if not backup.is_restore_point then
+            local day = type(backup.manifest) == "table" and backup.manifest.created_date
+            if type(day) ~= "string" then day = os.date("%Y-%m-%d", tonumber(backup.modified)) end
+            return day:sub(1, 10)
         end
     end
-    if #real == 0 then return next_step() end
+    return nil
+end
 
-    local UIManager = require("ui/uimanager")
-    local ConfirmBox = require("ui/widget/confirmbox")
-    local advancing = false
-    UIManager:show(ConfirmBox:new{
-        text = T(_("A KOAssistant backup was found (%1 available)."), #real) .. "\n\n" ..
-            _("Restore your previous settings, chats and data instead of setting up from scratch?"),
-        ok_text = _("Restore…"),
-        cancel_text = _("Set up fresh"),
-        ok_callback = function()
-            advancing = true
-            -- Hand off to the full restore flow (it has its own preview and
-            -- option dialogs). The wizard ends here — after a restore the
-            -- probes would be stale; re-enter via the topic menu anytime.
-            plugin:showRestoreBackupDialog()
-        end,
-        cancel_callback = function()
-            if not advancing then
-                advancing = true
-                next_step()
-            end
-        end,
+--- The first window. An install with no provider yet and a backup on the
+--- device (a reinstall, a new device) is offered the backup instead: the
+--- wizard ends there, and the restore has its own preview and options.
+function SetupWizard.stepWelcome(plugin, ctx, next_step)
+    if ctx.single or ctx.update then return next_step() end
+    local day = (ctx.force or not SetupWizard.probe(plugin, "provider")) and backupDay() or nil
+    local rows = { { { text = _("Start"), run = next_step } } }
+    if day then
+        rows = {
+            { { text = _("Restore the backup…"), run = function()
+                leave(ctx)
+                plugin:showRestoreBackupDialog()
+            end } },
+            { { text = _("Set up fresh"), run = next_step } },
+        }
+    end
+    ask(ctx, {
+        title = _("Welcome to KOAssistant"),
+        text = { _("A few short questions set it up. You can skip any of them, and change everything later in Settings."),
+            day and T(_("There is a backup from %1 on this device."), day) or nil },
+        rows = rows,
+        outside = next_step,
     })
 end
 
@@ -983,420 +1068,297 @@ local function pickFromKeysFile(plugin, ctx, next_step)
         f.model = plugin:getEffectiveDefaultModel(id)
         saveFeats(plugin, f)
         plugin:updateConfigFromSettings()
-        table.insert(ctx.results, T(_("Provider: %1"), plugin:getProviderDisplayName(id)))
         next_step()
     end
     if #keyed == 0 then return next_step() end
     if #keyed == 1 then return use(keyed[1]) end
-    local UIManager = require("ui/uimanager")
-    local dialog
-    local rows, row = {}, {}
+    local items = {}
     for _idx, id in ipairs(keyed) do
-        row[#row + 1] = { text = plugin:getProviderDisplayName(id), callback = function()
-            UIManager:close(dialog)
-            use(id)
-        end }
-        if #row == 2 then rows[#rows + 1] = row; row = {} end
+        items[#items + 1] = { text = plugin:getProviderDisplayName(id), run = function() use(id) end }
     end
-    if #row > 0 then rows[#rows + 1] = row end
-    dialog = require("ui/widget/buttondialog"):new{
-        title = _("CONNECT A PROVIDER") .. "\n" ..
-            _("Your apikeys.lua has keys for these. Which one should answer? You can switch at any time."),
-        buttons = rows,
-        tap_close_callback = next_step,
-    }
-    UIManager:show(dialog)
+    ask(ctx, {
+        title = _("AI provider"),
+        text = _("Your apikeys.lua has keys for these. Which one should answer? You can switch at any time."),
+        rows = addPairs({}, items),
+        outside = next_step,
+    })
 end
 
 --- Connect a provider. A fresh install: the ten common providers, every
---- other built-in one behind "Other providers…", the OpenAI Subscription,
---- Skip for now. Re-run with a provider connected (the topic menu): the
---- connected ones named, "Keep as it is" first, the same list to add another.
+--- other built-in one behind "Other providers…", the OpenAI Subscription.
+--- Re-run with a provider connected (the topic menu): the connected ones
+--- named, "Keep as it is" first, the same list to add another.
 function SetupWizard.stepProvider(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "provider") then
         return pickFromKeysFile(plugin, ctx, next_step)
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local InfoMessage = require("ui/widget/infomessage")
+    local list  -- the providers (drawn below): a cancelled key entry comes back to them
 
-    local dialog   -- whichever of the step's dialogs is open
-    local advancing = false
-    local function advanceOnce()
-        if advancing then return end
-        advancing = true
-        next_step()
-    end
-    local function closeDialog()
-        if dialog then UIManager:close(dialog); dialog = nil end
-    end
-
-    -- After a key is saved (done = what was done, in the key box's words):
-    -- offer the inline connectivity test.
-    local function offerTest(provider_id, done)
-        local followup
-        followup = ButtonDialog:new{
-            title = done .. "\n" .. _("Test the connection now? (one tiny request)"),
-            buttons = {
-                {
-                    {
-                        text = _("Test provider"),
-                        callback = function()
-                            plugin:testProvider(provider_id)
-                        end,
-                    },
-                    {
-                        text = _("Continue"),
-                        callback = function()
-                            UIManager:close(followup)
-                            advanceOnce()
-                        end,
-                    },
-                },
-            },
-            tap_close_callback = advanceOnce,
+    -- Set up: does it work? words = what was done; more = a row above the two buttons
+    local function offerTest(id, words, more)
+        local rows = { more }
+        rows[#rows + 1] = {
+            { text = _("Test provider"), stays = true, run = function() plugin:testProvider(id) end },
+            { text = _("Continue"), run = next_step },
         }
-        UIManager:show(followup)
+        ask(ctx, {
+            title = _("AI provider"),
+            text = { words, _("One tiny request shows whether it works.") },
+            rows = rows,
+            outside = next_step,
+        })
     end
-
-    local render  -- the provider list (drawn below); a cancelled key entry returns to it
 
     local function pickProvider(choice)
-        closeDialog()
         if choice.id == "ollama" then
-            -- Keyless local default: select it and explain the endpoint.
+            -- no key: it is picked at once, and where it runs is what it needs
             local f = feats(plugin)
             f.provider = "ollama"
             f.model = nil
             saveFeats(plugin, f)
             plugin:updateConfigFromSettings()
-            table.insert(ctx.results, _("Provider: Ollama (local)"))
-            UIManager:show(InfoMessage:new{
-                text = _("Ollama selected, no API key needed. It expects a local server at localhost:11434 (other servers are added from the model menu)."),
-                dismiss_callback = function() offerTest("ollama", _("Ollama is set up.")) end,
-            })
-            return
+            return offerTest("ollama",
+                _("Ollama needs no API key. It is looked for on this device (localhost:11434); for one on a computer in your network, set its address."),
+                { { text = _("Set its address…"), stays = true, run = function() plugin:showOllamaServerManager() end } })
         end
-        -- Key entry via the existing dialog: saving the first key also
-        -- auto-selects the provider (showApiKeyDialog behavior). Its words
-        -- after Save come here (quiet); with none the key was cleared.
+        -- Saving the first key also picks its provider (showApiKeyDialog). Its
+        -- words after Save come here (quiet); with none the key was cleared.
         plugin:showApiKeyDialog(choice.id, choice.name, false, function(saved)
-            if not saved then return render() end
-            table.insert(ctx.results, T(_("Provider: %1"), choice.name))
+            if not saved then return list() end
             offerTest(choice.id, saved)
-        end, nil, render, true)
+        end, nil, list, true)
     end
 
-    -- Every other built-in provider, by display name, two per row
+    local function choices(from)
+        local items = {}
+        for _idx, choice in ipairs(from) do
+            items[#items + 1] = { text = choice.name, run = function() pickProvider(choice) end }
+        end
+        return items
+    end
+
+    -- Every other built-in provider, by display name
     local function showOthers()
-        closeDialog()
-        local common = {}
+        local common, others = {}, {}
         for _idx, choice in ipairs(SetupWizard.PROVIDER_CHOICES) do common[choice.id] = true end
-        local others = {}
         for _idx, id in ipairs(require("koassistant.request.model_lists").getAllProviders()) do
             if not common[id] and id ~= "openai_codex" then
                 others[#others + 1] = { id = id, name = plugin:getProviderDisplayName(id) }
             end
         end
         table.sort(others, function(x, y) return x.name:lower() < y.name:lower() end)
-        local rows, row = {}, {}
-        for _idx, choice in ipairs(others) do
-            local c = choice
-            row[#row + 1] = { text = c.name, callback = function() pickProvider(c) end }
-            if #row == 2 then rows[#rows + 1] = row; row = {} end
-        end
-        if #row > 0 then rows[#rows + 1] = row end
-        rows[#rows + 1] = {{ text = _("Back"), id = "close", callback = function() closeDialog(); render() end }}
-        dialog = ButtonDialog:new{
-            title = _("OTHER PROVIDERS") .. "\n" ..
-                _("Every other built-in provider. A custom OpenAI-compatible provider is added in Settings > Model."),
-            buttons = rows,
-            tap_close_callback = function() dialog = nil; render() end,
-        }
-        UIManager:show(dialog)
+        local rows = addPairs({}, choices(others))
+        rows[#rows + 1] = { { text = _("Back"), quiet = true, run = list } }
+        ask(ctx, {
+            title = _("Other providers"),
+            text = _("One that is not here, or a server of your own, is added in Settings → Model."),
+            rows = rows,
+            outside = list,
+        })
     end
 
-    render = function()
-        local keyed = keyedNow(plugin)
-        local connected = #keyed > 0
-        local buttons = {}
-        if connected then
-            buttons[#buttons + 1] = {{ text = _("Keep as it is"), callback = function()
-                closeDialog()
-                advanceOnce()
-            end }}
-        end
-        local row = {}
-        for _idx, choice in ipairs(SetupWizard.PROVIDER_CHOICES) do
-            local c = choice
-            row[#row + 1] = { text = c.name, callback = function() pickProvider(c) end }
-            if #row == 2 then buttons[#buttons + 1] = row; row = {} end
-        end
-        if #row > 0 then buttons[#buttons + 1] = row end
-        buttons[#buttons + 1] = {{ text = _("Other providers…"), callback = showOthers }}
-        buttons[#buttons + 1] = {{
-            text = _("OpenAI Subscription (no API key)"),
-            callback = function()
-                closeDialog()
-                -- The OAuth connect flow owns the screen from here (its
-                -- dialog is modal); the chain goes on once it is done, and
-                -- comes back to this list when it is cancelled
-                local OAuth = require("koassistant.api.openai_codex_oauth")
-                OAuth.startInteractiveConnect(plugin, function(signed_in)
-                    if signed_in then
-                        table.insert(ctx.results, _("Provider: OpenAI Subscription"))
-                        advanceOnce()
-                    else
-                        SetupWizard.stepProvider(plugin, ctx, next_step)
-                    end
-                end)
-            end,
-        }}
-        if not connected then
-            buttons[#buttons + 1] = {{
-                text = _("Skip for now"),
-                callback = function()
-                    closeDialog()
-                    UIManager:show(InfoMessage:new{
-                        text = _("No provider configured. Nothing will work until one is: add a key anytime in Settings > API Keys & Auth."),
-                        dismiss_callback = advanceOnce,
-                    })
-                end,
-            }}
-        end
-        local title
-        if connected then
-            local names = {}
-            for _idx, id in ipairs(keyed) do names[#names + 1] = plugin:getProviderDisplayName(id) end
-            title = _("CONNECTION") .. "\n" ..
-                T(_("Connected: %1."), table.concat(names, ", ")) .. "\n" ..
-                _("Keep it as it is, or add another provider: pick one and paste its API key next.")
-        else
-            title = _("CONNECT A PROVIDER") .. "\n" ..
-                _("KOAssistant sends your questions to an AI provider of your choice. Pick one: the next window takes its API key and says where to get it. Ollama runs on your own computer and needs no key.")
-        end
-        dialog = ButtonDialog:new{
-            title = title,
-            buttons = buttons,
-            tap_close_callback = function() dialog = nil; advanceOnce() end,
-        }
-        UIManager:show(dialog)
+    list = function()
+        local names = {}
+        for _idx, id in ipairs(keyedNow(plugin)) do names[#names + 1] = plugin:getProviderDisplayName(id) end
+        local connected = #names > 0
+        local rows = {}
+        if connected then rows[1] = { { text = _("Keep as it is"), run = next_step } } end
+        addPairs(rows, choices(SetupWizard.PROVIDER_CHOICES))
+        rows[#rows + 1] = { { text = _("Other providers…"), run = showOthers } }
+        -- The sign-in owns the screen from here (its dialog is modal); the chain
+        -- goes on once it is done, and comes back to this list when cancelled
+        rows[#rows + 1] = { { text = _("OpenAI Subscription (no API key)"), run = function()
+            require("koassistant.api.openai_codex_oauth").startInteractiveConnect(plugin, function(signed_in)
+                if signed_in then next_step() else list() end
+            end)
+        end } }
+        if not connected then rows[#rows + 1] = pastRow(ctx, next_step) end
+        ask(ctx, {
+            title = connected and _("AI provider") or _("Connect an AI provider"),
+            text = connected
+                and T(_("Connected: %1. Keep it as it is, or pick one to add: its API key comes next."), table.concat(names, ", "))
+                or _("Which one should answer you? Pick one: the next window takes its API key and says where to get it."),
+            rows = rows,
+            outside = next_step,
+        })
     end
-    render()
+    list()
 end
 
+-- The three presets of the question model (ruling 10 of 2026-10-14): one
+-- value for every kind of data; "Allow everything" includes book text. In an
+-- update check the step is also the notice that every kind is on Ask now.
 function SetupWizard.stepPrivacy(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "privacy") then
         return next_step()
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local ConfirmBox = require("ui/widget/confirmbox")
-
-    local dialog
-    local advancing = false
-    local function advanceOnce()
-        if advancing then return end
-        advancing = true
-        next_step()
+    local DataAccess = require("koassistant.ui.data_access")
+    local f = feats(plugin)
+    if ctx.update and f._privacy_notice_pending then
+        f._privacy_notice_pending = nil
+        saveFeats(plugin, f)
     end
-
-    -- The three presets of the question model (ruling 10 of 2026-10-14):
-    -- one value for every kind of data; "Allow everything" includes book text
-    local function applyPreset(preset, label)
-        UIManager:close(dialog)
+    local now = require("koassistant.request.privacy_gates").presetOf(f)
+    local function pick(preset)
         plugin:applyPrivacyPresetQuietly(preset)
-        table.insert(ctx.results, T(_("Privacy: %1"), label))
-        if preset ~= "minimal" then return advanceOnce() end
+        if preset ~= "minimal" then return next_step() end
         -- what this one's name does not say
-        UIManager:show(require("ui/widget/infomessage"):new{
-            text = _("Every kind of data is on Never.") .. "\n\n" ..
+        ask(ctx, {
+            title = _("Everything is blocked"),
+            text = {
                 T(_("Your question, the text you select and the book info (%1) still go with a request."),
-                    require("koassistant.books.book_settings").bookInfoLabel(feats(plugin).book_info_in_chat or "basic")) .. "\n\n" ..
-                _("Reading position is off too, so spoiler protection does not know where you are."),
-            dismiss_callback = advanceOnce,
+                    require("koassistant.books.book_settings").bookInfoLabel(feats(plugin).book_info_in_chat or "basic")),
+                _("Reading position is off too: spoiler protection does not know where you are in a book."),
+            },
+            rows = { { { text = _("Continue"), run = next_step } } },
+            outside = next_step,
         })
     end
-
-    -- The update check: this version redid privacy (every switch became
-    -- Ask at the upgrade, the books' own values and the trusted list kept);
-    -- the step is the notice, and Keep Ask is the first answer
-    local head, first_row
-    if ctx.update then
-        local f = feats(plugin)
-        if f._privacy_notice_pending then
-            f._privacy_notice_pending = nil
-            saveFeats(plugin, f)
-        end
-        head = _("PRIVACY & DATA") .. "\n" ..
-            _("This version changed how privacy works. Every kind of data is now set to Ask: the first action that needs your highlights, notes, notebook, book text, library scan or reading habits asks you first. Your books' own settings and your trusted providers were kept.")
-        first_row = {
-            { text = _("Keep Default (Ask)"), callback = function()
-                UIManager:close(dialog)
-                -- a decision: the topic menu reads it as set (the probe)
-                local ff = feats(plugin)
-                ff._privacy_decided = true
-                saveFeats(plugin, ff)
-                table.insert(ctx.results, _("Privacy: Default (Ask)"))
-                advanceOnce()
-            end },
-        }
-    else
-        head = _("PRIVACY & DATA") .. "\n" ..
-            _("What may KOAssistant send to your AI provider? Your highlights, notes, notebook, book text, library scan and reading habits each have one setting: Ask, Allow or Never.")
-        first_row = {
-            { text = _("Default (Ask)"), callback = function() applyPreset("default", _("Default (Ask)")) end },
-        }
+    local function choice(preset)
+        return { text = DataAccess.presetLabel(preset), on = now == preset, run = function() pick(preset) end }
     end
-    dialog = ButtonDialog:new{
-        title = head .. "\n" ..
-            _("With Ask, the first action that needs a kind of data asks you, and your answer can be kept for the book. A book can have its own settings, and a book's Never always wins.") .. "\n" ..
-            _("Spoiler protection is separate and on by default."),
-        buttons = {
-            first_row,
-            {
-                { text = _("Allow everything"), callback = function() applyPreset("full", _("Allow everything")) end },
-                { text = _("Block everything"), callback = function() applyPreset("minimal", _("Block everything")) end },
-            },
-            {
-                {
-                    text = _("Decide later"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        advanceOnce()
-                    end,
-                },
-            },
+    ask(ctx, {
+        title = _("Privacy"),
+        text = ctx.update and {
+            _("New: KOAssistant asks you the first time an action needs your highlights, notes, notebook, the book's text, your library or reading habits."),
+            _("Your books' own settings and your trusted providers are as they were."),
+        } or {
+            _("Some actions use more than the words you select: your highlights, notes, notebook, the book's text, your library or reading habits. May they go to your AI provider?"),
+            _("Default (Ask) asks you the first time an action needs one of them."),
         },
-        tap_close_callback = advanceOnce,
-    }
-    UIManager:show(dialog)
+        rows = {
+            { choice("default") },
+            { choice("full"), choice("minimal") },
+            pastRow(ctx, next_step),
+        },
+        outside = next_step,
+    })
 end
 
+local function saveLanguage(plugin, id)
+    local f = feats(plugin)
+    f.interaction_languages = { id }
+    f.user_languages = id  -- backward compat
+    saveFeats(plugin, f)
+    plugin:updateConfigFromSettings()
+end
+
+-- Every language. With languages set they are named and kept with one tap: a
+-- pick takes the place of them all. back = the question this list came from.
+local function pickLanguage(plugin, ctx, next_step, back)
+    local set = languageNames(feats(plugin))
+    local rows, items = {}, {}
+    if set then rows[1] = { { text = _("Keep as it is"), run = next_step } } end
+    for _idx, lang in ipairs(require("koassistant.core.languages").REGULAR) do
+        items[#items + 1] = { text = lang.display, run = function()
+            saveLanguage(plugin, lang.id)
+            next_step()
+        end }
+    end
+    addPairs(rows, items)
+    if back then rows[#rows + 1] = { { text = _("Back"), quiet = true, run = back } } end
+    ask(ctx, {
+        title = _("Language"),
+        text = set and T(_("Your Languages: %1. Keep this, or pick one to use instead. More can be added in Settings → AI Language Settings."), set)
+            or _("Pick one. More can be added in Settings → AI Language Settings."),
+        rows = rows,
+        outside = back or next_step,
+    })
+end
+
+--- The language the AI answers in: KOReader's own first, every other one
+--- behind it.
 function SetupWizard.stepLanguage(plugin, ctx, next_step)
-    local function done()
-        local set, name = SetupWizard.probeLanguageF(feats(plugin))
-        if set then
-            table.insert(ctx.results, T(_("Language: %1"), require("koassistant.core.languages").getDisplay(name) or name))
-        end
-        next_step()
-    end
-    if ctx.force then
-        -- Topic-menu entry: go straight to the picker (the confirm flow
-        -- self-skips when a language is already set).
-        return plugin:showWizardLanguagePicker(done)
-    end
-    if SetupWizard.probe(plugin, "language") then
+    if not ctx.force and SetupWizard.probe(plugin, "language") then
         return next_step()
     end
-    -- Reuse the existing, working step (auto-detect + confirm-or-choose).
-    plugin:showSetupStep2Language(done)
+    if languageNames(feats(plugin)) then return pickLanguage(plugin, ctx, next_step) end
+    local Languages = require("koassistant.core.languages")
+    local id = Languages.detectFromKOReader() or "English"
+    local function question()
+        ask(ctx, {
+            title = _("Language"),
+            text = _("Which language should the AI answer in? More can be added later in Settings."),
+            rows = {
+                { { text = Languages.getDisplay(id), run = function()
+                    saveLanguage(plugin, id)
+                    next_step()
+                end } },
+                { { text = _("Another language…"), run = function() pickLanguage(plugin, ctx, next_step, question) end } },
+                pastRow(ctx, next_step),
+            },
+            outside = next_step,
+        })
+    end
+    question()
 end
 
+--- The icons, the last question: their font restarts KOReader. By the state of
+--- the icons and the font (iconsPlan; the maintainer, 2026-10-19: "verify emoji
+--- if enabled, ask to enable if not, check and install font").
 function SetupWizard.stepIcons(plugin, ctx, next_step)
     local f = feats(plugin)
-    if f._wizard_font_pending_confirm then
-        -- Post-restart continuation of an earlier install.
+    local font_state = SetupWizard.readFontState()
+    if f._wizard_font_pending_confirm and font_state == "installed" then
+        -- after the restart an install asked for
         return showGlyphTest(plugin, ctx, next_step)
     end
+    local on = iconsOn(f)
+    local plan = SetupWizard.iconsPlan(on, font_state)
     if ctx.update then
-        -- The update check (the maintainer, 2026-10-19: "verify emoji if
-        -- enabled, ask to enable if not, check and install font"): by the
-        -- state of the icons and the font. The start-time offer (maybeOfferFont)
-        -- is this step's job now, so its stamp is written here.
-        local UIManager = require("ui/uimanager")
-        local ConfirmBox = require("ui/widget/confirmbox")
+        -- The start-time offer (maybeOfferFont) is this step's job now
         if not f._emoji_font_offered then
             f._emoji_font_offered = true
             saveFeats(plugin, f)
         end
-        local icons_on = (f.enable_emoji_icons or f.enable_emoji_panel_icons or f.enable_data_access_indicators) and true or false
-        local font_state = SetupWizard.readFontState()
-        local plan = SetupWizard.iconsPlan(icons_on, font_state)
-        if plan == "test" then
-            -- icons on and the font installed: nothing to check (the
-            -- maintainer, 2026-10-19: no display test in the update check)
-            logger.dbg("KOAssistant wizard: icons on and the font installed, nothing to do")
-            return next_step()
-        elseif plan == "install" then
-            return SetupWizard.offerFontInstall(plugin, { wizard = ctx, done = next_step,
-                intro = _("Emoji icons are on, but KOReader has no emoji font, so they show as empty boxes. Install the bundled Noto Emoji font (about 860 KB) into KOReader now?") })
-        end
-        local advancing = false
-        local function advanceOnce()
-            if advancing then return end
-            advancing = true
-            next_step()
-        end
-        if plan == "restart" then
-            UIManager:show(ConfirmBox:new{
-                text = _("ICONS") .. "\n\n" .. _("The emoji font is installed, but KOReader loads fonts at startup. Restart KOReader now? The icons show after it."),
-                ok_text = _("Restart"),
-                cancel_text = _("Later"),
-                ok_callback = function()
-                    advancing = true
-                    ctx.restart_needed = true
-                    UIManager:askForRestart()
-                end,
-                cancel_callback = advanceOnce,
-            })
-            return
-        end
-        -- "offer": the icons are off
-        UIManager:show(ConfirmBox:new{
-            text = _("ICONS") .. "\n\n" .. _("Emoji icons are off. Turn them on? They mark the plugin's menus, buttons and panels (never the chat view), and the emoji font installs with them when KOReader has none."),
-            ok_text = _("Turn on"),
-            cancel_text = _("Keep off"),
-            ok_callback = function()
-                advancing = true
-                if font_state == "installed" then
-                    local ff = feats(plugin)
-                    ff.enable_emoji_icons = true
-                    ff.enable_emoji_panel_icons = true
-                    ff.enable_data_access_indicators = true
-                    saveFeats(plugin, ff)
-                    plugin:updateConfigFromSettings()
-                    table.insert(ctx.results, _("Emoji icons enabled"))
-                    next_step()
-                else
-                    -- the glyph test after the restart turns them on
-                    SetupWizard.offerFontInstall(plugin, { wizard = ctx, done = next_step })
-                end
-            end,
-            -- Keep off is an answer (B946): stored as an explicit off, which
-            -- the icons probe reads as decided, so the check asks this once.
-            -- KOReader calls this for a tap outside the box too, which also
-            -- leaves the icons off.
-            cancel_callback = function()
-                local ff = feats(plugin)
-                if ff.enable_emoji_icons == nil then
-                    ff.enable_emoji_icons = false
-                    saveFeats(plugin, ff)
-                end
-                advanceOnce()
-            end,
-        })
-        return
-    end
-    if not ctx.force and SetupWizard.probe(plugin, "icons") then
+        if plan == "test" then return next_step() end
+    elseif not ctx.force and SetupWizard.probe(plugin, "icons") then
         return next_step()
     end
-    local registered = G_reader_settings
-        and SetupWizard.findEmojiFallback(G_reader_settings:readSetting("font_ui_fallbacks"))
-    if registered then
-        return showGlyphTest(plugin, ctx, next_step)
+    if plan == "restart" then return askRestart(plugin, ctx, next_step) end
+    if plan == "install" then return SetupWizard.offerFontInstall(plugin, { wizard = ctx, done = next_step }) end
+
+    local installed = font_state == "installed"
+    local function show()
+        if installed then
+            setIcons(plugin, true)
+            return next_step()
+        elseif font_state == "missing" then
+            return SetupWizard.installFont(plugin, { wizard = ctx, done = next_step })
+        end
+        -- there, but KOReader has not loaded it yet
+        local ff = feats(plugin)
+        ff._wizard_font_pending_confirm = true
+        saveFeats(plugin, ff)
+        askRestart(plugin, ctx, next_step)
     end
-    -- A reader who has not turned the icons on (the default: off) sees no
-    -- empty boxes; the offer says what the font is for, not what is broken
-    local f_now = feats(plugin)
-    local icons_on = (f_now.enable_emoji_icons or f_now.enable_emoji_panel_icons or f_now.enable_data_access_indicators) and true or false
-    SetupWizard.offerFontInstall(plugin, { wizard = ctx, done = next_step,
-        intro = not icons_on and _("KOAssistant can mark its menus, buttons and panels with emoji icons. KOReader ships no emoji font, so they need the bundled Noto Emoji font (about 860 KB). Install it into KOReader now?") or nil })
+    -- No icons is an answer too (B946): stored, so that no later update check
+    -- asks again. A tap beside the window leaves a stored choice as it is.
+    local function hide()
+        setIcons(plugin, false)
+        next_step()
+    end
+    local decided = probeRaw(plugin, "icons")
+    local rows = { {
+        { text = _("Show icons"), on = on, run = show },
+        { text = _("No icons"), on = not on, run = hide },
+    } }
+    if on then
+        rows[#rows + 1] = { { text = _("Empty boxes? Install the font again"), quiet = true, run = function()
+            reinstallFont(plugin, ctx, next_step)
+        end } }
+    end
+    if ctx.single then rows[#rows + 1] = pastRow(ctx, next_step) end
+    ask(ctx, {
+        title = _("Icons"),
+        sample = iconSample(installed),
+        text = installed and _("Small icons like these can mark KOAssistant's menus, buttons and panels.")
+            or _("Small icons like these can mark KOAssistant's menus, buttons and panels. They need an emoji font (860 KB), and KOReader has to restart for it."),
+        rows = rows,
+        outside = decided and next_step or hide,
+    })
 end
 
-
--- The two panels, each in its own mode (the Quick Actions panel is a reader
--- gesture, the Quick Settings panel a file-browser one)
 -- The (KOA) mark on KOAssistant's buttons (B511; the maintainer 2026-10-19:
 -- "useful if you have many plugins that add buttons"): one answer writes the
 -- three per-surface keys. A CONFIGURE step the welcome leaves out
@@ -1406,63 +1368,33 @@ function SetupWizard.stepMarks(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "marks") then
         return next_step()
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
     local Constants = require("koassistant.core.constants")
-
-    local dialog
-    local advancing = false
-    local function advanceOnce()
-        if advancing then return end
-        advancing = true
-        next_step()
-    end
+    local now = SetupWizard.marksMode(feats(plugin))
     -- value: what the three settings store (true = every button,
     -- Constants.KOA_SAME_NAME = only names KOReader has too, false = never)
-    local function pick(value)
-        UIManager:close(dialog)
-        local f = feats(plugin)
-        for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end
-        saveFeats(plugin, f)
-        logger.dbg("KOAssistant wizard: button marks", tostring(value))
-        local line
-        if value == false then
-            line = _("Button marks: (KOA) hidden")
-        elseif value == Constants.KOA_SAME_NAME then
-            line = _("Button marks: (KOA) only on names KOReader has too")
-        else
-            line = _("Button marks: (KOA) shown")
-        end
-        table.insert(ctx.results, line)
-        advanceOnce()
+    local function choice(text, mode, value)
+        return { { text = text, on = now == mode, run = function()
+            local f = feats(plugin)
+            for _surface, key in pairs(Constants.KOA_SUFFIX_KEYS) do f[key] = value end
+            saveFeats(plugin, f)
+            logger.dbg("KOAssistant wizard: button marks", tostring(value))
+            next_step()
+        end } }
     end
-    local now = select(2, SetupWizard.probeMarksF(feats(plugin)))
-    dialog = ButtonDialog:new{
-        title = _("BUTTON MARKS") .. "\n" ..
-            _("KOAssistant adds buttons to the highlight menu, the dictionary popup and the file browser's long-press menu, beside KOReader's own. A (KOA) mark at the end of a name tells them apart.") .. "\n" ..
-            _("As shipped, it marks only the buttons whose name KOReader has too, such as Translate (KOA) and Dictionary (KOA).") .. "\n" ..
-            _("Marking every button, as in Explain (KOA), helps when several plugins add buttons there.") .. "\n" ..
-            T(_("The mark is %1 now."), now),
-        buttons = {
-            {
-                { text = _("Mark only names KOReader has too"), callback = function() pick(Constants.KOA_SAME_NAME) end },
-            },
-            {
-                { text = _("Mark every button"), callback = function() pick(true) end },
-            },
-            {
-                { text = _("Hide the mark"), callback = function() pick(false) end },
-            },
-            {
-                { text = _("Decide later"), callback = function()
-                    UIManager:close(dialog)
-                    advanceOnce()
-                end },
-            },
+    ask(ctx, {
+        title = _("Button marks"),
+        text = {
+            _("KOAssistant adds buttons to KOReader's highlight menu, dictionary popup and file menu. A (KOA) at the end of a name tells them from KOReader's own."),
+            _("On every button, it also tells them from other plugins' buttons."),
         },
-        tap_close_callback = advanceOnce,
-    }
-    UIManager:show(dialog)
+        rows = {
+            choice(_("Only names KOReader has too: Translate (KOA)"), "same_name", Constants.KOA_SAME_NAME),
+            choice(_("Every button: Explain (KOA)"), "all", true),
+            choice(_("No mark"), "none", false),
+            pastRow(ctx, next_step),
+        },
+        outside = next_step,
+    })
 end
 
 -- KOAssistant's selection menu in KOReader's own windows (B795; the
@@ -1475,48 +1407,30 @@ function SetupWizard.stepSelection(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "selection") then
         return next_step()
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-
-    local dialog
-    local advancing = false
-    local function advanceOnce()
-        if advancing then return end
-        advancing = true
-        next_step()
+    local now = feats(plugin).enhance_text_selection == true
+    local function choice(text, on)
+        return { { text = text, on = now == on, run = function()
+            local f = feats(plugin)
+            f.enhance_text_selection = on
+            f._selection_menu_decided = true
+            saveFeats(plugin, f)
+            logger.dbg("KOAssistant wizard: selection menu in KOReader's windows", on and "on" or "off")
+            next_step()
+        end } }
     end
-    local function pick(on)
-        UIManager:close(dialog)
-        local f = feats(plugin)
-        f.enhance_text_selection = on
-        f._selection_menu_decided = true
-        saveFeats(plugin, f)
-        logger.dbg("KOAssistant wizard: selection menu in KOReader's windows", on and "on" or "off")
-        table.insert(ctx.results, on and _("Text selection: KOAssistant's menu in KOReader's windows too")
-            or _("Text selection: KOReader's own in its windows"))
-        advanceOnce()
-    end
-    local on_now = feats(plugin).enhance_text_selection == true
-    dialog = ButtonDialog:new{
-        title = _("TEXT SELECTION") .. "\n" ..
-            _("Text you select inside a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate and your quick actions (Quick Explain, Quick Define).") .. "\n" ..
-            _("KOAssistant can give the same menu to KOReader's own dictionary popup, text viewers and footnote popups. You can then translate or explain a few words of a definition or a footnote right where you are, and one held word is still looked up in the dictionary. Without it KOReader looks any selection up, or copies it, at once.") .. "\n" ..
-            (on_now and _("The menu is on there now.") or _("The menu is off there now.")),
-        buttons = {
-            {
-                { text = on_now and _("Keep it on") or _("Turn it on (recommended)"), callback = function() pick(true) end },
-                { text = on_now and _("Turn it off") or _("Leave it off"), callback = function() pick(false) end },
-            },
-            {
-                { text = _("Decide later"), callback = function()
-                    UIManager:close(dialog)
-                    advanceOnce()
-                end },
-            },
+    ask(ctx, {
+        title = _("Text selection"),
+        text = {
+            _("Text you select in a KOAssistant window opens a small menu: Copy, Dictionary, Wikipedia, Translate and your quick actions."),
+            _("KOReader's dictionary popup, text viewers and footnotes can have it too, for a few words at a time. One held word is still looked up."),
         },
-        tap_close_callback = advanceOnce,
-    }
-    UIManager:show(dialog)
+        rows = {
+            choice(_("In KOReader's windows too (recommended)"), true),
+            choice(_("Only in KOAssistant's windows"), false),
+            pastRow(ctx, next_step),
+        },
+        outside = next_step,
+    })
 end
 
 -- What a long press on a word brings up (B1009, B1063): KOReader's dictionary
@@ -1530,169 +1444,118 @@ function SetupWizard.stepDictionary(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "dictionary") then
         return next_step()
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-
-    local dialog
-    local advancing = false
-    local function advanceOnce()
-        if advancing then return end
-        advancing = true
-        next_step()
-    end
-    -- choice: "window", "popup" or "ai". The popup's switch is left alone by
-    -- "ai": it decides about the words that still go to KOReader's dictionary.
-    local function pick(choice)
-        UIManager:close(dialog)
+    local features = feats(plugin)
+    local now = features.dictionary_bypass_enabled == true and "ai"
+        or features.dictionary_in_popup == true and "popup" or "window"
+    -- The popup's switch is left alone by "ai": it decides about the words that
+    -- still go to KOReader's dictionary.
+    local function pick(place)
         local f = feats(plugin)
-        local ai = choice == "ai"
+        local ai = place == "ai"
         local switched = (f.dictionary_bypass_enabled == true) ~= ai
         f.dictionary_bypass_enabled = ai
-        if not ai then f.dictionary_in_popup = choice == "popup" end
+        if not ai then f.dictionary_in_popup = place == "popup" end
         f._dictionary_popup_decided = true
         saveFeats(plugin, f)
         plugin:updateConfigFromSettings()
-        logger.dbg("KOAssistant wizard: a long-pressed word goes to", choice)
-        table.insert(ctx.results, T(_("Long press on a word: %1"),
-            (select(2, SetupWizard.probeDictionaryF(f, SetupWizard.bypassActionName(plugin))))))
+        logger.dbg("KOAssistant wizard: a long-pressed word goes to", place)
         if switched then plugin:syncDictionaryBypass() end
         -- (KOReader's own Long-press action can keep the answer from coming)
-        if ai then return plugin:warnIfLongPressBlocks("dictionary", advanceOnce) end
-        advanceOnce()
+        if ai then return plugin:warnIfLongPressBlocks("dictionary", next_step) end
+        next_step()
     end
-    local has_dictionary = (SetupWizard.dictionariesInUse(plugin) or 0) >= 1
-    local has_provider = probeRaw(plugin, "provider") == true
-    local action_name = SetupWizard.bypassActionName(plugin)
-    local lines = {
-        _("LONG PRESS ON A WORD"),
-        _("What should it bring up?"),
-    }
-    local rows = { { { text = _("KOReader's dictionary window"), callback = function() pick("window") end } } }
-    if has_dictionary then
-        table.insert(lines, "• " .. _("KOReader's dictionary, in its own window or in a small popup beside the word. Nothing is sent to an AI."))
-        table.insert(rows, { { text = _("The dictionary in a small popup"), callback = function() pick("popup") end } })
+    local function choice(text, place)
+        return { { text = text, on = now == place, run = function() pick(place) end } }
+    end
+    local text = { _("What should it bring up?") }
+    local rows = { choice(_("KOReader's dictionary window"), "window") }
+    if (SetupWizard.dictionariesInUse(plugin) or 0) >= 1 then
+        table.insert(text, _("KOReader's dictionary sends nothing to an AI."))
+        table.insert(rows, choice(_("The dictionary in a small popup"), "popup"))
     else
-        table.insert(lines, "• " .. _("KOReader's dictionary. None is in use yet: KOReader's Search menu adds one (Settings, then Dictionary settings)."))
+        table.insert(text, _("No dictionary is in use in KOReader yet: its Search menu adds one (Settings, then Dictionary settings)."))
     end
-    if has_provider then
-        table.insert(lines, "• " .. (SetupWizard.sendsSentence(plugin)
-            and T(_("An AI answer at once: %1 explains the word as it is used there. Each word is one request to your AI provider, with its sentence."), action_name or _("Quick Define"))
-            or T(_("An AI answer at once: %1 explains the word. Each word is one request to your AI provider."), action_name or _("Quick Define"))))
-        table.insert(rows, { { text = _("An AI answer"), callback = function() pick("ai") end } })
+    if probeRaw(plugin, "provider") == true then
+        local name = SetupWizard.bypassActionName(plugin) or _("Quick Define")
+        table.insert(text, SetupWizard.sendsSentence(plugin)
+            and T(_("An AI answer (%1) explains the word as it is used there. Each word is one request, with its sentence."), name)
+            or T(_("An AI answer (%1) explains the word. Each word is one request."), name))
+        table.insert(rows, choice(_("An AI answer"), "ai"))
     else
-        table.insert(lines, "• " .. _("An AI answer at once. For that, connect an AI provider first."))
+        table.insert(text, _("For an AI answer, connect an AI provider first."))
     end
-    table.insert(lines, T(_("Now: %1."), (select(2, SetupWizard.probeDictionaryF(feats(plugin), action_name)))))
-    table.insert(rows, { { text = _("Decide later"), callback = function()
-        UIManager:close(dialog)
-        advanceOnce()
-    end } })
-    dialog = ButtonDialog:new{
-        title = table.concat(lines, "\n"),
-        buttons = rows,
-        tap_close_callback = advanceOnce,
-    }
-    UIManager:show(dialog)
+    rows[#rows + 1] = pastRow(ctx, next_step)
+    ask(ctx, { title = topicLabel("dictionary"), text = text, rows = rows, outside = next_step })
 end
 
-local PANELS = {
-    { id = "koassistant_quick_actions", label = _("Quick Actions"), section_key = "gesture_reader" },
-    { id = "koassistant_ai_settings", label = _("Quick Settings"), section_key = "gesture_fm" },
-}
-
---- Open it fast (B489): one row per panel with its gesture or "not set", a
---- tap opening the gesture picker (every KOReader gesture, a taken one
+--- Open it with a gesture (B489): one row per panel with its gesture or "not
+--- set", a tap opening the gesture picker (every KOReader gesture, a taken one
 --- replaceable after a confirm); on a fresh install with the default corner
---- free in both modes, one button binds both to it. The update check shows
---- the same rows with "Keep as they are".
+--- free in both modes, one button binds both to it.
 function SetupWizard.stepGestures(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "gestures") then
         return next_step()
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
     local GesturePicker = require("koassistant.ui.gesture_picker")
-
-    local data = GesturePicker.access(plugin)
-    if not GesturePicker.ready(data) then
-        -- gestures.lua not initialized yet (Gestures plugin never ran?) —
+    if not GesturePicker.ready((GesturePicker.access(plugin))) then
+        -- gestures.lua not initialized yet (Gestures plugin never ran?):
         -- don't invent its file shape; point at the manual route.
-        local InfoMessage = require("ui/widget/infomessage")
-        UIManager:show(InfoMessage:new{
-            text = _("GESTURES") .. "\n\n" ..
-                _("KOAssistant's panels can be bound to gestures in KOReader Settings (gear icon) > Taps and gestures. KOReader's gesture data isn't ready yet, so set them up there, or from Settings > Gestures later."),
-            dismiss_callback = next_step,
+        ask(ctx, {
+            title = _("Open it with a gesture"),
+            text = _("KOAssistant's two panels can open with a gesture. KOReader's gestures are not ready yet: set them later in Settings → Gestures."),
+            rows = { { { text = _("Continue"), run = next_step } } },
+            outside = next_step,
         })
         return
     end
 
-    local changed = {}
-    local advancing = false
-    local function finish()
-        if advancing then return end
-        advancing = true
-        if #changed > 0 then
-            table.insert(ctx.results, T(_("Gestures: %1"), table.concat(changed, "; ")))
-        end
-        next_step()
-    end
-    local function note(panel, slot, how)
-        table.insert(changed, T(_("%1 on %2"), panel.label, GesturePicker.slotLabel(slot)))
+    local changed = false
+    local function note(how)
+        changed = true
         if how == "restart" then ctx.restart_needed = true end
     end
-
-    local dialog
-    local function render()
-        if dialog then UIManager:close(dialog); dialog = nil end
-        data = GesturePicker.access(plugin)
-        local buttons = {}
-        local default_free = GesturePicker.plan((data.gesture_reader or {}).tap_right_bottom_corner, PANELS[1].id) == "free"
-            and GesturePicker.plan((data.gesture_fm or {}).tap_right_bottom_corner, PANELS[2].id) == "free"
-        if default_free then
-            buttons[#buttons + 1] = {{ text = _("Assign both to tap bottom-right corner"), callback = function()
+    local function question()
+        local data = GesturePicker.access(plugin)
+        local rows, bound = {}, false
+        if GesturePicker.plan((data.gesture_reader or {}).tap_right_bottom_corner, PANELS[1].id) == "free"
+            and GesturePicker.plan((data.gesture_fm or {}).tap_right_bottom_corner, PANELS[2].id) == "free" then
+            rows[1] = { { text = _("Assign both to tap bottom-right corner"), run = function()
                 for _idx, panel in ipairs(PANELS) do
-                    note(panel, "tap_right_bottom_corner",
-                        GesturePicker.assign(plugin, panel.section_key, "tap_right_bottom_corner", panel.id, { wizard = ctx }))
+                    note(GesturePicker.assign(plugin, panel.section_key, "tap_right_bottom_corner", panel.id, { wizard = ctx }))
                 end
-                render()
-            end }}
+                question()
+            end } }
         end
-        for _idx, p in ipairs(PANELS) do
-            local panel = p
-            buttons[#buttons + 1] = {{
-                text = T(_("%1: %2"), panel.label, GesturePicker.bindingsText(data, panel.id) or _("not set")),
-                callback = function()
-                    if dialog then UIManager:close(dialog); dialog = nil end
-                    GesturePicker.show({
-                        plugin = plugin, action_id = panel.id, action_label = panel.label,
-                        section_key = panel.section_key, wizard = ctx,
-                        on_done = function(slot, how)
-                            if slot then note(panel, slot, how) end
-                            render()
-                        end,
-                        on_cancel = render,
-                    })
-                end,
-            }}
+        for _idx, panel in ipairs(PANELS) do
+            local gesture = panelGestures(data, panel)
+            bound = bound or gesture ~= nil
+            rows[#rows + 1] = { { text = T(_("%1: %2"), panel.label, gesture or _("not set")), run = function()
+                GesturePicker.show({
+                    plugin = plugin, action_id = panel.id, action_label = panel.label,
+                    section_key = panel.section_key, wizard = ctx,
+                    on_done = function(slot, how)
+                        if slot then note(how) end
+                        question()
+                    end,
+                    on_cancel = question,
+                })
+            end } }
         end
-        buttons[#buttons + 1] = {{ text = ctx.update and _("Keep as they are") or _("Done"), id = "close", callback = function()
-            if dialog then UIManager:close(dialog); dialog = nil end
-            finish()
-        end }}
-        local lines = { _("OPEN IT FAST") }
-        if ctx.update then
-            table.insert(lines, _("Your two panels have these gestures. Keep them, or tap one to change it: every KOReader gesture is on offer, and a gesture in use can be replaced."))
+        if changed then
+            rows[#rows + 1] = { { text = _("Done"), run = next_step } }
+        elseif bound then
+            rows[#rows + 1] = { { text = _("Keep as they are"), run = next_step } }
         else
-            table.insert(lines, _("KOAssistant has two panels: Quick Actions while reading (book actions, artifacts and utilities) and Quick Settings in the file browser (provider, model, behavior and more). Give each a gesture; a gesture in use can be replaced."))
+            rows[#rows + 1] = pastRow(ctx, next_step)
         end
-        dialog = ButtonDialog:new{
-            title = table.concat(lines, "\n"),
-            buttons = buttons,
-            tap_close_callback = function() dialog = nil; finish() end,
-        }
-        UIManager:show(dialog)
+        ask(ctx, {
+            title = _("Open it with a gesture"),
+            text = _("KOAssistant has two panels: Quick Actions while you read, Quick Settings in the file browser. Tap one to pick its gesture; one that is in use can be replaced."),
+            rows = rows,
+            outside = next_step,
+        })
     end
-    render()
+    question()
 end
 
 --- The one thing to do first, the last words of a first setup (pure; B1063):
@@ -1705,34 +1568,13 @@ function SetupWizard.tryLine(has_provider, in_book)
     return _("Try it: open a book, select a sentence (long-press and drag) and tap Explain.")
 end
 
+--- The last window: what every question of this chain stands at now, what to
+--- do first, and the stamps.
 function SetupWizard.stepFinish(plugin, ctx, next_step)
     if ctx.single then
         if next_step then next_step() end
         return
     end
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-
-    local lines = { ctx.update and _("UPDATE CHECK COMPLETE") or _("SETUP COMPLETE") }
-    if #ctx.results > 0 then
-        table.insert(lines, "")
-        for _idx, r in ipairs(ctx.results) do
-            table.insert(lines, "• " .. r)
-        end
-    end
-    -- (an update check's reader knows where the plugin is)
-    if not ctx.update then
-        table.insert(lines, "")
-        table.insert(lines, SetupWizard.tryLine(probeRaw(plugin, "provider") == true,
-            plugin.ui ~= nil and plugin.ui.document ~= nil))
-    end
-    if ctx.restart_needed then
-        table.insert(lines, "")
-        table.insert(lines, _("Restart KOReader to finish (font and gesture changes need it)."))
-    end
-    table.insert(lines, "")
-    table.insert(lines, _("Settings → Setup Wizard runs any part of this again."))
-
     -- The stamps: this version's check is done (either face), and the
     -- completion flag the release passes
     local f = feats(plugin)
@@ -1744,41 +1586,40 @@ function SetupWizard.stepFinish(plugin, ctx, next_step)
         plugin.settings:flush()
     end
 
-    local dialog
-    dialog = ButtonDialog:new{
-        title = table.concat(lines, "\n"),
-        buttons = {
+    local facts, after = {}, {}
+    for _idx, key in ipairs(ctx.topics or {}) do
+        for _j, fact in ipairs(topicFacts(plugin, key)) do facts[#facts + 1] = fact end
+    end
+    -- (an update check's reader knows where the plugin is)
+    if not ctx.update then
+        after[1] = SetupWizard.tryLine(probeRaw(plugin, "provider") == true,
+            plugin.ui ~= nil and plugin.ui.document ~= nil)
+    end
+    if ctx.restart_needed then after[#after + 1] = _("Restart KOReader to finish.") end
+    ask(ctx, {
+        title = ctx.update and _("Update check complete") or _("Setup complete"),
+        facts = facts,
+        after = after,
+        note = _("Settings → Setup Wizard changes any of this later."),
+        rows = {
+            -- Everything the wizard can set, what it did not ask too
+            { { text = _("More choices…"), run = function()
+                leave(ctx)
+                SetupWizard.showTopicMenu(plugin)
+            end } },
             {
-                {
-                    -- Everything the wizard can set, what it did not ask too
-                    text = _("More choices…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        SetupWizard.showTopicMenu(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    -- The panel where everything just set up is changed later
-                    -- (the maintainer, 2026-12-02; it offered a general chat,
-                    -- which is not what a reader came to set the plugin up for)
-                    text = _("Open Quick Settings"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:onKOAssistantAISettings()
-                    end,
-                },
-                {
-                    text = _("Done"),
-                    callback = function()
-                        UIManager:close(dialog)
-                    end,
-                },
+                -- The panel where everything just set up is changed later (the
+                -- maintainer, 2026-12-02; it offered a general chat, which is
+                -- not what a reader came to set the plugin up for)
+                { text = _("Open Quick Settings"), run = function()
+                    leave(ctx)
+                    plugin:onKOAssistantAISettings()
+                end },
+                { text = _("Done"), run = function() leave(ctx) end },
             },
         },
-    }
-    UIManager:show(dialog)
+        outside = function() leave(ctx) end,
+    })
 end
 
 --========================================================================--
@@ -1789,7 +1630,6 @@ end
 -- ends the setup instead of cutting it (B1063).
 local CHAIN = {
     { key = "welcome",  fn = function(...) return SetupWizard.stepWelcome(...) end },
-    { key = "restore",  fn = function(...) return SetupWizard.stepRestore(...) end },
     { key = "provider", fn = function(...) return SetupWizard.stepProvider(...) end },
     { key = "privacy",  fn = function(...) return SetupWizard.stepPrivacy(...) end },
     { key = "language", fn = function(...) return SetupWizard.stepLanguage(...) end },
@@ -1801,6 +1641,7 @@ local CHAIN = {
     { key = "finish",   fn = function(...) return SetupWizard.stepFinish(...) end },
 }
 
+-- The steps that ask something: the topics
 local PROBED = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true,
     dictionary = true, gestures = true }
 
@@ -1809,8 +1650,12 @@ local PROBED = { provider = true, privacy = true, language = true, icons = true,
 -- update (the update check: the steps in opts.steps, forced, plus whatever
 -- is not set up yet; SetupWizard.shouldRun), steps (the update check's step
 -- keys, SetupWizard.updateStepsFor read BEFORE the stamp is written: the
--- caller hands them over, and a chain cut by a restart keeps them), results
--- (what was set before that restart, for the summary).
+-- caller hands them over, and a chain cut by a restart keeps them), from (the
+-- step to resume at after that restart), topics and asked (what the chain had
+-- gone through before it).
+-- ctx.step says how far along the reader is: this question's number, and how
+-- many there are, counted anew at each one (an answer can add or spare one).
+-- The questions stand on a plain page (ctx.page) until the last window closes.
 function SetupWizard.runChain(plugin, opts)
     opts = opts or {}
     local only
@@ -1823,24 +1668,43 @@ function SetupWizard.runChain(plugin, opts)
         update = opts.update or false,
         mark_complete = opts.mark_complete or false,
         steps = opts.steps,
-        results = opts.results or {},
+        topics = opts.topics or {},
+        asked = opts.asked or 0,
         restart_needed = false,
+        page = require("koassistant.ui.question_window").page(_("KOAssistant Setup Wizard")),
     }
+    require("ui/uimanager"):show(ctx.page)
+    -- Whether a step runs, whether forced, and whether it asks: a step whose
+    -- question is answered already passes by itself. provider_to_come: the
+    -- question about the provider is still open, and most answer it.
+    local function decide(step, provider_to_come)
+        local topic = PROBED[step.key]
+        local configured = topic and SetupWizard.probe(plugin, step.key) or false
+        local run, forced = SetupWizard.shouldRun(step.key, { update = ctx.update, only = only, force = opts.force }, configured)
+        if run and not SetupWizard.applies(plugin, step.key, ctx.update, provider_to_come) then run = false end
+        return run, forced, run and topic and (forced or not configured) or false
+    end
     local i = 0
-    local started = not opts.from   -- opts.from = the key of the step to resume at
+    local started = not opts.from
     local function advance()
         i = i + 1
         local step = CHAIN[i]
-        if not step then return end
+        if not step then return leave(ctx) end
         if not started then
             if step.key ~= opts.from then return advance() end
             started = true
         end
-        local configured = PROBED[step.key] and SetupWizard.probe(plugin, step.key) or false
-        local run, forced = SetupWizard.shouldRun(step.key, { update = ctx.update, only = only, force = opts.force }, configured)
-        if run and not SetupWizard.applies(plugin, step.key, ctx.update) then run = false end
+        local run, forced, asks = decide(step)
         logger.dbg("KOAssistant wizard: step", step.key, run and (forced and "run, forced" or "run") or "skip")
         if not run then return advance() end
+        if asks then ctx.asked = ctx.asked + 1 end
+        local left = 0
+        for j = i + 1, #CHAIN do
+            local _run, _forced, will_ask = decide(CHAIN[j], step.key == "welcome" or step.key == "provider")
+            if will_ask then left = left + 1 end
+        end
+        ctx.step = { at = ctx.asked, of = ctx.asked + left }
+        if PROBED[step.key] then ctx.topics[#ctx.topics + 1] = step.key end
         ctx.force = forced
         local ok, err = pcall(step.fn, plugin, ctx, advance)
         if not ok then
@@ -1852,9 +1716,9 @@ function SetupWizard.runChain(plugin, opts)
 end
 
 --- At start, before the face (main.lua checkSetupWizard): a chain cut by
---- the font install's Restart now resumes at the icons step (the glyph test,
---- then the summary); a font installed with Restart later gets its glyph test
---- alone once KOReader has loaded the font. True when it took the start.
+--- the font install's Restart now resumes at the icons step (the look at the
+--- icons, then the last window); a font installed with Restart later gets that
+--- look alone once KOReader has loaded the font. True when it took the start.
 function SetupWizard.resumePending(plugin)
     local UIManager = require("ui/uimanager")
     local f = feats(plugin)
@@ -1863,99 +1727,53 @@ function SetupWizard.resumePending(plugin)
         f._wizard_resume = nil
         saveFeats(plugin, f)
         logger.dbg("KOAssistant wizard: resuming the chain at icons", resume.update and "(update)" or "(fresh)")
+        local topics = {}
+        for _idx, key in ipairs(type(resume.topics) == "table" and resume.topics or {}) do
+            if key ~= "icons" then topics[#topics + 1] = key end
+        end
         UIManager:nextTick(function()
             SetupWizard.runChain(plugin, { update = resume.update == true,
                 mark_complete = resume.mark_complete == true, force = resume.force == true, from = "icons",
                 steps = type(resume.steps) == "table" and resume.steps or nil,
-                results = type(resume.results) == "table" and resume.results or nil })
+                topics = topics, asked = tonumber(resume.asked) })
         end)
         return true
     end
     if f._wizard_font_pending_confirm and SetupWizard.readFontState() == "installed" then
-        logger.dbg("KOAssistant wizard: the glyph test after the font's restart")
+        logger.dbg("KOAssistant wizard: the look at the icons after the font's restart")
         UIManager:nextTick(function()
-            SetupWizard.stepIcons(plugin, { force = true, single = true, results = {}, restart_needed = false },
-                function() end)
+            SetupWizard.stepIcons(plugin, { force = true, single = true }, function() end)
         end)
         return true
     end
     return false
 end
 
--- A topic's name, in the topic menu and in the update note (one copy)
-local function topicLabel(key)
-    if key == "provider" then return _("Connection") end
-    if key == "privacy" then return _("Privacy") end
-    if key == "language" then return _("Language") end
-    if key == "icons" then return _("Icons") end
-    if key == "marks" then return _("Button marks") end
-    if key == "selection" then return _("Text selection") end
-    if key == "dictionary" then return _("Long press on a word") end
-    if key == "gestures" then return _("Gestures") end
-    return tostring(key)
-end
-
--- A topic that is not set up, as the topic menu and the update note say it
-local function topicNotSet(key)
-    return topicLabel(key) .. ": " .. _("not set")
-end
-
--- The completer surface: per-topic state, each row runs one step forced.
+--- Every topic with what it is set to; a tap asks its question again.
 function SetupWizard.showTopicMenu(plugin)
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-
-    local topics = {
-        { key = "provider", step = SetupWizard.stepProvider },
-        { key = "privacy",  step = SetupWizard.stepPrivacy },
-        { key = "language", step = SetupWizard.stepLanguage },
-        { key = "dictionary", step = SetupWizard.stepDictionary },
-        { key = "selection", step = SetupWizard.stepSelection },
-        { key = "marks",    step = SetupWizard.stepMarks },
-        { key = "gestures", step = SetupWizard.stepGestures },
-        { key = "icons",    step = SetupWizard.stepIcons },
-    }
-
-    local dialog
-    local buttons = {}
-    for _idx, topic in ipairs(topics) do
-        local configured, detail = probeRaw(plugin, topic.key)
-        local text
-        if configured then
-            text = topicLabel(topic.key) .. ": " .. (detail and T(_("✓ %1"), detail) or _("✓ configured"))
-        else
-            text = topicNotSet(topic.key)
-        end
-        table.insert(buttons, {
-            {
-                text = text,
+    local rows = {}
+    for _idx, step in ipairs(CHAIN) do
+        if PROBED[step.key] then
+            local configured, detail = probeRaw(plugin, step.key)
+            -- (the two panels' gestures are too long for a row)
+            local state = step.key == "gestures" and detail or SetupWizard.stateOf(plugin, step.key)
+            if configured then
+                state = T(_("✓ %1"), state)
+            elseif not (step.key == "icons" and feats(plugin)._wizard_font_pending_confirm) then
+                state = _("not set")
+            end
+            rows[#rows + 1] = { {
+                text = topicLabel(step.key) .. ": " .. state,
                 align = "left",
-                callback = function()
-                    UIManager:close(dialog)
-                    local ctx = { force = true, single = true, results = {}, restart_needed = false }
-                    topic.step(plugin, ctx, function()
-                        -- Reopen with fresh states so the ✓ marks update.
-                        SetupWizard.showTopicMenu(plugin)
-                    end)
+                run = function()
+                    step.fn(plugin, { force = true, single = true }, function() SetupWizard.showTopicMenu(plugin) end)
                 end,
-            },
-        })
+            } }
+        end
     end
-    table.insert(buttons, {
-        {
-            text = _("Run everything"),
-            callback = function()
-                UIManager:close(dialog)
-                SetupWizard.runChain(plugin, { force = true })
-            end,
-        },
-    })
-    table.insert(buttons, {{ text = _("Close"), id = "close", callback = function() UIManager:close(dialog) end }})
-    dialog = ButtonDialog:new{
-        title = _("Setup Wizard") .. "\n" .. _("Each topic shows whether it is set up. Tap one to set it up again."),
-        buttons = buttons,
-    }
-    UIManager:show(dialog)
+    rows[#rows + 1] = { { text = _("Run everything"), run = function() SetupWizard.runChain(plugin, { force = true }) end } }
+    rows[#rows + 1] = { { text = _("Close"), quiet = true } }
+    ask(nil, { title = _("Setup Wizard"), text = _("Tap a topic to set it up again."), rows = rows })
 end
 
 --- The CONFIGURE steps an update check asks about beyond the ones its
@@ -1983,29 +1801,23 @@ end
 --- not set), Check now or Later. Both write the stamp (once per release,
 --- never nagging) and clear the privacy notice, which the note carries.
 function SetupWizard.runUpdate(plugin)
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local InfoMessage = require("ui/widget/infomessage")
     local version = SetupWizard.baseVersion(SetupWizard.thisVersion())
     -- read before the stamp is written: afterwards nothing is due any more
     local keys = SetupWizard.updateStepsFor(feats(plugin)._wizard_version, version, SetupWizard.UPDATE_STEPS,
         function(key) return SetupWizard.applies(plugin, key, true) end)
     local NOTES = {
-        privacy = _("Privacy: every kind of data is now set to Ask, so the first action that needs it asks you first."),
-        icons = _("Emoji icons: a check that they show, and the emoji font installed when KOReader has none."),
-        gestures = _("The panels' gestures: every KOReader gesture on offer, a gesture in use replaceable."),
-        selection = _("Text selection: KOAssistant's selection menu can also open in KOReader's own dictionary popup and text viewers."),
-        dictionary = _("Long press on a word: KOReader's definition can come up in a small popup beside the word."),
+        privacy = _("the first action that needs your data asks you first"),
+        icons = _("small icons in KOAssistant's menus, with the font they need"),
+        gestures = _("any KOReader gesture can open the two panels"),
+        selection = _("KOAssistant's menu in KOReader's own windows too"),
+        dictionary = _("the dictionary in a small popup beside the word"),
     }
-    local lines = {
-        T(_("KOAssistant was updated to v%1."), version),
-        _("A few things are new or changed since your last setup. Check them now?"),
-    }
+    local facts = {}
     for _idx, key in ipairs(keys) do
-        if NOTES[key] then table.insert(lines, "• " .. NOTES[key]) end
+        if NOTES[key] then facts[#facts + 1] = { topicLabel(key), NOTES[key] } end
     end
     for _idx, key in ipairs(SetupWizard.unsetSteps(plugin, keys)) do
-        table.insert(lines, "• " .. topicNotSet(key))
+        facts[#facts + 1] = { topicLabel(key), _("not set") }
     end
     local function stamp()
         local f = feats(plugin)
@@ -2014,29 +1826,20 @@ function SetupWizard.runUpdate(plugin)
         saveFeats(plugin, f)
         logger.dbg("KOAssistant wizard: update check stamped", version)
     end
-    local dialog
-    local acted = false
-    dialog = ButtonDialog:new{
-        title = table.concat(lines, "\n"),
-        buttons = {
-            {
-                { text = _("Check now"), callback = function()
-                    acted = true
-                    UIManager:close(dialog)
-                    stamp()
-                    SetupWizard.runChain(plugin, { update = true, mark_complete = true, steps = keys })
-                end },
-                { text = _("Later"), callback = function()
-                    acted = true
-                    UIManager:close(dialog)
-                    stamp()
-                    UIManager:show(InfoMessage:new{ text = _("Settings → Setup Wizard runs any of these steps any time."), timeout = 3 })
-                end },
-            },
-        },
-        tap_close_callback = function() if not acted then stamp() end end,
-    }
-    UIManager:show(dialog)
+    ask(nil, {
+        title = T(_("KOAssistant was updated to v%1"), version),
+        text = _("A few things are new or changed since your last setup. Check them now?"),
+        facts = facts,
+        note = _("Later: Settings → Setup Wizard."),
+        rows = { {
+            { text = _("Check now"), run = function()
+                stamp()
+                SetupWizard.runChain(plugin, { update = true, mark_complete = true, steps = keys })
+            end },
+            { text = _("Later"), quiet = true, run = stamp },
+        } },
+        outside = stamp,
+    })
 end
 
 --========================================================================--

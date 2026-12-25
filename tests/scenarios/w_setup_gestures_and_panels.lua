@@ -36,28 +36,44 @@ S.note("slot picker:", table.concat(S.texts(), " | "))
 S.wiki("shortcut-slot-picker.png")
 S.closeAll()
 
--- The Setup Wizard's question about a long press on a word (a home of the tests
--- holds no dictionary of KOReader's: it is told that there is one), its icons
--- step (the emoji display test) and its gestures step
-local SetupWizard = require("koassistant.ui.setup_wizard")
-local dictionariesInUse = SetupWizard.dictionariesInUse
-SetupWizard.dictionariesInUse = function() return 1 end
-SetupWizard.stepDictionary(S.plugin, { force = true, results = {} }, function() end)
-S.settle()
-S.note("long press on a word:", table.concat(S.texts(), " | "))
-S.wiki("setup-wizard-word.png")
-S.closeAll()
-SetupWizard.dictionariesInUse = dictionariesInUse
-SetupWizard.stepIcons(S.plugin, { force = true, results = {} }, function() end)
-S.settle()
-S.note("icons step:", table.concat(S.texts(), " | "))
-S.wiki("setup-wizard-emoji.png")
-S.closeAll()
-SetupWizard.stepGestures(S.plugin, { force = true, results = {} }, function() end)
-S.settle()
-S.note("gestures step:", table.concat(S.texts(), " | "))
-S.wiki("setup-wizard-gestures.png")
-S.closeAll()
+-- Three questions of the Setup Wizard as a first setup asks them, on its page:
+-- what a long press on a word brings up (a home of the tests holds no
+-- dictionary of KOReader's: it is told that there is one), the gestures (none
+-- given yet), the icons (off, and no font for them)
+do
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local function question(name, at, step)
+        local page = require("koassistant.ui.question_window").page("KOAssistant Setup Wizard")
+        S.UIManager:show(page)
+        step(S.plugin, { force = true, page = page, step = { at = at, of = 6 } }, function() end)
+        S.settle()
+        S.note("the wizard's question", name .. ":", table.concat(S.texts(), " | "))
+        S.wiki("setup-wizard-" .. name .. ".png")
+        S.closeAll()
+    end
+    local dictionariesInUse, readFontState = SetupWizard.dictionariesInUse, SetupWizard.readFontState
+    SetupWizard.dictionariesInUse = function() return 1 end
+    question("word", 4, SetupWizard.stepDictionary)
+    SetupWizard.dictionariesInUse = dictionariesInUse
+
+    local gestures = require("koassistant.ui.gesture_picker").access(S.plugin)
+    local fm, reader = gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner
+    gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner = nil, nil
+    question("gestures", 5, SetupWizard.stepGestures)
+    gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner = fm, reader
+
+    local icons = { "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }
+    local function set(on)
+        local values = {}
+        for _idx, key in ipairs(icons) do values[key] = on end
+        W.features(values)
+    end
+    set(false)
+    SetupWizard.readFontState = function() return "missing" end
+    question("emoji", 6, SetupWizard.stepIcons)
+    SetupWizard.readFontState = readFontState
+    set(true)
+end
 
 -- Quick Actions in a book of a group
 local book = S.shotsBook("series", 1) or "Mock Series 3"
