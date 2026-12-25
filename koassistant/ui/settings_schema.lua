@@ -3266,7 +3266,7 @@ local SettingsSchema = {
                     path = "features.show_koa_suffix_in_file_browser",
                     default = Constants.KOA_MARK_DEFAULT,
                     options = KOA_MARK_OPTIONS,
-                    help_text = _("Which of KOAssistant's buttons in the file browser's long-press menu end with '(KOA)', to tell them apart from KOReader's own.\n\nEvery KOAssistant button: all of them.\n\nOnly names KOReader has too (the default): a button whose name one of KOReader's own buttons has as well, and About, whose name alone could be one of KOReader's.\n\nNever: no mark."),
+                    help_text = _("Which of KOAssistant's buttons in the file browser's long-press menu end with '(KOA)', to tell them apart from KOReader's own.\n\nEvery KOAssistant button: all of them.\n\nOnly names KOReader has too (the default): a button whose name one of KOReader's own buttons has as well, and those whose name alone could be one of KOReader's: About, Book Hub, Book Settings and a folder's two buttons.\n\nNever: no mark."),
                 },
                 {
                     id = "file_browser_actions",

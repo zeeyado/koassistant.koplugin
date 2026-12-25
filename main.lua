@@ -540,7 +540,7 @@ local function splitIntoRows(buttons, max_per_row)
 end
 
 -- Button generator for all KOA file dialog buttons (utilities + main)
--- Returns array of rows (max 4 buttons per row, equally distributed)
+-- Returns array of rows (equally distributed, the row size: at its end)
 function AskGPT:generateFileDialogRows(file, is_file, book_props)
   logger.dbg("KOAssistant: generateFileDialogRows called with file=" .. tostring(file))
 
@@ -703,7 +703,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   -- follow-up (Menus & Buttons ▸ File browser, default true)
   if features.show_book_hub_in_file_browser ~= false then
     table.insert(buttons, {
-      text = Constants.koaLabel(require("koassistant.books.book_page").pageName(), "file_browser", features),
+      text = Constants.koaLabel(require("koassistant.books.book_page").pageName(), "file_browser", features, Constants.KOA_KEEP),
       callback = function()
         local UIManager = require("ui/uimanager")
         local current_dialog = UIManager:getTopmostVisibleWidget()
@@ -726,7 +726,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
   -- Book Settings (KOA) button — per-book domain, research, AI title/author overrides
   if features.show_book_settings_in_file_browser ~= false then
     table.insert(buttons, {
-      text = Constants.koaLabel(_("Book Settings"), "file_browser", features),
+      text = Constants.koaLabel(_("Book Settings"), "file_browser", features, Constants.KOA_KEEP),
       callback = function()
         local UIManager = require("ui/uimanager")
         local current_dialog = UIManager:getTopmostVisibleWidget()
@@ -780,14 +780,17 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
     end
   end
 
-  -- Split into rows of max 4, equally distributed
+  -- Three to a row at most, as KOReader's own rows above: a marked name
+  -- ("Book Settings (KOA)") keeps its size there. Four where the three rows
+  -- addFileDialogButtons registers could not hold them all.
   logger.dbg("KOAssistant: Returning " .. #buttons .. " button(s) in rows")
-  return splitIntoRows(buttons, 4)
+  return splitIntoRows(buttons, #buttons > 9 and 4 or 3)
 end
 
 -- A folder's long press: its settings for the books in it (B108), then the hub
--- of the group that follows it, or a new group made from it (B105). KOReader's
--- search says "file" of a folder too, so the folder itself is asked.
+-- of the group that follows it, or a new group made from it (B105). A row for
+-- each, as KOReader gives its own long names there. KOReader's search says
+-- "file" of a folder too, so the folder itself is asked.
 function AskGPT:_folderDialogRows(path)
   local features = self.settings:readSetting("features") or {}
   if features.show_folder_buttons_in_file_browser == false then return nil end
@@ -799,7 +802,7 @@ function AskGPT:_folderDialogRows(path)
   local self_ref = self
   local function button(label, open)
     return {
-      text = Constants.koaLabel(label, "file_browser", features),
+      text = Constants.koaLabel(label, "file_browser", features, Constants.KOA_KEEP),
       callback = function()
         local current_dialog = UIManager:getTopmostVisibleWidget()
         if current_dialog then UIManager:close(current_dialog) end
@@ -807,10 +810,10 @@ function AskGPT:_folderDialogRows(path)
       end,
     }
   end
-  return {{
-    button(FolderUI.rowLabel(path), FolderUI.open),
-    button(GroupsUI.folderRowLabel(path), GroupsUI.openFolder),
-  }}
+  return {
+    { button(FolderUI.rowLabel(path), FolderUI.open) },
+    { button(GroupsUI.folderRowLabel(path), GroupsUI.openFolder) },
+  }
 end
 
 -- Button generator for multiple file selection

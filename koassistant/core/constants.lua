@@ -500,6 +500,10 @@ Constants.KOA_SAME_NAME = "same_name"
 -- v0.26; migrations.lua moved a stored "every button" once. The schema's
 -- three rows and koaMode both read this.
 Constants.KOA_MARK_DEFAULT = Constants.KOA_SAME_NAME
+-- What a button that is no action hands koaLabel to keep the mark under that
+-- choice: a name that alone reads as one of KOReader's own ("Book Settings"
+-- beside its "Book information", "Folder Settings"; the maintainer, 2026-12-25)
+Constants.KOA_KEEP = { keeps_koa_mark = true }
 
 -- The names of KOReader's own buttons in the three menus the plugin's buttons
 -- stand in (its highlight menu, its lookup window, the file browser's
@@ -664,7 +668,9 @@ end
 --- taken for KOReader's own: its plain name is one KOReader's buttons have too
 --- (Translate, Dictionary), or the action says so itself (`keeps_koa_mark`:
 --- the Chat button, which stands in KOReader's own lookup windows, and About
---- in the file browser, a name that alone could be KOReader's).
+--- in the file browser, a name that alone could be KOReader's). A button that
+--- is no action says it with KOA_KEEP: Book Settings, Book Hub and a folder's
+--- two in the file browser's long-press menu.
 --- @param text string the label as shown (an action's may carry indicators)
 --- @param surface string|nil "highlight" | "dictionary" | "file_browser"
 --- @param features table|nil the saved features

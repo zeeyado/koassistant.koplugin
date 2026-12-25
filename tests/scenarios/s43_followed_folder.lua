@@ -62,9 +62,10 @@ end
 local fm = S.fileManager(S.BOOKS)
 fm.file_chooser:showFileDialog({ path = DIR, is_file = false, text = "Saga/" })
 S.settle()
-S.check(S.find("New group from folder…"), "the folder's long press offers a group made from it")
+S.check(S.find("New group from folder… (KOA)"), "the folder's long press offers a group made from it, marked as KOAssistant's")
+S.check(S.find("Folder Settings (KOA)"), "beside the folder's own settings, marked too")
 S.shot("1_folder_long_press")
-S.tap("New group from folder…")
+S.tap("New group from folder… (KOA)")
 local dialog = windowWith("Save")
 local boxes = ticks(dialog)
 local SYNC = "Keep in sync with this folder: new books join by themselves"
@@ -81,7 +82,7 @@ S.shot("3_hub")
 S.closeAll()
 fm.file_chooser:showFileDialog({ path = DIR, is_file = false, text = "Saga/" })
 S.settle()
-S.check(S.find("Group Hub"), "the next long press on that folder leads to the hub")
+S.check(S.find("Group Hub (KOA)"), "the next long press on that folder leads to the hub")
 S.closeAll()
 
 -- ── a volume that comes later ───────────────────────────────────────────────

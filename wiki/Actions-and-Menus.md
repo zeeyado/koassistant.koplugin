@@ -412,7 +412,7 @@ Listed in the order the buttons appear in the long-press popup. The nine switche
 - **Show Book Hub button**: the "Book Hub" button ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
 - **Show Book Settings button**: that book's per-book settings.
 - **Show buttons for folders**: a long press on a folder offers **Folder Settings**, for every book in it ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and **New group from folder…**, or **Group Hub** when a group keeps in sync with that folder ([Book Groups and Series](Book-Groups-and-Series#keeping-a-group-in-sync)).
-- **(KOA) Mark** (Only names KOReader has too): the same choice for this menu. **About** keeps its mark under it, since "About" alone reads like one of KOReader's own rows; no other KOAssistant button here has a name KOReader's buttons have.
+- **(KOA) Mark** (Only names KOReader has too): the same choice for this menu. Under it, the buttons whose name alone reads like one of KOReader's own keep the mark as well: **About**, **Book Hub** and **Book Settings** on a book, **Folder Settings** and **New group from folder…** (or **Group Hub**) on a folder.
 - **File Browser Items**: the same buttons as one list of toggles, then the actions pinned to the menu (About is the only default).
 
 ### Quick panels

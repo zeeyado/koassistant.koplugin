@@ -9,7 +9,7 @@ A book must be in scope, so from the reader or the file browser:
 | Entry point | Where |
 |---|---|
 | **Quick Actions** | the **Book Settings** utility (reading mode); reorderable and hideable like any panel item |
-| **File browser** | long-press a book → **Book Settings** |
+| **File browser** | long-press a book → **Book Settings (KOA)** |
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |
 
@@ -108,11 +108,11 @@ What you set for a folder counts for every book in it and in its subfolders: the
 
 **Where to open them:**
 
-- **In KOReader's file browser:** long-press a folder → **Folder Settings**. Once the folder holds some, the button counts them: **Folder Settings (3)**. (**Settings → Menus & Buttons → Show buttons for folders** hides KOAssistant's buttons there.)
+- **In KOReader's file browser:** long-press a folder → **Folder Settings (KOA)**. Once the folder holds some, the button counts them: **Folder Settings (3) (KOA)**. (The "(KOA)" says that a button there is KOAssistant's: [Actions and Menus](Actions-and-Menus#file-browser). **Settings → Menus & Buttons → Show buttons for folders** hides KOAssistant's buttons on a folder.)
 - **Settings → Reading & Library → Folder Settings:** every folder that holds settings, and **Choose a folder…** for one that holds none yet.
 - **From a book:** the **Folder** row of its Book Settings.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-long-press.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-long-press.png" width="300" alt="A folder held in KOReader's file browser: Folder Settings (3) beside New group from folder…"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-settings.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-settings.png" width="300" alt="The settings of a folder of papers: Research mode on, spoiler protection off, one language set"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-long-press.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-long-press.png" width="300" alt="A folder held in KOReader's file browser: Folder Settings (3) (KOA) and New group from folder… (KOA)"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-settings.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/folder-settings.png" width="300" alt="The settings of a folder of papers: Research mode on, spoiler protection off, one language set"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 **What a folder can set:** what a group can ([Group settings](Book-Groups-and-Series#group-settings)): the domain, Research mode, a Background, spoiler protection, the image style and layout, the source for each action, the X-Ray settings, the five privacy values and the languages. Each row opens the picker Book Settings uses, with **For this folder** in place of **For this book**. **Clear all folder settings…** takes them all away again.
@@ -136,7 +136,7 @@ One full-screen page per book with everything KOAssistant knows about it:
 - rows refresh in place as you generate things;
 - the title-bar ☰ menu: **Refresh index**, **Export all artifacts…** (as Markdown files, to a folder you pick), **Export saved answers for Anki** (the book's saved translations and definitions as a file Anki imports, see [Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)), **Browse all books…** (the cross-book artifact browser), **Delete all artifacts…** (with a confirmation naming what it covers) and **Quick Settings** (the [panel](Setup-Gestures-and-Panels#quick-settings), over the page).
 
-Open it from a file-browser long-press ("Book Hub", switchable under **Settings → Menus & Buttons → Show Book Hub button**), the KOAssistant menu (open book), the Quick Actions panel, a gesture ("KOAssistant: Book Hub"), the "Book Hub…" row on every View Artifacts surface, a book's row in its Group Hub, or the up-arrow at the top level of the book's X-Ray browser. A chat started from a closed book's hub while another book is open belongs to the closed book: its title, settings, saved position and chat storage are that book's ([Contexts and Chat](Contexts-and-Chat)).
+Open it from a file-browser long-press ("Book Hub (KOA)", switchable under **Settings → Menus & Buttons → Show Book Hub button**), the KOAssistant menu (open book), the Quick Actions panel, a gesture ("KOAssistant: Book Hub"), the "Book Hub…" row on every View Artifacts surface, a book's row in its Group Hub, or the up-arrow at the top level of the book's X-Ray browser. A chat started from a closed book's hub while another book is open belongs to the closed book: its title, settings, saved position and chat storage are that book's ([Contexts and Chat](Contexts-and-Chat)).
 
 ## Related
 

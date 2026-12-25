@@ -248,7 +248,7 @@ function TestConstants:runAll()
         -- a button that is no action is named by its label
         self:assertEquals(Constants.koaLabel("Chat/Action", "highlight", f), "Chat/Action")
         self:assertEquals(Constants.koaLabel("+Note", "dictionary", f), "+Note")
-        self:assertEquals(Constants.koaLabel("Book Settings", "file_browser", f), "Book Settings")
+        self:assertEquals(Constants.koaLabel("Chat History", "file_browser", f), "Chat History")
         -- the name is the action's own, whatever indicators its label carries
         self:assertEquals(Constants.koaLabel("Translate 🌐", "highlight", f, { id = "translate", text = "Translate" }),
             "Translate 🌐 (KOA)", "the label's indicators are not part of the name")
@@ -287,6 +287,44 @@ function TestConstants:runAll()
         end
         table.sort(keepers)
         self:assertEquals(table.concat(keepers, ","), "book_info,lookup_chat")
+    end)
+
+    self:test("the file browser's long press: Book Settings, Book Hub and a folder's two buttons keep the mark, unless it is on Never", function()
+        self:assertEquals(Constants.koaLabel("Book Settings", "file_browser", {}, Constants.KOA_KEEP), "Book Settings (KOA)",
+            "as shipped")
+        self:assertEquals(Constants.koaLabel("Book Settings", "file_browser", { show_koa_suffix_in_file_browser = false },
+            Constants.KOA_KEEP), "Book Settings", "never is never")
+        -- a folder's row, built by main.lua's own function (cut from the source)
+        local handle = assert(io.open("main.lua", "r"))
+        local main_src = handle:read("*a")
+        handle:close()
+        local from = assert(main_src:find("\nfunction AskGPT:_folderDialogRows(", 1, true))
+        local to = assert(main_src:find("\nend\n", from, true))
+        local modules = {
+            ["libs/libkoreader-lfs"] = { attributes = function() return "directory" end },
+            ["koassistant.books.folder_settings_ui"] = { rowLabel = function() return "Folder Settings (3)" end },
+            ["koassistant.books.book_groups_ui"] = { folderRowLabel = function() return "New group from folder…" end },
+        }
+        local AskGPT = assert(load("local Constants, UIManager, require = ...\nlocal AskGPT = {}\n"
+            .. main_src:sub(from + 1, to + 4) .. "\nreturn AskGPT", "=main.lua (cut)"))(Constants, {},
+            function(name) return assert(modules[name], name) end)
+        local function rows(features)
+            local texts = {}
+            local plugin = setmetatable({ settings = { readSetting = function() return features end } }, { __index = AskGPT })
+            for _idx, row in ipairs(plugin:_folderDialogRows("/lib/papers") or {}) do
+                for _idx2, button in ipairs(row) do texts[#texts + 1] = button.text end
+            end
+            return table.concat(texts, " | ")
+        end
+        self:assertEquals(rows({}), "Folder Settings (3) (KOA) | New group from folder… (KOA)", "as shipped")
+        self:assertEquals(rows({ show_koa_suffix_in_file_browser = false }), "Folder Settings (3) | New group from folder…",
+            "never is never")
+        self:assertEquals(rows({ show_folder_buttons_in_file_browser = false }), "", "and the switch still hides them")
+        -- a book's two (tests/live runs the whole menu)
+        for _idx, call in ipairs({ 'pageName(), "file_browser", features, Constants.KOA_KEEP)',
+                '_("Book Settings"), "file_browser", features, Constants.KOA_KEEP)' }) do
+            self:assert(main_src:find(call, 1, true), "main.lua no longer hands koaLabel the word: " .. call)
+        end
     end)
 
     self:test("KOReader's button names are compared as KOReader shows them, in its own language", function()
