@@ -67,6 +67,23 @@ TestRunner:test("a fully unquoted key before a structural value is recovered", f
     local d = XrayParser.parse(txt)
     TestRunner:ok(d and d.characters and d.characters[1].name == "Alice")
 end)
+TestRunner:test("a list's dash in front of a key goes, whatever the key's own quotes", function()
+    local txt = '{\n  - "key_figures": [\n    {\n      "id": 41,\n      - "name": "Alice",\n      "identity": "A girl - no more."\n    }\n  ],'
+        .. '\n  -locations: [\n    {"name": "The Hall"}\n  ],\n  "terminology": [\n    {\n      "term": "Chess",\n      -definition: "A game.",'
+        .. '\n      - references": ["I", "II"]\n    }\n  ]\n}'
+    local d, e = XrayParser.parse(txt)
+    TestRunner:ok(d, "should recover via bare-key repair: " .. tostring(e))
+    TestRunner:eq(d and d.key_figures[1].name, "Alice")
+    TestRunner:eq(d and d.key_figures[1].identity, "A girl - no more.")
+    TestRunner:eq(d and d.locations[1].name, "The Hall")
+    TestRunner:eq(d and d.terminology[1].definition, "A game.")
+    TestRunner:eq(d and #d.terminology[1].references, 2)
+end)
+TestRunner:test("a dash that belongs to a value stays", function()
+    local JsonRepair = require("koassistant.core.json_repair")
+    local s = '{\n  "list": [\n    -1,\n    -2\n  ],\n  "text": "one\n- two\n- three"\n}'
+    TestRunner:eq(JsonRepair.quoteBareKeys(s), s)
+end)
 TestRunner:test("line-anchored: identifiers inside string values are untouched", function()
     local JsonRepair = require("koassistant.core.json_repair")
     local s = '{"characters":[{"name":"Alice","description":"she said\nquote\": no"}]}'

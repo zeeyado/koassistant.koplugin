@@ -65,6 +65,17 @@ TestRunner:test("repair does not corrupt already-valid clean JSON", function()
     TestRunner:ok(d); TestRunner:eq(#d.questions[1].key_points, 3)
 end)
 
+TestRunner:suite("QuizParser.parse — a key's quote or a list's dash (repair)")
+
+TestRunner:test("a dash in front of a key, and a key without its opening quote", function()
+    local txt = '{\n  - "questions": [\n    {\n      - "type": "essay",\n      question": "Discuss: why - or why not?",\n      -key_points: ["a", "b"]\n    }\n  ]\n}'
+    local d, e = QP.parse(txt)
+    TestRunner:ok(d, "should recover via bare-key repair: " .. tostring(e))
+    TestRunner:eq(d.questions[1].type, "essay")
+    TestRunner:eq(d.questions[1].question, "Discuss: why - or why not?")
+    TestRunner:eq(#d.questions[1].key_points, 2)
+end)
+
 TestRunner:suite("QuizParser.parse — stray closing braces (repair)")
 
 TestRunner:test("doubled final closer recovers", function()

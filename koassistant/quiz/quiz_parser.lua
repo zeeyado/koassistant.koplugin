@@ -355,6 +355,18 @@ function QuizParser.parse(text)
         return data, nil
     end
 
+    -- Attempt 3.55: a key without its opening quote, or with a list's dash in
+    -- front of it (the X-Ray parser's attempt 4b).
+    local keyed = JsonRepair.quoteBareKeys(candidate)
+    if keyed ~= candidate then
+        data = tryDecode(keyed) or tryDecode(JsonRepair.escapeInnerQuotes(keyed))
+        if data then
+            logger.dbg("QuizParser: parsed via bare-key repair")
+            return data, nil
+        end
+        candidate = keyed
+    end
+
     -- Attempt 3.6: drop stray closing braces/brackets — the other LLM defect
     -- class (2026-08-18, root-caused on the X-Ray path, same bundled decoder):
     -- one extra `}`/`]` crashes LuaJSON with the state.lua:81 'active' error
