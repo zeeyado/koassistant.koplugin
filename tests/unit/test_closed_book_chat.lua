@@ -193,7 +193,7 @@ TestRunner:test("every viewer the dialogs open names the book it shows", functio
         if args < 4 then missing[#missing + 1] = call:sub(1, 60) end
     end
     TestRunner:assertEqual(table.concat(missing, " | "), "", "viewCachedAction without the book")
-    TestRunner:assertTrue(dialogs_src:find("plugin:_checkRequirements(action, document_path,", 1, true),
+    TestRunner:assertTrue(dialogs_src:find("plugin:_doorRefuses(action, action_id, document_path,", 1, true),
         "the dialog's requirement check judges its own book")
 end)
 

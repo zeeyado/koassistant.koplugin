@@ -1462,15 +1462,15 @@ local SettingsSchema = {
                             text_func = function(plugin)
                                 local f = plugin.settings:readSetting("features") or {}
                                 return T(_("X-Ray Button Opens: %1"),
-                                    f.xray_button_opens == "xray" and _("The X-Ray") or _("The Popup"))
+                                    f.xray_button_opens == "popup" and _("The Popup") or _("The X-Ray"))
                             end,
                             path = "features.xray_button_opens",
-                            default = "popup",
+                            default = "xray",
                             options = {
-                                { value = "popup", text = _("The popup (View, updates, versions, sections)") },
                                 { value = "xray", text = _("The X-Ray itself, once the book has one") },
+                                { value = "popup", text = _("The popup (View, updates, versions, sections)") },
                             },
-                            help_text = _("What a tap on X-Ray opens, in Quick Actions, in the chat window's actions and from a gesture, once the book has an X-Ray. The popup has View first, then updating, versions and Section X-Rays. The X-Ray itself opens at once: the popup's rows are then in its menu (☰), and a long press on the button still offers the popup. A book with no X-Ray always gets the popup, where you create one."),
+                            help_text = _("What a tap on X-Ray opens, in Quick Actions, in the chat window's actions and from a gesture, once the book has an X-Ray. The X-Ray itself opens at once: updating, versions and Section X-Rays are in its menu (☰), and a long press on the button still offers the popup. The popup has View first, then those rows. A book with no X-Ray always gets the popup, where you create one."),
                         },
                         {
                             id = "xray_entry_lists",

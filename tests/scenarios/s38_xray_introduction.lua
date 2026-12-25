@@ -100,7 +100,7 @@ end
 
 -- The form on the whole book, by the X-Ray action's own button (a gesture, a menu row)
 local function openForm(rebuild)
-    S.plugin:executeBookLevelAction("xray")
+    S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.tap(rebuild and "Rebuild…" or "Create X-Ray…")
     S.tap("The whole book")

@@ -9511,6 +9511,19 @@ function AskGPT:_checkRequirements(action, target_file, run_provider)
   return false
 end
 
+--- Whether the door of an action refuses at once: a kind of data it needs is
+--- on Never (_checkRequirements says so and shows why) and the book has nothing
+--- saved of it. With something saved the tap goes on: a look sends nothing, and
+--- each row there that starts a request asks for itself (B1066).
+--- @param file string|nil the action's book, default the open one
+--- @param run_provider string|nil as _checkRequirements'
+--- @return boolean true when it was refused
+function AskGPT:_doorRefuses(action, action_id, file, run_provider)
+  file = file or (self.ui and self.ui.document and self.ui.document.file)
+  if require("koassistant.artifacts.action_cache").hasSaved(file, action, action_id) then return false end
+  return self:_checkRequirements(action, file, run_provider)
+end
+
 --- Show a popup for incremental actions that have an existing cached result.
 --- Offers "View" (opens cached result) or "Update" (re-runs the action incrementally).
 --- Called from executeBookLevelAction(), book chat input, and file browser for actions with use_response_caching.
@@ -11280,10 +11293,10 @@ function AskGPT:_scheduleLiveRedraw(delay)
   UIManager:scheduleIn(delay or 0.5, self._live_redraw)
 end
 
---- Whether a tap on X-Ray opens the book's X-Ray itself (Settings, X-Ray,
---- X-Ray Button Opens) and not its popup. The popup stays for a book with no
---- X-Ray, for one kept as plain text (its window has no menu to rebuild it
---- from), for a run option from the long press (its run starts in the popup)
+--- Whether a tap on X-Ray opens the book's X-Ray itself, as it ships, and not
+--- its popup (Settings, X-Ray, X-Ray Button Opens). The popup stays for a book
+--- with no X-Ray, for one kept as plain text (its window has no menu to rebuild
+--- it from), for a run option from the long press (its run starts in the popup)
 --- and for whoever asks for it (opts.popup: the long press's own row, the
 --- popup drawn again).
 --- @param cached table|false|nil the book's X-Ray as the action's cache holds
@@ -11292,7 +11305,7 @@ end
 --- @return boolean
 function AskGPT:_xrayTapOpens(cached, opts)
   if opts and (opts.popup or opts.run_variant) then return false end
-  if (self.settings:readSetting("features") or {}).xray_button_opens ~= "xray" then return false end
+  if (self.settings:readSetting("features") or {}).xray_button_opens == "popup" then return false end
   local ActionCache = require("koassistant.artifacts.action_cache")
   if cached == nil and self.ui and self.ui.document then
     cached = ActionCache.get(self.ui.document.file, "xray")
@@ -11373,7 +11386,9 @@ function AskGPT:_showXrayScopePopup(action, action_id, on_update, cached_entry, 
   end
 
   if not cached_entry or not cached_entry.result then
-    if self:_checkRequirements(action, nil, opts and opts.run_variant and opts.run_variant.provider or nil) then
+    -- (section X-Rays and earlier versions are here to look at)
+    if self:_doorRefuses(action, action_id, opts and opts.file,
+        opts and opts.run_variant and opts.run_variant.provider or nil) then
       return
     end
     -- Round 16: the unified creation chooser replaces the two legacy generate
@@ -12401,6 +12416,9 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
   local ButtonDialog = require("ui/widget/buttondialog")
   local XrayAuto = require("koassistant.xray.xray_auto")
   local self_ref = self
+  -- Whatever is picked in it needs the book's text
+  if self:_checkRequirements(action, opts and opts.file,
+      opts and opts.run_variant and opts.run_variant.provider or nil) then return end
   -- The Send book info switch of the chat window the form was opened from: a
   -- build it starts keeps it for every step (B1003). "As I read" is the book's
   -- standing state and follows the book's setting
@@ -18738,8 +18756,8 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
     return
   end
 
-  -- Block actions when declared requirements are unmet
-  if self:_checkRequirements(action, nil, run_variant and run_variant.provider) then
+  -- Block actions when declared requirements are unmet, and nothing is saved
+  if self:_doorRefuses(action, action_id, nil, run_variant and run_variant.provider) then
     return
   end
 
@@ -18845,6 +18863,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
           text = update_text,
           callback = function()
             UIManager:close(dialog)
+            if self_ref:_checkRequirements(action, nil, run_variant and run_variant.provider) then return end
             -- Use cached source_mode for update/redo (same source)
             self_ref:_executeBookLevelActionDirect(action, action_id,
               { source_mode = cached.source_mode, run_variant = run_variant })
@@ -18869,6 +18888,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
         text = T(_("New %1…"), action_name),
         callback = function()
           UIManager:close(dialog)
+          if self_ref:_checkRequirements(action, nil, run_variant and run_variant.provider) then return end
           self_ref:_showUnifiedActionPopup(action, action_id, {
             run_variant = run_variant,
             on_execute = function(popup_state)
@@ -18941,6 +18961,7 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
           text = T(_("New %1…"), action_name),
           callback = function()
             UIManager:close(nc_dialog)
+            if self_ref:_checkRequirements(action, nil, run_variant and run_variant.provider) then return end
             self_ref:_showUnifiedActionPopup(action, action_id, {
               run_variant = run_variant,
               on_execute = function(popup_state)
@@ -19192,7 +19213,7 @@ function AskGPT:executeFileBrowserAction(file, title, authors, book_props, actio
     -- Signal synthetic book metadata (same as _executeBookLevelActionDirect)
     config_copy.features._is_book_level_action = true
 
-    if self:_checkRequirements(action, file, run_variant and run_variant.provider) then return end
+    if self:_doorRefuses(action, action_id, file, run_variant and run_variant.provider) then return end
 
     -- Consolidation Q4 (2026-08-16): the old `use_response_caching and
     -- source_selection` arm here (a bespoke View/New dialog carrying the

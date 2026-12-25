@@ -1,8 +1,9 @@
 -- Flow test (docs/test_automation_plan.md, layer 1): what a tap on X-Ray opens
--- (B1048; Settings, X-Ray, X-Ray Button Opens). As shipped its popup, with View
--- first. Set to the X-Ray itself, a tap opens the X-Ray the book has, and the
--- popup stays: for a book with none, for one kept as plain text, for a run
--- option from the long press, and behind the long press's own row.
+-- (B1048; Settings, X-Ray, X-Ray Button Opens). As shipped a tap opens the X-Ray
+-- the book has, and the popup stays: for a book with none, for one kept as plain
+-- text, for a run option from the long press, and behind the long press's own row.
+-- Set to the popup, a tap has that, with View first. The long press leads to the
+-- X-Ray's settings either way.
 --
 -- main.lua's own functions, cut from the source and run on a stand-in plugin
 -- with the dialogs recorded (tests/lib/ui_recorder.lua).
@@ -105,6 +106,7 @@ local function plugin(features)
     p.action_service = {}
     p.showCacheViewer = function(_self, info) p.opened[#p.opened + 1] = info end
     p._checkRequirements = function() return false end
+    p._doorRefuses = function() return false end
     p._xrayPosture = function() return "track" end
     p._xrayAuthoringMode = function() return "extend", 0.3 end
     p._trackLiveWindow = function(_self, dialog, reopen) p.live = { dialog = dialog, reopen = reopen } end
@@ -124,20 +126,21 @@ local function xray(result, extra)
 end
 
 -- ---------------------------------------------------------------- the tap
-TestRunner:test("as shipped a tap opens the popup, View first", function()
+TestRunner:test("set to the popup, a tap opens that, View first", function()
     entry = xray()
-    for _idx, features in ipairs({ {}, { xray_button_opens = "popup" } }) do
-        local p = plugin(features)
-        local title = tap(p)
-        TestRunner:assertTrue(title:find("^X%-Ray %(30%%%)") ~= nil, title)
-        TestRunner:assertEqual(ui:texts()[1], "View X-Ray (30%)")
-        TestRunner:assertEqual(#p.opened, 0)
-    end
+    local p = plugin({ xray_button_opens = "popup" })
+    local title = tap(p)
+    TestRunner:assertTrue(title:find("^X%-Ray %(30%%%)") ~= nil, title)
+    TestRunner:assertEqual(ui:texts()[1], "View X-Ray (30%)")
+    TestRunner:assertEqual(#p.opened, 0)
 end)
 
-TestRunner:test("set to the X-Ray itself, a tap opens it, with the book it was tapped for", function()
+TestRunner:test("as shipped a tap opens the X-Ray itself, with the book it was tapped for", function()
     entry = xray()
-    local p = plugin({ xray_button_opens = "xray" })
+    local picked = plugin({ xray_button_opens = "xray" })
+    TestRunner:assertEqual(tap(picked), nil, "no popup, picked by hand")
+    TestRunner:assertEqual(#picked.opened, 1)
+    local p = plugin()
     TestRunner:assertEqual(tap(p), nil, "no popup")
     TestRunner:assertEqual(#p.opened, 1)
     TestRunner:assertEqual(p.opened[1].key, "_xray_cache")
@@ -236,13 +239,39 @@ end)
 TestRunner:test("no such row where a tap has the popup already, nor on another action or a surface that runs nothing", function()
     local function run() end
     entry = xray()
-    TestRunner:assertTrue(not ui:has(ROW, hold(plugin(), ACTION, { surface = "quick_actions", run = run })))
+    TestRunner:assertTrue(not ui:has(ROW, hold(plugin({ xray_button_opens = "popup" }), ACTION, { surface = "quick_actions", run = run })))
     local p = plugin({ xray_button_opens = "xray" })
     TestRunner:assertTrue(not ui:has(ROW, hold(p, ACTION, { surface = "quick_actions" })))
     TestRunner:assertTrue(not ui:has(ROW, hold(p, { id = "recap", text = "Recap" }, { surface = "quick_actions", run = run })))
     entry = nil
     TestRunner:assertTrue(not ui:has(ROW, hold(p, ACTION, { surface = "quick_actions", run = run })),
         "a book with no X-Ray: a tap opens the popup")
+end)
+
+TestRunner:test("the long press leads to the X-Ray's settings, and they come back to it", function()
+    entry = xray()
+    for _idx, features in ipairs({ {}, { xray_button_opens = "popup" } }) do
+        local p = plugin(features)
+        local asked
+        p.showFeaturePanel = function(_self, screen, opts) asked = { screen = screen, opts = opts } end
+        local menu = hold(p, ACTION, { surface = "quick_actions", run = function() end })
+        TestRunner:assertTrue(ui:has("X-Ray Settings…", menu), table.concat(ui:texts(menu), " | "))
+        local at, line
+        for i, row in ipairs(menu.buttons) do
+            if row[1] and row[1].text == "X-Ray Settings…" then at = i end
+            if #row == 0 then line = line or i end
+        end
+        TestRunner:assertTrue(not line or line < at, "it changes how things are: below the double line")
+        ui:tap("X-Ray Settings…", menu)
+        TestRunner:assertEqual(asked and asked.screen, "xray_settings_menu")
+        TestRunner:assertEqual(ui:top(), nil, "the menu makes room")
+        asked.opts.on_close()
+        TestRunner:assertTrue(ui:has("X-Ray Settings…", ui:top()), "closing them: the long press again")
+    end
+    -- no other action's
+    local p = plugin()
+    p.showFeaturePanel = function() end
+    TestRunner:assertTrue(not ui:has("X-Ray Settings…", hold(p, { id = "recap", text = "Recap" }, { surface = "quick_actions" })))
 end)
 
 -- ---------------------------------------------------------------- the doors

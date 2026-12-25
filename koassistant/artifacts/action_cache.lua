@@ -2996,6 +2996,23 @@ local SECTION_TYPE_FOR_ACTION = {
     analyze_full_document = "analyze",
 }
 
+--- Whether a book has anything saved of an action to look at: its result, one
+--- on a part of the book, an earlier version of its X-Ray.
+--- @param document_path string|nil
+--- @param action table the action's definition
+--- @param action_id string
+--- @return boolean
+function ActionCache.hasSaved(document_path, action, action_id)
+    if not (document_path and type(action) == "table" and action.use_response_caching) then return false end
+    local function whole(entry) return entry ~= nil and entry.result ~= nil end
+    if whole(ActionCache.get(document_path, action_id)) then return true end
+    if action.cache_as_summary and whole(ActionCache.getSummaryCache(document_path)) then return true end
+    if action.cache_as_analyze and whole(ActionCache.getAnalyzeCache(document_path)) then return true end
+    if ActionCache.getSectionCount(document_path, ActionCache.getSectionPrefix(action_id)) > 0 then return true end
+    return action.cache_as_xray == true and (ActionCache.getXrayCheckpointCount(document_path)
+        + ActionCache.getXrayLadderCount(document_path)) > 0
+end
+
 --- Get the section group display name for a section type or action ID.
 --- @param key string The section type key (e.g., "xray", "summary") or action ID (e.g., "summarize_full_document")
 --- @return string|nil display name, or nil if not found

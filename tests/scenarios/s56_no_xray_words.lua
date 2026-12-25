@@ -121,7 +121,8 @@ local function says(part) return title():find(part, 1, true) ~= nil end
 local function buttons() return table.concat(S.texts(), " | ") end
 local function popup(id)
     S.closeAll()
-    S.plugin:executeBookLevelAction(id or "xray")
+    -- (the popup itself: a tap on X-Ray opens the X-Ray once there is one)
+    S.plugin:executeBookLevelAction(id or "xray", nil, nil, true)
     S.settle()
 end
 local function form()

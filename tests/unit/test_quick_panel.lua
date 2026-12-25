@@ -130,11 +130,11 @@ TestRunner:test("the X-Ray's panel: the caller's top rows stand first; one Setti
         }
     end })
     TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
-        "Automatic X-Ray: Off / Spoiler protection: On / == / X-Ray Button Opens: The Popup ▾ / Entry Lists: Roomy ▾"
+        "Automatic X-Ray: Off / Spoiler protection: On / == / X-Ray Button Opens: The X-Ray ▾ / Entry Lists: Roomy ▾"
             .. " / Chapter Appearances Rows: Compact ▾ / == / Marking & lookup… / == / All Settings… + Close")
     -- a panel with no top row starts with its first group, as before
     TestRunner:assertEqual(rowTexts(QuickPanel.show(plugin(), "xray_settings_menu"))[1],
-        "X-Ray Button Opens: The Popup ▾")
+        "X-Ray Button Opens: The X-Ray ▾")
     -- a page's own setting in that page's menu: the Settings row's words and its list
     local row = QuickPanel.row(p, "xray_entry_lists")
     TestRunner:assertEqual(row.text, "Entry Lists: Roomy ▾")

@@ -153,7 +153,7 @@ W.features({ enable_book_text_extraction = true, spoiler_free_chat = true })
 S.check(#(S.ui.toc.toc or {}) == 0, "(the PDF has no table of contents)")
 local function xrayPopup()
     S.closeAll()
-    S.plugin:executeBookLevelAction("xray")
+    S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
 end
 local NEW = "Generate Section X-Ray…"

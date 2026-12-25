@@ -404,7 +404,7 @@ do
     -- the X-Ray button on a book with no X-Ray: as shipped, no import (BookOrbit stopped sharing
     -- guide files), until the reader turns it on in Settings, Advanced
     goTo(3)
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.check(has("Create X-Ray…") and not has("Import a story guide…"),
         "as shipped, the X-Ray button of a book with no X-Ray offers Create X-Ray… and no import")
@@ -420,7 +420,7 @@ do
         S.check(on() and item.checked_func and item.checked_func() == true, "a tap on it turns the import on, ticked")
         S.closeMenu()
     end
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.check(has("Create X-Ray…") and has("Import a story guide…"),
         "turned on, the X-Ray button of a book with no X-Ray offers Create X-Ray… and Import a story guide… ("
@@ -459,7 +459,7 @@ do
     local record = Import.record(file, ui)
     local pages = Import.pagesNow(doc, record.chapters)
     for page = 4, pages[2] do goTo(page) end
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.check(rows() == "Open story guide | Spoiler protection: On ▾ | About this story guide | Remove story guide… | Close"
         and S.top().title:find('Showing what it says through "Two: The Ledger".', 1, true) ~= nil,
@@ -471,7 +471,7 @@ do
 
     -- The protection row, through the setting's real list: Off there shows the whole guide in
     -- the menu that comes back, with no page turned
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.tap("Spoiler protection: On ▾")
     S.settle()
@@ -518,7 +518,7 @@ do
         "protection turned off elsewhere, the guide's page opened: everything, as the setting says")
     S.closeAll()
     ds:delSetting(BookSettings.KEY_SPOILER_FREE)
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.check(S.top().title:find('Showing what it says through "Two: The Ledger".', 1, true) ~= nil,
         "protection back on elsewhere, the X-Ray button tapped: the reader's place")
@@ -526,7 +526,7 @@ do
 
     -- a jump: the menu offers to bring the guide to the page, and does
     goTo(pages[4])
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     local follow = 'Show it up to my page (through "Four: Low Water")'
     S.check(has(follow), "after a jump over two chapters the menu offers to show it up to the page")
@@ -537,7 +537,7 @@ do
     S.closeAll()
 
     -- Remove, after its question
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.tap("Remove story guide…")
     S.settle()
@@ -545,7 +545,7 @@ do
     S.settle()
     S.check(not Import.inUse(file, ui), "Remove asks, then takes the guide out")
     S.closeAll()
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.check(has("Create X-Ray…") and has("Import a story guide…"), "and the X-Ray button offers both again")
     S.closeAll()
@@ -582,7 +582,7 @@ do
         "after Delete all the guide is taken out with its view: no record, no file")
     S.check(plugin:_fireXrayLadderPromotion() == false and ActionCache.getXrayCache(file) == nil,
         "and nothing writes a view back")
-    plugin:executeBookLevelAction("xray")
+    plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
     S.check(has("Create X-Ray…") and has("Import a story guide…"), "the X-Ray button offers Create and Import again")
     S.closeAll()

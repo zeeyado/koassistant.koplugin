@@ -143,7 +143,7 @@ end
 local function title() return tostring(S.top() and (S.top().title or S.top().text)):gsub("\n", " / ") end
 local function popup()
     S.closeAll()
-    S.plugin:executeBookLevelAction("xray")
+    S.plugin:executeBookLevelAction("xray", nil, nil, true)
     S.settle()
 end
 local function form()

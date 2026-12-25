@@ -8798,11 +8798,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     local function executeInputAction(action, action_id, run_variant, run_label, popup)
         -- Pre-flight checks run BEFORE closing dialog so it stays open on failure
 
-        -- Pre-flight: block when declared requirements are unmet
-        if plugin and plugin._checkRequirements then
+        -- Pre-flight: block when declared requirements are unmet, and the book
+        -- has nothing saved of the action to look at
+        if plugin and plugin._doorRefuses then
             -- This dialog's book: its own privacy overrides, not the open
             -- book's, decide for a closed book's chat (B387)
-            if plugin:_checkRequirements(action, document_path, run_variant and run_variant.provider) then
+            if plugin:_doorRefuses(action, action_id, document_path, run_variant and run_variant.provider) then
                 return
             end
         end
@@ -9133,6 +9134,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     cached = ActionCache.getAnalyzeCache(file)
                 end
             end
+            -- A row that starts a run asks for itself (_doorRefuses let a look through)
+            local function refusedRow()
+                return plugin:_checkRequirements(action, file, run_variant and run_variant.provider)
+            end
             if cached and cached.result then
                 local action_name = action.text or action_id
                 local view_detail = ""
@@ -9223,6 +9228,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         text = update_text,
                         callback = function()
                             UIManager:close(dialog)
+                            if refusedRow() then return end
                             -- Use cached source_mode for update/redo (same source)
                             configuration.features = configuration.features or {}
                             configuration.features._source_mode = cached.source_mode
@@ -9248,6 +9254,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     text = T(_("New %1…"), action_name),
                     callback = function()
                         UIManager:close(dialog)
+                        if refusedRow() then return end
                         showSourcePopup(action.context == "highlight" or action.context == "both")
                     end,
                 }})
@@ -9283,6 +9290,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     text = T(_("New %1…"), action_name),
                     callback = function()
                         UIManager:close(nc_dialog)
+                        if refusedRow() then return end
                         showSourcePopup(action.context == "highlight" or action.context == "both")
                     end,
                 }})

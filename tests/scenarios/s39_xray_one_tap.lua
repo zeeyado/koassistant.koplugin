@@ -2,11 +2,11 @@
 One tap to the X-Ray (B1048), on KOReader's own screens.
 
 A book with an X-Ray that reaches past the reader, a version at their place and the X-Ray of one
-section they are in. As shipped the X-Ray tile of Quick Actions opens the popup. The reader changes
-that where they meet it, in the popup's X-Ray Settings…: from then on the tile, the button in the
-input window and a gesture open the X-Ray itself. What the popup had is in the opened X-Ray's menu
-(☰): the Section X-Rays group with the sections, the version at the reader's place, and in Info where
-they are and what comes next. A long press on the tile still has the popup. A book with no X-Ray gets
+section they are in. As shipped the X-Ray tile of Quick Actions, the button in the input window and a
+gesture open the X-Ray itself. What the popup has is in the opened X-Ray's menu (☰): the Section
+X-Rays group with the sections, the version at the reader's place, and in Info where they are and what
+comes next. A long press on the tile has the popup, and X-Ray Settings…, where the reader makes the
+popup what a tap opens; closing the settings comes back to the long press. A book with no X-Ray gets
 the popup whatever is set.
 
 The rows themselves: tests/unit/test_xray_section_rows.lua; every case of the tap:
@@ -88,32 +88,9 @@ local function openMenu()
     UIManager:forceRePaint()
 end
 
--- ── As shipped ──────────────────────────────────────────────────────────────
+-- ── As shipped: one tap ─────────────────────────────────────────────────────
 tile()
-S.check(popupOnTop() and not xrayOnTop(), "as shipped the X-Ray tile opens the popup: " .. title():gsub("\n", " / "))
-S.check(title():find("You're at 30%%") ~= nil, "which says where the reader is")
-S.check(S.texts()[2] == "View earlier version (20%)", "the version at their place stands under View: " .. tostring(S.texts()[2]))
-S.tap("Section X-Rays (1)…")
-S.check(row("^View \"The flood\"") ~= nil and row("^View Section X%-Rays %(1%)") ~= nil
-    and row("^Generate Section X%-Ray") ~= nil and row("^Generate for a section range") ~= nil,
-    "and its Section X-Rays group: " .. table.concat(S.texts(), " | "))
-S.shot("popup_sections")
-S.tap("Back")
-S.check(popupOnTop(), "Back: the popup again")
-
--- ── Changed where the reader meets it ───────────────────────────────────────
-S.tap("X-Ray Settings…")
-S.check(row("^X%-Ray Button Opens: The Popup") ~= nil, "the panel says what the button opens: " .. table.concat(S.texts(), " | "))
-S.shot("panel")
-S.tap({ "^X%-Ray Button Opens" })
-S.tap({ "^The X%-Ray itself" })
-S.check(row("^X%-Ray Button Opens: The X%-Ray") ~= nil, "a pick shows in the panel at once")
-S.tap("Close")
-S.check(popupOnTop(), "and closing the panel comes back to the popup it was opened from")
-
--- ── One tap ─────────────────────────────────────────────────────────────────
-tile()
-S.check(xrayOnTop(), "a tap on the tile opens the X-Ray itself: " .. title())
+S.check(xrayOnTop(), "as shipped a tap on the tile opens the X-Ray itself: " .. title())
 S.shot("one_tap")
 S.closeAll()
 S.plugin:executeConfigurableAction("book", "xray")
@@ -163,12 +140,37 @@ openMenu()
 S.tap("View earlier version (20%)")
 S.check(xrayOnTop() and title():find("X%-Ray Version") ~= nil, "the version at the reader's place opens: " .. title())
 
--- ── A long press still has the popup ────────────────────────────────────────
+-- ── A long press has the popup and the settings ─────────────────────────────
 tile(true)
-S.check(S.find("Open the X-Ray popup…") ~= nil, "the tile's long press: " .. table.concat(S.texts(), " | "))
+S.check(S.find("Open the X-Ray popup…") ~= nil and S.find("X-Ray Settings…") ~= nil,
+    "the tile's long press: " .. table.concat(S.texts(), " | "))
 S.shot("long_press")
 S.tap("Open the X-Ray popup…")
 S.check(popupOnTop(), "opens the popup: " .. title():gsub("\n", " / "))
+S.check(title():find("You're at 30%%") ~= nil, "which says where the reader is")
+S.check(S.texts()[2] == "View earlier version (20%)", "the version at their place stands under View: " .. tostring(S.texts()[2]))
+S.tap("Section X-Rays (1)…")
+S.check(row("^View \"The flood\"") ~= nil and row("^View Section X%-Rays %(1%)") ~= nil
+    and row("^Generate Section X%-Ray") ~= nil and row("^Generate for a section range") ~= nil,
+    "and its Section X-Rays group: " .. table.concat(S.texts(), " | "))
+S.shot("popup_sections")
+S.tap("Back")
+S.check(popupOnTop(), "Back: the popup again")
+
+-- ── The popup in its place, picked in the long press's settings ─────────────
+tile(true)
+local held = table.concat(S.texts(), " | ")
+S.tap("X-Ray Settings…")
+S.check(row("^X%-Ray Button Opens: The X%-Ray") ~= nil, "the panel says what the button opens: " .. table.concat(S.texts(), " | "))
+S.shot("panel")
+S.tap({ "^X%-Ray Button Opens" })
+S.tap({ "^The popup" })
+S.check(row("^X%-Ray Button Opens: The Popup") ~= nil, "a pick shows in the panel at once")
+S.tap("Close")
+S.check(S.find("Open the X-Ray popup…") == nil and S.find("X-Ray Settings…") ~= nil and held:find("Open the X%-Ray popup") ~= nil,
+    "closing the panel comes back to the long press, which needs no way to the popup now: " .. table.concat(S.texts(), " | "))
+tile()
+S.check(popupOnTop() and not xrayOnTop(), "and the tile opens the popup")
 S.closeAll()
 
 -- ── A book with no X-Ray ────────────────────────────────────────────────────
@@ -186,15 +188,20 @@ S.closeAll()
 S.close()
 ui = S.open(file)
 S.settle()
+tile(true)
+S.check(S.find("Open the X-Ray popup…") == nil, "the popup is still what a tap opens")
+S.tap("X-Ray Settings…")
+S.tap("Close")
 tile()
+S.tap({ "^View X%-Ray" })
 openMenu()
 S.tap("X-Ray Settings…")
 S.tap({ "^X%-Ray Button Opens" })
-S.tap({ "^The popup" })
+S.tap({ "^The X%-Ray itself" })
 S.tap("Close")
 S.check(xrayOnTop(), "the X-Ray stays under its settings")
 tile()
-S.check(popupOnTop(), "and the tile opens the popup again")
+S.check(xrayOnTop(), "and the tile opens the X-Ray again")
 S.closeAll()
 
 S.finish()

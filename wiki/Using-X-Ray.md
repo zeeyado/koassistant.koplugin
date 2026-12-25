@@ -13,7 +13,7 @@ The X-Ray is saved with the book. Build it once, then update it as you read furt
 
 ## Before you start
 
-**The book's text is required.** X-Ray reads the book's text and nothing else: not your highlights, not your notes. It asks for it the first time; with the text set to Never it is refused, with a button to the screen that holds the value, or use X-Ray (Simple). If you set the text to Never after building an X-Ray, you can still view it but cannot update or rebuild it.
+**The book's text is required.** X-Ray reads the book's text and nothing else: not your highlights, not your notes. It asks for it the first time; with the text set to Never it is refused, with a button to the screen that holds the value, or use X-Ray (Simple). If you set the text to Never after building an X-Ray, a tap on X-Ray still opens it (looking at it sends nothing); updating or rebuilding it is refused.
 
 | Action | What it reads | Privacy setting |
 |---|---|---|
@@ -34,7 +34,9 @@ The rest of this page is about X-Ray.
 
 ### The X-Ray popup
 
-Tapping X-Ray opens its popup, whatever the coverage. Without an X-Ray it offers **Create X-Ray…**. With one, it leads with **View X-Ray** and puts the rest below:
+Once a book has an X-Ray, a tap on **X-Ray** opens the X-Ray itself: in the Quick Actions panel, in an input dialog and from a gesture. Everything else is in its [☰ menu](#the-browser-menu). A book with no X-Ray gets the X-Ray popup, where you create one.
+
+For the popup of a book that has an X-Ray, long-press **X-Ray** and tap **Open the X-Ray popup…**. If you want it at every tap, set **X-Ray Button Opens** to **The Popup** in the [X-Ray Settings panel](#the-x-ray-settings-panel), which the same long press opens (**X-Ray Settings…**). The popup leads with **View X-Ray** and puts the rest below:
 
 | Row | What it does |
 |---|---|
@@ -52,18 +54,16 @@ Tapping X-Ray opens its popup, whatever the coverage. Without an X-Ray it offers
 
 Rows with nothing to offer are left out, and a group holding a single row shows that row directly. While a build or a background update runs, its progress row (tap to cancel) takes the update row's place, and a checkpoint build has **Show build progress…** under it, which brings the build's window back. The title adds your position and what is waiting ("You're at 34%. The next checkpoint (40%) is already built and installs when you reach it."), and "Last auto-update failed" with the reason after a background update failed. The popup redraws itself while it is open.
 
-**Straight to the X-Ray.** To have a tap open the X-Ray itself, set **X-Ray Button Opens** to **The X-Ray** in the [X-Ray Settings panel](#the-x-ray-settings-panel). It holds for the Quick Actions panel, the button in an input dialog and a gesture. The popup's rows are then in the opened X-Ray's [☰ menu](#the-browser-menu), and a long press on the button offers **Open the X-Ray popup…**. A book with no X-Ray still gets the popup, where you create one.
-
 Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…** (for the open book, once turned on in Settings → Advanced: [Story guides from BookOrbit](#story-guides-from-bookorbit)), the Section X-Rays group, a Versions group when archived versions or checkpoints exist, and **X-Ray Settings…**.
 
 ### The X-Ray Settings panel
 
-**X-Ray Settings…** is a row of the X-Ray popup, of the X-Ray browser's ☰ menu on every page, and of the gear menu on an entry's page. Each opens the same short panel:
+**X-Ray Settings…** is a row of the X-Ray browser's ☰ menu on every page, of the gear menu on an entry's page, of the X-Ray popup, and of the menu a long press on **X-Ray** opens. Each opens the same short panel:
 
 - **Automatic X-Ray: …** for this book ([Automatic X-Ray](#automatic-x-ray): Follow global, On or Off; shown for an open EPUB or other flowing book).
 - **Spoiler protection: …** for this book.
 - **X-Ray updates: …** for this book: which built version the X-Ray shows as checkpoints are built, **Newest first** or **Follow my position** ([Checkpoints](#checkpoints)). While spoiler protection is on the row reads **Follow my position (protected)**: protection decides, and your own pick is kept for when it is off.
-- **X-Ray Button Opens: …**, for all books: what a tap on X-Ray opens once the book has one, **The Popup** (as shipped) or **The X-Ray** itself ([The X-Ray popup](#the-x-ray-popup)).
+- **X-Ray Button Opens: …**, for all books: what a tap on X-Ray opens once the book has one, **The X-Ray** itself (as shipped) or **The Popup** ([The X-Ray popup](#the-x-ray-popup)).
 - **Entry Lists: …** and **Chapter Appearances Rows: …**: how the browser's lists look, for all books.
 - **Marking & lookup…**: this book's [marking and lookup settings](#marking-and-lookup-settings).
 - **This Book's X-Ray…**: Book Settings → X-Ray (the same rows and the rest: checkpoint spacing, how far to build, what a new X-Ray contains).

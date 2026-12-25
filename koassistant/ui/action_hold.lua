@@ -455,8 +455,8 @@ function ActionHold.show(plugin, action, opts)
         end
         if #row > 0 then table.insert(buttons, row) end
     end
-    -- Where a tap opens the book's X-Ray itself (Settings, X-Ray, X-Ray
-    -- Button Opens), its popup stays one long press away
+    -- Where a tap opens the book's X-Ray itself (as shipped: Settings, X-Ray,
+    -- X-Ray Button Opens), its popup stays one long press away
     if opts.run and action.cache_as_xray and plugin._xrayTapOpens and plugin:_xrayTapOpens() then
         table.insert(buttons, { { text = _("Open the X-Ray popup…"), callback = function()
             UIManager:close(dialog)
@@ -500,7 +500,10 @@ function ActionHold.show(plugin, action, opts)
             end,
         })
     end
-    if #buttons > 0 and (#manage > 0 or source) then
+    -- The X-Ray's settings: the panel its popup and its own menu open too.
+    -- Closing it comes back here
+    local xray_settings = action.cache_as_xray and plugin.showFeaturePanel ~= nil
+    if #buttons > 0 and (#manage > 0 or source or xray_settings) then
         -- KOReader's group separator (an empty row, as in the file browser's
         -- long-press dialog): what runs now above, what changes the action below
         table.insert(buttons, {})
@@ -515,6 +518,14 @@ function ActionHold.show(plugin, action, opts)
         table.insert(buttons, { { text = source.always.text, callback = function()
             UIManager:close(dialog)
             source.always.callback()
+        end } })
+    end
+    if xray_settings then
+        table.insert(buttons, { { text = _("X-Ray Settings…"), callback = function()
+            UIManager:close(dialog)
+            plugin:showFeaturePanel("xray_settings_menu", { file = opts.book_file, on_close = function()
+                ActionHold.show(plugin, action, opts)
+            end })
         end } })
     end
     while i <= #manage do

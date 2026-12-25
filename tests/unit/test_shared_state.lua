@@ -355,7 +355,7 @@ TestRunner:test("a file-browser action runs on a scrubbed copy about its own boo
     local plugin = setmetatable({
         ui = nil,
         ensureInitialized = function() end, updateConfigFromSettings = function() end,
-        _checkRequirements = function() return false end,
+        _doorRefuses = function() return false end,
         action_service = { getAction = function(_s, _ctx, id) return { id = id, context = "book" } end },
     }, { __index = AskGPT })
     plugin:executeFileBrowserAction(OTHER_BOOK, "Other", "Someone", {}, "book_info")

@@ -559,7 +559,15 @@ function XrayRows.sectionRows(ctx)
         local function action()
             return ctx.action or (plugin.action_service and plugin.action_service:getAction("book", "xray"))
         end
+        -- (both read the book's text: refused here where that is on Never)
+        local function refused()
+            local act = action()
+            local rv = opts.run_variant
+            return act and plugin._checkRequirements
+                and plugin:_checkRequirements(act, file, rv and rv.provider or nil)
+        end
         add(_("Generate Section X-Ray…"), function()
+            if refused() then return end
             retire()
             plugin:_showSectionPicker(action(), {
                 run_variant = opts.run_variant, from_window = opts.from_window, on_cancel = ctx.back,
@@ -567,6 +575,7 @@ function XrayRows.sectionRows(ctx)
         end)
         if #require("koassistant.request.context_extractor").contents(plugin.ui) > 0 then
             add(_("Generate for a section range…"), function()
+                if refused() then return end
                 retire()
                 plugin:_showSectionRangePicker(action(), opts.run_variant, ctx.back, opts.from_window)
             end)

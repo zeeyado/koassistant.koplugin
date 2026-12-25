@@ -1869,7 +1869,7 @@ Do not use emojis. {hallucination_nudge}]],
         enable_web_search = false,
         doi_web_override = true,  -- When DOI: follow global setting instead of forcing off
         text = _("X-Ray"),
-        description = _("Builds a structured reference guide (characters, themes, locations, timeline) up to your current reading position, from the book text alone. Completely spoiler-free. Updates incrementally as you read further. Can also target a specific section from the table of contents."),
+        description = _("A guide to the book's people, places and ideas up to your page, made from its text."),
         context = "book",
         requires = {"book_text"},       -- Block if text extraction is off
         blocked_hint = _("Or use X-Ray (Simple) for an overview based on AI knowledge."),

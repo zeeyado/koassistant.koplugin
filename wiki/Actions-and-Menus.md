@@ -83,6 +83,7 @@ The action's own settings still apply: an action that turns reasoning off, or al
 
 - **Add to …** or **Remove from …**, naming this menu: "the highlight menu", "the dictionary popup", "Quick Actions", "this input dialog", "the file browser menu" or "the selection menu".
 - **Source: … ▾**, for Explain in Context, Analyze in Context and Thematic Connection: what a tap takes of the text, for this book or for all books. **Ask every time**, as shipped, opens their popup; the others run at once ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)).
+- **X-Ray Settings…**, for X-Ray alone: [its settings panel](Using-X-Ray#the-x-ray-settings-panel). Closing the panel comes back to this menu.
 - **Edit…** opens the settings editor of a built-in action, or the full editor of your own. For an action from `custom_actions.lua` it reads **Edit (custom_actions.lua)…** and reminds you to edit the file.
 - **More…** holds **Other placements…** (the action's details screen, with every placement button), **Duplicate as custom action…** (not for X-Ray, whose result needs the X-Ray browser), and **Reset to default** for a built-in you have changed. When only one of these applies, it shows directly instead.
 
