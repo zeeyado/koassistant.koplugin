@@ -1516,10 +1516,7 @@ TestRunner:test("xrayFormHint: every pick says what it gives, in at most three l
     truthy(whole:find("cheapest", 1, true) ~= nil and whole:find("ending", 1, true) ~= nil,
         "the whole book in one request: the cheapest, and it holds the ending")
     truthy(hint({ coverage = "position" }):find("update it later", 1, true) ~= nil, "up to the position: it can be updated later")
-    truthy(hint({ coverage = "position" }):find("automatically", 1, true) ~= nil
-        and hint({ coverage = "position", by_hand = true }):find("update it later", 1, true) ~= nil
-        and not hint({ coverage = "position", by_hand = true }):find("automatically", 1, true),
-        "and nothing promises that it updates by itself where nothing does (a PDF, B956)")
+    truthy(hint({ coverage = "position" }):find("automatically", 1, true) ~= nil, "in both ways")
     local now = hint({ delivery = "checkpoints", coverage = "whole" })
     truthy(now:find("more requests", 1, true) ~= nil and now:find("minor names", 1, true) ~= nil
         and now:find("each a version up to its own position", 1, true) ~= nil, "checkpoints now: what they are, what they find, what they cost")

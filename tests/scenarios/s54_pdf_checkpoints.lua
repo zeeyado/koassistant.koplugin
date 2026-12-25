@@ -5,13 +5,13 @@ Until then only an EPUB's X-Ray could be built in checkpoints, resumed, bounded 
 updated behind the page. The books here are invented, and every page says its number, so what a step
 read is told from its request.
 
-  1. The form: the ways to build a PDF's X-Ray and the one that is picked, with Automatic X-Ray on
-     for all books too. Nothing on a PDF comes by itself yet, so nothing there says it does.
+  1. The form: the ways to build a PDF's X-Ray and the one that is picked, as for an EPUB. (What
+     Automatic X-Ray builds by itself there: s62.)
   2. The build: each step reads the pages after the ones the step before it read, none twice and none
      left out; the contents that go with it name the chapters up to there. Cancelled at its third
      step, resumed from the X-Ray's popup and from the open X-Ray's menu.
   3. A checkpoint ahead of the reader is installed as they pass it, page by page and in the
-     continuous view. Nothing is asked for meanwhile, Automatic X-Ray on or not.
+     continuous view. Nothing is asked for meanwhile.
   4. An update behind the page and one in its window: the pages since the X-Ray's last one.
   5. "To the end of a section…", in checkpoints and in one request.
   6. A PDF without a table of contents: "Up to a page…".
@@ -209,19 +209,22 @@ goTo(8)
 W.features({ xray_auto_update = true })
 popup()
 S.note("the X-Ray's popup: " .. table.concat(S.texts(), " | "))
-S.check(not row("[Aa]utomatic"), "Automatic X-Ray on for all books: a PDF's popup has nothing to say of it")
+S.check(not row("[Aa]utomatic"), "Automatic X-Ray on for all books: a PDF without an X-Ray is left alone")
 S.shot("popup")
 S.tap("Create X-Ray…")
 S.note("the form: " .. table.concat(S.texts(), " | "))
 S.check(row("^In checkpoints, now %(%d+ steps%)$") ~= nil, "a PDF's X-Ray can be built in checkpoints: "
     .. tostring(row("^In checkpoints, now")))
-S.check(picked("^In checkpoints, now") ~= nil and picked("^The whole book") ~= nil,
-    "that is what is picked for a long one, as for an EPUB")
+S.check(picked("^In checkpoints, as I read %(already on; start now%)$") ~= nil and picked("^The whole book") ~= nil,
+    "as I read is what is picked for a long one under spoiler protection, as for an EPUB")
 S.check(row("^To the end of a section…$") ~= nil and row("^In one request, in background$") ~= nil,
     "up to a section's end and one request behind the page are there too")
-S.check(row("as I read") == nil, "and nothing says that it comes as you read")
 S.check(row("^Spacing: every 20%%") ~= nil, "with the spacing of the checkpoints: " .. tostring(row("^Spacing")))
 S.shot("form")
+W.features({ xray_auto_update = false }) -- (from here on everything is started by hand)
+S.plugin:_refreshXrayAutoState()
+form()
+S.tap({ "^In checkpoints, now" })
 
 -- ── 2. The build ────────────────────────────────────────────────────────────
 local steps_said = tonumber(row("^In checkpoints, now"):match("(%d+) steps"))
@@ -265,7 +268,7 @@ local resume = row("^Resume building checkpoints")
 S.check(resume == string.format("Resume building checkpoints (from %d%%, stopped: cancelled)…", math.floor(pages[2] / PAGES * 100 + 0.5))
     or resume == string.format("Resume building checkpoints (from %d%%)…", math.floor(pages[2] / PAGES * 100 + 0.5)),
     "the popup offers to go on: " .. tostring(resume))
-S.check(row("paused") == nil, "and says nothing of a pause, since nothing here builds by itself")
+S.check(row("paused") == nil, "and says nothing of a pause, with Automatic X-Ray off")
 S.shot("resume")
 S.tap({ "^Resume building checkpoints" })
 S.check(title():find("Resume building X%-Ray checkpoints%?") ~= nil, "it asks first: " .. title())

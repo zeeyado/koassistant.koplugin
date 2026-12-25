@@ -6899,7 +6899,7 @@ end
 
 -- The X-Ray panel's own rows, around the Settings screen's (how the lists
 -- look). First the switches of the book the panel was opened for: Automatic
--- X-Ray (for the open book alone, and one it does something for, as at its
+-- X-Ray (for the open book alone, as at its
 -- other doors), spoiler protection, and X-Ray updates (which built version the
 -- X-Ray shows), each with its value and its own picker. Last the
 -- doors to what has a screen of its own: the marks and lookups, and the
@@ -6916,7 +6916,7 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
   if not ds then return rows end
   local features = self.settings:readSetting("features") or {}
   local open_here = doc and doc.file and SafeDocSettings.samePath(doc.file, file)
-  if open_here and require("koassistant.xray.xray_auto").buildsByItself(doc) then
+  if open_here then
     rows[#rows + 1] = { top = true, {
       text = T(_("Automatic X-Ray: %1"), BookSettings.xrayAutoLabel(ds, features)),
       callback = function()
@@ -12472,8 +12472,6 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
   local progress = ContextExtractor:new(self.ui):getReadingProgress()
   local decimal = progress and tonumber(progress.decimal) or 0
   local features = self.settings:readSetting("features") or {}
-  -- (checkpoints are any open book's; what comes as the reader reads is not)
-  local by_itself = XrayAuto.buildsByItself(doc)
   local total_pages = doc:getPageCount() or 0
   local BookSettings = require("koassistant.books.book_settings")
   local auto_on = XrayAuto.automaticOn(doc, self.ui.doc_settings, features)
@@ -12597,7 +12595,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
   -- gate doubles as the length threshold: short docs stay on one request.
   if stepsFor() >= 4 then
     cr.delivery = "checkpoints"
-    local sp = by_itself and BookSettings.resolveSpoilerPosture(self.ui.doc_settings, features)
+    local sp = BookSettings.resolveSpoilerPosture(self.ui.doc_settings, features)
     if sp and sp.protected and not followIdle() then
       cr.delivery = "follow"
     end
@@ -12961,7 +12959,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
           or T(_("In checkpoints, now (%1 steps)"), shown),
         provider = "checkpoints", checked = cr.delivery == "checkpoints" } }
     end
-    if by_itself and (cr.coverage == "whole" or cr.coverage == "target") then
+    if cr.coverage == "whole" or cr.coverage == "target" then
       -- The idle state row stays SELECTABLE and black (round 12 device: a
       -- grayed radio still took the tap, and its gray bled into the gray
       -- hint below it) — selecting it disables the commit button instead,
@@ -13015,7 +13013,6 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       built_ahead_pct = (mode == "extend" and not pick_rebuild and cr.coverage == "position"
         and (base_progress or 0) > decimal + 0.005)
         and math.floor((base_progress or 0) * 100 + 0.5) or nil,
-      by_hand = not by_itself,
     })
     table.insert(vgroup, VerticalSpan:new{ width = Size.padding.small })
     table.insert(vgroup, TextBoxWidget:new{
@@ -13385,7 +13382,7 @@ end
 function AskGPT:_xrayEstablishmentSteps(opts)
   local XrayAuto = require("koassistant.xray.xray_auto")
   if not self.ui or not self.ui.document or not self.ui.document.file
-      or not self.ui.doc_settings or not XrayAuto.buildsByItself(self.ui.document) then return nil end
+      or not self.ui.doc_settings or not XrayAuto.buildsCheckpoints(self.ui.document) then return nil end
   local ActionCache = require("koassistant.artifacts.action_cache")
   local XrayParser = require("koassistant.xray.xray_parser")
   local BookSettings = require("koassistant.books.book_settings")
@@ -13573,11 +13570,10 @@ end
 --- itself held then, a group's marker included (Cancel puts it back unless the
 --- book was already "on"), `after` = the picker's deferred surface reopen.
 --- Returns true when it took the pick over (the caller must not reopen its
---- surface itself), false when there is nothing to run here (no open book, or
---- one that nothing is built for by itself).
+--- surface itself), false when there is nothing to run here (no open book).
 function AskGPT:_onXrayAutoTurnedOn(prev, after, held)
   if not self.ui or not self.ui.document or not self.ui.document.file
-      or not require("koassistant.xray.xray_auto").buildsByItself(self.ui.document) then return false end
+      or not require("koassistant.xray.xray_auto").buildsCheckpoints(self.ui.document) then return false end
   local self_ref = self
   local o = { after = after }
   if prev ~= "on" then
@@ -16158,7 +16154,7 @@ function AskGPT:_fireXrayAutoCheckpoints(opts)
   local XrayAuto = require("koassistant.xray.xray_auto")
   if XrayAuto.ladderBuild() or XrayAuto.isInFlight() then return end
   if not self.ui or not self.ui.document or not self.ui.document.file
-      or not self.ui.doc_settings or not XrayAuto.buildsByItself(self.ui.document) then return end
+      or not self.ui.doc_settings or not XrayAuto.buildsCheckpoints(self.ui.document) then return end
   local file = self.ui.document.file
   -- Round 22 (D3): an explicit user cancel pauses unattended fires for this
   -- book this session; any explicit engine start clears the pause
@@ -16275,7 +16271,7 @@ function AskGPT:_fireXrayAutoCheckpoints(opts)
   -- next point (B353)
   XrayAuto.beginLadderBuild(file, rungs, labels,
     { intro = plan_intro, has_intro = not chain_rebuild and work.has_intro or nil,
-      silent = not (opts and opts.notify), rebuild = chain_rebuild,
+      silent = not (opts and opts.notify), rebuild = chain_rebuild, goes_on = plan_base ~= nil,
       grid = grid, grid_labels = grid_labels })
   self:_fireXrayLadderRung()
 end
@@ -17395,6 +17391,7 @@ function AskGPT:_startXrayLadderBuild(build_opts)
       XrayAuto.clearAutoSuppression(file)
       XrayAuto.beginLadderBuild(file, rungs, rung_labels,
         { intro = plan_intro, has_intro = has_intro, rebuild = chain_rebuild, one_shot = one_shot,
+          goes_on = base_progress ~= nil,
           to_position = build_opts and build_opts.to_position or nil,
           -- a run option (B345) rides a one-shot build only; chains keep the default
           run_variant = one_shot and build_opts and build_opts.run_variant or nil,
@@ -17715,11 +17712,24 @@ function AskGPT:_fireXrayLadderRung()
         -- request ran on (meta.config, Dialogs headlessResult).
         local nothing_built = type(meta_or_err) == "table" and type(meta_or_err.config) == "table"
           and meta_or_err.config._xray_nothing_built
-        if nothing_built and create_mode and XrayAuto.skipFrontMatterStep() then
+        -- A step whose pages hold no text at all (a scanned part, plates; B956)
+        -- was not sent. It is skipped too, also by a chain that goes on from a
+        -- checkpoint: the same stretch would stop every later build
+        local no_text = type(meta_or_err) == "string"
+          and XrayAuto.classifyStopReason(meta_or_err) == "no_text"
+        if (no_text or nothing_built and create_mode)
+            and XrayAuto.skipFrontMatterStep(no_text and not create_mode) then
           cur.retried = nil
           -- what is left may begin ahead of the reader now
-          XrayAuto.introAfterSkip(self_ref:_readingPlace(), self_ref:_xrayFollowsPlace())
-          logger.dbg("KOAssistant: ladder step", cur.step or cur.idx, "built nothing from its text, skipped")
+          if create_mode then XrayAuto.introAfterSkip(self_ref:_readingPlace(), self_ref:_xrayFollowsPlace()) end
+          if no_text then
+            -- (the first request is still to come, and with it the question before a large one)
+            if (cur.step or 1) == 1 then cur.size_checked = nil end
+            self_ref:_sayXrayBuildStep(T(_("No readable text in this part (to %1%). Reading on…"),
+              math.floor(target * 100 + 0.5)), cur.silent and features.xray_auto_notify ~= true)
+          end
+          logger.dbg("KOAssistant: ladder step", cur.step or cur.idx,
+            no_text and "has no text, skipped" or "built nothing from its text, skipped")
           UIManager:scheduleIn(1, function() self_ref:_fireXrayLadderRung() end)
           return
         end
@@ -18267,7 +18277,9 @@ function AskGPT:_xrayStopText(build, kind, err)
   local why = self:_xrayStopDetails(kind, err)
   local reason = not why and self:_xrayStopReasonLabel(kind) or nil
   local text
-  if build.single_step then
+  if build.single_step and build.goes_on then
+    text = reason and T(_("The X-Ray was not updated (%1)."), reason) or _("The X-Ray was not updated.")
+  elseif build.single_step then
     text = reason and T(_("The X-Ray was not generated (%1)."), reason) or _("The X-Ray was not generated.")
   else
     local at, total = build.step or build.idx, build.total
@@ -18400,12 +18412,12 @@ function AskGPT:_xrayStopReasonLabel(kind)
   if kind == "too_large" then return _("request too large") end
   if kind == "aborted" then return _("nothing was sent") end
   -- B335: the step's pages hold no text (nothing was sent either)
-  if kind == "no_text" then return _("no readable text in this part") end
+  if kind == "no_text" then return _("no readable text") end
   -- ... or more than one of the reader's limits lets through
   if kind == "over_limit" then return _("over your text limit") end
   -- B353/B378: the model built nothing from the goal's text (at a book's
   -- start, front matter), or the skips ran out
-  if kind == "nothing_built" then return _("nothing to build from so far") end
+  if kind == "nothing_built" then return _("nothing to build from") end
   -- B362: the answer ran past its length limit (the model's, or a per-minute
   -- plan's cap on this request)
   if kind == "cut_off" then return _("answer cut off at its length limit") end

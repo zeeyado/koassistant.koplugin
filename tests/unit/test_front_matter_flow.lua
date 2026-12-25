@@ -153,7 +153,7 @@ end)
 print("\n  [the checkpoint step skips a step the model built nothing from]")
 
 TestRunner:test("the step's own read finds the mark in the real hand-off", function()
-    local read = readerFrom(main_src, "local nothing_built = (.-)\n%s*if nothing_built and create_mode",
+    local read = readerFrom(main_src, "local nothing_built = (.-)\n%s*%-%- A step whose pages hold no text",
         "meta_or_err", "main.lua nothing_built")
     local _text, meta = Dialogs._headlessResult(history("No X-Ray was built"), { [MARK] = true })
     TestRunner:assertTrue(read(meta), "marked: skip")
@@ -165,8 +165,8 @@ end)
 
 TestRunner:test("and the skip is what it does with it", function()
     TestRunner:assertTrue(main_src:find(
-        "if nothing_built and create_mode and XrayAuto.skipFrontMatterStep() then", 1, true),
-        "create-mode steps skip on the mark")
+        "if (no_text or nothing_built and create_mode)\n            and XrayAuto.skipFrontMatterStep(no_text and not create_mode) then", 1, true),
+        "create-mode steps skip on the mark, and every step on pages without text")
     -- A step it cannot skip stops with a reason the popup names
     local stop = main_src:match('local err_text = %(nothing_built and "([^"]+)"%)')
     TestRunner:assertEqual(require("koassistant.xray.xray_auto").classifyStopReason(stop), "nothing_built",

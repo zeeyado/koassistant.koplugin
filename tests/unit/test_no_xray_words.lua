@@ -163,7 +163,7 @@ TestRunner:test("a stop says why, and what works, under its one line", function(
     TestRunner:assertEqual(said("timeout"), "Checkpoint build stopped at 2 of 7 (request timed out).", "every other stop as it was")
     TestRunner:assertEqual(said("other", "odd"), "Checkpoint build stopped at 2 of 7.")
     -- the rows of the popup have a clause for each
-    for kind, clause in pairs({ no_text = "no readable text in this part", over_limit = "over your text limit" }) do
+    for kind, clause in pairs({ no_text = "no readable text", over_limit = "over your text limit" }) do
         TestRunner:assertEqual(p:_xrayStopReasonLabel(kind), clause)
     end
 end)

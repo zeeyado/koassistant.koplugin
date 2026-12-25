@@ -166,8 +166,8 @@ S.tap({ "^Up to my current position .*from scratch$" })
 S.shot("form")
 do
     local words = table.concat(wordsIn(S.top()), " ")
-    S.check(words:find("You can update it later as you read on. The current X-Ray is kept", 1, true) ~= nil,
-        "the form says that it can be updated later, and not that it updates by itself")
+    S.check(words:find("You can update it later as you read on, by hand or automatically. The current X-Ray is kept", 1, true) ~= nil,
+        "the form says that it can be updated later, by hand or by itself")
 end
 S.tap("Rebuild")
 S.settle()

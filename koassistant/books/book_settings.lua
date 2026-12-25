@@ -465,8 +465,7 @@ end
 ---   rebuild = boolean (the pick makes a new X-Ray in place of the one that
 ---   is there: one true sentence, and the rebuild's confirm says whether the
 ---   old one is archived), built_ahead_pct = number|nil (a checkpoint already
----   built past the position), by_hand = boolean (nothing updates this book's
----   X-Ray by itself: XrayAuto.buildsByItself) }
+---   built past the position) }
 --- @return string
 function BookSettings.xrayFormHint(pick)
     local hint
@@ -494,9 +493,7 @@ function BookSettings.xrayFormHint(pick)
     elseif pick.coverage == "whole" then
         hint = _("The whole book in one request: the cheapest way, and every entry is written with the whole book in view. It covers the ending too.")
     elseif pick.coverage == "position" then
-        hint = pick.by_hand
-            and _("Reads up to your position in one request: the cheapest way. You can update it later as you read on.")
-            or _("Reads up to your position in one request: the cheapest way. You can update it later as you read on, by hand or automatically.")
+        hint = _("Reads up to your position in one request: the cheapest way. You can update it later as you read on, by hand or automatically.")
     else
         hint = _("Reads up to there in one background request. You can update it later as you read on.")
     end
@@ -1948,11 +1945,8 @@ function BookSettings.showDomainResearch(opts)
 end
 
 --- Page-based (PDF/DJVU) detection that works with or without an open document.
---- Automatic X-Ray's machinery is flowing-only, so its row and picker label the
---- setting as having no effect on such books — label, never gray (§5): the
---- stored value stays visible and editable. The open document answers for
---- itself alone: a screen about another book (the Book Hub's, a list's) is
---- answered by that book's own format.
+--- The open document answers for itself alone: a screen about another book (the
+--- Book Hub's, a list's) is answered by that book's own format.
 local function isPageBased(ui, document_path)
     local doc = ui and ui.document
     if doc and doc.info and (not document_path
@@ -2029,10 +2023,7 @@ function BookSettings.showXrayAutoPicker(opts)
                 _("Automatic X-Ray (this group)"), _("Automatic X-Ray (this folder)")) .. "\n"
             .. (for_book
                 and _("On: build this book's X-Ray automatically as you read, in checkpoints, always keeping the next one ready ahead of you (background API calls; WiFi + text-extraction consent required).")
-                or _("On: every book here builds its X-Ray as you read it, in checkpoints (background API calls; WiFi + text-extraction consent required). A book without an X-Ray asks before the first one is built; one that has an X-Ray goes on with it."))
-            .. (for_book and isPageBased(opts.ui, opts.document_path)
-                and ("\n" .. _("This book is page-based (PDF/DJVU): automatic X-Ray only runs on flowing books (EPUB), so this setting has no effect here."))
-                or ""),
+                or _("On: every book here builds its X-Ray as you read it, in checkpoints (background API calls; WiFi + text-extraction consent required). A book without an X-Ray asks before the first one is built; one that has an X-Ray goes on with it.")),
         buttons = rows,
         tap_close_callback = function() if opts.on_cancel then opts.on_cancel() end end,
     }
@@ -4719,11 +4710,9 @@ function BookSettings.showXrayConfig(opts)
     local buttons = {}
 
     -- Tri-state Automatic X-Ray (§7 P1): On = create + update + promotion for
-    -- this book, standalone — no global master required. Page-based books get
-    -- the honest no-effect marker (auto is flowing-only) instead of a gray row.
+    -- this book, standalone — no global master required.
     table.insert(buttons, {{ text = T(_("Automatic X-Ray: %1"),
-            BookSettings.xrayAutoLabel(doc_settings, features))
-            .. (isPageBased(ui, opts.document_path) and (" " .. _("(no effect: page-based book)")) or ""),
+            BookSettings.xrayAutoLabel(doc_settings, features)),
         callback = function()
             closeDialog()
             BookSettings.showXrayAutoPicker({

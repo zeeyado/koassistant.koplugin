@@ -995,34 +995,24 @@ end
 -- time, plugin-wide.
 local ladder_build = nil  -- { file, rungs = {targets}, idx, total, cancel_requested }
 
---- Can this book's X-Ray be built in checkpoints? Every open book's can, a PDF's and a DjVu's as
---- well (B956). THE answer for a start, and for every button and sentence that offers checkpoints,
---- a build's Resume or an update behind the page. Pure.
+--- Can this book's X-Ray be built in checkpoints, started by hand or by itself as the reader
+--- reads (Automatic X-Ray)? Every open book's can, a PDF's and a DjVu's as well (B956). THE answer
+--- for a start, and for every button and sentence that offers checkpoints, a build's Resume or an
+--- update behind the page. Pure.
 --- @param document table|nil KOReader's open document
 --- @return boolean
 function XrayAuto.buildsCheckpoints(document)
   return document ~= nil and document.info ~= nil
 end
 
---- Does anything build this book's X-Ray by itself as the reader reads (Automatic X-Ray)? Not a
---- page-based book's (PDF, DjVu, a comic): nobody has looked yet whether its text is what its pages
---- say (B020). What the reader starts by hand, and the checkpoints that come in as they read on,
---- ask buildsCheckpoints. Pure.
---- @param document table|nil KOReader's open document
---- @return boolean
-function XrayAuto.buildsByItself(document)
-  local info = document and document.info
-  return info ~= nil and not info.has_pages
-end
-
 --- Whether Automatic X-Ray is at work for the open book: its setting (BookSettings.resolveXrayAuto,
---- the setting alone) on a book it does anything for. THE reader of the two together.
+--- the setting alone) on a book it can build for. THE reader of the two together.
 --- @param document table|nil KOReader's open document
 --- @param doc_settings table|nil the book's settings
 --- @param features table|nil
 --- @return boolean on, boolean create_allowed
 function XrayAuto.automaticOn(document, doc_settings, features)
-  if not doc_settings or not XrayAuto.buildsByItself(document) then return false, false end
+  if not doc_settings or not XrayAuto.buildsCheckpoints(document) then return false, false end
   local on, create_allowed = require("koassistant.books.book_settings").resolveXrayAuto(doc_settings, features)
   return on, create_allowed
 end
@@ -1096,6 +1086,8 @@ function XrayAuto.beginLadderBuild(file, rungs, labels, opts)
     has_intro = (opts and (opts.intro or opts.has_intro)) or nil,
     silent = (opts and opts.silent) or nil,
     rebuild = (opts and opts.rebuild) or nil,
+    -- It brings an X-Ray further that is there (never a rebuild): its stop says so
+    goes_on = (opts and opts.goes_on) or nil,
     -- 2026-08-15: a commissioned one-shot installs its goal rung at completion
     -- regardless of the promotion posture (the user explicitly asked for that
     -- coverage) — the completion handler keys off this flag
@@ -1159,14 +1151,19 @@ XrayAuto.FRONT_MATTER_SKIPS = 3   -- B353: skips per chain (each one is a paid r
 --- grid (a follow chain), else it cannot skip: a build's goal with nothing to
 --- build from stays that way. False too past FRONT_MATTER_MAX or
 --- FRONT_MATTER_SKIPS.
+--- A step that goes on from a checkpoint and whose pages hold no text at all
+--- (plates, a scanned part; B956) is skipped the same way: the next one begins
+--- where it began and reads further. Nothing was sent for it, so only the end
+--- of the plan stops that.
+--- @param goes_on boolean|nil such a step
 --- @return boolean skipped
-function XrayAuto.skipFrontMatterStep()
+function XrayAuto.skipFrontMatterStep(goes_on)
   local b = ladder_build
   if not b then return false end
   local idx = b.idx
   local dropped = b.rungs[idx]
-  if not dropped or dropped >= XrayAuto.FRONT_MATTER_MAX
-      or (b.front_matter_skips or 0) >= XrayAuto.FRONT_MATTER_SKIPS then
+  if not dropped or (not goes_on and (dropped >= XrayAuto.FRONT_MATTER_MAX
+      or (b.front_matter_skips or 0) >= XrayAuto.FRONT_MATTER_SKIPS)) then
     return false
   end
   local next_gi
@@ -1188,7 +1185,7 @@ function XrayAuto.skipFrontMatterStep()
   else
     b.total = b.total - 1
   end
-  b.front_matter_skips = (b.front_matter_skips or 0) + 1
+  if not goes_on then b.front_matter_skips = (b.front_matter_skips or 0) + 1 end
   changed()
   return true
 end
@@ -1352,12 +1349,13 @@ end
 -- B362: the stops the same step would hit again (the answer cut off at its
 -- length limit, a request too large for the model or the plan, the account's
 -- credit, a step held for review as too large, one whose text the reader's own
--- limit would cut). With automatic building on, the next page turn after the
+-- limit would cut, no text and nothing to build from in all that is left to
+-- skip to: a scan). With automatic building on, the next page turn after the
 -- cooldown planned that step again and paid for the same failure each time;
 -- such a stop pauses it for the book until the reader acts (the popup's Resume
 -- row, any explicit start).
 local PAUSING_STOPS = { cut_off = true, too_large = true, billing = true, step_too_large = true,
-  over_limit = true }
+  over_limit = true, no_text = true, nothing_built = true }
 
 --- @param kind string|nil a stop kind (classifyStopReason, or "step_too_large")
 --- @return boolean

@@ -4,15 +4,18 @@ A PDF whose text cannot be read, and what is said wherever no X-Ray comes (B956 
 A PDF can look as it should and give KOReader no letters: its font does not say which letters its
 signs are. Such a page was sent as a page of "no letter known" signs, and paid for. Now it counts as
 a page without text. The book here has 40 pages: 1 to 16 and 25 to 40 are as they should be, 17 to
-24 have no letters. Two others: one without a letter anywhere, and a scan.
+24 have no letters. Three others: one whose letters end at page 16, one without a letter anywhere,
+and a scan.
 
   1. Before a request: an X-Ray of a text that is not there is not sent, and there is nothing to
      send anyway; a Recap may be, and asks. A page to translate has its own words.
-  2. A build in checkpoints on such a book: it stops before anything is sent, with what works.
+  2. A build in checkpoints: on a book without a letter it stops before anything is sent, with what
+     works; where the letters end it stops as well, and a stretch without them is passed over.
   3. An answer that says the text is unusable: our words stand where the AI's stood, and nothing is
      saved, in the window and behind the page; in an EPUB they say nothing of a damaged file.
   4. A step whose text is over the reader's Max Pages: the notice names the limit, opens its
-     setting and waits under it; Resume goes on with that very step.
+     setting and waits under it; Resume goes on with that very step, and past the pages without
+     letters.
   5. An update: of the pages without letters nothing is sent, in the window and behind the page
      (which said nothing at all), and one over the limit names it.
   6. A section's X-Ray: an answer that is none leaves the one that is there.
@@ -67,6 +70,8 @@ end
 local CHAPTERS = { { "The Ferry", 1 }, { "The Flood", 17 }, { "The Ledger", 25 } }
 local half = PagedBooks.pdf(S.BOOKS .. "/half_ledger.pdf", { title = "The Ferry Ledger", toc = CHAPTERS,
     pages = pagesOf(function(n) return n > 16 and n < 25 end) })
+local front = PagedBooks.pdf(S.BOOKS .. "/front_ledger.pdf", { title = "The Front Ledger", toc = CHAPTERS,
+    pages = pagesOf(function(n) return n > 16 end) })
 local lost = PagedBooks.pdf(S.BOOKS .. "/lost_ledger.pdf", { title = "The Lost Ledger", toc = CHAPTERS,
     pages = pagesOf(function() return true end) })
 local scan = PagedBooks.pdf(S.BOOKS .. "/scanned_ledger.pdf", { title = "The Scanned Ledger", toc = CHAPTERS,
@@ -199,6 +204,27 @@ S.check(title():find("^Checkpoint build stopped at 1 of %d+%.\n\nNo readable tex
 S.check(buttons() == "Close", "with no Resume, which would stop there again: " .. buttons())
 S.shot("build_stopped")
 S.closeAll()
+open(front)
+goTo(4)
+spacing(0.20) -- steps to pages 4 (here), 8, 16, 24, 32 and 40, the last three without a letter
+form()
+S.tap({ "^In checkpoints, now" })
+S.tap("Create")
+S.tap("Build")
+S.settle(3)
+S.check(#sent == 1 and pagesIn(sent[1]) == "1-4", "one whose letters end at page 16: pages " .. pagesIn(sent[1]))
+answer(xray("Keeper One"))
+answer(NOTHING_NEW)
+S.check(#sent == 3 and pagesIn(sent[3]) == "9-16", "and on as far as they go: pages " .. pagesIn(sent[3]))
+answer(NOTHING_NEW)
+S.settle(4)
+S.check(#sent == 3 and XrayAuto.ladderBuild() == nil and says("Checkpoint build stopped at 4 of 4.")
+    and says("No readable text was found in these pages."), "past them there is nothing to read: " .. title():gsub("\n", " / "))
+S.check(buttons() == "Close", "and nothing to resume: " .. buttons())
+S.closeAll()
+popup()
+S.check(row("^Resume") == nil, "nor in the X-Ray's popup")
+S.closeAll()
 
 -- ── 3. An answer that says so ───────────────────────────────────────────────
 open(half)
@@ -281,16 +307,20 @@ if row("^Resume$") then S.tap("Resume") end
 S.settle(3)
 S.check(#sent == 3 and pagesIn(sent[3]) == "9-16", "resumed: that very step, whole: pages " .. pagesIn(sent[3]))
 answer(NOTHING_NEW)
-S.check(#sent == 3 and XrayAuto.ladderBuild() == nil and says("No readable text was found in these pages."),
-    "the next one has no letters: " .. title():gsub("\n", " / "))
-S.closeAll()
-popup()
-S.check(row("^Resume") == nil, "nothing offers to go on with it")
+S.settle(4)
+S.check(#sent == 4 and pagesIn(sent[4]) == "25-32", "the pages without letters are passed over: the next step reads "
+    .. pagesIn(sent[4]))
+S.check(XrayAuto.ladderBuild() ~= nil and XrayAuto.ladderBuild().total == 3, "a step fewer than was planned")
+answer(NOTHING_NEW)
+answer(NOTHING_NEW)
+S.check(#sent == 5 and pagesIn(sent[5]) == "33-40" and XrayAuto.ladderBuild() == nil, "and the last one: pages " .. pagesIn(sent[5]))
 S.closeAll()
 
 -- ── 5. An update ────────────────────────────────────────────────────────────
 goTo(16)
 S.check(reach() == 16, "the X-Ray reaches page " .. reach())
+ActionCache.clearXrayLadder(half) -- (without the checkpoints ahead)
+S.plugin:_refreshXrayAutoState()
 goTo(23)
 sent = {}
 for _i, how in ipairs({ "Update", "Update in background (keep reading)" }) do

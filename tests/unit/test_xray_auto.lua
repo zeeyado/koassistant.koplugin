@@ -26,6 +26,41 @@ local function setupPaths()
 end
 setupPaths()
 
+-- Stand-ins for KOReader's modules, which ActionCache requires at load (put back,
+-- and TMP_ROOT removed, before the summary)
+local STOOD_IN = { "koassistant.artifacts.action_cache", "koassistant.core.gettext", "docsettings", "util", "luasettings" }
+local was_loaded, was_settings = {}, rawget(_G, "G_reader_settings")
+for _i, name in ipairs(STOOD_IN) do was_loaded[name] = package.loaded[name] end
+local TMP_ROOT = "/tmp/koassistant_xray_auto_test_" .. tostring(os.time()) .. "_" .. tostring(math.random(10000))
+local SIDECAR_DIR = TMP_ROOT .. "/book.sdr"
+os.execute(string.format("mkdir -p %q", SIDECAR_DIR))
+package.loaded["koassistant.artifacts.action_cache"] = nil
+package.loaded["koassistant.core.gettext"] = nil
+package.loaded["docsettings"] = nil
+package.loaded["util"] = nil
+package.loaded["luasettings"] = nil
+require("mock_koreader")
+_G.G_reader_settings = {
+    _store = {},
+    readSetting = function(self, key, default)
+        local v = self._store[key]
+        if v == nil then return default end
+        return v
+    end,
+    saveSetting = function(self, key, value) self._store[key] = value end,
+    flush = function() end,
+}
+package.loaded["docsettings"] = {
+    getSidecarDir = function(_self, _doc_path, _force) return SIDECAR_DIR end,
+    isHashLocationEnabled = function() return false end,
+}
+package.loaded["util"] = {
+    makePath = function(dir) os.execute(string.format("mkdir -p %q", dir)) end,
+}
+package.loaded["luasettings"] = {
+    open = function() return { readSetting = function() return nil end, close = function() end } end,
+}
+
 -- Fresh module (module-level state must start clean)
 package.loaded["koassistant.xray.xray_auto"] = nil
 local XrayAuto = require("koassistant.xray.xray_auto")
@@ -285,37 +320,6 @@ end)
 print("")
 print("  [checkpoint ring]")
 
--- Section-level mocks (ActionCache requires KOReader modules at load — mock first;
--- shared by all checkpoint tests below, TMP_ROOT removed before summary)
-local TMP_ROOT = "/tmp/koassistant_xray_auto_test_" .. tostring(os.time()) .. "_" .. tostring(math.random(10000))
-local SIDECAR_DIR = TMP_ROOT .. "/book.sdr"
-os.execute(string.format("mkdir -p %q", SIDECAR_DIR))
-package.loaded["koassistant.artifacts.action_cache"] = nil
-package.loaded["koassistant.core.gettext"] = nil
-package.loaded["docsettings"] = nil
-package.loaded["util"] = nil
-package.loaded["luasettings"] = nil
-require("mock_koreader")
-_G.G_reader_settings = {
-    _store = {},
-    readSetting = function(self, key, default)
-        local v = self._store[key]
-        if v == nil then return default end
-        return v
-    end,
-    saveSetting = function(self, key, value) self._store[key] = value end,
-    flush = function() end,
-}
-package.loaded["docsettings"] = {
-    getSidecarDir = function(_self, _doc_path, _force) return SIDECAR_DIR end,
-    isHashLocationEnabled = function() return false end,
-}
-package.loaded["util"] = {
-    makePath = function(dir) os.execute(string.format("mkdir -p %q", dir)) end,
-}
-package.loaded["luasettings"] = {
-    open = function() return { readSetting = function() return nil end, close = function() end } end,
-}
 local ActionCache = require("koassistant.artifacts.action_cache")
 local DOC_PATH = TMP_ROOT .. "/book.epub"
 
@@ -1824,6 +1828,34 @@ TestRunner:test("skipFrontMatterStep (B353): bounded (half the book, three skips
   TestRunner:assertEqual(transient, false, "never retried")
 end)
 
+TestRunner:test("skipFrontMatterStep (B956): a stretch without text after a checkpoint is passed over to the end of the plan", function()
+  -- Five steps go on from a checkpoint at 50%; the pages from there to 80% are plates
+  XrayAuto.beginLadderBuild("/books/a.pdf", { 0.6, 0.7, 0.8, 0.9, 1.0 }, { [4] = "IX" }, { goes_on = true })
+  for i, left in ipairs({ "0.7,0.8,0.9,1.0", "0.8,0.9,1.0", "0.9,1.0", "1.0" }) do
+    TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(true), true, "skip " .. i .. ": past half the book, and as many as it takes")
+    TestRunner:assertEqual(table.concat(XrayAuto.ladderBuild().rungs, ","), left)
+  end
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(true), false, "nothing after the last step: the build stops there")
+  TestRunner:assertEqual(XrayAuto.ladderBuild().total, 1, "the steps left are counted")
+  -- An automatic build of one step takes the next point of its grid, as at a book's start
+  XrayAuto.beginLadderBuild("/books/a.pdf", { 0.6 }, nil,
+    { goes_on = true, silent = true, grid = { 0.6, 0.7, 0.8 }, grid_labels = { [3] = "VII" } })
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(true), true)
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().target, 0.7)
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(true), true)
+  TestRunner:assertEqual(XrayAuto.currentLadderStep().target, 0.8)
+  TestRunner:assertEqual(XrayAuto.ladderBuild().labels[1], "VII", "with its chapter")
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(true), false, "the grid's end")
+  -- What the model refused at the start is counted by itself: those requests are paid for
+  XrayAuto.beginLadderBuild("/books/a.pdf", { 0.05, 0.1, 0.15, 0.2, 0.25, 0.3 })
+  XrayAuto.skipFrontMatterStep(true)
+  for i = 1, XrayAuto.FRONT_MATTER_SKIPS do
+    TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(), true, "paid skip " .. i)
+  end
+  TestRunner:assertEqual(XrayAuto.skipFrontMatterStep(), false, "three")
+  XrayAuto.endLadderBuild()
+end)
+
 TestRunner:test("skipFrontMatterStep (B353): a chain that shrinks to one step still reads as a chain", function()
   -- Rebuild as you read at 4%: a checkpoint at your position and one ahead;
   -- the first held only front matter
@@ -2429,12 +2461,15 @@ TestRunner:test("B362: a stop the same step would hit again pauses automatic bui
     local kind = XrayAuto.classifyStopReason(err)
     TestRunner:assertEqual(XrayAuto.stopPausesAuto(kind), true, kind .. " pauses")
   end
-  for _i, kind in ipairs({ "cut_off", "too_large", "billing", "step_too_large", "over_limit" }) do
+  -- (nothing_built and no_text: every step it could skip to was tried first, so a scan is not
+  -- read, asked for and told about again after every cooldown; B956)
+  for _i, kind in ipairs({ "cut_off", "too_large", "billing", "step_too_large", "over_limit",
+      "nothing_built", "no_text" }) do
     TestRunner:assertEqual(XrayAuto.stopPausesAuto(kind), true, kind .. " pauses")
   end
-  -- A wait can heal these, reading on can, or the reader stopped it themselves
-  for _i, kind in ipairs({ "network", "rate_limited", "overloaded", "timeout", "nothing_built",
-      "no_text", "bad_json", "other", "cancelled", "interrupted" }) do
+  -- A wait can heal these, or the reader stopped it themselves
+  for _i, kind in ipairs({ "network", "rate_limited", "overloaded", "timeout",
+      "bad_json", "other", "cancelled", "interrupted" }) do
     TestRunner:assertEqual(XrayAuto.stopPausesAuto(kind), false, kind .. " does not")
   end
   TestRunner:assertEqual(XrayAuto.stopPausesAuto(nil), false, "no kind")
@@ -2480,8 +2515,9 @@ TestRunner:test("B362: the pause after a stop comes only with automatic building
   TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false, "a stop a wait can heal: no pause")
   pause(plugin("/other"), "/p1", "cut_off")
   TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false, "another book open: nothing to pause")
-  pause(plugin("/p1", true), "/p1", "cut_off")
-  TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false, "a PDF: nothing builds there by itself, so nothing to pause")
+  pause(plugin("/p1", true), "/p1", "no_text")
+  TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), true, "a scan: tried once")
+  XrayAuto.clearAutoSuppression("/p1")
   auto_on = false
   pause(plugin("/p1"), "/p1", "cut_off")
   TestRunner:assertEqual(XrayAuto.isAutoSuppressed("/p1"), false,
@@ -2508,16 +2544,12 @@ TestRunner:test("B362: both failure stops pause, a close keeps a stop's pause, t
   TestRunner:assertTrue(main:find('T(_("Resume automatic building (paused: %1)…"), why)', 1, true), "the reason")
 end)
 
-TestRunner:test("B956: checkpoints are any open book's, what builds by itself a flowing one's", function()
+TestRunner:test("B956: checkpoints are any open book's, by hand and by themselves", function()
   local epub, pdf = { info = { has_pages = false } }, { info = { has_pages = true } }
   TestRunner:assertEqual(XrayAuto.buildsCheckpoints(epub), true, "an EPUB")
   TestRunner:assertEqual(XrayAuto.buildsCheckpoints(pdf), true, "a PDF")
   TestRunner:assertEqual(XrayAuto.buildsCheckpoints({}), false, "a document that says nothing of itself")
   TestRunner:assertEqual(XrayAuto.buildsCheckpoints(nil), false, "no open book")
-  TestRunner:assertEqual(XrayAuto.buildsByItself(epub), true, "an EPUB")
-  TestRunner:assertEqual(XrayAuto.buildsByItself(pdf), false, "a PDF")
-  TestRunner:assertEqual(XrayAuto.buildsByItself({}), false)
-  TestRunner:assertEqual(XrayAuto.buildsByItself(nil), false)
   -- the setting and the book together
   local function book(value)
     return { readSetting = function(_self, key) return key == "koassistant_book_xray_auto" and value or nil end }
@@ -2526,12 +2558,14 @@ TestRunner:test("B956: checkpoints are any open book's, what builds by itself a 
   TestRunner:assertEqual(on(epub, book("on"), {}), "true true", "on for this book, the first build included")
   TestRunner:assertEqual(on(epub, book(nil), { xray_auto_update = true }), "true false", "on for all books: it goes on with an X-Ray that is there")
   TestRunner:assertEqual(on(epub, book("off"), { xray_auto_update = true }), "false false")
-  TestRunner:assertEqual(on(pdf, book("on"), { xray_auto_update = true }), "false false", "a PDF, whatever is set")
+  TestRunner:assertEqual(on(pdf, book("on"), {}), "true true", "a PDF is like an EPUB")
+  TestRunner:assertEqual(on(pdf, book(nil), { xray_auto_update = true }), "true false")
+  TestRunner:assertEqual(on(pdf, book("off"), { xray_auto_update = true }), "false false")
   TestRunner:assertEqual(on(epub, nil, { xray_auto_update = true }), "false false", "no settings to read")
   TestRunner:assertEqual(on(nil, book("on"), {}), "false false", "no open book")
 end)
 
-TestRunner:test("B956: every gate of the build asks one of the two, and none looks at the kind of book itself", function()
+TestRunner:test("B956: every gate of the build asks the one answer, and none looks at the kind of book itself", function()
   local here = debug.getinfo(1, "S").source:match("@?(.*)")
   local plugin_dir = here:match("(.+)/tests/unit/[^/]+$") or "."
   local function src(name)
@@ -2546,11 +2580,11 @@ TestRunner:test("B956: every gate of the build asks one of the two, and none loo
   end
   for name, asks in pairs({
     _startXrayLadderBuild = "XrayAuto.buildsCheckpoints(self.ui.document)",
-    _xrayEstablishmentSteps = "XrayAuto.buildsByItself(self.ui.document)",
-    _fireXrayAutoCheckpoints = "XrayAuto.buildsByItself(self.ui.document)",
-    _onXrayAutoTurnedOn = ".buildsByItself(self.ui.document)",
-    _xrayPanelRows = ".buildsByItself(doc)",
-    _showXrayCreationChooser = "XrayAuto.buildsByItself(doc)",
+    _xrayEstablishmentSteps = "XrayAuto.buildsCheckpoints(self.ui.document)",
+    _fireXrayAutoCheckpoints = "XrayAuto.buildsCheckpoints(self.ui.document)",
+    _onXrayAutoTurnedOn = ".buildsCheckpoints(self.ui.document)",
+    _xrayPanelRows = "if open_here then",
+    _showXrayCreationChooser = "XrayAuto.automaticOn(doc, self.ui.doc_settings, features)",
     _refreshXrayAutoState = ".automaticOn(",
     _pauseXrayAutoAfterStop = "XrayAuto.automaticOn(self.ui.document, self.ui.doc_settings, features)",
     _cancelXrayLadderBuild = "XrayAuto.automaticOn(self.ui.document, self.ui.doc_settings,",
@@ -2591,14 +2625,27 @@ TestRunner:test("B956: a build of one request that stops says so without steps",
     _xrayStopDetails = function() end }
   TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not generated (request timed out).")
   TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "other"), "The X-Ray was not generated.")
+  -- one that was to bring an X-Ray further: the next checkpoint an automatic build made, or an update in one request
+  TestRunner:assertEqual(text(plugin, { single_step = true, goes_on = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not updated (request timed out).")
+  TestRunner:assertEqual(text(plugin, { single_step = true, goes_on = true, idx = 1, total = 1 }, "other"), "The X-Ray was not updated.")
+  TestRunner:assertEqual(text(plugin, { goes_on = true, idx = 3, total = 9 }, "other"), "Checkpoint build stopped at 3 of 9.")
   TestRunner:assertEqual(text(plugin, { idx = 3, total = 9 }, "timeout"), "Checkpoint build stopped at 3 of 9 (request timed out).")
   TestRunner:assertEqual(text(plugin, { step = 4, idx = 3, total = 10 }, "other"), "Checkpoint build stopped at 4 of 10.", "an introduction counts")
   -- Both stops take their words from it
   local _shown, shown = main:gsub("_showXrayLadderStop%(file, self_ref:_xrayStopText%(", "")
   TestRunner:assertEqual(shown, 2, "the failed step's notice and the one of a connection that does not come back")
+  -- Both starts say whether there is an X-Ray the build goes on from (a rebuild has none)
+  XrayAuto.beginLadderBuild("/books/a.epub", { 0.5 }, nil, { goes_on = true })
+  TestRunner:assertEqual(XrayAuto.ladderBuild().goes_on, true)
+  XrayAuto.beginLadderBuild("/books/a.epub", { 0.5 }, nil, { goes_on = false })
+  TestRunner:assertEqual(XrayAuto.ladderBuild().goes_on, nil)
+  XrayAuto.endLadderBuild()
+  TestRunner:assertTrue(main:find("goes_on = base_progress ~= nil,", 1, true) and main:find("goes_on = plan_base ~= nil,", 1, true), "by hand and by itself")
 end)
 
 os.execute(string.format("rm -rf %q", TMP_ROOT))
+for _i, name in ipairs(STOOD_IN) do package.loaded[name] = was_loaded[name] end
+_G.G_reader_settings = was_settings
 
 local ok = TestRunner:summary()
 return ok

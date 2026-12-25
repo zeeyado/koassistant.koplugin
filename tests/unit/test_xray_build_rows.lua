@@ -299,7 +299,7 @@ case("a pause and a Resume are the open book's", function()
         "another book open")
 end)
 
-case("a PDF's checkpoints wait like any other's, and nothing there builds by itself (B956)", function()
+case("a PDF's checkpoints wait like any other's, and its automatic building pauses like any other's (B956)", function()
     ladders[FILE] = { { progress_decimal = 0.2 }, { progress_decimal = 0.4 } }
     XrayAuto.suppressAuto(FILE)
     local p = plugin({ pages = true })
@@ -308,9 +308,10 @@ case("a PDF's checkpoints wait like any other's, and nothing there builds by its
     TestRunner:assertEqual(text(out.resume), "Resume building checkpoints (from 40%)…")
     tap(out.resume)
     TestRunner:assertEqual(table.concat(p.log, ", "), "pre, retire, resume")
-    -- Automatic X-Ray set on for the book: it does nothing for a PDF, so there is no pause to lift,
-    -- and the way on is the reader's own
-    TestRunner:assertEqual(names(rows(plugin({ pages = true, auto = true }), { installed = true })), "resume")
+    -- Automatic X-Ray on: the pause is its own row, and lifted it builds on as the reader reads
+    TestRunner:assertEqual(names(rows(plugin({ pages = true, auto = true }), { installed = true })), "paused")
+    XrayAuto.clearAutoSuppression(FILE)
+    TestRunner:assertEqual(names(rows(plugin({ pages = true, auto = true }), { installed = true })), "")
     XrayAuto.beginLadderBuild(FILE, { 0.6 })
     TestRunner:assertEqual(names(rows(plugin({ pages = true }), { installed = true })), "running window")
 end)

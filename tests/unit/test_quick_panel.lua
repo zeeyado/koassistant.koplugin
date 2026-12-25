@@ -206,7 +206,7 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
             return rows, table.concat(top, " / "), table.concat(rest, " / "),
                 function() return redrawn, closes end
         end
-        -- the open book, a flowing one: all three, then the doors
+        -- the open book: all three, then the doors
         local rows, top, rest, counts = panel({ file = "/b/open.epub", info = {} }, nil)
         TestRunner:assertEqual(top, "Automatic X-Ray: Off / Spoiler protection: Follow global (On)"
             .. " / X-Ray updates: Follow my position (protected)")
@@ -225,10 +225,9 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
         local _r, top_off = panel({ file = "/b/open.epub", info = {} }, nil)
         TestRunner:assertTrue(top_off:find("X-Ray updates: Newest first", 1, true) ~= nil, top_off)
         protected = true
-        -- a book in pages: nothing is built for it by itself, and its checkpoints come in like any other's
+        -- a book in pages (a PDF) has the same (B956)
         local _r2, top_paged = panel({ file = "/b/open.pdf", info = { has_pages = true } }, nil)
-        TestRunner:assertEqual(top_paged, "Spoiler protection: Follow global (On)"
-            .. " / X-Ray updates: Follow my position (protected)")
+        TestRunner:assertEqual(top_paged, top)
         -- another book than the open one (the Book Hub, a list of results): no
         -- Automatic X-Ray row (it needs the open book), the other two for that book
         local rows_closed, top_closed = panel({ file = "/b/open.pdf", info = { has_pages = true } }, "/b/other.epub")

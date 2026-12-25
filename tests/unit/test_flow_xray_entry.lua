@@ -3923,7 +3923,8 @@ TestRunner:test("the open book's menu has the Section X-Rays, the version at the
     end
     -- (a book in pages, its checkpoints built as far as the reader wanted: none waits)
     plugin.ui = { document = { file = file, info = { has_pages = true }, getPageCount = function() return 300 end },
-        doc_settings = {}, toc = { toc = { { title = "One", page = 1 }, { title = "Two", page = 40 } } } }
+        doc_settings = { readSetting = function() end },
+        toc = { toc = { { title = "One", page = 1 }, { title = "Two", page = 40 } } } }
     local calls, had = {}, {}
     for name, fn in pairs({
         _xrayPosture = function() return "track" end,
