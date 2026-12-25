@@ -4,7 +4,10 @@ KOAssistant can turn a passage you highlight, an entry of a book's X-Ray, or a p
 
 ## Generating an image
 
-1. Highlight a passage of any length.
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/picture-of-a-passage.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/picture-of-a-passage.gif" width="360" alt="A description of wind-bent trees by a house is selected, Generate Image tapped and the style Woodcut picked in the popup; the image opens on the whole screen"></a><br>
+<sub>KOAssistant 0.27.0. The image was made by Gemini's default image model.</sub>
+
+1. Select a passage of any length.
 2. In the highlight menu, tap **Generate Image**. A popup opens with what the picture is drawn with, then **Generate** at the foot, and **Generate in background** beside it for a picture you do not want to wait for (step 3):
    - **Add a note…** opens a box for the setting or context, what the picture should show or include, or how ("in a crowded inn", "from behind", "at night, one lit window"), or any other instruction.
    - **X-Ray entries: …** (when the book has an X-Ray) names the entries the prompt writer will read, at first the ones the passage names; a note that names someone puts them first (taking the place of the passage's own when the list is full). The book's carried entries count as its own: a passage naming a character carried from an earlier book puts them on the list, and where the book's own entry is named too ("The Warden" against the book's term "Warden"), the fuller name wins. Tap it to change the list: the entries on it come first, ticked, then **Suggested** (entries the passage names by one word of their name, such as a first name alone), then every other entry under its category, the carried ones after the book's own with the book they come from ("Innkeeper · Book 2"), with a search. Tap an entry to tick or clear it, up to five, and close the list to keep it. The button is grayed while **Prompt** is on **Passage as is**, since only the writer reads entries.

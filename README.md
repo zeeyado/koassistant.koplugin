@@ -86,6 +86,20 @@ Tap a line to see it in action.
 </details>
 
 <details name="how">
+<summary><b>Generate an image</b>: of a passage, a character or a description</summary>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-image_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-image_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-image_phone.webp">
+    <img src="screenshots/readme/how-image.webp" alt="A description of wind-bent trees is selected, Generate Image tapped and the style Woodcut picked; the image opens on the whole screen">
+  </picture>
+  <br>
+  <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation">Image Generation</a></sub>
+</p>
+</details>
+
+<details name="how">
 <summary><b>Tables and lists</b>: answers are formatted as they arrive</summary>
 <p align="center">
   <picture>

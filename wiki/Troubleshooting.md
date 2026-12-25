@@ -143,7 +143,7 @@ Check the auto-save rows under **Settings → Chat & Export Settings**, or save 
 KOReader's own text selection settings decide what a long-press does while no bypass is on. In a book, open KOReader's gear menu → Taps and gestures → Long-press on text:
 
 - The long-press action must be **Ask with popup dialog** (the default) for KOReader's highlight menu, and KOAssistant's actions in it, to open. With any other choice KOReader does that instead (Highlight, Translate and so on); holding the press a moment longer still opens the menu.
-- **Dictionary on single word selection**, turned off, makes a held word selected text, so it gets the long-press action too.
+- **Dictionary on single word selection**, turned off, treats a single word like any other selection, so it gets the long-press action too.
 - **Do nothing** turns long-presses on text off altogether.
 
 A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **Short Selections as a Word** or **Select from Page on Long-Press** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. KOAssistant changes none of KOReader's settings for it. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's Quick Settings tile reads **ON (not running)**.

@@ -22,7 +22,7 @@ The whole page is shown, whatever part of it you were reading and at whatever zo
 
 - **Tap a word,** and the menu opens on it. The buttons at the top of the menu take more instead: its **Line**, its **Paragraph**, or the **Figure** it belongs to.
 - **Tap a chart, a table, a drawing or a formula,** and the menu opens on all of it: a chart with its numbers and the names of its axes, a table that has a border or lines across it, a formula that stands on a line of its own. **Word** then takes only the word or the sign under your finger.
-- **Hold a word and move your finger** to another one for everything from the first word to the last, as you select text in a book. The menu opens when you lift your finger.
+- **Select from one word to another,** as you select text in a book, for everything from the first word to the last. The menu opens when you lift your finger.
 - **Drag across the page** to draw a frame around anything else, then tap **Use this area**. When you lift your finger, the sides of the frame go to the edges of the words, so that no word is cut in two.
 - **Change what is framed:** tap outside the menu to close it. The frame is still there: drag one of its corners or sides, drag its middle to move all of it, or tap beside a corner to move the corner there. For something else, tap that or drag across it.
 - **Small things:** **Zoom in** brings what you framed nearer, so that a cell of a table or a part of a drawing is easy to frame exactly. A page of a PDF, a scan or a comic is drawn sharp from its file; an EPUB's is enlarged as it stands on the screen. The view goes along when you drag a corner to its edge. **Zoom out** shows the whole page again, with your frame on it. Two fingers do the same (apart to come nearer, together to go back), and so do the page-turn keys.
@@ -47,10 +47,10 @@ It is for PDF, DjVu and comics, and off until you turn it on:
 
 **On pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **On every page** is for a book whose text comes out as the wrong letters.
 
-Your finger does what it does on a page with text: hold a word to take it, or keep the finger down and move on to take everything up to another word. Hold a chart, a table or a drawing to take all of it. From a place where nothing is printed, drag a frame. The menu is the one [below](#what-you-can-do-with-it), with two more buttons:
+Your finger does what it does on a page with text: long-press a word to take it, or keep the finger down and move on to take everything up to another word. Long-press a chart, a table or a drawing to take all of it. From a place where nothing is printed, drag a frame. The menu is the one [below](#what-you-can-do-with-it), with two more buttons:
 
 - **Select from Page** opens the screen above with the same thing framed, for when you want a little more or less of it.
-- **Open KOReader's menu** opens KOReader's own menu for the same place, to highlight it or add a note. On a page without text KOReader looks for the words in its own way, and it can mark a word beside the one you held.
+- **Open KOReader's menu** opens KOReader's own menu for the same place, to highlight it or add a note. On a page without text KOReader looks for the words in its own way, and it can mark a word beside the one you pressed.
 
 While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or the [highlight bypass](Setup-Gestures-and-Panels#highlight-bypass) is on, its action runs at once here too, and a very long press opens the menu instead. In comics a long-press stays KOReader's Panel zoom, unless you turn this on for the comic itself. It also stays KOReader's while KOReader reflows the page.
 
