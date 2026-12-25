@@ -180,7 +180,7 @@ TestRunner:test("an answer no repair reads is refused, whether or not an X-Ray i
     local branch = dialogs_src:match(
         "%-%- An answer no repair can read never becomes the X%-Ray%.(.-)\n%s*end\n%s*%-%- B362")
     TestRunner:assertTrue(branch ~= nil, "the branch is found")
-    TestRunner:assertTrue(branch:find('xray_unusable = _("the response was not valid X-Ray data")', 1, true) ~= nil
+    TestRunner:assertTrue(branch:find('xray_unusable = require("koassistant.xray.xray_rows").notAnXray(nil)', 1, true) ~= nil
         and branch:find("cache_answer = nil", 1, true) ~= nil, "it names the reason and saves nothing")
     TestRunner:assertFalse(branch:find("getXrayCache", 1, true) ~= nil,
         "without asking first whether the book has an X-Ray (a first build was saved as raw text)")

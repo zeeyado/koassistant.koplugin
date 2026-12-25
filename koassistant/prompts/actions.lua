@@ -1230,6 +1230,15 @@ end
 -- instead (B353, main.lua's ladder step).
 local XRAY_TYPE_DECISION = "First, decide whether the WORK is FICTION or NON-FICTION. If you know this title and author, that decides it: a novel is fiction even when this edition opens with a biographical or critical introduction. Otherwise judge from the main text, never from front matter by someone other than the author (an editor's or translator's introduction or note, a foreword, a chronology, an author biography). Then output ONLY a valid JSON object (no markdown, no code fences, no explanation) using the appropriate schema below."
 
+-- How every create prompt ends: the answer to a text nobody can read. Its second sentence was
+-- measured (docs/xray_pdf_plan.md, 3e): without it a small model writes a famous work's X-Ray from
+-- memory over a page of nonsense (24 of 60 answers; with it none), and readable texts give the
+-- same X-Ray either way.
+local XRAY_UNREADABLE = [[If no text is provided, or the text is unreadable or too fragmentary to analyze, respond with ONLY the JSON below. This holds even when you know this work well: when you cannot read the text, do NOT write the X-Ray from memory.
+{"error": "The extracted text is empty or unusable, so no X-Ray can be built from it."}]]
+-- What that answer is known by (XrayRows.refusedWords puts our own words in its place)
+Actions.XRAY_REFUSAL = "The extracted text is empty or unusable"
+
 local XRAY_PROMPT_TEMPLATE = [[Create a structured reader's companion for "{title}"{author_clause}.{doi_clause}
 
 __SCOPE_LINE__
@@ -1269,8 +1278,7 @@ __NONFICTION_OUTPUT_SIZE__
 __CLOSING__
 
 Base the X-Ray on the provided text. You do not need to recognize this work — analyze the text on its own terms whether or not you know it (what you know of it may settle fiction or non-fiction, nothing else). Do NOT add characters, events, or details that are not in the provided text or clearly implied by it.
-If no text is provided, or the text is unreadable or too fragmentary to analyze, respond with ONLY this JSON:
-{"error": "The extracted text is empty or unusable, so no X-Ray can be built from it."}]]
+]] .. XRAY_UNREADABLE
 
 local XRAY_PARTIAL_REPLACEMENTS = {
     __SCOPE_LINE__ = [[I'm at {reading_progress}.]],
@@ -1417,7 +1425,8 @@ If web search is available, consider searching for the DOI or key referenced wor
 
 If you cannot identify this as an academic paper or lack sufficient detail, respond with ONLY this JSON:
 {"error": "I cannot identify this as an academic paper. Please provide more context."}
-Do NOT attempt to construct an X-Ray with fabricated or uncertain details.]]
+Do NOT attempt to construct an X-Ray with fabricated or uncertain details.
+]] .. XRAY_UNREADABLE
 
 local ACADEMIC_PARTIAL_REPLACEMENTS = {
     __SCOPE_LINE__ = [[I'm at {reading_progress}.]],

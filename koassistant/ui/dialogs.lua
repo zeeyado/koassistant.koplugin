@@ -3889,6 +3889,7 @@ end
 
 -- Why a run that reached its end saved nothing, in a sentence
 local function notSavedReason(temp_config, history)
+    if temp_config._refused_words then return temp_config._refused_words end
     local why = temp_config._not_saved
     local text = newestText(history)
     if why and type(why) ~= "string" then
@@ -4218,6 +4219,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     -- from an earlier one (a re-run from its window) must not bring them along
     temp_config._xray_nothing_built = nil
     temp_config._not_saved = nil
+    temp_config._refused_words = nil
     -- (and whether it was written to the book's results, and the offer of a
     -- run that may leave its window: B930)
     temp_config._result_saved = nil
@@ -6038,6 +6040,10 @@ if prune_book_text then
                     local range_result = extractor:getBookTextRange(from_raw, to_raw)
                     message_data.incremental_book_text = range_result.text
                     logger.dbg("KOAssistant: Extracted incremental book text:", range_result.char_count, "chars")
+                    -- Nothing readable in what is new, for an action that updates from it (Step 0.5)
+                    message_data.incremental_text_empty = (not range_result.disabled
+                        and (range_result.char_count or 0) == 0 and type(prompt.prompt) == "string"
+                        and prompt.prompt:find("{incremental_book_text", 1, true) ~= nil) or nil
 
                     -- Store truncation metadata for pre-send warning dialog
                     if range_result.truncated and not range_result.disabled then
@@ -6370,8 +6376,10 @@ if prune_book_text then
                     temp_config._xray_nothing_built = true
                 end
                 if parsed and parsed.error then
-                    -- AI returned error (e.g., "I don't recognize this work") — show as plain text, skip caching
-                    display_answer = parsed.error
+                    -- The model made nothing of the text: said in our words, skip caching
+                    display_answer = require("koassistant.xray.xray_rows").refusedWords(parsed.error,
+                        ui, using_cache)
+                    temp_config._refused_words = display_answer
                     cache_answer = nil  -- Signal to skip caching below
                     logger.warn("KOAssistant: X-Ray returned error response, skipping cache:",
                         #tostring(parsed.error), "bytes")
@@ -6382,7 +6390,7 @@ if prune_book_text then
                     -- and on a rebuild it would replace a real X-Ray with dead
                     -- weight. Updates are exempt — a small delta touching only
                     -- current_state is legitimate.
-                    xray_unusable = _("the response was missing X-Ray content (no characters or other entries)")
+                    xray_unusable = require("koassistant.xray.xray_rows").notAnXray(parsed)
                     cache_answer = nil
                     logger.dbg("KOAssistant: X-Ray create had no entity categories, skipping cache")
                 elseif parsed then
@@ -6536,7 +6544,7 @@ if prune_book_text then
                         -- gate above (updates stay exempt: a small delta may
                         -- legitimately touch only singletons). Raw text stays on
                         -- display so the user can see what the model produced.
-                        xray_unusable = _("the response was missing X-Ray content (no characters or other entries)")
+                        xray_unusable = require("koassistant.xray.xray_rows").notAnXray(parsed)
                         cache_answer = nil
                         logger.warn("KOAssistant: X-Ray create had only malformed entries after sanitize, skipping cache")
                     else
@@ -6570,7 +6578,7 @@ if prune_book_text then
                     -- update had to build on that (B966): now it is shown with
                     -- "X-Ray not saved" and its Try again, like the other answers
                     -- that cannot become one.
-                    xray_unusable = _("the response was not valid X-Ray data")
+                    xray_unusable = require("koassistant.xray.xray_rows").notAnXray(nil)
                     cache_answer = nil
                     -- Dump the offending response. Two rungs of a real
                     -- ladder failed here on 2026-08-18 and the cause was
@@ -6601,6 +6609,26 @@ if prune_book_text then
                 -- on disk. The mark carries the reason when there is one.
                 if cache_answer == nil then
                     temp_config._not_saved = xray_unusable or true
+                end
+            elseif config.features and config.features._section_xray then
+                -- A section's X-Ray is run as a copy of the action that no longer
+                -- says it is an X-Ray (main.lua: _generateSectionXray) and is kept
+                -- as it came. An answer that is none would stand as the section's
+                -- X-Ray, over the one it had
+                local RP = require("koassistant.api.response_parser")
+                local XrayRows = require("koassistant.xray.xray_rows")
+                local parsed = require("koassistant.xray.xray_parser").parse(answer)
+                if parsed and parsed.error then
+                    display_answer = XrayRows.refusedWords(parsed.error, ui)
+                    temp_config._refused_words = display_answer
+                    temp_config._not_saved = true
+                else
+                    xray_unusable = RP.isIncomplete(answer) and RP.cutReason(answer) or XrayRows.notAnXray(parsed)
+                    temp_config._not_saved = xray_unusable
+                end
+                if temp_config._not_saved then
+                    cache_answer = nil
+                    logger.warn("KOAssistant: a section's X-Ray was not saved, the answer is none")
                 end
             end
 
@@ -7503,17 +7531,24 @@ if prune_book_text then
     -- _background_request that is an ABORT, not a suppression: a silently-sent truncated
     -- delta would record progress the artifact text doesn't cover.
     if message_data._background_request then
-        if message_data.incremental_book_text_truncated then
-            logger.dbg("KOAssistant: background X-Ray update aborted - delta exceeded extraction limit")
-            if on_complete then on_complete(nil, "background: delta truncated") end
+        -- The reason names the limit (XrayAuto.classifyStopReason: over_limit).
+        local function overTheLimit(from, to, cut_by)
+            logger.dbg("KOAssistant: background X-Ray step aborted - its text is over the reader's limit")
+            if on_complete then
+                on_complete(nil, "background: over the limit: "
+                    .. require("koassistant.request.context_extractor").cutWords(from, to, cut_by))
+            end
             return nil
+        end
+        if message_data.incremental_book_text_truncated then
+            return overTheLimit(message_data.incremental_coverage_start,
+                message_data.incremental_coverage_end, message_data.incremental_cut_by)
         end
         -- Create mode: same honesty rule for the base to-position extraction — a
         -- silently-truncated first X-Ray would record progress its text doesn't cover
         if message_data._background_create and message_data.book_text_truncated then
-            logger.dbg("KOAssistant: background X-Ray create aborted - extraction exceeded limit")
-            if on_complete then on_complete(nil, "background: extraction truncated") end
-            return nil
+            return overTheLimit(message_data.book_text_coverage_start,
+                message_data.book_text_coverage_end, message_data.book_text_cut_by)
         end
         -- B335: a background X-Ray step with no book text never sends. The
         -- model could only refuse or answer from memory, and the step would
@@ -7655,33 +7690,45 @@ if prune_book_text then
     end
 
     -- Step 0.5 (A8): extraction attempted but produced ZERO text — a scanned
-    -- or image-only file is the real case. Without this the request sends
-    -- with {text_fallback_nudge} and the reader pays for an answer that never
-    -- saw their book. Attended paths only; a background X-Ray with no text
-    -- stops before this (the "no book text" abort above).
+    -- or image-only file is the real case, and one whose letters are missing.
+    -- Without this the request sends with {text_fallback_nudge} and the reader
+    -- pays for an answer that never saw their book. Attended paths only; a
+    -- background X-Ray with no text stops before this (the "no book text"
+    -- abort above). An X-Ray is made from the text alone: it has no Send
+    -- anyway (the AI could only refuse, or write it from memory).
     if not message_data._background_request
             and (message_data.book_text_extraction_empty
-                or message_data.full_document_extraction_empty) then
+                or message_data.full_document_extraction_empty
+                or message_data.incremental_text_empty) then
+        local for_xray = prompt and (prompt.cache_as_xray or prompt.id == "section_xray")
+        local at_start = message_data.extraction_empty_at_start
         local empty_dialog
-        local empty_title = message_data.extraction_empty_at_start
-            and _("You're at the very beginning of this book, so there is no text before your position to send.\n\nSending anyway means the AI answers from general knowledge, not this book's text.")
-            or _("No text could be extracted from this document. It may be a scanned or image-only file.\n\nSending anyway means the AI answers from general knowledge, not this book's text.")
+        local empty_title
+        if for_xray then
+            empty_title = at_start
+                and _("You're at the very beginning of this book, so there is no text before your position to make an X-Ray from yet.")
+                or require("koassistant.xray.xray_rows").noTextWords("no_text", ui)
+        else
+            empty_title = at_start
+                and _("You're at the very beginning of this book, so there is no text before your position to send.\n\nSending anyway means the AI answers from general knowledge, not this book's text.")
+                or _("No readable text was found here. These may be scanned pages, or the file's text is damaged even though its pages look fine.\n\nSending anyway means the AI answers from general knowledge, not this book's text.")
+        end
         empty_dialog = ButtonDialog:new{
             title = empty_title,
             buttons = {
                 {{
-                    text = _("Cancel"),
+                    text = for_xray and _("Close") or _("Cancel"),
                     callback = function()
                         UIManager:close(empty_dialog)
                     end,
                 }},
-                {{
+                not for_xray and {{
                     text = _("Send anyway"),
                     callback = function()
                         UIManager:close(empty_dialog)
                         checkLargeExtractionAndSend()
                     end,
-                }},
+                }} or nil,
             },
         }
         UIManager:show(empty_dialog)

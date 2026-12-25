@@ -1629,8 +1629,9 @@ TestRunner:test("classifyStopReason: own abort sentinels and refusals that canno
         -- ("delta truncated" used to match the bare "truncated" and be reported
         -- to the reader as an unusable response).
         { "background: incremental update not applicable", "aborted", false },
-        { "background: delta truncated", "aborted", false },
-        { "background: extraction truncated", "aborted", false },
+        { "background: the text would be truncated", "aborted", false },
+        -- (one of the reader's limits would cut the step's text: named)
+        { "background: over the limit: Only part of the text would be sent", "over_limit", false },
         -- Deterministic refusals: the one 60-second retry would fail identically
         { decorated(GROQ_413, "groq", "openai/gpt-oss-20b"), "too_large", false },
         { decorated(GROQ_USED0, "groq", "llama3-70b-8192"), "too_large", false },
@@ -2340,7 +2341,7 @@ TestRunner:test("B389: no Resume after a stop the same plan cannot get past", fu
   for _i, kind in ipairs({ "nothing_built", "no_text" }) do
     TestRunner:assertEqual(XrayAuto.resumeOpts({ kind = kind, goal = 0.048 }), nil, kind .. ": no Resume")
   end
-  for _i, kind in ipairs({ "cut_off", "billing", "network", "cancelled", "step_too_large" }) do
+  for _i, kind in ipairs({ "cut_off", "billing", "network", "cancelled", "step_too_large", "over_limit" }) do
     TestRunner:assertTrue(XrayAuto.resumeOpts({ kind = kind }) ~= nil, kind .. ": Resume stays")
   end
   -- The classifier's kind for the step the model built nothing from is one of them
@@ -2356,7 +2357,7 @@ TestRunner:test("B389: every Resume goes through resumeOpts, and every stop reco
   f:close()
   -- The notice, and the ONE Resume row both popups and the browser's menu
   -- place (koassistant/xray/xray_rows.lua buildRows, B758)
-  TestRunner:assertTrue(main:find("local resume = XrayAuto.resumeOpts(XrayAuto.lastLadderStop(file))", 1, true),
+  TestRunner:assertTrue(main:find("local stop = XrayAuto.lastLadderStop(file)\n  local resume = XrayAuto.resumeOpts(stop)", 1, true),
     "the stop notice")
   local fr = assert(io.open(plugin_dir .. "/koassistant/xray/xray_rows.lua", "r"))
   local rows_src = fr:read("*a")
@@ -2382,7 +2383,7 @@ TestRunner:test("B362: a stop the same step would hit again pauses automatic bui
     local kind = XrayAuto.classifyStopReason(err)
     TestRunner:assertEqual(XrayAuto.stopPausesAuto(kind), true, kind .. " pauses")
   end
-  for _i, kind in ipairs({ "cut_off", "too_large", "billing", "step_too_large" }) do
+  for _i, kind in ipairs({ "cut_off", "too_large", "billing", "step_too_large", "over_limit" }) do
     TestRunner:assertEqual(XrayAuto.stopPausesAuto(kind), true, kind .. " pauses")
   end
   -- A wait can heal these, reading on can, or the reader stopped it themselves
@@ -2535,11 +2536,13 @@ TestRunner:test("B956: a build of one request that stops says so without steps",
   local f = assert(io.open(plugin_dir .. "/main.lua", "r"))
   local main = f:read("*a")
   f:close()
-  local body = assert(main:match("\nfunction AskGPT:_xrayStopText%(build, kind%)\n(.-)\nend\n"), "the function")
+  local body = assert(main:match("\nfunction AskGPT:_xrayStopText%(build, kind, err%)\n(.-)\nend\n"), "the function")
   local env = { _ = function(s) return s end,
     T = function(s, ...) local a = { ... } return (s:gsub("%%(%d)", function(n) return tostring(a[tonumber(n)]) end)) end }
-  local text = assert(load("return function(self, build, kind)\n" .. body .. "\nend", "text", "t", env))()
-  local plugin = { _xrayStopReasonLabel = function(_self, kind) return kind == "timeout" and "request timed out" or nil end }
+  local text = assert(load("return function(self, build, kind, err)\n" .. body .. "\nend", "text", "t", env))()
+  -- (the kinds that say more than a clause: test_no_xray_words.lua)
+  local plugin = { _xrayStopReasonLabel = function(_self, kind) return kind == "timeout" and "request timed out" or nil end,
+    _xrayStopDetails = function() end }
   TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "timeout"), "The X-Ray was not generated (request timed out).")
   TestRunner:assertEqual(text(plugin, { single_step = true, idx = 1, total = 1 }, "other"), "The X-Ray was not generated.")
   TestRunner:assertEqual(text(plugin, { idx = 3, total = 9 }, "timeout"), "Checkpoint build stopped at 3 of 9 (request timed out).")

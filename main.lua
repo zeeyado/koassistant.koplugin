@@ -16422,15 +16422,18 @@ function AskGPT:_fireXrayAutoUpdate(opts)
           or tostring(meta_or_err or "unknown error")
         local shown = cut and self_ref:_xrayStopReasonLabel("cut_off") or msg
         if msg:find("^background:") then
-          -- Deliberate abort (path not applicable / truncated delta) — a skip, not a failure
+          -- Nothing was sent (the new pages hold no text, a limit of the
+          -- reader's would cut them): no failure, and the reader who asked for
+          -- the update is told why
           logger.dbg("KOAssistant: background X-Ray update skipped -", msg)
+          self_ref:_sayXrayNotUpdated(XrayAuto.classifyStopReason(msg), msg)
         else
           XrayAuto.recordFailure(file, msg)
           logger.warn("KOAssistant: background X-Ray update failed:", msg)
-          if manual then
-            UIManager:show(InfoMessage:new{
-              text = T(_("Background X-Ray update failed: %1"), shown), timeout = 4 })
-          end
+          local refused = not_saved and meta_or_err.config._refused_words
+          UIManager:show(InfoMessage:new{
+            text = refused or T(_("Background X-Ray update failed: %1"), shown),
+            timeout = not refused and 4 or nil })
         end
       end
       -- Refresh the pre-filter state if this book is still open
@@ -17770,7 +17773,7 @@ function AskGPT:_fireXrayLadderRung()
         self_ref:_pauseXrayAutoAfterStop(file, kind)
         logger.dbg("KOAssistant: ladder build stopped at step", cur.step or cur.idx, "-",
           err_text)
-        self_ref:_showXrayLadderStop(file, self_ref:_xrayStopText(cur, kind))
+        self_ref:_showXrayLadderStop(file, self_ref:_xrayStopText(cur, kind, err_text))
         return
       end
       -- A landed rung refreshes the step's retry budget (item 45)
@@ -18183,15 +18186,54 @@ end
 --- What the notice of a stopped build says. A build of one request knows no steps.
 --- @param build table the build as it stopped (XrayAuto.ladderBuild)
 --- @param kind string|nil why (XrayAuto.classifyStopReason)
+--- @param err string|nil the error it was classified from
 --- @return string
-function AskGPT:_xrayStopText(build, kind)
-  local reason = self:_xrayStopReasonLabel(kind)
+function AskGPT:_xrayStopText(build, kind, err)
+  local why = self:_xrayStopDetails(kind, err)
+  local reason = not why and self:_xrayStopReasonLabel(kind) or nil
+  local text
   if build.single_step then
-    return reason and T(_("The X-Ray was not generated (%1)."), reason) or _("The X-Ray was not generated.")
+    text = reason and T(_("The X-Ray was not generated (%1)."), reason) or _("The X-Ray was not generated.")
+  else
+    local at, total = build.step or build.idx, build.total
+    text = reason and T(_("Checkpoint build stopped at %1 of %2 (%3)."), at, total, reason)
+      or T(_("Checkpoint build stopped at %1 of %2."), at, total)
   end
-  local at, total = build.step or build.idx, build.total
-  return reason and T(_("Checkpoint build stopped at %1 of %2 (%3)."), at, total, reason)
-    or T(_("Checkpoint build stopped at %1 of %2."), at, total)
+  return why and text .. "\n\n" .. why or text
+end
+
+--- Why nothing came, where a clause does not say enough: a text that gives no
+--- X-Ray, and what does; a step whose text one of the reader's limits would
+--- cut, and which. nil for every other kind (_xrayStopReasonLabel names it).
+--- @param kind string|nil XrayAuto.classifyStopReason
+--- @param err string|nil the error it was classified from
+--- @return string|nil
+function AskGPT:_xrayStopDetails(kind, err)
+  if kind == "over_limit" then return (tostring(err):match("^background: over the limit: (.+)$")) end
+  if kind == "no_text" or kind == "nothing_built" then
+    return require("koassistant.xray.xray_rows").noTextWords(kind, self.ui)
+  end
+end
+
+--- What an update the reader started in the background says when nothing was
+--- sent for it. A limit of theirs that would cut its text has its door here.
+--- @param kind string XrayAuto.classifyStopReason
+--- @param err string the error it was classified from
+function AskGPT:_sayXrayNotUpdated(kind, err)
+  local why = self:_xrayStopDetails(kind, err)
+  local text = why and _("The X-Ray was not updated.") .. "\n\n" .. why
+    or T(_("The X-Ray was not updated (%1)."), self:_xrayStopReasonLabel(kind) or _("nothing was sent"))
+  if kind ~= "over_limit" then
+    UIManager:show(InfoMessage:new{ text = text })
+    return
+  end
+  UIManager:show(require("ui/widget/confirmbox"):new{
+    icon = "notice-info",
+    text = text,
+    cancel_text = _("Close"),
+    ok_text = _("Change the limit…"),
+    ok_callback = function() self:onKOAssistantSettings("text_extraction") end,
+  })
 end
 
 --- The notice a stopped or paused checkpoint build leaves (B322): it stays
@@ -18208,7 +18250,8 @@ function AskGPT:_showXrayLadderStop(file, text)
   -- rebuild still a rebuild), and is not offered when that plan cannot get
   -- past the stop (nothing to build from, no book text)
   local XrayAuto = require("koassistant.xray.xray_auto")
-  local resume = XrayAuto.resumeOpts(XrayAuto.lastLadderStop(file))
+  local stop = XrayAuto.lastLadderStop(file)
+  local resume = XrayAuto.resumeOpts(stop)
   local row = {{ text = _("Close"), callback = function() UIManager:close(dialog) end }}
   if resume then
     row[2] = { text = _("Resume"), callback = function()
@@ -18219,9 +18262,15 @@ function AskGPT:_showXrayLadderStop(file, text)
       self_ref:_startXrayLadderBuild(resume)
     end }
   end
+  local rows = { row }
+  if stop and stop.kind == "over_limit" then
+    -- the notice stays under the settings: Resume is the next tap
+    table.insert(rows, 1, {{ text = _("Change the limit…"),
+      callback = function() self_ref:onKOAssistantSettings("text_extraction") end }})
+  end
   dialog = ButtonDialog:new{
     title = text,
-    buttons = { row },
+    buttons = rows,
   }
   UIManager:show(dialog)
 end
@@ -18276,7 +18325,9 @@ function AskGPT:_xrayStopReasonLabel(kind)
   if kind == "too_large" then return _("request too large") end
   if kind == "aborted" then return _("nothing was sent") end
   -- B335: the step's pages hold no text (nothing was sent either)
-  if kind == "no_text" then return _("no book text in this part") end
+  if kind == "no_text" then return _("no readable text in this part") end
+  -- ... or more than one of the reader's limits lets through
+  if kind == "over_limit" then return _("over your text limit") end
   -- B353/B378: the model built nothing from the goal's text (at a book's
   -- start, front matter), or the skips ran out
   if kind == "nothing_built" then return _("nothing to build from so far") end
@@ -21517,12 +21568,14 @@ end
 --- it stays until a tap (a notice of two seconds went by unseen). Its button
 --- opens Select from Page: the way to send what is there. On a page without text
 --- a second one makes a long press do that by itself in this book (B1039).
+--- A text whose letters are missing (FixedPage.lettersMissing) is none.
 -- @param text string|nil the selection's or the page's text
 -- @param what string|nil "page" for a page, else a selection
 -- @param selected table|nil KOReader's selected_text, for the frame to start with
 -- @return boolean true = there is none and the reader was told: run nothing
 function AskGPT:_saidNoText(text, what, selected)
-  if type(text) == "string" and text:find("%S") then return false end
+  if type(text) == "string" and text:find("%S")
+      and not require("koassistant.request.fixed_page").lettersMissing(text) then return false end
   local PageHold = require("koassistant.ui.page_hold")
   local offered = PageHold.isFor(self, selected)
   local message = what == "page"

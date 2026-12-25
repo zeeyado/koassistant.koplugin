@@ -1307,6 +1307,8 @@ function ContextExtractor:getVisiblePageText()
                 end
             end
         end
+        -- (a page whose letters are missing has no text, as in every range)
+        if FixedPage.lettersMissing(page_text) then page_text = nil end
     end
 
     page_text = page_text or ""

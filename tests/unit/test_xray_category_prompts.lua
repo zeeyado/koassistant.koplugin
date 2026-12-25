@@ -253,11 +253,30 @@ TestRunner:test("a section X-Ray is built whatever the section holds: the reader
         local p = Actions.buildSectionXrayPrompt("Introduction", "pp. 1-12", academic)
         local name = academic and "academic section" or "section"
         assert(not p:find("front_matter_only", 1, true), name .. ": no front-matter answer")
-        assert(p:find("respond with ONLY this JSON", 1, true), name .. ": its decline stays")
+        assert(p:find(academic and "respond with ONLY this JSON" or "respond with ONLY the JSON below", 1, true),
+            name .. ": its decline stays")
         assert(not p:find("%s$"), name .. ": no trailing whitespace")
     end
     assert(Actions.buildSectionXrayPrompt("I", "pp. 1-5", true):find("broader field.\n\nIf you cannot identify", 1, true),
         "academic section: the decline follows the web line")
+end)
+
+-- The words that stop a small model from writing a famous work's X-Ray from memory over a text
+-- nobody can read. Measured (docs/xray_pdf_plan.md, 3e): another wording is measured again first
+TestRunner:test("every create ends with the same answer to a text nobody can read", function()
+    local x = Actions.book.xray
+    local ending = "\nIf no text is provided, or the text is unreadable or too fragmentary to analyze, respond with ONLY the JSON below. "
+        .. "This holds even when you know this work well: when you cannot read the text, do NOT write the X-Ray from memory.\n"
+        .. '{"error": "The extracted text is empty or unusable, so no X-Ray can be built from it."}'
+    for name, p in pairs({ create = x.prompt, complete = x.complete_prompt, paper = x.doi_prompt, paper_complete = x.doi_complete_prompt,
+        section = Actions.buildSectionXrayPrompt("I", "pp. 1-5"), paper_section = Actions.buildSectionXrayPrompt("I", "pp. 1-5", true),
+        light = Actions.buildSectionXrayPrompt("I", "pp. 1-5", false, "timeline", "light", "off") }) do
+        assert(p:sub(-#ending) == ending, name)
+    end
+    assert(ending:find(Actions.XRAY_REFUSAL, 1, true), "known by its words (XrayRows.refusedWords)")
+    for name, p in pairs({ update = x.update_prompt, paper_update = x.doi_update_prompt }) do
+        assert(not p:find("from memory", 1, true), name .. ": an update's own line is xray_update.lua's")
+    end
 end)
 
 TestRunner:test("an X-Ray create carries its text's contents, after the placeholder pass (B337b)", function()

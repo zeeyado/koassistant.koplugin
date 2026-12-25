@@ -6,6 +6,8 @@
 --       pages = { { "a printed line", "the next one", { y = 300, "a line at its own height" } }, ... },
 --       toc = { { "Part One", 1 }, { "A chapter", 2, 2 } },   -- title, page, depth (1)
 --       lost = 1,           -- pages the file counts and does not hold, as a damaged one can
+--       -- (a page with `no_letters = true` looks as it should, and its font does not say which
+--       -- letters its signs are: KOReader's text of it is "no letter known", sign for sign)
 --       title = "...", author = "...",
 --   })
 --   PagedBooks.djvu(path, { "a printed line", "the next one" })
@@ -39,6 +41,37 @@ local function write(path, data)
     return path
 end
 
+-- KOReader's menu font, put into the file whole and without the table that says which letters its
+-- signs are, as some programs leave it out. A text in it is written in the font's own numbers.
+-- KOReader finds the numbers, so such a page is made inside KOReader alone.
+-- @return number the font's object, function text → the text in its numbers
+local function namelessFont(add, ref)
+    local ffi = require("ffi")
+    local face = require("ui/font"):getFace("cfont", 40)
+    local where
+    for _i, path in ipairs(require("fontlist"):getFontList()) do
+        if path:sub(-#face.realname) == face.realname then where = path end
+    end
+    local f = assert(io.open(assert(where, "the menu font's file"), "rb"))
+    local data = f:read("*a")
+    f:close()
+    local ft2 = ffi.loadlib("freetype", "6")
+    local widths, numbers = {}, {}
+    for code = 32, 126 do
+        local n = tonumber(ft2.FT_Get_Char_Index(face.ftsize.face, code))
+        numbers[string.char(code)] = string.format("%04x", n)
+        widths[#widths + 1] = n .. " [" .. math.floor(require("ui/rendertext"):getGlyph(face, code).ax / face.size * 1000 + 0.5) .. "]"
+    end
+    local file = ref(add(string.format("<< /Length %d /Length1 %d >>\nstream\n%s\nendstream", #data, #data, data)))
+    local about = ref(add("<< /Type /FontDescriptor /FontName /Nameless /Flags 4 /FontBBox [-500 -300 1500 1000] /ItalicAngle 0 "
+        .. "/Ascent 1000 /Descent -300 /CapHeight 700 /StemV 80 /FontFile2 " .. file .. " >>"))
+    local letters = ref(add("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Nameless /CIDSystemInfo << /Registry (Adobe) "
+        .. "/Ordering (Identity) /Supplement 0 >> /FontDescriptor " .. about .. " /CIDToGIDMap /Identity /DW 500 /W ["
+        .. table.concat(widths, " ") .. "] >>"))
+    return add("<< /Type /Font /Subtype /Type0 /BaseFont /Nameless /Encoding /Identity-H /DescendantFonts [" .. letters .. "] >>"),
+        function(text) return "<" .. text:gsub(".", function(ch) return assert(numbers[ch], "a letter it does not have") end) .. ">" end
+end
+
 --- @return string the path
 function PagedBooks.pdf(path, book)
     local objects = {}
@@ -47,12 +80,15 @@ function PagedBooks.pdf(path, book)
     local catalog, root, info = add(""), add(""), add("")
     local font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
     local pages, kids = {}, {}
+    local nameless, inNumbers
     for n, lines in ipairs(book.pages) do
+        if lines.no_letters and not nameless then nameless, inNumbers = namelessFont(add, ref) end
         local y, out = TOP, { "BT /F1 " .. SIZE .. " Tf" }
         for _i, line in ipairs(lines) do
             local text = type(line) == "table" and line[1] or line
             y = type(line) == "table" and line.y or y
-            out[#out + 1] = string.format("1 0 0 1 %d %d Tm (%s) Tj", type(line) == "table" and line.x or LEFT, y, winAnsi(text))
+            out[#out + 1] = string.format("1 0 0 1 %d %d Tm %s Tj", type(line) == "table" and line.x or LEFT, y,
+                lines.no_letters and inNumbers(text) or "(" .. winAnsi(text) .. ")")
             y = y - LEADING
         end
         out[#out + 1] = "ET"
@@ -60,7 +96,7 @@ function PagedBooks.pdf(path, book)
         local content = add(string.format("<< /Length %d >>\nstream\n%s\nendstream", #stream, stream))
         pages[n] = add(string.format(
             "<< /Type /Page /Parent %s /MediaBox [0 0 %d %d] /Resources << /Font << /F1 %s >> >> /Contents %s >>",
-            ref(root), WIDTH, HEIGHT, ref(font), ref(content)))
+            ref(root), WIDTH, HEIGHT, ref(lines.no_letters and nameless or font), ref(content)))
         kids[n] = ref(pages[n])
     end
     objects[root] = string.format("<< /Type /Pages /Count %d /Kids [%s] >>",

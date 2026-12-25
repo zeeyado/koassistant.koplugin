@@ -253,7 +253,7 @@ Text extraction sends actual book or document content to the AI, enabling featur
 
 - They re-check the value when they fire, so setting it to Never stops them.
 - Their size is bounded by their own guards: the progress-gap window and incremental checkpoint steps.
-- The interactive warnings don't interrupt them. A background extraction cut to fit the character limit aborts the run instead of sending partial text, and a checkpoint step that would be a large request pauses the build ("Checkpoint build paused at N of M: the next step is a large request") until you resume it. Only the first request of a build you start yourself can show the size warning, right after you confirm; accepting it covers the rest of that build.
+- The interactive warnings don't interrupt them. A background run whose text is over Max Text Characters or Max Pages stops instead of sending a part of it: the notice names the limit and has **Change the limit…**. A checkpoint step that would be a large request pauses the build ("Checkpoint build paused at N of M: the next step is a large request") until you resume it. Only the first request of a build you start yourself can show the size warning, right after you confirm; accepting it covers the rest of that build.
 
 ### Two Text Extraction Types
 

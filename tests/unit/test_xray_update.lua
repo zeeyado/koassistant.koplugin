@@ -1564,6 +1564,13 @@ local function sum(text)
     for i = 1, #text do h = (h * 33 + text:byte(i)) % 4294967296 end
     return #text .. ":" .. string.format("%.0f", h)
 end
+-- The line a request has where its text names nobody of the X-Ray (its own test is below)
+local UNREADABLE = "\n- When you cannot read the new content (a failed scan, broken characters), output only an empty JSON object: {}. "
+    .. "This holds even when you know this work well: never write news of it from memory."
+local function without(text, line)
+    local s, e = text:find(line, 1, true)
+    return s and text:sub(1, s - 1) .. text:sub(e + 1) or text
+end
 local OWN_PROMPT = "HEAD\n\n{entity_index}\n\nOutput ONLY the new or changed entries of old.\nCRITICAL: Aliases are other names for "
     .. "the same entry (a nickname, title, short form or spelling), never pronouns. TAIL"
 TestRunner:test("the words are the measured ones", function()
@@ -1576,9 +1583,26 @@ TestRunner:test("the words are the measured ones", function()
     for _i, one in ipairs({ { data }, { data, "light" }, { data, "deep" }, { other }, { other, "light" }, { other, "deep" } }) do
         local prompt = request(one[1], { depth = one[2], prompt = OWN_PROMPT, text = "Sela rows with Tobin." }).prompt
         ok(prompt:sub(1, 5) == "HEAD\n" and prompt:sub(-5) == " TAIL", "its head and its end stay")
-        got[#got + 1] = sum(prompt)
+        ok((prompt:find(UNREADABLE, 1, true) ~= nil) == (one[1] == other), "the one line more where the text names nobody")
+        got[#got + 1] = sum(without(prompt, UNREADABLE))
     end
     eq(table.concat(got, " "), "8702:792181538 8688:2085187799 8645:2350258095 7357:3495701668 7395:3269395316 7300:1373854257")
+end)
+
+-- Where the new text names nobody of the X-Ray it may be one nobody can read (a failed scan): a
+-- small model then made up news of a book it knows. Measured too (docs/xray_pdf_plan.md, 3e)
+TestRunner:test("a new text that names nobody of the X-Ray: one line more, about a text nobody can read", function()
+    local NOBODY = "The rain fell on the weir."
+    has(request(begun(), { text = NOBODY }).prompt, UNREADABLE .. "\n")
+    -- a word of the book's own (a term) is nobody, a place is somebody; a text nobody can read names none
+    has(request(begun(), { text = "He took the sweep." }).prompt, UNREADABLE)
+    hasNot(request(begun(), { text = "Tobin waits." }).prompt, "never write news")
+    hasNot(request(begun(), { text = "At The Crossing nobody waits." }).prompt, UNREADABLE)
+    has(request(begun(), { text = ("\239\191\189"):rep(40) }).prompt, UNREADABLE)
+    -- what such an answer is: nothing new, never a reason to ask again
+    local delta = assert(XrayParser.parseUpdate("{}"))
+    eq(XrayUpdate.askAgain(request(begun(), { text = NOBODY }), delta), false)
+    eq(entry(step(begun(), "{}", { text = NOBODY }), "Tobin").description, entry(begun(), "Tobin").description)
 end)
 
 TestRunner:test("the whole list, as the request shows it", function()

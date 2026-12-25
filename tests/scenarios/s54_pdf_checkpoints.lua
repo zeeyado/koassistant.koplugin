@@ -431,7 +431,7 @@ S.tap({ "^In checkpoints, now" })
 S.tap("Create")
 if row("^Build$") then S.tap("Build") S.settle(4) end
 S.check(#sent == 0 and XrayAuto.ladderBuild() == nil, "a scan: nothing is sent, and the build is over")
-S.check(title():find("no book text", 1, true) ~= nil, "it says why: " .. title())
+S.check(title():find("No readable text was found in these pages.", 1, true) ~= nil, "it says why: " .. title():gsub("\n", " / "))
 S.shot("scan")
 popup()
 S.check(row("^Resume") == nil, "and nothing offers to go on with it")

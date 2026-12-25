@@ -114,7 +114,7 @@ A picture you pick counts as **Text around what you tap** in **Settings → Priv
 
 ## A whole scanned book
 
-Reading a page or a table this way is quick. For a whole scanned book, give the file a text layer once, on a computer: the free tool [OCRmyPDF](https://ocrmypdf.readthedocs.io/) reads every page and puts the words, invisible, behind the picture of the page. The book looks the same, and from then on you can select, look up and search in it in KOReader, and every action works, X-Ray and Recap included.
+Reading a page or a table this way is quick. For a whole scanned book, give the file a text layer once, on a computer: the free tool [OCRmyPDF](https://ocrmypdf.readthedocs.io/) reads every page and puts the words, invisible, behind the picture of the page. The book looks the same, and from then on you can select, look up and search in it in KOReader, and every action works, X-Ray and Recap included. A PDF whose text is damaged (its pages look fine, and no action finds readable text) is helped the same way, with the option `--force-ocr`, which reads every page from its picture.
 
 ## Related
 

@@ -11,6 +11,9 @@ Two things stand between that and text:
   boxes.
 - A word the print broke at a line's end arrives in two halves, the first with its hyphen.
 
+And there are pages whose letters are missing: they look right, and their file does not say which
+letters its signs are. They count as pages without text (lettersMissing).
+
 A part of the book that begins or ends at a heading is cut on the heading's page at the line it is
 printed on (FixedPage.between).
 
@@ -310,6 +313,24 @@ function FixedPage.between(lines, from, upto)
     return kept, first ~= nil, last ~= nil
 end
 
+-- What stands where a letter should: the sign for "no letter known" (KOReader's PDF engine puts it
+-- for every letter of a font that comes without its table of letters), the ranges a font may use
+-- as it likes, and codes that are no signs at all
+local NO_LETTERS = { "\239\191\189", "\238[\128-\191][\128-\191]", "\239[\128-\163][\128-\191]",
+    "\243[\176-\191][\128-\191][\128-\191]", "\194[\128-\159]", "[\1-\8\14-\31\127]" }
+
+--- Are the letters of a text missing? True where more than half of its signs are none. What such a
+--- page looks like on the screen says nothing about it.
+--- @param text string|nil
+--- @return boolean
+function FixedPage.lettersMissing(text)
+    local missing = 0
+    for _i, signs in ipairs(NO_LETTERS) do
+        if text and text:find(signs) then missing = missing + select(2, text:gsub(signs, "")) end
+    end
+    return missing > 0 and missing * 2 > select(2, text:gsub("[^%s\128-\191]", ""))
+end
+
 -- A page's printed lines, or its text where a document answers with that
 local function pageLines(document, page)
     -- KOReader's general function asks the PAGE for its words, which a DjVu's page does not know:
@@ -318,27 +339,29 @@ local function pageLines(document, page)
     return document:getPageText(page)
 end
 local function asText(got)
-    if type(got) == "table" then return FixedPage.join(got) end
-    return type(got) == "string" and got or ""
+    local text = type(got) == "table" and FixedPage.join(got) or type(got) == "string" and got or ""
+    return FixedPage.lettersMissing(text) and "" or text
 end
 
 --- The text of one page. Raises an error where the page cannot be read.
 --- @param document table KOReader's document
 --- @param page number raw page
---- @return string "" for a page without text (a scan, a picture, a blank page)
+--- @return string "" for a page without text (a scan, a picture, a blank page, one whose letters
+---   are missing)
 function FixedPage.text(document, page)
     return asText(pageLines(document, page))
 end
 
 --- Whether KOReader finds text on a page: its own test for what a long press there selects from
 --- (KoptInterface:getTextBoxes; one line, a scanner's stamp, is none), which it keeps for the
---- pages last asked about.
+--- pages last asked about. A page whose letters are missing has none.
 --- @param document table KOReader's document
 --- @param page number raw page
 --- @return boolean
 function FixedPage.hasText(document, page)
     local ok, lines = pcall(document.getPageTextBoxes, document, page)
     return ok and type(lines) == "table" and #lines > 1 and document.configurable.forced_ocr ~= 1
+        and not FixedPage.lettersMissing(FixedPage.join(lines))
 end
 
 -- KOReader's running clock, in milliseconds

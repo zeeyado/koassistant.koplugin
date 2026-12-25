@@ -311,19 +311,22 @@ end
 --- and a context/output-cap 400 are deterministic, so transient is false: the
 --- retry would be a guaranteed second failure.
 --- @param err string|nil The error text (handler-formatted, e.g. "gemini/…: HTTP 503: …")
---- @return string kind "aborted"|"no_text"|"nothing_built"|"cut_off"|"billing"|"too_large"|"overloaded"|"rate_limited"|"server_error"|"timeout"|"network"|"bad_json"|"other"
+--- @return string kind "aborted"|"no_text"|"over_limit"|"nothing_built"|"cut_off"|"billing"|"too_large"|"overloaded"|"rate_limited"|"server_error"|"timeout"|"network"|"bad_json"|"other"
 --- @return boolean transient True when a short wait plausibly heals it (retry-worthy)
 function XrayAuto.classifyStopReason(err)
   local text = type(err) == "string" and err:lower() or ""
   -- The plugin's own pre-send abort sentinels (koassistant/ui/dialogs.lua raises
   -- "background: …" BEFORE any request goes out): a deliberate local skip, not a
-  -- model failure. Same test the scheduled path already uses. Without it
-  -- "background: delta truncated" matched the bare "truncated" below and was
-  -- reported to the reader as an "unusable response" for a request never sent.
+  -- model failure. Same test the scheduled path already uses. Without it such
+  -- a sentence can match a pattern below ("truncated") and be reported to the
+  -- reader as an "unusable response" for a request never sent.
   if text:find("^background:") then
     -- B335: a step whose range holds no book text (a scanned file, pages of
     -- images) is named, so the reader knows no retry will help
     if text:find("^background: no book text") then return "no_text", false end
+    -- A step whose text one of the reader's limits would cut: the sentence
+    -- after it says which (ContextExtractor.cutWords)
+    if text:find("^background: over the limit") then return "over_limit", false end
     return "aborted", false
   end
   -- B353/B378: the model built nothing from a create step's text and the
@@ -1348,11 +1351,13 @@ end
 
 -- B362: the stops the same step would hit again (the answer cut off at its
 -- length limit, a request too large for the model or the plan, the account's
--- credit, a step held for review as too large). With automatic building on, the
--- next page turn after the cooldown planned that step again and paid for the
--- same failure each time; such a stop pauses it for the book until the reader
--- acts (the popup's Resume row, any explicit start).
-local PAUSING_STOPS = { cut_off = true, too_large = true, billing = true, step_too_large = true }
+-- credit, a step held for review as too large, one whose text the reader's own
+-- limit would cut). With automatic building on, the next page turn after the
+-- cooldown planned that step again and paid for the same failure each time;
+-- such a stop pauses it for the book until the reader acts (the popup's Resume
+-- row, any explicit start).
+local PAUSING_STOPS = { cut_off = true, too_large = true, billing = true, step_too_large = true,
+  over_limit = true }
 
 --- @param kind string|nil a stop kind (classifyStopReason, or "step_too_large")
 --- @return boolean

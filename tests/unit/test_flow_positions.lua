@@ -223,7 +223,7 @@ TestRunner:test("a step with no book text is named, and never retried", function
     local kind, transient = XrayAuto.classifyStopReason("background: no book text")
     TestRunner:assertEqual(kind, "no_text", "kind")
     TestRunner:assertEqual(transient, false, "not transient")
-    kind = XrayAuto.classifyStopReason("background: delta truncated")
+    kind = XrayAuto.classifyStopReason("background: incremental update not applicable")
     TestRunner:assertEqual(kind, "aborted", "other local skips unchanged")
 end)
 

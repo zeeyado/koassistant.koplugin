@@ -161,6 +161,11 @@ local ALIAS_RULE_BEFORE = "Aliases are other names for the same entry (a nicknam
 
 local LAST_LINE = [[- Never output a listed entry again in "new", and never write a description in "developments".]]
 
+-- After it, only where the new text names nobody of the X-Ray. Such pages can be ones nobody can
+-- read, and a small model then makes up news of a book it knows (measured: nine answers of ten,
+-- with this line none; pages about new people bring as many entries as without it)
+local UNREADABLE_LINE = [[- When you cannot read the new content (a failed scan, broken characters), output only an empty JSON object: {}. This holds even when you know this work well: never write news of it from memory.]]
+
 -- A placeholder's value put in as it is (no pattern, no % rule)
 local function fill(text, name, value)
     local s, e = text:find("<<" .. name .. ">>", 1, true)
@@ -524,6 +529,7 @@ local function instructions(X, o, picked, asked_pairs, openings)
     if people then out[#out + 1] = TIES_LINE end
     out[#out + 1] = "- " .. XrayUpdate.ALIAS_RULE
     out[#out + 1] = LAST_LINE
+    if o.names_nobody then out[#out + 1] = UNREADABLE_LINE end
     return table.concat(out, "\n")
 end
 
@@ -581,7 +587,11 @@ function XrayUpdate.request(data, update_prompt, opts)
     local X = XrayEntry.open(data)
     o.carried = parser().carriedIndex(data, { text = opts.text, exclude_files = opts.exclude_files })
     local names = namedIn(opts.text)
-    for _idx, E in ipairs(X.entries) do E.named = not XrayEntry.isTerms(E.cat) and names(E) end
+    o.names_nobody = true
+    for _idx, E in ipairs(X.entries) do
+        E.named = not XrayEntry.isTerms(E.cat) and names(E)
+        if E.named then o.names_nobody = nil end
+    end
     local picked = pickDescribe(X, opts.from or opts.at, opts.status == "end" or opts.last_step)
     local openings = pickOpenings(X, picked)
     local asked_pairs = pickPairs(X, neverTest(data, opts.never_pairs))

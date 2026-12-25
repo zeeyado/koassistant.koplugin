@@ -224,6 +224,48 @@ TestRunner:test("a byte budget stops the reading at the page that fills it", fun
     TestRunner:assertEqual(read, 2, "no page more is read")
 end)
 
+-- The letters of a font whose file does not say which letters its signs are: KOReader answers with
+-- the sign for "no letter known" for each, some files with signs of their own making, some with
+-- control codes. On the screen such a page looks like any other.
+local NONE, OWN, PLANE, CODE = "\239\191\189", "\238\128\165", "\243\176\130\129", "\194\129"
+
+TestRunner:test("are a text's letters missing: more than half of its signs", function()
+    local missing = FixedPage.lettersMissing
+    for _i, sign in ipairs({ NONE, OWN, "\239\163\191", PLANE, CODE, "\1", "\127" }) do
+        TestRunner:assertEqual(missing(sign:rep(3) .. " " .. sign:rep(5) .. "\n" .. sign), true, "sign " .. _i)
+    end
+    TestRunner:assertEqual(missing(NONE:rep(4) .. " " .. OWN:rep(3) .. " " .. CODE:rep(2) .. " 12 of 34"), true, "of every kind, with a page number")
+    for _i, text in ipairs({ "", "   \n", "She went home.", "\228\187\138\229\164\169\229\164\169\230\176\148\229\190\136\229\165\189\227\128\130",
+        "\217\131\216\170\216\167\216\168", "f\195\188r \226\128\156sie\226\128\157 \226\130\172 5" }) do
+        TestRunner:assertEqual(missing(text), false, "text " .. _i)
+    end
+    TestRunner:assertEqual(missing(nil), false)
+    -- a formula's signs and a bullet of a font's own among words
+    TestRunner:assertEqual(missing(OWN .. " one item " .. OWN .. " another " .. NONE:rep(6)), false)
+    TestRunner:assertEqual(missing("ab" .. NONE:rep(2)), false, "just half")
+    TestRunner:assertEqual(missing("ab" .. NONE:rep(3)), true, "and one more")
+end)
+
+TestRunner:test("a page whose letters are missing is a page without text, wherever it is read", function()
+    local lost = page({ NONE:rep(3), NONE:rep(5) }, { NONE:rep(4), NONE:rep(2) })
+    local function mixed(p) return p == 2 and lost or numbered(p) end
+    for _i, doc in ipairs({ pdf(3, mixed), djvu(3, mixed) }) do
+        local ex = extractor(doc)
+        TestRunner:assertEqual(ex:getFullDocumentText().text, "Text of page 1.\n\nText of page 3.", "it costs its own text alone, as a blank page")
+        TestRunner:assertEqual(ex:getPageRangeText(2, 2).char_count, 0)
+        TestRunner:assertEqual(ex:getBookTextRange(1 / 3, 1).text, "\nText of page 3.", "what was read since")
+        TestRunner:assertEqual(FixedPage.text(doc, 2), "")
+    end
+    local seen = pdf(2, function() return lost end, { configurable = {},
+        getPageTextBoxes = function() return lost end, getTextBoxes = function() return lost end })
+    TestRunner:assertEqual(FixedPage.hasText(seen, 1), false, "nothing for a long press to select")
+    TestRunner:assertEqual(extractor(seen):getVisiblePageText().text, "", "nor to translate")
+    -- a book of such pages is one without text: the question before the send
+    local data = extractor(seen):extractForAction({ use_book_text = true, prompt = "{book_text_section}" })
+    TestRunner:assertEqual(data.book_text_extraction_empty, true)
+    TestRunner:assertEqual(data.extraction_empty_at_start, nil, "and no book that is not begun")
+end)
+
 -- A part of the book cut at its headings. KOReader keeps a heading's page alone, not its place on
 -- it: it is looked for among the printed lines. A sheet = its lines, each
 -- { x, y, "the line", height (10) }, five units wide a letter; "|" cuts a line into two of KOReader's.
@@ -577,6 +619,8 @@ TestRunner:test("whether KOReader finds text on a page, by its own test", functi
     TestRunner:assertEqual(FixedPage.hasText(document, 3), false)
     TestRunner:assertEqual(FixedPage.hasText(document, 4), false, "a picture has no answer at all")
     TestRunner:assertEqual(FixedPage.hasText(document, 5), false, "a page that cannot be read")
+    got[4] = { { { word = NONE:rep(4) } }, { { word = NONE:rep(9) } } }
+    TestRunner:assertEqual(FixedPage.hasText(document, 4), false, "one whose letters are missing")
     -- (its own switch: the letters are read from the page's picture)
     document.configurable.forced_ocr = 1
     TestRunner:assertEqual(FixedPage.hasText(document, 1), false)

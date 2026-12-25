@@ -26,6 +26,10 @@ Link and merge… (linkMergeRows), and where the reader is and what comes next
 (stateLines). What the popup has the browser's menu has too: a tap on X-Ray
 can open the X-Ray itself, and then the menu is the only one of the two a
 reader meets.
+
+And the words for a text that gives no X-Ray (noTextWords, refusedWords) and for
+an answer that is none (notAnXray), the same wherever it is found out: before a
+request, in the AI's answer, at a build's step.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -85,6 +89,50 @@ function XrayRows.versionGate(file, ui, features, live)
     local gate = math.max(place, live and XrayRows.coverageOf(live) or 0)
     if gate >= 0.995 then return nil, place end
     return gate, place
+end
+
+--- Why a text gives no X-Ray, and what does.
+--- @param kind string "no_text" (its pages hold none) or "nothing_built" (the
+---   AI found nothing in it to make an X-Ray from)
+--- @param ui table|nil KOReader's reader, with the book open
+--- @return string
+function XrayRows.noTextWords(kind, ui)
+    if not require("koassistant.books.book_settings").isPageBased(ui) then
+        return kind == "no_text" and _("There is no text in this part of the book.")
+            or _("The AI found nothing in this text to make an X-Ray from. There may be too little of it (a title page, a table of contents).")
+    end
+    local tool = require("koassistant.ui.page_picker").NAME
+    if kind == "no_text" then
+        return T(_("No readable text was found in these pages. They may be scans, or the file's text is damaged even though its pages look fine.\n\nWhat works: an EPUB of the book, or a file with good text. For one page, %1 sends its picture instead."), tool)
+    end
+    return T(_("The AI found nothing in this text to make an X-Ray from. There may be too little of it (a title page, a table of contents), or it is damaged even though the pages look fine.\n\nIf it is damaged, an EPUB of the book or a file with good text works. For one page, %1 sends its picture instead."), tool)
+end
+
+--- Why an answer cannot be the X-Ray, for "X-Ray not saved: …".
+--- @param parsed table|nil what XrayParser.parse made of it
+--- @return string|nil nil: it is one
+function XrayRows.notAnXray(parsed)
+    if not parsed then return _("the response was not valid X-Ray data") end
+    if not require("koassistant.xray.xray_parser").hasEntityContent(parsed) then
+        return _("the response was missing X-Ray content (no characters or other entries)")
+    end
+end
+
+--- What stands in place of the AI's answer where it made no X-Ray from what it
+--- was sent. Its own words follow where they are not the sentence the prompt
+--- gives it for that.
+--- @param said string|nil the answer's `error`
+--- @param ui table|nil KOReader's reader, with the book open
+--- @param updating boolean|nil an X-Ray was to be updated (it stays as it was)
+--- @return string
+function XrayRows.refusedWords(said, ui, updating)
+    local words = (updating and _("The X-Ray was not updated.") or _("No X-Ray was made."))
+        .. "\n\n" .. XrayRows.noTextWords("nothing_built", ui)
+    said = type(said) == "string" and said:match("^%s*(.-)%s*$") or ""
+    if said ~= "" and not said:find(require("koassistant.prompts.actions").XRAY_REFUSAL, 1, true) then
+        words = words .. "\n\n" .. T(_("In the AI's own words: %1"), said)
+    end
+    return words
 end
 
 --- What the question before an older version is installed adds where nothing
