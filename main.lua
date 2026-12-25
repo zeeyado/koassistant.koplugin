@@ -5555,7 +5555,7 @@ function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change
   local address = require("koassistant.request.model_lists").keyAddress(provider, features)
   if address then
     hint_text = hint_text .. "\n\n" .. T(_("Where to get one: %1"), address)
-      .. "\n\n" .. _("Long to type? Put it in a file from a computer: apikeys.lua.sample in koreader/plugins/koassistant.koplugin says how.")
+      .. "\n\n" .. _("Long to type? From a file… reads it from a text file that you copy over from a computer.")
   end
   -- KOReader's selection starts at the start of the letters and digits under
   -- the finger, and a dot, dash or underscore ends them: a key copied in a
@@ -5572,6 +5572,24 @@ function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change
     input_type = "text",
     use_available_height = true,
     buttons = {
+      {
+        {
+          -- a key a computer wrote (B1103): it lands in this box, Save keeps it
+          text = _("From a file…"),
+          callback = function()
+            local function back() input_dialog:onShowKeyboard() end
+            input_dialog:onCloseKeyboard()  -- (it stays above every window)
+            require("koassistant.ui.key_file").pick{
+              mask = maskApiKey,
+              on_key = function(key)
+                input_dialog:setInputText(key, nil, false)  -- (the cursor after it, as after a paste)
+                back()
+              end,
+              on_cancel = back,
+            }
+          end,
+        },
+      },
       {
         {
           text = _("Cancel"),

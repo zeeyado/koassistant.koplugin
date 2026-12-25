@@ -59,7 +59,7 @@ do
     local gestures = require("koassistant.ui.gesture_picker").access(S.plugin)
     local fm, reader = gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner
     gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner = nil, nil
-    question("gestures", 5, SetupWizard.stepGestures)
+    question("gesture-question", 5, SetupWizard.stepGestures)
     gestures.gesture_fm.tap_right_bottom_corner, gestures.gesture_reader.tap_right_bottom_corner = fm, reader
 
     local icons = { "enable_emoji_icons", "enable_emoji_panel_icons", "enable_data_access_indicators" }
@@ -70,7 +70,7 @@ do
     end
     set(false)
     SetupWizard.readFontState = function() return "missing" end
-    question("emoji", 6, SetupWizard.stepIcons)
+    question("icons", 6, SetupWizard.stepIcons)
     SetupWizard.readFontState = readFontState
     set(true)
 end

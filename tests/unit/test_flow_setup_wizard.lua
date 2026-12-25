@@ -157,6 +157,33 @@ local function providerPlugin(features, has_key)
     }, store
 end
 
+TestRunner:test("From a file… in the key box: the keyboard makes way, the key found stands in the box, and Save keeps it", function()
+    local ui = Recorder.install()
+    local plugin, store = providerPlugin({})
+    local KeyFile = require("koassistant.ui.key_file")
+    local real_pick, asked = KeyFile.pick, nil
+    KeyFile.pick = function(opts) asked = opts end
+    plugin:showApiKeyDialog("deepseek", "DeepSeek", false, function() end)
+    local box, did = ui:top(), {}
+    box.onCloseKeyboard = function() did[#did + 1] = "keyboard away" end
+    box.onShowKeyboard = function() did[#did + 1] = "keyboard up" end
+    box.setInputText = function(w, text) w._typed = text did[#did + 1] = "the key" end
+    ui:tap("From a file…")
+    TestRunner:assertEqual(table.concat(did, ", "), "keyboard away", "before the picker opens")
+    asked.on_cancel()
+    TestRunner:assertEqual(table.concat(did, ", "), "keyboard away, keyboard up")
+    TestRunner:assertTrue(ui:top() == box and box._typed == nil, "no pick changes nothing")
+    TestRunner:assertEqual(asked.mask("not-a-real-key"), "****", "a list of keys shows them masked, as every other list does")
+    ui:tap("From a file…")
+    asked.on_key("not-a-real-key")
+    TestRunner:assertEqual(table.concat(did, ", "), "keyboard away, keyboard up, keyboard away, the key, keyboard up")
+    TestRunner:assertEqual(store.features.api_keys, nil, "nothing is saved before Save")
+    ui:tap("Save")
+    TestRunner:assertEqual(store.features.api_keys.deepseek, "not-a-real-key")
+    KeyFile.pick = real_pick
+    ui:restore()
+end)
+
 TestRunner:test("the wizard's key box says where a key comes from and how not to type it; Save goes straight to the test question", function()
     local ui = Recorder.install()
     local SetupWizard = require("koassistant.ui.setup_wizard")
@@ -169,7 +196,8 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     ui:tap("DeepSeek")
     local hint = ui:top().input_hint
     TestRunner:assertTrue(hint:find("Where to get one: platform.deepseek.com\n", 1, true) ~= nil, "the address, as it is typed: " .. hint)
-    TestRunner:assertTrue(hint:find("apikeys.lua.sample in koreader/plugins/koassistant.koplugin says how", 1, true) ~= nil, "and the file that spares typing")
+    TestRunner:assertTrue(hint:find("Long to type? From a file… reads it from a text file", 1, true) ~= nil and ui:texts()[1] == "From a file…",
+        "and the button that spares typing")
     ui:type("not-a-real-key")
     ui:tap("Save")
     -- (one window, not a notice under the next question)

@@ -69,8 +69,10 @@ There are three ways. Use whichever suits you.
 ### Option A: In Settings
 
 1. Go to **Settings → API Keys & Auth**.
-2. Tap a provider and enter your API key; the window says where to get one. Copying it from a file opened in KOReader? Start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
-3. Saved keys are shown masked: only their first and last few characters.
+2. Tap a provider; the window says where to get a key. Type it, paste it, or let the window read it from a file:
+   - **From a file** (the easy way, a key is long): on a computer, save the key in a text file and copy that file to the reader, next to your books. Tap **From a file…**, long-press the file, then **Choose**: the key stands in the window. A file with several keys asks which one.
+   - **Pasted from a file opened in KOReader:** start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
+3. Tap **Save**. KOAssistant keeps the key, so the file can go. Saved keys are shown masked: only their first and last few characters.
 
 Your first key also selects its provider, so it is ready to use.
 

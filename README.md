@@ -419,7 +419,7 @@ KOAssistant's menu is at **Tools → KOAssistant**, the first row of KOReader's 
 
 ### 3. Add an API key
 
-- **In the plugin:** **Tools → KOAssistant → API Keys & Auth**, tap a provider and paste its key (shown masked afterwards; several keys per provider are kept).
+- **In the plugin:** **Tools → KOAssistant → API Keys & Auth**, tap a provider and type or paste its key, or tap **From a file…** and pick a text file with the key in it, copied over from a computer. Keys are shown masked afterwards; several per provider are kept.
 - **In a file:** copy `apikeys.lua.sample` to `apikeys.lua`, fill it in and restart KOReader; keys entered in the plugin take priority over it.
 - **A ChatGPT plan, no key:** **Settings → API Keys & Auth → OpenAI Subscription → Connect** shows a URL and a one-time code; open the URL on another device, enter the code, tap **Check authorization**.
 
