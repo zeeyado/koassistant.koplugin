@@ -112,15 +112,34 @@ function Waiting.findTextWidget(widget, text, depth)
     return nil
 end
 
+--- A frame held at the size it has now while the text in it gets shorter: the
+--- text stands in a box of that size, on the side the interface starts from
+--- (KOReader's LeftContainer: at the right where it runs right to left). The
+--- frame then paints its background and its border over all of the box, so
+--- shorter dots leave nothing of longer ones behind, and what places it on the
+--- screen asks for its true size. A width given to the frame itself does the
+--- first alone: KOReader's FrameContainer:getSize() does not count one, and at
+--- the right edge the notice was painted past the screen by the difference
+--- (B1094).
+--- @param frame table|nil KOReader's FrameContainer around one text widget
+local function holdWidth(frame)
+    local content = frame and frame[1]
+    if not (content and content.getSize) then return end
+    local size = content:getSize()
+    frame[1] = require("ui/widget/container/leftcontainer"):new{
+        dimen = require("ui/geometry"):new{ w = size.w, h = size.h },
+        content,
+    }
+end
+
 --- The screen area a tick redraws, read after the paint (UIManager calls a
---- refresh function once the widgets are painted): the corner notice's frame
---- at its held width, else the text widget's own area.
+--- refresh function once the widgets are painted): the corner notice's frame,
+--- else the text widget's own area.
 local function tickRegion(widget, text_widget, corner)
     local Geom = require("ui/geometry")
     local frame = corner and widget.frame
     if frame and frame.dimen then
-        return Geom:new{ x = frame.dimen.x, y = frame.dimen.y,
-            w = frame.width or frame.dimen.w, h = frame.dimen.h }
+        return Geom:new{ x = frame.dimen.x, y = frame.dimen.y, w = frame.dimen.w, h = frame.dimen.h }
     end
     local d = text_widget.dimen
     if d then
@@ -140,9 +159,8 @@ end
 --- dismiss_callback, as with any InfoMessage) with the waiting line right
 --- under its text. With opts.corner, KOReader's TrapWidget (the small corner notice:
 --- a tap, a key or a swipe dismisses it) with the dots after its text, held at
---- the width of its widest frame: its frame paints the background and the
---- border at that width, so a shorter frame leaves no dots behind. A page key
---- does nothing on either (B1021).
+--- the width of its widest frame (holdWidth). A page key does nothing on either
+--- (B1021).
 --- @param opts table { text, corner, dismiss_callback, dismissable }
 --- @return table widget
 function Waiting.message(opts)
@@ -157,9 +175,7 @@ function Waiting.message(opts)
             text = compose(Waiting.WIDEST),
             dismiss_callback = opts.dismiss_callback,
         }
-        if widget.frame and widget.frame.getSize then
-            widget.frame.width = widget.frame:getSize().w
-        end
+        holdWidth(widget.frame)
     else
         compose = function(frame)
             return base .. "\n" .. Waiting.line(os.time() - started, frame)

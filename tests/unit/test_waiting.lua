@@ -29,7 +29,8 @@ local function suite(name) print(string.format("\n  [%s]", name)) end
 
 -- A UIManager whose scheduler is a queue (faithful to KOReader: scheduleIn
 -- returns nothing, unschedule takes the function), and a record of setDirty
-local SAVED_KEYS = { "ui/uimanager", "ui/widget/infomessage", "ui/widget/trapwidget", "ui/geometry" }
+local SAVED_KEYS = { "ui/uimanager", "ui/widget/infomessage", "ui/widget/trapwidget", "ui/geometry",
+    "ui/widget/container/leftcontainer" }
 local saved = {}
 for _idx, k in ipairs(SAVED_KEYS) do saved[k] = package.loaded[k] end
 
@@ -60,8 +61,15 @@ end
 local function textWidget(text)
     local w = { text = text, dimen = { x = 10, y = 20, w = 300, h = 40 } }
     function w:setText(t) self.text = t end
+    function w:getSize() return { w = 7 * #self.text, h = 30 } end
     return w
 end
+package.loaded["ui/widget/container/leftcontainer"] = {
+    new = function(_self, o)
+        function o:getSize() return self.dimen end
+        return o
+    end,
+}
 local InfoMessageStub = {}
 InfoMessageStub.__index = InfoMessageStub
 function InfoMessageStub:new(o)
@@ -82,8 +90,11 @@ TrapWidgetStub.__index = TrapWidgetStub
 function TrapWidgetStub:new(o)
     o = setmetatable(o or {}, self)
     local textw = textWidget(o.text)
-    o.frame = { textw, dimen = { x = 0, y = 500, w = 0, h = 30 } }
-    function o.frame:getSize() return { w = 7 * #self[1].text, h = 30 } end
+    -- as KOReader's: its size is its content's (a width of its own is not
+    -- counted), and its area is made at the first paint
+    o.frame = { textw }
+    function o.frame:getSize() return self[1]:getSize() end
+    function o.frame:paint() self.dimen = { x = 0, y = 500, w = self:getSize().w, h = 30 } end
     o[1] = { { { o.frame } } }
     return o
 end
@@ -169,10 +180,15 @@ TestRunner:test("a corner notice keeps its widest width, so shorter dots leave n
     queue, dirty = {}, {}
     local trap = Waiting.message{ text = "Explaining", corner = true }
     local widest = 7 * #"Explaining  ..."
-    TestRunner:assertEqual(trap.frame.width, widest, "held at the width of its widest frame")
     trap:onShow()
+    trap.frame:paint()
     runQueue(1)
-    TestRunner:assertEqual(trap.frame[1].text, "Explaining  .", "the dots after the text")
+    local text = Waiting.findTextWidget(trap, "Explaining  .")
+    TestRunner:assertTrue(text ~= nil, "the dots after the text")
+    TestRunner:assertEqual(text:getSize().w, widest - 7 * 2, "which is shorter now")
+    TestRunner:assertEqual(trap.frame:getSize().w, widest,
+        "the notice's own size stays the widest one, which is what KOReader places it by (B1094)")
+    TestRunner:assertEqual(trap.frame.width, nil, "no width given to the frame: KOReader does not count one")
     local _mode, region = dirty[1].refresh()
     TestRunner:assertEqual(region.w, widest, "the redraw covers the held width")
     TestRunner:assertEqual(region.y, 500)

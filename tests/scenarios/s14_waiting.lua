@@ -97,17 +97,17 @@ for _idx, r in ipairs(refreshes) do
 end
 S.check(after_close == 0, "the close stops the dots")
 
--- 2. The corner notice, and the control without the held width
+-- 2. The corner notice, and the control without the box that holds its width
 local function cornerLeftovers(hold)
     blank()
     local trap = Waiting.message{ text = "Explaining", corner = true }
     local frame = trap.frame
     local widest_w = frame:getSize().w  -- built on the widest frame
-    if not hold then frame.width = nil end
+    local textw = Waiting.findTextWidget(trap, trap.text)
+    if not hold then frame[1] = textw end
     UIManager:show(trap)
     UIManager:forceRePaint()
     tick(1)  -- the first frame: one dot, the shortest
-    local textw = frame[1]
     local d = frame.dimen
     local left = d.x + frame.margin + frame.bordersize + (frame.padding_left or frame.padding or 0)
     -- From the end of the shorter text to just inside where the widest
@@ -115,12 +115,12 @@ local function cornerLeftovers(hold)
     local x0 = left + textw:getSize().w + 2
     local x1 = d.x + widest_w - frame.bordersize - 2
     local n = dark(x0, d.y + frame.bordersize + 1, x1, d.y + d.h - frame.bordersize - 2)
-    local width, shown = frame.width, textw.text
+    local width, shown = frame:getSize().w - widest_w, textw.text
     return trap, n, width, shown
 end
 
 local trap, held_dark, width, shown = cornerLeftovers(true)
-S.check(width ~= nil and width > 0, "the corner notice is held at its widest width (" .. tostring(width) .. " px)")
+S.check(width == 0, "the corner notice keeps its widest width (" .. tostring(width) .. " px off)")
 S.check(shown == "Explaining  .", "the dots after its text, the shortest frame now: " .. tostring(shown))
 S.shot("corner")
 UIManager:close(trap)
@@ -131,7 +131,64 @@ S.settle(1)
 S.check(bare_dark > 0, "control: without the held width the longer dots stay (" .. bare_dark .. " dark pixels)")
 S.check(held_dark == 0, "held, nothing of the longer dots stays (" .. held_dark .. " dark pixels right of the text)")
 
--- 3. The keys, on a device that has them
+-- 3. The corner notice where the interface runs right to left (B1094): it
+-- hangs from the right edge there, and its words stand still while the dots
+-- after them (at their left) come and go. The frame's edges are read where
+-- they are painted, and the words by their ink: a picture of the strip the
+-- words stand in is the same at every frame of the dots
+local Bidi = require("ui/bidi")
+local function mirrored(text)
+    Bidi.setup("ar")
+    local seen = {}
+    local ok, err = pcall(function()
+        blank()
+        local notice = Waiting.message{ text = text, corner = true }
+        UIManager:show(notice)
+        UIManager:forceRePaint()
+        local frame = notice.frame
+        local words = require("ui/widget/textwidget"):new{ text = text, face = notice.face }
+        local words_w = words:getSize().w
+        words:free()
+        local edge = Screen:getWidth()
+        for i = 1, #Waiting.FRAMES + 1 do
+            local d = frame.dimen
+            local line = {}
+            -- the strip of the words: from the right edge inwards
+            for x = edge - words_w - 2, edge - 1 do
+                local n = 0
+                for y = d.y + frame.bordersize + 1, d.y + d.h - frame.bordersize - 2 do
+                    if Screen.bb:getPixel(x, y):getColor8().a < 128 then n = n + 1 end
+                end
+                line[#line + 1] = n
+            end
+            -- left of the frame nothing of it may stand
+            seen[i] = { words = table.concat(line, ","), x = d.x, right = d.x + math.max(d.w, frame.width or 0) - frame.bordersize,
+                left_ink = dark(0, d.y + frame.bordersize + 1, d.x - 1, d.y + d.h - frame.bordersize - 2) }
+            if i == 2 then S.shot("corner_right_to_left") end
+            tick(1)
+        end
+        UIManager:close(notice)
+        S.settle(1)
+    end)
+    Bidi.setup("en")
+    if not ok then error(err, 0) end
+    return seen, Screen:getWidth()
+end
+for _idx, text in ipairs({ "Explaining", "\216\172\216\167\216\177\217\138 \216\167\217\132\216\170\216\173\217\133\217\138\217\132" }) do
+    local seen, edge = mirrored(text)
+    local where = _idx == 1 and "an English text" or "an Arabic text"
+    local moved, past, left = 0, 0, 0
+    for i = 1, #seen do
+        if seen[i].words ~= seen[1].words then moved = moved + 1 end
+        if seen[i].right > edge then past = math.max(past, seen[i].right - edge) end
+        left = left + seen[i].left_ink
+    end
+    S.check(past == 0, "right to left, " .. where .. ": the notice ends at the screen's edge at every frame (" .. past .. " px past it)")
+    S.check(moved == 0, "right to left, " .. where .. ": its words stand still while the dots change (" .. moved .. " of " .. #seen .. " frames moved)")
+    S.check(left == 0, "right to left, " .. where .. ": nothing of it stands at its left (" .. left .. " dark pixels)")
+end
+
+-- 4. The keys, on a device that has them
 local Device = require("device")
 local Event = require("ui/event")
 local InputContainer = require("ui/widget/container/inputcontainer")
