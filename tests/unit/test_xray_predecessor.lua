@@ -389,6 +389,14 @@ TestRunner:test("re-seed keeps a reader-added alias and reports refreshed only o
     local _a3, refreshed3 = XrayMerge.populateDormant(base, nil, src, "Volume Two", VOL2, "Volume Three", VOL3)
     TestRunner:eq(refreshed3, 1, "a changed source copy counts as a refresh")
     TestRunner:eq(XrayParser.findDormantByIdentity(base, { "Petra Lund" }).description, "Sold the inn.")
+    -- a role the book itself no longer has goes from its row; another book's fills in
+    src.characters[1].role = nil
+    local _a4, refreshed4 = XrayMerge.populateDormant(base, nil, src, "Volume Two", VOL2, "Volume Three", VOL3)
+    TestRunner:eq(refreshed4, 1, "that is a change")
+    TestRunner:eq(XrayParser.findDormantByIdentity(base, { "Petra Lund" }).role, nil)
+    XrayParser.findDormantByIdentity(base, { "Petra Lund" }).role = "Innkeeper"
+    XrayMerge.populateDormant(base, nil, src, "Volume Two and a half", TMP_ROOT .. "/v2b.epub", "Volume Three", VOL3)
+    TestRunner:eq(XrayParser.findDormantByIdentity(base, { "Petra Lund" }).role, "Innkeeper")
 end)
 
 TestRunner:test("promoteStub keeps the earlier book's text as a background line (survives an install)", function()

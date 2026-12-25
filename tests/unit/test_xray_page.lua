@@ -521,7 +521,7 @@ TestRunner:test("a tapped name is handed over with its place on the screen; no l
             box.html_link_tapped_callback(box:getLinkByPosition({ x = 70, y = 20 }))
         end)
         eq(tapped[1].name .. ">" .. tapped[1].item.name, "the weir>The Weir")
-        eq(table.concat({ tapped[2].x, tapped[2].y, tapped[2].w, tapped[2].h }, " "), "160 210 40 20")
+        eq(table.concat({ tapped[2].x, tapped[2].y, tapped[2].w, tapped[2].h }, " "), "160 210 40 23")
         -- KOReader's "Tap to follow links" off; a reader with keys alone; nobody named; nobody to tell
         follow = false
         XrayPage.show(opts)

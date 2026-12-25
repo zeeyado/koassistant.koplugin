@@ -23226,6 +23226,13 @@ function AskGPT:_showXrayMarkingQuickSettings(opts)
       T(_("Card shows: %1 (%2)"),
         BookSettings.xrayCardLengthLabel(marking.card_length),
         scopeTag(BookSettings.KEY_XRAY_CARD_LENGTH)), "card_length"))
+    -- (these two are one value for all books)
+    table.insert(buttons, pickerRow(
+      T(_("Connections on the card: %1 (%2)"),
+        BookSettings.xrayCardLineLabel(marking.card_connections), _("global")), "card_connections"))
+    table.insert(buttons, pickerRow(
+      T(_("Other names on the card: %1 (%2)"),
+        BookSettings.xrayCardLineLabel(marking.card_names), _("global")), "card_names"))
   end
   if ds and marking.has_override then
     table.insert(buttons, row(

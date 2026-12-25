@@ -1318,7 +1318,41 @@ local SettingsSchema = {
                                 { value = "sentence", text = _("First sentence only") },
                                 { value = "full", text = _("Full entry") },
                             },
-                            help_text = _("How much of an entry the card shows for entities already in your installed X-Ray. First sentence keeps the card to a one-line identification, with the full entry a tap away. Full entry shows the entry's own text: its description and what its page has under it, such as its other names and its Significance (swipe to scroll it). Either way a small line under the text names the entry's connections. Can be overridden per book."),
+                            help_text = _("How much of an entry the card shows for entities already in your installed X-Ray. First sentence keeps the card to a one-line identification, with the full entry a tap away. Full entry shows the entry's own text: its description and what its page has under it, such as its Significance (swipe to scroll it). Can be overridden per book."),
+                        },
+                        {
+                            id = "xray_card_connections",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Connections on the Card: %1"),
+                                    require("koassistant.books.book_settings").xrayCardLineLabel(f.xray_card_connections or "always"))
+                            end,
+                            path = "features.xray_card_connections",
+                            default = "always",
+                            options = {
+                                { value = "always", text = _("Always") },
+                                { value = "full", text = _("With the full entry") },
+                                { value = "never", text = _("Never") },
+                            },
+                            help_text = _("The small line under the card's text that names who the entry is connected with; a tap on a name there shows that entry's card. With the full entry: only on a card that shows the whole entry (see Card Shows). A card that is too tall for its place leaves the line out by itself."),
+                        },
+                        {
+                            id = "xray_card_names",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Other Names on the Card: %1"),
+                                    require("koassistant.books.book_settings").xrayCardLineLabel(f.xray_card_names or "full"))
+                            end,
+                            path = "features.xray_card_names",
+                            default = "full",
+                            options = {
+                                { value = "always", text = _("Always") },
+                                { value = "full", text = _("With the full entry") },
+                                { value = "never", text = _("Never") },
+                            },
+                            help_text = _("The small line \"Also known as: ...\" under the name on the card. With the full entry: only on a card that shows the whole entry (see Card Shows). The entry's own page always has it."),
                         },
                         {
                             id = "xray_card_landing",

@@ -1839,7 +1839,7 @@ TestRunner:test("a name in the text: its card over the page, then its page, and 
         TestRunner:assertTrue(type(card.hit.built_from) == "table", "what the X-Ray was built from goes with it")
         TestRunner:assertEqual(asked.group, b.metadata.book_file, "and which other books of the group have it")
         local box = card.opts.word_boxes[1]
-        TestRunner:assertEqual(table.concat({ box.x, box.y, box.w, box.h }, " "), "11 22 30 12", "the popup style stands beside the name")
+        TestRunner:assertEqual(table.concat({ box.x, box.y, box.w, box.h }, " "), "11 22 30 14", "the popup style stands beside the name")
         TestRunner:assertEqual(card.opts.document_path, b.metadata.book_file)
         -- a tap on the card
         card.opts.on_full(card.hit)

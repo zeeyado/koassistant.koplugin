@@ -294,6 +294,18 @@ function XrayEntry.words(s)
     return out, n
 end
 
+--- Does a text say this? True when this share of its words that carry content
+--- stands in the text (words alone: a text that denies a thing says it too).
+function XrayEntry.says(text, what, share)
+    local have = XrayEntry.words(text)
+    local said, n = XrayEntry.words(what)
+    local there = 0
+    for w in pairs(said) do
+        if have[w] then there = there + 1 end
+    end
+    return n > 0 and there >= share * n
+end
+
 -- ── An entry's text and its pieces ────────────────────────────────────────
 
 local function lineHead(at, first)

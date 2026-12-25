@@ -722,7 +722,8 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
         if at then
             -- Newer source refreshes the stub; carried lines AND aliases are
             -- unioned (S4: an alias the reader added onto the stub survives
-            -- an automatic re-seed) and the role fills in from the old copy
+            -- an automatic re-seed) and the role fills in from another book's
+            -- copy (one the book itself no longer has is outdated)
             local old = ledger[at]
             stub.background = XrayParser.mergeBackground(old.background, stub.background)
             -- B394 slice 3: the row being replaced came from ANOTHER book (a
@@ -761,7 +762,7 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
                 stub.background = #kept > 0 and kept or nil
             end
             stub.aliases = unionAliases(old.aliases, stub.aliases)
-            stub.role = stub.role or old.role
+            stub.role = stub.role or not sameBook(old.source, old.file) and old.role or nil
             -- B536: a row the reader carried by hand stays theirs
             stub.by_hand = stub.by_hand or old.by_hand
             if stub.description ~= old.description or stub.role ~= old.role

@@ -1954,10 +1954,8 @@ local function carriedBlocks(stub)
     local role = type(stub.role) == "string" and stub.role ~= "" and stub.role or nil
     local blocks = { { kind = "name", text = stub.name, note = role,
         line = role and (stub.name .. " (" .. role .. ")") or stub.name } }
-    if type(stub.aliases) == "table" and #stub.aliases > 0 then
-        blocks[#blocks + 1] = { kind = "quiet",
-            text = _("Also known as:") .. " " .. table.concat(stub.aliases, ", ") }
-    end
+    local names = XrayParser.namesLine(stub)
+    if names then blocks[#blocks + 1] = { kind = "quiet", text = names } end
     if type(stub.source) == "string" and stub.source ~= "" then
         blocks[#blocks + 1] = { kind = "quiet", text = T(_("Carried from: %1"), stub.source) }
     end

@@ -134,10 +134,10 @@ TestRunner:test("where the names stand: a place for each line, a name's words to
     } })
     local out = {}
     for _idx, p in ipairs(links:places(w)) do
-        out[#out + 1] = p.name.name:sub(1, 5) .. " " .. table.concat({ p.x0, p.y0, p.x1, p.y1 }, ",")
+        out[#out + 1] = p.name.name:sub(1, 5) .. " " .. table.concat({ p.x0, p.y0, p.x1, p.y1, "+" .. math.ceil(p.foot - p.y1) }, ",")
     end
-    eq(table.concat(out, " | "), "Osric 90,10,140,30 | Osric 0,40,60,60 | سل" .. ("م"):sub(1, 1) .. " 95,40,150,63.0 | سل"
-        .. ("م"):sub(1, 1) .. " 170,70,200,93.0", "an Arabic name's line a little lower, under its tails")
+    eq(table.concat(out, " | "), "Osric 90,10,140,30,+3 | Osric 0,40,60,60,+3 | سل" .. ("م"):sub(1, 1) .. " 95,40,150,60,+3 | سل"
+        .. ("م"):sub(1, 1) .. " 170,70,200,90,+3", "its dots at the line's foot, a little under the link's own box")
     -- a word the engine names from its right edge to its left one
     links = NameLinks.new(nil)
     links:link("Osric", { name = "Osric" })
@@ -152,7 +152,7 @@ TestRunner:test("the dotted line: painted over the finished page, under each nam
         local w = widget({ { link("1", 10.4, 20, 21.6, 39.5) }, {} })
         links:dress(w, function() end)
         w:paintTo(w.bb, 100, 200)
-        eq(table.concat(w.painted, " | "), "page | 110 238 3 2 gray | 115 238 3 2 gray | 120 238 2 2 gray")
+        eq(table.concat(w.painted, " | "), "page | 110 241 3 2 gray | 115 241 3 2 gray | 120 241 2 2 gray")
         w:paintTo(w.bb, 0, 0)
         eq(w.opened, 1, "the page's links are read once, not at every repaint")
         w.page_number, w.painted = 2, {}
@@ -200,7 +200,7 @@ TestRunner:test("a tap on a name or just beside it, the nearest one's; any other
         eq(at(130, 129, card) .. " " .. at(130, 135, card), "Osric KOReader's", "never more than the smaller reach there")
         -- the tap itself
         w.html_link_tapped_callback(w:getLinkByPosition({ x = 180, y = 110 }))
-        eq(tapped, "Gil 1175 2100 25 20", "handed over with its place on the screen")
+        eq(tapped, "Gil 1175 2100 25 23", "handed over with its place on the screen, its dots with it")
         tapped = nil
         w.html_link_tapped_callback({ uri = "https://a.example/" })
         eq(tostring(tapped) .. " " .. table.concat(w.taps, ","), "nil https://a.example/", "another link goes where it went")

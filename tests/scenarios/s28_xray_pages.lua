@@ -42,6 +42,10 @@ On the third book of the series, with an X-Ray written for this run:
      entry of an earlier book (its names lead to that book's entries, each on a
      page over the one before) and an upcoming one (whom this X-Ray knows
      alone).
+ 13. A card that is longer than its place (the reader's whole entry) over an
+     entry's page: a swipe turns it and the screen shows the turned page, in
+     both styles; in the X-Ray of the open book, of another one, and in
+     KOReader's file browser.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -716,6 +720,65 @@ do
         S.settle(1)
     end
     setCard({})
+end
+
+-- ── 13. A long card over a page, turned ─────────────────────────────────────
+do
+    -- what the screen shows in a place, as one number
+    local function drawn(r)
+        UIManager:forceRePaint()
+        local sum = 0
+        for y = r.y + 6, r.y + r.h - 6, 2 do
+            for x = r.x + 6, r.x + r.w - 6, 2 do
+                sum = (sum * 31 + Screen.bb:getPixel(x, y):getColor8().a) % 1000003
+            end
+        end
+        return sum
+    end
+    local function turns(where)
+        for _idx, style in ipairs({ "footnote", "popup" }) do
+            setCard({ style = style })
+            local features = S.plugin.settings:readSetting("features")
+            features.xray_card_length = "full"
+            S.plugin.settings:saveSetting("features", features)
+            w = openEntry("Sorrel Dane")
+            local n = 0
+            for i, l in ipairs(links(w)) do if l.text == "Gil" then n = i end end
+            tapLink(w, n)
+            local top = S.top()
+            local scroll = top.htmlwidget or top.scroll_w
+            local box = scroll and scroll.htmlbox_widget
+            S.check(box ~= nil and box.page_count > 1, string.format("%s, %s: Gil's whole entry is a card of %s pages",
+                where, style, tostring(box and box.page_count)))
+            if box then
+                local r = box.dimen
+                local first = drawn(r)
+                local function swipe(direction)
+                    gesture("swipe", r.x + math.floor(r.w / 2), r.y + math.floor(r.h / 2),
+                        { direction = direction, distance = math.floor(r.h / 2) })
+                end
+                swipe("north")
+                local second = drawn(r)
+                S.check(box.page_number == 2 and second ~= first, "a swipe up shows its second page on the screen")
+                if where == "The open book's" then S.shot("long_card_" .. style) end
+                swipe("south")
+                S.check(box.page_number == 1 and drawn(r) == first, "and one down the first again")
+            end
+            UIManager:close(S.top())
+            S.settle(1)
+        end
+        local features = S.plugin.settings:readSetting("features")
+        features.xray_card_length = nil
+        S.plugin.settings:saveSetting("features", features)
+        setCard({})
+    end
+    turns("Another book's")
+    S.closeAll()
+    S.open("Mock Series 3")
+    turns("The open book's")
+    S.closeAll()
+    S.fileManager()
+    turns("In the file browser")
 end
 
 S.closeAll()

@@ -303,9 +303,11 @@ BookSettings.KEY_XRAY_CARRIED = "koassistant_book_xray_carried"
 --- "footnote"). `card` folds the global xray_card_landing/_style PAIR into one
 --- three-way value ("footnote" | "popup" | "full").
 --- B269: `card_length` ("full" default | "sentence") and `ahead_card`
---- ("name" default | "entry") ride the same pattern.
+--- ("name" default | "entry") ride the same pattern. `card_connections` and
+--- `card_names` ("always" | "full" = with the full entry alone | "never") are
+--- one value for all books.
 --- @return table { enabled, density, families, tap, ahead, intercept, card,
----   card_length, ahead_card, has_override }
+---   card_length, card_connections, card_names, ahead_card, has_override }
 function BookSettings.resolveXrayMarking(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
     features = features or {}
@@ -370,6 +372,8 @@ function BookSettings.resolveXrayMarking(doc_settings, features)
         card = card,
         card_length = (b_len == "sentence" or b_len == "full") and b_len
             or (features.xray_card_length == "full" and "full" or "sentence"),
+        card_connections = features.xray_card_connections or "always",
+        card_names = features.xray_card_names or "full",
         ahead_card = (b_acard == "entry" or b_acard == "name") and b_acard
             or (features.xray_ahead_card == "entry" and "entry" or "name"),
         has_override = b_on ~= nil or b_dens ~= nil or b_fam ~= nil
@@ -3302,6 +3306,14 @@ function BookSettings.xrayCardLengthLabel(v)
     return _("First sentence")
 end
 
+--- When a line stands on the card that the reader can have always, with the
+--- full entry alone, or never (its connections, its other names).
+function BookSettings.xrayCardLineLabel(v)
+    if v == "always" then return _("Always")
+    elseif v == "full" then return _("With the full entry") end
+    return _("Never")
+end
+
 function BookSettings.xrayAheadCardLabel(v)
     if v == "entry" then return _("First sentence") end
     return _("Name only, tap to show")
@@ -4009,9 +4021,11 @@ end
 
 --- Scope-aware X-Ray marking & lookup pickers (For this book / Global) —
 -- consolidation P2 flagship (2026-08-16): the Marking & lookup popup's
--- tap-cycles became these canonical pickers. One wrapper serves the seven
+-- tap-cycles became these canonical pickers. One wrapper serves the
 -- keys via opts.kind: "enabled" | "density" | "families" | "tap" | "ahead" |
--- "intercept" | "card" | "card_length" | "ahead_card" (B269). Defaults mirror resolveXrayMarking (marking ON, tap
+-- "intercept" | "card" | "card_length" | "ahead_card" (B269), and the two
+-- that are one value for all books, "card_connections" | "card_names".
+-- Defaults mirror resolveXrayMarking (marking ON, tap
 -- ON, density "10", families "all", ahead ON, intercept ON, card "footnote").
 -- @param opts table: { plugin, ui, document_path, on_close, target_override, kind }
 function BookSettings.showXrayMarkingPicker(opts)
@@ -4131,6 +4145,21 @@ function BookSettings.showXrayMarkingPicker(opts)
                 { value = "sentence", label = _("First sentence") },
                 { value = "full", label = _("Full entry") },
             },
+        }
+    elseif opts.kind == "card_connections" or opts.kind == "card_names" then
+        -- No key: one value for all books
+        local names = opts.kind == "card_names"
+        local field, shipped = names and "xray_card_names" or "xray_card_connections", names and "full" or "always"
+        local options = {}
+        for _idx, v in ipairs({ "always", "full", "never" }) do
+            table.insert(options, { value = v, label = BookSettings.xrayCardLineLabel(v) })
+        end
+        spec = {
+            title = names and _("Other Names on the Card") or _("Connections on the Card"),
+            field = field,
+            global = function(f) return f[field] or shipped end,
+            value_label = BookSettings.xrayCardLineLabel,
+            options = options,
         }
     elseif opts.kind == "ahead_card" then
         -- B269: the card for UPCOMING entities (the ahead peek); name-only by

@@ -279,10 +279,10 @@ function XrayCard.matchLine(item, name, holds, lines)
 end
 
 --- The card's body at "Full entry": the entry as its own page words it
---- (XrayParser.formatItemDetail: other names, the description, details,
---- evidence, significance, what other books add), without the name line the
---- card's head already carries and without the connections (the card's own
---- line under it: connectionsLine). It was the description alone, so the
+--- (XrayParser.formatItemDetail: the description, details, evidence,
+--- significance, what other books add), without the name line the card's head
+--- already carries and without its other names and its connections (the card
+--- has a line of its own for each). It was the description alone, so the
 --- Significance of a place, an idea or an argument never reached a card that
 --- was set to show the full entry. Pure.
 local function fullBody(hit)
@@ -290,7 +290,7 @@ local function fullBody(hit)
     if type(item) ~= "table" then return "" end
     local plain = itemText(item)
     local ok, body = pcall(require("koassistant.xray.xray_parser").formatItemDetail,
-        item, hit.category_key, { omit_connections = true })
+        item, hit.category_key, { omit_connections = true, omit_names = true })
     if ok and type(body) == "string" then
         body = body:gsub("^[^\n]*", "", 1):gsub("^%s+", ""):gsub("%s+$", "")
         -- a category the formatter does not know prints no description: the
@@ -356,8 +356,14 @@ local function roleLine(hit, opts)
     return opts.card_length == "full" and hit.source ~= "ahead" and role or capped(role, ROLE_BYTES)
 end
 
--- How much of an entry's connections a card names, in letters: whole names,
--- as many as two small lines hold
+--- Whether the card shows a line that the reader can have always, with the
+--- full entry alone, or never.
+local function wanted(when, opts)
+    return when == "always" or when == "full" and opts.card_length == "full"
+end
+
+-- How much of an entry's connections, or of its other names, a card names, in
+-- letters: whole names, as many as two small lines hold
 local CONNECTIONS_LETTERS = 140
 -- and how much of what ties the two, in bytes
 local TIE_BYTES = 80
@@ -385,6 +391,15 @@ local function connectionsFor(hit)
         if room >= 0 or #rows == 1 then rows.shown = #rows end
     end
     return rows.shown and rows or nil
+end
+
+--- An entry's other names in a small line: all of them on a card that shows
+--- the whole entry, as many as two lines hold on one that shows a sentence.
+--- None on an upcoming entry's: another name can say more than its reader knows.
+local function namesFor(hit, opts)
+    if hit.source == "ahead" or not wanted(opts.other_names or "full", opts) then return nil end
+    return require("koassistant.xray.xray_parser").namesLine(hit.item,
+        opts.card_length ~= "full" and CONNECTIONS_LETTERS or nil)
 end
 
 --- The ahead-entity warning line, or nil. ONE line on every surface (both
@@ -513,9 +528,9 @@ end
 --- @param fit table|nil what it leaves out for want of room (`fitted`):
 ---   `shown` = of several entries no more than so many, `connections` =
 ---   "names" (without what ties the two) or "none"
---- @return table { name, kind, beside = the role in it, role, line, also_under
----   = the other listings of this thing, body, connections, hint, next_stage,
----   parts, more }
+--- @return table { name, kind, beside = the role in it, role, names = the line
+---   of its other names, line, also_under = the other listings of this thing,
+---   body, connections, hint, next_stage, parts, more }
 local function cardContent(hit, opts, fit)
     opts, fit = opts or {}, fit or {}
     if hit.choices and not hit.one_thing then
@@ -547,9 +562,11 @@ local function cardContent(hit, opts, fit)
         local kind, beside = kindLabel(hit)
         local connections = connectionsFor(hit)
         if connections and fit.connections == "names" then connections.bare = true end
-        if connections and fit.connections == "none" then connections.shown = 0 end
+        if connections and (fit.connections == "none" or not wanted(opts.connections or "always", opts)) then
+            connections.shown = 0
+        end
         return { name = hit.name or "", kind = kind, beside = beside, role = roleLine(hit, opts), line = line,
-            also_under = otherListings(hit), body = bodyFor(hit, opts),
+            names = namesFor(hit, opts), also_under = otherListings(hit), body = bodyFor(hit, opts),
             connections = connections, hint = tapHint(opts) }
     end
     if hit.source == "carried" then
@@ -581,8 +598,8 @@ end
 
 --- The small lines between a card's name and its text, in their order: who
 --- somebody is (`role`, in the text's own black: it is part of what the card
---- says), where the entry comes from, and where else the X-Ray lists it, which
---- leads there (grey). An upcoming entry's warning stands before the role: it
+--- says), its other names, where the entry comes from, and where else the
+--- X-Ray lists it, which leads there (grey). An upcoming entry's warning stands before the role: it
 --- is what says that the role may tell too much.
 --- @param links table|nil linksOf's
 --- @return table { { text, html, role = true|nil }, ... }
@@ -593,6 +610,7 @@ local function smallLines(c, links)
     end
     if c.warn then add(c.line) end
     add(c.role, true)
+    add(c.names)
     if not c.warn then add(c.line) end
     if c.also_under then
         local plain, linked = {}, {}
@@ -1177,7 +1195,8 @@ local function fitted(opts, build)
         card.free()
         card = build({ shown = #card.c.parts - 1 })
     end
-    if not (card and card.over and card.c.connections) or opts.card_length == "full" then return card end
+    local ties = card and card.over and card.c.connections
+    if not ties or ties.shown == 0 or opts.card_length == "full" then return card end
     local none = build({ connections = "none" })
     if not none or none.over then
         if none then none.free() end
@@ -1422,6 +1441,12 @@ local function footnoteCard(FootnoteWidget, hit, opts, fit)
         return nil
     end
     local page = popup.htmlwidget and popup.htmlwidget.htmlbox_widget
+    -- What a scroll and a selection in the card have drawn again is the card.
+    -- KOReader has the reader's window drawn, and the card with it as what
+    -- stands over that: over a full window of ours (an entry's page) nothing
+    -- was, and a card with no reader under it (a closed book's) had no window
+    -- to name at all
+    if page then popup.htmlwidget.dialog, page.dialog = popup, popup end
     -- A tap inside is the card's, never ScrollHtmlWidget's tap-to-scroll zones
     -- (a card longer than the panel is scrolled by a swipe)
     if popup.htmlwidget and popup.htmlwidget.setTapScrollEnabled then
@@ -1463,7 +1488,9 @@ end
 --- (the reader's settings: the Arabic font of the footnote panel, the view of
 --- the popup's text), plugin and document_path (the popup style: the plugin
 --- and the card's own book, for a word or a passage held in the card),
---- on_full(hit), card_length ("sentence"|"full"), ahead_card ("entry"|"name"),
+--- on_full(hit), card_length ("sentence"|"full"), connections and other_names
+--- ("always"|"full" = with the full entry alone|"never": whether those lines
+--- stand on it), ahead_card ("entry"|"name"),
 --- stage (internal: the staged card's current stage), back (internal: { hit,
 --- back } = the card whose name led to this one) } — on_full opens the full
 --- entry (router-owned), of whichever entry's card the reader has come to.
@@ -1480,8 +1507,9 @@ end
 --- opens (`on_full`).
 --- @param hit table
 --- @param opts table show's; the reader's settings are filled in here (style,
----   features, card_length, ahead_card), from `plugin` or else `features`,
----   and from the book the name was tapped in (`document_path`)
+---   features, card_length, connections, other_names, ahead_card), from
+---   `plugin` or else `features`, and from the book the name was tapped in
+---   (`document_path`)
 function XrayCard.open(hit, opts)
     local file, plugin = opts.document_path, opts.plugin
     local features = plugin and plugin.settings and plugin.settings:readSetting("features") or opts.features or {}
@@ -1490,6 +1518,7 @@ function XrayCard.open(hit, opts)
     if marking.card == "full" then return opts.on_full(hit) end
     opts.style, opts.features = marking.card, features
     opts.card_length, opts.ahead_card = marking.card_length, marking.ahead_card
+    opts.connections, opts.other_names = marking.card_connections, marking.card_names
     return XrayCard.show(hit, opts)
 end
 

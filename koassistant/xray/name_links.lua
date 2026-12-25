@@ -11,8 +11,6 @@ engine's own underline is not asked for: it is a solid line, and older
 releases draw none.
 ]]
 
-local Bidi = require("koassistant.ui.bidi")
-
 local NameLinks = {}
 NameLinks.__index = NameLinks
 
@@ -70,7 +68,7 @@ end
 ---   XrayParser.nameFinder); nil when none does
 --- @return table
 function NameLinks.new(find)
-    return setmetatable({ find = find, names = {}, low = {} }, NameLinks)
+    return setmetatable({ find = find, names = {} }, NameLinks)
 end
 
 --- A line of running text as HTML, the names in it as links; to be asked for
@@ -98,7 +96,6 @@ end
 --- @return string HTML
 function NameLinks:link(text, name)
     self.names[#self.names + 1] = name
-    self.low[#self.names] = Bidi.hasRTL(text) or nil
     local open, n = '<a href="' .. SCHEME .. #self.names .. ".", 0
     return (text:gsub("%S+", function(word)
         n = n + 1
@@ -111,14 +108,18 @@ function NameLinks:any()
     return #self.names > 0
 end
 
--- Arabic letters reach further under the line than the box of a link does (it
--- is as high as the letters' size): their dots stand this share of it lower
+-- The box of a link is as high as the letters' size, a line of text (1.3 of
+-- it) reaches this share further down. The dots stand at the line's foot, as
+-- in the book, where the engine's box of a word is the whole line: at the
+-- link's own foot they touched the letters and read as darker than the book's
+-- of the same gray, and Arabic letters reach under it
 local LOWER = 0.15
 
 --- Where the names stand on the page an HTML widget shows: a place for each
 --- line a name is written on.
 --- @param box table KOReader's HtmlBoxWidget
---- @return table { { name, x0, y0, x1, y1 }, ... } in the page's own pixels
+--- @return table { { name, x0, y0, x1, y1 = the link's box, foot = where the
+---   dots end }, ... } in the page's own pixels
 function NameLinks:places(box)
     local page = box.document:openPage(box.page_number)
     local links = page:getPageLinks()
@@ -134,8 +135,8 @@ function NameLinks:places(box)
             if place then
                 place.x0, place.x1 = math.min(place.x0, x0), math.max(place.x1, x1)
             else
-                local lower = self.low[n] and LOWER * (link.y1 - link.y0) or 0
-                place = { name = name, x0 = x0, y0 = link.y0, x1 = x1, y1 = link.y1 + lower }
+                place = { name = name, x0 = x0, y0 = link.y0, x1 = x1, y1 = link.y1,
+                    foot = link.y1 + LOWER * (link.y1 - link.y0) }
                 by_line[line] = place
                 out[#out + 1] = place
             end
@@ -172,7 +173,7 @@ function NameLinks:dress(box, on_name, opts)
         local boxes = {}
         for i, p in ipairs(onPage(w)) do
             local x0, y0 = math.floor(p.x0), math.floor(p.y0)
-            boxes[i] = { x = x + x0, y = y + y0, w = math.ceil(p.x1) - x0, h = math.ceil(p.y1) - y0 }
+            boxes[i] = { x = x + x0, y = y + y0, w = math.ceil(p.x1) - x0, h = math.ceil(p.foot) - y0 }
         end
         NameLinks.dots(bb, boxes)
     end
@@ -198,7 +199,7 @@ function NameLinks:dress(box, on_name, opts)
     box.html_link_tapped_callback = function(link)
         if not link.name then return tapped and tapped(link) end
         on_name(link.name, { x = box.dimen.x + link.x0, y = box.dimen.y + link.y0,
-            w = link.x1 - link.x0, h = link.y1 - link.y0 })
+            w = link.x1 - link.x0, h = math.ceil(link.foot - link.y0) })
     end
 end
 

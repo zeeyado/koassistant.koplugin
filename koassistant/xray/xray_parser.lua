@@ -1731,6 +1731,27 @@ function XrayParser.getItemSecondary(item, category_key)
     return ""
 end
 
+--- The line with an entry's other names, nil when it has none.
+--- @param item table an entry, or a row of the carried list
+--- @param room number|nil whole names up to about so many letters, one at
+---   least, and how many more there are
+function XrayParser.namesLine(item, room)
+    local names = type(item) == "table" and ensure_array(item.aliases)
+    if not names or #names == 0 then return nil end
+    local shown = #names
+    if room then
+        shown = 1
+        for i, name in ipairs(names) do
+            room = room - select(2, tostring(name):gsub("[^\128-\191]", "")) - 2
+            if room < 0 then break end
+            shown = i
+        end
+    end
+    local list = table.concat(names, ", ", 1, shown)
+    if shown < #names then list = T(_("%1 and %2 more"), list, #names - shown) end
+    return _("Also known as:") .. " " .. list
+end
+
 --- What an entry says, in order: as text, and as the pieces that text is made
 --- of, so that a page can give a name, a quiet line, running text and a list
 --- each its own look (koassistant/xray/xray_page.lua). One walk writes both,
@@ -1749,12 +1770,14 @@ end
 ---   them as a comma-joined wall of prose (one real entity ran past 1500
 ---   characters) pushed the description off the screen. Model-facing callers
 ---   (AI Wiki context) and the card's full-detail view, which have no buttons,
----   pass nothing and keep them.
+---   pass nothing and keep them. { omit_names = true }: without the line of
+---   other names (the card has one of its own).
 --- @return string detail Formatted detail text
 --- @return table pieces
 function XrayParser.itemDetail(item, category_key, opts)
     local lines, pieces = {}, {}
     local omit_connections = opts and opts.omit_connections
+    local other_names = not (opts and opts.omit_names) and XrayParser.namesLine(item) or nil
     -- (a blank line follows a statement unless `last` says it stands alone)
     local function add(piece, line, last)
         pieces[#pieces + 1] = piece
@@ -1799,11 +1822,7 @@ function XrayParser.itemDetail(item, category_key, opts)
         local head = role ~= "" and (name .. " (" .. role .. ")") or name
         add({ kind = "name", text = name, note = role ~= "" and role or nil, line = head }, head)
 
-        local aliases = ensure_array(item.aliases)
-        if aliases and #aliases > 0 then
-            local line = _("Also known as:") .. " " .. table.concat(aliases, ", ")
-            add({ kind = "quiet", text = line }, line)
-        end
+        if other_names then add({ kind = "quiet", text = other_names }, other_names) end
 
         addOwnText(item.description)
 
@@ -1874,15 +1893,12 @@ function XrayParser.itemDetail(item, category_key, opts)
     -- Other names for any category that has them (people, key figures and
     -- works have them above). The text ends with them; the pieces have them
     -- under the name, where a page shows them for every category
-    if category_key ~= "characters" and category_key ~= "key_figures" and category_key ~= "referenced_works" then
-        local aliases = ensure_array(item.aliases)
-        if aliases and #aliases > 0 then
-            local line = _("Also known as:") .. " " .. table.concat(aliases, ", ")
-            lines[#lines + 1] = ""
-            lines[#lines + 1] = line
-            local first = pieces[1]
-            table.insert(pieces, first and first.kind == "name" and 2 or #pieces + 1, { kind = "quiet", text = line })
-        end
+    if other_names and category_key ~= "characters" and category_key ~= "key_figures"
+        and category_key ~= "referenced_works" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = other_names
+        local first = pieces[1]
+        table.insert(pieces, first and first.kind == "name" and 2 or #pieces + 1, { kind = "quiet", text = other_names })
     end
 
     -- Cross-book background (item 44): attached mechanically by the merge,

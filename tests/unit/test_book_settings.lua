@@ -980,6 +980,16 @@ TestRunner:test("intercept + card (round 5): defaults, book layer beats the glob
     TestRunner:assertEqual(m.card, "footnote", "junk book card value falls to the global chain")
 end)
 
+TestRunner:test("the card's two small lines: one value for all books, each with its own default", function()
+    local function two(features)
+        local m = BookSettings.resolveXrayMarking(makeDocSettings({}), features)
+        TestRunner:assertEqual(m.has_override, false, "no book has its own")
+        return BookSettings.xrayCardLineLabel(m.card_connections) .. ", " .. BookSettings.xrayCardLineLabel(m.card_names)
+    end
+    TestRunner:assertEqual(two({}), "Always, With the full entry")
+    TestRunner:assertEqual(two({ xray_card_connections = "never", xray_card_names = "always" }), "Never, Always")
+end)
+
 TestRunner:test("ahead (Upcoming Entities): default ON, tri-state book layer beats global", function()
     local m = BookSettings.resolveXrayMarking(makeDocSettings({}), {})
     TestRunner:assertEqual(m.ahead, true, "ahead default ON")

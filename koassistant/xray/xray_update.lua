@@ -40,6 +40,7 @@ XrayUpdate.PAIRS_MOST = 8          -- pairs put to the model in one step
 XrayUpdate.PAIRS_TIMES = 2         -- steps one pair is asked about
 XrayUpdate.OPENINGS_MOST = 40      -- missing opening sentences asked for in one step
 XrayUpdate.BEGINS_SO = 1 / 3       -- a sentence with this share of its words in the text's own first one adds none
+XrayUpdate.ROLE_HOLDS = 0.8        -- a role stays when a new sentence of who they are says this share of it
 local LAST_EVENTS = 6              -- events of the record the request shows
 local SHORT_TEXT = 40              -- bytes under which a text written again is none
 local SHORT_SENTENCE = 12          -- ... and a sentence that would replace one
@@ -702,13 +703,27 @@ end
 --- the entry? (Both together say it twice in a row.)
 local function beginsSo(E, sentence)
     local cut = parser().sentenceEnd(E.description)
-    local have = XrayEntry.words(cut and E.description:sub(1, cut) or E.description)
-    local said, n = XrayEntry.words(sentence)
-    local there = 0
-    for w in pairs(said) do
-        if have[w] then there = there + 1 end
+    return XrayEntry.says(cut and E.description:sub(1, cut) or E.description, sentence, XrayUpdate.BEGINS_SO)
+end
+
+--- The short role beside somebody's name, once another sentence says who they
+--- are: the one the answer gives, else the old one where the new sentence still
+--- says it, else none. In an account of real people it is a few words the model
+--- wrote when they first came up ("Loyal friend of the king"), and no update
+--- asks for it again: it would go on saying what somebody was then. A story's
+--- is one of a few fixed words ("Protagonist") that no sentence gives: it stays.
+--- @return boolean whether the old one went and none came
+local function settleRole(E, given)
+    given = oneLine(given)
+    if given ~= "" then
+        E.item.role = given
+        return false
     end
-    return n > 0 and there >= XrayUpdate.BEGINS_SO * n
+    local role = E.item.role
+    if E.cat ~= "key_figures" or type(role) ~= "string" or role == ""
+        or XrayEntry.says(E.opening, role, XrayUpdate.ROLE_HOLDS) then return false end
+    E.item.role = nil
+    return true
 end
 
 -- The text of a model's entry as one line of news
@@ -1245,6 +1260,7 @@ function XrayUpdate.merge(step, delta, reader)
                     E.opening, E.description = XrayEntry.settleOpening(d.identity, E.description)
                 else
                     XrayEntry.setOpening(E, d.identity)
+                    if settleRole(E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
                 end
                 introduced[E] = true
                 note(first and "opening" or "identity", XrayEntry.nameOf(E.item))
@@ -1266,17 +1282,19 @@ function XrayUpdate.merge(step, delta, reader)
             elseif #text < SHORT_TEXT or (#E.description >= 200 and #text * 4 < #E.description) then
                 note("describe_refused_short", XrayEntry.nameOf(E.item))
             else
-                local opening, again = E.opening, XrayEntry.sentence(d.identity)
+                local opening, again, other = E.opening, XrayEntry.sentence(d.identity), false
                 if again ~= "" and XrayEntry.fold(again) ~= XrayEntry.fold(opening) then
                     if #again < SHORT_SENTENCE and opening ~= "" then
                         note("identity_refused_short", XrayEntry.nameOf(E.item))
                     else
+                        other = opening ~= ""
                         opening = again
                         introduced[E] = true
                         note("identity_with_description", XrayEntry.nameOf(E.item))
                     end
                 end
                 E.opening, E.description = XrayEntry.settleOpening(opening, text)
+                if other and settleRole(E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
                 E.at, E.lines = at, {}
                 note("described", XrayEntry.nameOf(E.item))
             end

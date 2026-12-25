@@ -444,16 +444,18 @@ end)
 -- paragraph? e.g. the 'significance' section ... isnt included").
 TestRunner:suite("Card Shows: Full entry is the entry, not its description alone")
 local function has(text, needle) return type(text) == "string" and text:find(needle, 1, true) ~= nil end
-TestRunner:test("a place: description, details, significance and other names; no name line, no connections", function()
+TestRunner:test("a place: description, details and significance, its other names in their own line; no name line, no connections", function()
     local hit = { source = "live", name = "The Toll House", category_key = "locations", category_label = "World",
         item = { name = "The Toll House", description = "A stone house on the east road. Travellers pay there.",
             details = "Two floors and a cellar.", significance = "Where the ledger was kept.",
             aliases = { "the House" }, references = { "Captain Orsk", "Mira Tolland" } } }
-    local body = XrayCard._cardContent(hit, { card_length = "full" }).body
+    local c = XrayCard._cardContent(hit, { card_length = "full" })
+    local body = c.body
     assert(has(body, "A stone house on the east road. Travellers pay there."), "the whole description: " .. body)
     assert(has(body, "Details: Two floors and a cellar."), "the details")
     assert(has(body, "Significance: Where the ledger was kept."), "the significance")
-    assert(has(body, "Also known as: the House"), "the other names")
+    TestRunner:eq(c.names, "Also known as: the House", "the other names")
+    assert(not has(body, "Also known as"), "said once: " .. body)
     assert(not has(body, "References:") and not has(body, "Captain Orsk"), "no connections: they are buttons on the entry's page")
     assert(body:sub(1, 13) == "A stone house", "it starts with the description, not with the name the head carries: " .. body:sub(1, 30))
     TestRunner:eq(XrayCard._cardContent(hit, {}).body, "A stone house on the east road.", "First sentence is still one sentence")
@@ -469,9 +471,10 @@ TestRunner:test("an idea: its evidence and significance; a person: other names a
     local person = { source = "live", name = "Mira Fenn", category_key = "characters", category_label = "Cast",
         item = { name = "Mira Fenn", role = "Ferrywoman", aliases = { "the night rower" },
             description = "Rows the night ferry. Hums.", connections = { "Captain Orsk (her captain)" } } }
-    body = XrayCard._cardContent(person, { card_length = "full" }).body
-    assert(has(body, "Also known as: the night rower") and has(body, "Rows the night ferry. Hums."), body)
-    assert(not has(body, "Connections:") and not has(body, "Mira Fenn (Ferrywoman)"), "no connections and no name line: " .. body)
+    local c = XrayCard._cardContent(person, { card_length = "full" })
+    body = c.body
+    TestRunner:eq(c.names, "Also known as: the night rower")
+    TestRunner:eq(body, "Rows the night ferry. Hums.", "no other names, no connections and no name line")
 end)
 TestRunner:test("a word of the lexicon is its definition; what another book adds comes along", function()
     local word = { source = "live", name = "toll", category_key = "lexicon", category_label = "Lexicon",
@@ -484,8 +487,9 @@ end)
 TestRunner:test("a carried entry and an earlier book's entry take the same text; a kind the formatter does not know keeps its plain text", function()
     local carried = { source = "carried", name = "Vex", category_key = "characters", category_label = "Cast",
         source_title = "Vol 1", item = { name = "Vex", description = "A grey cat. It watches.", aliases = { "the grey cat" } } }
-    local body = XrayCard._cardContent(carried, { card_length = "full" }).body
-    assert(has(body, "A grey cat. It watches.") and has(body, "Also known as: the grey cat"), body)
+    local c = XrayCard._cardContent(carried, { card_length = "full" })
+    TestRunner:eq(c.body, "A grey cat. It watches.")
+    TestRunner:eq(c.names, "Also known as: the grey cat")
     local odd = { source = "live", name = "Thing", category_key = "no_such_category", category_label = "?",
         item = { name = "Thing", description = "First part. Second part.", aliases = { "It" } } }
     TestRunner:eq(XrayCard._cardContent(odd, { card_length = "full" }).body, "First part. Second part.", "the plain text")
@@ -659,6 +663,69 @@ TestRunner:test("connections as far as two small lines go: whole names, the firs
     _hit, c = cardOf("Osric Fenn")
     line = XrayCard._popupText(c):match("Connections: (.*)$")
     TestRunner:eq(line, "Aldwin Marsh (" .. tie:sub(1, 77) .. "…), Bertram Marsh", "cut at a word")
+end)
+
+-- The two small lines a reader can have always, with the full entry alone, or
+-- never: they take room, on a card of one sentence above all.
+local function markingFeatures(features)
+    local card
+    local saved = XrayCard.show
+    XrayCard.show = function(hit, opts) card = { hit = hit, opts = opts } end
+    local ok, err = pcall(XrayCard.open, assert(XrayCard.resolve(DOC, "Osric Fenn", { include_ahead = false })), { features = features })
+    XrayCard.show = saved
+    if not ok then error(err, 0) end
+    return card.hit, card.opts
+end
+
+TestRunner:test("connections and other names: always, with the full entry alone, or never, as the reader set it", function()
+    ferryTown()
+    local item = person("Osric Fenn", "Son of Edric Fenn", "Keeps the gate. He sold the mill.", { "Edric Fenn (father)" }, { "the Gatekeeper", "Os" })
+    put({ characters = { item, person("Edric Fenn", "Toll keeper", "Dead since the flood.") } })
+    -- which of the two stand on the card of one sentence, then on the whole one
+    local function lines(features)
+        local out = {}
+        for i, length in ipairs({ "sentence", "full" }) do
+            features.xray_card_length = length
+            local hit, opts = markingFeatures(features)
+            local c = XrayCard._cardContent(hit, opts)
+            local text = XrayCard._popupText(c)
+            for _idx, page in ipairs({ XrayCard._popupPage(c, {}), (XrayCard._footnotePage(c, {})) }) do
+                for _j, line in ipairs({ "Also known as: the Gatekeeper, Os", "Connections: Edric Fenn (father)" }) do
+                    TestRunner:eq(page:find(line, 1, true) ~= nil, text:find(line, 1, true) ~= nil, "every drawing says the same: " .. line)
+                end
+            end
+            out[i] = (text:find("Also known as: the Gatekeeper, Os", 1, true) and "names" or "-")
+                .. " " .. (text:find("Connections: Edric Fenn (father)", 1, true) and "ties" or "-")
+            assert(text:find("Keeps the gate.", 1, true) and text:find("Son of Edric Fenn", 1, true), "the rest is as it was: " .. text)
+        end
+        return table.concat(out, " | ")
+    end
+    TestRunner:eq(lines({}), "- ties | names ties", "as shipped")
+    TestRunner:eq(lines({ xray_card_connections = "full", xray_card_names = "always" }), "names - | names ties")
+    TestRunner:eq(lines({ xray_card_connections = "never", xray_card_names = "never" }), "- - | - -")
+end)
+
+TestRunner:test("... the other names under who somebody is, above where the entry comes from; as many as two lines hold on a card of one sentence", function()
+    local many = {}
+    for i = 1, 12 do many[i] = "the Keeper of Gate " .. i end
+    local hit = { source = "predecessor", source_title = "Vol 1", name = "Osric Fenn", query = "Osric Fenn", category_key = "characters",
+        category_label = "Cast", item = person("Osric Fenn", LONG_ROLE, "Keeps the gate.", nil, many) }
+    local c = XrayCard._cardContent(hit, { other_names = "always" })
+    TestRunner:eq(c.names, "Also known as: the Keeper of Gate 1, the Keeper of Gate 2, the Keeper of Gate 3, the Keeper of Gate 4, "
+        .. "the Keeper of Gate 5, the Keeper of Gate 6 and 6 more")
+    local text = XrayCard._popupText(c)
+    order(text, LONG_ROLE, "Also known as")
+    order(text, "Also known as", c.line)
+    order(text, c.line, "Keeps the gate.")
+    TestRunner:eq(XrayCard._cardContent(hit, { other_names = "always", card_length = "full" }).names, "Also known as: " .. table.concat(many, ", "))
+    -- one very long name is shown all the same; no other name, no line
+    hit.item.aliases = { string.rep("Fenn ", 40) .. "Fenn", "Os" }
+    TestRunner:eq(XrayCard._cardContent(hit, { other_names = "always" }).names, "Also known as: " .. hit.item.aliases[1] .. " and 1 more")
+    hit.item.aliases = {}
+    TestRunner:eq(XrayCard._cardContent(hit, { other_names = "always" }).names, nil)
+    -- an upcoming entry's other names can say more than its reader knows
+    hit.source, hit.item.aliases = "ahead", { "Edric's son" }
+    TestRunner:eq(XrayCard._cardContent(hit, { other_names = "always", stage = "sentence" }).names, nil)
 end)
 
 -- The widget a card is drawn in, as far as its links need it, and a finger on

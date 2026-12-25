@@ -743,6 +743,58 @@ TestRunner:test("... of a text the program did not put together itself: its firs
     whole(data)
 end)
 
+-- An account of real people: a role there is a few words of the model's own
+local function account()
+    return XrayEntry.begin(XrayParser.parse([=[{"type": "nonfiction",
+     "key_figures": [
+      {"name": "Ines Rault", "identity": "A glassmaker of the lower town and the guild's fiercest rival.", "aliases": [],
+       "role": "Fierce rival of the guild", "description": "She sells without its mark."},
+      {"name": "Piet Holm", "aliases": [], "role": "Trusted clerk", "description": "He keeps the books of the guild. He is young."}],
+     "current_state": {"summary": "The guild holds the market."}}]=]), 10)
+end
+
+TestRunner:test("the role beside a name in an account of real people goes once the new sentence no longer says it", function()
+    local out, notes = step(account(), '{"identity": [{"id": 1, "identity": "A glassmaker of the lower town who comes to lead the guild."}]}')
+    eq(entry(out, "Ines Rault").role, nil)
+    ok(noted(notes, "role_gone"))
+    -- (a sentence that says the most of it holds it)
+    out, notes = step(account(), '{"identity": [{"id": 1, "identity": "A glassmaker, for thirty years the fierce rival of the guild, whose house she buys."}]}')
+    eq(entry(out, "Ines Rault").role, "Fierce rival of the guild")
+    ok(not noted(notes, "role_gone"))
+    -- (one the answer gives takes its place, said again or not)
+    out, notes = step(account(), '{"identity": [{"id": 1, "identity": "A glassmaker who comes to lead the guild.", "role": " Head of\\nthe guild "}]}')
+    eq(entry(out, "Ines Rault").role, "Head of the guild")
+    ok(not noted(notes, "role_gone"))
+    -- (news alone changes nothing of who somebody is)
+    eq(entry(step(account(), '{"developments": [{"id": 1, "now": "She is made head of the guild."}]}'), "Ines Rault").role,
+        "Fierce rival of the guild")
+end)
+
+TestRunner:test("... with a text that is written again too, when that says who they are anew", function()
+    local text = "She buys the guild's house and opens its doors to every maker of the town."
+    local function again(who)
+        local out, notes = step(withLines(account(), 1, 12, 13, 14),
+            '{"describe": [{"id": 1, ' .. who .. '"description": "' .. text .. '"}]}')
+        ok(noted(notes, "described"))
+        return entry(out, "Ines Rault").role
+    end
+    eq(again('"identity": "The glassmaker who leads the guild.", '), nil)
+    eq(again('"identity": "The glassmaker who leads the guild.", "role": "Head of the guild", '), "Head of the guild")
+    eq(again(""), "Fierce rival of the guild", "the text alone")
+    eq(again('"identity": "A glassmaker of the lower town and the guild\'s fiercest rival.", '), "Fierce rival of the guild",
+        "the same sentence once more")
+end)
+
+TestRunner:test("... never at the first sentence somebody gets, and never in a story, whose roles are fixed words", function()
+    local out = step(account(), '{"identity": [{"id": 2, "identity": "The second son of a chandler of the harbour quarter."}]}',
+        { asked = { openings = { 2 } } })
+    eq(entry(out, "Piet Holm").role, "Trusted clerk")
+    eq(entry(out, "Piet Holm").description,
+        "The second son of a chandler of the harbour quarter. He keeps the books of the guild. He is young.")
+    out = step(begun(), '{"identity": [{"id": 1, "identity": "The keeper of the ferry since her father died."}]}')
+    eq(entry(out, "Mara Venn").role, "Protagonist")
+end)
+
 TestRunner:test("a new main name keeps the old one as another name, in every tie too", function()
     local data = step(begun(), '{"rename": [{"id": 2, "name": "Aldous Venn"}]}')
     local venn = entry(data, "Aldous Venn")
