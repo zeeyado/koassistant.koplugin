@@ -1,0 +1,442 @@
+--[[
+Unit tests: the X-Ray of a series or a project (koassistant/xray/series_xray.lua,
+B1056, ref #90): which books it shows from where the reader is, the later ones
+held back and one more for each confirm, how the entries of several books are
+joined, what a page says, the search; and the results index's word on how far a
+book's X-Ray goes (ActionCache.xrayReach), which the Group Hub's rows read.
+
+Real ActionCache and BookGroups on per-book sidecar folders (test_xray_predecessor's
+harness).
+
+Run: lua tests/unit/test_series_xray.lua  (auto-discovered by run_tests.lua --unit)
+]]
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+
+    package.path = table.concat({
+        plugin_dir .. "/?.lua",
+        plugin_dir .. "/?/init.lua",
+        tests_dir .. "/?.lua",
+        tests_dir .. "/lib/?.lua",
+        package.path,
+    }, ";")
+end
+setupPaths()
+require("mock_koreader")
+
+local TestRunner = require("test_runner"):new()
+function TestRunner:suite(name) print(string.format("\n  [%s]", name)) end
+function TestRunner:eq(a, b, msg) self:assertEqual(a, b, msg) end
+function TestRunner:ok(v, msg) self:assertTrue(not not v, msg) end
+print("Running: test_series_xray")
+print("")
+
+-- ---------------------------------------------------------------- harness
+local TMP_ROOT = "/tmp/koassistant_series_xray_test_" .. tostring(os.time())
+    .. "_" .. tostring(math.random(100000))
+local function book(name)
+    local path = TMP_ROOT .. "/" .. name .. ".epub"
+    os.execute(string.format("mkdir -p %q", path .. ".sdr"))
+    return path
+end
+local ONE, TWO, THREE, FOUR = book("one"), book("two"), book("three"), book("four")
+local STUDY, OTHER = book("study"), book("other")
+
+local STANDINS = { "luasettings", "docsettings", "util" }
+local UNLOADED = { "koassistant.artifacts.action_cache", "koassistant.books.book_groups",
+    "koassistant.xray.series_xray" }
+local prior = {}
+for _idx, name in ipairs(STANDINS) do prior[name] = package.loaded[name] end
+for _idx, name in ipairs(UNLOADED) do package.loaded[name] = nil end
+local prior_settings = rawget(_G, "G_reader_settings")
+
+package.loaded["luasettings"] = {
+    open = function()
+        local store = {}
+        local inst
+        inst = {
+            readSetting = function(_self, key, default)
+                if store[key] == nil then return default end
+                return store[key]
+            end,
+            saveSetting = function(_self, key, value) store[key] = value return inst end,
+            delSetting = function(_self, key) store[key] = nil return inst end,
+            flush = function() end,
+            close = function() end,
+        }
+        return inst
+    end,
+}
+_G.G_reader_settings = {
+    _store = {}, flushed = 0,
+    readSetting = function(self, key, default)
+        if self._store[key] == nil then return default end
+        return self._store[key]
+    end,
+    saveSetting = function(self, key, value) self._store[key] = value end,
+    flush = function(self) self.flushed = self.flushed + 1 end,
+}
+package.loaded["docsettings"] = {
+    getSidecarDir = function(_self, doc_path) return doc_path .. ".sdr" end,
+    isHashLocationEnabled = function() return false end,
+    open = function() return { readSetting = function() end, close = function() end } end,
+}
+package.loaded["util"] = {
+    makePath = function(dir) os.execute(string.format("mkdir -p %q", dir)) end,
+}
+
+local ActionCache = require("koassistant.artifacts.action_cache")
+local BookGroups = require("koassistant.books.book_groups")
+local XrayParser = require("koassistant.xray.xray_parser")
+local SeriesXray = require("koassistant.xray.series_xray")
+local json = require("json")
+
+local function saveXray(path, data, reach)
+    local text = type(data) == "string" and data or json.encode(data)
+    assert(ActionCache.setXrayCache(path, text, reach or 1, { model = "m", used_book_text = true,
+        full_document = (reach or 1) >= 1 or nil }))
+end
+
+local cleared = {}
+ActionCache.setLookupChainResolver(function(file) return cleared[file] == true end)
+
+local series = BookGroups.create("The Low Road")
+for _idx, path in ipairs({ ONE, TWO, THREE, FOUR }) do BookGroups.addBook(series.id, path) end
+local project = BookGroups.create("Harbour Papers")
+BookGroups.setKind(project.id, BookGroups.KIND_PROJECT)
+for _idx, path in ipairs({ TWO, STUDY, OTHER }) do BookGroups.addBook(project.id, path) end
+
+local function group(id) return BookGroups.byId(id) end
+
+local function kindOf(kinds, key)
+    for _idx, kind in ipairs(kinds) do if kind.key == key then return kind end end
+end
+local function rowOf(kind, name)
+    for _idx, row in ipairs(kind and kind.rows or {}) do if row.name == name then return row end end
+end
+local function names(kind)
+    local out = {}
+    for i, row in ipairs(kind.rows) do out[i] = row.name end
+    return table.concat(out, "|")
+end
+-- (books put together by hand: what join and the texts read of a view)
+local function view(datas, ordered)
+    local v = { books = {}, bare = {}, total = #datas, ordered = ordered ~= false }
+    for i, data in ipairs(datas) do
+        data.type = data.type or data.key_figures and "nonfiction" or "fiction"
+        v.books[i] = { file = "/b" .. i, title = "Volume " .. i, number = i, data = data,
+            entry = { progress_decimal = 1 } }
+    end
+    return v
+end
+
+-- ---------------------------------------------------------------- the anchor
+TestRunner:suite("where the reader is in the group")
+
+TestRunner:test("the open book, else the last one begun, else the first", function()
+    local read = { [ONE] = 1, [TWO] = 0.4, [THREE] = 0.02 }
+    local function readTo(file) return read[file] end
+    TestRunner:eq(SeriesXray.anchorOf(group(series.id), THREE, readTo), THREE, "the open book is a member")
+    TestRunner:eq(SeriesXray.anchorOf(group(series.id), OTHER, readTo), TWO,
+        "another book is open: the last one begun, and a look into the next is not a beginning")
+    TestRunner:eq(SeriesXray.anchorOf(group(series.id), nil, function() end), ONE, "none begun")
+    TestRunner:eq(SeriesXray.anchorOf(group(project.id), nil, function() return 0.9 end), TWO,
+        "a project has no order: its first book")
+    TestRunner:eq(SeriesXray.anchorOf({ books = {} }, ONE, readTo), nil, "a group without books")
+end)
+
+TestRunner:test("none begun and the first books gone: the first one that is there", function()
+    local saved = BookGroups.fileExists
+    BookGroups.fileExists = function(file) return file == THREE or file == FOUR end
+    local at = SeriesXray.anchorOf(group(series.id), nil, function() end)
+    BookGroups.fileExists = function() return false end
+    local nowhere = SeriesXray.anchorOf(group(series.id), nil, function() end)
+    BookGroups.fileExists = saved
+    TestRunner:eq(at, THREE, "read and deleted: the reader is past them")
+    TestRunner:eq(nowhere, ONE, "a card that is out: the first")
+end)
+
+-- ---------------------------------------------------------------- the books in view
+TestRunner:suite("which books are in it")
+
+TestRunner:test("the books before the reader, in the group's order; one without an X-Ray is named", function()
+    saveXray(ONE, { characters = { { name = "Ada Reed", description = "Keeps the gate." } } })
+    saveXray(THREE, { characters = { { name = "Ada Reed", description = "Leaves the gate." } } }, 0.4)
+    saveXray(FOUR, { characters = { { name = "Sefa Quill", description = "Comes at the end." } } })
+    local v = SeriesXray.booksInView(group(series.id), THREE)
+    TestRunner:eq(#v.books, 2, "one and three")
+    TestRunner:eq(v.books[1].file .. v.books[1].number, ONE .. "1", "the first book first, with its number")
+    TestRunner:eq(v.books[2].file .. v.books[2].number, THREE .. "3", "the reader's own book is in")
+    TestRunner:eq(table.concat(v.bare, "|"), TWO, "the one that has no X-Ray")
+    TestRunner:eq(v.total, 4, "of four")
+    TestRunner:ok(v.ordered, "a series")
+end)
+
+TestRunner:test("a later book is held back, comes with one confirm each, and with a book read to its end", function()
+    local v = SeriesXray.booksInView(group(series.id), ONE)
+    TestRunner:eq(#v.books, 1, "from the first book: itself")
+    TestRunner:eq(#v.bare, 0, "nothing is said of a book that is held back, not that it has no X-Ray either")
+    TestRunner:eq(v.next.file .. v.next.number, THREE .. "3",
+        "the next one that has an X-Ray is offered, by its place in the group")
+    local before = v.stamp
+
+    v = SeriesXray.booksInView(group(series.id), ONE, 1)
+    TestRunner:eq(#v.books, 2, "one confirm, one book")
+    TestRunner:eq(v.books[2].revealed, true, "marked as confirmed")
+    TestRunner:eq(v.next.file, FOUR, "the next confirm is the one after it")
+    TestRunner:ok(v.stamp ~= before, "the stamp follows")
+
+    v = SeriesXray.booksInView(group(series.id), ONE, 2)
+    TestRunner:eq(#v.books .. tostring(v.next), "3nil", "all of them, nothing left to offer")
+
+    cleared = { [ONE] = true, [TWO] = true }
+    v = SeriesXray.booksInView(group(series.id), ONE)
+    TestRunner:eq(#v.books, 2, "the first two are read: the third is in reach")
+    TestRunner:eq(v.books[2].revealed, nil, "and needed no confirm")
+    TestRunner:eq(table.concat(v.bare, "|"), TWO, "the second has no X-Ray, and is in reach")
+    TestRunner:eq(v.next.file, FOUR, "the fourth waits for the third")
+    cleared = {}
+end)
+
+TestRunner:test("a project shows every book, whichever is open", function()
+    saveXray(STUDY, { key_figures = { { name = "Ada Reed", description = "Her letters." } } })
+    local v = SeriesXray.booksInView(group(project.id), OTHER)
+    TestRunner:eq(#v.books, 1, "the one that has an X-Ray")
+    TestRunner:eq(table.concat(v.bare, "|"), TWO .. "|" .. OTHER, "the two that have none, in the group's order")
+    TestRunner:eq(v.next, nil, "nothing is held back")
+    TestRunner:ok(not v.ordered, "no order")
+end)
+
+TestRunner:test("a book of two groups is read in the one that is asked for", function()
+    -- (TWO is in the series first: lookups from it read the series)
+    local list = ActionCache.groupXrays(TWO)
+    TestRunner:eq(#list .. list[1].file, "1" .. ONE, "a lookup's books")
+    local v = SeriesXray.booksInView(group(project.id), TWO)
+    TestRunner:eq(#v.books .. v.books[1].file, "1" .. STUDY, "the project's")
+end)
+
+-- ---------------------------------------------------------------- the join
+TestRunner:suite("one entry across the books")
+
+TestRunner:test("by a name on one side, through a chain of names, and by nothing less", function()
+    local v = view({
+        { characters = { { name = "Ada Reed", aliases = { "the Warden" }, description = "Keeps the gate." },
+            { name = "Bram Cole", description = "Rows." } } },
+        { characters = { { name = "Ada Reed", description = "Leaves." },
+            { name = "Captain Cole", aliases = { "Bram Cole" }, description = "Has a ship." } } },
+        { characters = { { name = "The Warden", description = "Is back." },
+            { name = "Cole", aliases = { "the captain" }, description = "Another." } } },
+    })
+    local people = kindOf(SeriesXray.join(v.books), "people")
+    TestRunner:eq(#people.rows, 3, "three people")
+    local ada = rowOf(people, "Ada Reed")
+    TestRunner:eq(#ada.parts, 3, "the first book's other name joins the third's main name")
+    TestRunner:eq(ada.parts[3].name, "The Warden", "each book under the name it uses")
+    TestRunner:eq(ada.item.description, "Is back.", "the row stands for its last book")
+    TestRunner:eq(#rowOf(people, "Captain Cole").parts, 2, "a name the second book lists")
+    TestRunner:eq(#rowOf(people, "Cole").parts, 1, "a part of a name joins nobody")
+end)
+
+TestRunner:test("most books first, then by name, whatever the X-Rays' order", function()
+    local v = view({
+        { characters = { { name = "Zeno", description = "a" }, { name = "Bela", description = "b" } } },
+        { characters = { { name = "Ulf", description = "c" }, { name = "bela", description = "d" },
+            { name = "Ansa", description = "e" } } },
+    })
+    TestRunner:eq(names(kindOf(SeriesXray.join(v.books), "people")), "bela|Ansa|Ulf|Zeno",
+        "the one of two books first (as the later book writes it), the others by name")
+end)
+
+TestRunner:test("within one kind of thing: a novel's Cast and a study's Key Figures are people, under a plain name", function()
+    local v = view({
+        { characters = { { name = "Ada Reed", description = "a" } },
+            lexicon = { { term = "Reed", definition = "A plant." } } },
+        { key_figures = { { name = "Ada Reed", description = "b" } },
+            core_concepts = { { name = "Reed", description = "An idea." } } },
+    }, false)
+    local kinds = SeriesXray.join(v.books)
+    local people = kindOf(kinds, "people")
+    TestRunner:eq(#people.rows, 1, "one person")
+    TestRunner:eq(people.label, "People", "neither book's own word for it")
+    TestRunner:eq(#kindOf(kinds, "terms").rows .. #kindOf(kinds, "concepts").rows, "11",
+        "a word and an idea of one name are two")
+    TestRunner:eq(kindOf(kinds, "terms").label,
+        "Lexicon", "a kind only one book has keeps that book's word")
+end)
+
+TestRunner:test("a theme meets themes alone", function()
+    local v = view({
+        { themes = { { name = "Salt", description = "a" } }, lexicon = { { term = "Salt", definition = "b" } } },
+        { themes = { { name = "Salt", description = "c" } } },
+    })
+    local kinds = SeriesXray.join(v.books)
+    TestRunner:eq(#kindOf(kinds, "themes").rows[1].parts, 2, "two books' theme")
+    TestRunner:eq(#kindOf(kinds, "terms").rows[1].parts, 1, "the word is no part of it")
+end)
+
+TestRunner:test("who the reader keeps apart stays apart", function()
+    local v = view({
+        { characters = { { name = "Ada Reed", description = "The mother." } } },
+        { characters = { { name = "Ada Reed", description = "The daughter." } } },
+    })
+    TestRunner:eq(#kindOf(SeriesXray.join(v.books), "people").rows, 1, "one, as it comes")
+    TestRunner:eq(#kindOf(SeriesXray.join(v.books, { { "Ada Reed", "Ada Reed" } }), "people").rows, 2,
+        "two, once the pair is on Never")
+end)
+
+TestRunner:test("two entries of one book never become one through another book", function()
+    local v = view({
+        { characters = { { name = "Ada Reed", description = "The mother." },
+            { name = "Young Ada", description = "The daughter." } } },
+        { characters = { { name = "Ada Reed", aliases = { "Young Ada" }, description = "Who is it?" } } },
+    })
+    local people = kindOf(SeriesXray.join(v.books), "people")
+    TestRunner:eq(#people.rows, 2, "still two people")
+    TestRunner:eq(#rowOf(people, "Ada Reed").parts, 2, "the one of the same name has both books")
+    TestRunner:eq(#rowOf(people, "Young Ada").parts, 1, "the other has its own")
+end)
+
+TestRunner:test("events are each book's own, in the books' order", function()
+    local v = view({
+        { timeline = { { event = "The gate opens", chapter = "1" }, { event = "A storm", chapter = "2" } } },
+        { timeline = { { event = "A storm", chapter = "1" } } },
+    })
+    local arc = kindOf(SeriesXray.join(v.books), "timeline")
+    TestRunner:ok(arc.event, "a list of events")
+    TestRunner:eq(names(arc), "The gate opens|A storm|A storm", "nothing joined, nothing sorted")
+    TestRunner:eq(arc.rows[3].parts[1].book, 2, "the third is the second book's")
+end)
+
+TestRunner:test("the X-Rays are only read", function()
+    local data = {
+        { characters = { { name = "Ada Reed", aliases = { "the Warden" }, description = "a" } },
+            [XrayParser.DORMANT_KEY] = { { name = "Old Name", category = "characters", description = "b" } } },
+        { characters = { { name = "The Warden", description = "c" } } },
+    }
+    local v = view(data)
+    local before = json.encode(data)
+    local kinds = SeriesXray.join(v.books, { { "The Warden", "Nobody" } })
+    TestRunner:eq(json.encode(data), before, "as they were")
+    TestRunner:eq(rowOf(kindOf(kinds, "people"), "Old Name"), nil,
+        "a carried entry is another book's, and that book speaks for itself")
+end)
+
+-- ---------------------------------------------------------------- the words
+TestRunner:suite("what a row and a page say")
+
+TestRunner:test("the books of a row, in short", function()
+    TestRunner:eq(SeriesXray.numbers({ 1, 2, 3 }), "1\u{2013}3")
+    TestRunner:eq(SeriesXray.numbers({ 1, 2 }), "1, 2", "two are named")
+    TestRunner:eq(SeriesXray.numbers({ 1, 3, 4, 5, 7 }), "1, 3\u{2013}5, 7")
+    local v = view({ {}, {}, {} })
+    TestRunner:eq(SeriesXray.booksLabel({ parts = { { book = 2 } } }, v), "Book 2")
+    TestRunner:eq(SeriesXray.booksLabel({ parts = { { book = 1 }, { book = 2 }, { book = 3 } } }, v), "Books 1\u{2013}3")
+    v.books[2].number = 5
+    TestRunner:eq(SeriesXray.booksLabel({ parts = { { book = 2 } } }, v), "Book 5",
+        "its place in the group, where a book before it has no X-Ray")
+    v.ordered = false
+    TestRunner:eq(SeriesXray.booksLabel({ parts = { { book = 2 } } }, v), "Volume 2", "a project: the title")
+    TestRunner:eq(SeriesXray.booksLabel({ parts = { { book = 1 }, { book = 2 } } }, v), "2 books")
+end)
+
+TestRunner:test("a book's heading says how far its X-Ray goes when that is not the end", function()
+    local b = { title = "Low Water", number = 3, entry = { progress_decimal = 0.4 } }
+    TestRunner:eq(SeriesXray.bookTitle(b, true), "Book 3 \u{00B7} Low Water (40%)")
+    b.entry = { progress_decimal = 0.4, full_document = true }
+    TestRunner:eq(SeriesXray.bookTitle(b, true), "Book 3 \u{00B7} Low Water", "a whole-text X-Ray")
+    b.entry = { progress_decimal = 0.997 }
+    TestRunner:eq(SeriesXray.bookTitle(b, false), "Low Water", "the last page counts as the end; no number in a project")
+    TestRunner:eq(SeriesXray.reachOf({}), nil, "an X-Ray that does not say")
+end)
+
+TestRunner:test("an entry's page: its names once, then each book's own words", function()
+    local v = view({
+        { characters = { { name = "Ada Reed", aliases = { "the Warden" }, role = "Keeper", description = "Keeps the gate.",
+            connections = { "Bram Cole" } } } },
+        { characters = { { name = "Ada Reed", aliases = { "The Warden", "Ada" }, role = "Exile",
+            description = "Leaves.",
+            background = { { source = "Volume 1", text = "Keeps the gate." } } } } },
+    })
+    local row = kindOf(SeriesXray.join(v.books), "people").rows[1]
+    local blocks = SeriesXray.entryBlocks(row, v)
+    local out = {}
+    for i, b in ipairs(blocks) do out[i] = b.kind .. "=" .. (b.label and b.label .. " " or "") .. b.text end
+    TestRunner:eq(table.concat(out, "; "), "name=Ada Reed; quiet=Also known as: the Warden, Ada; "
+        .. "heading=Book 1 \u{00B7} Volume 1; quiet=Keeper; text=Keeps the gate.; "
+        .. "heading=Book 2 \u{00B7} Volume 2; quiet=Exile; text=Leaves.",
+        "no connections, no other names twice, no line the second book was given about the first")
+end)
+
+TestRunner:test("Current State: a finished book's Conclusion and the current one's state, by book", function()
+    local v = view({
+        { conclusion = { summary = "It ended well.", resolutions = { "The gate is shut." } } },
+        { characters = { { name = "Ada Reed", description = "a" } } },
+        { current_state = { summary = "She is at sea.", questions = { "Who steers?" } } },
+    })
+    local blocks, count = SeriesXray.statusBlocks(v)
+    TestRunner:eq(count, 2, "two books say it")
+    TestRunner:eq(blocks[1].text .. "/" .. blocks[2].text, "Book 1 \u{00B7} Volume 1/It ended well.")
+    local at
+    for i, b in ipairs(blocks) do if b.text == "Book 3 \u{00B7} Volume 3" then at = i end end
+    TestRunner:eq(at and blocks[at + 1].text, "She is at sea.", "the third book's, under its own heading")
+    TestRunner:eq(#(SeriesXray.statusBlocks(view({ {} }))), 0, "nobody says it")
+end)
+
+-- ---------------------------------------------------------------- the search
+TestRunner:suite("the search")
+
+TestRunner:test("names first, then other names, then texts; the row found by its text names the entry that holds it", function()
+    local v = view({
+        { characters = { { name = "Bram Cole", description = "Carries the lantern." },
+            { name = "Ada Reed", aliases = { "Lantern Ada" }, description = "a" } } },
+        { characters = { { name = "Bram Cole", description = "Rests." } },
+            lexicon = { { term = "Lantern", definition = "A light." } } },
+    })
+    local kinds = SeriesXray.join(v.books)
+    local hits, holds = SeriesXray.search(kinds, "lantern")
+    local out = {}
+    for i, hit in ipairs(hits) do out[i] = hit.row.name .. ":" .. hit.match_field end
+    TestRunner:eq(table.concat(out, "|"), "Lantern:name|Ada Reed:alias|Bram Cole:description")
+    TestRunner:eq(hits[3].item.description, "Carries the lantern.", "the first book's entry, which has the word")
+    TestRunner:ok(holds("a lantern"), "the rule for one text comes with it")
+    TestRunner:eq(#(SeriesXray.search(kinds, "windmill")), 0, "nothing")
+end)
+
+-- ---------------------------------------------------------------- the index
+TestRunner:suite("how far a book's X-Ray goes, without opening the book's file")
+
+TestRunner:test("kept in the results index at every save, asked again for an entry from before", function()
+    TestRunner:eq(ActionCache.xrayReach(THREE), 0.4)
+    TestRunner:eq(ActionCache.xrayReach(ONE), 1, "a whole-text X-Ray")
+    TestRunner:eq(ActionCache.xrayReach(TWO), false, "no saved result at all")
+    assert(ActionCache.set(TWO, "recap", "So far...", 0.3, { model = "m" }))
+    TestRunner:eq(ActionCache.xrayReach(TWO), false, "another result, no X-Ray")
+
+    local index = G_reader_settings._store.koassistant_artifact_index
+    index[THREE] = { count = index[THREE].count, modified = index[THREE].modified }
+    TestRunner:eq(ActionCache.xrayReach(THREE), nil, "an entry an earlier version wrote: not known")
+    local flushed = G_reader_settings.flushed
+    ActionCache.refreshIndex(THREE, { no_flush = true })
+    TestRunner:eq(ActionCache.xrayReach(THREE), 0.4, "known once the file was read")
+    TestRunner:eq(G_reader_settings.flushed, flushed, "and nothing written to disk by it")
+
+    saveXray(THREE, { characters = { { name = "Ada Reed", description = "Leaves the gate." } } }, 0.7)
+    TestRunner:eq(ActionCache.xrayReach(THREE), 0.7, "an update moves it")
+    ActionCache.clearAll(THREE)
+    TestRunner:eq(ActionCache.xrayReach(THREE), false, "gone with it")
+end)
+
+-- ---------------------------------------------------------------- cleanup
+for _idx, name in ipairs(STANDINS) do package.loaded[name] = prior[name] end
+for _idx, name in ipairs(UNLOADED) do package.loaded[name] = nil end
+_G.G_reader_settings = prior_settings
+os.execute(string.format("rm -r %q", TMP_ROOT))
+
+print("")
+print(string.format("Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
+return TestRunner.failed == 0

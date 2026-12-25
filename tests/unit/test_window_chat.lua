@@ -493,6 +493,10 @@ TestRunner:test("the note says where the words were selected, in the model's lan
     TestRunner:assertEqual(where({ kind = "xray", entry = { name = "Orrin Blackwood", category = "Cast", elsewhere = true } }),
         'the X-Ray entry for "Orrin Blackwood" (Cast), carried from another book\'s X-Ray',
         "an entry carried from another book is not this book's")
+    TestRunner:assertEqual(where({ kind = "xray", entry = { name = "Orrin Blackwood", category = "Cast", several = true } }),
+        'a page with what the X-Rays of several works say about "Orrin Blackwood" (Cast)', "a series' or a project's X-Ray")
+    TestRunner:assertEqual(where({ kind = "xray", entry = { name = "Current State", status = true, several = true } }),
+        'a page with the "Current State" sections of the X-Rays of several works')
     TestRunner:assertEqual(where({ kind = "viewer", title = "Harbour rules" }), 'a text window ("Harbour rules")')
     TestRunner:assertEqual(where({ kind = "something new" }), "a text window", "an unknown kind is a text window")
     -- the note alone, and with the window's text

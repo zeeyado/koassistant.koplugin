@@ -247,6 +247,7 @@ end)
 local FULL_PAGES = {
     { file = "koassistant/books/book_page.lua", menus = 1 },
     { file = "koassistant/books/group_page.lua", menus = 1 },       -- one builder, the hub's and the list's
+    { file = "koassistant/books/series_page.lua", menus = 1 },
     { file = "koassistant/xray/xray_browser.lua", menus = 1 },
     { file = "koassistant/chat/chat_history_dialog.lua", menus = 2 },   -- one book's chats; one builder for the views across books
     { file = "koassistant/chat/notebook_manager.lua", menus = 1 },

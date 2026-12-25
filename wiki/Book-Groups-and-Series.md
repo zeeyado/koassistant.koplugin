@@ -12,7 +12,7 @@ The kind decides what passes between the books' X-Rays.
 | **Project** | None: books on one subject | What each book's X-Ray knows is carried into every other book on its own | Nothing is held back |
 | **Plain** | None: just a list | Nothing is carried; an AI merge between any two X-Rays is still available | Nothing is shared |
 
-Whatever the kind, the books share a hub, a group chat and group settings.
+Whatever the kind, the books share a hub, a group chat and group settings. A series and a project also have [one X-Ray for all their books](#the-x-ray-of-the-whole-group), put together from the books' own.
 
 Only a Series is ordered, and its order decides what may feed what: earlier books feed later ones. Switching a series to Project or Plain turns the order off, and everything that depends on it stands down: carrying from earlier books, the series AI merge and the "book N of M" labels.
 
@@ -92,10 +92,11 @@ The title-bar ☰ menu repeats the create rows and adds **Sort groups…** (**By
 
 A full-screen page per group: the title is the group's name, the subtitle its authors, kind and number of books. Top to bottom:
 
-- **Group Settings…**, with how many values the group sets and how many books do not follow them (see [Group settings](#group-settings)).
+- **Series X-Ray…** or **Project X-Ray…**: everybody and everything the X-Rays of its books hold, in one list (see [The X-Ray of the whole group](#the-x-ray-of-the-whole-group)). A plain group has no such row.
 - **Series Chat/Action…**, **Project Chat/Action…** or **Group Chat/Action…**: the library chat with every book of the group already selected, for questions and comparisons across them (see [Contexts and Chat](Contexts-and-Chat)).
+- **Group Settings…**, with how many values the group sets and how many books do not follow them (see [Group settings](#group-settings)).
 - **In sync with the folder "*name*"…** or **the collection "*name*"…**, on a group that [keeps in sync](#keeping-a-group-in-sync) with one.
-- The books in order. Tap one for its Book Hub; hold it to move, open or remove it. The open book is marked "open", a book whose file is gone "(missing)", one that just joined by itself "new".
+- The books in order. Tap one for its Book Hub; hold it to move, open or remove it. The open book is marked "open", a book whose file is gone "(missing)", one that just joined by itself "new". A book that has an X-Ray says so at the end of its row: "X-Ray", or "X-Ray 40%" when it does not reach the end of the book.
 - The add rows.
 
 The ☰ menu has the add rows, **Kind: …**, **Keep in sync…**, **Rename…**, **Delete group…** and **Quick Settings**; the bottom-left up-arrow goes to the Groups list.
@@ -127,7 +128,7 @@ Carried entries are what the other books of a group know that this book has not 
 ### How the carried list fills
 
 - On its own, at no cost: nothing is sent. Building or updating any X-Ray of the group, and any change to the group (books added, removed or moved, the kind changed), refreshes the books' carried lists in the background.
-- The carried list follows the group as it is now. When a book leaves the group, the group is deleted, the books are put in another order or the kind changes, each book drops the carried entries, and the "From" lines on its own entries, of the books it no longer takes from: a book that left, every book of a deleted group, in a series a book that now comes after it, everything in a plain group. What an AI merge added stays, and so do an entry you carried by hand (**Add to this book's carried list**), an entry you added from the carried list, and the ones you removed. Putting a book back brings its entries back.
+- The carried list follows the group as it is now. When a book leaves the group, the group is deleted, the books are put in another order or the kind changes, each book drops the carried entries, and the "From" lines on its own entries, of the books it no longer takes from: a book that left, every book of a deleted group, in a series a book that now comes after it, everything in a plain group. What an AI merge added stays, and so do an entry you carried by hand (**Add to this book's carried list**), an entry you added from the carried list, and the ones you removed. What came from a book whose file is no longer on the device stays as well, in the group or out of it, so deleting a volume you have read costs the later ones nothing. Putting a book back brings its entries back.
 - In a series, a book's list comes from the nearest earlier book with an X-Ray, and that book's own carried list comes along with it, so one book passes on everything before it. In a project it comes from every other book with an X-Ray.
 - A book holds a carried list once it has its own main X-Ray. A book whose text is set to Never contributes nothing; a book on Ask is carried too, since carrying sends nothing (see [Privacy and Data](Privacy-and-Data)).
 - An entry this book already has gets what the other book says about it attached as a line naming that book, also at no cost. "Already has" means an entry of the same kind (a person as a person, a place as a place): the earlier book's character "the Warden" is carried even when this book has the term "Warden". It also takes a main name: the one's main name is a name of the other. A nickname the two merely share ("the Captain" there and "the Captain" here) joins nobody, and neither does a name that fits two entries equally well. Whom that leaves on the carried list, [Possible matches](#possible-matches) offers you.
@@ -252,6 +253,24 @@ In a series, lookups look past a book only once it is read (marked **Finished**,
 - In the member list (**→ Group**), a held-back book is listed as "(later in the series)" without checking whether the entry appears in it, and opens only after a confirm (**Open it**). The Group Hub's book rows say and ask the same before that book's Book Hub opens, judged from the book the hub was opened for (its Group button, Book Hub or X-Ray), or from the open book when you come from the Groups list; with no book open nothing is held back. A book in several groups is held to every series it is in, wherever that series stands in the Groups list.
 - Marks, entity cards and matching selections never reach past the chain.
 - A project shares between all its books in both directions; a plain group shares nothing.
+
+## The X-Ray of the whole group
+
+**Series X-Ray…**, in a project **Project X-Ray…**, is the first row of the Group Hub. It opens one list of every person, place, idea and term of the books so far, each of them once, with what every book says about it. It is put together from the books' own X-Rays when you open it, so it sends nothing, costs nothing and is never behind them.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-xray-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-xray-list.png" width="300" alt="The Cast of a series X-Ray: each person with a role, the start of the newest description and the books they are in"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-xray-entry.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-xray-entry.png" width="300" alt="One person's page in the series X-Ray, with a part for each of the three books"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
+- **The first page** has a row for each kind (Cast, World, Story Arc and so on) with its count, **Current State** (where each book stands, book by book), and **Search the series…** or **Search the project…**. The line under the title says which books are in it: "Books 1–3 of 4".
+- **A kind's list** puts first who is in the most books. Each row ends with the books it is in: "Books 1–3", in a project the book's title or "2 books". Events are listed book by book.
+- **An entry's page** has a part for each book, under the book's title. A percentage beside the title says how far that book's X-Ray goes, when it does not reach the end. **Open in a book's X-Ray…** leads to the entry in one book's own X-Ray, where you can change it, follow its connections or chat about it; when you close that one, you are back here. **◀** and **▶** go through the list.
+- **The search** looks at names, other names and descriptions in all of these books.
+
+**What a series holds back.** The page shows what a lookup may show ([The series reveal](#the-series-reveal)): the books up to the one you are reading, and later ones only once the books before them are read. The next book it holds back has a row of its own, **Include Book 3: *Title*…**, marked "may contain spoilers". It asks first, and then that one book is in until you close the page. With no book open, the page starts from the last book of the series you have begun, or from the first one on the device. A project holds nothing back.
+
+**One person with two names.** Entries of different books are joined as [the carried list](#how-the-carried-list-fills) joins them: by a main name, and only within one kind. Somebody the books call by different names is listed twice, until you [link](#link-joining-two-names-free) the two names in a book's X-Ray. Two you keep apart stay apart.
+
+A book that has no X-Ray yet is named in a last row, **No X-Ray yet: *Title***. One whose file is no longer on the device is named as **Missing: *Title***: its X-Ray went with the file, so the page cannot show it. What it gave to the other books is still in their X-Rays.
 
 ## Moving between the group's X-Rays
 

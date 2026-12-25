@@ -871,6 +871,9 @@ local CATEGORY_EMOJIS = {
     conclusion = "🏁",
 }
 
+--- The sign before a category's name, on every page that lists categories.
+function XrayBrowser.categorySign(category_key) return CATEGORY_EMOJIS[category_key] or "" end
+
 -- Categories excluded from per-item distribution and highlight matching
 -- Mirrors TEXT_MATCH_EXCLUDED in parser: singletons + event-based categories
 -- whose "names" are descriptive phrases, not searchable entity names
@@ -2226,6 +2229,7 @@ local function backText(name)
     end
     return "← " .. name
 end
+XrayBrowser.backText = backText
 
 --- One carried entity: its full history, and the manual actions — link to an
 --- existing entry (reader-asserted identity, the zero-token fix for naming

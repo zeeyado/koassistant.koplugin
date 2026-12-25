@@ -20,7 +20,8 @@ What a window hands over (`opts.window` of ChatGPTViewer.buildTextSelectionPopup
       title = the window's title (a saved result, a text viewer), the
               dictionary's name (a dictionary entry),
       entry = { name, category, elsewhere } (an X-Ray entry; elsewhere = it
-              is carried from another book's X-Ray),
+              is carried from another book's X-Ray; several = what each book of
+              a group says of it, on one page),
       kinds = the kinds of the reader's data that text was made from
               (what a request that takes it along is judged by),
       made  = what other books of the group gave to that text, where it is an
@@ -632,7 +633,11 @@ function WindowChat.where(wc, no_book)
         return "a saved AI-generated result" .. about_book
     elseif kind == "xray" then
         local entry = wc.entry
-        if type(entry) == "table" and entry.name and entry.status then
+        if type(entry) == "table" and entry.name and entry.several then
+            return entry.status and string.format('a page with the "%s" sections of the X-Rays of several works', entry.name)
+                or string.format('a page with what the X-Rays of several works say about "%s" (%s)',
+                    entry.name, entry.category or "entry")
+        elseif type(entry) == "table" and entry.name and entry.status then
             return string.format('the "%s" section of the X-Ray%s', entry.name, of_book)
         elseif type(entry) == "table" and entry.name then
             return string.format('the X-Ray entry for "%s" (%s)%s', entry.name, entry.category or "entry",

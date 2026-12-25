@@ -16,7 +16,7 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 - [Chat Windows](Chat-Windows): the response viewer, the minimal popup, view modes, sources and reasoning.
 - [Select from Page](Select-from-Page): looking up, translating or asking about what you cannot select: a diagram, a table, a formula, a word on a scanned page.
 - [Using X-Ray](Using-X-Ray): the browsable guide to a book, checkpoints, marks in the text, versions.
-- [Book Groups and Series](Book-Groups-and-Series): series and projects, carried entries, linking and AI merges.
+- [Book Groups and Series](Book-Groups-and-Series): series and projects, one X-Ray for a whole series, carried entries, linking and AI merges.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recap, summaries, analysis, book info, notes, quizzes.
 - [Research Mode](Research-Mode): papers with a DOI.
 - [Spoiler Protection](Spoiler-Protection): keeping the AI behind your reading position.

@@ -4,13 +4,14 @@ singletons in the Book Hub's shape.
 
 - The GROUP HUB: THE per-group screen — GroupsUI.showGroup opens it, so every
   entry point and every group flow's reopen lands here. Rows: the ACTION
-  rows first (Group Settings… = koassistant/books/group_settings.lua, the
-  kind-named Chat/Action row, and on a group that keeps in step with a folder
-  or a collection the row that says so, B105) so a long book list never pushes
-  them onto the next page, then a dim hint and the members in order (tap = that
-  book's Book Hub, hold = the move / open / remove dialog; the open book's row
-  says "open", one that joined by itself since the last visit "new", one that is
-  gone from the followed folder "not in the folder"), and LAST the add rows (Add
+  rows first (the group's X-Ray where its kind shares = series_page.lua, the
+  kind-named Chat/Action row, Group Settings… = group_settings.lua, and on a
+  group that keeps in step with a folder or a collection the row that says so,
+  B105) so a long book list never pushes them onto the next page, then a dim
+  hint and the members in order (tap = that book's Book Hub, hold = the move /
+  open / remove dialog; the open book's row says "open", one that joined by
+  itself since the last visit "new", one that is gone from the followed folder
+  "not in the folder", and each how far its X-Ray goes), and LAST the add rows (Add
   from history…, Add from files (a book or a
   folder)…, Add from a collection…). The title-bar hamburger is an anchored dropdown
   (round 7, the list's shape): the add flows again, Kind: X… (the stacked
@@ -26,8 +27,7 @@ singletons in the Book Hub's shape.
   reorders of the stored list by name or by kind (groups stay movable by
   hand; sorting is an action, not a second state).
 
-Both are strictly VIEWS: nothing generated, nothing stored. Group settings
-(G1) and the series view (G3) arrive as hub rows. A group that follows a
+Both are strictly VIEWS: nothing generated, nothing stored. A group that follows a
 folder or a collection is looked at once its page is on the screen
 (GroupSync.look: names only): the hub looks at its own, the list at every one.
 
@@ -198,12 +198,35 @@ local function refreshPage(slot, ctx)
     UIManager:setDirty(GroupPage[slot .. "_menu"], "ui")
 end
 
+-- A piece of work for each of `due`, one at a time with room for a touch
+-- between two, as long as that page is open; then `done`
+local function oneByOne(slot, ctx, due, each, done)
+    local i = 0
+    local function step()
+        if GroupPage[slot .. "_ctx"] ~= ctx then return end
+        i = i + 1
+        if not due[i] then return done() end
+        each(due[i])
+        UIManager:scheduleIn(AFTER_PAINT_S, step)
+    end
+    if #due > 0 then UIManager:scheduleIn(AFTER_PAINT_S, step) end
+end
+
 -- ---------------------------------------------------------------- the hub
 local function authorsLine(authors)
     if #authors == 0 then return nil end
     if #authors == 1 then return authors[1] end
     if #authors == 2 then return authors[1] .. ", " .. authors[2] end
     return T(_("%1, %2 +%3"), authors[1], authors[2], #authors - 2)
+end
+
+-- What a member's row says of its X-Ray, from the results' index (no file is
+-- opened): nil without one, and until the index knows it (learnReaches)
+local function xrayMark(path)
+    local reach = require("koassistant.artifacts.action_cache").xrayReach(path)
+    if not reach then return nil end
+    if reach == true or reach >= 0.995 then return _("X-Ray") end
+    return T(_("X-Ray %1"), math.floor(reach * 100 + 0.5) .. "%")
 end
 
 local function hubBuild(ctx)
@@ -219,17 +242,17 @@ local function hubBuild(ctx)
     local function row(text, fn)
         items[#items + 1] = { text = text, callback = fn }
     end
-    -- ACTION rows FIRST (round 9, maintainer): the group settings and the
-    -- Chat/Action sit above the members, in a predictable place a
-    -- long book list can never push onto the next page.
-    -- G1: the settings the group sets for its members (docs/group_hub_plan.md §2.1)
-    row(E("\u{2699}\u{FE0F}", require("koassistant.books.group_settings").rowLabel(ctx.group_id) .. "\u{2026}", em),
-        function()
-            require("koassistant.books.group_settings").show({
-                group_id = ctx.group_id, plugin = ctx.plugin, ui = ctx.ui,
-                on_close = function() GroupsUI.showGroup(ctx.group_id, flow_opts) end,
-            })
+    -- ACTION rows FIRST (round 9, maintainer): the group's X-Ray, the
+    -- Chat/Action and the group settings sit above the members, in a
+    -- predictable place a long book list can never push onto the next page.
+    -- Everybody and everything in its books so far (B1056)
+    local SeriesPage = require("koassistant.books.series_page")
+    local xray_label = SeriesPage.rowLabel(group)
+    if xray_label then
+        row(E("\u{1F4E6}", xray_label, em), function()
+            SeriesPage.show({ group_id = ctx.group_id, plugin = ctx.plugin, ui = ctx.ui, enable_emoji = em })
         end)
+    end
     -- No AI merge row here (B768): the hub leads with what is free, and the
     -- paid merges stay inside an X-Ray's own "Link and merge…" group until
     -- their name links are measured.
@@ -243,6 +266,14 @@ local function hubBuild(ctx)
         row(E("\u{1F4AC}", chat_label, em),
             function() ctx.plugin:openLibraryDialogForGroup(ctx.group_id) end)
     end
+    -- G1: the settings the group sets for its members (docs/group_hub_plan.md §2.1)
+    row(E("\u{2699}\u{FE0F}", require("koassistant.books.group_settings").rowLabel(ctx.group_id) .. "\u{2026}", em),
+        function()
+            require("koassistant.books.group_settings").show({
+                group_id = ctx.group_id, plugin = ctx.plugin, ui = ctx.ui,
+                on_close = function() GroupsUI.showGroup(ctx.group_id, flow_opts) end,
+            })
+        end)
     -- What the group keeps in step with (B105); a group that follows nothing
     -- finds it in the ☰ menu, like its kind
     local follow = BookGroups.followOf(ctx.group_id)
@@ -294,13 +325,17 @@ local function hubBuild(ctx)
         end
         local title = raw_title
         local mark
-        if not BookGroups.fileExists(captured) then
+        local missing = not BookGroups.fileExists(captured)
+        if missing then
             title = title .. " " .. _("(missing)")
         elseif isGone(captured) then
             mark = sync().goneMark(follow)
         end
         if captured == open_file then mark = _("open")
         elseif ctx.new_books[captured] then mark = _("new") end
+        -- (a missing book's X-Ray is gone with it, or cannot be read)
+        local has = not missing and xrayMark(captured)
+        if has then mark = mark and mark .. " \u{00B7} " .. has or has end
         if held[captured] then
             title = GroupsUI.laterLabel(title)
         end
@@ -399,6 +434,21 @@ local function lookAtOwn(ctx)
     end
 end
 
+-- The hub is on the screen: the members of whose X-Ray the results' index
+-- says nothing (it was written before it kept that) are looked at once, and
+-- the rows again
+local function learnReaches(ctx)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local due = {}
+    for _idx, path in ipairs(groups().byId(ctx.group_id).books) do
+        if ActionCache.xrayReach(path) == nil and groups().fileExists(path) then due[#due + 1] = path end
+    end
+    oneByOne("", ctx, due, function(path) ActionCache.refreshIndex(path, { no_flush = true }) end, function()
+        G_reader_settings:flush()
+        refreshPage("", ctx)
+    end)
+end
+
 --- Show (or refresh) the hub for one group.
 --- @param opts table { group_id (required), plugin, ui, on_close, front,
 ---   enable_emoji (nil = the icons setting), file (the book the hub is
@@ -415,6 +465,8 @@ function GroupPage.show(opts)
         return
     end
     logger.dbg("KOAssistant GroupHub: show", group_id)
+    -- (asked for from over the group's X-Ray: that page lies on the hub)
+    require("koassistant.books.series_page").close()
     local page = {
         key = group_id, group_id = group_id, plugin = opts.plugin, ui = opts.ui,
         file = opts.file, on_close = opts.on_close, front = opts.front,
@@ -430,7 +482,9 @@ function GroupPage.show(opts)
             GroupPage.showList({ plugin = ctx.plugin, ui = ctx.ui, enable_emoji = ctx.enable_emoji })
         end,
     })
-    if fresh and groups().followOf(group_id) then
+    if not fresh then return end
+    learnReaches(page)
+    if groups().followOf(group_id) then
         UIManager:scheduleIn(AFTER_PAINT_S, function() lookAtOwn(page) end)
     end
 end
@@ -560,22 +614,15 @@ function GroupPage.closeList(opts) closePage("_list", opts) end
 -- at, one at a time with room for a touch between two, and the rows are built
 -- again at the end when books joined
 local function lookAtAll(ctx)
-    local due = {}
+    local due, any = {}, false
     for _idx, group in ipairs(groups().all()) do
         if type(group.follow) == "table" then due[#due + 1] = group.id end
     end
-    local any = false
-    local function step()
-        if GroupPage._list_ctx ~= ctx then return end
-        local id = table.remove(due, 1)
-        if not id then
-            if any then refreshPage("_list", ctx) end
-            return
-        end
+    oneByOne("_list", ctx, due, function(id)
         if #sync().look(id, { plugin = ctx.plugin, ui = ctx.ui }) > 0 then any = true end
-        UIManager:scheduleIn(AFTER_PAINT_S, step)
-    end
-    if #due > 0 then UIManager:scheduleIn(AFTER_PAINT_S, step) end
+    end, function()
+        if any then refreshPage("_list", ctx) end
+    end)
 end
 
 --- Show (or refresh) the Groups list.

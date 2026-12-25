@@ -1248,10 +1248,15 @@ end
 
 --- @param raw_title string the volume's title, undecorated
 --- @param on_open function runs on "Open it"
-function GroupsUI.confirmLaterVolume(raw_title, on_open)
+--- @param include boolean|nil the book is not opened, it joins what a page
+---   shows (the series' X-Ray)
+function GroupsUI.confirmLaterVolume(raw_title, on_open, include)
+    local text = include
+        and _("%1 comes later in the series and can reveal what happens in the books before it. Include it anyway?")
+        or _("%1 comes later in the series and can reveal what happens in the books before it. Open it anyway?")
     UIManager:show(require("ui/widget/confirmbox"):new{
-        text = T(_("%1 comes later in the series and can reveal what happens in the books before it. Open it anyway?"), raw_title),
-        ok_text = _("Open it"),
+        text = T(text, raw_title),
+        ok_text = include and _("Include it") or _("Open it"),
         ok_callback = on_open,
     })
 end

@@ -97,11 +97,19 @@ local function updateArtifactIndex(document_path, cache, opts)
         end
     end
 
+    -- How far the book's X-Ray goes (0..1; true = it does not say, false =
+    -- none), for a list that names many books and opens none of their files
+    -- (the Group Hub). An entry without it was written before this was kept.
+    local xray, main = false, cache[ActionCache.XRAY_CACHE_KEY]
+    if type(main) == "table" and main.version == CACHE_VERSION and main.result then
+        xray = main.full_document and 1 or tonumber(main.progress_decimal) or true
+    end
+
     local changed = false
     if count > 0 then
         local prev = index[document_path]
-        if not prev or prev.count ~= count or prev.modified ~= latest then
-            index[document_path] = { modified = latest, count = count }
+        if not prev or prev.count ~= count or prev.modified ~= latest or prev.xray ~= xray then
+            index[document_path] = { modified = latest, count = count, xray = xray }
             changed = true
         end
     elseif index[document_path] then
@@ -700,6 +708,19 @@ end
 --- @return boolean exists Whether a cache entry exists
 function ActionCache.exists(document_path, action_id)
     return ActionCache.get(document_path, action_id) ~= nil
+end
+
+--- How far a book's X-Ray goes, as the index has it: nothing is opened.
+--- @param document_path string
+--- @return number|boolean|nil 0..1; true = it does not say; false = the book
+---   has none; nil = not known (an entry from before the index kept it, or
+---   results that came with the book from another device: refreshIndex)
+function ActionCache.xrayReach(document_path)
+    local entry = (G_reader_settings:readSetting("koassistant_artifact_index") or {})[document_path]
+    if type(entry) == "table" then return entry.xray end
+    local path = ActionCache.getPath(document_path)
+    if path and lfs.attributes(path, "mode") == "file" then return nil end
+    return false
 end
 
 --- Refresh the artifact index for a document by loading its cache.
@@ -3263,6 +3284,12 @@ function ActionCache.parsedXrayFor(file)
     return res or nil
 end
 
+--- Whether a book's X-Ray was read already in this session (a page that is
+--- about to read several says so first).
+function ActionCache.isXrayParsed(file)
+    return parsed_xray_memo[file] ~= nil
+end
+
 -- Lookup chain (S6, ref #90, maintainer 2026-09-04: "the access should
 -- cascade"): a later volume's entries retell everything before it, so
 -- lookups may look PAST a book only once that book is read (Finished, or
@@ -3314,18 +3341,21 @@ end
 ---   (S5; ONE book per confirm since S7, 2026-09-04): past the chain's
 ---   reach, the first k X-Rayed later books join, flagged `revealed`
 ---   (books without an X-Ray have nothing to show and cost no confirm);
+---   { group = one of the book's groups } = that group's books, in place of
+---   the one the book shares through (the series page, series_xray.lua);
 ---   { include_later = true } = every later book regardless (tests)
 --- @return table list (possibly empty), string stamp (the reach + the
 ---   reveal count + every listed book's stamp — memo keys carry it, so a
 ---   status or protection change anywhere in the chain re-indexes)
+--- @return table bare The books in reach that have no X-Ray to answer with
 function ActionCache.groupXrays(document_path, opts)
-    local out = {}
-    if not document_path then return out, "-" end
+    local out, bare = {}, {}
+    if not document_path then return out, "-", bare end
     local ok_bg, BookGroups = pcall(require, "koassistant.books.book_groups")
-    if not ok_bg or type(BookGroups.lookupBooksFor) ~= "function" then return out, "-" end
-    local rows = BookGroups.lookupBooksFor(document_path, true)
-    if #rows == 0 then return out, "-" end
-    parsed_xray_memo_walk = {}
+    if not ok_bg or type(BookGroups.lookupBooksFor) ~= "function" then return out, "-", bare end
+    local rows = BookGroups.lookupBooksFor(document_path, true, opts and opts.group)
+    if #rows == 0 then return out, "-", bare end
+    parsed_xray_memo_walk = { [document_path] = true }
     for _idx, row in ipairs(rows) do parsed_xray_memo_walk[row.file] = true end
     local all_later = (opts and opts.include_later) and true or false
     local reveal_left = (opts and tonumber(opts.reveal)) or 0
@@ -3354,11 +3384,12 @@ function ActionCache.groupXrays(document_path, opts)
                 out[#out + 1] = e
                 parts[#parts + 1] = (row.direction or "any") .. ":" .. px.stamp
             else
+                bare[#bare + 1] = row.file
                 parts[#parts + 1] = "-"
             end
         end
     end
-    return out, table.concat(parts, "|")
+    return out, table.concat(parts, "|"), bare
 end
 
 --- The later books among one group's rows that the chain does not reach from
@@ -3377,14 +3408,15 @@ end
 
 --- The X-Rayed later books the chain does not reach from this book,
 --- nearest first, minus the first `reveal` of them (the confirms already
---- given on this search). parsedXrayFor's shape. In the group lookups read:
---- the search's offer names the book its next confirm reads.
-local function heldBackLater(document_path, reveal)
+--- given on this search). parsedXrayFor's shape. In the group lookups read,
+--- or the one handed in: the search's offer names the book its next confirm
+--- reads. `most` = stop once that many are found (each one is a parse).
+local function heldBackLater(document_path, reveal, in_group, most)
     local out = {}
     if not document_path then return out end
     local ok_bg, BookGroups = pcall(require, "koassistant.books.book_groups")
     if not ok_bg or type(BookGroups.lookupBooksFor) ~= "function" then return out end
-    local rows = BookGroups.lookupBooksFor(document_path, true)
+    local rows = BookGroups.lookupBooksFor(document_path, true, in_group)
     if #rows == 0 or rows[#rows].direction ~= "later" then return out end
     parsed_xray_memo_walk = {}
     for _idx, row in ipairs(rows) do parsed_xray_memo_walk[row.file] = true end
@@ -3393,6 +3425,7 @@ local function heldBackLater(document_path, reveal)
         local px = ActionCache.parsedXrayFor(file)
         if px then
             if skip > 0 then skip = skip - 1 else out[#out + 1] = px end
+            if most and #out >= most then break end
         end
     end
     return out
@@ -3480,9 +3513,10 @@ end
 --- so the offer can name the book.
 --- @param document_path string
 --- @param reveal number|nil
+--- @param in_group table|nil as groupXrays' `group`
 --- @return table|nil
-function ActionCache.nextHeldBackLaterXray(document_path, reveal)
-    return heldBackLater(document_path, reveal)[1]
+function ActionCache.nextHeldBackLaterXray(document_path, reveal, in_group)
+    return heldBackLater(document_path, reveal, in_group, 1)[1]
 end
 
 --- The first group X-Ray in rank order (the nearest earlier book while

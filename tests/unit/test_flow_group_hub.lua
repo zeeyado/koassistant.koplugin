@@ -3,10 +3,13 @@
 -- "→ Group" popup does (B418): the row reads "(later in the series)" and
 -- asks before that volume's Book Hub opens (its rows open the volume's X-Ray
 -- and Recap); an earlier volume opens at once; with no book leading to the
--- hub (the Groups list) nothing is held back; the open book stands in. Driven
--- through group_page.lua's real code with the dialogs recorded
--- (tests/lib/ui_recorder.lua); the series' hold-back set is stubbed (its
--- rule has its own tests) and the Book Hub is recorded.
+-- hub (the Groups list) nothing is held back; the open book stands in. And the
+-- hub's rows (B1056): the group's X-Ray first where its kind shares, and how far
+-- each book's X-Ray goes, learned a moment later where the results' index does
+-- not say it. Driven through group_page.lua's real code with the dialogs
+-- recorded (tests/lib/ui_recorder.lua); the series' hold-back set and the
+-- index's word are stubbed (their rules have their own tests) and the Book Hub
+-- is recorded.
 --
 -- Run: lua tests/unit/test_flow_group_hub.lua  (or lua tests/run_tests.lua --unit)
 
@@ -82,6 +85,14 @@ local ActionCache = require("koassistant.artifacts.action_cache")
 local saved_held = ActionCache.heldBackLaterFiles
 local held_from = {}
 ActionCache.heldBackLaterFiles = function(file) return held_from[file] or {} end
+-- how far each book's X-Ray goes, as the results' index has it (none: false)
+local saved_reach, saved_refresh = ActionCache.xrayReach, ActionCache.refreshIndex
+local reach, looked_at = {}, {}
+ActionCache.xrayReach = function(file)
+    if reach[file] == "unknown" then return nil end
+    return reach[file] or false
+end
+ActionCache.refreshIndex = function(file) looked_at[#looked_at + 1] = file reach[file] = 0.4 end
 
 local ui = Recorder.install()
 local had_page = package.loaded["koassistant.books.group_page"]
@@ -167,28 +178,82 @@ TestRunner:test("the words and the confirm are one copy with the → Group popup
 end)
 
 print("")
-print("  [the hub has no AI merge row (B768)]")
+print("  [the hub's own rows: the group's X-Ray first (B1056), no AI merge row (B768)]")
 
-TestRunner:test("a series and a project: Group Settings and the Chat/Action row, no paid merge among them", function()
+TestRunner:test("a series and a project: the X-Ray, the Chat/Action row, Group Settings, no paid merge among them", function()
     -- a plugin that can start every merge and the group's chat: the row was
     -- there for any group that shares knowledge and has two books
     local saved_plugin = plugin
     plugin = { settings = saved_plugin.settings, _startCrossBookXrayFlow = function() end,
         _startGroupXrayMergeFlow = function() end, openLibraryDialogForGroup = function() end }
-    for _idx, case in ipairs({ { BookGroups.KIND_SERIES, "Series Chat/Action" },
-            { BookGroups.KIND_PROJECT, "Project Chat/Action" } }) do
+    for _idx, case in ipairs({ { BookGroups.KIND_SERIES, "Series X-Ray…", "Series Chat/Action" },
+            { BookGroups.KIND_PROJECT, "Project X-Ray…", "Project Chat/Action" },
+            { BookGroups.KIND_PLAIN, nil, "Group Chat/Action" } }) do
         BookGroups.setKind(g.id, case[1])
         local menu = hub({})
         local texts = {}
         for _idx2, it in ipairs(menu.item_table) do texts[#texts + 1] = it.text end
         local all = table.concat(texts, " | ")
         TestRunner:assertTrue(all:find("AI merge", 1, true) == nil, case[1] .. ": " .. all)
-        TestRunner:assertTrue(texts[1]:find("Group Settings", 1, true) ~= nil, "the first row: " .. texts[1])
-        TestRunner:assertTrue(texts[2]:find(case[2], 1, true) ~= nil, "the second row: " .. texts[2])
+        TestRunner:assertEqual(all:find("X-Ray…", 1, true) ~= nil, case[2] ~= nil, "a plain list shares nothing: " .. all)
+        if case[2] then TestRunner:assertEqual(table.remove(texts, 1), case[2], "the first row") end
+        TestRunner:assertTrue(texts[1]:find(case[3], 1, true) ~= nil, "then: " .. texts[1])
+        TestRunner:assertTrue(texts[2]:find("Group Settings", 1, true) ~= nil, "then: " .. texts[2])
     end
     BookGroups.setKind(g.id, BookGroups.KIND_SERIES)
     plugin = saved_plugin
     TestRunner:assertEqual(GroupsUI.foldFlow, nil, "the hub's merge flow left with its row")
+end)
+
+TestRunner:test("each book's row says how far its X-Ray goes, beside what it says already", function()
+    reach = { ["/v1.epub"] = 1, ["/v2.epub"] = 0.404, ["/v3.epub"] = true }
+    local menu = hub({ ui = { document = { file = "/v2.epub" } } })
+    TestRunner:assertEqual(rowFor(menu, "1. v1").mandatory, "X-Ray", "a whole book's")
+    TestRunner:assertEqual(rowFor(menu, "2. v2").mandatory, "open \u{00B7} X-Ray 40%")
+    TestRunner:assertEqual(rowFor(menu, "3. v3").mandatory, "X-Ray", "one that does not say how far")
+    reach = {}
+    TestRunner:assertEqual(rowFor(hub({}), "1. v1").mandatory, nil, "none: nothing is said")
+end)
+
+TestRunner:test("a book the index says nothing of is looked at after the page is up, then the row says it", function()
+    reach, looked_at = { ["/v1.epub"] = 1, ["/v2.epub"] = "unknown", ["/v3.epub"] = "unknown" }, {}
+    local UIManager, tasks = ui.UIManager, {}
+    local saved_in, saved_dirty = UIManager.scheduleIn, UIManager.setDirty
+    UIManager.scheduleIn = function(_um, _s, fn) tasks[#tasks + 1] = fn end
+    UIManager.setDirty = function() end
+    local menu = hub({})
+    TestRunner:assertEqual(#looked_at, 0, "not before")
+    TestRunner:assertEqual(rowFor(menu, "2. v2").mandatory, nil)
+    while #tasks > 0 do table.remove(tasks, 1)() end
+    UIManager.scheduleIn, UIManager.setDirty = saved_in, saved_dirty
+    TestRunner:assertEqual(table.concat(looked_at, " "), "/v2.epub /v3.epub", "those two alone, once")
+    menu:paintTo()
+    TestRunner:assertEqual(rowFor(menu, "2. v2").mandatory, "X-Ray 40%")
+    reach = {}
+end)
+
+TestRunner:test("a missing book says nothing of an X-Ray, and its results are not looked for", function()
+    reach, looked_at = { ["/v1.epub"] = 1, ["/v2.epub"] = "unknown", ["/v3.epub"] = 1 }, {}
+    local UIManager, tasks = ui.UIManager, {}
+    local saved_in, saved_there = UIManager.scheduleIn, BookGroups.fileExists
+    UIManager.scheduleIn = function(_um, _s, fn) tasks[#tasks + 1] = fn end
+    BookGroups.fileExists = function(path) return path == "/v3.epub" end
+    local menu = hub({})
+    while #tasks > 0 do table.remove(tasks, 1)() end
+    UIManager.scheduleIn, BookGroups.fileExists = saved_in, saved_there
+    TestRunner:assertEqual(rowFor(menu, "1. v1 (missing)").mandatory, nil, "the index still has it: the file is gone")
+    TestRunner:assertEqual(rowFor(menu, "3. v3").mandatory, "X-Ray", "the one that is there")
+    TestRunner:assertEqual(#looked_at, 0, "a card that is out must not cost the index its entry")
+    reach = {}
+end)
+
+TestRunner:test("asked for from over the group's X-Ray, the hub is what shows", function()
+    local SeriesPage = require("koassistant.books.series_page")
+    local saved_close, closed = SeriesPage.close, 0
+    SeriesPage.close = function() closed = closed + 1 end
+    hub({})
+    SeriesPage.close = saved_close
+    TestRunner:assertEqual(closed, 1)
 end)
 
 -- ------------------------------------------------------------------ cleanup
@@ -198,6 +263,7 @@ ui:restore()
 BookGroups.displayProps, BookGroups.fileExists = saved_props, saved_exists
 GroupsUI.hasCollections = saved_coll
 ActionCache.heldBackLaterFiles = saved_held
+ActionCache.xrayReach, ActionCache.refreshIndex = saved_reach, saved_refresh
 package.loaded["koassistant.books.group_page"] = had_page
 for i = #saved, 1, -1 do package.loaded[saved[i].name] = saved[i].value end
 

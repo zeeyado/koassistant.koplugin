@@ -131,6 +131,7 @@ stub("koassistant.artifacts.action_cache", {
     get = function(path) return xrays[path] end,
     getXrayLadder = function(path) return ladders[path] or {} end,
     isStoryGuide = function() return false end,
+    xrayReach = function() return false end,
 })
 stub("koassistant.books.book_page", { show = function() end, pageName = function() return "Book Hub" end })
 stub("datastorage", { getDataDir = function() return "/" end, getSettingsDir = function() return "/settings" end })
