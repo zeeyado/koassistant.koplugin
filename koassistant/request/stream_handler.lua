@@ -565,9 +565,19 @@ local function dressRow(row, dialog_width)
     end
 end
 
--- A long press on Quick in these windows: with emoji icons it is a sign alone
-local function sayQuick()
-    WindowButtons.holdNotice(_("Quick: ask again for a fast answer"))
+--- The button that ends what comes before an answer (Answer now, B547), one for
+--- the streaming window and the small one of a text search or a whole answer.
+--- @param callback function
+--- @param words table|nil { text, hint } where what comes is no answer (a picture)
+local function answerNowButton(callback, words)
+    words = words or { text = _("Answer now"), hint = _("Skip the thinking and searching and get the answer now") }
+    return {
+        text = words.text,
+        id = "answer_now",
+        hold_callback = function() WindowButtons.holdNotice(words.hint) end,
+        allow_hold_when_disabled = true,
+        callback = callback,
+    }
 end
 
 --- A stream window in the chat window's frame (B696): `build(text_height)`
@@ -604,8 +614,8 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- own). The tool runner updates it per lookup round, closes it, and the phase-2 streamed
 --- request then opens the real stream dialog in the same place.
 --- @param opts table: { settings = {large_stream_dialog, response_font_size, enable_emoji_icons},
----                      initial_text = string, on_stop = function, on_skip = function,
----                      on_quick = function,
+---                      initial_text = string, on_stop = function,
+---                      on_answer_now = function, answer_now = table,
 ---                      on_background = function, background_kind = string,
 ---                      on_hide = function, stop_text = string,
 ---                      title = string (optional; defaults to "AI is responding") }
@@ -614,10 +624,10 @@ StreamHandler._buildInChatFrame = buildInChatFrame   -- for tests
 --- closes this window and lets the work go on without it; background_kind names
 --- the kind of result (the button's long-press shows how the reader is told;
 --- without one a long-press does nothing).
---- on_skip (optional) adds a "Skip lookups" button: stop gathering but continue the
---- request with whatever was collected (vs Stop, which kills the whole request).
---- on_quick (optional) adds a ⚡ button: abandon gathering and resend with quick posture
---- (a plain fast answer, ignoring the book work — vs Skip, which answers with it).
+--- on_answer_now (optional) adds the Answer now button: a text search ends and the
+--- request goes on with what was found, a wait for a whole answer ends and the question is
+--- asked again to be answered at once (vs Stop, which ends it all). answer_now = other
+--- words for it (answerNowButton).
 --- on_hide (optional) is for work that goes on without this window and was never
 --- started in it (a checkpoint build): the title bar's X and the Back key then only
 --- take the window away, as its Background button does (on_background, the one button
@@ -657,32 +667,8 @@ function StreamHandler.showToolStatusDialog(opts)
             end,
         }))
     end
-    if opts.on_skip then
-        table.insert(button_row, {
-            text = _("Skip lookups"),
-            id = "skip_lookups",
-            callback = function() opts.on_skip() end,
-        })
-    end
-    -- Quick-answer retry (input safety net S3, gather-⚡): abandon the book gathering and
-    -- resend with quick posture. The runner's on_quick cancels the in-flight lookup and
-    -- finishes with the sentinel that drives the resend; here we just give the tap
-    -- immediate feedback. Only present when the run is quick-eligible.
-    if opts.on_quick then
-        table.insert(button_row, {
-            text = settings.enable_emoji_icons and "\u{26A1}" or _("Quick"),
-            koa_sign = settings.enable_emoji_icons and true or nil,
-            id = "quick_retry",
-            hold_callback = sayQuick,
-            allow_hold_when_disabled = true,
-            callback = function()
-                UIManager:show(require("ui/widget/infomessage"):new{
-                    text = _("Quick answer, resending..."),
-                    timeout = 2,
-                })
-                opts.on_quick()
-            end,
-        })
+    if opts.on_answer_now then
+        table.insert(button_row, answerNowButton(function() opts.on_answer_now() end, opts.answer_now))
     end
     local add_arrows = dressRow(button_row, width)
     dialog = buildInChatFrame(function(text_height)
@@ -1553,6 +1539,13 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
     end
 
+    -- Whether anything stands before the answer's next words that the reader can
+    -- skip: the wait for the first of them, a search, a stretch of thinking.
+    -- While the model writes there is nothing (Stop keeps the words)
+    local function canAnswerNow()
+        return not (completed or stream_finished) and (not has_streamed_content or activity:busy())
+    end
+
     -- Throttled UI update function - batches multiple chunks into single display refresh
     local function scheduleUIUpdate()
         if pending_ui_update or completed or pause.detached then return end
@@ -1600,6 +1593,13 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                             holdPageScroll(iw, display, keep_charpos, keep_top)
                         end
                     end
+                end
+                -- Answer now is live or grey by what the model does at the
+                -- moment; the window's buttons are drawn again when that changes
+                local live = canAnswerNow()
+                if pause.can_answer_now ~= nil and pause.can_answer_now ~= live then
+                    pause.can_answer_now = live
+                    streamDialog:refreshButtons()
                 end
             end
         end
@@ -1710,8 +1710,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     end
 
     -- The buttons, the one that follows the text always among them. What
-    -- happens to the request stands first (Stop, Background, Quick), how the
-    -- page moves after it (Auto beside the two arrows)
+    -- happens to the request stands first (Stop, Background, Answer now), how
+    -- the page moves after it (Auto beside the two arrows)
     local dialog_buttons = {
         {
             {
@@ -1729,28 +1729,20 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         }
     }
 
-    -- Quick-answer retry (input safety net S3): abandon this streamed answer and resend
-    -- with quick posture (reasoning off / web off / tools off / preset model). Always
-    -- present when a retry is possible; the ONLY disable is when the run is ALREADY quick
-    -- (nothing to speed up). The resend itself is handled by queryChatGPT, which reads
-    -- self.quick_retry_requested off this handler instance when the stream finishes.
-    if settings and settings.quick_retry_available then
-        table.insert(dialog_buttons[1], 2, {
-            text = settings.enable_emoji_icons and "\u{26A1}" or _("Quick"),
-            koa_sign = settings.enable_emoji_icons and true or nil,
-            id = "quick_retry",
-            hold_callback = sayQuick,
-            allow_hold_when_disabled = true,
-            enabled = not settings.quick_already_active,
-            callback = function()
-                self.quick_retry_requested = true
-                UIManager:show(require("ui/widget/infomessage"):new{
-                    text = _("Quick answer, resending..."),
-                    timeout = 2,
-                })
-                _closeStreamDialog()
-            end,
-        })
+    -- Answer now (B547): this stream ends and the same request goes out again,
+    -- to be answered at once (koassistant/request/answer_now.lua), in a window of
+    -- its own. The sending is queryChatGPT's, which finds the mark on this
+    -- handler when the stream finishes.
+    if settings and settings.answer_now then
+        local button = answerNowButton(function()
+            -- (the first words may have come since the row was drawn)
+            if not canAnswerNow() then return end
+            self.answer_now_requested = true
+            _closeStreamDialog()
+        end)
+        button.enabled_func = canAnswerNow
+        pause.can_answer_now = true
+        table.insert(dialog_buttons[1], 2, button)
     end
 
     -- Add Show/Hide toggle for hidden streaming actions (e.g. quiz)
@@ -2019,7 +2011,9 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             hidden_frame = hidden_animation:getNextFrame()
             return hiddenDisplay()
         end
-        return self.waitingLine(pause.thought, animation:getNextFrame())
+        local frame = animation:getNextFrame()
+        if settings and settings.answering_now and not pause.thought then return _("Answering now") .. " " .. frame end
+        return self.waitingLine(pause.thought, frame)
     end
     if not pause.detached then streamDialog._input_widget:setText(getWaitingText(), true) end
     local function updateAnimation()
@@ -2359,7 +2353,10 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                             -- How much a model has thought that shows nothing of it yet:
                             -- the waiting line's (pause.thought)
                             local thought = self.thinkingTokens(event)
-                            if thought then pause.thought = (pause.thought or 0) + thought end
+                            if thought then
+                                pause.thought = (pause.thought or 0) + thought
+                                activity:counts()
+                            end
 
                             local content, reasoning = self:extractContentFromSSE(event)
 

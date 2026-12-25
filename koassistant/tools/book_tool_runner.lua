@@ -1133,39 +1133,10 @@ end
 -- otherwise call query_fn directly. Lets all chat reply paths share one call site
 -- without each caller knowing about the runner.
 function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
-    -- ⚡ quick-answer retry (input safety net S3): the stream's ⚡ button makes
-    -- queryChatGPT call back with the sentinel err. Intercept it here — this layer owns
-    -- `cfg`, the caller's send-site config, which the answer's on_complete uses for chat
-    -- attribution AND which the viewer adopts for replies. Rebuild THAT config IN PLACE
-    -- with quick posture (reasoning off / web off / tools off / preset model, via the
-    -- shared, tested applyQuickReplyOverrides) and re-run, so the fast answer is correctly
-    -- attributed and quick persists on replies. tools-off makes the re-run a plain send.
-    -- Works for BOTH gather (the sentinel propagates up through run()'s finish) and direct.
-    local function wrapped(success, answer, err, ...)
-        if err == require("koassistant.core.constants").QUICK_RETRY_SENTINEL then
-            cfg.features = cfg.features or {}
-            -- A fresh baseline for the transform. The chat's own Web and Text stay
-            -- on record in it, also where Quick was on already (a search the reader
-            -- asked for in spite of it): Quick off brings them back
-            local QuickPreset = require("koassistant.request.quick_preset")
-            local web, tools = QuickPreset.saved("web", cfg), QuickPreset.saved("tools", cfg)
-            cfg.features._session_quick_answer = true
-            cfg.features._quick_reply_orig = nil
-            cfg.features._before_quick = { web = web, tools = tools }
-            -- OFF->ON = fresh preset application (A9 (b) invariant): stale
-            -- input-dialog pins must not keep web/tools alive on the quick retry
-            cfg.features._session_web_touched = nil
-            cfg.features._session_tools_touched = nil
-            require("koassistant.ui.dialogs").applyQuickReplyOverrides(cfg, plugin)
-            return BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
-        end
-        return callback(success, answer, err, ...)
-    end
     -- (asked before the line below uses up a consent to read past the place)
     local hides_thinking = BookToolRunner.hidesThinking(cfg, ui)
-    -- Live spoiler line: decorate a COPY per attempt — the ⚡ retry recursion above
-    -- re-enters with the caller's original array, so every attempt carries exactly
-    -- one line, current as of that send. The shown copy of the first question
+    -- Live spoiler line: decorate a COPY, so that each send carries exactly one
+    -- line, current as of that send. The shown copy of the first question
     -- stays out of every request (MessageHistory.wireMessages).
     local send_messages = BookToolRunner.decorateSpoilerMessages(
         require("koassistant.request.message_history").wireMessages(messages),
@@ -1180,12 +1151,22 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
         cfg and cfg.features and cfg.features._session_language, first_line)
     local send_cfg = BookToolRunner.pickedLanguageConfig(cfg)
     -- told to the streaming window on the copy that is sent, this send's alone
-    if hides_thinking then
+    local AnswerNow = require("koassistant.request.answer_now")
+    local can_answer_now = AnswerNow.offered(cfg, messages)
+    if hides_thinking or can_answer_now then
         if send_cfg == cfg then
             send_cfg = {}
             for k, v in pairs(cfg) do send_cfg[k] = v end
         end
-        send_cfg._hide_thinking = true
+        send_cfg._hide_thinking = hides_thinking or nil
+        send_cfg._can_answer_now = can_answer_now or nil
+    end
+    -- Answer now, tapped while the text was searched for this action: its
+    -- answer is asked for at once too (this send's alone)
+    local features = cfg and cfg.features
+    if features and features._answering_now then
+        features._answering_now = nil
+        send_cfg, send_messages = AnswerNow.request(send_cfg, send_messages)
     end
     if BookToolRunner.shouldUse(send_cfg, ui) then
         return BookToolRunner.run({
@@ -1194,10 +1175,10 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
             config = send_cfg,
             settings = plugin and plugin.settings,
             ui = ui,
-            on_complete = wrapped,
+            on_complete = callback,
         })
     end
-    return query_fn(send_messages, send_cfg, wrapped, plugin and plugin.settings)
+    return query_fn(send_messages, send_cfg, callback, plugin and plugin.settings)
 end
 
 -- Whole-text path (docs/tool_based_context_plan.md 9.6 step 0, the "if it fits, put it
@@ -1338,7 +1319,7 @@ end
 
 -- Execute a turn's tool calls in order, then opts.on_done(executed, saw_done). search_book
 -- runs off the UI thread (BookTools.executeAsync); while its child runs the kill sits in
--- opts.cancel_slot, so the status window's Stop/Skip/Quick keep their semantics, and
+-- opts.cancel_slot, so the status window's Stop and Answer now keep their semantics, and
 -- opts.on_cancelled stands in for the killed round's callback (it must apply the same
 -- guards). Without a status window an InfoMessage shows the wait; a tap on it cancels.
 -- opts.on_wait(seconds|nil) reports the elapsed search time (nil = the search ended).
@@ -1420,7 +1401,6 @@ function BookToolRunner.run(params)
     params = params or {}
     BookToolRunner._cancelled = false
     BookToolRunner._skip_gather = false
-    BookToolRunner._quick_retry_requested = false
     local query_fn = params.query_fn
     local on_complete = params.on_complete
     if not query_fn then
@@ -1442,6 +1422,7 @@ function BookToolRunner.run(params)
     local tool_calls = 0
     local budget = budgetFor(features)
     local completed = false
+    local answering_now = false  -- Answer now ended the lookups
     local gather_mode = (features.tool_mode or "gather") == "gather"
     -- Gather only: the interactive loop has no phase 2 to hand the text to.
     local whole_text = gather_mode
@@ -1529,10 +1510,16 @@ function BookToolRunner.run(params)
     -- Gather phase 2: a NORMAL request (streaming and web search per the user's settings)
     -- built from the ORIGINAL history — no tool turns to replay, so no tools declaration —
     -- with the gathered passages injected as a context block before the user's question.
+    -- After Answer now it is asked for at once: no thinking and no web search comes
+    -- before that answer either (AnswerNow.request).
     local startGenerate
     startGenerate = function()
         closeStatus()
-        local gen_messages = copyMessages(params.messages)
+        local base_config, base_messages = config, params.messages
+        if answering_now then
+            base_config, base_messages = require("koassistant.request.answer_now").request(config, params.messages)
+        end
+        local gen_messages = copyMessages(base_messages)
         local bundle = buildGatherBundle(tool_outputs, budget.bundle_chars)
         local context_text
         local limits = lookupLimitsBlock(tool_outputs)
@@ -1547,22 +1534,21 @@ function BookToolRunner.run(params)
             -- When phase 2 has web search available, say so — "answer from general
             -- knowledge" alone reads as an instruction NOT to search.
             local web_available
-            if config.enable_web_search ~= nil then
-                web_available = config.enable_web_search == true
+            if base_config.enable_web_search ~= nil then
+                web_available = base_config.enable_web_search == true
             else
                 web_available = features.enable_web_search == true
             end
             web_available = web_available
                 and ModelConstraints.supportsWebSearch(provider, ModelConstraints.dispatchModel(config))
-            if web_available then
-                context_text = "[Book lookup note]\nBook lookups found no relevant passages for this question. Search the web if that would help answer it; otherwise answer from the conversation and general knowledge, and say so when the book text would have been needed."
-            else
-                context_text = "[Book lookup note]\nBook lookups found no relevant passages for this question. Answer from the conversation and general knowledge, and say so when the book text would have been needed."
-            end
+            local Templates = require("koassistant.prompts.templates")
+            context_text = "[Book lookup note]\nBook lookups found no relevant passages for this question. "
+                .. (web_available and Templates.LOOKUPS_EMPTY_WEB or Templates.LOOKUPS_EMPTY)
+                .. " and general knowledge, and say so when the book text would have been needed."
             if limits then context_text = context_text .. "\n\n" .. limits end
         else
-            -- No lookups at all (the model called done at once, or the reader skipped
-            -- them). Phase 2 is a normal request that knows nothing about the tools, so
+            -- No lookups at all (the model called done at once, or Answer now came before
+            -- the first). Phase 2 is a normal request that knows nothing about the tools, so
             -- an answer about the book's content would read as if the text were checked.
             -- Say what was within reach and ask for the disclosure only when it applies.
             local scope = tools:getScope()
@@ -1600,7 +1586,7 @@ function BookToolRunner.run(params)
                 is_context = true,
             })
         end
-        local gen_config = ConfigHelper:deepCopy(config)
+        local gen_config = ConfigHelper:deepCopy(base_config)
         gen_config.tools = nil
         -- An answer waited for in the background and stopped by a sleep is
         -- asked for again with what was found: no second search (B930)
@@ -1646,14 +1632,10 @@ function BookToolRunner.run(params)
             -- already finished the run — bail before doing any work with its result.
             if completed then return end
             token_usage = mergeUsage(token_usage, usage)
-            -- Skip pressed: on_skip already dispatched startGenerate(); this round's
-            -- result (usually the skip-cancel failure) must neither finish() the run
-            -- nor recurse into another lookup round.
+            -- Answer now has already gone on to the answer (startGenerate); what
+            -- becomes of this round (usually its cancel) must neither finish() the
+            -- run nor start another round.
             if BookToolRunner._skip_gather then return end
-            -- Quick pressed: on_quick already finish()ed with the retry sentinel; the
-            -- dead round's cancel-failure must not touch the run (defends against a
-            -- cancel that fires the callback synchronously, before finish set completed).
-            if BookToolRunner._quick_retry_requested then return end
             if not success then
                 finish(false, nil, err, reasoning, web_search_used)
                 return
@@ -1689,13 +1671,13 @@ function BookToolRunner.run(params)
                     updateStatus()
                 end,
                 on_cancelled = function()
-                    -- Same guards as the round callback above: Skip and Quick set their
-                    -- flags before killing the search and continue on their own.
-                    if completed or BookToolRunner._skip_gather or BookToolRunner._quick_retry_requested then return end
+                    -- Same guard as the round callback above: Answer now sets its
+                    -- flag before it stops the search and goes on by itself.
+                    if completed or BookToolRunner._skip_gather then return end
                     finish(false, nil, _("Request cancelled by user."))
                 end,
                 on_done = function(executed, saw_done)
-                    if completed or BookToolRunner._skip_gather or BookToolRunner._quick_retry_requested then return end
+                    if completed or BookToolRunner._skip_gather then return end
                     if #executed > 0 then
                         table.insert(tool_outputs, { executed = executed })
                     end
@@ -1824,12 +1806,13 @@ function BookToolRunner.run(params)
                             finish(false, nil, _("Request cancelled by user."))
                         end
                     end,
-                    on_skip = function()
-                        -- Stop gathering, answer from what was collected: kill any
-                        -- in-flight lookup round and go straight to phase 2. The dead
-                        -- round's callback bails on the flag (guard in step_gather).
+                    on_answer_now = function()
+                        -- No more lookups, the answer from what was found: kill the round
+                        -- that is out and go straight to phase 2. The dead round's callback
+                        -- stops at the flag (guard in step_gather).
                         if completed or BookToolRunner._skip_gather then return end
                         BookToolRunner._skip_gather = true
+                        answering_now = true
                         if cancel_slot.cancel then
                             local cancel = cancel_slot.cancel
                             cancel_slot.cancel = nil
@@ -1837,22 +1820,6 @@ function BookToolRunner.run(params)
                         end
                         startGenerate()
                     end,
-                    -- Quick-answer retry (gather-⚡): abandon the book work entirely and
-                    -- resend as a plain fast answer. Only when the run is quick-eligible.
-                    -- Set the flag first (mirrors on_skip's synchronous-cancel guard),
-                    -- kill the in-flight round, then finish() with the sentinel — which
-                    -- rides up through on_complete (queryWith's wrapped callback) to apply
-                    -- quick posture and resend. tools-off there ⇒ no re-gather, no loop.
-                    on_quick = features._quick_eligible == true and function()
-                        if completed or BookToolRunner._quick_retry_requested then return end
-                        BookToolRunner._quick_retry_requested = true
-                        if cancel_slot.cancel then
-                            local cancel = cancel_slot.cancel
-                            cancel_slot.cancel = nil
-                            pcall(cancel)
-                        end
-                        finish(false, nil, require("koassistant.core.constants").QUICK_RETRY_SENTINEL)
-                    end or nil,
                 })
                 if ok2 and type(handle) == "table" then status_handle = handle end
             end
@@ -1906,9 +1873,12 @@ BookToolRunner._gatherMessage = gatherMessage  -- exposed for unit tests
 --           pictures = the records that go with it, passage_page = the page it is on (a
 --           picture of the page as the passage: `passage` is then the line about it, B085),
 --           query_fn, config, ui, settings,
+--           answer_now = other words for the Answer now button, where what follows is no
+--           answer (StreamHandler.showToolStatusDialog),
 --           on_complete(bundle|nil, info) } — bundle is a string ("" = zero-gather);
 --           nil bundle means the gather failed, with info = { cancelled = true } or
---           { error = msg }. On success info = { tool_calls = N, trace = {...} }
+--           { error = msg }. On success info = { tool_calls = N, trace = {...},
+--           answer_now = true where that button ended the search }
 --           (trace = per-lookup summary lines for the provenance surface).
 function BookToolRunner.gatherForAction(params)
     params = params or {}
@@ -1988,12 +1958,12 @@ function BookToolRunner.gatherForAction(params)
     -- What leads up to the passage stands last, next to the task, where it stands when the
     -- text itself is sent; its room is kept from the start, whatever the lookups bring.
     local run_up_text = ""
-    local function deliver()
+    local function deliver(answer_now)
         local bundle = buildGatherBundle(tool_outputs, budget.bundle_chars - #run_up_text)
         if run_up_text ~= "" then
             bundle = bundle == "" and run_up_text or bundle .. "\n\n" .. run_up_text
         end
-        finish(bundle, { tool_calls = tool_calls, trace = trace })
+        finish(bundle, { tool_calls = tool_calls, trace = trace, answer_now = answer_now })
     end
 
     -- The readable text fits the reader's size and the model: the action gets it in full,
@@ -2038,7 +2008,7 @@ function BookToolRunner.gatherForAction(params)
 
         return query_fn(messages, tool_config, function(success, answer, err)
             cancel_slot.cancel = nil
-            -- Skip sets its flag before it stops this round, whose own "cancelled"
+            -- Answer now sets its flag before it stops this round, whose own "cancelled"
             -- comes at once, and hands over what was found itself (as in run()).
             if completed or BookToolRunner._skip_gather then return end
             if not success then
@@ -2071,7 +2041,7 @@ function BookToolRunner.gatherForAction(params)
                     updateStatus()
                 end,
                 on_cancelled = function()
-                    -- Skip sets its flag before killing the search and delivers itself.
+                    -- Answer now sets its flag before killing the search and delivers itself.
                     if completed or BookToolRunner._skip_gather then return end
                     finish(nil, { cancelled = true })
                 end,
@@ -2121,7 +2091,8 @@ function BookToolRunner.gatherForAction(params)
                         finish(nil, { cancelled = true })
                     end
                 end,
-                on_skip = function()
+                answer_now = params.answer_now,
+                on_answer_now = function()
                     -- Deliver the bundle gathered so far ("" on zero-gather, which the
                     -- caller's fallback path already handles). deliver() → finish() sets
                     -- completed, so a killed round's late callback bails on that guard.
@@ -2132,7 +2103,7 @@ function BookToolRunner.gatherForAction(params)
                         cancel_slot.cancel = nil
                         pcall(cancel)
                     end
-                    deliver()
+                    deliver(true)
                 end,
             })
             if ok2 and type(handle) == "table" then status_handle = handle end

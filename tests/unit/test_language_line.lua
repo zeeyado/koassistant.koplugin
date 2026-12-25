@@ -489,7 +489,7 @@ TestRunner:test("Follow: a chat without a pick goes out as it was built", functi
     local cfg = baked(arabic(), nil)
     local out, wire_cfg = sentWith({ { role = "user", content = "[User Question]\nexplain", is_context = true } }, cfg)
     TestRunner:assertEqual(#out, 1, "no line")
-    TestRunner:assertEqual(wire_cfg, cfg, "the chat's own config itself")
+    TestRunner:assertEqual(wire_cfg.system, cfg.system, "the chat's own instructions themselves")
 end)
 
 return TestRunner:summary()

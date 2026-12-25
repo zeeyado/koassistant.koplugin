@@ -3924,6 +3924,7 @@ function ImageGenerator._findScene(st)
         question = task,
         query_fn = require("koassistant.request.gpt_query").query,
         config = cfg, ui = opts.ui, settings = st.settings,
+        answer_now = { text = _("Draw now"), hint = _("Skip the rest of the search and draw from what was found") },
         on_complete = function(...) protected(done, ...) end,
     })
 end

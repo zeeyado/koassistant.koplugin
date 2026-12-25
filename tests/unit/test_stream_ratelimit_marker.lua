@@ -175,6 +175,8 @@ function InputDialogStub:new(o)
     last_dialog = o
     return o
 end
+-- (KOReader's own: the window is drawn again, and each button asks its enabled_func)
+function InputDialogStub:refreshButtons() self.refreshed = (self.refreshed or 0) + 1 end
 package.loaded["ui/widget/inputdialog"] = InputDialogStub
 
 package.loaded["koassistant.request.stream_handler"] = nil
@@ -790,9 +792,20 @@ TestRunner:test("the status window: the Background button beside Stop only where
     -- the book tools' window: as before
     StreamHandler.showToolStatusDialog({
         settings = { large_stream_dialog = false },
-        on_stop = function() end, on_skip = function() end,
+        on_stop = function() end, on_answer_now = function() heard[#heard + 1] = "now" end,
     })
-    TestRunner:assertEqual(ids(last_dialog), "close,skip_lookups", "no Background where it is not offered")
+    TestRunner:assertEqual(ids(last_dialog), "close,answer_now", "no Background where it is not offered")
+    local now = button(last_dialog, "answer_now")
+    TestRunner:assertEqual(now.text, "Answer now")
+    now.callback()
+    TestRunner:assertEqual(heard[#heard], "now")
+    -- the search for a picture's scene: nothing is answered there
+    StreamHandler.showToolStatusDialog({
+        settings = { large_stream_dialog = false },
+        on_stop = function() end, on_answer_now = function() end,
+        answer_now = { text = "Draw now", hint = "Skip the rest of the search and draw from what was found" },
+    })
+    TestRunner:assertEqual(button(last_dialog, "answer_now").text, "Draw now", "the same button in other words")
 end)
 
 TestRunner:test("a window built twice shows its scroll arrows once: each build has rows of its own", function()
@@ -822,11 +835,11 @@ TestRunner:test("a window built twice shows its scroll arrows once: each build h
     local ok, err = pcall(function()
         local Fresh = require("koassistant.request.stream_handler")
         local handle = Fresh.showToolStatusDialog({ settings = {}, initial_text = "Looking up", on_stop = function() end,
-            on_skip = function() end })
+            on_answer_now = function() end })
         TestRunner:assertEqual(#built, 2, "built twice: on the guess, then at the measure")
         local ids = {}
         for _i, b in ipairs(built[2].buttons[1]) do ids[#ids + 1] = b.id end
-        TestRunner:assertEqual(table.concat(ids, ","), "close,skip_lookups,up,down", "the shown window: one pair of arrows")
+        TestRunner:assertEqual(table.concat(ids, ","), "close,answer_now,up,down", "the shown window: one pair of arrows")
         TestRunner:assertTrue(built[1].buttons[1] ~= built[2].buttons[1], "the two builds do not share a row")
         handle.close()
         -- the next window is built once, and has its pair too
@@ -1643,12 +1656,12 @@ TestRunner:test("the Background button stands second in the row, only for a run 
     TestRunner:assertEqual(late.ids(), "close,scroll_control", "a run that ended offers nothing")
     late.drain()
     -- what happens to the request stands together, how the page moves after it
-    local quick = startStream(SSE_BODY, { background = newOffer(), quick_retry_available = true })
-    TestRunner:assertEqual(quick.ids(), "close,background,quick_retry,scroll_control", "Quick stands in the middle")
-    quick.drain()
-    quick = startStream(SSE_BODY, { quick_retry_available = true })
-    TestRunner:assertEqual(quick.ids(), "close,quick_retry,scroll_control")
-    quick.drain()
+    local now = startStream(SSE_BODY, { background = newOffer(), answer_now = true })
+    TestRunner:assertEqual(now.ids(), "close,background,answer_now,scroll_control", "Answer now stands in the middle")
+    now.drain()
+    now = startStream(SSE_BODY, { answer_now = true })
+    TestRunner:assertEqual(now.ids(), "close,answer_now,scroll_control")
+    now.drain()
     BackgroundTasks._reset()
 end)
 
@@ -1977,12 +1990,13 @@ TestRunner:test("a streaming window's row: the button that follows the text has 
     TestRunner:assertEqual(called, 2, "each window's row, right before its build")
 end)
 
-TestRunner:test("Quick's button in a streaming window: the lightning where emoji icons are on, else its word", function()
+TestRunner:suite("Answer now, beside Stop (B547)")
+
+TestRunner:test("it is a word like the rest of the row, with emoji icons too", function()
     withMeasuredRow(function()
-        for _idx, case in ipairs({ { false, "Quick" }, { true, "\u{26A1}" } }) do
-            local run = startStream(SSE_BODY, { large_stream_dialog = false, quick_retry_available = true,
-                enable_emoji_icons = case[1] })
-            TestRunner:assertEqual((rowOf(run.dialog)), "Stop 16 | " .. case[2] .. " 16 | Auto ↓ OFF 16 | △ 16 | ▽ 16")
+        for _idx, emoji in ipairs({ false, true }) do
+            local run = startStream(SSE_BODY, { large_stream_dialog = false, answer_now = true, enable_emoji_icons = emoji })
+            TestRunner:assertEqual((rowOf(run.dialog)), "Stop 16 | Answer now 16 | Auto ↓ OFF 16 | △ 16 | ▽ 16")
             local buttons = run.dialog.buttons[1]
             TestRunner:assertEqual(buttons[4].height, buttons[1].height, "KOReader's own arrows are as high as the rest")
             run.drain()
@@ -1990,21 +2004,116 @@ TestRunner:test("Quick's button in a streaming window: the lightning where emoji
     end)
 end)
 
-TestRunner:test("a long press on Quick in these windows says what it does", function()
+TestRunner:test("a long press says what it does, while it is grey too", function()
     local UI = package.loaded["ui/uimanager"]
     local NOTICE = "ui/widget/notification"
     local real_show, saved_notice = UI.show, package.loaded[NOTICE]
     package.loaded[NOTICE] = { new = function(_class, o) return o end }
-    local said
-    UI.show = function(_self, w) said = w.text end
-    local run = startStream(SSE_BODY, { quick_retry_available = true })
-    said = nil
-    run.button("quick_retry").hold_callback()
-    local quick = said
+    local said_now
+    UI.show = function(_self, w) said_now = w.text end
+    local run = startStream(SSE_BODY, { answer_now = true })
+    said_now = nil
+    run.button("answer_now").hold_callback()
+    local text = said_now
     run.drain()
     UI.show, package.loaded[NOTICE] = real_show, saved_notice
-    TestRunner:assertEqual(quick, "Quick: ask again for a fast answer")
+    TestRunner:assertEqual(text, "Skip the thinking and searching and get the answer now")
+    TestRunner:assertEqual(run.button("answer_now").allow_hold_when_disabled, true)
     TestRunner:assertTrue(run.button("close").hold_callback == nil)
+end)
+
+-- Whether the button is live before the first part of a stream has come, and
+-- after each one but the last, which ends it
+local function liveDuring(parts)
+    local segments = {}
+    for i, part in ipairs(parts) do segments[i] = { text = part, delay = i == 1 and 0 or 12 } end
+    local run = startStream(segments, { answer_now = true })
+    local out, last = {}, 1
+    out[1] = run.button("answer_now").enabled_func()
+    while #queue > 0 and #out < #parts do
+        run.step(1)
+        -- (a part has been read, and the window has had its turn to show it)
+        if pipe.idx > last then
+            last = pipe.idx
+            run.step(6)
+            out[#out + 1] = run.button("answer_now").enabled_func()
+        end
+    end
+    run.drain()
+    local words = {}
+    for i, live in ipairs(out) do words[i] = live and "live" or "grey" end
+    return table.concat(words, " "), run
+end
+
+TestRunner:test("live until the first words, grey while they come, live again while it thinks or searches between them", function()
+    local states, run = liveDuring({ ": keep-alive\n\n", chunk("First words."), FINISH })
+    TestRunner:assertEqual(states, "live live grey", "words")
+    TestRunner:assertEqual(run.dialog.refreshed, 1, "and the window's buttons were drawn again once")
+    states = liveDuring({ OPENED .. counted(nil, "Let me see."), said("First words."), CLOSED })
+    TestRunner:assertEqual(states, "live live grey", "thinking before the first words")
+    states, run = liveDuring({ OPENED .. said("First words."), searched("clock tower"), said(" More words."),
+        counted(nil, "Once more."), said(" The last."), CLOSED })
+    TestRunner:assertEqual(states, "live grey live grey live grey", "a search and a thought between words")
+    TestRunner:assertEqual(run.dialog.refreshed, 5, "drawn again at each change and never else")
+    -- a model that says how much it thinks and not what (its running count)
+    states = liveDuring({ OPENED .. said("First words."), counted(400), said(" More words."), CLOSED })
+    TestRunner:assertEqual(states, "live grey live grey", "a count alone")
+end)
+
+TestRunner:test("a window without the button is never drawn again for it", function()
+    local run = startStream({ { text = chunk("First words."), delay = 0 }, { text = FINISH, delay = 6 } })
+    run.drain()
+    TestRunner:assertEqual(run.dialog.refreshed, nil)
+end)
+
+TestRunner:test("a tap ends the stream once, closes the window and leaves its mark for the router", function()
+    _G.KOAssistantStreaming = nil
+    local seen = watchWindows()
+    local FFI = package.loaded["ffi/util"]
+    local ended, real_end = 0, FFI.terminateSubProcess
+    FFI.terminateSubProcess = function() ended = ended + 1 end
+    local run = halfway(OPENED .. counted(nil, "Let me see."), { answer_now = true })
+    run.button("answer_now").callback()
+    TestRunner:assertEqual(run.calls, 1, "the tap ends it at once")
+    run.drain()
+    FFI.terminateSubProcess = real_end
+    seen.restore()
+    TestRunner:assertEqual(run.calls, 1, "and nothing ends it a second time")
+    TestRunner:assertEqual(run.handler.answer_now_requested, true)
+    TestRunner:assertTrue(not run.ok and run.content == nil, "no answer out of what it thought: " .. tostring(run.content))
+    TestRunner:assertEqual(ended, 1, "the request itself is over: nothing more is paid for")
+    TestRunner:assertEqual(seen.times("closed", run.dialog), 1)
+    TestRunner:assertEqual(_G.KOAssistantStreaming, nil, "off the wire")
+end)
+
+TestRunner:test("a tap that comes with the first words does nothing: the words stay", function()
+    local run = halfway(chunk("The toll was set"), { answer_now = true })
+    run.button("answer_now").callback()
+    TestRunner:assertEqual(run.calls, 0, "the answer goes on")
+    TestRunner:assertEqual(run.handler.answer_now_requested, nil)
+    stop(run)
+    TestRunner:assertEqual(run.content, "The toll was set" .. MINE, "and Stop keeps them")
+end)
+
+TestRunner:test("the window that waits for such an answer says so, until the model's own count", function()
+    local function waited(segments, extra)
+        local shown = {}
+        local saved_set = InputTextStub.setText
+        InputTextStub.setText = function(_self, text) shown[#shown + 1] = text end
+        runStream(segments, extra)
+        InputTextStub.setText = saved_set
+        return shown
+    end
+    local shown = waited({ { text = ": keep-alive\n\n", delay = 0 }, { text = chunk("Late."), delay = 10 },
+        { text = FINISH, delay = 1 } }, { answering_now = true })
+    TestRunner:assertEqual(shown[1], "Answering now .")
+    local moved = 0
+    for _idx, text in ipairs(shown) do if text:find("^Answering now %.+$") then moved = moved + 1 end end
+    TestRunner:assertTrue(moved >= 2, "with the dots moving: " .. table.concat(shown, " | "))
+    TestRunner:assertEqual(shown[#shown], "Late.", "gone with the first words")
+    shown = waited({ { text = OPENED, delay = 0 }, { text = counted(50), delay = 4 }, { text = said("Late.") .. CLOSED, delay = 6 } },
+        { answering_now = true })
+    TestRunner:assertTrue(showedCount(shown, "", "50"), "a model that cannot stop thinking: " .. table.concat(shown, " | "))
 end)
 
 package.loaded["koassistant.ui.background_tasks"] = nil

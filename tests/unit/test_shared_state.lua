@@ -930,6 +930,28 @@ TestRunner:test("a book search that ends well keeps the allowance for the run it
     TestRunner:assertEqual(shown[1], "Searched the text: 2 lookups")
 end)
 
+TestRunner:test("Answer now in that search: the answer after it is asked for at once, never one the book keeps", function()
+    -- (B547. The mark is one of DISPATCH_TRANSIENTS.entry: the dispatch copies
+    -- it for its own request and clears it here)
+    local function searched(action, lookups, now)
+        local shown, went = {}, 0
+        local features = beforeSearch({})
+        local run = smartRetrievalFrom(function(params)
+            params.on_complete("the passages", { tool_calls = lookups, answer_now = now })
+        end, shown)
+        run(action, "mine", "a passage", {}, { features = features }, nil, function() went = went + 1 end)
+        TestRunner:assertEqual(went, 1, "the action runs")
+        return tostring(features._answering_now) .. " | " .. table.concat(shown, ",")
+    end
+    local explain = { text = "Explain", prompt = "x" }
+    TestRunner:assertEqual(searched(explain, 1, true), "true | Searched the text: 1 lookup")
+    TestRunner:assertEqual(searched(explain, 1), "nil | Searched the text: 1 lookup", "a search that ended by itself")
+    TestRunner:assertEqual(searched(explain, 0, true), "true | ", "before the first lookup: not said to be needless")
+    TestRunner:assertEqual(searched(explain, 0), "nil | No lookups needed")
+    TestRunner:assertEqual(searched({ text = "Summary", prompt = "x", use_response_caching = true }, 1, true),
+        "nil | Searched the text: 1 lookup", "a result the book keeps is thought through as it is set to be")
+end)
+
 TestRunner:test("a run sent to the background in a book, then the book closed: it is announced by the settings as they are then", function()
     -- The list of background tasks is the module's, not a plugin instance's
     -- (B930): the reader's instance is gone when the book closes, the file

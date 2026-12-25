@@ -39,6 +39,7 @@ function StreamActivity.new(opts)
         hidden = opts.hidden and true or false,
         searching = false,      -- a search began since the last words
         thinking = false,       -- a stretch of thinking is arriving
+        counted = false,        -- a model says how much it thinks, not what
         thought = nil,          -- the newest stretch, in pieces
         queries = {},
         typed = nil,            -- a query that is still arriving
@@ -61,6 +62,11 @@ function StreamActivity:think(text)
     table.insert(self.thought, text)
     if begins or not self.hidden then self:_changed() end
     return begins
+end
+
+--- The model says that it thinks, and nothing of what (Anthropic's running count).
+function StreamActivity:counts()
+    self.counted = true
 end
 
 --- A search begins (or gives another sign that it runs).
@@ -140,10 +146,15 @@ end
 --- @return boolean whether anything did
 function StreamActivity:words()
     local stood = self.searching or self.thought ~= nil
-    self.searching, self.thinking, self.thought = false, false, nil
+    self.searching, self.thinking, self.counted, self.thought = false, false, false, nil
     self.queries, self.typed, self.found = {}, nil, nil
     if stood then self:_changed() end
     return stood
+end
+
+--- Whether the model does something else than write since its last words.
+function StreamActivity:busy()
+    return self.searching or self.thinking or self.counted
 end
 
 --- Whether the model thinks at this moment and the window does not show it.

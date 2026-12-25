@@ -17,12 +17,6 @@ local _ = require("koassistant.core.gettext")
 
 local Constants = {}
 
--- Internal sentinel: queryChatGPT's stream on_complete returns this as `err` when the ⚡
--- quick-answer retry button was tapped, so BookToolRunner.queryWith intercepts it and
--- re-runs the send with quick posture instead of treating it as a failure (input safety
--- net S3). Never user-visible.
-Constants.QUICK_RETRY_SENTINEL = "__koassistant_quick_retry__"
-
 --- Whether an error is the reader's own cancel. It arrives as these words, translated or (the
 --- stream's) in English, sometimes behind "Error: " or with a hint after it.
 --- @param err any

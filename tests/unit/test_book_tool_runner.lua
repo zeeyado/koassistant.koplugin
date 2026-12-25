@@ -2007,10 +2007,10 @@ TestRunner:test("gatherForAction: request failure reports error, nil bundle", fu
     TestRunner:assertEqual(got_info.error, "boom", "error message surfaced")
 end)
 
--- The search's window has Stop and Skip lookups. Either one stops the request
+-- The search's window has Stop and Answer now. Either one stops the request
 -- that is on its way, and that request's own "cancelled" comes back at once,
 -- inside the press (gpt_query's _register_cancel).
-TestRunner:test("gatherForAction: Skip during a round goes on with what was found, Stop with nothing", function()
+TestRunner:test("gatherForAction: Answer now during a round goes on with what was found, Stop with nothing", function()
     local StreamHandler = "koassistant.request.stream_handler"
     local saved = package.loaded[StreamHandler]
     local function press(button)
@@ -2037,6 +2037,7 @@ TestRunner:test("gatherForAction: Skip during a round goes on with what was foun
             config = { provider = "gemini",
                 features = { is_book_context = true, tool_whole_text = false, enable_streaming = true } },
             ui = makeUi(),
+            answer_now = { text = "Draw now", hint = "Draw from what was found" },
             on_complete = function(bundle, info) got[#got + 1] = { bundle = bundle, info = info } end,
         })
         package.loaded[StreamHandler] = saved
@@ -2045,16 +2046,90 @@ TestRunner:test("gatherForAction: Skip during a round goes on with what was foun
         TestRunner:assertEqual(#got, 0, "and nothing is handed over yet")
         window[button]()
         TestRunner:assertEqual(#got, 1, button .. ": the search ends once")
+        TestRunner:assertEqual(window.answer_now and window.answer_now.text, "Draw now", "the caller's own words for it")
         return got[1]
     end
-    local skipped = press("on_skip")
-    TestRunner:assertTrue(type(skipped.bundle) == "string" and skipped.bundle:find("Daisy", 1, true) ~= nil,
-        "Skip: what the first round found")
-    TestRunner:assertEqual(skipped.info.tool_calls, 1, "Skip: one lookup")
-    TestRunner:assertEqual(skipped.info.error, nil, "Skip: no failure")
+    local now = press("on_answer_now")
+    TestRunner:assertTrue(type(now.bundle) == "string" and now.bundle:find("Daisy", 1, true) ~= nil,
+        "Answer now: what the first round found")
+    TestRunner:assertEqual(now.info.tool_calls, 1, "Answer now: one lookup")
+    TestRunner:assertEqual(now.info.error, nil, "Answer now: no failure")
+    TestRunner:assertEqual(now.info.answer_now, true, "Answer now: said, so that the answer comes at once too")
     local stopped = press("on_stop")
     TestRunner:assertEqual(stopped.bundle, nil, "Stop: nothing")
     TestRunner:assertEqual(stopped.info.cancelled, true, "Stop: said as the reader's own cancel")
+end)
+
+-- A typed question whose book is searched: the same button, and then the answer itself
+-- comes at once: no thinking first, no search of the web (B547).
+-- @param tap_at number  the round that is on its way at the tap
+-- @param find string  what the rounds before it look for
+local function answeredNow(tap_at, find)
+    local StreamHandler = "koassistant.request.stream_handler"
+    local saved = package.loaded[StreamHandler]
+    local window, sent, answers = nil, {}, {}
+    package.loaded[StreamHandler] = { showToolStatusDialog = function(opts)
+        window = opts
+        return { setText = function() end, close = function() window.closed = true end }
+    end }
+    local cfg = { provider = "anthropic", model = "claude-haiku-5-5", enable_web_search = true, api_params = {},
+        system = { text = "Be brief.\n\n" .. require("koassistant.prompts.templates").WEB_SEARCH_PROSE_NUDGE },
+        _can_answer_now = true,
+        features = { is_book_context = true, tool_whole_text = false, enable_streaming = true } }
+    local asked = { { role = "user", content = "Where is she?" } }
+    local ok, err = pcall(BookToolRunner.run, {
+        messages = asked, config = cfg, ui = makeUi(),
+        query_fn = function(messages, config, callback)
+            sent[#sent + 1] = { messages = messages, config = config }
+            if #sent > tap_at then
+                callback(true, "In a letter.")
+            elseif #sent == tap_at then
+                config._register_cancel(function() callback(false, nil, "Request cancelled by user.") end)
+            else
+                callback(true, searchCallAnswer(find))
+            end
+        end,
+        on_complete = function(success, answer, why) answers[#answers + 1] = { success = success, answer = answer, err = why } end,
+    })
+    package.loaded[StreamHandler] = saved
+    assert(ok, err)
+    TestRunner:assertEqual(#answers, 0, "the round is on its way")
+    window.on_answer_now()
+    window.on_answer_now()   -- (a second tap finds nothing to do)
+    TestRunner:assertEqual(#sent, tap_at + 1, "one more request, the answer's")
+    TestRunner:assertEqual(#answers, 1, "one answer")
+    TestRunner:assertEqual(answers[1].answer, "In a letter.")
+    TestRunner:assertTrue(window.closed, "the search's window is gone")
+    TestRunner:assertEqual(cfg.enable_web_search, true, "the chat's own settings are left alone")
+    TestRunner:assertEqual(#asked, 1, "and its messages")
+    return sent[#sent], cfg
+end
+
+TestRunner:test("run: Answer now answers from what was found, at once", function()
+    local last, cfg = answeredNow(2, "Daisy")
+    TestRunner:assertTrue(last.messages[1].content:find("Daisy was mentioned in a letter", 1, true) ~= nil,
+        "the passage goes along: " .. last.messages[1].content)
+    TestRunner:assertEqual(last.messages[#last.messages].content, "Where is she?")
+    TestRunner:assertEqual(last.config.tools, nil, "no more lookups")
+    TestRunner:assertEqual(last.config.enable_web_search, false, "no web")
+    TestRunner:assertEqual(last.config.system.text, "Be brief.", "nor the words about it")
+    TestRunner:assertEqual(last.config.api_params.thinking and last.config.api_params.thinking.type, "disabled", "no thinking")
+    TestRunner:assertEqual(tostring(last.config._answering_now) .. " " .. tostring(last.config._can_answer_now), "true nil",
+        "the window that waits says so, with no second button")
+    TestRunner:assertEqual(next(cfg.api_params), nil)
+end)
+
+TestRunner:test("run: Answer now before anything was found says so to the model", function()
+    -- before the first lookup
+    local last = answeredNow(1)
+    TestRunner:assertTrue(last.messages[1].content:find("the passages looked up", 1, true) == nil, last.messages[1].content)
+    TestRunner:assertTrue(last.messages[1].is_context == true and #last.messages == 2, "one line of context, then the question")
+    -- after lookups that came to nothing (here one with no word to look for):
+    -- no word about a web search it cannot make
+    last = answeredNow(2, "")
+    local note = last.messages[1].content
+    TestRunner:assertTrue(note:find("Book lookups found no relevant passages for this question. "
+        .. "Answer from the conversation and general knowledge, and say so when the book text would have been needed.", 1, true) ~= nil, note)
 end)
 
 -- Without streaming there is no such window: each round has a waiting message of its own, and a

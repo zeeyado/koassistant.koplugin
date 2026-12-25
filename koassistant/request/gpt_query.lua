@@ -3,13 +3,13 @@ local api_key = nil
 local CONFIGURATION = nil
 local Defaults = require("koassistant.api.defaults")
 local ConfigHelper = require("koassistant.core.config_helper")
-local Constants = require("koassistant.core.constants")
 local logger = require("koassistant.core.logger")
 local ffi = require("ffi")
 local ffiutil = require("ffi/util")
 local json = require("json")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
+local AnswerNow = require("koassistant.request.answer_now")
 
 -- Attempt to load the configuration module first
 local success, result = pcall(function() return require("configuration") end)
@@ -178,7 +178,10 @@ end
 ---        re-derived so the plan memo written here and the budget the caller
 ---        sized use one string by construction; a bare config.model is nil on
 ---        four routine routes (audit F3) and lands in the "?" bucket.
-local function handleNonStreamingBackground(background_fn, provider, on_complete, response_parser, config, dispatch_model)
+-- (`answer_now`: a function where the request can be asked again to be answered at
+-- once, B547; it is called when this one has been ended)
+local function handleNonStreamingBackground(background_fn, provider, on_complete, response_parser, config, dispatch_model,
+        answer_now)
     local UIManager = require("ui/uimanager")
     local BaseHandler = require("koassistant.api.base")
     local T = require("ffi/util").template
@@ -272,7 +275,8 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
     -- The device goes to sleep with its radio while the run is in the
     -- background (B930): this request can never complete. It is killed with no
     -- word to anybody (no completion runs), and the list sends the run's
-    -- request again when Wi-Fi is back.
+    -- request again when Wi-Fi is back. (Answer now ends one the same way: the
+    -- request sent for it follows.)
     local function dropForSleep()
         if completed then return false end
         completed = true
@@ -307,7 +311,7 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
         end
 
         local base_text = table.concat(status_lines, "\n") .. "\n\n"
-        loading_text = base_text .. _("Loading...")
+        loading_text = base_text .. (config and config._answering_now and _("Answering now") or _("Loading..."))
     end
 
     -- Create loading dialog with cancel button. The tool runner's gather phase suppresses
@@ -386,6 +390,9 @@ local function handleNonStreamingBackground(background_fn, provider, on_complete
                 on_stop = cancel,
                 on_background = function() offer:send(controls) end,
                 background_kind = offer.kind,
+                on_answer_now = answer_now and function()
+                    if dropForSleep() then answer_now() end
+                end or nil,
             })
             stop_status_tick = Waiting.tick(function()
                 if not status then return false end
@@ -937,6 +944,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         params = nil,    -- the parameters it went out with
         thinking_count = false,  -- it asked for a running count of its thinking (Anthropic)
         done = {},       -- kind of setting -> true
+        answering_now = false,  -- the reader tapped Answer now: this is the second send
     }
     local function trySettingSelfHeal(err)
         if type(dispatch_model) ~= "string" or dispatch_model == "" then return false end
@@ -1033,11 +1041,11 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         local attended = not (config.features and (config.features._background_request
             or config.features.hidden_streaming
             or config.features._suppress_loading_dialog))
-        -- On the self-heal's second pass the notices below stay quiet: the
-        -- reader already saw the first pass, "before sending" would be a lie on
-        -- a resend, and the pin they would name is the retry budget, a number
-        -- the reader never chose.
-        local first_pass = not max_tokens_retry_done and next(heal.done) == nil
+        -- On a second pass (a self-heal, Answer now) the notices below stay
+        -- quiet: the reader already saw the first pass, "before sending" would
+        -- be a lie on a resend, and the pin they would name is the retry
+        -- budget, a number the reader never chose.
+        local first_pass = not max_tokens_retry_done and next(heal.done) == nil and not heal.answering_now
         local cap = RateLimits.budgetCap(provider, dispatch_model, prompt_chars, exact_prompt_tokens)
         local current = ModelConstraints.effectiveMaxTokens(provider, dispatch_model, config)
         local capped, changed = RateLimits.applyCap(current, cap)
@@ -1144,6 +1152,17 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
         end
     end
 
+    -- Answer now (B547): a button that has this request asked again without
+    -- what comes before its words, where there is any of that to leave out.
+    -- This request has ended then, and the next one's answer is this send's.
+    local can_answer_now = config._can_answer_now == true and AnswerNow.canSkip(heal.last)
+    local function answerNow()
+        heal.answering_now = true
+        local now
+        now, message_history = AnswerNow.request(heal.last, message_history)
+        dispatchRequest(now)
+    end
+
     -- Handle non-streaming background request (allows cancellation)
     if non_streaming_bg_fn then
         handleNonStreamingBackground(
@@ -1158,7 +1177,8 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             end,
             response_parser,
             config,
-            dispatch_model
+            dispatch_model,
+            can_answer_now and answerNow or nil
         )
         return STREAMING_IN_PROGRESS
     end
@@ -1207,15 +1227,10 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             -- The action's name for the window title (buildUnifiedRequestConfig
             -- sets it; a freeform question has none)
             request_title = config.features and config.features.loading_action_name,
-            -- Quick-answer retry (input safety net S3): a ⚡ button in the stream window
-            -- that aborts + resends with quick posture. Shown only for quick-ELIGIBLE runs
-            -- (freeform sends + actions that opted into quick via accept_quick_answer; NOT
-            -- artifact/JSON actions like X-Ray, whose output would break under the brevity
-            -- posture) and not for hidden/spoiler streams (quiz); grayed when this run is
-            -- already quick (nothing to speed up).
-            quick_retry_available = (config.features and config.features._quick_eligible == true)
-                and not (config.features and config.features.hidden_streaming) or false,
-            quick_already_active = config.features and config.features._session_quick_answer == true,
+            -- The Answer now button; the request sent for it says so while it
+            -- waits
+            answer_now = can_answer_now,
+            answering_now = config._answering_now == true,
             -- Markdown while streaming (B562): the answer rendered as it streams,
             -- unless the setting is off, the answer is data or its window shows
             -- Plain Text (StreamMarkdown.applies has the rule); the render reads
@@ -1240,15 +1255,9 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             dispatch_model,
             stream_settings,
             function(stream_success, content, err, reasoning_content, stream_web_search_used, usage)
-                -- Quick-answer retry (S3): the ⚡ button aborted this stream. Signal it UP to
-                -- the caller (BookToolRunner.queryWith) via the sentinel err — that layer owns
-                -- the send-site config used for chat attribution AND the viewer's reply config,
-                -- so IT rebuilds the request with quick posture and re-runs. Rebuilding here
-                -- would only change the wire, not the viewer state (and in gather mode the
-                -- attribution config lives upstream of us entirely). Checked BEFORE
-                -- user_interrupted (the ⚡ button set both flags).
-                if stream_handler.quick_retry_requested then
-                    if on_complete then on_complete(false, nil, Constants.QUICK_RETRY_SENTINEL) end
+                -- (Asked before user_interrupted: that button sets both.)
+                if stream_handler.answer_now_requested then
+                    answerNow()
                     return
                 end
                 if stream_handler.user_interrupted then

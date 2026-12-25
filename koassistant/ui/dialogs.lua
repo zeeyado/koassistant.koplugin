@@ -853,11 +853,11 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         end
     end
 
-    -- ⚡ quick-answer retry eligibility (S3): the stream window offers a quick retry only
-    -- for freeform sends (action == nil) and actions that opted into quick
-    -- (accept_quick_answer). Artifact/JSON actions (X-Ray, Summarize, …) would break under
-    -- the brevity posture, so no ⚡ on their streams. Read into stream_settings by queryChatGPT.
-    features._quick_eligible = (action == nil) or (action.accept_quick_answer == true)
+    -- Answer now (B547): the windows a reader waits in offer it for what they
+    -- typed (action == nil) and for the actions that take Quick. How well a
+    -- saved result (X-Ray, Summarize, …) is thought through is what it was made
+    -- for. Read by AnswerNow.offered at each send.
+    features._can_answer_now = action == nil or ActionServiceModule.takesQuick(action)
     -- Quick Answer preset: web search off for this request unless the preset
     -- component is disabled, the action forces web on (explicit action flag
     -- wins — matrix §10), or the chip was touched while Quick was on (the pin,
@@ -1056,7 +1056,7 @@ local DISPATCH_TRANSIENTS = {
         "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
         "_session_quick_answer", "_chat_view_mode", "_session_reasoning", "_session_model",
         "_session_book_info", "_session_language", "_run_variant", "_start_in_background",
-        "_picture_model",
+        "_picture_model", "_answering_now",
     },
     later = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
@@ -1129,9 +1129,8 @@ local function settleDirectEntry(f, action, ui)
     -- resolver at open; a direct launch has no chip, so seed the request here:
     -- accept-gated, so only the Explain-family opt-ins are receptive. Both keys
     -- go on the REQUEST config: the consumable applies the preset at bake, the
-    -- session key greys the stream ⚡ (quick_already_active) and keeps replies
-    -- quick, exactly like a dialog-launched quick chat. (The default of the
-    -- run's own book: BookSettings.quickDefaultSettings.)
+    -- session key keeps replies quick, exactly like a dialog-launched quick
+    -- chat. (The default of the run's own book: BookSettings.quickDefaultSettings.)
     if action and action.accept_quick_answer == true
             and BookSettings.resolveQuickAnswerDefault(BookSettings.quickDefaultSettings(f, ui), f) then
         f._quick_answer_active = true
@@ -7278,12 +7277,10 @@ if prune_book_text then
 
     -- Wrap the API call so it can be deferred by the large extraction warning dialog
     local function sendQuery()
-        -- Route through queryWith (not queryChatGPT directly) so the ⚡ quick-retry is
-        -- intercepted here too (input safety net S3): predefined actions send their FIRST
-        -- answer on this path, and without the wrapper the retry sentinel would leak into
-        -- handleResponse's error display. Predefined actions carry _tools_active=false, so
-        -- shouldUse returns false and this stays a plain send — queryWith just adds the
-        -- quick-retry interception. This is the only send path that bypassed queryWith.
+        -- Through queryWith, as every send of a chat (never queryChatGPT itself): it
+        -- puts on the copy that is sent what the streaming window has to know.
+        -- Predefined actions carry _tools_active=false, so shouldUse returns false and
+        -- this stays a plain send.
         -- An answer that is saved as a result has no later turn: no cache mark (B728).
         -- A run on a section is one too: its answer is saved under the section's
         -- key, whatever the action's own caching says (the section runner turns
@@ -7887,6 +7884,12 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
                     lookups = n, trace = info.trace, whole_text = info.whole_text and true or nil,
                 }
             end
+            -- Answer now ended the search: the answer is asked for at once too.
+            -- One the book keeps is thought through as it is set to be
+            local answer_now = info and info.answer_now
+            if answer_now and not require("koassistant.request.run_options").isModelOnly(action) then
+                config.features._answering_now = true
+            end
             local Notification = require("ui/widget/notification")
             local note
             if info and info.whole_text then
@@ -7895,13 +7898,13 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
             elseif n == 0 then
                 -- Model decided no lookups were needed (zero-gather): the action
                 -- proceeds on AI knowledge with the fallback nudge.
-                note = _("No lookups needed")
+                note = not answer_now and _("No lookups needed")
             elseif n == 1 then
                 note = _("Searched the text: 1 lookup")
             else
                 note = T(_("Searched the text: %1 lookups"), n)
             end
-            UIManager:show(Notification:new{ text = note, timeout = 2 })
+            if note then UIManager:show(Notification:new{ text = note, timeout = 2 }) end
             proceed()
         end,
     })
@@ -11284,11 +11287,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- ALWAYS rebind `configuration` to a private per-Send copy (shallow
                         -- 2-level, createTempConfig's shape; inline to stay under this closure's
                         -- 60-upvalue cap). Every later use in this Send — bake, queries, viewer,
-                        -- replies, model-info, AND the ⚡ quick-retry's applyQuickReplyOverrides
-                        -- (input safety net S3) — then mutates the copy, never the shared module
+                        -- replies, model-info — then mutates the copy, never the shared module
                         -- config. (Previously this copy happened only when a session override
-                        -- already existed, leaving a plain Send on the shared config; the ⚡
-                        -- retry would then leak quick posture globally.)
+                        -- already existed, leaving a plain Send on the shared config.)
                         local shared_features = configuration.features
                         local copy = {}
                         for k, v in pairs(configuration) do

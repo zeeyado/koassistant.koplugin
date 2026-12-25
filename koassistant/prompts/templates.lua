@@ -88,6 +88,35 @@ Templates.RESEARCH_NUDGE = [[This is an academic/research paper. Ground your ana
 -- pre-search content after the search returns.
 Templates.WEB_SEARCH_PROSE_NUDGE = [[Anything you write before running a web search remains visible to the reader as part of your answer: address the reader directly, never narrate your process or plan in the third person, and after searching continue your answer without repeating what you already wrote.]]
 
+-- After lookups that found nothing (the note BookToolRunner.run puts beside the
+-- question), for a request that can search the web and for one that cannot
+Templates.LOOKUPS_EMPTY_WEB = "Search the web if that would help answer it; otherwise answer from the conversation"
+Templates.LOOKUPS_EMPTY = "Answer from the conversation"
+
+--- The text of a request without the plugin's own words about searching the
+--- web: for the same request sent once more without a search (answer_now.lua).
+--- Left in, a model with nothing to search with writes the search out as its
+--- answer (B798). Every such sentence of ours is here; the ones that say
+--- themselves "if web search is available" stay.
+--- @param text string|nil
+--- @return string|nil the text it was handed, where it says nothing of the kind
+function Templates.withoutSearchWords(text)
+    if type(text) ~= "string" then return text end
+    local function swap(words, by)
+        local from, to = text:find(words, 1, true)
+        while from do
+            text = text:sub(1, from - 1) .. by .. text:sub(to + 1)
+            from, to = text:find(words, from + #by, true)
+        end
+    end
+    swap("\n\n" .. Templates.WEB_SEARCH_PROSE_NUDGE, "")
+    swap(Templates.WEB_SEARCH_PROSE_NUDGE .. "\n\n", "")
+    swap(Templates.WEB_SEARCH_PROSE_NUDGE, "")
+    swap(Templates.HALLUCINATION_NUDGE_WEB, Templates.HALLUCINATION_NUDGE)
+    swap(Templates.LOOKUPS_EMPTY_WEB, Templates.LOOKUPS_EMPTY)
+    return text
+end
+
 -- Per-book Background frame (book_background_plan.md §2) - wraps the reader's standing
 -- note about this book. Injected into the system prompt by buildUnifiedSystem next to
 -- behavior/domain, so it reaches every entry point (direct actions included).

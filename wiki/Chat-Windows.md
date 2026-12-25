@@ -140,7 +140,7 @@ The draft is cleared when you send the message or start a new chat. Closing the 
 
 ## Streaming
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png" width="360" alt="An answer while it arrives: the title says AI is responding, and under the text stand Stop, Background, a lightning bolt for Quick, Auto ↓ OFF and two arrows"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-arriving.png" width="360" alt="An answer while it arrives: the title says AI is responding, and under the text stand Stop, Background, Answer now, Auto ↓ OFF and two arrows"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 With streaming on (the default), responses appear in real time as the AI generates them. It works with all providers that support streaming. The window's title names the action being run, or reads "AI is responding" for a question you typed. From the first words until the answer is complete, dots move after the title: with the page standing still under your eyes, they are the sign that the rest is still arriving.
@@ -149,7 +149,7 @@ With streaming on (the default), responses appear in real time as the AI generat
 
 - **Stop** ends the answer where it is. The words that have arrived stay, a line under them says that you stopped it, and your next question goes out with them. The **X** in the title bar (and the Back key) cancels instead: nothing of the answer is kept. **Stop** cancels too while no word of the answer has come, and where half an answer is of no use: an X-Ray, a quiz, an AI merge, or a summary that is made on the way to another action.
 - **Background**: the window closes, the answer goes on arriving behind the page, and you are told when it is ready ([Background tasks](#background-tasks)). A reply's window takes its chat's window with it. A dictionary window has no such button, and while the AI searches the text first ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)) it comes with the answer itself.
-- **⚡** (**Quick** without emoji icons): drops this answer and asks again with your Quick Answer preset's speed settings (by default reasoning, web search and Text Search off), and the chat's replies stay quick. It is shown for questions you type and for actions that accept Quick Answer, not for X-Ray and other artifact actions, and is grayed out when the request already runs quick.
+- **Answer now**: for when the AI thinks or searches longer than you want to wait. The same question goes to the same model once more, to be answered at once: without a web search, and without thinking, or with as little as the model can do. It counts for this answer only, so the chat's next reply thinks and searches as you have set it; [Quick](Contexts-and-Chat#quick-answer-and-its-preset) is the setting that stays. The button is gray while the words of the answer arrive (**Stop** ends those). In the small window of a [text search](Reasoning-Web-Search-and-Text-Search#text-search) it ends the search, and the answer is written from what was found by then. It is there for questions you type and for the actions that take Quick Answer, when there is something to leave out; not for an X-Ray or another result that is saved with the book.
 - **Auto ↓ OFF** / **Auto ↓ ON** (auto-scroll): the button says what the window does now. Tap it to make the window follow the arriving text for this response, or to stop it.
 - **△** / **▽** scroll the text.
 
@@ -171,7 +171,7 @@ While [spoiler protection](Spoiler-Protection#the-models-thinking) is on for the
 
 **When an answer breaks off**, because the connection is lost or the provider stops with an error of its own, what had arrived stays: the window opens with it, and a line under it says that the response was interrupted, and by what. Ask for the rest in a reply (the AI sees what it had already written), or send your question again. A half answer, one you ended with **Stop** included, is never saved as a book's result, such as a Recap or an X-Ray: a notice says so, and an earlier one stays.
 
-**With streaming off**, a small window names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. It has **Stop** and **Background** ([Background tasks](#background-tasks)). A dictionary lookup, or an answer for the [Minimal Popup](#minimal-popup), shows a notice instead: tap it to cancel; a page button does nothing meanwhile.
+**With streaming off**, a small window names the provider and model (and says "Reasoning enabled" when it is) until the answer arrives. It has **Stop**, **Background** ([Background tasks](#background-tasks)) and **Answer now**. A dictionary lookup, or an answer for the [Minimal Popup](#minimal-popup), shows a notice instead: tap it to cancel; a page button does nothing meanwhile.
 
 **Settings → Chat & Export Settings → Streaming**:
 

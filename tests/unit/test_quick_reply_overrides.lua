@@ -132,39 +132,6 @@ TestRunner:test("an action's chat gets the web back, never a text search", funct
     TestRunner:eq(f._tools_active, false)
 end)
 
-TestRunner:test("the streaming window's Quick button keeps what the chat has of Web and Text", function()
-    local Runner = require("koassistant.tools.book_tool_runner")
-    local sentinel = require("koassistant.core.constants").QUICK_RETRY_SENTINEL
-    -- One request, given up for a quick answer with that button, then the answer
-    local function retried(cfg)
-        local sent = {}
-        Runner.queryWith(function(_messages, config, callback)
-            sent[#sent + 1] = { web = config.enable_web_search, tools = config.features._tools_active }
-            if #sent == 1 then callback(false, nil, sentinel) else callback(true, "short") end
-        end, { { role = "user", content = "Who is this?" } }, cfg, function() end)
-        return sent
-    end
-    local function off(cfg)
-        cfg.features._session_quick_answer = false
-        Dialogs.applyQuickReplyOverrides(cfg, nil)
-        return tostring(cfg.enable_web_search) .. " " .. tostring(cfg.features._tools_active)
-    end
-    -- a chat that is not quick
-    local cfg = makeConfig({ _tools_active = true })
-    local sent = retried(cfg)
-    TestRunner:eq(#sent, 2, "the request goes out again")
-    TestRunner:eq(tostring(sent[2].web) .. " " .. tostring(sent[2].tools), "false false", "the quick one: no web, no text search")
-    TestRunner:eq(off(cfg), "true true", "Quick off: both are back")
-    -- a chat that is quick, with Text turned on against it in the Reply box
-    local f
-    cfg, f = begun()
-    Dialogs.applyQuickReplyOverrides(cfg, nil)
-    f._tools_active = true
-    sent = retried(cfg)
-    TestRunner:eq(tostring(sent[2].web) .. " " .. tostring(sent[2].tools), "false false", "quick already: the same request")
-    TestRunner:eq(off(cfg), "true true", "Quick off: what the chat had, the web it never used included")
-end)
-
 TestRunner:test("the record is one chat's: the next bake starts without it", function()
     local cfg, f = begun()
     TestRunner:ok(f._before_quick and f._before_quick.web == true and f._before_quick.tools == true, "on record")
