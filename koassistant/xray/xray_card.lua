@@ -9,7 +9,9 @@ Two tiers (maintainer design 2026-08-14; the upcoming rules of B269 and #120):
   sentence. For an entity known only from the NEXT checkpoint built past
   the reading position (pickAheadRung) it is staged: the tapped name as
   written, then one line, then the confirm — "know who characters are when
-  they first appear" — the deliberate, bounded peek.
+  they first appear" — the deliberate, bounded peek. Where that checkpoint
+  reaches far past the reader (an X-Ray of the whole book, read from its
+  start) the one line is left out (B1006, `hit.far`).
 - Tapping the card is the position tier: it resolves against the INSTALLED
   artifact via the existing exact-match lookup path (browser detail, natural
   back stack). An entity that exists ONLY ahead reveals its full entry
@@ -52,6 +54,11 @@ local NameLinks = require("koassistant.xray.name_links")
 local esc = NameLinks.escape
 
 local XrayCard = {}
+
+-- How much of the book past the reader's page the next checkpoint may cover
+-- for its first sentence to be shown on a tap (B1006): the look ahead is for
+-- the chapters to come, and what is written with the end in view can tell it
+local LOOK_AHEAD = 1 / 3
 
 --- Where a text's first sentence ends (XrayParser.sentenceEnd: the rule the
 --- stored entries' opening sentences are found with too).
@@ -520,7 +527,9 @@ end
 --- included: the sentence names the entry, so for a nickname it says whose
 --- it is, and the full entry stays behind its confirm (the rule that skipped
 --- the sentence stage for a tapped handle unlike the entry's name, 2026-08-25,
---- was dropped 2026-10-26: one rule the reader can predict, #120).
+--- was dropped 2026-10-26: one rule the reader can predict, #120). A hit from
+--- far ahead (`hit.far`) has no sentence stage, whatever `ahead_card` says:
+--- its card is the name, and the next tap the entry's question (B1006).
 --- A name several entries have (hit.choices): `parts` = what the card says of
 --- each it shows ({ hit, name, kind, beside, line, body }), in short whatever
 --- the card is set to, `more` = how many it leaves out, `line` = where they
@@ -530,7 +539,9 @@ end
 ---   "names" (without what ties the two) or "none"
 --- @return table { name, kind, beside = the role in it, role, names = the line
 ---   of its other names, line, also_under = the other listings of this thing,
----   body, connections, hint, next_stage, parts, more }
+---   body, connections, hint, next_stage = what a tap leads to when the card
+---   is the name alone: "sentence" (this card, one step on) or "entry" (the
+---   full entry, behind its question), parts, more }
 local function cardContent(hit, opts, fit)
     opts, fit = opts or {}, fit or {}
     if hit.choices and not hit.one_thing then
@@ -550,9 +561,10 @@ local function cardContent(hit, opts, fit)
     if hit.source == "ahead" then
         local name = (type(hit.query) == "string" and hit.query ~= "") and hit.query or hit.name or ""
         local stage = opts.stage or (opts.ahead_card == "entry" and "sentence" or "name")
-        if stage == "name" then
-            return { name = name, kind = kindLabel(hit, true), line = aheadLine(hit), warn = true,
-                body = "", hint = _("Tap to show a one-line description"), next_stage = "sentence" }
+        if hit.far or stage == "name" then
+            return { name = name, kind = kindLabel(hit, true), line = aheadLine(hit), warn = true, body = "",
+                hint = hit.far and _("Tap for the full entry") or _("Tap to show a one-line description"),
+                next_stage = hit.far and "entry" or "sentence" }
         end
         return { name = name, kind = kindLabel(hit), role = roleLine(hit, opts), line = aheadLine(hit), warn = true,
             body = XrayCard.firstSentence(itemText(hit.item)), hint = _("Tap for the full entry") }
@@ -701,7 +713,7 @@ end
 --- once, and the panel auto-sizes to the grown content, so this reads as
 --- an in-place expand) or hand off to the router's full entry.
 local function tapAction(hit, opts, content)
-    if content.next_stage then
+    if content.next_stage == "sentence" then
         local next_opts = {}
         for k, v in pairs(opts or {}) do next_opts[k] = v end
         next_opts.stage = content.next_stage
@@ -914,7 +926,8 @@ end
 ---   far as the chain reaches — ActionCache.alsoInGroup's rows); a hit whose
 ---   name other entries of the same X-Ray have too has everybody who does in
 ---   `choices` (whoHas; B012, B1049). An upcoming hit never says so: who else
----   will be called that is ahead of the reader as well. Every
+---   will be called that is ahead of the reader as well; it has `far` when its
+---   checkpoint reaches more than LOOK_AHEAD past opts.position. Every
 ---   hit has `within`: { data = the X-Ray the names in its text lead into,
 ---   other(row) → the hit of another entry of it }; an upcoming one's is this
 ---   book's X-Ray as it is, for its full entry alone (its card leads nowhere) }
@@ -1024,6 +1037,8 @@ function XrayCard.resolve(file, query, opts)
     local r, rp = aheadProbe()
     if r then
         local hit = makeHit(r, query, "ahead", rp)
+        -- (a peek has a position: pickAheadRung gives none without)
+        hit.far = rp - opts.position > LOOK_AHEAD or nil
         -- (its text is the next checkpoint's: the names in it lead to whom
         -- this book's X-Ray has now)
         hit.within = live_data and within(live_data, function(o, name)

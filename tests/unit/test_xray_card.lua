@@ -165,6 +165,26 @@ TestRunner:test("Upcoming Entity Cards set to the first sentence start there, a 
     TestRunner:eq(c.body, "A ferryman of the marsh.", "starts at the sentence stage")
 end)
 
+-- What a look ahead can give away is how it all ends. An X-Ray of the whole
+-- book, made in one request, is one version at 100%: for a reader near the
+-- start "the next checkpoint" was the end of the book, and its first sentence
+-- one tap away (B1006; the maintainer, 2026-12-25).
+TestRunner:test("from a version far ahead: the name and its category alone, however the card is set, and its tap asks for the entry", function()
+    local hit = aheadHit("the Ferryman")
+    hit.ahead_progress, hit.far = 1, true
+    for label, opts in pairs({ ["as shipped"] = {}, ["the first sentence right away"] = { ahead_card = "entry" },
+            ["the whole entry"] = { card_length = "full", ahead_card = "entry" }, ["one step on"] = { stage = "sentence" } }) do
+        local c = XrayCard._cardContent(hit, opts)
+        TestRunner:eq(c.name .. "/" .. c.kind .. "/" .. c.body .. "/" .. tostring(c.role), "the Ferryman/Character//nil", label)
+        TestRunner:eq(c.next_stage, "entry", label .. ": no step between")
+        for _idx, text in ipairs({ XrayCard._popupText(c), XrayCard._popupPage(c, {}) }) do
+            assert(text:find("(to 100%)", 1, true), label .. ": how far ahead it is from: " .. text)
+            assert(text:find("Tap for the full entry", 1, true), label .. ": what a tap does: " .. text)
+            assert(not text:find("marsh", 1, true) and not text:find("Supporting", 1, true), label .. ": " .. text)
+        end
+    end
+end)
+
 TestRunner:test("the reveal box and the full entry both open the names list (structural, #120)", function()
     local here = debug.getinfo(1, "S").source:match("@?(.*)")
     local root = here:gsub("/?tests/unit/[^/]+$", "")
@@ -235,6 +255,13 @@ TestRunner:test("live beats carried; carried beats ahead; ahead still reachable"
     TestRunner:eq(hit.stub_idx, 1, "ledger index rides the hit")
     hit = XrayCard.resolve(DOC, "Hester Lune", { position = 0.5 })
     TestRunner:eq(hit and hit.source, "ahead", "rung-only entity keeps the peek")
+end)
+TestRunner:test("a version is far ahead when it reaches more than a third of the book past the reader's page (B1006)", function()
+    local function far(position) return XrayCard.resolve(DOC, "Hester Lune", { position = position }).far end
+    TestRunner:eq(far(0.5), nil, "a fifth of the book")
+    TestRunner:eq(far(0.4), nil, "three tenths")
+    TestRunner:eq(far(0.3), true, "four tenths")
+    TestRunner:eq(XrayCard.resolve(DOC, "Tamsin Vael", { position = 0.1 }).far, nil, "whom the reader's own X-Ray has is never asked for")
 end)
 TestRunner:test("Q8: include_ahead=false keeps the carried tier, kills the peek", function()
     local hit = XrayCard.resolve(DOC, "the grey cat", { include_ahead = false })

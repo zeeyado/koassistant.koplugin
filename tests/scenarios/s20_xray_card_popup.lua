@@ -383,6 +383,24 @@ if S.check(p ~= nil, "an upcoming entry's card opens") then
     end
 end
 away()
+-- (from a version that reaches far past the reader: no step between, also with
+-- the first sentence right away)
+local far = {}
+for k, v in pairs(ahead) do far[k] = v end
+far.ahead_progress, far.far, asked = 1, true, 0
+p = show(far, { ahead_card = "entry", on_full = function() asked = asked + 1 end })
+if S.check(p ~= nil, "the card of a name from far ahead opens") then
+    local shown = shownText(p)
+    S.note("the card:", shown)
+    S.check(shown:find("Hester Lune", 1, true) ~= nil and shown:find("100%", 1, true) ~= nil
+        and shown:find("Surveyor", 1, true) == nil and shown:find("brass", 1, true) == nil,
+        "the name and how far ahead it is from, and nothing of the entry")
+    S.check(shown:find(tr("Tap for the full entry"), 1, true) ~= nil, "with what a tap does")
+    S.shot("card_upcoming_far")
+    tapInside(p)
+    S.check(card() == nil and asked == 1, "the first tap goes to its caller, which asks before the full entry")
+end
+away()
 
 -- ── 10. The panel at the foot of the screen ──
 -- Where each line of the panel's page starts and ends, top to bottom
@@ -467,6 +485,17 @@ end
 away()
 lines = panelLines(salma, "left")
 S.check(#lines >= 6 and apart(lines, 1, #lines, "x0") < 6, "Alignment set to Left: at the left, a right-to-left entry too")
+away()
+
+lines = panelLines(far)
+local panel_says = {}
+for i, line in ipairs(lines) do panel_says[i] = table.concat(line.words, " ") end
+panel_says = table.concat(panel_says, " | ")
+S.check(panel_says:find("Hester Lune", 1, true) ~= nil and panel_says:find("100%", 1, true) ~= nil
+    and panel_says:find("Surveyor", 1, true) == nil and panel_says:find("brass", 1, true) == nil
+    and panel_says:find(tr("Tap for the full entry"), 1, true) ~= nil,
+    "a name from far ahead in the panel: the same (" .. panel_says .. ")")
+S.shot("panel_upcoming_far")
 away()
 
 -- 11. The book's own upcoming name
