@@ -8,6 +8,10 @@
 # copied, pages that no longer exist in wiki/ are removed, Home and the footer
 # are stamped with the version, the commit is "docs for vX" and is pushed,
 # unless --dry-run.
+# The published pages load their pictures from the version's tag, so a picture
+# on main can be made again at any time without changing what the wiki shows.
+# So the tag comes first: without it, or when it lacks a picture a page shows,
+# nothing is pushed.
 set -eu
 version=${1:?usage: scripts/push_wiki.sh vX.Y.Z [--dry-run] [--accept-edits]}
 shift
@@ -50,6 +54,21 @@ if [ -n "$foreign" ] && [ -z "$accept" ]; then
     exit 1
 fi
 
+# the pictures the pages show that the version's tag does not hold
+lacking=$(grep -hoE '/koassistant\.koplugin/main/screenshots/[A-Za-z0-9_./-]+' "$root"/wiki/*.md | sed 's#^/koassistant.koplugin/main/##' | sort -u |
+    while IFS= read -r picture; do
+        git -C "$root" cat-file -e "$version:$picture" 2>/dev/null || echo "  $picture"
+    done)
+if [ -n "$lacking" ]; then
+    if git -C "$root" rev-parse -q --verify "$version^{commit}" >/dev/null; then why="$version does not hold these pictures"; else why="there is no tag $version yet"; fi
+    if [ -z "$dry" ]; then
+        echo "$why, and the published pages load them from it:" >&2
+        echo "$lacking" >&2
+        exit 1
+    fi
+    echo "note: $why ($(echo "$lacking" | wc -l | tr -d ' ') pictures the pages load from it)"
+fi
+
 # copy every page; remove pages that no longer exist in wiki/
 for f in "$clone"/*.md; do
     [ -e "$f" ] || continue
@@ -57,7 +76,12 @@ for f in "$clone"/*.md; do
     [ -e "$root/wiki/$name" ] || rm -f "$f"
 done
 cp "$root"/wiki/*.md "$clone"/
-# stamp the version (no sed -i: its syntax differs between BSD and GNU sed)
+# the pictures from the version's tag (no sed -i: its syntax differs between BSD and GNU sed)
+for f in "$clone"/*.md; do
+    sed "s#/koassistant\.koplugin/main/screenshots/#/koassistant.koplugin/$version/screenshots/#g" "$f" > "$f.tmp"
+    mv "$f.tmp" "$f"
+done
+# stamp the version
 for f in "$clone/Home.md" "$clone/_Footer.md"; do
     [ -e "$f" ] || continue
     sed "s#<!-- koa-version -->.*<!-- /koa-version -->#<!-- koa-version -->$version<!-- /koa-version -->#" "$f" > "$f.tmp"
