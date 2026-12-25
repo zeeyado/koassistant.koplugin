@@ -103,7 +103,7 @@ TestRunner:test("text fallback nudge: only when no document text, {title} resolv
         book_metadata = { title = "Test Book" },
         book_text = "Chapter one begins.",
     })
-    TestRunner:has(with_text, "Book content so far:\nChapter one begins.")
+    TestRunner:has(with_text, "The text so far:\nChapter one begins.")
     TestRunner:hasnt(with_text, "No document text was provided", "nudge suppressed with text")
 end)
 
@@ -113,7 +113,7 @@ TestRunner:test("document_context_section counts as document text and labels sma
         _source_mode = "smart_retrieval",
         full_document = "RETRIEVED PASSAGE",
     })
-    TestRunner:has(sr, "Passages retrieved from the book (targeted lookups, not the full text):")
+    TestRunner:has(sr, "Passages retrieved from the text (targeted lookups, not the whole of it):")
     TestRunner:hasnt(sr, "No document text was provided", "gather bundle suppresses fallback")
     local ai = build("{document_context_section}\n{text_fallback_nudge}", "book", {
         book_metadata = { title = "T" },
@@ -200,7 +200,7 @@ TestRunner:test("spoiler nudge: progress variant, no-progress variant, absent wh
         book_metadata = { title = "T" },
         spoiler_free = true,
     })
-    TestRunner:has(no_p, "has not finished this book", "no-progress variant")
+    TestRunner:has(no_p, "has not finished this text", "no-progress variant")
     local off = build("{spoiler_free_nudge}", "book", {
         book_metadata = { title = "T" },
         reading_progress = "42%",
@@ -236,16 +236,16 @@ TestRunner:test("a title that is only the file name is named as a file name, nev
     local book = build('Tell me about "{title}"{author_clause}.', "book", {
         book_metadata = { title = "scan 001", author = "", author_clause = "", title_from_filename = true },
     })
-    TestRunner:has(book, 'Book: no title in its metadata (file name "scan 001", not the title)', "the context line names the file")
-    TestRunner:has(book, "Tell me about this book.", "the action's words say this book")
+    TestRunner:has(book, 'Title: none in its metadata (file name "scan 001", not the title)', "the context line names the file")
+    TestRunner:has(book, "Tell me about this text.", "the action's words say this text")
     TestRunner:hasnt(book, 'about "scan 001"', "the file name is never the title")
     local titled = build('Tell me about "{title}".', "book", { book_metadata = { title = "Real Title" } })
-    TestRunner:has(titled, 'Book: "Real Title"', "a real title as before")
+    TestRunner:has(titled, 'Title: "Real Title"', "a real title as before")
     TestRunner:has(titled, 'Tell me about "Real Title".', "and in the action's words")
     local hl = build("Explain: {highlighted_text}", "highlight", {
         book_title = "scan 001", book_title_from_filename = true, highlighted_text = "a passage",
     })
-    TestRunner:has(hl, 'From a book with no title in its metadata (file name "scan 001")', "the highlight context line too")
+    TestRunner:has(hl, 'From a text with no title in its metadata (file name "scan 001")', "the highlight context line too")
     TestRunner:hasnt(hl, 'From "scan 001"', "never as the title")
 end)
 

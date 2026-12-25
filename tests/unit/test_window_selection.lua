@@ -914,7 +914,7 @@ TestRunner:test("Chat/Action is a row of the menu; a quick row's run says where 
         TestRunner:assertEqual(f._window_chat.mode, "auto", "the reader's setting for windows: what a chat about the same words would send")
         TestRunner:assertEqual(f._window_chat.dict_mode, "sentence", "and the dictionary's own setting, for an action that has its place for it")
         TestRunner:assertEqual(f._xray_context_prefix,
-            "(Note: The reader selected the text below in a footnote or note popup of this book. "
+            "(Note: The reader selected the text below in a footnote or note popup of this work. "
             .. require("koassistant.ui.window_chat").NOTE_RULE .. ")",
             "the note alone here: the window's text is added at the dispatch, after its question")
         -- what the dispatch then writes for this action, and what it asks for first
@@ -958,7 +958,7 @@ TestRunner:test("Chat/Action is a row of the menu; a quick row's run says where 
         rows = menu({ document_path = "__GENERAL_CHATS__", window = { kind = "chat", text = "An answer." } })
         rows["Quick Explain"]()
         TestRunner:assertEqual(runs[4].cfg.features._xray_context_prefix,
-            "(Note: The reader selected the text below in a chat with an AI assistant. It may be the assistant's own earlier answer, not text from the book itself. "
+            "(Note: The reader selected the text below in a chat with an AI assistant. It may be the assistant's own earlier answer, not text from the work itself. "
             .. require("koassistant.ui.window_chat").NOTE_RULE .. ")")
         -- a window that says nothing of itself: the run is as before
         rows = menu({ window = false })

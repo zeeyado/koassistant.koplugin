@@ -302,7 +302,7 @@ end)
 -- A part of the open book's text, as BookPart.attach makes it
 local function bookText(kind, amount, path)
     return Attachments.makeBookText({ kind = "full" },
-        { label = "The whole text of the book:", text = "Mara limps.", kind = kind or "book_text" },
+        { label = "The whole text of the work:", text = "Mara limps.", kind = kind or "book_text" },
         { path = path or BOOK, name = "Full document", amount = amount or "the whole text of this book" })
 end
 

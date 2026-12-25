@@ -99,7 +99,7 @@ end)
 
 TestRunner:test("up to the reader's place, and the new text of an update", function()
     expect(extractor(60, { max_pdf_pages = 30 }, { at = 45 }):getBookText(), { pages = "16-45", cut = "pages 30",
-        covers = "25-75", notice = "[Book text covers ~25%-75%." })
+        covers = "25-75", notice = "[The text covers ~25%-75%." })
     expect(extractor(60, { max_pdf_pages = 30 }):getBookTextRange(10 / 60, 1), { pages = "31-60", cut = "pages 30",
         covers = "50-100", notice = "[New content covers ~50%-100%." })
 end)

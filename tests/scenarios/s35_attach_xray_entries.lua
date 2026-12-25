@@ -153,7 +153,7 @@ S.settle()
 local request = sent[#sent] or ""
 S.note("sent:", (request:match("=== ATTACHED.*") or request):sub(1, 1200):gsub("\n", " / "))
 S.check(#sent == 1 and question() == nil, "allowed, the message goes, asked once")
-S.check(has(request, "2 entries of this book's X-Ray, built at"), "the message says what they are, and how far the X-Ray reaches")
+S.check(has(request, "2 entries of this work's X-Ray, built at"), "the message says what they are, and how far the X-Ray reaches")
 S.check(has(request, "Entry 1 (person):\nGil Rook") and has(request, "Entry 2 (person, carried from another book's X-Ray):\nCass Merrow"),
     "each entry under its kind, the earlier book's marked")
 S.check(has(request, "Gil Rook") and has(request, "Cass Merrow records the tides"), "with what the X-Ray says of them")
@@ -176,7 +176,7 @@ S.settle()
 S.note("reply asked:", tostring(question()))
 if question() then S.tap("Allow once") S.settle() end
 request = sent[#sent] or ""
-S.check(#sent == 2 and has(request, "an entry of this book's X-Ray, built at") and has(request, "Entry 1 (person):\nJory"),
+S.check(#sent == 2 and has(request, "an entry of this work's X-Ray, built at") and has(request, "Entry 1 (person):\nJory"),
     "the reply takes it along")
 
 -- ── A book of the group whose text is on Never ──────────────────────────────

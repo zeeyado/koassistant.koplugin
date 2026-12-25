@@ -51,30 +51,64 @@ local function cut(src, from, to)
 end
 
 local FILE_NAMED = { title = "2201.11903", author = "", title_from_filename = true }
-local NO_TITLE = 'no title in its metadata (file name "2201.11903"'
+local NO_TITLE = 'Title: none in its metadata (file name "2201.11903", not the title)'
+local NO_TITLE_PASSAGE = 'From a text with no title in its metadata (file name "2201.11903")'
 
 print("\n  [the naming line]")
 
 TestRunner:test("a title is a title, with or without its author", function()
     local work = { title = "T", author = "A" }
-    TestRunner:assertEqual(MessageBuilder.nameLine(work, "basic"), 'Book: "T" by A')
-    TestRunner:assertEqual(MessageBuilder.nameLine(work, "title"), 'Book: "T"', "Title only leaves the author out")
+    TestRunner:assertEqual(MessageBuilder.nameLine(work, "basic"), 'Title: "T" by A')
+    TestRunner:assertEqual(MessageBuilder.nameLine(work, "title"), 'Title: "T"', "Title only leaves the author out")
     TestRunner:assertEqual(MessageBuilder.nameLine(work, "full", true), 'From "T" by A', "above a passage")
-    TestRunner:assertEqual(MessageBuilder.nameLine({ title = "T", author = "" }, "basic"), 'Book: "T"', "no author, no by")
-    TestRunner:assertEqual(MessageBuilder.nameLine({}, "basic"), 'Book: "Unknown"', "nothing known")
+    TestRunner:assertEqual(MessageBuilder.nameLine({ title = "T", author = "" }, "basic"), 'Title: "T"', "no author, no by")
+    TestRunner:assertEqual(MessageBuilder.nameLine({}, "basic"), 'Title: "Unknown"', "nothing known")
 end)
 
 TestRunner:test("a file name is said to be a file name, never the title", function()
-    TestRunner:assertEqual(MessageBuilder.nameLine(FILE_NAMED, "basic"), "Book: " .. NO_TITLE .. ", not the title)")
-    TestRunner:assertEqual(MessageBuilder.nameLine(FILE_NAMED, "basic", true), "From a book with " .. NO_TITLE .. ")")
+    TestRunner:assertEqual(MessageBuilder.nameLine(FILE_NAMED, "basic"), NO_TITLE)
+    TestRunner:assertEqual(MessageBuilder.nameLine(FILE_NAMED, "basic", true), NO_TITLE_PASSAGE)
     TestRunner:assertEqual(MessageBuilder.nameLine({ title = "scan 1", author = "A", title_from_filename = true }, "basic"),
-        'Book: no title in its metadata (file name "scan 1", not the title) by A', "the author it has is named")
+        'Title: none in its metadata (file name "scan 1", not the title) by A', "the author it has is named")
+end)
+
+-- Told that a paper, an article or a manual is a book, a model answers that it is
+-- none, or that it knows no such book (B973): what the plugin itself writes around
+-- a request says "text" and "title", at every Book info level
+TestRunner:test("nothing around a request calls the work a book, at any Book info level", function()
+    local said = {}
+    for _idx, level in ipairs({ "none", "title", "basic", "full" }) do
+        for _idx2, work in ipairs({ { title = "T", author = "A", author_clause = " by A" }, FILE_NAMED }) do
+            for _idx3, context in ipairs({ "book", "highlight" }) do
+                local out = MessageBuilder.build({
+                    prompt = { prompt = 'About "{title}"{author_clause}, and {title} once more.\n{book_text_section}\n{spoiler_free_nudge}' },
+                    context = context,
+                    using_new_format = true,
+                    data = {
+                        _book_info_level = level, book_metadata = work,
+                        book_title = work.title, book_author = work.author,
+                        book_title_from_filename = work.title_from_filename,
+                        highlighted_text = context == "highlight" and "a passage" or nil,
+                        book_text = "words", reading_progress = "42%", spoiler_free = true,
+                    },
+                })
+                TestRunner:assertTrue(out:find("The text so far:", 1, true) ~= nil, "the request is whole: " .. out)
+                TestRunner:assertTrue(out:find("at 42% of this text", 1, true) ~= nil, "the reminder too: " .. out)
+                -- (the reminder names a textbook as one of the kinds)
+                if out:lower():gsub("textbook", ""):find("book", 1, true) then said[#said + 1] = context .. " " .. level .. ": " .. out end
+                if level == "none" then
+                    TestRunner:assertTrue(out:find("About this text, and this text once more.", 1, true) ~= nil, out)
+                end
+            end
+        end
+    end
+    TestRunner:assertEqual(#said, 0, table.concat(said, " | "))
 end)
 
 TestRunner:test("nobody else writes the line for a model", function()
     -- (an export writes a book line of its own, for the reader)
     local offenders = {}
-    local handle = assert(io.popen('grep -rnE "\'(Book: |From )\\"%s\\"" --include="*.lua" "' .. plugin_dir .. '/koassistant" "'
+    local handle = assert(io.popen('grep -rnE "\'(Title: |Book: |From )\\"%s\\"" --include="*.lua" "' .. plugin_dir .. '/koassistant" "'
         .. plugin_dir .. '/main.lua"'))
     for line in handle:lines() do
         if not line:find("/request/message_builder.lua:", 1, true) and not line:find("/chat/export.lua:", 1, true) then
@@ -104,13 +138,13 @@ local function aboutAPassage(work, level)
 end
 
 TestRunner:test("a question about the whole work names a file as a file, as an action does", function()
-    TestRunner:assertEqual(aboutTheWork(FILE_NAMED, "basic"), "Book: " .. NO_TITLE .. ", not the title)")
-    TestRunner:assertEqual(aboutTheWork({ title = "T", author = "A" }, "basic"), 'Book: "T" by A', "a title as before")
-    TestRunner:assertEqual(aboutTheWork({ title = "T", author = "A" }, "title"), 'Book: "T"')
+    TestRunner:assertEqual(aboutTheWork(FILE_NAMED, "basic"), NO_TITLE)
+    TestRunner:assertEqual(aboutTheWork({ title = "T", author = "A" }, "basic"), 'Title: "T" by A', "a title as before")
+    TestRunner:assertEqual(aboutTheWork({ title = "T", author = "A" }, "title"), 'Title: "T"')
 end)
 
 TestRunner:test("a question about a passage does too", function()
-    TestRunner:assertEqual(aboutAPassage(FILE_NAMED, "basic"), "From a book with " .. NO_TITLE .. ")\n")
+    TestRunner:assertEqual(aboutAPassage(FILE_NAMED, "basic"), NO_TITLE_PASSAGE .. "\n")
     TestRunner:assertEqual(aboutAPassage({ title = "T", author = "A" }, "basic"), 'From "T" by A\n', "a title as before")
     TestRunner:assertEqual(aboutAPassage({ title = "T", author = "A" }, "none"), "", "Book info None names nothing")
 end)
@@ -158,7 +192,7 @@ end
 
 TestRunner:test("the name its window shows is a file's when the metadata has no title", function()
     local out = resultChat({ authors = nil }, "2201.11903")
-    TestRunner:assertTrue(out:find("From a book with " .. NO_TITLE .. ")", 1, true) ~= nil, "said to be one: " .. out:sub(1, 200))
+    TestRunner:assertTrue(out:find(NO_TITLE_PASSAGE, 1, true) ~= nil, "said to be one: " .. out:sub(1, 200))
     out = resultChat({ title = "T" }, "T")
     TestRunner:assertTrue(out:find('From "T"', 1, true) ~= nil, "a title as before: " .. out:sub(1, 200))
     out = resultChat(nil, "T")

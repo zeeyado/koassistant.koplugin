@@ -634,7 +634,7 @@ function Attachments.makeBookText(pick, block, opts)
         type = "book_text",
         label = require("ffi/util").template(_("Book text: %1"), opts.name),
         text = block.text,
-        -- (the message's own label without its colon: "[Attached: the whole text of the book]")
+        -- (the message's own label without its colon: "[Attached: the whole text of the work]")
         what = (block.label:gsub(":$", ""):gsub("^%u", string.lower)),
         kind = block.kind, amount = opts.amount, about = opts.about,
         pick = pick, path = opts.path,
@@ -844,12 +844,12 @@ end
 function Attachments.whatItIs(entry)
     local what, about
     if entry.type == "notebook" then
-        what = "the reader's own notebook for this book"
+        what = "the reader's own notebook for this work"
     elseif entry.type == "artifact" then
         what, about = string.format('a saved AI artifact — "%s"', entry.name or "Artifact"), entry.book_title
     elseif entry.type == "xray_entries" then
-        what = entry.entries == 1 and "an entry of this book's X-Ray"
-            or string.format("%d entries of this book's X-Ray", entry.entries)
+        what = entry.entries == 1 and "an entry of this work's X-Ray"
+            or string.format("%d entries of this work's X-Ray", entry.entries)
         if entry.reach then what = what .. string.format(", built at %d%% reading progress", math.floor(entry.reach * 100 + 0.5)) end
     elseif entry.type == "chat" then
         what = string.format('an earlier conversation between the reader and the assistant — "%s"',

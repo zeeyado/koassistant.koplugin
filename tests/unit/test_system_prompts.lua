@@ -931,7 +931,7 @@ TestRunner:test("book_background is framed and included", function()
     TestRunner:assertNotNil(result.components.book_background, "has book_background component")
     TestRunner:assertContains(result.text, "I am reading this biography critically.",
         "the reader's text is in the system prompt")
-    TestRunner:assertContains(result.text, "background about the book", "framed, not raw")
+    TestRunner:assertContains(result.text, "background about what they are reading", "framed, not raw")
     TestRunner:assertContains(result.text, "does not replace or override the task",
         "framed as context, not instruction")
 end)

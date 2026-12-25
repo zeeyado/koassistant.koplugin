@@ -161,7 +161,7 @@ TestRunner:test("the notebook reads as the reader's own notes, an artifact as ge
     override = nil
     notebookChat(trusted(), "ollama", { notebook = true })
     local first = sent_messages and sent_messages[1] and sent_messages[1].content or ""
-    TestRunner:assertTrue(first:find("the reader's own notebook for this book", 1, true), "the notebook's framing")
+    TestRunner:assertTrue(first:find("the reader's own notebook for this work", 1, true), "the notebook's framing")
     TestRunner:assertTrue(first:find("Notebook content:", 1, true), "its label")
     TestRunner:assertTrue(not first:find("previously generated", 1, true), "never an earlier answer")
     TestRunner:assertTrue(first:find("my notes", 1, true), "the notes themselves")

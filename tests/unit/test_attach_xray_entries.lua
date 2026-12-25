@@ -238,7 +238,7 @@ TestRunner:test("the entries picked are ONE attachment, each as its page gives i
     TestRunner:assertEqual(names(e), "Hollowmere, Gil Rook")
     TestRunner:assertEqual(e.label, "X-Ray entries: Hollowmere, Gil Rook")
     local message, _pictures, kinds = Attachments.buildMessage(Attachments.getList())
-    has(message, "[Attached: 2 entries of this book's X-Ray, built at 40% reading progress]")
+    has(message, "[Attached: 2 entries of this work's X-Ray, built at 40% reading progress]")
     TestRunner:assertEqual(count(message, WindowChat.XRAY_IS), 1, "what an X-Ray is, once")
     TestRunner:assertEqual(table.concat(kinds, ","), "book_text")
     -- each with all its page says, numbered, with what kind of thing it is
@@ -310,12 +310,12 @@ TestRunner:test("a name that two entries share brings both, and counts as one pi
         locations = { { name = "Mist", description = "A valley." } } }
     local e = Attachments.makeXrayEntries({ "Mist", "Gone Since" }, data, { full_document = true, progress_decimal = 1 }, BOOK)
     TestRunner:assertEqual(names(e), "Mist", "a name that is no entry any more is left out")
-    TestRunner:assertEqual(Attachments.whatItIs(e), "2 entries of this book's X-Ray", "and a whole book's X-Ray has no reach to tell")
+    TestRunner:assertEqual(Attachments.whatItIs(e), "2 entries of this work's X-Ray", "and a whole book's X-Ray has no reach to tell")
     has(e.text, "A thief.")
     has(e.text, "A valley.")
     TestRunner:assertEqual(Attachments.makeXrayEntries({ "Gone Since" }, data, {}, BOOK), nil)
     TestRunner:assertEqual(Attachments.whatItIs(Attachments.makeXrayEntries({ "Mist" },
-        { type = "fiction", characters = data.characters }, {}, BOOK)), "an entry of this book's X-Ray")
+        { type = "fiction", characters = data.characters }, {}, BOOK)), "an entry of this work's X-Ray")
 end)
 
 --------------------------------------------------------------------------------

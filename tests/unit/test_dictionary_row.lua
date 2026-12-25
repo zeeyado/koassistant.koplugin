@@ -605,7 +605,7 @@ TestRunner:test("a word selected in a window brings its place: the bypass's run 
     ui.dictionary._koassistant_non_reader_lookup = true
     ui.dictionary._koassistant_lookup_window = footnote("lantern")
     ui.dictionary:onLookupWord("lantern")
-    TestRunner:assertTrue(tostring(ran[1].config.features._xray_context_prefix):find("a footnote or note popup of this book", 1, true) ~= nil,
+    TestRunner:assertTrue(tostring(ran[1].config.features._xray_context_prefix):find("a footnote or note popup of this work", 1, true) ~= nil,
         "it says where the word was held")
     -- a lookup that stays KOReader's own keeps the description for its window's buttons
     reset()

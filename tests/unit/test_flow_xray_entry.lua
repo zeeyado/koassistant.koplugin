@@ -2208,19 +2208,19 @@ TestRunner:test("a chat about where things stand names it, not an entry called U
         local page = ui:top()
         ui:tap("Chat about this", page)
         local note = sent.features._xray_context_prefix
-        TestRunner:assertTrue(note:find('The following is the "Current State" section from the X-Ray of this book',
+        TestRunner:assertTrue(note:find('The following is the "Current State" section from the X-Ray of this work',
             1, true) ~= nil, note)
         TestRunner:assertTrue(not note:find("Unknown", 1, true), note)
         -- the same for words selected on the page
         local where = require("koassistant.ui.window_chat").where(page.describe_window())
-        TestRunner:assertEqual(where, 'the "Current State" section of the X-Ray of this book')
+        TestRunner:assertEqual(where, 'the "Current State" section of the X-Ray of this work')
         -- an entry's words are as they were
         b:showItemDetail(entry(data, "characters", "Gil Rook"), "characters", "Gil Rook")
         ui:tap("Chat about this", ui:top())
         note = sent.features._xray_context_prefix
         TestRunner:assertTrue(note:find('The following is the X-Ray entry for "Gil Rook"', 1, true) ~= nil, note)
         TestRunner:assertEqual(require("koassistant.ui.window_chat").where(ui:top().describe_window()),
-            'the X-Ray entry for "Gil Rook" (characters) of this book')
+            'the X-Ray entry for "Gil Rook" (characters) of this work')
     end)
     package.loaded["koassistant.ui.dialogs"] = saved_dialogs
     if not ok then error(err, 0) end

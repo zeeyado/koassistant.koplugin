@@ -343,7 +343,7 @@ nameBox():setInputText("What was the toll?")
 S.tap("Send")
 S.settle(3)
 S.check(#sent == 1 and pagesIn(sent[1]) == "24-60 (37)", "the message goes with those pages, whole: " .. (sent[1] and pagesIn(sent[1]) or "none"))
-S.check(sent[1] and sent[1]:find('Text of the section "Pages 24–60" from the book:', 1, true) ~= nil, "and says which they are")
+S.check(sent[1] and sent[1]:find('Text of the section "Pages 24–60":', 1, true) ~= nil, "and says which they are")
 S.closeAll()
 
 -- KOReader's own custom table of contents, made by hand in the same PDF, brings the headings

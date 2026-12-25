@@ -6138,7 +6138,7 @@ function XrayBrowser:chatAboutItem(detail, entity)
     end
     -- The book is named by the chat's own book line, which follows Book info
     -- (B500); the framing never names it
-    local book_name = " of this book"
+    local book_name = " of this work"
     -- How the note ends, one copy with the note of text selected in a window:
     -- what an X-Ray is (the name alone was read as another product's feature
     -- and answered about), and that the note is background, never the

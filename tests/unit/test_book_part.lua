@@ -84,7 +84,7 @@ TestRunner:test("the whole text: by the reader's own two limits, as the whole", 
     TestRunner:assertEqual(asked[1], "full")
     TestRunner:assertEqual(asked[2].max_book_text_chars, 9)
     TestRunner:assertEqual(asked[2].max_pdf_pages, 8)
-    TestRunner:assertEqual(block.label, "The whole text of the book:")
+    TestRunner:assertEqual(block.label, "The whole text of the work:")
     TestRunner:assertEqual(block.text, "the words")
     TestRunner:assertEqual(block.kind, "book_text")
     TestRunner:assertEqual(block.cut, nil)
@@ -94,7 +94,7 @@ TestRunner:test("a limit cut it: never called the whole, and the reader is told"
     reset()
     answer = { text = "[note]\n\nthe words", truncated = true, coverage_start = 30, coverage_end = 100 }
     local block = read({ kind = "full" }, false)
-    TestRunner:assertEqual(block.label, "Text from the book:")
+    TestRunner:assertEqual(block.label, "Text from the work:")
     TestRunner:assertEqual(block.cut, "cut: 30 to 100")
     local MessageHistory = require("koassistant.request.message_history")
     local history = MessageHistory:new(nil, nil)
@@ -109,30 +109,30 @@ end)
 
 TestRunner:test("protection on: with a yes to the unread part whole, without one up to the page", function()
     reset()
-    TestRunner:assertEqual(read({ kind = "full", spoiler_consented = true }, true).label, "The whole text of the book:")
+    TestRunner:assertEqual(read({ kind = "full", spoiler_consented = true }, true).label, "The whole text of the work:")
     TestRunner:assertEqual(asked[1], "full")
     local block = read({ kind = "full" }, true)
     TestRunner:assertEqual(asked[1] .. asked[3] .. "-" .. asked[4], "range1-40")
-    TestRunner:assertEqual(block.label, "Text from the book, from the beginning to the reader's current position (40%):")
+    TestRunner:assertEqual(block.label, "Text from the beginning to the reader's current position (40%):")
 end)
 
 TestRunner:test("the other picks: their pages, their names", function()
     reset()
     local function label(pick, protected) return read(pick, protected).label end
     TestRunner:assertEqual(label({ kind = "to_position" }),
-        "Text from the book, from the beginning to the reader's current position (40%):")
+        "Text from the beginning to the reader's current position (40%):")
     TestRunner:assertEqual(label({ kind = "from_section", start_page = 5, title = "Two" }),
-        'Text from the book, from the start of the section "Two" to the reader\'s current position (40%):')
+        'Text from the start of the section "Two" to the reader\'s current position (40%):')
     TestRunner:assertEqual(label({ kind = "section", start_page = 5, end_page = 60, title = "Two" }, false),
-        'Text of the section "Two" from the book:')
+        'Text of the section "Two":')
     TestRunner:assertEqual(asked[3] .. "-" .. asked[4], "5-60")
     TestRunner:assertEqual(label({ kind = "section", start_page = 5, end_page = 60, title = "Two" }, true),
-        'Text of the section "Two" from the book, trimmed to the reader\'s current position (40%):')
+        'Text of the section "Two", trimmed to the reader\'s current position (40%):')
     TestRunner:assertEqual(asked[3] .. "-" .. asked[4], "5-40")
     TestRunner:assertEqual(label({ kind = "range", start_page = 5, end_page = 60, from_title = "Two", to_title = "Six" }, false),
-        'Text from the book, from the section "Two" through "Six":')
+        'Text from the section "Two" through "Six":')
     TestRunner:assertEqual(label({ kind = "range", start_page = 5, end_page = 60, from_title = "Two", to_title = "Six" }, true),
-        'Text from the book, from the section "Two" through "Six", trimmed to the reader\'s current position (40%):')
+        'Text from the section "Two" through "Six", trimmed to the reader\'s current position (40%):')
     TestRunner:assertEqual(label({ kind = "page" }), "Text of the reader's current page:")
     TestRunner:assertEqual(read({ kind = "page" }).kind, "nearby_text")
 end)
@@ -451,7 +451,7 @@ TestRunner:test("a pick's text is attached, one part at a time; another takes it
     rec:tap("○ Full document")
     TestRunner:assertEqual(Attachments.labels(Attachments.getList()), "Book text: Full document")
     TestRunner:assertEqual(drawn, 1, "the window is told")
-    TestRunner:assertEqual(message(), "[Attached: the whole text of the book]\nthe words")
+    TestRunner:assertEqual(message(), "[Attached: the whole text of the work]\nthe words")
     TestRunner:assertEqual(BookPart.goesAlong({}), "attached")
     Attachments.add({ type = "note", label = "Note", text = "mine" })
     rec:restore()
@@ -478,12 +478,12 @@ TestRunner:test("a chat about something else is told which book it is; none is n
     attachList(nil)
     rec:tap("○ Full document")
     TestRunner:assertEqual(message(),
-        '[Attached: the whole text of the book]\nBook: "The Orchard" by A. Mock, B. Mock\nthe words')
+        '[Attached: the whole text of the work]\nTitle: "The Orchard" by A. Mock, B. Mock\nthe words')
     Attachments.clear()
     rec:restore()
     attachList("/b/another.epub", { features = { enable_book_text_extraction = true, spoiler_free_chat = false, book_info_in_chat = "none" } })
     rec:tap("○ Full document")
-    TestRunner:assertEqual(message(), "[Attached: the whole text of the book]\nthe words")
+    TestRunner:assertEqual(message(), "[Attached: the whole text of the work]\nthe words")
     Attachments.clear()
 end))
 
@@ -519,7 +519,7 @@ TestRunner:test("a long or a cut text is asked about as it is attached; one that
         rec:tap(yes)
         TestRunner:assertEqual(Attachments.count(), yes == "Cancel" and 0 or 1)
     end
-    TestRunner:assertEqual(message(), "[Attached: text from the book]\na part", "never called the whole")
+    TestRunner:assertEqual(message(), "[Attached: text from the work]\na part", "never called the whole")
     Attachments.clear()
     rec:restore()
     attachList("/b/one.epub")
@@ -558,7 +558,7 @@ TestRunner:test("sent: its message, the cut said above the answer, the reminder 
     local history, features, kinds = sent("/b/one.epub", { kind = "full", spoiler_consented = true })
     TestRunner:assertEqual(table.concat(kinds, ","), "book_text")
     local messages = history:getMessages()
-    TestRunner:assertEqual(messages[#messages].content, "[Attached: text from the book]\na part")
+    TestRunner:assertEqual(messages[#messages].content, "[Attached: text from the work]\na part")
     TestRunner:assertEqual(messages[#messages].is_context, true)
     TestRunner:assertEqual(history.book_text_coverage_end, 30)
     TestRunner:assertEqual(features._spoiler_scope_consent, true)

@@ -237,12 +237,12 @@ TestRunner:test("a run on words of a window is told what the window is, the same
     -- an action that answers about the words: the note that says where they stand
     cfg = { features = {} }
     WindowChat.attachToRun(cfg, window, "lantern", explain, "/books/a.epub", nil)
-    TestRunner:assertTrue(cfg.features._xray_context_prefix:find("a footnote or note popup of this book", 1, true) ~= nil)
+    TestRunner:assertTrue(cfg.features._xray_context_prefix:find("a footnote or note popup of this work", 1, true) ~= nil)
     -- a window of no book says so
     cfg = { features = { _xray_entry_book = false } }
     WindowChat.attachToRun(cfg, { kind = "chat", text = "An answer about a lantern." }, "lantern", explain, nil, nil)
-    TestRunner:assertTrue(cfg.features._xray_context_prefix:find("of this book", 1, true) == nil
-        and cfg.features._xray_context_prefix:find("about this book", 1, true) == nil, "no book named")
+    TestRunner:assertTrue(cfg.features._xray_context_prefix:find("of this work", 1, true) == nil
+        and cfg.features._xray_context_prefix:find("about this work", 1, true) == nil, "no book named")
     -- the dictionary's setting on None: nothing is sent, and the answer's own switch still has a sentence to turn on
     cfg = { features = { dictionary_context_mode = "none" } }
     wc = WindowChat.attachToRun(cfg, window, "lantern", define, nil, nil)
@@ -473,7 +473,7 @@ end)
 
 TestRunner:test("the note says where the words were selected, in the model's language", function()
     local function where(window, no_book) return WindowChat.where(WindowChat.describe(window, "x"), no_book) end
-    TestRunner:assertEqual(where({ kind = "footnote" }), "a footnote or note popup of this book")
+    TestRunner:assertEqual(where({ kind = "footnote" }), "a footnote or note popup of this work")
     -- KOReader's lookup window in general terms (it shows a dictionary, and
     -- just as well a commentary or a translation installed as one: the
     -- maintainer, 2026-12-05); the source's own title says what the entry is
@@ -485,11 +485,11 @@ TestRunner:test("the note says where the words were selected, in the model's lan
     TestRunner:assertTrue(dict_note:find("dictionary entry", 1, true) == nil, "never called a dictionary entry")
     TestRunner:assertTrue(dict_note:find("It is reference material the reader looked up (a dictionary, a commentary, a translation or the like, as its title says), not the page being read.", 1, true) ~= nil, dict_note)
     TestRunner:assertEqual(where({ kind = "wikipedia", word = "Lantern" }), 'the Wikipedia article "Lantern"')
-    TestRunner:assertEqual(where({ kind = "chat" }), "a chat with an AI assistant about this book")
+    TestRunner:assertEqual(where({ kind = "chat" }), "a chat with an AI assistant about this work")
     TestRunner:assertEqual(where({ kind = "chat" }, true), "a chat with an AI assistant", "a general chat's window: no book")
-    TestRunner:assertEqual(where({ kind = "saved_result", title = "Summary" }), 'a saved AI-generated result ("Summary") about this book')
+    TestRunner:assertEqual(where({ kind = "saved_result", title = "Summary" }), 'a saved AI-generated result ("Summary") about this work')
     TestRunner:assertEqual(where({ kind = "xray", entry = { name = "The Toll House", category = "World" } }),
-        'the X-Ray entry for "The Toll House" (World) of this book')
+        'the X-Ray entry for "The Toll House" (World) of this work')
     TestRunner:assertEqual(where({ kind = "xray", entry = { name = "Orrin Blackwood", category = "Cast", elsewhere = true } }),
         'the X-Ray entry for "Orrin Blackwood" (Cast), carried from another book\'s X-Ray',
         "an entry carried from another book is not this book's")
@@ -498,8 +498,8 @@ TestRunner:test("the note says where the words were selected, in the model's lan
     -- the note alone, and with the window's text
     local wc = WindowChat.describe({ kind = "xray", entry = { name = "The Toll House", category = "World" } }, "stone house")
     TestRunner:assertEqual(WindowChat.prefix(wc),
-        '(Note: The reader selected the text below in the X-Ray entry for "The Toll House" (World) of this book. '
-        .. "An X-Ray here is a reader's guide to a book, written by an AI from that book's text: an entry is analysis, not text from the book itself. "
+        '(Note: The reader selected the text below in the X-Ray entry for "The Toll House" (World) of this work. '
+        .. "An X-Ray here is a reader's guide to a work, written by an AI from the work's own text: an entry is analysis, not text from the work itself. "
         .. "This note is background only: answer what the reader asks about the text below, and do not mention this note or where the text comes from unless the reader asks.)")
     -- every note ends with the rule, and the X-Ray chat's own framing ends the same way
     for _i, kind in ipairs({ "footnote", "dictionary", "wikipedia", "chat", "saved_result", "xray", "viewer" }) do
@@ -838,7 +838,7 @@ TestRunner:test("a translation with its own context switch on takes the window's
     got, label = WindowChat.sectionContext(on._window_chat, translate, on, false)
     TestRunner:assertEqual(got, "The toll was first levied in the ninth year. It fell on >>>carts<<< and on cattle alike.\nA second paragraph about the ledger.",
         "a short text goes whole, the default for windows")
-    TestRunner:assertEqual(label, "Surrounding context from a footnote or note popup of this book (the highlighted passage is marked with >>> <<<). "
+    TestRunner:assertEqual(label, "Surrounding context from a footnote or note popup of this work (the highlighted passage is marked with >>> <<<). "
         .. "Use it only to inform your response; respond about the highlighted passage:", "the book's own label, the window in the document's place")
     on = run({ translate_use_context = true }, "sentence")
     TestRunner:assertEqual((WindowChat.sectionContext(on._window_chat, translate, on, false)),
@@ -992,7 +992,7 @@ TestRunner:test("the window's text goes along only where it may; the note always
     ff.nearby_text_sharing = nil
     ff._window_chat.mode = "none"
     prefix, sent = WindowChat.requestPrefix(ff, "anthropic", "/b/x.epub", nil)
-    TestRunner:assertEqual(prefix, "(Note: The reader selected the text below in a footnote or note popup of this book. "
+    TestRunner:assertEqual(prefix, "(Note: The reader selected the text below in a footnote or note popup of this work. "
         .. WindowChat.NOTE_RULE .. ")")
     TestRunner:assertEqual(#sent, 0)
     -- no window: nothing

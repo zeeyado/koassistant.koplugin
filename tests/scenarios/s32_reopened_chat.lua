@@ -102,7 +102,7 @@ for _i, before in ipairs(WINDOWS) do
     S.check(replyBox(viewer):find(" Text ", 1, true), what .. ": its Reply box can search the text")
     local out = reply(viewer)
     S.check(out:find("Do not reveal", 1, true), what .. ": a reply asks for no spoilers")
-    S.check(out:find("currently at %d+%% of this book"), what .. ": with the reader's place")
+    S.check(out:find("currently at %d+%% of this text"), what .. ": with the reader's place")
     S.closeAll()
 end
 

@@ -344,7 +344,7 @@ TestRunner:test("the dispatch of a run on the book: the text to the place, and t
         book_metadata = { title = "A Book" }, _source_mode = source,
         full_document = "THE BOOK SO FAR", full_document_label = CE.sectionTextLabel(scope) } })
     TestRunner:assertTrue(msg:find(SO_FAR_LEAD, 1, true) ~= nil, msg:sub(1, 200))
-    TestRunner:assertTrue(msg:find("Text of the book up to the reader's current page:\nTHE BOOK SO FAR", 1, true) ~= nil, msg)
+    TestRunner:assertTrue(msg:find("Text from the beginning up to the reader's current page:\nTHE BOOK SO FAR", 1, true) ~= nil, msg)
     TestRunner:assertTrue(msg:find("No document text was provided", 1, true) == nil, "no fallback sentence beside the text")
     -- before the fix: the text read, the section empty, and no sentence either
     local before = MessageBuilder.build({ prompt = COPY, context = "book", data = {
@@ -390,7 +390,7 @@ TestRunner:test("with the default the prompt carries the text, labelled as the b
             _source_mode = src, full_document = "THE BOOK SO FAR", full_document_label = label } })
     end
     local msg = sent(source, CE.sectionTextLabel(scope))
-    TestRunner:assertTrue(msg:find("Text of the book up to the reader's current page:\nTHE BOOK SO FAR", 1, true) ~= nil, msg)
+    TestRunner:assertTrue(msg:find("Text from the beginning up to the reader's current page:\nTHE BOOK SO FAR", 1, true) ~= nil, msg)
     TestRunner:assertTrue(msg:find("No document text was provided", 1, true) == nil, "no fallback sentence beside the text")
     -- the whole text keeps its own label
     TestRunner:assertTrue(sent("full_text", nil):find("Full document:\nTHE BOOK SO FAR", 1, true) ~= nil)

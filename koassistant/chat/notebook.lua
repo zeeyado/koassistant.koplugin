@@ -679,13 +679,20 @@ function Notebook.saveChat(document_path, history, highlighted_text, ui, content
     -- Determine the actual highlighted text to use
     -- The passed highlighted_text might be:
     --   1. Actual selected text (good)
-    --   2. Book metadata like 'Book: "Title" by Author' (from book context)
+    --   2. The line that names the work, which a run about the whole book holds
+    --      in its place ("Title: ... Author: ...", main.lua's bookContextString)
     --   3. nil (no selection)
     -- For case 2, try to extract actual selected text from context message
     local actual_highlighted = highlighted_text
     if highlighted_text then
+        -- A passage that begins like that line stands in the request itself
+        local request = context_user_message or ""
+        local names_the_work = highlighted_text:match("^Title:")
+            and (not request:find(highlighted_text, 1, true)
+                or request:find("[Context]\n" .. highlighted_text, 1, true))
         -- Check if it looks like book metadata rather than actual highlighted text
-        local looks_like_metadata = highlighted_text:match("^Book:%s*\"") or
+        local looks_like_metadata = names_the_work or
+                                    highlighted_text:match("^Book:%s*\"") or
                                     highlighted_text:match("^From%s*\"")
         if looks_like_metadata then
             -- Try to extract actual selected text from context message

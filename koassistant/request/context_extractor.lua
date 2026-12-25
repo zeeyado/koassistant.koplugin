@@ -898,7 +898,7 @@ function ContextExtractor:getBookText(options)
     result.text = ContextExtractor.tellCut(result, book_text, {
         from = 0, to = saved_progress.decimal, read_from = read_from,
         max_pages = max_pages, max_chars = max_chars,
-        notice = "[Book text covers ~%d%%-%d%%. Earlier content truncated due to extraction limit.]",
+        notice = "[The text covers ~%d%%-%d%%. Earlier content truncated due to extraction limit.]",
     })
     result.char_count = #result.text
 
@@ -1836,7 +1836,7 @@ function ContextExtractor.sectionTextLabel(scope)
     local label = type(scope) == "table" and scope.label
     if type(label) ~= "string" or label == "" then
         if type(scope) == "table" and scope.to_place then
-            return "Text of the book up to the reader's current page:"
+            return "Text from the beginning up to the reader's current page:"
         end
         return "Text of the selected pages:"
     end

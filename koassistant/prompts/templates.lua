@@ -27,7 +27,7 @@
 --   {time_since_last_read_section} - "Last read: 3 days ago", or nothing when the statistics have no record (Recap)
 --
 -- Section-aware placeholders (include label, disappear when empty - RECOMMENDED):
---   {book_text_section}    - "Book content so far:\n[text]" or "" if disabled/empty
+--   {book_text_section}    - "The text so far:\n[text]" or "" if disabled/empty
 --   {highlights_section}   - "My highlights so far:\n[list]" or "" if no highlights
 --   {annotations_section}  - "My annotations:\n[list]" or "" if no annotations
 --
@@ -94,7 +94,7 @@ Templates.WEB_SEARCH_PROSE_NUDGE = [[Anything you write before running a web sea
 -- The framing is load-bearing: stance-y prose ("the author has an axe to grind") must
 -- inform the answer without being mistaken for the task or leaking into artifact/JSON
 -- output (X-Ray descriptions, quiz questions). %s = the reader's text.
-Templates.BOOK_BACKGROUND_FRAME = [[The reader has provided the following background about the book they are reading:
+Templates.BOOK_BACKGROUND_FRAME = [[The reader has provided the following background about what they are reading:
 
 %s
 
@@ -108,10 +108,14 @@ Treat this as context about their perspective and situation. It informs how you 
 -- The retrieved-material sentence is the C5 decision: web search stays available
 -- under protection, so the bound must cover search results and other retrieved
 -- text too (extend the nudge, never silently suppress a feature the user enabled)
-Templates.SPOILER_FREE_NUDGE = "The reader is currently at {reading_progress} of this book. IMPORTANT: Do not reveal, hint at, or discuss ANY events, plot developments, character fates, or information from beyond this point. This includes information from web search results or any other retrieved material — apply the same cutoff to everything you report. Keep all discussion strictly within what has occurred up to this reading position."
+-- What it is not meant for is part of it: without that sentence models held back
+-- a paper's results and what came of an article's events (measured on five
+-- models, B973: docs/work_kind_plan.md 7.2; on a novel the protection held). A
+-- change of these words is measured again.
+Templates.SPOILER_FREE_NUDGE = "The reader is currently at {reading_progress} of this text. If it is a research paper, an article, a manual or a textbook, there is nothing in it to spoil: answer about all of it. For anything else this is IMPORTANT: Do not reveal, hint at, or discuss ANY events, plot developments, character fates, or information from beyond this point. This includes information from web search results or any other retrieved material — apply the same cutoff to everything you report. Keep all discussion strictly within what has occurred up to this reading position."
 
 -- Variant without reading progress (file browser with unknown progress, etc.)
-Templates.SPOILER_FREE_NUDGE_NO_PROGRESS = "The reader has not finished this book. Do not reveal plot twists, endings, character deaths, or major surprises — including any found in web search results or other retrieved material. Keep discussion focused on what has been established so far."
+Templates.SPOILER_FREE_NUDGE_NO_PROGRESS = "The reader has not finished this text. If it is a research paper, an article, a manual or a textbook, there is nothing in it to spoil: answer about all of it. For anything else this is IMPORTANT: Do not reveal plot twists, endings, character deaths, or major surprises — including any found in web search results or other retrieved material. Keep discussion focused on what has been established so far."
 
 -- Surrounding-context label - heads the ambient context block for highlight requests
 -- Used by MessageBuilder for {surrounding_context_section} and the ambient append,

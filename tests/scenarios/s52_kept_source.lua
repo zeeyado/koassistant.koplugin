@@ -57,7 +57,7 @@ local function carried(before)
     for i = before + 1, #sent do
         local text = sent[i].text
         each[#each + 1] = sent[i].searched and "a search"
-            or text:find("Text of the book up to the reader's current page:", 1, true) and "the text up to the page"
+            or text:find("Text from the beginning up to the reader's current page:", 1, true) and "the text up to the page"
             or text:find("Full document:", 1, true) and "the whole text"
             or "the answer"
     end

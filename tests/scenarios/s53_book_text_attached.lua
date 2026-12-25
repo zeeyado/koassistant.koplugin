@@ -62,7 +62,7 @@ end
 
 -- What only the first and only the last chapter say (the prose between them repeats)
 local FIRST, LAST = "Tamsin Vael came inland to Hollowmere", "Tamsin took the warden's oath under the oldest tree"
-local WHOLE = "[Attached: the whole text of the book]"
+local WHOLE = "[Attached: the whole text of the work]"
 local function last() return sent[#sent] or { text = "" } end
 local PAGE = "[Attached: text of the reader's current page]"
 local function times(words)
@@ -182,7 +182,7 @@ S.tap("Allow once")
 S.settle()
 S.check(#sent == 2 and holds(WHOLE) and holds(FIRST) and holds(LAST), "the whole text goes out")
 S.check(not last().searched, "and the book is not searched for it")
-S.check(not holds(WHOLE .. ' Book: "'), "the chat is about this book: it is not named again")
+S.check(not holds(WHOLE .. ' Title: "'), "the chat is about this book: it is not named again")
 S.check(not holds("Do not reveal"), "the reader said yes to the unread part: no spoiler line for this once")
 S.check(viewer().original_history.data_kinds and table.concat(viewer().original_history.data_kinds, " "):find("book_text", 1, true),
     "the chat's record holds that it was given the text")
@@ -198,7 +198,7 @@ replyBox()
 bookText("Up to current position")
 type_("Up to here, then.")
 S.check(send() == 1, "allowed for this chat: not asked again")
-S.check(holds("[Attached: text from the book, from the beginning to the reader's current position") and holds("Do not reveal"),
+S.check(holds("[Attached: text from the beginning to the reader's current position") and holds("Do not reveal"),
     "up to the reader's place: named so, and the spoiler line stays")
 
 -- ── 3. A reply that fails ───────────────────────────────────────────────────
@@ -255,7 +255,7 @@ local before = #sent
 send()
 if #sent == before and S.find("Allow once") then S.tap("Allow once") end
 S.settle()
-S.check(#sent > before and holds("[Attached: text from the book]") and holds(LAST) and not last().searched,
+S.check(#sent > before and holds("[Attached: text from the work]") and holds(LAST) and not last().searched,
     "the part goes out, and is not called the whole")
 S.check(viewer().text:find("The AI read part of this document", 1, true), "the chat says above the answer which part it was")
 S.closeAll()
@@ -282,7 +282,7 @@ S.check(says():find("Send will send to Anthropic: / • the whole text of this b
 S.shot("general_question")
 S.tap("Allow once")
 S.settle()
-S.check(holds(WHOLE .. ' Book: "') and holds("Mock Series 3") and holds(FIRST) and holds(LAST), "so does the request")
+S.check(holds(WHOLE .. ' Title: "') and holds("Mock Series 3") and holds(FIRST) and holds(LAST), "so does the request")
 S.closeAll()
 
 -- ── 6. A book's window, with the Scope button and without it ────────────────
@@ -303,7 +303,7 @@ S.check(not button("Scope"), "the reader hid it")
 bookText("Full document$")
 S.check(button("Attach") == "Attach (1)" and button("Text") == "Text N/A", "then it is attached")
 send()
-S.check(holds(WHOLE) and holds(LAST) and not holds("The whole text of the book:") and not last().searched, "and goes out once")
+S.check(holds(WHOLE) and holds(LAST) and not holds("The whole text of the work:") and not last().searched, "and goes out once")
 S.closeAll()
 W.features({ session_chips = { "domain", "web_search", "book_tools", "quick", "scope", "attach", "spoiler", "send" },
     _dismissed_session_chips = {} })

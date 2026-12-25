@@ -598,9 +598,12 @@ end
 
 --- Where the words were selected, for the model (English, untranslated, as
 --- the X-Ray chat's framing is). `no_book` = the window belongs to no book.
+--- What is open is "this work" here, never "this book" (B973) nor "this text"
+--- (which would be the selected one).
 function WindowChat.where(wc, no_book)
     local kind = known(wc and wc.kind)
-    local of_book = no_book and "" or " of this book"
+    local of_book = no_book and "" or " of this work"
+    local about_book = no_book and "" or " about this work"
     if kind == "footnote" then
         return "a footnote or note popup" .. of_book
     elseif kind == "dictionary" then
@@ -621,12 +624,12 @@ function WindowChat.where(wc, no_book)
         end
         return "a Wikipedia article"
     elseif kind == "chat" then
-        return "a chat with an AI assistant" .. (no_book and "" or " about this book")
+        return "a chat with an AI assistant" .. about_book
     elseif kind == "saved_result" then
         if wc.title and wc.title ~= "" then
-            return string.format('a saved AI-generated result ("%s")%s', wc.title, no_book and "" or " about this book")
+            return string.format('a saved AI-generated result ("%s")%s', wc.title, about_book)
         end
-        return "a saved AI-generated result" .. (no_book and "" or " about this book")
+        return "a saved AI-generated result" .. about_book
     elseif kind == "xray" then
         local entry = wc.entry
         if type(entry) == "table" and entry.name and entry.status then
@@ -647,8 +650,8 @@ end
 --- alone was read as another product's feature and answered about (the
 --- maintainer's report of 2026-12-05, an answer that began to explain "Kindle's
 --- X-Ray feature").
-WindowChat.XRAY_IS = "An X-Ray here is a reader's guide to a book, written by an AI from that book's text: "
-    .. "an entry is analysis, not text from the book itself."
+WindowChat.XRAY_IS = "An X-Ray here is a reader's guide to a work, written by an AI from the work's own text: "
+    .. "an entry is analysis, not text from the work itself."
 
 --- How every such note ends (the X-Ray chat's own framing too): what a model
 --- is told about where words come from is there to be used, not answered
@@ -661,9 +664,9 @@ local function nature(kind)
     if kind == "xray" then
         return " " .. WindowChat.XRAY_IS
     elseif kind == "saved_result" then
-        return " It is AI-generated analysis, not text from the book itself."
+        return " It is AI-generated analysis, not text from the work itself."
     elseif kind == "chat" then
-        return " It may be the assistant's own earlier answer, not text from the book itself."
+        return " It may be the assistant's own earlier answer, not text from the work itself."
     elseif kind == "dictionary" then
         return " It is reference material the reader looked up (a dictionary, a commentary, a translation"
             .. " or the like, as its title says), not the page being read."

@@ -246,40 +246,40 @@ end)
 
 TestRunner:suite("book-info level gates the [Context] auto-block")
 
-TestRunner:test("none (book): drops the Book: line and the title in the prompt (B500)", function()
+TestRunner:test("none (book): drops the Title: line and the title in the prompt (B500)", function()
     local result = MessageBuilder.build({
         prompt = { prompt = 'About "{title}"{author_clause}.{doi_clause} By {author}.' }, context = "book",
         data = { book_metadata = { title = "T", author = "A", author_clause = " by A",
             doi_clause = " (DOI 10.1/x)" }, _book_info_level = "none" },
     })
-    TestRunner:assertNotContains(result, 'Book: "T"', "auto-block suppressed")
-    TestRunner:assertContains(result, "About this book.", "the quoted title reads this book")
+    TestRunner:assertNotContains(result, 'Title: "T"', "auto-block suppressed")
+    TestRunner:assertContains(result, "About this text.", "the quoted title reads this text")
     TestRunner:assertNotContains(result, '"T"', "no title")
     TestRunner:assertNotContains(result, "by A", "no author clause")
     TestRunner:assertNotContains(result, "10.1/x", "no DOI")
 end)
-TestRunner:test("none (highlight): a {title} in the prompt reads this book (B500)", function()
+TestRunner:test("none (highlight): a {title} in the prompt reads this text (B500)", function()
     local result = MessageBuilder.build({
         prompt = { prompt = 'Explain, from "{title}"{author_clause}.' }, context = "highlight",
         data = { book_title = "T", book_author = "A", highlighted_text = "the passage", _book_info_level = "none" },
     })
-    TestRunner:assertContains(result, "Explain, from this book.")
+    TestRunner:assertContains(result, "Explain, from this text.")
     TestRunner:assertNotContains(result, '"T"')
     TestRunner:assertContains(result, "the passage")
 end)
-TestRunner:test("basic (book): keeps Book: line", function()
+TestRunner:test("basic (book): keeps Title: line", function()
     local result = MessageBuilder.build({
         prompt = { prompt = 'About "{title}".' }, context = "book",
         data = { book_metadata = { title = "T", author = "A" }, _book_info_level = "basic" },
     })
-    TestRunner:assertContains(result, 'Book: "T" by A')
+    TestRunner:assertContains(result, 'Title: "T" by A')
 end)
-TestRunner:test("no level set: keeps Book: line (back-compat default = basic)", function()
+TestRunner:test("no level set: keeps Title: line (back-compat default = basic)", function()
     local result = MessageBuilder.build({
         prompt = { prompt = 'x' }, context = "book",
         data = { book_metadata = { title = "T", author = "A" } },
     })
-    TestRunner:assertContains(result, 'Book: "T" by A')
+    TestRunner:assertContains(result, 'Title: "T" by A')
 end)
 TestRunner:test("none (highlight): drops From line, keeps selected text", function()
     local result = MessageBuilder.build({
@@ -298,13 +298,13 @@ TestRunner:test("basic (highlight): keeps From line + selected text", function()
     TestRunner:assertContains(result, "the passage")
 end)
 
-TestRunner:test("full (book): appends progress/chapter/page after Book: line", function()
+TestRunner:test("full (book): appends progress/chapter/page after Title: line", function()
     local result = MessageBuilder.build({
         prompt = { prompt = "x" }, context = "book",
         data = { book_metadata = { title = "T", author = "A" }, _book_info_level = "full",
                  reading_progress = "62%", chapter_title = "Ch 3", page_number = "484" },
     })
-    TestRunner:assertContains(result, 'Book: "T" by A')
+    TestRunner:assertContains(result, 'Title: "T" by A')
     TestRunner:assertContains(result, "Reading progress: 62%")
     TestRunner:assertContains(result, "Current chapter: Ch 3")
     TestRunner:assertContains(result, "Page: 484")
@@ -314,7 +314,7 @@ TestRunner:test("full degrades gracefully when position data absent (no stats)",
         prompt = { prompt = "x" }, context = "book",
         data = { book_metadata = { title = "T", author = "A" }, _book_info_level = "full" },
     })
-    TestRunner:assertContains(result, 'Book: "T" by A')
+    TestRunner:assertContains(result, 'Title: "T" by A')
     TestRunner:assertNotContains(result, "Reading progress:")
 end)
 TestRunner:test("basic does NOT append position even if present", function()
@@ -335,7 +335,7 @@ TestRunner:test("full + custom title/author: custom values AND position; origina
         data = { book_metadata = meta, _book_info_level = "full",
                  reading_progress = "62%", chapter_title = "Ch 3", page_number = "484" },
     })
-    TestRunner:assertContains(result, 'Book: "Fake T" by Fake A', "custom in auto-block")
+    TestRunner:assertContains(result, 'Title: "Fake T" by Fake A', "custom in auto-block")
     TestRunner:assertContains(result, "Reading progress: 62%", "position present")
     TestRunner:assertContains(result, 'About "Fake T" by Fake A', "{title}/{author_clause} also custom")
     TestRunner:assertNotContains(result, "Real Title", "original suppressed")
@@ -348,8 +348,8 @@ TestRunner:test("none + custom title: nothing names the book, the custom title i
         prompt = { prompt = 'Create an X-Ray for "{title}".' }, context = "book",
         data = { book_metadata = meta, _book_info_level = "none" },
     })
-    TestRunner:assertNotContains(result, 'Book: "', "generic auto-block suppressed")
-    TestRunner:assertContains(result, "X-Ray for this book.", "{title} reads this book")
+    TestRunner:assertNotContains(result, 'Title: "', "generic auto-block suppressed")
+    TestRunner:assertContains(result, "X-Ray for this text.", "{title} reads this text")
     TestRunner:assertNotContains(result, "Fake T", "the custom title is not sent either")
     TestRunner:assertNotContains(result, "Real Title", "original never appears")
 end)
@@ -1125,7 +1125,7 @@ TestRunner:test("smart_retrieval mode labels the bundle as retrieved passages", 
         context = "highlight",
         data = { _source_mode = "smart_retrieval", full_document = "PASSAGE-A\n\nPASSAGE-B" },
     })
-    TestRunner:assertContains(result, "Passages retrieved from the book", "bundle label present")
+    TestRunner:assertContains(result, "Passages retrieved from the text", "bundle label present")
     TestRunner:assertContains(result, "PASSAGE-A", "bundle content present")
     TestRunner:assertNotContains(result, "Full document:", "not mislabeled as full text")
     TestRunner:assertNotContains(result, "No document text was provided", "fallback nudge absent")

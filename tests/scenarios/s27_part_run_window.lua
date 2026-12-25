@@ -46,7 +46,7 @@ require("koassistant.tools.book_tool_runner").queryWith = function(_query, messa
     sent[#sent + 1] = {
         web = cfg.enable_web_search == true and "searches" or "no search",
         typed = text:find(TYPED, 1, true) and "typed words" or "no typed words",
-        book = (text:find("Book: \"Mock", 1, true) or text:find("\"Mock Series 3", 1, true)
+        book = (text:find("Title: \"Mock", 1, true) or text:find("\"Mock Series 3", 1, true)
             or text:find("\"Mock Series 4", 1, true)) and "named" or "not named",
         model = tostring(cfg.provider) .. (cfg.model and ("/" .. cfg.model) or ""),
         note = text:find("the reader's own margin note", 1, true) and "note sent" or "no note",

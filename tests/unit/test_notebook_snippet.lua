@@ -214,6 +214,33 @@ local function runSaveChatScopeTests()
     check("later-round attachment is NOT pooled in",
         joined:find("ATTACH-ROUND-2", 1, true) == nil, joined)
 
+    -- A run about the whole book has no highlight: its window holds the line that
+    -- names the book (main.lua's bookContextString) in the passage's place
+    local function highlightOf(text, request)
+        Notebook.saveChat(doc_path, fakeHistory({
+            { role = "user", content = request, is_context = true },
+            { role = "assistant", content = "answer" },
+        }), text, nil, "full_qa", "test-model")
+        return captured.highlighted_text
+    end
+    local NAMED = "Title: The Orchard. Author: A. Writer."
+    check("a book action's entry has no highlight",
+        highlightOf(NAMED, '[Context]\nTitle: "The Orchard" by A. Writer\n\n[Request]\nSum it up.') == nil,
+        captured.highlighted_text)
+    check("nor where that line is the request's own context",
+        highlightOf(NAMED, "[Context]\n" .. NAMED .. "\n\n[Request]\nSum it up.") == nil,
+        captured.highlighted_text)
+    check("a file with no title neither",
+        highlightOf('Title: none in the metadata (file name "scan 1").',
+            '[Context]\nTitle: none in its metadata (file name "scan 1", not the title)\n\n[Request]\nSum it up.') == nil,
+        captured.highlighted_text)
+    local PASSAGE = 'Title: a word on "titles", and what they are for.'
+    check("a passage that begins like it stays, whole",
+        highlightOf(PASSAGE, '[Context]\nFrom "The Orchard" by A. Writer\n\nSelected text:\n"' .. PASSAGE .. '"\n\n[Request]\nExplain.') == PASSAGE,
+        captured.highlighted_text)
+    check("so does any other passage",
+        highlightOf("plain words", '[Context]\nSelected text:\n"plain words"') == "plain words", captured.highlighted_text)
+
     Notebook.formatEntry = orig_format
     package.loaded["apps/reader/readerui"] = orig_readerui
     Notebook.init(nil)

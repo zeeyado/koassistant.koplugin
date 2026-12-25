@@ -688,7 +688,7 @@ Focus on what's genuinely new or different from what the text describes. If the 
 
 {surrounding_context_section}
 
-Use the surrounding text and book context (from "{title}"{author_clause}{doi_clause}) only to disambiguate what topic is being asked about. Do not analyze or reference the source text directly.
+Use the surrounding text and the work it comes from ("{title}"{author_clause}{doi_clause}) only to disambiguate what topic is being asked about. Do not analyze or reference the source text directly.
 
 Structure the entry as:
 - **Opening paragraph:** Clear definition and significance of the topic
@@ -2089,7 +2089,7 @@ Style guidance:
 - Use **bold** for key names, terms, and concepts
 - Use *italics* for important revelations or claims
 - Keep it concise - this is a refresher, not a full summary
-- Scale coverage to my position: early in a book, stick to the recent stretch; deep into it, first walk the whole arc so far in a few sentences (early events compressed to their consequences), then give the recent stretch the detail. At {reading_progress} I am re-entering everything read so far, not only the last chapter
+- Scale coverage to my position: early on, stick to the recent stretch; further in, first walk the whole arc so far in a few sentences (early events compressed to their consequences), then give the recent stretch the detail. At {reading_progress} I am re-entering everything read so far, not only the last chapter
 - If the reader has highlighted passages, note what they found notable
 - No spoilers beyond {reading_progress}
 
@@ -2124,7 +2124,7 @@ Guidelines:
 - Update the "Where I stopped" or "Current focus" section for the new position
 - Keep the same tone and style as the original recap
 - Maintain the appropriate structure (fiction vs non-fiction)
-- Keep total length concise - compress earlier content to its consequences as you go, but never drop it: however deep into the book, the recap still walks the whole arc so far in brief before the recent stretch gets the detail
+- Keep total length concise - compress earlier content to its consequences as you go, but never drop it: however far in, the recap still walks the whole arc so far in brief before the recent stretch gets the detail
 - If the reader has highlighted passages, note what they found notable
 
 CRITICAL: No spoilers beyond {reading_progress}.]],
@@ -2350,7 +2350,7 @@ Adapt to the work's nature:
         in_quick_actions = 8,     -- Appears in Quick Actions menu
         section_subject = true,
         part_wording = {
-            { whole = "Note: These are general questions for the complete work. If the reader is mid-book, they can ask for spoiler-free questions in the follow-up. ",
+            { whole = "Note: These are general questions for the complete work. If the reader is partway through, they can ask for spoiler-free questions in the follow-up. ",
               part = "Note: These are questions for the part named above alone. " },
         },
         -- User can mention reading progress in follow-up if needed
@@ -2378,7 +2378,7 @@ Adapt to content type:
 
 Use key terms and proper nouns in the work's original language where applicable. {conciseness_nudge}
 
-Note: These are general questions for the complete work. If the reader is mid-book, they can ask for spoiler-free questions in the follow-up. {hallucination_nudge}
+Note: These are general questions for the complete work. If the reader is partway through, they can ask for spoiler-free questions in the follow-up. {hallucination_nudge}
 
 {text_fallback_nudge}]],
         api_params = {

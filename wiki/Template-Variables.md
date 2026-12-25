@@ -8,7 +8,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 |---|---|---|---|
 | `{highlighted_text}` | Highlight | The selected text (on a picture you picked with [Select from Page](Select-from-Page), the picture itself) | |
 | `{user_input}` | Any | The text typed in the input dialog, placed where the placeholder sits (without it, typed text is appended after the prompt). Run without typed text, the placeholder is left in the prompt as written, so such an action belongs in the input dialog: its details screen offers no **+ Highlight Menu** or **+ Dict. Popup** button (the Highlight Menu and Dictionary Popup lists can still add it) | |
-| `{title}` | Book, Highlight | Book title; "this book" when [Book info](Privacy-and-Data#what-gets-sent) is None (a quoted `"{title}"` too) | |
+| `{title}` | Book, Highlight | Book title; "this text" when [Book info](Privacy-and-Data#what-gets-sent) is None (a quoted `"{title}"` too) | |
 | `{author}` | Book, Highlight | Book author; empty when Book info is None | |
 | `{author_clause}` | Book, Highlight | " by Author", or empty (always empty when Book info is None) | |
 | `{count}` | Library | Number of selected books | |
@@ -44,7 +44,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 | `{notebook}` | Book, Highlight | The book's KOAssistant notebook | Notebook |
 | `{notebook_section}` | Book, Highlight | The notebook with "My notebook entries:" | Notebook |
 | `{book_text}` | Book, Highlight (reading) | The book's text from the start to the current position | Book text |
-| `{book_text_section}` | Book, Highlight (reading) | The same with "Book content so far:" | Book text |
+| `{book_text_section}` | Book, Highlight (reading) | The same with "The text so far:" | Book text |
 | `{full_document}` | Book, Highlight (reading) | The whole document, start to end, whatever the position (only the section when a run is limited to one) | Book text |
 | `{full_document_section}` | Book, Highlight (reading) | The same with "Full document:" | Book text |
 | `{surrounding_context}` | Highlight (reading) | The text around the highlighted passage, extracted whenever the prompt carries this placeholder: as much as Settings → Highlight Settings → Surrounding Context sends (a sentence while that is on None), at most 2000 characters | |
@@ -66,7 +66,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 
 A section form carries its label and disappears when empty:
 
-- `{book_text_section}` → "Book content so far:" and the text, or nothing
+- `{book_text_section}` → "The text so far:" and the text, or nothing
 - `{full_document_section}` → "Full document:" and the text (for a run limited to a section, "Text of section "…":" instead), or nothing
 - `{context_section}` → "Word appears in this context:" and the text, or nothing
 - `{highlights_section}` → "My highlights so far:" and the highlights, or nothing
@@ -100,7 +100,7 @@ Reusable prompt fragments for any action:
 | `{conciseness_nudge}` | "Be direct and concise. Don't restate or over-elaborate." | always present |
 | `{hallucination_nudge}` | "If you don't recognize this or the content seems unclear, say so rather than guessing." (a web-aware form adds "search the web to verify" when web search is on) | always present |
 | `{text_fallback_nudge}` | "Note: No document text was provided. Use your knowledge of "{title}" to provide the best response you can. If you don't recognize this work, say so honestly rather than fabricating details." | only when the document text is empty; nothing when text is present |
-| `{spoiler_free_nudge}` | "The reader is currently at {reading_progress} of this book. IMPORTANT: Do not reveal…" with a known position, or "The reader has not finished this book. Do not reveal plot twists, endings…" without one | only while spoiler protection is active |
+| `{spoiler_free_nudge}` | "The reader is currently at {reading_progress} of this text. If it is a research paper, an article, a manual or a textbook, there is nothing in it to spoil: answer about all of it. For anything else this is IMPORTANT: Do not reveal…" with a known position, or the same with "The reader has not finished this text." and "Do not reveal plot twists, endings…" without one | only while spoiler protection is active |
 | `{quiz_instructions}` | the question count, difficulty and question types from the quiz settings (Settings → Reading & Library → Chapter Quiz, or the book's own Quiz settings), and the JSON shape to answer in | only in interactive-quiz actions such as Quiz; empty elsewhere |
 | `{highlight_analysis_nudge}` | an instruction to add a "reader_engagement" section to a JSON answer: what your highlights show about your interests, 3 to 5 notable ones and how they connect | only when highlights are present; no built-in action uses it any more, it is kept for custom actions |
 

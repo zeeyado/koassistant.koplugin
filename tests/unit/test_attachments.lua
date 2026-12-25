@@ -314,7 +314,7 @@ function T:runAll()
             { type = "file", filename = "notes.md", label = "notes.md", text = "file body" },
             { type = "note", label = "n", text = "remember this" },
         })
-        self:assert(msg:find("[Attached: the reader's own notebook for this book]", 1, true), "notebook frame")
+        self:assert(msg:find("[Attached: the reader's own notebook for this work]", 1, true), "notebook frame")
         self:assert(msg:find('[Attached: a saved AI artifact — "Summary" (about "Moby-Dick")]', 1, true), "artifact frame")
         self:assert(msg:find('conversation between the reader and the assistant — "Old chat"', 1, true), "chat frame")
         self:assert(msg:find("[Attached file: notes.md]", 1, true), "file frame")

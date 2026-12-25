@@ -15489,10 +15489,10 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     -- model's (B403; the Attach chip's wording).
     local framing, content_label
     if opts and opts.notebook then
-        framing = "(Note: The following is the reader's own notebook for this book: their notes and the excerpts they saved. It is not the book text.)"
+        framing = "(Note: The following is the reader's own notebook for this work: their notes and the excerpts they saved. It is not the work's own text.)"
         content_label = "Notebook content:"
     else
-        framing = "(Note: The following is a previously generated " .. (artifact_type_name or "artifact") .. " artifact for this book, not the book text itself.)"
+        framing = "(Note: The following is a previously generated " .. (artifact_type_name or "artifact") .. " artifact for this work, not the work's own text.)"
         content_label = "Artifact content:"
     end
     table.insert(parts, framing)

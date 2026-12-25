@@ -33,27 +33,29 @@ local function placeOf(ui, features)
     if ok and progress then return progress.formatted, progress.decimal end
 end
 
--- What the model is told the text is (untranslated, as every such label)
+-- What the model is told the text is (untranslated, as every such label; never
+-- "the book", since it can be a paper or a manual, B973). A text that a limit
+-- cut is never called whole.
 local function labelOf(pick, range, place, cut)
     if pick.kind == "to_position" or pick.kind == "full" and range.clamped then
-        return string.format("Text from the book, from the beginning to the reader's current position (%s):", place)
+        return string.format("Text from the beginning to the reader's current position (%s):", place)
     elseif pick.kind == "full" then
-        return cut and "Text from the book:" or "The whole text of the book:"
+        return cut and "Text from the work:" or "The whole text of the work:"
     elseif pick.kind == "from_section" then
-        return string.format('Text from the book, from the start of the section "%s" to the reader\'s current position (%s):',
+        return string.format('Text from the start of the section "%s" to the reader\'s current position (%s):',
             pick.title or "", place)
     elseif pick.kind == "range" then
         if range.clamped then
-            return string.format('Text from the book, from the section "%s" through "%s", trimmed to the reader\'s current position (%s):',
+            return string.format('Text from the section "%s" through "%s", trimmed to the reader\'s current position (%s):',
                 pick.from_title or "", pick.to_title or "", place)
         end
-        return string.format('Text from the book, from the section "%s" through "%s":',
+        return string.format('Text from the section "%s" through "%s":',
             pick.from_title or "", pick.to_title or "")
     elseif range.clamped then
-        return string.format('Text of the section "%s" from the book, trimmed to the reader\'s current position (%s):',
+        return string.format('Text of the section "%s", trimmed to the reader\'s current position (%s):',
             pick.title or "", place)
     end
-    return string.format('Text of the section "%s" from the book:', pick.title or "")
+    return string.format('Text of the section "%s":', pick.title or "")
 end
 
 --- What a pick is called in a list of ours, as its own row calls it.

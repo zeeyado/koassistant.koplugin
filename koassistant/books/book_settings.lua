@@ -5083,7 +5083,7 @@ end
 function BookSettings.showBookInfoPicker(opts)
     BookSettings.showLayeredPicker({
         title = _("Book info") .. "\n"
-            .. _("What the AI is told about the book with every request. None sends nothing that names it: no book line, and actions say \"this book\" instead of the title."),
+            .. _("What the AI is told about the book with every request. None sends nothing that names it: no line with its title, and actions say \"this text\" instead."),
         key = BookSettings.KEY_BOOK_INFO,
         options = BookSettings.BOOK_INFO_OPTIONS,
         global = function(f) return f.book_info_in_chat or "basic" end,

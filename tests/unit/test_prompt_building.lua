@@ -181,7 +181,7 @@ local function runMessageBuilderTests()
             context = "general",
             data = { book_text = "" },
         })
-        TestRunner:assertNotContains(result, "Book content so far:")
+        TestRunner:assertNotContains(result, "The text so far:")
         TestRunner:assertNotContains(result, "{book_text_section}")
         TestRunner:assertContains(result, "Here:  End.")
     end)
@@ -192,7 +192,7 @@ local function runMessageBuilderTests()
             context = "general",
             data = { book_text = "Sample book text." },
         })
-        TestRunner:assertContains(result, "Book content so far:")
+        TestRunner:assertContains(result, "The text so far:")
         TestRunner:assertContains(result, "Sample book text.")
     end)
 
@@ -574,7 +574,7 @@ local function runMessageBuilderTests()
             context = "general",
             data = { book_text = "Book content", highlights = "- Highlight" },
         })
-        TestRunner:assertContains(result, "Book content so far:")
+        TestRunner:assertContains(result, "The text so far:")
         TestRunner:assertContains(result, "My highlights so far:")
     end)
 
@@ -645,7 +645,7 @@ local function runTextFallbackNudgeTests()
             },
         })
         TestRunner:assertNotContains(result, "No document text was provided")
-        TestRunner:assertContains(result, "Book content so far:")
+        TestRunner:assertContains(result, "The text so far:")
     end)
 
     TestRunner:test("text_fallback_nudge includes title via late substitution", function()
@@ -2502,7 +2502,7 @@ local function runSubstituteVariablesTests()
     -- Section placeholders: present
     TestRunner:test("substituteVariables: {book_text_section} with data", function()
         local result = MessageBuilder.substituteVariables("{book_text_section}", { book_text = "Chapter 1 content" })
-        TestRunner:assertContains(result, "Book content so far:")
+        TestRunner:assertContains(result, "The text so far:")
         TestRunner:assertContains(result, "Chapter 1 content")
     end)
 

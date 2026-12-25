@@ -136,11 +136,18 @@ local function appendPositionLines(parts, data)
     end
 end
 
--- Book info None means none (B500): nothing in the prompt names the book. The
--- quoted form first, so 'About "{title}"' reads 'About this book'.
+-- What stands for a title that is held back or missing, in an action's own
+-- words: 'About "{title}"' reads 'About this text'. Never "this book": told so
+-- of a paper or a manual, a model answers that it knows no such book (B973).
+-- The quoted form first.
+local function unnamed(text)
+    text = replace_placeholder(text, '"{title}"', "this text")
+    return replace_placeholder(text, "{title}", "this text")
+end
+
+-- Book info None means none (B500): nothing in the prompt names the book
 local function neutralBookPlaceholders(text)
-    text = replace_placeholder(text, '"{title}"', "this book")
-    text = replace_placeholder(text, "{title}", "this book")
+    text = unnamed(text)
     text = replace_placeholder(text, "{author_clause}", "")
     text = replace_placeholder(text, "{author}", "")
     text = replace_placeholder(text, "{doi_clause}", "")
@@ -148,10 +155,15 @@ local function neutralBookPlaceholders(text)
 end
 
 --- THE line that names the work in a request's [Context]: every request's that
---- names one (an action's, a typed question's, a saved result's chat). A work
---- without a title in its metadata is named by its file name, AS a file name:
---- told the file name was the title, the model answered about whatever the name
---- resembled.
+--- names one (an action's, a typed question's, a saved result's chat). It says
+--- "Title", whatever is open: under "Book" a model answered about a paper, an
+--- article or a manual that this is no book, or that it knows none of that name
+--- (measured, B973: docs/work_kind_plan.md 7). A work without a title in its
+--- metadata is named by its file name, AS a file name: told the file name was
+--- the title, the model answered about whatever the name resembled.
+--- Read back by koassistant/chat/notebook.lua (saveChat) and
+--- koassistant/request/message_history.lua (createResultText), in this form and
+--- the one before ("Book: ...").
 --- @param work table { title, author, title_from_filename }
 --- @param level string the Book info level: "title" leaves the author out (at
 ---   "none" the caller writes no line)
@@ -160,10 +172,10 @@ end
 function MessageBuilder.nameLine(work, level, about_passage)
     local line
     if work.title_from_filename then
-        line = string.format(about_passage and 'From a book with no title in its metadata (file name "%s")'
-            or 'Book: no title in its metadata (file name "%s", not the title)', work.title or "")
+        line = string.format(about_passage and 'From a text with no title in its metadata (file name "%s")'
+            or 'Title: none in its metadata (file name "%s", not the title)', work.title or "")
     else
-        line = string.format(about_passage and 'From "%s"' or 'Book: "%s"', work.title or "Unknown")
+        line = string.format(about_passage and 'From "%s"' or 'Title: "%s"', work.title or "Unknown")
     end
     if level ~= "title" and work.author and work.author ~= "" then
         line = line .. " by " .. work.author
@@ -312,10 +324,10 @@ function MessageBuilder.build(params)
     -- Section-aware placeholders: include label when content exists, empty string when not
     -- Use replace_placeholder (find+sub) instead of gsub to avoid escaping issues with long content
 
-    -- {book_text_section} - includes "Book content so far:\n" label
+    -- {book_text_section} - includes "The text so far:\n" label
     local book_text_section = ""
     if data.book_text and data.book_text ~= "" then
-        book_text_section = "Book content so far:\n" .. data.book_text
+        book_text_section = "The text so far:\n" .. data.book_text
     end
     if logger then
         logger.dbg("MessageBuilder: book_text_section len=", #book_text_section)
@@ -392,7 +404,7 @@ function MessageBuilder.build(params)
         -- D3 smart retrieval (tools_ux_plan.md §4): data.full_document carries the gather
         -- bundle injected by handlePredefinedPrompt, not extracted text. Label it honestly
         -- so the model knows it has targeted excerpts, not the whole document.
-        document_context_section = "Passages retrieved from the book (targeted lookups, not the full text):\n"
+        document_context_section = "Passages retrieved from the text (targeted lookups, not the whole of it):\n"
             .. data.full_document
     end
     -- "ai_knowledge" or missing data (incl. a zero-gather smart retrieval): remains empty
@@ -688,7 +700,7 @@ function MessageBuilder.build(params)
     elseif context == "book" or context == "file_browser" then
         -- Book context: add book info and substitute template variables
         -- Book-info level gates the generic auto-block (per-book "Book info" setting); "none"
-        -- skips it, and the action's own {title}/{author} placeholders read "this book" then.
+        -- skips it, and the action's own {title}/{author} placeholders read "this text" then.
         local book_info_level = data._book_info_level or "basic"
         if data.book_metadata then
             local metadata = data.book_metadata
@@ -704,12 +716,9 @@ function MessageBuilder.build(params)
                 logger.dbg("MessageBuilder: BOOK CONTEXT - substituting {title}, book info level", book_info_level)
             end
             if book_info_level == "none" then user_prompt = neutralBookPlaceholders(user_prompt) end
-            -- A file name standing in for the title reads "this book" in the
+            -- A file name standing in for the title reads "this text" in the
             -- action's own words (the context line above names the file)
-            if metadata.title_from_filename then
-                user_prompt = replace_placeholder(user_prompt, '"{title}"', "this book")
-                user_prompt = replace_placeholder(user_prompt, "{title}", "this book")
-            end
+            if metadata.title_from_filename then user_prompt = unnamed(user_prompt) end
             -- Title only (B500): the author stays out of the prompt as it stays
             -- out of the context line above (the sweep of 2026-11-06)
             local author = book_info_level ~= "title" and metadata.author or ""
@@ -791,14 +800,11 @@ function MessageBuilder.build(params)
         -- Support template variables using replace_placeholder (avoids gsub escaping issues)
         -- Resolved whether or not a title is known: a prompt carrying {doi_clause}
         -- without a title placeholder, or a selection made in a chat window, used
-        -- to send these as written (B465). Book info None: "this book" (B500).
+        -- to send these as written (B465). Book info None: "this text" (B500).
         if (data._book_info_level or "basic") == "none" then
             user_prompt = neutralBookPlaceholders(user_prompt)
         end
-        if data.book_title_from_filename then
-            user_prompt = replace_placeholder(user_prompt, '"{title}"', "this book")
-            user_prompt = replace_placeholder(user_prompt, "{title}", "this book")
-        end
+        if data.book_title_from_filename then user_prompt = unnamed(user_prompt) end
         -- Title only: no author (the context line above has none either)
         local hl_author = (data._book_info_level or "basic") ~= "title" and data.book_author or nil
         user_prompt = replace_placeholder(user_prompt, "{title}", data.book_title or "", true)
@@ -894,7 +900,7 @@ function MessageBuilder.substituteVariables(prompt_text, data)
     -- Section-aware placeholders: include label when content exists, empty string when not
     local book_text_section = ""
     if data.book_text and data.book_text ~= "" then
-        book_text_section = "Book content so far:\n" .. data.book_text
+        book_text_section = "The text so far:\n" .. data.book_text
     end
     result = replace_placeholder(result, "{book_text_section}", book_text_section)
 
