@@ -1597,6 +1597,9 @@ function AskGPT:initSettings()
       _koa_mark_same_name_migrated = true,
       -- The limits on a book's text that earlier releases shipped (B1058), the same way
       _old_text_limits_migrated = true,
+      -- No wizard has run here yet: the welcome comes also where a key stands
+      -- in apikeys.lua already (SetupWizard.faceFor; its last step clears it)
+      _wizard_new_install = true,
     }
     if user_config_loaded then
       for k, v in pairs(config_file_defaults.features) do
@@ -5521,7 +5524,9 @@ end
 -- @param append boolean: optional, Save ADDS a key to the GUI list instead of replacing
 --        the stored value (the key manager's "Add API key..." row; Clear is hidden —
 --        per-key deletion lives in the manager)
-function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change, append, on_cancel)
+-- @param quiet boolean: optional, no notice after Save: on_change gets its words and the
+--        caller says them (the wizard, whose next window would stand under the notice)
+function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change, append, on_cancel, quiet)
   local self_ref = self
   display_name = display_name or provider:gsub("^%l", string.upper)
   local features = self.settings:readSetting("features") or {}
@@ -5543,6 +5548,14 @@ function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change
     hint_text = _("Optional - leave empty for local servers")
   else
     hint_text = _("Enter API key...")
+  end
+  -- Where a key comes from, and the way that spares typing it: the two things
+  -- a new reader cannot know (B1063). A provider with no address of its own
+  -- here (Ollama, a custom one) gets neither.
+  local address = require("koassistant.request.model_lists").keyAddress(provider, features)
+  if address then
+    hint_text = hint_text .. "\n\n" .. T(_("Where to get one: %1"), address)
+      .. "\n\n" .. _("Long to type? With a computer you can put it in a file instead: apikeys.lua.sample in koreader/plugins/koassistant.koplugin says how.")
   end
   -- KOReader's selection starts at the start of the letters and digits under
   -- the finger, and a dot, dash or underscore ends them: a key copied in a
@@ -5644,11 +5657,13 @@ function AskGPT:showApiKeyDialog(provider, display_name, key_optional, on_change
               self_ref.settings:flush()
               self_ref:updateConfigFromSettings()
               UIManager:close(input_dialog)
-              UIManager:show(InfoMessage:new{
-                text = message,
-                timeout = 2,
-              })
-              if on_change then on_change() end
+              if not quiet then
+                UIManager:show(InfoMessage:new{
+                  text = message,
+                  timeout = 2,
+                })
+              end
+              if on_change then on_change(message) end
             else
               UIManager:close(input_dialog)
               if on_cancel then on_cancel() end
@@ -24327,7 +24342,8 @@ local function privacyPresetSummary(self, before, after, preset)
   return table.concat(lines, "\n")
 end
 
-local function applyPrivacyPreset(self, preset, touchmenu_instance, timeout)
+-- quiet: no popup after it (the caller says what is worth saying)
+local function applyPrivacyPreset(self, preset, touchmenu_instance, quiet)
   local f = self.settings:readSetting("features") or {}
   local before = {}
   for k, v in pairs(f) do before[k] = v end
@@ -24342,7 +24358,8 @@ local function applyPrivacyPreset(self, preset, touchmenu_instance, timeout)
   if touchmenu_instance then
     touchmenu_instance:updateItems()
   end
-  UIManager:show(InfoMessage:new{ text = privacyPresetSummary(self, before, f, preset), timeout = timeout })
+  if quiet then return end
+  UIManager:show(InfoMessage:new{ text = privacyPresetSummary(self, before, f, preset) })
 end
 
 -- The preset row's picker (Settings → Privacy & Data → Preset: <name>): the
@@ -24360,7 +24377,7 @@ function AskGPT:showPrivacyPresetPicker(touchmenu_instance)
       text = (current == preset and "● " or "○ ") .. DataAccess.presetLabel(preset),
       callback = function()
         UIManager:close(dialog)
-        applyPrivacyPreset(self, preset, touchmenu_instance, nil)
+        applyPrivacyPreset(self, preset, touchmenu_instance)
       end,
     }}
   end
@@ -24375,18 +24392,10 @@ function AskGPT:showPrivacyPresetPicker(touchmenu_instance)
   UIManager:show(dialog)
 end
 
--- The presets by name, for the Setup Wizard's privacy step (a short popup:
--- the wizard's next step follows)
-function AskGPT:applyPrivacyPresetDefault(touchmenu_instance)
-  applyPrivacyPreset(self, "default", touchmenu_instance, 3)
-end
-
-function AskGPT:applyPrivacyPresetMinimal(touchmenu_instance)
-  applyPrivacyPreset(self, "minimal", touchmenu_instance, 3)
-end
-
-function AskGPT:applyPrivacyPresetFull(touchmenu_instance)
-  applyPrivacyPreset(self, "full", touchmenu_instance, 3)
+-- A preset ("default", "full" or "minimal") for the Setup Wizard's privacy
+-- step: its next question would cover the popup, and its summary names the pick
+function AskGPT:applyPrivacyPresetQuietly(preset)
+  applyPrivacyPreset(self, preset, nil, true)
 end
 
 -- The per-book values, spelled out (schema privacy tip row)

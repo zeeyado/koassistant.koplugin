@@ -84,14 +84,22 @@ TestRunner:test("every Quick Actions utility names a method of the plugin", func
     assert(missing == "", "utilities naming no method: " .. missing)
 end)
 
-TestRunner:test("the Setup Wizard's privacy presets name methods of the plugin", function()
-    local names = {}
-    for name in source("koassistant/ui/setup_wizard.lua"):gmatch('applyPreset%(%s*"([%w_]+)"') do
-        names[#names + 1] = { name = name, where = "wizard preset" }
+TestRunner:test("the Setup Wizard's privacy answers are presets the plugin knows, applied by a method it has", function()
+    local Gates = require("koassistant.request.privacy_gates")
+    local wizard = source("koassistant/ui/setup_wizard.lua")
+    local walked, unknown = 0, {}
+    for preset in wizard:gmatch('applyPreset%(%s*"([%w_]+)"') do
+        walked = walked + 1
+        local f = {}
+        Gates.applyPreset(f, preset)
+        if Gates.presetOf(f) ~= preset then unknown[#unknown + 1] = preset end
     end
-    assert(#names >= 3, "presets walked: " .. #names)
-    local missing = missingOf(names)
-    assert(missing == "", "presets naming no method: " .. missing)
+    assert(walked >= 3, "presets walked: " .. walked)
+    assert(#unknown == 0, "presets the plugin does not know: " .. table.concat(unknown, "; "))
+    local method = wizard:match("plugin:(applyPrivacyPreset[%w_]*)%(preset%)")
+    assert(method, "the wizard hands the preset to a method")
+    local missing = missingOf({ { name = method, where = "wizard preset" } })
+    assert(missing == "", "a preset's method that is not there: " .. missing)
 end)
 
 TestRunner:test("every Dispatcher event registered in main.lua has its handler", function()

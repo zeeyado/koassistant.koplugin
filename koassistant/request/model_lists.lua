@@ -5,7 +5,7 @@
 -- Structure:
 --   ModelLists[provider] = array of model IDs (for backward compat & dropdowns)
 --   ModelLists._tiers = tier -> provider -> model_id mappings
---   ModelLists._docs = provider documentation URLs for update checking
+--   ModelLists._docs = provider documentation URLs for update checking, and where a key is made
 
 local ModelLists = {
     ---------------------------------------------------------------------------
@@ -1210,13 +1210,17 @@ local ModelLists = {
     -- Always verify model strings against the provider's own API/docs.
     ---------------------------------------------------------------------------
 
+    -- keys = where a reader makes the API key (ModelLists.keyAddress: the key box
+    -- names it); keys_china = the same for the China setting of its Region
     _docs = {
         anthropic = {
+            keys = "https://console.anthropic.com/",
             api_list = "https://api.anthropic.com/v1/models",
             docs = "https://docs.anthropic.com/en/docs/about-claude/models",
             curl = "curl https://api.anthropic.com/v1/models -H 'anthropic-version: 2023-06-01' -H 'x-api-key: $ANTHROPIC_API_KEY'",
         },
         openai = {
+            keys = "https://platform.openai.com/",
             api_list = "https://api.openai.com/v1/models",
             docs = "https://platform.openai.com/docs/models",
             curl = "curl https://api.openai.com/v1/models -H 'Authorization: Bearer ***'",
@@ -1225,74 +1229,93 @@ local ModelLists = {
             docs = "https://auth.openai.com/codex/device",
         },
         deepseek = {
+            keys = "https://platform.deepseek.com/",
             api_list = "https://api.deepseek.com/v1/models",
             docs = "https://api-docs.deepseek.com/quick_start/pricing",
         },
         gemini = {
+            keys = "https://aistudio.google.com/",
             api_list = "https://generativelanguage.googleapis.com/v1beta/models",
             docs = "https://ai.google.dev/gemini-api/docs/models/gemini",
             curl = "curl 'https://generativelanguage.googleapis.com/v1beta/models?key=$GEMINI_API_KEY'",
         },
         groq = {
+            keys = "https://console.groq.com/",
             api_list = "https://api.groq.com/openai/v1/models",
             docs = "https://console.groq.com/docs/models",
         },
         mistral = {
+            keys = "https://console.mistral.ai/",
             api_list = "https://api.mistral.ai/v1/models",
             docs = "https://docs.mistral.ai/getting-started/models/models_overview/",
         },
         xai = {
+            keys = "https://console.x.ai/",
             api_list = "https://api.x.ai/v1/models",
             docs = "https://docs.x.ai/docs/models",
         },
         openrouter = {
+            keys = "https://openrouter.ai/",
             api_list = "https://openrouter.ai/api/v1/models",
             docs = "https://openrouter.ai/models",
         },
         bedrock = {
+            keys = "https://console.aws.amazon.com/bedrock/",
             -- The default region's control plane; main.lua's Fetch models builds
             -- the URL for the region setting through the handler (needs the key)
             api_list = "https://bedrock.us-east-1.amazonaws.com/foundation-models?byOutputModality=TEXT&byInferenceType=ON_DEMAND",
             docs = "https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html",
         },
         requesty = {
+            keys = "https://app.requesty.ai/",
             api_list = "https://router.requesty.ai/v1/models",
             docs = "https://requesty.ai/",
         },
         qwen = {
+            keys = "https://modelstudio.console.alibabacloud.com/",
+            keys_china = "https://dashscope.console.aliyun.com/",
             api_list = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models",  -- international
             docs = "https://help.aliyun.com/zh/model-studio/getting-started/models",
         },
         kimi = {
+            keys = "https://platform.kimi.ai/",
+            keys_china = "https://platform.moonshot.cn/",
             api_list = "https://api.moonshot.ai/v1/models",  -- international
             docs = "https://platform.moonshot.cn/docs/intro",
             -- International platform: platform.kimi.ai (separate accounts,
             -- region-locked keys — see features.kimi_region)
         },
         together = {
+            keys = "https://api.together.xyz/",
             api_list = "https://api.together.xyz/v1/models",
             docs = "https://docs.together.ai/docs/inference-models",
         },
         fireworks = {
+            keys = "https://fireworks.ai/",
             api_list = "https://api.fireworks.ai/inference/v1/models",
             docs = "https://docs.fireworks.ai/getting-started/quickstart",
         },
         sambanova = {
+            keys = "https://cloud.sambanova.ai/",
             api_list = "https://api.sambanova.ai/v1/models",
             docs = "https://community.sambanova.ai/t/supported-models/193",
         },
         cohere = {
+            keys = "https://dashboard.cohere.com/",
             api_list = "https://api.cohere.com/v1/models",
             docs = "https://docs.cohere.com/docs/models",
         },
         doubao = {
+            keys = "https://console.volcengine.com/",
             docs = "https://www.volcengine.com/docs/82379/1263482",
         },
         perplexity = {
+            keys = "https://www.perplexity.ai/settings/api",
             api_list = "https://api.perplexity.ai/v1/models",  -- direct models only, no presets
             docs = "https://docs.perplexity.ai/docs/agent-api/models",
         },
         zai = {
+            keys = "https://z.ai/manage-apikey/apikey-list",
             api_list = "https://api.z.ai/api/paas/v4/models",
             docs = "https://docs.z.ai/api-reference/llm/chat-completion",
         },
@@ -1303,60 +1326,78 @@ local ModelLists = {
         },
         -- Community set (M1): list endpoints derived from the chat URL, unprobed
         cerebras = {
+            keys = "https://cloud.cerebras.ai/",
             api_list = "https://api.cerebras.ai/v1/models",
             docs = "https://inference-docs.cerebras.ai/",
         },
         minimax = {
+            keys = "https://platform.minimax.io/",
             api_list = "https://api.minimax.io/v1/models",
             docs = "https://platform.minimax.io/docs/",
         },
         deepinfra = {
+            keys = "https://deepinfra.com/dash/api_keys",
             api_list = "https://api.deepinfra.com/v1/openai/models",
             docs = "https://deepinfra.com/docs/",
         },
         novita = {
+            keys = "https://novita.ai/",
             api_list = "https://api.novita.ai/openai/models",
             docs = "https://novita.ai/docs/",
         },
         hyperbolic = {
+            keys = "https://app.hyperbolic.ai/",
             api_list = "https://api.hyperbolic.ai/inference/v1/models",
             docs = "https://hyperbolic.ai/docs/inference/overview",
         },
         nvidia = {
+            keys = "https://build.nvidia.com/",
             api_list = "https://integrate.api.nvidia.com/v1/models",
             docs = "https://build.nvidia.com/",
         },
         nebius = {
+            keys = "https://studio.nebius.com/",
             api_list = "https://api.studio.nebius.com/v1/models",
             docs = "https://docs.studio.nebius.com/",
         },
         chutes = {
+            keys = "https://chutes.ai/",
             api_list = "https://llm.chutes.ai/v1/models",
             docs = "https://chutes.ai/",
         },
         featherless = {
+            keys = "https://featherless.ai/",
             api_list = "https://api.featherless.ai/v1/models",
             docs = "https://featherless.ai/docs/",
         },
         vercel = {
+            keys = "https://vercel.com/",
             api_list = "https://ai-gateway.vercel.sh/v1/models",
             docs = "https://vercel.com/docs/ai-gateway",
         },
         nanogpt = {
+            keys = "https://nano-gpt.com/api",
             api_list = "https://api.nano-gpt.com/api/v1/models",   -- public
             docs = "https://docs.nano-gpt.com/",
         },
         opencode = {
+            keys = "https://opencode.ai/auth",
             api_list = "https://opencode.ai/zen/v1/models",   -- public
             docs = "https://opencode.ai/docs/zen/",
         },
         opencode_go = {
+            keys = "https://opencode.ai/auth",
             api_list = "https://opencode.ai/zen/go/v1/models",   -- public
             docs = "https://opencode.ai/docs/go/",
         },
         a2agent = {
+            keys = "https://a2agent.me/",
             api_list = "https://api.a2agent.me/v1/models",   -- public
             docs = "https://docs.a2agent.me",
+        },
+        -- Images only, no chat provider (isImageOnly)
+        replicate = {
+            keys = "https://replicate.com/",
         },
     },
 
@@ -1706,6 +1747,19 @@ end
 -- @return table|nil - {api_list, docs, curl, ...}
 function ModelLists.getDocs(provider)
     return ModelLists._docs[provider]
+end
+
+--- Where a reader makes this provider's API key, as somebody types it into a
+--- phone's browser ("console.anthropic.com"); nil for a provider without one
+--- (Ollama, the OpenAI Subscription, a custom one). Pure.
+--- @param provider string
+--- @param features table|nil the settings: Qwen's and Kimi's keys belong to a region
+function ModelLists.keyAddress(provider, features)
+    local docs = ModelLists._docs[provider]
+    if not docs then return nil end
+    local region = type(features) == "table" and features[provider .. "_region"]
+    local url = region == "china" and docs.keys_china or docs.keys
+    return url and (url:gsub("^https?://", ""):gsub("^www%.", ""):gsub("/$", "")) or nil
 end
 
 --- The id that replaces a model the provider no longer serves (_retired).

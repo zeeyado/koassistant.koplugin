@@ -321,6 +321,76 @@ TestRunner:test("faceFor: fresh, the update check once per listed release, else 
     TestRunner:assertEqual(#(SetupWizard.UPDATE_STEPS["0.24.0"] or {}), 3, "this release lists three steps")
 end)
 
+-- B1063: a reader who put a key into apikeys.lua before the first start was
+-- told that KOAssistant "was updated", and never saw the welcome
+TestRunner:test("faceFor: a new install gets the welcome with a key in the file too, until a wizard has run there", function()
+    local steps = { ["0.24.0"] = { "privacy" } }
+    TestRunner:assertEqual(SetupWizard.faceFor(false, true, nil, "0.24.0", steps, nil, true), "fresh", "new, its key in the file")
+    TestRunner:assertEqual(SetupWizard.faceFor(false, false, nil, "0.24.0", steps, nil, true), "fresh", "new, no key")
+    TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.24.0", "0.24.0", steps, nil, true), "none", "the wizard has run")
+    TestRunner:assertEqual(SetupWizard.faceFor(false, true, nil, "0.24.0", steps, nil, false), "update",
+        "an install from before the mark, set up without a wizard: as before")
+end)
+
+TestRunner:test("tryLine: what to do first, by what there is", function()
+    local none, book, files = SetupWizard.tryLine(false, true), SetupWizard.tryLine(true, true), SetupWizard.tryLine(true, false)
+    TestRunner:assertTrue(none:find("Nothing answers yet: connect an AI provider", 1, true) == 1, none)
+    TestRunner:assertEqual(SetupWizard.tryLine(false, false), none, "no provider: the same in a book and out of it")
+    TestRunner:assertTrue(book:find("on the page", 1, true) ~= nil and book:find("open a book", 1, true) == nil, book)
+    TestRunner:assertTrue(files:find("open a book", 1, true) ~= nil, files)
+    for _i, line in ipairs({ none, book, files }) do
+        TestRunner:assertTrue(line:find("\u{2014}", 1, true) == nil, "no em dash")
+    end
+end)
+
+-- Where a key is made (ModelLists.keyAddress): the key box names it, and
+-- apikeys.lua.sample says the same to a reader at a computer
+TestRunner:test("keyAddress: every provider that takes a key has one, as it is typed, and the sample file names the same", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local f = assert(io.open(PLUGIN_DIR .. "/apikeys.lua.sample", "r"))
+    local sample = f:read("*a")
+    f:close()
+    -- the sample's addresses: the first "Get from:" above each provider's line
+    local from, pending = {}, nil
+    for line in sample:gmatch("[^\n]*") do
+        local url = line:match("Get from: (https://%S+)")
+        if url and not pending then pending = url end
+        local id = line:match('^%s+([%w_]+) = "YOUR_') or line:match('^%s+%-%-%s*([%w_]+) = "YOUR_')
+        if id then
+            from[id] = pending
+            pending = nil
+        end
+    end
+    local KEYLESS = { ollama = true, openai_codex = true }
+    local missing, differ, seen = {}, {}, 0
+    for _i, id in ipairs(ModelLists.getAllProviders()) do
+        local address = ModelLists.keyAddress(id)
+        if KEYLESS[id] then
+            TestRunner:assertEqual(address, nil, id .. " takes no key")
+        elseif not address then
+            missing[#missing + 1] = id
+        else
+            seen = seen + 1
+            TestRunner:assertTrue(address:find("://", 1, true) == nil and address:sub(-1) ~= "/" and address:sub(1, 4) ~= "www.",
+                id .. ": as a reader types it: " .. address)
+            if from[id] then
+                local plain = from[id]:gsub("^https://", ""):gsub("^www%.", ""):gsub("/$", "")
+                if plain ~= address then differ[#differ + 1] = id .. " (" .. address .. ", the sample says " .. plain .. ")" end
+            end
+        end
+    end
+    TestRunner:assertEqual(table.concat(missing, ", "), "", "providers whose key box names no address")
+    TestRunner:assertEqual(table.concat(differ, ", "), "", "providers the sample sends elsewhere")
+    TestRunner:assertTrue(seen >= 30, seen .. " providers read")
+    -- a key that only draws pictures has its place too, a provider of the reader's own has none
+    TestRunner:assertEqual(ModelLists.keyAddress("replicate"), "replicate.com")
+    TestRunner:assertEqual(ModelLists.keyAddress("custom_mine"), nil)
+    -- a key belongs to the region it was made in
+    TestRunner:assertEqual(ModelLists.keyAddress("kimi", { kimi_region = "china" }), "platform.moonshot.cn")
+    TestRunner:assertEqual(ModelLists.keyAddress("qwen", { qwen_region = "china" }), "dashscope.console.aliyun.com")
+    TestRunner:assertEqual(ModelLists.keyAddress("qwen", { qwen_region = "international" }), ModelLists.keyAddress("qwen"))
+end)
+
 -- B947: the update check of v0.24.0 never reached a reader who went from
 -- v0.23 to v0.24.1 or v0.25.0, and a point release after v0.26.0 would have
 -- shown no note to everyone coming from v0.25.0: only the installed version's
@@ -375,6 +445,20 @@ TestRunner:test("shouldRun: the update check runs the listed steps forced and th
     TestRunner:assertTrue(run and forced, "a forced chain")
     run, forced = SetupWizard.shouldRun("privacy", {}, true)
     TestRunner:assertTrue(run and not forced, "the fresh chain: the step decides")
+end)
+
+TestRunner:test("shouldRun: button marks and text selection wait until a reader has met what they are about", function()
+    for _i, key in ipairs({ "marks", "selection" }) do
+        TestRunner:assertFalse(SetupWizard.shouldRun(key, {}, false), key .. ": not in the first setup")
+        local run, forced = SetupWizard.shouldRun(key, { force = true }, false)
+        TestRunner:assertTrue(run and forced, key .. ": Run everything asks it")
+        run, forced = SetupWizard.shouldRun(key, { update = true, only = {} }, false)
+        TestRunner:assertTrue(run and not forced, key .. ": a later update check asks what is not set")
+        TestRunner:assertFalse(SetupWizard.shouldRun(key, { update = true, only = {} }, true), key .. ": once")
+    end
+    for _i, key in ipairs({ "provider", "privacy", "language", "dictionary", "gestures", "icons" }) do
+        TestRunner:assertTrue(SetupWizard.shouldRun(key, {}, false), key .. ": one of the six")
+    end
 end)
 
 --=== the Emoji Font row (B397) ===--
@@ -466,7 +550,7 @@ TestRunner:test("marks: the step sits in the chain, the topic menu, the probes a
     local n = select(2, src:gsub('key = "marks"', ""))
     TestRunner:assertEqual(n, 2, "CHAIN and the topic menu list the step")
     TestRunner:assertTrue(src:find("marks = true", 1, true) ~= nil, "PROBED lists it")
-    TestRunner:assertTrue(src:find('"icons", "marks", "selection", "dictionary", "gestures"', 1, true) ~= nil, "the probe inspector lists it")
+    TestRunner:assertTrue(src:find('"dictionary", "selection", "marks", "gestures", "icons"', 1, true) ~= nil, "the probe inspector lists it")
     TestRunner:assertTrue(src:find('elseif name == "marks" then', 1, true) ~= nil, "probeRaw answers it")
 end)
 

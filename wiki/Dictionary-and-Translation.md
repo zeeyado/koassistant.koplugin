@@ -16,7 +16,7 @@ A word you cannot select, on a scanned page or in a PDF whose text comes out as 
 > **Tip:** for the best results, duplicate a built-in dictionary action and tailor it to your language pair, give it a light model (for example Haiku) for speed, and make it your bypass action for one-tap lookups. See [Custom dictionary actions](#custom-dictionary-actions).
 
 - **No AI buttons in KOReader's dictionary popup:** turn off **Settings → Menus & Buttons → Show AI buttons**.
-- **Copy and Translate for text in dictionary results:** turn on **Settings → Menus & Buttons → Enhance text selection** (it applies to the next window you open; the Setup Wizard asks about it once). In KOReader's dictionary, Wikipedia, footnote popups and other viewers, a single word then opens the dictionary, and selecting several words, or long-pressing one word, opens a popup with Copy, Dictionary, Translate and your quick actions ([Chat Windows](Chat-Windows#selecting-text-in-a-window)).
+- **Copy and Translate for text in dictionary results:** turn on **Settings → Menus & Buttons → Enhance text selection** (it applies to the next window you open). In KOReader's dictionary, Wikipedia, footnote popups and other viewers, a single word then opens the dictionary, and selecting several words, or long-pressing one word, opens a popup with Copy, Dictionary, Translate and your quick actions ([Chat Windows](Chat-Windows#selecting-text-in-a-window)).
 
 ### X-Ray entries come first
 
@@ -348,7 +348,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 
 ## KOReader's dictionary in the Minimal Popup
 
-**Settings → Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup** (off by default; the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks about it once; the same switch is in **Settings → Minimal Popup**, and on the panel that opens when you hold the **Dictionary** tile of Quick Settings, as **KOReader's Dictionary in the Popup**) shows the definitions of the dictionaries you installed in KOReader in the [Minimal Popup](Chat-Windows#minimal-popup), beside the word you held, in place of KOReader's dictionary window. No AI is used and nothing is sent.
+**Settings → Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup** (off by default; the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks once what a long press on a word should bring up, and this is one of its answers; the same switch is in **Settings → Minimal Popup**, and on the panel that opens when you hold the **Dictionary** tile of Quick Settings, as **KOReader's Dictionary in the Popup**) shows the definitions of the dictionaries you installed in KOReader in the [Minimal Popup](Chat-Windows#minimal-popup), beside the word you held, in place of KOReader's dictionary window. No AI is used and nothing is sent.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif" width="360" alt="A rare word is held and the definition of KOReader's own dictionary appears in the small popup beside it"></a><br>
 <sub>KOAssistant 0.27.0</sub>

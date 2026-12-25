@@ -1,5 +1,6 @@
 -- Sample API keys file
 -- Rename this file to apikeys.lua and replace the placeholders with your actual API keys
+-- (you can leave the ones you do not use as they are), then restart KOReader.
 --
 -- This is one of three user-configurable files:
 -- 1. apikeys.lua - API credentials for AI providers (this file)
@@ -67,11 +68,11 @@ return {
 
     -- Amazon Bedrock API key (a Bedrock API key, not an AWS access key; the
     -- region is a setting: Settings > Advanced > Provider Settings)
-    -- Get from: https://console.aws.amazon.com/bedrock/home#/api-keys
+    -- Get from: https://console.aws.amazon.com/bedrock/ (API keys)
     bedrock = "YOUR_BEDROCK_API_KEY",
 
     -- Requesty API key (OpenAI-compatible model router)
-    -- Get from: https://app.requesty.ai/api-keys
+    -- Get from: https://app.requesty.ai/
     requesty = "YOUR_REQUESTY_API_KEY",
 
     -- A2Agent API key (gateway to DeepSeek, GLM, Kimi, Qwen and MiniMax)
@@ -83,7 +84,10 @@ return {
     nanogpt = "YOUR_NANOGPT_API_KEY",
 
     -- Qwen/DashScope API key (Alibaba)
-    -- Get from: https://dashscope.console.aliyun.com/
+    -- Get from: https://modelstudio.console.alibabacloud.com/ (International, the default)
+    --       or: https://dashscope.console.aliyun.com/ (China)
+    -- Keys are NOT interchangeable between regions: pick the matching one in
+    -- Settings > Advanced > Provider Settings > Qwen Region.
     qwen = "YOUR_QWEN_API_KEY",
 
     -- Kimi/Moonshot API key

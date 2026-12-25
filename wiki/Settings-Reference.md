@@ -41,7 +41,7 @@ A row's type: **toggle** (on or off), **choice** (a list of values), **number**,
 | Groups | action |  |  |  | [Book Groups and Series](Book-Groups-and-Series) |
 | Search Settings | action | Find a setting by a word of its name. The results say where each one is and can take you there. Opened from KOReader's Tools menu, the search covers KOReader's own menus too. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
 | Gestures | action | Every KOAssistant gesture action with the gestures it has now. Tap one to give it any KOReader gesture (a gesture in use shows what holds it and can be replaced) or to remove one. Changes apply at once while KOReader's gesture plugin is loaded. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
-| Setup Wizard | action | Re-run any part of the setup: the provider, privacy, your language, the emoji icons and their font, the (KOA) mark on the plugin's buttons, text selection in KOReader's windows, where KOReader's dictionary shows, the panels' gestures. Each topic shows whether it is set up. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
+| Setup Wizard | action | Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows whether it is set up. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
 | About KOAssistant | action |  |  |  | [Backups and Updates](Backups-and-Updates) |
 | Auto-check for updates on startup | toggle |  | On |  | [Backups and Updates](Backups-and-Updates) |
 | Check for Updates | action |  |  |  | [Backups and Updates](Backups-and-Updates) |

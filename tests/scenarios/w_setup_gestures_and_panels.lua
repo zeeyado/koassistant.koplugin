@@ -36,8 +36,18 @@ S.note("slot picker:", table.concat(S.texts(), " | "))
 S.wiki("shortcut-slot-picker.png")
 S.closeAll()
 
--- The Setup Wizard's icons step (the emoji display test) and gestures step
+-- The Setup Wizard's question about a long press on a word (a home of the tests
+-- holds no dictionary of KOReader's: it is told that there is one), its icons
+-- step (the emoji display test) and its gestures step
 local SetupWizard = require("koassistant.ui.setup_wizard")
+local dictionariesInUse = SetupWizard.dictionariesInUse
+SetupWizard.dictionariesInUse = function() return 1 end
+SetupWizard.stepDictionary(S.plugin, { force = true, results = {} }, function() end)
+S.settle()
+S.note("long press on a word:", table.concat(S.texts(), " | "))
+S.wiki("setup-wizard-word.png")
+S.closeAll()
+SetupWizard.dictionariesInUse = dictionariesInUse
 SetupWizard.stepIcons(S.plugin, { force = true, results = {} }, function() end)
 S.settle()
 S.note("icons step:", table.concat(S.texts(), " | "))

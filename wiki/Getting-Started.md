@@ -41,7 +41,7 @@ koreader
 
 KOReader loads plugins when it starts, so restart it once. KOAssistant's menu is then the first row of KOReader's Tools menu: **Tools → KOAssistant**. In this wiki, "Settings" means this menu, so **Settings → API Keys & Auth** is the API Keys & Auth row of Tools → KOAssistant. To find a row by a word of its name, use **Settings → Search Settings**.
 
-The first time you open KOAssistant (its menu, or one of its actions), the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) walks you through a provider, privacy, language, the emoji icons, the (KOA) mark on its buttons, text selection in KOReader's windows, where KOReader's dictionary shows and the panels' gestures; after an update it checks only what changed.
+The first time you open KOAssistant (its menu, or one of its actions), the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks six short questions: your provider and its key, what may be sent to it, your language, what a long press on a word brings up, a gesture for its two panels, and its icons. Each can be skipped, and the window for the key says where to get one. After an update it checks only what changed.
 
 ## 3. Get an API Key
 
@@ -69,7 +69,7 @@ There are three ways. Use whichever suits you.
 ### Option A: In Settings
 
 1. Go to **Settings → API Keys & Auth**.
-2. Tap a provider and enter your API key. Copying it from a file opened in KOReader? Start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
+2. Tap a provider and enter your API key; the window says where to get one. Copying it from a file opened in KOReader? Start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
 3. Saved keys are shown masked: only their first and last few characters.
 
 Your first key also selects its provider, so it is ready to use.
@@ -95,7 +95,7 @@ return {
 }
 ```
 
-Restart KOReader after editing the file: KOAssistant reads it once per session. Updates keep the file. Anthropic is the default provider, so for a key from another provider, choose that provider in the **Model** row of the KOAssistant menu (or the Provider tile of [Quick Settings](Setup-Gestures-and-Panels#quick-settings)).
+Restart KOReader after editing the file: KOAssistant reads it once per session. Updates keep the file. With the file in place before KOAssistant's first start, the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) uses the provider your key is for. Later, choose the provider of a key you add in the **Model** row of the KOAssistant menu (or the Provider tile of [Quick Settings](Setup-Gestures-and-Panels#quick-settings)).
 
 > **Note:** keys entered in Settings take priority over keys in the file. **Settings → API Keys & Auth** shows `[set]` for a key entered there and `(file)` for one from `apikeys.lua`. Provider pickers only list providers that have a key configured (plus local and keyless providers such as Ollama), so the menus stay short. You can also keep several keys for one provider (for example a free and a paid one) and switch between them; see [Providers and Models](Providers-and-Models).
 
