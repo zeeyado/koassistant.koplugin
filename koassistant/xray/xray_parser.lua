@@ -1425,7 +1425,7 @@ function XrayParser.getCategories(data)
             { key = "key_figures",          label = _("Key Figures"),          items = data.key_figures or {} },
             { key = "locations",            label = _("Locations"),            items = data.locations or {} },
             { key = "core_concepts",        label = _("Core Concepts"),        items = data.core_concepts or {} },
-            { key = "arguments",            label = _("Arguments"),            items = data.arguments or {} },
+            { key = "arguments",            label = _("Key Points"),           items = data.arguments or {} },
             { key = "terminology",          label = _("Terminology"),          items = data.terminology or {} },
             { key = "argument_development", label = _("Key Developments"),     items = data.argument_development or {} },
         }

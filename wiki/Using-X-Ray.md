@@ -119,7 +119,7 @@ The categories picker has one checkbox per category, plus **Current State**. Eac
 |---|---|---|
 | People & characters | Cast | Key Figures |
 | Places | World | Locations |
-| Themes & ideas | Ideas | Core Concepts and Arguments |
+| Themes & ideas | Ideas | Core Concepts and Key Points |
 | Terms & vocabulary | Lexicon | Terminology |
 | Timeline & development | Story Arc | Key Developments |
 
@@ -172,7 +172,7 @@ A book follows its group's value only once that value is applied to it (the grou
 An X-Ray opens in a browsable category menu, not as a plain document. Each category shows its count:
 
 - **Fiction**: Cast, World, Ideas, Lexicon, Story Arc, then Current State (or Conclusion).
-- **Nonfiction**: Key Figures, Locations, Core Concepts, Arguments, Terminology, Key Developments, then Current Position (or Conclusion).
+- **Nonfiction**: Key Figures, Locations, Core Concepts, Key Points (what the author holds, and what each point rests on), Terminology, Key Developments, then Current Position (or Conclusion).
 - **Academic** (see [Research Mode](Research-Mode)): Key Concepts, Foundations, Methodology, Findings, Referenced Works, Technical Terms, Figures & Data, then Current Position (or Conclusion).
 
 Current State and Current Position appear on an X-Ray that stops short of the end, Conclusion on one that covers the whole book, however it was built. An X-Ray that reached 100% before v0.25.0 keeps its Current State or Current Position until it is rebuilt. The menu lists what this X-Ray has: a category it was built without gets no row. Below the categories:
@@ -218,7 +218,7 @@ Along the bottom are two rows of buttons:
 - **Your buttons.** As shipped: **Connections (N)**, **Appearances** ([Chapter Appearances](#chapter-appearances)), **History** (in a book with checkpoints; below) and **Chat about this**. You choose which buttons stand here, and in which order (below). A button with nothing for this entry (no connections, no highlights, no pictures) keeps its place, greyed out.
 - **The fixed row.** **←** with the name of where it leads (the category, or the entry you came from), the two arrows that step through the list you came from, and **More…**: everything that is not a button on the page.
 
-Entries of Story Arc, Key Developments, Arguments, Findings and Figures & Data, and the status entry, have no Appearances or AI Wiki. The status entry (Current State, Current Position or the Conclusion) is no entry among entries: its page has **History** and **Chat about this**, keeps no greyed-out place for buttons it can never use, and shows **More…** only when you have taken one of the two off the page. Its conflicts and open questions stand there as lists, each under its own heading.
+Entries of Story Arc, Key Developments, Key Points, Findings and Figures & Data, and the status entry, have no Appearances or AI Wiki. The status entry (Current State, Current Position or the Conclusion) is no entry among entries: its page has **History** and **Chat about this**, keeps no greyed-out place for buttons it can never use, and shows **More…** only when you have taken one of the two off the page. Its conflicts and open questions stand there as lists, each under its own heading.
 
 **Connections (N)** opens the entries this one is tied to as a list over the page: each name with what ties the two under it (the entry's own first line when the AI gave no reason). First come the entries this one names. Under **Entries that name this one** follow the ones that name it without being named back (a first build, and an X-Ray begun before 0.27.0, often has a tie in one of the two entries only; a later update writes it into both, each with its own word, such as "father" on one page and "daughter" on the other), each with the link in that entry's own words, such as "Name (her uncle)". Two people are also connected when the opening sentence of one names the other, even where the AI gave no tie (in an X-Ray begun before 0.27.0, from its next update on). The number on the button counts both groups; an event of the story arc that names somebody is not counted. Tap a row for that entry's page; its **←** button is named after the entry you came from and returns to it. Long-press a row to read the whole line as the AI wrote it. A tap beside the list closes it. Character connections and cross-category references (places to characters, themes to characters, and so on) are both listed. References are matched across all categories by name, alias and partial name, and repeated links to the same entry are always collapsed.
 
