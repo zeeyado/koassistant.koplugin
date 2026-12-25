@@ -3480,19 +3480,6 @@ XrayParser.AUTO_CAPS = { min_p = 3, min_l = 1, share = 0.25 }
 -- never written to the sidecar
 XrayParser.AUTO_CAPS_KEY = "__auto_caps"
 
--- Abbreviations whose period ends no sentence (case-folded); the card's
--- first sentence reads them too (xray_card.lua)
-XrayParser.ABBREVIATIONS = {
-    mr = true, mrs = true, ms = true, dr = true, prof = true, sr = true, jr = true,
-    st = true, mt = true, ft = true, vs = true, etc = true, jan = true, feb = true,
-    mar = true, apr = true, jun = true, jul = true, aug = true, sep = true, sept = true,
-    oct = true, nov = true, dec = true, no = true, vol = true, op = true, ch = true,
-    ed = true, gen = true, col = true, capt = true, lt = true, sgt = true, rev = true,
-    hon = true, sen = true, rep = true, gov = true, pres = true, inc = true, co = true,
-    ltd = true, univ = true, dept = true, approx = true, cf = true, e = true, i = true,
-    ie = true, eg = true, al = true, ph = true,
-}
-
 -- The marks around a sentence start: what may open it (quotes of every
 -- tradition, the guillemets both ways, the low German quotes, a bracket,
 -- the inverted Spanish marks, a dash, spaces) and what may close the
@@ -3535,12 +3522,11 @@ function XrayParser.startsSentence(before)
 end
 
 --- Position of the first sentence terminator that really ends a sentence,
---- or nil. Skips abbreviations ("Mr.", "H.S.", "etc."): a period whose
---- preceding token is a single letter, an initial chain ("H.S", "U.S.A") or
---- a listed abbreviation, or (for a short letters-only token) whose next
---- word starts lowercase, is not a sentence end. "?"/"!" and the marks of
+--- or nil. A period ends one where ScopeResolver.stopEnds says so (never after
+--- "Mr.", "H.S.", "etc."); "?"/"!" and the marks of
 --- other scripts (Arabic, Hindi, Armenian, Ethiopic) always end one.
 function XrayParser.sentenceEnd(s)
+    local stopEnds = require("koassistant.request.scope_resolver").stopEnds
     local pos = 1
     while true do
         local cut = s:find("[%.!%?]%s", pos)
@@ -3559,20 +3545,7 @@ function XrayParser.sentenceEnd(s)
         end
         if ccut and (not cut or ccut < cut) then return ccut + 2 end
         if not cut then return nil end
-        if s:sub(cut, cut) ~= "." then return cut end
-        local before = s:sub(1, cut - 1):match("([%w%.]*)$") or ""
-        local token = before:gsub("%.", ""):lower()
-        local nxt = s:sub(cut + 1):match("^%s*(.)")
-        local abbrev = before:find("%.") ~= nil       -- initial chain "H.S" / "U.S"
-            or #token == 1                            -- single initial "J."
-            or XrayParser.ABBREVIATIONS[token] ~= nil
-            -- next word lowercase: only after a SHORT letters-only token
-            -- ("vs.", "cf."); "built in 1892. van Gogh" is a sentence end
-            -- (2026-09-07: the bare lowercase rule swallowed every period
-            -- followed by a lowercase name and rendered the whole entry)
-            or (nxt ~= nil and nxt:find("%l") ~= nil
-                and #token <= 4 and token:find("^%a+$") ~= nil)
-        if not abbrev then return cut end
+        if s:sub(cut, cut) ~= "." or stopEnds(s, cut) then return cut end
         pos = cut + 1
     end
 end
@@ -4425,7 +4398,8 @@ local function standsAlone(text, s, e)
         if NO_NAME_AFTER[foldCase(prev)] then return nil end
         if startsUpper(prev) then
             local title = prev:match("^(.-)%.$")
-            if title and (#title == 1 or XrayParser.ABBREVIATIONS[foldCase(title)]) then return nil end
+            if title and (#title == 1
+                or require("koassistant.request.scope_resolver").ABBREVIATIONS[foldCase(title)]) then return nil end
             -- (a comma or a sentence's end between them parts the two)
             if isWordCharAt(prev, #prev, true) then return nil end
         end

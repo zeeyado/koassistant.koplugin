@@ -418,6 +418,9 @@ TestRunner:test("the text that goes along: the whole text of a short window, els
     -- a number with a point in it is no sentence end
     local num = WindowChat.describe({ kind = "chat", text = "It cost 3.50 for the ledger and more. Next." }, "the ledger")
     TestRunner:assertEqual(WindowChat.contextText(num, "sentence"), "It cost 3.50 for >>>the ledger<<< and more.")
+    -- nor is the stop of a title, nor an ellipsis before a lowercase letter (B1075)
+    local titled = WindowChat.describe({ kind = "chat", text = "It rained. Mr. Marrow took the ledger… and left with Dr. Venn. Next." }, "the ledger")
+    TestRunner:assertEqual(WindowChat.contextText(titled, "sentence"), "Mr. Marrow took >>>the ledger<<<… and left with Dr. Venn.")
     TestRunner:assertEqual(WindowChat.contextText(wc, "none"), "")
     -- a long window: the default is the paragraph; the whole text is still a
     -- choice, all of it, and its row says how long it is (the maintainer,

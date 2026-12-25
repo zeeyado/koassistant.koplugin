@@ -1629,7 +1629,9 @@ TestRunner:test("audit: no text reaches KOReader's utf8proc without its invalid 
         f:close()
         return text
     end
-    for _i, rel in ipairs({ "koassistant/xray/xray_parser.lua", "koassistant/tools/book_tools.lua" }) do
+    -- (the book search folds through matchNormalize: it has no call of its own)
+    TestRunner:ok(not read("koassistant/tools/book_tools.lua"):find("utf8proc", 1, true))
+    for _i, rel in ipairs({ "koassistant/xray/xray_parser.lua" }) do
         local src = read(rel)
         local calls, guarded = 0, 0
         for line_start in src:gmatch("()pcall%(Utf8Proc%.[%w_]+, text") do

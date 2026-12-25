@@ -181,9 +181,11 @@ function MachineTranslate.url(server, text, target, source)
         .. "&tl=" .. escape(target) .. "&dt=t&q=" .. escape(text)
 end
 
--- The longest prefix of `s` whose escaped form fits `budget`, ending after
--- one of `marks` when it holds one, else at a space, else on a whole character
+-- The longest prefix of `s` whose escaped form fits `budget`, ending after a
+-- sentence when it holds the end of one (a full stop where it ends one:
+-- ScopeResolver.stopEnds), else at a space, else on a whole character
 local function fitting(s, budget)
+    local stopEnds = require("koassistant.request.scope_resolver").stopEnds
     local used, last_stop, last_space, i = 0, nil, nil, 1
     local n = #s
     while i <= n do
@@ -203,7 +205,7 @@ local function fitting(s, budget)
         i = i + len
         if char == " " or char == "\n" or char == "\t" then
             last_space = i - 1
-        elseif char == "." or char == "!" or char == "?" or char == ";"
+        elseif char == "." and stopEnds(s, i - 1) or char == "!" or char == "?" or char == ";"
                 or char == "\u{3002}" or char == "\u{FF01}" or char == "\u{FF1F}"
                 or char == "\u{061F}" or char == "\u{0964}" then
             last_stop = i - 1

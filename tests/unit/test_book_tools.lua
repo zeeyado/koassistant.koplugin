@@ -172,7 +172,7 @@ TestRunner:test("non-Latin scripts get word tokens: CJK by substring, Arabic by 
     TestRunner:assertEqual(partial.total_hits, 1, "two of three Arabic words")
     TestRunner:assertEqual(partial.results[1].match_type, "partial", "partial rung for Arabic")
     TestRunner:assertEqual(partial.results[1].missing[1], "المدينة", "missing Arabic word listed")
-    TestRunner:assertEqual(arabic:searchBook({ query = "حيفآ" }).queries[1].total_hits, 0, "no byte-level fuzz on non-ASCII words")
+    TestRunner:assertEqual(arabic:searchBook({ query = "حيفي" }).queries[1].total_hits, 0, "no byte-level fuzz on non-ASCII words")
     -- A punctuation-only query has no tokens and falls back to the literal substring.
     local literal = arabic:searchBook({ query = "،" }).queries[1]
     TestRunner:assertEqual(literal.total_hits, 1, "literal punctuation hit")
@@ -581,17 +581,23 @@ end)
 -- A mock of KOReader's document search (CreDocument:findAllText): every occurrence of the
 -- pattern as a plain substring, case-folded, in page order, at most max_hits hits, each
 -- with `start` in the shape `xpointers` selects (a page number, the PDF shape, or a
--- string an xpointer mapper turns back into a page). Counts its walks.
+-- string an xpointer mapper turns back into a page). Asked with the engine's folds it
+-- reads typeset marks as typed ones, without them it does not. Counts its walks.
 local function addNativeSearch(tools, pages, xpointers)
     local document = tools.ui.document
     document.provider = "crengine"  -- the gate; extraction keeps the mock's page path
     document.walks = {}
-    document.findAllText = function(_self, pattern, case_insensitive, _ctx, max_hits)
+    document.findAllText = function(_self, pattern, case_insensitive, _ctx, max_hits, _regex, flags)
         table.insert(document.walks, pattern)
         local hits = {}
-        local needle = case_insensitive and pattern:lower() or pattern
+        local function folded(text)
+            if flags == 0 then return case_insensitive and text:lower() or text end
+            local XrayParser = require("koassistant.xray.xray_parser")
+            return case_insensitive and XrayParser.matchNormalize(text) or XrayParser.matchNormalizeKeepCase(text)
+        end
+        local needle = folded(pattern)
         for page, text in ipairs(pages) do
-            local hay = case_insensitive and text:lower() or text
+            local hay = folded(text)
             local from = 1
             while true do
                 local s, e = hay:find(needle, from, true)
@@ -678,6 +684,94 @@ TestRunner:test("native search: candidate pages from the document search give th
     local cs = nativeTools(pages, #pages, "full")
     TestRunner:assertEqual(cs:searchBook({ query = "Alice", case_sensitive = true }).queries[1].total_hits, 1, "case-sensitive hit")
     TestRunner:assertEqual(cs:searchBook({ query = "ALICE", case_sensitive = true }).queries[1].total_hits, 0, "case-sensitive miss")
+end)
+
+-- What a book prints and what is typed for it (B1075, B1076); tests/scenarios/s55 holds the same
+-- to KOReader's own engine.
+local TYPESET = {
+    "The river rose. Then Mr. Marrow walked in from the cold. Somebody laughed.",
+    "It was over. The doctor had come from St. Brannock at 3.5 miles, and J. R. Tolland wrote it down. The end.",
+    "Nobody had told Comm. Harker about the tide. They stood at Tam’s gate until dusk.",
+    "Ilse didn’t knock. It was a well‑known ferry. L’homme était assis.",
+    "Nobody came down the lane. The lamp went out at nine. The bells rang.",
+    "She waited for the man ... who had promised a lantern. Then she left ... Somebody sang.",
+    "ذَهَبَ مُحَمَّدٌ إِلَى الْمَدِينَةِ. The page ends here.",
+}
+local TYPED = {
+    { "Mr. Marrow", "Then Mr. Marrow walked in from the cold.", "phrase" },
+    { "Mr Marrow", "Then Mr. Marrow walked in from the cold.", "tokens" },
+    { "St. Brannock", "The doctor had come from St. Brannock at 3.5 miles, and J. R. Tolland wrote it down.", "phrase" },
+    { "3.5 miles", "The doctor had come from St. Brannock at 3.5 miles, and J. R. Tolland wrote it down.", "phrase" },
+    { "J. R. Tolland", "The doctor had come from St. Brannock at 3.5 miles, and J. R. Tolland wrote it down.", "phrase" },
+    { "Comm. Harker", "Nobody had told Comm. Harker about the tide.", "phrase" },
+    { "Tam's gate", "They stood at Tam’s gate until dusk.", "phrase" },
+    { "didn't", "Ilse didn’t knock.", "phrase" },
+    { "well-known ferry", "It was a well‑known ferry.", "phrase" },
+    { "l'homme", "L’homme était assis.", "phrase" },
+    { "Nobody came down the lane. The lamp went out", "Nobody came down the lane. The lamp went out at nine.", "phrase" },
+    { "the man ... who", "She waited for the man ... who had promised a lantern.", "phrase" },
+    { "محمد", "ذَهَبَ مُحَمَّدٌ إِلَى الْمَدِينَةِ.", "phrase" },
+}
+
+TestRunner:test("plainly typed words find what a book prints, in its whole sentence, both ways of searching (B1075, B1076)", function()
+    local scan = makeToolsWithPages(TYPESET, #TYPESET, {}, "full")
+    local native = makeToolsWithPages(TYPESET, #TYPESET, {}, "full")
+    native.scan_pages = 0
+    addNativeSearch(native, TYPESET)
+    TestRunner:assertEqual(native:useNativeSearch(#TYPESET), true, "one of the two asks the document's search first")
+    for _idx, case in ipairs(TYPED) do
+        for way, tools in pairs({ scan = scan, native = native }) do
+            local block = tools:searchBook({ query = case[1] }).queries[1]
+            TestRunner:assertEqual(block.total_hits, 1, case[1] .. " is found once (" .. way .. ")")
+            TestRunner:assertEqual(block.results[1].snippet, case[2], case[1] .. " (" .. way .. ")")
+            TestRunner:assertEqual(block.results[1].match_type, case[3], case[1] .. " (" .. way .. ")")
+        end
+    end
+    -- what does end a sentence still does
+    TestRunner:assertEqual(#scan:getSentences(1), 3)
+    TestRunner:assertEqual(#scan:getSentences(5), 3)
+    TestRunner:assertEqual(#scan:getSentences(6), 3, "an ellipsis before a capital ends one, before a lowercase letter none")
+    -- a plain word is still asked for without the folds: they cost three times as much
+    local asked = {}
+    local walk = native.walkPattern
+    native.walkPattern = function(self, pattern, case_sensitive, flags)
+        asked[pattern] = flags
+        return walk(self, pattern, case_sensitive, flags)
+    end
+    native.word_memo = {}
+    native:searchBook({ queries = { "lantern", "Tam's", "well-known" } })
+    TestRunner:assertEqual(asked["lantern"], 0x0000)
+    TestRunner:assertTrue(asked["tam's"] ~= 0 and asked["well-known"] ~= 0, "a word with an apostrophe or a hyphen with them")
+end)
+
+TestRunner:test("a quotation over a sentence's end is one hit, its two sentences, whatever marks stand between (B1075)", function()
+    local tools = makeToolsWithPages({
+        "It rained. “Stop there!” he said. Nobody moved. The lane was dark and",
+        "wet. The lamp went out.",
+    }, 2, {}, "full")
+    local block = tools:searchBook({ query = '"Stop there!" he said' }).queries[1]
+    TestRunner:assertEqual(block.total_hits, 1, "its second half is no hit of its own")
+    TestRunner:assertEqual(block.results[1].snippet, "“Stop there!” he said.")
+    for key in pairs(block.results[1]) do
+        TestRunner:assertTrue(key == "hit_id" or key == "page" or key == "sentence_index" or key == "score"
+            or key == "match_type" or key == "snippet", "the model is handed no new field: " .. key)
+    end
+    -- at a page's end: the run stands as it was found, a single sentence is still completed
+    local last = tools:searchBook({ query = "he said. Nobody moved" }).queries[1]
+    TestRunner:assertEqual(last.results[1].snippet, "” he said. Nobody moved.")
+    TestRunner:assertEqual(tools:searchBook({ query = "lane was dark" }).queries[1].results[1].snippet, "The lane was dark and wet.")
+    -- in that order and side by side alone
+    TestRunner:assertEqual(tools:searchBook({ query = "Nobody moved. It rained" }).queries[1].total_hits, 0)
+end)
+
+TestRunner:test("a text without an end of a sentence is still cut at the longest piece shown (B1075)", function()
+    local many = {}
+    for i = 1, 120 do many[i] = "Mr. Marrow" .. i end
+    local tools = makeToolsWithPages({ table.concat(many, " ") }, 1, {}, "full")
+    for _idx, sentence in ipairs(tools:getSentences(1)) do
+        TestRunner:assertTrue(#sentence <= 720, "no piece is longer than the cap (" .. #sentence .. ")")
+    end
+    TestRunner:assertEqual(tools:searchBook({ query = "Mr. Marrow77" }).queries[1].total_hits, 1)
 end)
 
 TestRunner:test("native search: one walk per word, memoized across calls, budgeted per call", function()

@@ -191,17 +191,71 @@ function ScopeResolver.joinSurrogates(s)
     end))
 end
 
+-- Abbreviations whose full stop ends no sentence before a capital (case-folded): THE list
+ScopeResolver.ABBREVIATIONS = {
+    mr = true, mrs = true, ms = true, dr = true, prof = true, sr = true, jr = true,
+    mme = true, mlle = true, messrs = true, bros = true, fr = true, hr = true, frl = true,
+    sra = true, srta = true, dra = true, st = true, mt = true, ft = true, vs = true, etc = true,
+    jan = true, feb = true, mar = true, apr = true, jun = true, jul = true, aug = true,
+    sep = true, sept = true, oct = true, nov = true, dec = true,
+    no = true, vol = true, vols = true, op = true, ch = true, ed = true, eds = true,
+    trans = true, fig = true, pl = true,
+    gen = true, brig = true, col = true, maj = true, capt = true, cmdr = true, adm = true,
+    lt = true, sgt = true, cpl = true, pvt = true, supt = true, insp = true,
+    rev = true, hon = true, sen = true, rep = true, gov = true, pres = true,
+    inc = true, co = true, ltd = true, univ = true, dept = true, approx = true, cf = true,
+    e = true, i = true, ie = true, eg = true, al = true, ph = true,
+}
+
+--- Whether the next letter from byte `from` on, past white space, is a lowercase one (Latin with
+--- its accents, Greek, Cyrillic).
+function ScopeResolver.lowerNext(s, from)
+    local at = s:match("^%s*()", from)
+    return (s:find("^%l", at) or s:find("^\195[\159-\191]", at)
+        or s:find("^\206[\172-\191]", at) or s:find("^\207[\128-\142]", at)
+        or s:find("^\208[\176-\191]", at) or s:find("^\209[\128-\159]", at)) ~= nil
+end
+
+--- Whether the full stop at byte `at` of `s` ends a sentence: THE rule, for every text that is cut
+--- into sentences. At a line's end it always does. Else it ends none
+--- - inside a number or an address ("3.5", "site.com"), nor before another stop: of several in a
+---   row the last one decides, and it ends one unless a lowercase letter follows ("the man ... who");
+--- - after an initial or a chain of them ("J.", "U.S."), or a listed abbreviation ("Mr.");
+--- - after a word of up to four letters with a lowercase letter or a number after it ("vs. them",
+---   "pp. 12"; "60%: ..." is the start of a piece of an X-Ray entry). A longer word may end a
+---   sentence there ("built in 1892. van Gogh").
+function ScopeResolver.stopEnds(s, at)
+    if s:find("^[ \t\r]*\n", at + 1) then return true end
+    if s:find("^%s*%.", at + 1) or s:find("^%l", at + 1) or s:find("^%d%.%d", at - 1) then return false end
+    local lower_next = ScopeResolver.lowerNext(s, at + 1)
+    local before = s:sub(math.max(1, at - 24), at - 1):gsub("\226\128\153", "'")
+    if before:find("%.%s*$") then return not lower_next end
+    -- The word before it, inner stops and apostrophes and all ("U.S", "else's"); a quote or a dash
+    -- is none of it
+    local word = before:match("[%w%.'\128-\255]*$"):gsub("^.*\226\128.", ""):gsub("^.*\194[\128-\191]", "")
+        :gsub("^'+", "")
+    local letters = word:gsub("[%.']", "")
+    local _s, count = letters:gsub("[^\128-\191]", "")
+    if word:find(".", 1, true) or ScopeResolver.ABBREVIATIONS[letters:lower()] then return false end
+    if count == 0 or count > 4 or letters:find("%d") then return true end
+    return count > 1 and not lower_next
+        and not (s:find("^%s*%d+[^%d%%]", at + 1) or s:find("^%s*%d+$", at + 1))
+end
+
 -- Where a sentence ends: the ASCII marks followed by a space (or at the end
--- of the text unless `need_space`), and the marks of scripts that write no
--- space after them, 。！？ (CJK), । (Devanagari) and ؟ (Arabic), anywhere
+-- of the text unless `need_space`), a full stop only where it ends one
+-- (stopEnds), and the marks of scripts that write no space after them,
+-- 。！？ (CJK), । (Devanagari) and ؟ (Arabic), anywhere
 -- (the sweep of 2026-11-06: a sentence cut kept a whole CJK paragraph).
 -- Returns the position of the mark's last byte, or nil.
 local SENTENCE_MARKS = { "。", "！", "？", "।", "؟" }
 local function sentenceEndPos(text, from, need_space)
     from = from or 1
     local start, stop
-    local s = text:find("[%.!%?]%s", from)
-    if not s and not need_space then s = text:find("[%.!%?]$", from) end
+    local s = from - 1
+    repeat
+        s = text:find("[%.!%?]%s", s + 1) or not need_space and text:find("[%.!%?]$", s + 1) or nil
+    until not s or text:sub(s, s) ~= "." or ScopeResolver.stopEnds(text, s)
     if s then start, stop = s, s end
     for _idx, mark in ipairs(SENTENCE_MARKS) do
         local m = text:find(mark, from, true)

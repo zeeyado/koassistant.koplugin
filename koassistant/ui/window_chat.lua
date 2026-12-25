@@ -466,12 +466,15 @@ function WindowChat.asWritten(window, sel)
 end
 
 -- Marks that end a sentence. An ASCII one counts where white space (or the
--- text's end) follows it; the others need nothing after them.
+-- text's end) follows it, a full stop only where it ends one
+-- (ScopeResolver.stopEnds); the others need nothing after them, but for an
+-- ellipsis, which ends none before a lowercase letter.
 local SENTENCE_ENDS = { ".", "!", "?", "\u{2026}", "\u{3002}", "\u{FF01}", "\u{FF1F}", "\u{061F}", "\u{06D4}", "\u{0964}" }
 
 -- Where the sentence ends of a text end: the first one's last byte and the
 -- last one's (nil, 0 when it holds none)
 local function sentenceEnds(s)
+    local ScopeResolver = require("koassistant.request.scope_resolver")
     local first, last = nil, 0
     for _i, mark in ipairs(SENTENCE_ENDS) do
         local init = 1
@@ -479,7 +482,10 @@ local function sentenceEnds(s)
             local a, e = s:find(mark, init, true)
             if not a then break end
             local after = s:sub(e + 1, e + 1)
-            if #mark > 1 or after == "" or after:find("%s") then
+            local ends = #mark > 1 or after == "" or after:find("%s")
+            if mark == "." then ends = ends and ScopeResolver.stopEnds(s, a) end
+            if mark == "\u{2026}" then ends = not ScopeResolver.lowerNext(s, e + 1) end
+            if ends then
                 if e > last then last = e end
                 if not first or e < first then first = e end
             end

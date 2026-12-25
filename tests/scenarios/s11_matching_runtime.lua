@@ -51,8 +51,8 @@ S.check(ScopeResolver.utf8Mask(BAD) == "Ann?a" and #ScopeResolver.utf8Mask(HALF)
     "they are masked one byte for one byte, so positions hold")
 S.check(ScopeResolver.utf8Mask("caf\195\169 \228\184\173") == "caf\195\169 \228\184\173", "valid text is left as it is")
 local BookTools = require("koassistant.tools.book_tools")
-S.check(type(BookTools._lowercase) == "function" and BookTools._lowercase(BAD .. " \208\144") ~= nil
-    and BookTools._lowercase(HALF .. " \208\144") ~= nil, "the book tools' fold takes them too")
+S.check(BookTools._normalize(BAD .. " \208\144") == "ann?a \208\176"
+    and BookTools._normalize(HALF .. " \208\144") ~= nil, "the book search's fold takes them too")
 
 -- ── A capital whose fold changes its length ─────────────────────────────────
 local function capsOk(text, name)

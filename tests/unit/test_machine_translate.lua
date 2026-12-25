@@ -161,6 +161,9 @@ TestRunner:test("a long text goes in pieces a request can carry, and comes back 
     TestRunner:assertEqual(two[1].tail, "\n")
     local long_line = MachineTranslate.split("First sentence ends. Second one follows it and is longer.", 30)
     TestRunner:assertEqual(long_line[1].text, "First sentence ends.")
+    -- a full stop that ends none is no place to cut (B1075)
+    local titled = MachineTranslate.split("The door shut. Then Mr. Marrow walked in from the cold.", 32)
+    TestRunner:assertEqual(titled[1].text, "The door shut.")
 end)
 
 TestRunner:test("what one run sends: the text and the codes, or why not", function()

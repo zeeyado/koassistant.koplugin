@@ -5,31 +5,6 @@ local logger = require("koassistant.core.logger")
 local BookTools = {}
 BookTools.__index = BookTools
 
--- Case folding for matching: KOReader's utf8proc (NFKC case fold: Cyrillic, Greek and
--- accented Latin fold like ASCII, full-width Latin and ligatures fold to their plain
--- forms) when it loads, string.lower otherwise (unit tests). ASCII-only text takes the
--- cheap path. Every comparison goes through this one function, so query and text agree.
-local lowercase = string.lower
-do
-    local ok, Utf8Proc = pcall(require, "ffi/utf8proc")
-    if ok and type(Utf8Proc) == "table" and type(Utf8Proc.lowercase) == "function" then
-        lowercase = function(text)
-            -- Lead bytes C3-E1 and E3-F4 start non-ASCII letters (accented Latin, Greek,
-            -- Cyrillic, Arabic, CJK...); C2 and E2 start the punctuation English text is
-            -- full of (no-break space, curly quotes, dashes, ellipsis), which has no case.
-            if not text:find("[\195-\225\227-\244]") then return text:lower() end
-            -- never invalid UTF-8 into utf8proc: it ends the app (a query the
-            -- model wrote with half an escape pair, a damaged text layer)
-            text = require("koassistant.request.scope_resolver").utf8Mask(text)
-            local folded_ok, folded = pcall(Utf8Proc.lowercase, text, true)
-            if folded_ok and type(folded) == "string" then return folded end
-            return text:lower()
-        end
-    end
-end
--- the one fold of text and query, for the scenario that feeds it invalid bytes
-BookTools._lowercase = lowercase
-
 local MAX_READ_PAGES = 5
 local MAX_READ_CHARS = 8000
 local MAX_READ_TARGETS = 4
@@ -65,13 +40,17 @@ local OUTLINE_MAX_ENTRIES = 40    -- contents outline sent with the tool scope o
 local SCAN_PAGES = 400            -- readable range up to this many pages: scan, no walks
 local NATIVE_MAX_HITS = 5000      -- KOReader's own findall cap; a word that hits it is "everywhere"
 local NATIVE_MAX_WALKS = 6        -- new walks per search_book call, longest words first
--- crengine search flags (koassistant_xray_marks explains the set). A single word needs no
+-- crengine search flags (koassistant_xray_marks explains the set). A plain word needs no
 -- fold: the legacy walk (0x0000) is 3.5x faster than the default folds (0x00FF); on a
 -- 6,759-page book it missed one page per word, a capitalized heading split across text
 -- nodes (0x0001 finds it at 2.5x the cost). A phrase keeps the folds (spaces, hyphens,
--- apostrophes, text-node boundaries).
+-- apostrophes, text-node boundaries). So does a word that a book prints otherwise than it is
+-- typed, vowel marks included (0x0100): one with an apostrophe or a hyphen, an Arabic one.
+-- What a walk finds is only where to look; the rungs compare it as normalizeText has it.
 local NATIVE_WORD_FLAGS = 0x0000
 local NATIVE_PHRASE_FLAGS = 0x00FF
+local NATIVE_TYPESET_FLAGS = 0x01FF
+local TYPESET_WORD = "['%-\216-\219]"
 -- Content words vs very common words, decided per book from page counts (no word list, so
 -- any language): a query word on at least half the readable pages (floor: 20 pages, so a
 -- short book excludes nothing) is not required by the tokens and partial rungs and never
@@ -143,12 +122,23 @@ local function excerpt(text, max_chars)
     return trim(ScopeResolver.utf8Head(text, max_chars - 3)) .. "..."
 end
 
+-- Text as it is compared, the query's, its words' and the book's alike: as THE matcher has it
+-- (case, a typeset apostrophe or hyphen as the typed one, no invisible characters, Arabic
+-- without its vowel marks). Plain ASCII needs none of it but the case.
 local function normalizeText(text, case_sensitive)
     text = squeeze(text)
-    if not case_sensitive then
-        text = lowercase(text)
-    end
-    return text
+    if not text:find("[\128-\255]") then return case_sensitive and text or text:lower() end
+    -- (loaded by the first search, not with the dialogs)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    return case_sensitive and XrayParser.matchNormalizeKeepCase(text) or XrayParser.matchNormalize(text)
+end
+-- (for the scenario that feeds it invalid bytes)
+BookTools._normalize = normalizeText
+
+-- The words of a normalized text in their order, whatever marks stand between them, a space on
+-- each side of each: what a quotation is found by that runs over a sentence's end.
+local function wordRow(text)
+    return " " .. trim((text:gsub("\226\128.", " "):gsub("\194[\171\187]", " "):gsub("[^%w\128-\255]+", " "))) .. " "
 end
 
 -- Punctuation stripped from token edges: ASCII (%p) plus common non-ASCII marks. Interior
@@ -204,15 +194,10 @@ local function stripEdges(token)
     return token
 end
 
-local function tokenize(text, case_sensitive)
-    text = text or ""
-    if not case_sensitive then
-        text = lowercase(text)
-    end
+-- The words of a normalized query, each once
+local function tokenize(text)
     local tokens = {}
     local seen = {}
-    -- Sentences arrive squeezed (no-break spaces already spaces); queries are squeezed
-    -- by collectQueries. No per-call pass here: this runs over every sentence of a book.
     for chunk in text:gmatch("%S+") do
         local token = stripEdges(chunk)
         if token ~= "" and not seen[token] then
@@ -224,11 +209,7 @@ local function tokenize(text, case_sensitive)
 end
 
 local function cleanWord(word, case_sensitive)
-    word = stripEdges(tostring(word or ""))
-    if not case_sensitive then
-        word = lowercase(word)
-    end
-    return word
+    return stripEdges(normalizeText(tostring(word or ""), case_sensitive))
 end
 
 local function splitWords(text)
@@ -247,27 +228,43 @@ local SENTENCE_ENDS = {
     "\216\159", "\224\165\164",                       -- ؟ ।
 }
 
+-- Whether the sentence goes on past the mark at byte `at`: past a full stop that ends none
+-- (ScopeResolver.stopEnds, "Mr."), of several in a row past the last.
+local function goesOn(text, at)
+    if text:byte(at) ~= 46 then return false end
+    local _s, last = text:find("^[%. ]*%.", at + 1)
+    return not ScopeResolver.stopEnds(text, last or at)
+end
+
 local function splitSentences(text)
-    text = (text or ""):gsub("[\r\n]+", ". ")
+    text = (text or ""):gsub("[\r\n]+", ".\n")   -- (a line's end is a sentence's)
     if text:find("[\128-\255]") then
         for _idx, mark in ipairs(SENTENCE_ENDS) do
             text = text:gsub(mark, mark .. "\1")
         end
     end
     local sentences = {}
-    for sentence in text:gmatch("[^%.%!%?\1]+[%.%!%?\1]?") do
+    local function add(sentence)
         local current = squeeze((sentence:gsub("\1", "")))
-        if current ~= "" then
-            while #current > MAX_SENTENCE_CHUNK do
-                local cut = current:sub(1, MAX_SENTENCE_CHUNK):match("^(.+)%s+%S*$")
-                    or ScopeResolver.utf8Head(current, MAX_SENTENCE_CHUNK)
-                table.insert(sentences, trim(cut))
-                current = trim(current:sub(#cut + 1))
-            end
-            if current ~= "" then
-                table.insert(sentences, current)
-            end
+        while #current > MAX_SENTENCE_CHUNK do
+            local cut = current:sub(1, MAX_SENTENCE_CHUNK):match("^(.+)%s+%S*$")
+                or ScopeResolver.utf8Head(current, MAX_SENTENCE_CHUNK)
+            table.insert(sentences, trim(cut))
+            current = trim(current:sub(#cut + 1))
         end
+        if current ~= "" then
+            table.insert(sentences, current)
+        end
+    end
+    local pos, from, to = 1, nil, nil
+    while true do
+        local s, e = text:find("[^%.%!%?\1]+[%.%!%?\1]?", pos)
+        if from and (not s or not goesOn(text, to) or e - from >= MAX_SENTENCE_CHUNK) then
+            add(text:sub(from, to))
+            from = nil
+        end
+        if not s then break end
+        from, to, pos = from or s, e, e + 1
     end
     return sentences
 end
@@ -641,7 +638,7 @@ function BookTools:cutSentence(page)
 end
 
 -- The sentence as the rungs compare it (squeezed, case-folded), folded once per session:
--- the fold is the one non-trivial per-sentence cost with utf8proc in the loop.
+-- the fold is the one non-trivial per-sentence cost.
 function BookTools:getNormalizedSentence(page, index, sentence, case_sensitive)
     local key = case_sensitive and "cs" or "ci"
     local by_page = self.norm_cache[key]
@@ -713,7 +710,8 @@ function BookTools:wordPages(word, case_sensitive)
     if entry then return entry end
     if self.walks_this_call >= self.native_max_walks then return nil, "budget" end
     self.walks_this_call = self.walks_this_call + 1
-    entry = self:walkPattern(word, case_sensitive, NATIVE_WORD_FLAGS)
+    entry = self:walkPattern(word, case_sensitive,
+        word:find(TYPESET_WORD) and NATIVE_TYPESET_FLAGS or NATIVE_WORD_FLAGS)
     if not entry then return nil, "failed" end
     self.word_memo[key] = entry
     return entry
@@ -968,11 +966,9 @@ function BookTools:readUpTo(passage, max_chars, at_page)
     }
 end
 
--- query_tokens = the query's CONTENT words (wordStats); stats carries the rarity weights.
-function BookTools:scoreSentence(sentence, query, query_tokens, case_sensitive, normalized_sentence, stats)
-    normalized_sentence = normalized_sentence or normalizeText(sentence, case_sensitive)
-    local normalized_query = normalizeText(query, case_sensitive)
-
+-- Both texts normalized; query_tokens = the query's CONTENT words (wordStats); stats carries the
+-- rarity weights.
+function BookTools:scoreSentence(normalized_sentence, normalized_query, query_tokens, stats)
     -- Whole-word hits outrank hits inside longer words ("anima" in "animals"): the
     -- substring rungs sit just below their whole-word twins, above partial.
     if normalized_sentence:find(normalized_query, 1, true) then
@@ -1035,7 +1031,7 @@ function BookTools:collectQueries(args)
     local function push(value)
         local cleaned = squeeze(value)  -- also folds no-break spaces, like the sentences
         if cleaned == "" then return end
-        local key = lowercase(cleaned)
+        local key = normalizeText(cleaned)
         if seen[key] then return end
         seen[key] = true
         table.insert(queries, cleaned)
@@ -1053,8 +1049,8 @@ end
 
 -- `first_page` and `last_page` = the readable range (getReadFloor, getReadCeiling).
 function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_index, max_hits)
-    local query_tokens = tokenize(query, case_sensitive)
     local normalized_query = normalizeText(query, case_sensitive)
+    local query_tokens = tokenize(normalized_query)
     -- No word tokens (CJK and other scripts outside [%w]): match the text literally instead
     -- of failing, and say so.
     local literal = #query_tokens == 0
@@ -1106,21 +1102,42 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
         return at and literalExcerpt(text, at, #normalized_query)
     end
 
+    -- A query that a sentence's end cuts too (a quotation over two sentences, an abbreviation
+    -- no list has): its words in their order are looked for over as many neighbouring sentences.
+    local run_length = literal and 1 or #splitSentences(query)
+    local run_words = run_length > 1 and wordRow(normalized_query)
+    local runs = {}                -- hit -> true: its snippet is a run of whole sentences
+    local function isRun(page, sentences, index)
+        if index + run_length - 1 > #sentences then return false end
+        local row = {}
+        for i = index, index + run_length - 1 do
+            row[#row + 1] = self:getNormalizedSentence(page, i, sentences[i], case_sensitive)
+        end
+        return wordRow(table.concat(row, " ")):find(run_words, 1, true) ~= nil
+    end
+
     for _page_idx, page in ipairs(pages) do
         local sentences = self:getSentences(page)
         local page_hits = 0
         local first_hit_id = nil
         local last_hit_id = nil
+        local in_run = 0           -- the last sentence of the run found before
         for index, sentence in ipairs(sentences) do
             local score, match_type, missing = 0, nil, nil
             local normalized_sentence = self:getNormalizedSentence(page, index, sentence, case_sensitive)
-            if literal then
-                if normalized_sentence:find(normalized_query, 1, true) then
+            local run = run_words and index > in_run and isRun(page, sentences, index)
+            if run then
+                in_run = index + run_length - 1
+                -- (the splitter leaves a closing quote to the sentence after its stop)
+                sentence = table.concat(sentences, "\1", index, in_run)
+                    :gsub("\1(\226\128[\153\157])", "%1"):gsub("\1", " ")
+            end
+            if run or literal then
+                if run or normalized_sentence:find(normalized_query, 1, true) then
                     score, match_type = 100 + math.min(#normalized_query, 40), "phrase"
                 end
-            else
-                score, match_type, missing = self:scoreSentence(sentence, query, content_tokens, case_sensitive,
-                    normalized_sentence, stats)
+            elseif index > in_run then
+                score, match_type, missing = self:scoreSentence(normalized_sentence, normalized_query, content_tokens, stats)
             end
             if score > 0 then
                 local hit_id = string.format("q%d:p%d:%d", q_index, page, index)
@@ -1134,6 +1151,7 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
                     snippet = excerptOf(sentence),
                 }
                 table.insert(scored, hit)
+                runs[hit] = run or nil
                 self.last_hits[hit_id] = hit
                 page_hits = page_hits + 1
                 first_hit_id = first_hit_id or hit_id
@@ -1160,8 +1178,8 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
     local shown = selectHits(scored, max_hits)
     for _idx, hit in ipairs(shown) do
         local whole
-        if hit.sentence_index == #self:getSentences(hit.page) then whole = self:cutSentence(hit.page) end
-        if not whole and hit.sentence_index == 1 then whole = self:cutSentence(hit.page - 1) end
+        if not runs[hit] and hit.sentence_index == #self:getSentences(hit.page) then whole = self:cutSentence(hit.page) end
+        if not runs[hit] and not whole and hit.sentence_index == 1 then whole = self:cutSentence(hit.page - 1) end
         hit.snippet = whole and excerptOf(whole) or hit.snippet
     end
     local summary_shown = page_summary

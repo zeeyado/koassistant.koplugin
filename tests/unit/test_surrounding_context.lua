@@ -490,4 +490,36 @@ TestRunner:test("limitAfter and the sentence mode stop at 。 and । with no fo
     TestRunner:assertContains(r2, "Some words here. Some words here.")
 end)
 
+TestRunner:suite("where a full stop ends a sentence: one rule (B1075)")
+
+TestRunner:test("stopEnds: titles, initials, numbers, ellipses; accents and other scripts", function()
+    -- "|" stands after the stop asked about
+    local ends = { "He left.| The next", "in 1892.| van Gogh", "it cost ten.| Then", "the man...| Then", "the man . . .| Then",
+        "left..| Then", "the end.|", "on page 1.| Daisy", "in room 12.| He", "it was late.| Then", "(see above).| Then",
+        "“yes”.| Then", "‘yes’.| Then", "nobody else's.| On", "nobody else’s.| On", "il l’a.| Puis", "su corazón.| El otro",
+        "ganz schön.| Er ging", "café.| Il", "и позже.| Он", "他走了.| A", "Mr.|\nMarrow", "the boat.|\n\n60 men",
+        "left.|\n...and", "the boat.| 60%: It" }
+    local goes_on = { "Then Mr.| Marrow", "Mr.|\194\160Marrow", "J.| R. Tolland", "J. R.| Tolland", "“J.| Tolland", "«M.| Swann",
+        "'J.| Tolland", "The U.S.| Navy", "at 5 p.m.| He", "a Ph.D.| in", "at 3.|5 miles", "at 13.|5 miles", "site.|com", "example.|org",
+        "vs.| them", "pp.| 12", "Abb.| 3 zeigt", "Abb.| 3", "z.| B. das", "É.| Zola", "Л.| Н. Т", "Ул.| сад",
+        "the man.|.. who", "the man..|. who", "the man...| who", "the man .| . . who", "the man . . .| who" }
+    for want, list in pairs({ [true] = ends, [false] = goes_on }) do
+        for _idx, case in ipairs(list) do
+            local at = case:find("|", 1, true) - 1
+            TestRunner:assertEqual(ScopeResolver.stopEnds((case:gsub("|", "", 1)), at), want, case)
+        end
+    end
+end)
+
+TestRunner:test("the sentence around a word is not cut after a title, an initial or a number's point", function()
+    local before = "Nobody came. Long after that Mr. Marrow of St. Brannock had "
+    local after = " with Dr. Venn at 3.5 miles, where J. R. Tolland waited. The rest is lost."
+    local r = ScopeResolver.trimContext(before, after, "supper", "sentence", {})
+    TestRunner:assertContains(r, "Nobody came. Long after that Mr. Marrow of St. Brannock had ")
+    TestRunner:assertContains(r, " with Dr. Venn at 3.5 miles, where J. R. Tolland waited.")
+    TestRunner:assertEqual(r:find("The rest", 1, true), nil, "and it ends where the sentence does")
+    TestRunner:assertEqual(ScopeResolver.limitAfter(after, "sentence"),
+        " with Dr. Venn at 3.5 miles, where J. R. Tolland waited.", "the after side under spoiler protection too")
+end)
+
 return TestRunner.failed == 0
