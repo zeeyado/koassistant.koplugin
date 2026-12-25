@@ -162,17 +162,28 @@ local function containedName(norm_a, norm_b)
     return true
 end
 
+-- A name or alias more rows than this share, or a short name more longer
+-- names than this start or end with, is a word (a title, a family name), not
+-- an identity: it proposes nothing
+local COMMON_TERM_ROWS = 3
+
+local REASON_STRENGTH = { exact = 3, alias = 2, name = 1 }
+
 --- Scan parsed X-Ray data for likely duplicate pairs (same category only).
 --- Reasons: "exact" (same normalized name), "alias" (name/alias term overlap),
---- "name" (contained name, proper-noun categories only). Pairs on the
---- never-merge list are skipped. Pure.
+--- "name" (contained name, proper-noun categories only; not between two entries
+--- the X-Ray itself links to each other: a wife, a brother, a village's church).
+--- Pairs on the never-merge list are skipped. Pure.
 --- @param data table Parsed X-Ray data (user aliases already merged in for
 ---   full alias visibility)
 --- @param never_pairs table|nil ActionCache.getNeverMergePairs output
+--- @param opts table|nil { all = true } = not cut at MAX_PAIRS
 --- @return table pairs Array of { cat_key, cat_label, name_a, name_b,
----   item_a, item_b, reason }
+---   item_a, item_b, reason }, the strongest reason first, in the X-Ray's order
+---   within one
 --- @return boolean truncated True when more than MAX_PAIRS were found
-function XrayDedup.findDuplicates(data, never_pairs)
+--- @return number total how many there are
+function XrayDedup.findDuplicates(data, never_pairs, opts)
     local XrayParser = require("koassistant.xray.xray_parser")
     local never = {}
     for _idx, pair in ipairs(XrayParser.neverPairsNow(data, never_pairs)) do
@@ -188,16 +199,27 @@ function XrayDedup.findDuplicates(data, never_pairs)
             apart[one][other] = true
         end
     end
-    local results = {}
-    local truncated = false
+    local index, links = nil, {}
+    local function linked(cat_key, one, other)
+        if not links[one] then
+            index = index or XrayParser.linkIndex(data)
+            links[one] = {}
+            for _idx, row in ipairs(XrayParser.connectionsOf(data, one, cat_key, index)) do
+                links[one][row.item] = true
+            end
+        end
+        return links[one][other] == true
+    end
+    local found, inside = {}, {}
     for _idx, cat in ipairs(XrayParser.getCategories(data or {})) do
         if takes(cat.key) and type(cat.items) == "table" and #cat.items > 1 then
-            local infos = {}
+            local infos, holders = {}, {}
             for i, item in ipairs(cat.items) do
                 local raw = rawName(item)
                 local norm = normalizeName(raw)
                 if norm then
                     infos[i] = { item = item, name = raw, norm = norm, terms = termSet(item, norm) }
+                    for term in pairs(infos[i].terms) do holders[term] = (holders[term] or 0) + 1 end
                 else
                     infos[i] = false
                 end
@@ -208,12 +230,12 @@ function XrayDedup.findDuplicates(data, never_pairs)
                     for j = i + 1, #cat.items do
                         local b = infos[j]
                         if b then
-                            local reason
+                            local reason, short
                             if a.norm == b.norm then
                                 reason = "exact"
                             else
                                 for term in pairs(a.terms) do
-                                    if b.terms[term] then
+                                    if b.terms[term] and holders[term] <= COMMON_TERM_ROWS then
                                         reason = "alias"
                                         break
                                     end
@@ -221,28 +243,27 @@ function XrayDedup.findDuplicates(data, never_pairs)
                                 if not reason and NAME_CONTAIN_CATEGORIES[cat.key]
                                     and containedName(a.norm, b.norm) then
                                     reason = "name"
+                                    short = cat.key .. "\0" .. (#a.norm < #b.norm and a.norm or b.norm)
+                                    inside[short] = (inside[short] or 0) + 1
                                 end
                             end
                             if reason and not never[XrayDedup.pairKey(a.name, b.name)]
                                     and not (apart[a.item] and apart[a.item][b.item]) then
-                                if #results >= XrayDedup.MAX_PAIRS then
-                                    truncated = true
-                                else
-                                    results[#results + 1] = {
-                                        cat_key = cat.key,
-                                        cat_label = cat.label,
-                                        name_a = a.name,
-                                        name_b = b.name,
-                                        item_a = a.item,
-                                        item_b = b.item,
-                                        -- positional identity: with repeated
-                                        -- names, a name-only lookup could act
-                                        -- on entries the reader never saw
-                                        idx_a = i,
-                                        idx_b = j,
-                                        reason = reason,
-                                    }
-                                end
+                                found[#found + 1] = {
+                                    cat_key = cat.key,
+                                    cat_label = cat.label,
+                                    name_a = a.name,
+                                    name_b = b.name,
+                                    item_a = a.item,
+                                    item_b = b.item,
+                                    -- positional identity: with repeated
+                                    -- names, a name-only lookup could act
+                                    -- on entries the reader never saw
+                                    idx_a = i,
+                                    idx_b = j,
+                                    reason = reason,
+                                    short = short,
+                                }
                             end
                         end
                     end
@@ -250,19 +271,28 @@ function XrayDedup.findDuplicates(data, never_pairs)
             end
         end
     end
-    return results, truncated
+    local by_strength = { {}, {}, {} }
+    for _idx, pair in ipairs(found) do
+        if not pair.short or (inside[pair.short] <= COMMON_TERM_ROWS
+                and not linked(pair.cat_key, pair.item_a, pair.item_b)) then
+            pair.short = nil
+            local list = by_strength[REASON_STRENGTH[pair.reason]]
+            list[#list + 1] = pair
+        end
+    end
+    local results, total = {}, 0
+    for strength = #by_strength, 1, -1 do
+        for _idx, pair in ipairs(by_strength[strength]) do
+            total = total + 1
+            if (opts and opts.all) or total <= XrayDedup.MAX_PAIRS then results[#results + 1] = pair end
+        end
+    end
+    return results, total > #results, total
 end
-
--- A name or alias this many rows share, or a short name this many longer
--- names start or end with, is a word (a title, a family name), not an
--- identity: it proposes nothing
-local COMMON_TERM_ROWS = 3
 
 -- Where one name inside another is evidence: proper nouns only, the families
 -- of NAME_CONTAIN_CATEGORIES
 local CONTAIN_FAMILIES = { people = true, places = true }
-
-local REASON_STRENGTH = { exact = 3, alias = 2, name = 1 }
 
 --- Likely matches for the carried list (B314; docs/xray_knowledge_picture.md
 --- 10.5): the pairs the free carry leaves unlinked because the names differ,
@@ -988,7 +1018,9 @@ XrayDedup.snippet = snippet
 --- @param opts table { file (required), ui, plugin, configuration (required),
 ---   title, author, manual_seed = { cat_key, name, id = its
 ---   number (XrayEntry.idOf; two entries may bear one name) },
----   on_merged(keep_name) = a seeded merge landed }
+---   on_merged(keep_name) = a seeded merge landed,
+---   only = { [pairKey] = true }: the list begins with these pairs alone, the
+---   ones the question that opened it counted, and has a row for all of them }
 function XrayDedup.startFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
@@ -1002,7 +1034,7 @@ function XrayDedup.startFlow(opts)
         opts.plugin:updateConfigFromSettings()
     end
 
-    local state = { archived = false }
+    local state = { archived = false, only = opts.only }
 
     local function scan()
         local entry = ActionCache.getXrayCache(opts.file)
@@ -1019,11 +1051,18 @@ function XrayDedup.startFlow(opts)
             XrayParser.mergeUserAliases(data, user_aliases)
         end
         local never = ActionCache.neverMergePairsFrom(user_aliases)
-        local found, truncated = XrayDedup.findDuplicates(data, never)
+        local all, _cut, total = XrayDedup.findDuplicates(data, never, { all = true })
+        local found = {}
+        for _idx, pair in ipairs(state.only and all or {}) do
+            if state.only[XrayDedup.pairKey(pair.name_a, pair.name_b)] then found[#found + 1] = pair end
+        end
+        if #found == 0 then state.only, found = nil, all end
+        local count = #found
+        for i = count, XrayDedup.MAX_PAIRS + 1, -1 do found[i] = nil end
         -- what the entries were made from, for words selected in their window
         state.kinds = require("koassistant.request.privacy_gates").stampedList(entry)
         -- data included for the manual-pair picker (T13)
-        return { found = found, truncated = truncated, never = never, data = data }
+        return { found = found, count = count, total = total, never = never, data = data }
     end
 
     local showList, showPairOptions, showNeverList, showManualPick  -- forward decls (mutually recursive)
@@ -1435,10 +1474,21 @@ function XrayDedup.startFlow(opts)
                 enabled = false,
             }}
         end
-        if res.truncated then
+        if res.count > #found then
             rows[#rows + 1] = {{
-                text = T(_("Showing the first %1: resolve some to see more"), XrayDedup.MAX_PAIRS),
+                text = T(_("Showing the first %1: resolve some to see more"), #found),
                 enabled = false,
+            }}
+        end
+        if state.only and res.total > res.count then
+            rows[#rows + 1] = {{
+                text = T(_("All possible duplicates (%1)…"), res.total),
+                align = "left",
+                callback = function()
+                    UIManager:close(dialog)
+                    state.only = nil
+                    showList(false)
+                end,
             }}
         end
         if #res.never > 0 then
@@ -1463,7 +1513,7 @@ function XrayDedup.startFlow(opts)
             callback = function() UIManager:close(dialog) end,
         }}
         dialog = ButtonDialog:new{
-            title = T(_("Possible duplicate entities (%1)"), #found),
+            title = T(state.only and _("New possible duplicates (%1)") or _("Possible duplicate entities (%1)"), res.count),
             buttons = rows,
         }
         UIManager:show(dialog)

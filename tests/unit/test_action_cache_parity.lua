@@ -97,6 +97,9 @@ local FULL_METADATA = {
     updated_by_auto = true,
     -- 50(f) FULL-posture ahead-install stamp (revert provenance)
     posture_promoted = true,
+    -- B1078: how far the reader had read when they installed an older version, and when
+    passed_over = 0.77,
+    passed_at = 1790000000,
     source_mode = "full_text",
     merged_from_sections = 3,
     merged_to_main = 1753600000,

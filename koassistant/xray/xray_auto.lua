@@ -859,6 +859,20 @@ function XrayAuto.pickPromotableRung(ladder, live_progress, position, opts)
   return best
 end
 
+--- B1078: a checkpoint the reader passed over. It was there and within reach
+--- when they installed an older version by hand (the live entry's stamps,
+--- ActionCache.promoteXrayLadderRung and restoreXrayCheckpoint): it does not
+--- come back by itself. One reached since, or built since, does.
+--- @param rung table a checkpoint
+--- @param live table|nil the X-Ray the reader has
+--- @return boolean
+function XrayAuto.passedOver(rung, live)
+  local place, at = live and tonumber(live.passed_over), live and tonumber(live.passed_at)
+  return place ~= nil and at ~= nil
+    and (tonumber(rung.progress_decimal) or 0) <= place + XrayAuto.PROMOTE_TOLERANCE
+    and (tonumber(rung.timestamp) or 0) <= at
+end
+
 --- The version a book that follows its reader shows at `position`: the highest
 --- built checkpoint at-or-below it and, before the first checkpoint, the
 --- introduction when the ladder has one (premise only, safe at any place).

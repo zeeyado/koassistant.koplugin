@@ -14220,6 +14220,7 @@ function AskGPT:_startXrayDedupFlow(file, opts)
   require("koassistant.xray.xray_dedup").startFlow({
     file = file, ui = self.ui, plugin = self, configuration = configuration,
     title = opts and opts.book_title, author = opts and opts.book_author,
+    only = opts and opts.only,
   })
 end
 
@@ -14269,21 +14270,22 @@ function AskGPT:maybeOfferDedupAsk(file, opts)
       XrayParser.mergeUserAliases(data, user_aliases)
     end
     local never = ActionCache.neverMergePairsFrom(user_aliases)
-    local found = XrayDedup.findDuplicates(data, never)
-    if not found or #found == 0 then return end
+    local found = XrayDedup.findDuplicates(data, never, { all = true })
+    if #found == 0 then return end
     local offered_set = {}
     for _idx, p in ipairs(ActionCache.dedupOfferedPairsFrom(user_aliases)) do
       local a, b = p[1]:lower(), p[2]:lower()
       if a > b then a, b = b, a end
       offered_set[a .. "\0" .. b] = true
     end
-    local fresh = {}
+    local fresh, only = {}, {}
     for _idx, pr in ipairs(found) do
       if type(pr.name_a) == "string" and type(pr.name_b) == "string" then
         local a, b = pr.name_a:lower(), pr.name_b:lower()
         if a > b then a, b = b, a end
         if not offered_set[a .. "\0" .. b] then
           fresh[#fresh + 1] = { pr.name_a, pr.name_b }
+          only[XrayDedup.pairKey(pr.name_a, pr.name_b)] = true
         end
       end
     end
@@ -14295,14 +14297,15 @@ function AskGPT:maybeOfferDedupAsk(file, opts)
       text = T(_("The updated X-Ray may list the same entity twice: \"%1\" and \"%2\".\n\nReview the suggestion?"),
         fresh[1][1], fresh[1][2])
     else
-      text = T(_("The updated X-Ray has %1 possible duplicate entity pairs.\n\nReview the suggestions?"), #fresh)
+      text = T(_("The updated X-Ray has %1 new possible duplicates (one entity under two names).\n\nReview them?"), #fresh)
     end
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
       text = text,
       ok_text = _("Review"),
       ok_callback = function()
-        self_ref:_startXrayDedupFlow(file)
+        -- the pairs just counted, with a row for all of them (B1079)
+        self_ref:_startXrayDedupFlow(file, { only = only })
       end,
       cancel_text = _("Not now"),
     })
@@ -14602,6 +14605,7 @@ function AskGPT:_showXrayCheckpointList(opts)
         local function doDelete(confirm_widget)
           UIManager:close(confirm_widget)
           ActionCache.clearXrayLadder(file)
+          self_ref:_settleXrayInstallHold(file)
           self_ref._file_dialog_row_cache = { file = nil, rows = nil }
           self_ref:_refreshXrayAutoState()
         end
@@ -14685,9 +14689,13 @@ function AskGPT:_showXrayCheckpointList(opts)
   if #ladder > 0 and self.ui and self.ui.document and self.ui.document.file == file then
     local posture, p_reason = self:_xrayPosture()
     if posture == "full" then
-      -- Device round 5: the hold is the reader's deliberate override — name it
-      if require("koassistant.books.book_settings").xrayPromotionHold(self.ui.doc_settings) then
-        title = title .. "\n" .. _("X-Ray follows your reading position (your choice). Installing the newest checkpoint switches back to newest-first.")
+      -- Device round 5: the hold is the reader's deliberate override: name it,
+      -- and what it comes from
+      local hold, by_install = require("koassistant.books.book_settings").xrayPromotionHold(self.ui.doc_settings)
+      if hold then
+        title = title .. "\n" .. (by_install
+          and _("You installed an older version, so the X-Ray follows your reading position, until you build a new version or install the newest one.")
+          or _("X-Ray follows your reading position (your choice). Installing the newest checkpoint switches back to newest-first."))
       else
         title = title .. "\n" .. (p_reason == "research"
           and _("Research mode: the newest checkpoint installs as soon as it is built.")
@@ -14802,14 +14810,16 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
       local function doInstall()
         local features = self_ref.settings:readSetting("features") or {}
         local ok = ActionCache.promoteXrayLadderRung(file, rung,
-          ActionCache.checkpointLimitFromFeatures(features), { manual = true })
+          ActionCache.checkpointLimitFromFeatures(features),
+          { manual = true, passed_over = self_ref:_passedOverBy(file, p) })
         if ok and posture == "full" then
           -- A deliberate install is a promotion preference: below the newest
-          -- pins position-following, the newest releases it (item 40 spirit —
-          -- deliberate acts win until the next deliberate act)
+          -- pins position-following until a new version is built, the newest
+          -- releases it (item 40 spirit: deliberate acts win until the next
+          -- deliberate act)
           local highest = ActionCache.highestXrayLadderProgress(
             ActionCache.getXrayLadder(file)) or 0
-          self_ref:_setXrayPromotionHold(file, p < highest - XrayAuto.LADDER_TOLERANCE)
+          self_ref:_setXrayPromotionHold(file, p < highest - XrayAuto.LADDER_TOLERANCE and "installed")
         end
         if ok then
           if opts and opts.close_browser then opts.close_browser() end
@@ -14833,8 +14843,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
           if spoiler_confirm or not is_open or below_newest_full then
             local generic_title = T(_("Install the checkpoint from %1 as your current X-Ray? Your current version stays in the version list."), label)
             if below_newest_full then
-              generic_title = generic_title .. "\n"
-                .. _("Spoiler protection is off, but this pins the X-Ray to follow your reading position for this book. Installing the newest checkpoint switches back.")
+              generic_title = generic_title .. "\n" .. XrayRows.olderInstallNote()
             end
             local confirm
             confirm = ButtonDialog:new{
@@ -14938,9 +14947,10 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
                 ActionCache.getXrayLadder(file)) or 0
               if rem_high > (tonumber(revert_rung.progress_decimal) or 0)
                   + XrayAuto.LADDER_TOLERANCE then
-                self_ref:_setXrayPromotionHold(file, true)
+                self_ref:_setXrayPromotionHold(file, "installed")
               end
             end
+            self_ref:_settleXrayInstallHold(file)
             self_ref._file_dialog_row_cache = { file = nil, rows = nil }
             self_ref:_refreshXrayAutoState()
             UIManager:show(Notification:new{
@@ -14955,6 +14965,7 @@ function AskGPT:_showXrayLadderRungOptions(rung, opts)
         callback = function()
           UIManager:close(confirm)
           ActionCache.removeXrayLadderRung(file, rung)
+          self_ref:_settleXrayInstallHold(file)
           self_ref._file_dialog_row_cache = { file = nil, rows = nil }
           self_ref:_refreshXrayAutoState()
           UIManager:show(Notification:new{
@@ -15036,19 +15047,30 @@ function AskGPT:_showXrayCheckpointOptions(cp, opts)
         -- One that reaches past the reader's place says so, as a checkpoint's does
         local XrayRows = require("koassistant.xray.xray_rows")
         local place, protected = XrayRows.readerReach(file, self_ref.ui, self_ref.settings:readSetting("features"))
+        -- And one that a further checkpoint would replace at the next page turn
+        -- where nothing is protected holds the X-Ray back as a checkpoint's
+        -- install does (B1078)
+        local p = tonumber(cp.progress_decimal) or 0
+        local holds = self_ref.ui and self_ref.ui.document and self_ref.ui.document.file == file
+          and self_ref:_xrayPosture() == "full"
+          and (ActionCache.highestXrayLadderProgress(ActionCache.getXrayLadder(file)) or 0)
+            > p + XrayAuto.LADDER_TOLERANCE
         confirm_dialog = ButtonDialog:new{
           title = protected and XrayRows.reachesPast(cp, place)
             and T(_("Install the version from %1 as your current X-Ray? It covers the book further than you have read (%2%), so its entries may mention people and events you have not reached yet.\n\nThe X-Ray then stays on this version until you have read that far. Your current version stays in the version list."),
               label, math.floor(place * 100 + 0.5))
-            or T(_("Install the version from %1 as your current X-Ray? Your current version stays in the version list."), label),
+            or T(_("Install the version from %1 as your current X-Ray? Your current version stays in the version list."), label)
+              .. (holds and "\n" .. XrayRows.olderInstallNote() or ""),
           buttons = {
             {{
               text = _("Install"),
               callback = function()
                 UIManager:close(confirm_dialog)
                 local idx = self_ref:_findXrayCheckpointIndex(file, cp)
-                local ok = idx and ActionCache.restoreXrayCheckpoint(file, idx)
+                local ok = idx and ActionCache.restoreXrayCheckpoint(file, idx,
+                  { passed_over = self_ref:_passedOverBy(file, p) })
                 if ok then
+                  if holds then self_ref:_setXrayPromotionHold(file, "installed") end
                   -- The restore replaced the data an open browser renders
                   if opts and opts.close_browser then opts.close_browser() end
                   self_ref._file_dialog_row_cache = { file = nil, rows = nil }
@@ -15821,14 +15843,19 @@ function AskGPT:_refreshXrayAutoState()
     state.ladder_count = ActionCache.getXrayLadderCount(file)
     if state.ladder_count > 0 then
       local rungs = {}
+      -- The ones that may install by themselves (B1078)
+      local open_rungs = {}
+      local live = ActionCache.getXrayCache(file)
       for _idx, rung in ipairs(ActionCache.getXrayLadder(file)) do
         local p = tonumber(rung.progress_decimal)
         -- Intro rungs (round 20) are not coverage points — never a promotion
         -- trigger nor a "next checkpoint at N%" candidate
-        if p and not rung.intro then rungs[#rungs + 1] = p end
+        if p and not rung.intro then
+          rungs[#rungs + 1] = p
+          if not require("koassistant.xray.xray_auto").passedOver(rung, live) then open_rungs[#open_rungs + 1] = p end
+        end
       end
-      state.rung_progress = rungs
-      local live = ActionCache.getXrayCache(file)
+      state.rung_progress, state.install_progress = rungs, open_rungs
       if not (live and live.result) then
         -- Build-from-nothing: no live X-Ray yet — the first promotion INSTALLS the
         -- position rung. (A deleted X-Ray can't reach here: delete clears the ladder.)
@@ -15899,15 +15926,17 @@ function AskGPT:_xrayAutoOnPageUpdate(pageno, arrived)
         self.ui.doc_settings, self.settings:readSetting("features") or {})
       -- Device round 5: the promotion hold routes a FULL-posture book through
       -- the position-crossing branch (position-following was deliberately picked)
+      -- (the checkpoints a reader passed over by hand are not among them)
+      local open_rungs = state.install_progress or state.rung_progress
       if posture == "full" and not PfBookSettings.xrayPromotionHold(self.ui.doc_settings) then
-        for _idx, rp in ipairs(state.rung_progress) do
+        for _idx, rp in ipairs(open_rungs) do
           if rp > state.live_progress + XrayAuto.LADDER_TOLERANCE then
             self:_scheduleXrayLadderPromotion()
             break
           end
         end
       else
-        for _idx, rp in ipairs(state.rung_progress) do
+        for _idx, rp in ipairs(open_rungs) do
           if rp > state.live_progress + XrayAuto.LADDER_TOLERANCE
               and rp <= pos + XrayAuto.PROMOTE_TOLERANCE then
             self:_scheduleXrayLadderPromotion(arrived)
@@ -16515,6 +16544,16 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   if not decimal then return false end
   local features = self.settings:readSetting("features") or {}
   local live_p = live and tonumber(live.progress_decimal) or 0
+  -- An older version the reader installed by hand stays until they reach a
+  -- further checkpoint or a new one is built: the ones they passed over are no
+  -- candidates (B1078). A tap on "Update to N%, instant" takes them all the same.
+  local candidates = ladder
+  if not (opts and opts.manual) then
+    candidates = {}
+    for _idx, r in ipairs(ladder) do
+      if not XrayAuto.passedOver(r, live) then candidates[#candidates + 1] = r end
+    end
+  end
   -- 50(f)+(g): spoiler posture decides the pick rule. FULL (protection off /
   -- research) installs the newest built rung regardless of position; the
   -- max-gap peek cap compares reader-vs-live positions and is meaningless there.
@@ -16530,7 +16569,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   -- good (forever with automatic off, until the next build with it on).
   if opts and opts.capped and not opts.after_jump and (posture ~= "full" or hold)
       and decimal - live_p > XrayAuto.dialsFromFeatures(features).max_gap
-      and XrayAuto.skippedBuiltRung(ladder, live_p, decimal) then
+      and XrayAuto.skippedBuiltRung(candidates, live_p, decimal) then
     logger.dbg("KOAssistant: ladder promotion waits - position swing above the max-gap dial")
     XrayAuto.lookFrom(file, require("koassistant.request.context_extractor").rawPageAt(self.ui.document, live_p) or 1)
     return false
@@ -16569,7 +16608,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
     -- back to — keep the ahead version (the popup's paid rebuild-to-position
     -- path covers it)
   end
-  local rung = XrayAuto.pickPromotableRung(ladder, live_p, decimal,
+  local rung = XrayAuto.pickPromotableRung(candidates, live_p, decimal,
       (posture == "full" and not hold) and { ahead_ok = true } or nil)
   if not rung and not (live and live.result) then
     -- Round 20: with no live X-Ray at all, the INTRO rung installs at any
@@ -16594,6 +16633,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
   local ok = ActionCache.promoteXrayLadderRung(file, rung,
       ActionCache.checkpointLimitFromFeatures(features), promote_opts)
   if ok then
+    self:_settleXrayInstallHold(file)
     self._file_dialog_row_cache = { file = nil, rows = nil }
     logger.info("KOAssistant: X-Ray ladder rung promoted to", tostring(rung.progress_decimal),
       rung.intro and "(intro)" or ((opts and opts.manual) and "(manual)" or "(auto)"))
@@ -16629,21 +16669,58 @@ end
 --- a deliberate newest/complete install releases it. Spoiler/research prompts
 --- and build cadence are untouched — this only changes which rung promotion
 --- picks. Persisted on the book's sidecar so it survives restarts.
-function AskGPT:_setXrayPromotionHold(file, on)
+--- @param hold string|boolean "position" = the reader asks to follow the
+---   place; "installed" = an older version installed by hand, which never
+---   replaces their own pick; false = no hold
+function AskGPT:_setXrayPromotionHold(file, hold)
   local BookSettings = require("koassistant.books.book_settings")
   local ds = require("koassistant.storage.doc_settings").resolve(file, self.ui)
   if not ds then return false end
   local prev = ds:readSetting(BookSettings.KEY_XRAY_PROMOTION)
-  local changed
-  if on then
-    changed = prev ~= "position"
-    if changed then ds:saveSetting(BookSettings.KEY_XRAY_PROMOTION, "position") end
-  else
-    changed = prev ~= nil
-    if changed then ds:delSetting(BookSettings.KEY_XRAY_PROMOTION) end
+  if hold == "installed" and prev == "position" then return false end
+  local changed = prev ~= (hold or nil)
+  if changed and hold then
+    ds:saveSetting(BookSettings.KEY_XRAY_PROMOTION, hold)
+  elseif changed then
+    ds:delSetting(BookSettings.KEY_XRAY_PROMOTION)
   end
   if changed and ds.flush then ds:flush() end
   return changed
+end
+
+--- How far the reader of a book has read, when that is further than a version
+--- they install by hand reaches (B1078): the checkpoints up to there were
+--- passed over and do not come back by themselves (XrayAuto.passedOver). nil =
+--- nothing was passed over.
+--- @param reach number how far the version covers the book, 0..1
+function AskGPT:_passedOverBy(file, reach)
+  local place
+  if self.ui and self.ui.document and self.ui.document.file == file then
+    place = self:_readingPlace()
+  else
+    place = require("koassistant.xray.xray_rows").readerReach(file, self.ui, self.settings:readSetting("features"))
+  end
+  if place and place > reach + require("koassistant.xray.xray_auto").LADDER_TOLERANCE then return place end
+end
+
+--- The hold of an older version installed by hand ends by itself (B1078): the
+--- reader has built a new version since, or no checkpoint reaches further than
+--- the X-Ray they have. Their own pick (X-Ray updates) stays.
+--- @param built boolean|nil true = a version the reader started has just landed
+function AskGPT:_settleXrayInstallHold(file, built)
+  local ds = require("koassistant.storage.doc_settings").resolve(file, self.ui)
+  local _hold, by_install = require("koassistant.books.book_settings").xrayPromotionHold(ds)
+  if not by_install then return end
+  if not built then
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local live = ActionCache.getXrayCache(file)
+    local newest = ActionCache.highestXrayLadderProgress(ActionCache.getXrayLadder(file)) or 0
+    if newest > (live and tonumber(live.progress_decimal) or 0)
+        + require("koassistant.xray.xray_auto").LADDER_TOLERANCE then
+      return
+    end
+  end
+  self:_setXrayPromotionHold(file, false)
 end
 
 --- Manual install of the finished 1.0 rung as the live X-Ray (device round 2):
@@ -16774,7 +16851,7 @@ function AskGPT:_switchBackToPositionRung(opts)
       ActionCache.checkpointLimitFromFeatures(features), { manual = true })
   if ok then
     if posture == "full" then
-      self:_setXrayPromotionHold(file, true)
+      self:_setXrayPromotionHold(file, "position")
     end
     self._file_dialog_row_cache = { file = nil, rows = nil }
     self:_refreshXrayAutoState()
@@ -16849,7 +16926,7 @@ function AskGPT:_installAheadXrayRung(opts)
     if self_ref:_xrayPosture() == "full" then
       local highest = ActionCache.highestXrayLadderProgress(
         ActionCache.getXrayLadder(file)) or 0
-      self_ref:_setXrayPromotionHold(file, p < highest - XrayAuto.LADDER_TOLERANCE)
+      self_ref:_setXrayPromotionHold(file, p < highest - XrayAuto.LADDER_TOLERANCE and "installed")
     end
     self_ref._file_dialog_row_cache = { file = nil, rows = nil }
     self_ref:_refreshXrayAutoState()
@@ -17701,7 +17778,9 @@ function AskGPT:_fireXrayLadderRung()
       -- Round 19: a finished rung at-or-below the reader installs NOW — the
       -- seed (and any catch-up rung) must not wait for the whole chain.
       -- pickPromotableRung no-ops when nothing at-or-below qualifies; with no
-      -- live X-Ray at all, the intro installs (round 20).
+      -- live X-Ray at all, the intro installs (round 20). One the reader asked
+      -- for ends the hold of an older version they had installed (B1078).
+      if not cur.silent then self_ref:_settleXrayInstallHold(file, true) end
       self_ref:_fireXrayLadderPromotion({ mid_build = true })
       local next_target
       if is_intro then

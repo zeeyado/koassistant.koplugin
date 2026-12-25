@@ -277,6 +277,12 @@ case("a checkpoint ready, one built ahead, and none", function()
     TestRunner:assertEqual(XrayRows.stateLines({ plugin = p, file = FILE, entry = { progress_decimal = 0.4 },
         current_progress = at(0.35), rows = { next_ahead = 0.5, follows = false } })[1],
         "You're at 35%. The next checkpoint (50%) is built and installs on the next page turn.")
+    -- nothing protected, and it waits all the same: the line says why (B1078)
+    for _idx, held in ipairs({ "position", "installed" }) do
+        TestRunner:assertEqual(XrayRows.stateLines({ plugin = p, file = FILE, entry = { progress_decimal = 0.4 },
+            current_progress = at(0.35), rows = { next_ahead = 0.5, follows = true, held = held } })[1],
+            "You're at 35%. The next checkpoint (50%) is already built and installs when you reach it: this X-Ray follows your position.")
+    end
 end)
 
 case("a checkpoint still being built, and what is left out of that (B362)", function()
@@ -288,6 +294,17 @@ case("a checkpoint still being built, and what is left out of that (B362)", func
         "one behind the reader installs at once: not named")
     TestRunner:assertEqual(lines(plugin({ posture = "full" }), { progress_decimal = 0.3 }, 0.35), "You're at 35%.",
         "protection off: it installs when it is built")
+    -- an older version installed by hand: what the reader builds shows at once, what builds itself waits
+    local function building(held, silent)
+        XrayAuto.beginLadderBuild(FILE, { 0.4, 0.5 }, nil, { silent = silent })
+        return XrayRows.stateLines({ plugin = p, file = FILE, entry = { progress_decimal = 0.3 },
+            current_progress = at(0.35), rows = { follows = true, held = held } })[1]
+    end
+    local waits = "You're at 35%. The next checkpoint (40%) is being built and installs when you reach it."
+    TestRunner:assertEqual(building("installed"), "You're at 35%.")
+    TestRunner:assertEqual(building("installed", true), waits)
+    TestRunner:assertEqual(building("position"), waits, "their own pick holds a build of theirs too")
+    XrayAuto.beginLadderBuild(FILE, { 0.4, 0.5 })
     XrayAuto.setAwaitingNetwork(true)
     TestRunner:assertEqual(lines(p, { progress_decimal = 0.3 }, 0.35), "You're at 35%.", "a build that waits builds nothing")
     XrayAuto.endLadderBuild()

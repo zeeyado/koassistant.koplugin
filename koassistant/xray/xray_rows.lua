@@ -87,6 +87,14 @@ function XrayRows.versionGate(file, ui, features, live)
     return gate, place
 end
 
+--- What the question before an older version is installed adds where nothing
+--- is protected (the "installed" hold of BookSettings.KEY_XRAY_PROMOTION): a
+--- checkpoint's card and an archived version's say it alike.
+--- @return string
+function XrayRows.olderInstallNote()
+    return _("From then on the X-Ray follows your reading position in this book, until you build a new version or install the newest one.")
+end
+
 --- Version-row bundle for a live main X-Ray surface.
 --- ctx:
 ---   plugin (required)  AskGPT instance — owns every operation fired here
@@ -109,7 +117,9 @@ end
 --- @return table { update, instant, earlier, switch_complete, switch_back,
 ---   install_ahead, all_versions } — each a ButtonDialog row; and the facts
 ---   stateLines words: promotable, next_ahead, follows (the X-Ray follows the
----   reader's place: spoiler protection, or the book's own pick)
+---   reader's place: spoiler protection, or the book's own pick), held (it does
+---   so with nothing protected: "position" = the pick, "installed" = an older
+---   version installed by hand)
 function XrayRows.versionRows(ctx)
     local out = {}
     local plugin, file, entry = ctx.plugin, ctx.file, ctx.entry
@@ -132,9 +142,9 @@ function XrayRows.versionRows(ctx)
     -- Posture + hold (50(f) / promotion-hold round 5): only ever consulted for
     -- the open book — _xrayPosture reads the open book's settings
     local posture = plugin._xrayPosture and plugin:_xrayPosture() or "track"
-    local hold = false
+    local hold, by_install = false, false
     if posture == "full" and open_here and plugin.ui.doc_settings then
-        hold = require("koassistant.books.book_settings").xrayPromotionHold(plugin.ui.doc_settings)
+        hold, by_install = require("koassistant.books.book_settings").xrayPromotionHold(plugin.ui.doc_settings)
     end
 
     -- Ladder awareness (popup round 12, now shared): promotable = a prepared
@@ -159,6 +169,7 @@ function XrayRows.versionRows(ctx)
     end
     out.promotable, out.next_ahead = promotable, next_ahead
     out.follows = posture ~= "full" or hold
+    out.held = hold and (by_install and "installed" or "position") or nil
 
     local function row(text, callback)
         return {{ text = text, align = ctx.align, callback = callback }}
@@ -390,15 +401,20 @@ function XrayRows.stateLines(ctx)
             -- With no following an uninstalled checkpoint ahead is on its way
             -- (promotion installs it on the next turn): it never waits for
             -- the reader
-            line = rows.follows
-                and T(_("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it."),
-                    cur.formatted, pct(rows.next_ahead))
-                or T(_("You're at %1. The next checkpoint (%2%) is built and installs on the next page turn."),
-                    cur.formatted, pct(rows.next_ahead))
+            -- With nothing protected the reader is told why it waits (B1078)
+            line = T(not rows.follows
+                    and _("You're at %1. The next checkpoint (%2%) is built and installs on the next page turn.")
+                or rows.held
+                    and _("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it: this X-Ray follows your position.")
+                or _("You're at %1. The next checkpoint (%2%) is already built and installs when you reach it."),
+                cur.formatted, pct(rows.next_ahead))
         else
             local build = XrayAuto.ladderBuild()
+            -- (what the reader has built ends the hold of an older version
+            -- they had installed: it shows as soon as it is there)
+            local waits = rows.follows and not (rows.held == "installed" and build and not build.silent)
             local step = build and not build.awaiting_network and not build.one_shot
-                and rows.follows and XrayAuto.currentLadderStep()
+                and waits and XrayAuto.currentLadderStep()
             local target = step and not step.intro and tonumber(step.target)
             line = (target and target > (cur.decimal or 0) + 0.005 and target > covered + 0.005)
                 and T(_("You're at %1. The next checkpoint (%2%) is being built and installs when you reach it."),

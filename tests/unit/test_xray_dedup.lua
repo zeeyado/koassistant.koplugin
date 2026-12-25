@@ -122,6 +122,60 @@ TestRunner:test("exact / alias / contained-name detection, same category only", 
         and by_key["Wendy Torrance|Jack Torrance"] == nil, "equal-token names not paired")
 end)
 
+TestRunner:test("a word many names share is no identity, and two entries linked to each other are two (B1079)", function()
+    local function cast(names)
+        local list = {}
+        for i, name in ipairs(names) do
+            list[i] = type(name) == "table" and name or { name = name, description = "d" }
+        end
+        return { characters = list, locations = { { name = "Ferrow", description = "d" } } }
+    end
+    local function pairsOf(names)
+        local out = {}
+        for _idx, pair in ipairs(XrayDedup.findDuplicates(cast(names), nil)) do
+            out[#out + 1] = pair.name_a .. "|" .. pair.name_b .. " " .. pair.reason
+        end
+        return table.concat(out, ", ")
+    end
+    -- three longer names hold the short one: each may be meant; a fourth makes it a family name
+    TestRunner:assertEqual(pairsOf({ "Venn", "Mara Venn", "Old Venn", "Toby Venn" }),
+        "Venn|Mara Venn name, Venn|Old Venn name, Venn|Toby Venn name")
+    TestRunner:assertEqual(pairsOf({ "Venn", "Mara Venn", "Old Venn", "Toby Venn", "Ida Venn", "Ida" }), "Ida Venn|Ida name",
+        "a family name proposes nothing, a first name still does")
+    -- the same for an alias that more than three entries have
+    local function doctor(name) return { name = name, aliases = { "the doctor" } } end
+    TestRunner:assertEqual(pairsOf({ doctor("Aster"), doctor("Bell"), "Crane" }), "Aster|Bell alias")
+    TestRunner:assertEqual(pairsOf({ doctor("Aster"), doctor("Bell"), doctor("Crane"), doctor("Dorn") }), "")
+    -- a name inside another says nothing where the X-Ray links the two, from either side
+    TestRunner:assertEqual(pairsOf({ "Venn", { name = "Mara Venn", connections = { "Venn (father)" } } }), "")
+    TestRunner:assertEqual(pairsOf({ { name = "Venn", connections = { "Mara Venn (daughter)" } }, "Mara Venn" }), "")
+    TestRunner:assertEqual(pairsOf({ { name = "Venn", connections = { "Toby (friend)" } }, "Mara Venn", "Toby" }),
+        "Venn|Mara Venn name", "a link to somebody else changes nothing")
+    TestRunner:assertEqual(pairsOf({ { name = "Tobin", connections = { "tobin (himself)" } }, "tobin" }), "Tobin|tobin exact",
+        "one name twice is offered all the same")
+end)
+
+TestRunner:test("the strongest come first, the list is cut, and the number says how many there are (B1079)", function()
+    local characters = {}
+    for i = 1, 20 do
+        characters[#characters + 1] = { name = "N" .. i .. "xx", description = "d" }
+        characters[#characters + 1] = { name = "N" .. i .. "xx Long" .. i, description = "d" }
+    end
+    for i = 1, 12 do
+        characters[#characters + 1] = { name = "A" .. i .. "xx", aliases = { "alias " .. i } }
+        characters[#characters + 1] = { name = "B" .. i .. "xx", aliases = { "alias " .. i } }
+    end
+    characters[#characters + 1] = { name = "Same" }
+    characters[#characters + 1] = { name = "same" }
+    local found, cut, total = XrayDedup.findDuplicates({ characters = characters }, nil)
+    TestRunner:assertEqual(#found .. " " .. tostring(cut) .. " " .. total, "30 true 33")
+    TestRunner:assertEqual(found[1].reason .. " " .. found[2].reason .. " " .. found[13].reason .. " " .. found[14].reason,
+        "exact alias alias name")
+    TestRunner:assertEqual(found[14].name_a, "N1xx", "in the X-Ray's order within one")
+    found, cut, total = XrayDedup.findDuplicates({ characters = characters }, nil, { all = true })
+    TestRunner:assertEqual(#found .. " " .. tostring(cut) .. " " .. total, "33 false 33")
+end)
+
 TestRunner:test("CJK separators: '_' vs '・' spellings pair as exact; dotted names tokenize for contained-name", function()
     local found = XrayDedup.findDuplicates({
         characters = {

@@ -651,21 +651,19 @@ do
     local function installed() return ActionCache.getXrayCache(DOC_PATH).result end
 
     TestRunner:test("installing an earlier version never costs one, whatever the number to keep (B1005)", function()
-        -- (the number was this function's third argument; it is not asked now)
-        for _idx, kept in ipairs({ 0, 1, 2, 5 }) do
-            versions({ 0.6, 0.3, 0.9 }, 0.5)
-            TestRunner:assertEqual(ActionCache.restoreXrayCheckpoint(DOC_PATH, 2, kept), true, "the install")
-            TestRunner:assertEqual(installed(), '{"v": "0.3"}', "the one asked for is installed")
-            TestRunner:assertEqual(list(), "live 0.5, v 0.6, v 0.9", "Versions to Keep " .. kept
-                .. ": the current one takes its place and the others stay")
-        end
+        -- (the number is not asked: nothing hands it over)
+        versions({ 0.6, 0.3, 0.9 }, 0.5)
+        TestRunner:assertEqual(ActionCache.restoreXrayCheckpoint(DOC_PATH, 2), true, "the install")
+        TestRunner:assertEqual(installed(), '{"v": "0.3"}', "the one asked for is installed")
+        TestRunner:assertEqual(list(), "live 0.5, v 0.6, v 0.9",
+            "the current one takes its place and the others stay")
         -- the current one covers the least of a full list
         versions({ 0.6, 0.7, 0.8, 0.9, 1 }, 0.1)
-        ActionCache.restoreXrayCheckpoint(DOC_PATH, 5, 5)
+        ActionCache.restoreXrayCheckpoint(DOC_PATH, 5)
         TestRunner:assertEqual(list(), "live 0.1, v 0.6, v 0.7, v 0.8, v 0.9", "a full list")
         -- the archived versions of an X-Ray that was deleted
         versions({ 0.6, 0.3 })
-        ActionCache.restoreXrayCheckpoint(DOC_PATH, 1, 0)
+        ActionCache.restoreXrayCheckpoint(DOC_PATH, 1)
         TestRunner:assertEqual(list(), "v 0.3", "with no X-Ray installed the others stay")
     end)
 

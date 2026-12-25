@@ -2836,13 +2836,13 @@ function XrayMerge.maybeOfferDedupScan(opts)
     if next(user_aliases) then
         XrayParser.mergeUserAliases(data, user_aliases)
     end
-    local found = XrayDedup.findDuplicates(data,
+    local _found, _cut, total = XrayDedup.findDuplicates(data,
         ActionCache.neverMergePairsFrom(user_aliases))
-    if #found == 0 then return end
+    if total == 0 then return end
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     dialog = ButtonDialog:new{
-        title = T(_("The merge may have left %1 duplicate entit(y/ies), the same figure under two names. Review them?"), #found),
+        title = T(_("The merge may have left %1 duplicate entit(y/ies), the same figure under two names. Review them?"), total),
         buttons = {
             {{ text = _("Review duplicates…"), callback = function()
                 UIManager:close(dialog)

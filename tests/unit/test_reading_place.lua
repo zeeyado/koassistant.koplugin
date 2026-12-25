@@ -271,6 +271,15 @@ TestRunner:test("spoiler protection off: the newest installs wherever the reader
     TestRunner:assertEqual(plugin(doc, ladder(), { full = true, hold = true })(98, 99, 100), "")
 end)
 
+TestRunner:test("a checkpoint the reader passed over by hand is not asked for again (B1078)", function()
+    -- 28% installed by hand at 70%: the one at 67% was passed over, the last one is still to come
+    local doc = open(100, 144)
+    TestRunner:assertEqual(plugin(doc, ladder({ install_progress = { 1.0 } }))(101, 102), "")
+    TestRunner:assertEqual(plugin(doc, ladder({ install_progress = { 1.0 } }), { full = true, hold = true })(103), "")
+    doc = open(143, 144)
+    TestRunner:assertEqual(plugin(doc, ladder({ install_progress = { 1.0 } }))(144), "install")
+end)
+
 TestRunner:test("an X-Ray installed ahead goes back to where the reader reads, not to where they look", function()
     -- protection came back on: the newest was installed ahead of a reader at 70%, who now looks at page 10
     local doc = open(101, 144)

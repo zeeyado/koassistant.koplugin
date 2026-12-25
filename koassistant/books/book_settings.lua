@@ -240,12 +240,14 @@ BookSettings.KEY_XRAY_AUTO = "koassistant_book_xray_auto"
 -- by the Create form's "as I read" pick under section-end coverage and by the
 -- Extend-coverage chooser; the auto scheduler idles once the goal is reached.
 BookSettings.KEY_XRAY_GOAL = "koassistant_book_xray_goal"
--- Device round 2026-08-05 (item 50 round 5): mechanical promotion hold —
--- "position" pins checkpoint promotion to position-following while the
--- spoiler posture is FULL, for readers who want X-Rays by position without
--- spoiler protection (prompts and build cadence untouched). Set by deliberate
--- below-newest installs/switches, cleared by deliberate newest/complete
--- installs and by X-Ray deletion.
+-- Device round 2026-08-05 (item 50 round 5): mechanical promotion hold: it
+-- pins checkpoint promotion to position-following while the spoiler posture is
+-- FULL, for readers who want X-Rays by position without spoiler protection
+-- (prompts and build cadence untouched). "position" = the reader's own pick
+-- (X-Ray updates, Switch back to your position). "installed" (B1078) = an
+-- older version installed by hand: it ends by itself once the reader builds a
+-- new version or no further checkpoint is left (AskGPT:_settleXrayInstallHold).
+-- Both go with a deliberate newest/complete install and with the X-Ray.
 BookSettings.KEY_XRAY_PROMOTION = "koassistant_book_xray_promotion"
 -- Spacing slice (2026-08-14): per-book checkpoint spacing (a ratio, e.g. 0.10).
 -- nil = the pages-per-rung formula (XrayAuto.ladderSpacingFor). Written by the
@@ -384,9 +386,12 @@ end
 
 --- X-Ray promotion hold. Pure.
 --- @return boolean true = promotion follows the reading position for this book
+--- @return boolean true = only since an older version was installed by hand,
+---   until the reader builds a new one (KEY_XRAY_PROMOTION)
 function BookSettings.xrayPromotionHold(doc_settings)
     doc_settings = BookStore.wrap(doc_settings)
-    return (doc_settings and doc_settings:readSetting(BookSettings.KEY_XRAY_PROMOTION)) == "position"
+    local hold = doc_settings and doc_settings:readSetting(BookSettings.KEY_XRAY_PROMOTION)
+    return hold == "position" or hold == "installed", hold == "installed"
 end
 
 --- The value of a book's "X-Ray updates" in words, for every row that shows
@@ -418,7 +423,9 @@ function BookSettings.xrayCheckpointNote(doc_settings, features)
     if posture == "track" then
         return _("Spoiler protection is on: each checkpoint appears when you reach it."), "follows"
     end
-    if BookSettings.xrayPromotionHold(doc_settings) then
+    -- (the hold of an install by hand ends with the build this form starts)
+    local hold, by_install = BookSettings.xrayPromotionHold(doc_settings)
+    if hold and not by_install then
         return _("Spoiler protection is off, but X-Ray updates follow your position: each checkpoint appears when you reach it."), "held"
     end
     return _("Spoiler protection is off: the newest checkpoint is shown as soon as it is built, even ahead of you."), "newest"
@@ -4598,7 +4605,7 @@ function BookSettings.showXrayUpdatesPicker(opts)
         if opts.on_close then opts.on_close() end
     end
     local function dot(active) return active and "● " or "○ " end
-    local hold = BookSettings.xrayPromotionHold(doc_settings)
+    local hold, by_install = BookSettings.xrayPromotionHold(doc_settings)
     local picker
     local function pickHold(on)
         if on then
@@ -4624,6 +4631,8 @@ function BookSettings.showXrayUpdatesPicker(opts)
     if (BookSettings.resolveXrayPosture(doc_settings, features)) == "track" then
         xr_title = xr_title
             .. _("Spoiler protection is on: updates follow your position regardless of this pick.")
+    elseif by_install then
+        xr_title = xr_title .. _("They follow your position since you installed an older version, until you build a new one.")
     else
         xr_title = xr_title .. _("Newest first shows each checkpoint as soon as it is built.")
     end

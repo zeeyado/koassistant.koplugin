@@ -66,6 +66,7 @@ local AskGPT = assert(load(table.concat({
     "local AskGPT = {}",
     cut("_showXrayCheckpointList"), cut("_viewXrayVersion"), cut("_showXrayLadderRungOptions"),
     cut("_showXrayCheckpointOptions"), cut("_xrayCheckpointLabel"), cut("_findXrayCheckpointIndex"),
+    cut("_passedOverBy"), cut("_readingPlace"),
     "return AskGPT",
 }, "\n"), "=main.lua (cut)"))(UIManager, require("ui/widget/infomessage"), require("ui/widget/notification"),
     require("ui/widget/buttondialog"), require("ffi/util").template, function(text) return text end,
@@ -108,7 +109,8 @@ local function book(o)
         settings = { readSetting = function(_self, key) return key == "features" and h.features or nil end },
         showCacheViewer = function(_self, info) h.opened[#h.opened + 1] = info end,
         _xrayPosture = function() return h.features.spoiler_free_chat == false and "full" or "track" end,
-        _setXrayPromotionHold = function() end, _refreshXrayAutoState = function() end,
+        _setXrayPromotionHold = function() end, _settleXrayInstallHold = function() end,
+        _refreshXrayAutoState = function() end,
         _reopenLiveXrayAfterInstall = function() end, _scheduleDedupAsk = function() end,
         _trackLiveWindow = function() end,
     }, { __index = AskGPT })

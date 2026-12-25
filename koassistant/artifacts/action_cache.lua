@@ -302,6 +302,11 @@ local function saveCache(document_path, cache)
             if entry.posture_promoted then
                 file:write(string.format("        posture_promoted = %s,\n", tostring(entry.posture_promoted)))
             end
+            for _idx, mark in ipairs({ "passed_over", "passed_at" }) do
+                if type(entry[mark]) == "number" then
+                    file:write(string.format("        %s = %s,\n", mark, tostring(entry[mark])))
+                end
+            end
             if entry.source_mode then
                 file:write(string.format("        source_mode = %q,\n", entry.source_mode))
             end
@@ -513,6 +518,11 @@ function ActionCache.set(document_path, action_id, result, progress_decimal, met
         -- reading position — re-enabling spoiler protection reverts exactly
         -- these installs (deliberate manual switches are never stamped)
         posture_promoted = metadata and metadata.posture_promoted,
+        -- B1078: a version the reader installed by hand though they had read
+        -- further: how far (a share of the book), and when. The checkpoints up
+        -- to there do not come back by themselves (XrayAuto.passedOver)
+        passed_over = metadata and metadata.passed_over,
+        passed_at = metadata and metadata.passed_at,
         -- Track source mode at generation time (for source indication in viewers)
         source_mode = metadata and metadata.source_mode,
         -- Merge-engine provenance: how many section X-Rays were folded in
@@ -2443,9 +2453,10 @@ end
 --- pre-filter read the document-level key.
 --- @param document_path string The document file path
 --- @param index number 1-based index into the ring (newest first)
+--- @param opts table|nil { passed_over } as for promoteXrayLadderRung
 --- @return boolean success
 --- @return table|nil entry The restored checkpoint entry (for notifications)
-function ActionCache.restoreXrayCheckpoint(document_path, index)
+function ActionCache.restoreXrayCheckpoint(document_path, index, opts)
     local path = ActionCache.getXrayCheckpointsPath(document_path)
     if not path then return false end
     local ring = ActionCache.getXrayCheckpoints(document_path)
@@ -2491,6 +2502,8 @@ function ActionCache.restoreXrayCheckpoint(document_path, index)
         xray_categories = entry.xray_categories,
         xray_depth = entry.xray_depth,
         xray_status = entry.xray_status,
+        passed_over = opts and opts.passed_over,
+        passed_at = opts and opts.passed_over and os.time() or nil,
     }
     local ok_doc = ActionCache.setXrayCache(document_path, entry.result, entry.progress_decimal or 0, meta)
     local ok_action = ActionCache.set(document_path, "xray", entry.result, entry.progress_decimal or 0, meta)
@@ -2733,7 +2746,8 @@ end
 ---   "auto" in the popup trace, and the version it replaces is kept whatever the
 ---   limit, none dropped for it (the questions before it promise that, B1005);
 ---   { posture_ahead = true } → 50(f) FULL-posture ahead install (stamps
----   posture_promoted for the spoiler-reenable revert)
+---   posture_promoted for the spoiler-reenable revert);
+---   { passed_over = place } → by hand, though the reader has read further
 --- @return boolean success
 function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
     if not document_path or not rung or not rung.result then return false end
@@ -2833,6 +2847,8 @@ function ActionCache.promoteXrayLadderRung(document_path, rung, limit, opts)
         -- 50(f): stamped by the promotion fire when the FULL posture installs
         -- a rung ahead of the reading position (revert provenance)
         posture_promoted = (opts and opts.posture_ahead) or nil,
+        passed_over = opts and opts.passed_over,
+        passed_at = opts and opts.passed_over and os.time() or nil,
         intro = rung.intro,
         -- A promotion moves the pointer; the point keeps its own provenance
         coverage_spans = rung.coverage_spans,

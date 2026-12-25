@@ -7005,6 +7005,11 @@ if prune_book_text then
                                 base_timestamp = xray_base_ts,
                             })
                         end
+                        -- Nothing further than this version is left: an older one
+                        -- installed by hand no longer holds the X-Ray back (B1078)
+                        if xray_producer == "manual" and plugin and plugin._settleXrayInstallHold then
+                            plugin:_settleXrayInstallHold(cache_file)
+                        end
                         -- Keep the background auto-update pre-filter in sync with the fresh
                         -- cache: a book opted in BEFORE its first X-Ray existed (or whose
                         -- cache just moved via a manual update) would otherwise stay

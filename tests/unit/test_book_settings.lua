@@ -1361,13 +1361,20 @@ TestRunner:test("resolveXrayPosture: global spoiler_free_chat -> track", functio
     TestRunner:assertEqual(reason, "global", "global layer")
 end)
 
-TestRunner:test("xrayPromotionHold: only the \"position\" sentinel pins (device round 5)", function()
+TestRunner:test("xrayPromotionHold: the reader's pick, or an older version they installed by hand (B1078)", function()
     TestRunner:assertEqual(BookSettings.xrayPromotionHold(nil), false, "no ds -> no hold")
     TestRunner:assertEqual(BookSettings.xrayPromotionHold(fakeDocSettings({})), false, "unset -> no hold")
     TestRunner:assertEqual(BookSettings.xrayPromotionHold(
         fakeDocSettings({ koassistant_book_xray_promotion = "position" })), true, "position -> hold")
     TestRunner:assertEqual(BookSettings.xrayPromotionHold(
         fakeDocSettings({ koassistant_book_xray_promotion = true })), false, "other values -> no hold")
+    local function both(value)
+        local hold, by_install = BookSettings.xrayPromotionHold(fakeDocSettings({ koassistant_book_xray_promotion = value }))
+        return tostring(hold) .. " " .. tostring(by_install)
+    end
+    TestRunner:assertEqual(both("position"), "true false", "their own pick")
+    TestRunner:assertEqual(both("installed"), "true true", "an install, which ends by itself")
+    TestRunner:assertEqual(both(nil), "false false")
 end)
 
 -- this file's runner has no assertTrue
@@ -1614,6 +1621,10 @@ TestRunner:test("xrayCheckpointNote: the creation form's sentence follows the in
         fakeDocSettings({ koassistant_book_xray_promotion = "position" }), { spoiler_free_chat = false })
     TestRunner:assertEqual(case, "held", "protection off with X-Ray updates on Follow my position")
     TestRunner:assertEqual(text:find("follow your position", 1, true) ~= nil, true, "which the sentence names")
+    -- an older version installed by hand holds the X-Ray back only until the build this form starts
+    local _held, by_install = BookSettings.xrayCheckpointNote(
+        fakeDocSettings({ koassistant_book_xray_promotion = "installed" }), { spoiler_free_chat = false })
+    TestRunner:assertEqual(by_install, "newest", "what the form builds is shown as soon as it is built")
     -- the hold means nothing while protection is on (the posture already follows)
     _text, book_case = BookSettings.xrayCheckpointNote(
         fakeDocSettings({ koassistant_book_xray_promotion = "position" }), { spoiler_free_chat = true })
