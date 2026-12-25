@@ -106,8 +106,8 @@ Dictionary, Quick Define, Deep Analysis and Translate do not carry the [spoiler 
 
 With the bypass on, selecting a word skips KOReader's dictionary popup and runs your chosen AI action at once. The Bypass Action row names your own actions too. If the action a bypass points at was deleted, KOReader's own dictionary (or the highlight menu) opens, with a one-time notice, until you pick another; deleting an action clears a bypass that pointed at it.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word.gif" width="360" alt="A German word is held on the page, and its meaning in that sentence appears in a small popup beside it"></a><br>
-<sub>KOAssistant 0.27.0</sub>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word.gif" width="300" alt="A German word is selected on the page, and its meaning in that sentence appears in a small popup beside it"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word-arabic.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/define-word-arabic.gif" width="300" alt="An Arabic word is selected, and its form and its meaning in that sentence appear in English"></a><br>
+<sub>A German and an Arabic word. KOAssistant 0.27.0</sub>
 
 Something held that has no letter in it (a number, a verse or footnote mark, a lone symbol) is left to KOReader's own lookup: a dictionary action has nothing to define there, and a plugin that answers such a hold with a window of its own keeps doing so. A lookup another plugin starts itself is never the bypass's either.
 
@@ -289,7 +289,7 @@ A book's own language shows "(book)" instead. In the Settings menu the rows say 
 
 Dictionary and translate windows handle right-to-left (RTL) languages specially. When your dictionary or translation language is Arabic, Classical Arabic, Persian or Urdu:
 
-- **Direction:** the window lays its text out right to left: in the Markdown view paragraph by paragraph (in a dictionary window a paragraph that starts with a right-to-left word is laid out right-to-left, so a headword followed by a Latin pronunciation guide and an English gloss stays on the right; in a translate window the translation reads right-to-left and the original left-to-right), in Plain Text as a whole. **Text Mode for Dictionary** (**Settings → Display Settings → Rendering**, off by default) uses Plain Text in dictionary windows whatever your View Mode.
+- **Direction:** the window lays its text out right to left: in the Markdown view paragraph by paragraph (in a dictionary window a paragraph that starts with a right-to-left word is laid out right-to-left, so a headword followed by a Latin pronunciation guide and an English gloss stays on the right; in a translate window the translation reads right-to-left and the original left-to-right), in Plain Text as a whole. **Text Mode for Dictionary** (**Settings → Dictionary Settings**, off by default) uses Plain Text in dictionary windows whatever your View Mode.
 - **Bidirectional alignment:** entries with right-to-left content are aligned correctly, and mixed content (an Arabic headword with an English pronunciation guide) reads in the right order.
 - **Phonetic transcriptions** are anchored to display correctly beside right-to-left headwords.
 
@@ -351,7 +351,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 
 **Settings → Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup** (off by default; the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks once what a long press on a word should bring up, and this is one of its answers; the same switch is in **Settings → Minimal Popup**, and on the panel that opens when you hold the **Dictionary** tile of Quick Settings, as **KOReader's Dictionary in the Popup**) shows the definitions of the dictionaries you installed in KOReader in the [Minimal Popup](Chat-Windows#minimal-popup), beside the word you held, in place of KOReader's dictionary window. No AI is used and nothing is sent.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif" width="360" alt="A rare word is held and the definition of KOReader's own dictionary appears in the small popup beside it"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-dictionary.gif" width="360" alt="A rare word is selected and the definition of KOReader's own dictionary appears in the small popup beside it"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 - **What it shows:** each definition as KOReader's own window shows it, with the dictionary's own formatting (bold, italics, lists, its line breaks and its own stylesheet), in the popup's font size; a short definition gets a small box. The headword is in bold above it, as KOReader's window shows it. **Settings → Dictionary Settings → Headword in the Popup** has **Always** (the default), **When it differs** (only when the headword is not the word you held, as in a note) and **Never**. It is not written twice above a definition that starts with it.
@@ -373,7 +373,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 
 **Settings → Dictionary Settings → Buttons in the Popup** (off by default) puts a row of buttons under every definition in the popup. The same switch is in the popup itself: long-press the **+** and tap **Buttons in the Popup**. The row is there at once, and a second tap in the same place takes it away again. With the row the popup is one row taller, and always as wide as it gets.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png" width="360" alt="A rare word is held, its definition stands in the small popup, and under it a row of buttons: icons for Wikipedia, Search and Translate, then Quick Define, and three dots for More…"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/dictionary-buttons.png" width="360" alt="A rare word is selected, its definition stands in the small popup, and under it a row of buttons: icons for Wikipedia, Search and Translate, then Quick Define, and three dots for More…"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 | Button | Tap | Long-press |

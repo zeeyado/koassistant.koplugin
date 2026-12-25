@@ -129,7 +129,7 @@ Cost per request, input only, English (list prices in November 2026; DeepSeek's 
 | Claude Sonnet 5.6, 5.5 | $0.17 | $0.35 | $0.70 |
 | Claude Opus 5.6, 5.5 | $0.35 | $0.70 | $1.40 |
 
-The token counts in the header are the usual estimate of four characters per token. Claude's current models count English prose at about three (measured in November 2026: a novel of 681,000 characters, 119,000 words, is 238,000 tokens), so the three Claude rows are computed at about 87K, 175K and 350K tokens. Measured on that novel: an X-Ray of the whole book in one request cost $0.54 on Claude Sonnet 5.5 (by the same count about $0.14 on Haiku 5.5 and $1.10 on Opus 5.5), and built in checkpoints as you read about three times as much. Gemini 3.8 Flash doubles in price on January 1, 2027.
+The token counts in the header are the usual estimate of four characters per token. Claude's current models count English prose at about three (measured in November 2026: a novel of 681,000 characters, 119,000 words, is 238,000 tokens), so the three Claude rows are computed at about 87K, 175K and 350K tokens. Measured on that novel: an X-Ray of the whole book in one request cost $0.54 on Claude Sonnet 5.5 (by the same count about $0.14 on Haiku 5.5 and $1.10 on Opus 5.5), and built in checkpoints as you read about twice as much. Gemini 3.8 Flash doubles in price on January 1, 2027.
 
 Claude Haiku 5.5 bills a request at five times its base rate, input and output, once the prompt passes 100K tokens, hence the jump between its first two columns. Prompt caching cuts the repeated parts by 50 to 90%; the new content of each turn (your latest question and the previous answer) is charged in full.
 

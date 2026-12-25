@@ -103,6 +103,9 @@ Font size and alignment **persist across opens**, artifact and X-Ray windows inc
 
 ## Replying
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/conversation.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/conversation.gif" width="360" alt="A question about a selected passage is answered with a list of two readings; Reply is tapped, a second question typed, and its answer arrives in the same chat"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 **Reply** opens a box over the window. Above its **Close** and **Send** buttons sits a row of chips for this chat:
 
 - **Web** (🌐 with emoji icons): web search for your next replies, on or off. It reads **Web N/A** when your provider or model cannot search; tap it to see which providers can.
@@ -281,6 +284,9 @@ KOAssistant offers two view modes for displaying AI responses.
 - A numbered list keeps the numbers the answer wrote: items with blank lines between them count on (1, 2, 3), and a list that goes on after a paragraph, a quote, a table or bullets, or that starts past 1, is shown with the answer's own numbers
 - A message you typed with line breaks in it shows each line as a paragraph of its own (Plain Text shows the lines as typed)
 - Best for most users with Latin scripts
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-table.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-table.gif" width="360" alt="A question asks for a table; the table fills row by row as the answer arrives, and the finished answer is turned by a page"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 **Plain Text view**
 

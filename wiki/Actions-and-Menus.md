@@ -77,7 +77,7 @@ Long-press an action button in the highlight menu, the dictionary popup, the Qui
 
 Only the buttons that would change something appear. With emoji icons on, they carry the chips' icons (⚡ Quick, 🤖 models, 🧠 reasoning, 🌐 web) and 🔒 for the book info. In an input dialog they run on top of that dialog's chips.
 
-The action's own settings still apply: an action that turns reasoning off, or always or never searches, keeps that; only a model you pick overrides a model pinned on the action. Artifact actions (X-Ray, summaries, recaps, the quiz, AI Wiki) get the model buttons and the book info button only, and the pick carries through their View / Update / Redo popup (for X-Ray, the X-Ray popup) to the run that tap starts, section X-Rays and section summaries included (checkpoint builds and automatic updates keep your default model); on AI Wiki it writes a new entry, which replaces the saved one once it succeeds. Replies in the chat that opens stay on the picked model, a chat you resume later keeps it, and the next action you run uses your defaults again.
+The action's own settings still apply: an action that turns reasoning off, or always or never searches, keeps that; only a model you pick overrides a model pinned on the action. Artifact actions (summaries, recaps, the quiz, AI Wiki) get the model buttons and the book info button only, X-Ray the model buttons alone (its form asks about the book info), and the pick carries through their View / Update / Redo popup (for X-Ray, the X-Ray popup) to the run that tap starts, section X-Rays and section summaries included (checkpoint builds and automatic updates keep your default model); on AI Wiki it writes a new entry, which replaces the saved one once it succeeds. Replies in the chat that opens stay on the picked model, a chat you resume later keeps it, and the next action you run uses your defaults again.
 
 **Change the action for good.** Below a double line:
 
@@ -321,6 +321,7 @@ Add the highlight actions you use most to KOReader's highlight popup, for faster
 7. **Dictionary**: a fuller dictionary-style entry.
 8. **Look up in X-Ray**: a local search of the book's X-Ray (only when the book has one; [Using X-Ray](Using-X-Ray)).
 9. **Generate Image**: an illustration of the passage ([Image Generation](Image-Generation)).
+10. **Chat/Action**: the input window, for a question of your own about the passage or any other action ([Contexts and Chat](Contexts-and-Chat#highlight-mode)).
 
 Propagation runs one way. A built-in that gains a default placement **is** injected into an existing install's menu at its default position on the next read, unless that install removed it before (removals are remembered). A built-in that *loses* its default placement stays where it is; only ids that no longer resolve at all are pruned.
 

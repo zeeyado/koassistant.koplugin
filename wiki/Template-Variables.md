@@ -110,7 +110,7 @@ Put these at the end of a prompt where they fit; they are replaced at run time. 
 
 ## Update-prompt placeholders
 
-`{cached_result}`, `{cached_progress}`, `{incremental_book_text}`, `{incremental_book_text_section}` and `{entity_index}` fill in only inside an action's update prompt, the prompt used when an existing saved result is updated instead of regenerated: the result you already have, how far it covers ("30%"), and only the newly read text (the section form labelled "New content since your last analysis:"). `{entity_index}` serves X-Ray updates: the names the X-Ray already has, under "Existing entities in previous analysis:". In an ordinary prompt all five are empty. See [Artifacts and Caching](Artifacts-and-Caching).
+`{cached_result}`, `{cached_progress}`, `{incremental_book_text}`, `{incremental_book_text_section}` and `{entity_index}` fill in only inside an action's update prompt, the prompt used when an existing saved result is updated instead of regenerated: the result you already have, how far it covers ("30%"), and only the newly read text (the section form labelled "New content since your last analysis:"). `{entity_index}` serves the updates of a research paper's X-Ray: the names the X-Ray already has, under "Existing entities in previous analysis:". (Every other X-Ray is updated entry by entry, and there it is left out.) In an ordinary prompt all five are empty. See [Artifacts and Caching](Artifacts-and-Caching).
 
 ## Related
 

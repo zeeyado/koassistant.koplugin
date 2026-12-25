@@ -29,6 +29,7 @@ Gen.OWNERS = {
     book_info_in_chat = "Privacy-and-Data",
     spoiler_free_chat = "Spoiler-Protection",
     spoiler_free_chat_xray = "Spoiler-Protection",
+    folder_settings = "Book-Settings-and-Book-Hub",
     -- top rows
     quick_settings_panel = "Setup-Gestures-and-Panels",
     quick_actions_panel = "Setup-Gestures-and-Panels",

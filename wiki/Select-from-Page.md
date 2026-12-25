@@ -56,6 +56,9 @@ While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or t
 
 ## What you can do with it
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/explain-figure.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/explain-figure.gif" width="360" alt="A chart on a page is tapped, Explain Figure picked in the menu, and the answer says what the two curves of the chart show"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 A menu opens on what you picked, with the picture above it (on KOReader 2025.10 and later):
 
 - **What you mean,** after a tap: a row with **Word**, **Line**, **Paragraph**, **Formula** and **Figure**, as far as there is one. Tap another, and the menu is about that.
