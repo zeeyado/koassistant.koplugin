@@ -44,14 +44,11 @@ S.wiki("action_details.png")
 S.closeAll()
 
 -- A new highlight action, Step 3/3: Settings (the editor's own defaults)
-local pm2 = PromptsManager:new(S.plugin)
-function pm2:showStep1_NameAndContext(state)
-    state.name = "Explain for a Child"
-    state.context = "highlight"
-    state.prompt = "Explain this passage in words a ten-year-old knows:\n\n{highlighted_text}"
-    self:showStep3_Settings(state)
-end
-pm2:showPromptEditor()
+local editor = PromptsManager:new(S.plugin):showPromptEditor()
+S.closeAll()   -- its first step
+editor.state.text, editor.state.context = "Explain for a Child", "highlight"
+editor.state.prompt = "Explain this passage in words a ten-year-old knows:\n\n{highlighted_text}"
+editor:showSettings()
 S.settle()
 S.note("step 3:", table.concat(S.texts(), " | "))
 S.wiki("action_editor_settings.png")

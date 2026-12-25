@@ -82,6 +82,18 @@ function Constants.expandContext(context)
     end
 end
 
+--- Whether a context is, or is made of, the given one ("both" is highlight
+--- and book, and so on)
+--- @param context string|nil: Context name (can be compound; nil = none)
+--- @param name string: One of the four contexts
+--- @return boolean
+function Constants.contextIncludes(context, name)
+    for _idx, ctx in ipairs(Constants.expandContext(context)) do
+        if ctx == name then return true end
+    end
+    return false
+end
+
 --- Check if a context name is valid
 --- Validates against both standard and compound contexts
 --- @param context string: Context name to validate

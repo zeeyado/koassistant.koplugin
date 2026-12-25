@@ -547,17 +547,6 @@ TestRunner:test("a question about another book than the one on screen names that
     package.loaded[BG_NAME] = saved
 end)
 
-TestRunner:test("the library boxes: Library Scan on every editor screen, reading habits under it", function()
-    local pm = source("koassistant/ui/prompts_manager.lua")
-    local _a, any_ctx = pm:gsub("if state%.context and state%.use_library then", "")
-    TestRunner:assertEqual(any_ctx, 2, "the new-action wizard and a custom action's settings")
-    TestRunner:assertTrue(pm:find("if state.use_library_base and state.use_library then", 1, true),
-        "a built-in action's settings: on the actions that use the library")
-    TestRunner:assertTrue(pm:find("override.use_library = state.use_library", 1, true), "a built-in's change is kept")
-    TestRunner:assertTrue(pm:find("-- read back, or the save (updatePrompt) would drop it\n        use_library = prompt.use_library or false,", 1, true),
-        "a custom action's settings load the flag their save writes")
-end)
-
 SDS.resolve = saved.resolve
 UIManager.show = saved.show
 UIManager.close = saved.close

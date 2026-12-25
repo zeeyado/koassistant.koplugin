@@ -9,8 +9,7 @@
 -- already calls cancel_callback.
 --
 -- One source guard per wired dialog: the constructor holding the anchor must
--- carry its hook. Also: the action wizard's refresh closes the step-3 dialog
--- it reopens (a stale name opened a second copy over the first).
+-- carry its hook.
 --
 -- Run: lua tests/unit/test_tap_outside_back.lua  (or lua tests/run_tests.lua --unit)
 
@@ -149,21 +148,11 @@ local SITES = {
     { "koassistant/ui/dialogs.lua", 'title = T(_("Model · %1"), provider_label),', 1, "opts.on_cancel()" },
     { "koassistant/ui/dialogs.lua", 'title = opts.provider_title or _("Model · pick a provider"),', 1, "opts.on_cancel()" },
     { "koassistant/ui/dialogs.lua", 'title = T(_("Tier for %1"), provider_label),', 1, "showQuickPresetModelMode(opts)" },
-    -- Action wizard and editors
-    { "koassistant/ui/prompts_manager.lua", 'title = _("Select Context"),', 1, "self:showStep1_NameAndContext(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.wizard_behavior_dialog = ButtonDialog:new{", 1, "self:showStep3_Settings(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.binary_dialog = ButtonDialog:new{", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.effort_dialog = ButtonDialog:new{", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.effort_dialog = ButtonDialog:new{", 2, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.per_provider_dialog = ButtonDialog:new{", 1, "refreshParent()" },
-    { "koassistant/ui/prompts_manager.lua", "self.anthropic_dialog = ButtonDialog:new{", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "local new_config = { budget = spin.value }", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.anthropic_effort_dialog = ButtonDialog:new{", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.openai_dialog = ButtonDialog:new{", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.gemini_dialog = ButtonDialog:new{", 1, "self:showPerProviderReasoningMenu(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.builtin_behavior_dialog = ButtonDialog:new{", 1, "self:showBuiltinSettingsDialog(state)" },
-    { "koassistant/ui/prompts_manager.lua", "self.domain_selector_dialog = ButtonDialog:new{", 1, "return_callback()" },
-    { "koassistant/ui/prompts_manager.lua", "self.custom_behavior_dialog = ButtonDialog:new{", 1, "self:showCustomQuickSettingsDialog(state)" },
+    -- The editor of an action: every list it shows is one function's, and the
+    -- number of tokens (what each way out of each list does is walked in
+    -- tests/unit/test_action_editor.lua)
+    { "koassistant/ui/action_editor.lua", "info_text = spec.info,", 1, "spec.back" },
+    { "koassistant/ui/action_editor.lua", 'title_text = _("Thinking Budget")', 1, "self:showReasoningByProvider()" },
 }
 
 TestRunner:suite("a tap outside a step does what its Back or Cancel does (B360)")
@@ -233,16 +222,6 @@ TestRunner:test("the picker's fold and chain rows come back to the picker", func
     -- Both confirms run `back` from their Back button as well
     local _s, n = src:gsub("if back then back%(%) end", "")
     TestRunner:assertTrue(n == 2, "Back and the tap outside do the same thing in both confirms, got " .. n)
-end)
-
-TestRunner:suite("the action wizard refreshes the step 3 it shows")
-
-TestRunner:test("no refresh closes a dialog that no longer exists", function()
-    local pm = read("koassistant/ui/prompts_manager.lua")
-    TestRunner:assertTrue(not pm:find("self.advanced_dialog", 1, true),
-        "self.advanced_dialog is never assigned: closing it left step 3 open under its new copy")
-    local _s, n = pm:gsub("UIManager:close%(self%.step3_dialog%)\n%s*self:showStep3_Settings%(state%)", "")
-    TestRunner:assertTrue(n >= 11, "every reopen of step 3 closes the old one first, got " .. n)
 end)
 
 print(string.format("\n  test_tap_outside_back: %d passed, %d failed",

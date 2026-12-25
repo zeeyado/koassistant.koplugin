@@ -17,6 +17,7 @@
 
 local logger = require("koassistant.core.logger")
 local Constants = require("koassistant.core.constants")
+local ActionFields = require("koassistant.prompts.action_fields")
 
 local ActionService = {}
 
@@ -123,21 +124,12 @@ function ActionService:getAction(context, action_id)
         self:loadActions()
     end
 
-    if context then
-        local context_actions = self.actions_cache[context] or {}
-        for _, action in ipairs(context_actions) do
+    -- (a context of two or three places, "book+general", is looked up in each)
+    local contexts = context and Constants.expandContext(context) or Constants.getAllContexts()
+    for _idx, ctx in ipairs(contexts) do
+        for _j, action in ipairs(self.actions_cache[ctx] or {}) do
             if action.id == action_id then
                 return action
-            end
-        end
-    else
-        -- Search all contexts
-        for _, ctx in ipairs(Constants.getAllContexts()) do
-            local context_actions = self.actions_cache[ctx] or {}
-            for _, action in ipairs(context_actions) do
-                if action.id == action_id then
-                    return action
-                end
             end
         end
     end
@@ -175,130 +167,7 @@ function ActionService:loadActions()
                 local override = builtin_overrides[key]
                 if override then
                     action_data.has_override = true
-                    -- Apply each override field
-                    -- false = "Global (use setting)" picked over a behavior the
-                    -- built-in ships (B914): the action follows the global one
-                    if override.behavior_variant ~= nil then
-                        action_data.behavior_variant = override.behavior_variant or nil
-                    end
-                    if override.behavior_override then
-                        action_data.behavior_override = override.behavior_override
-                    end
-                    if override.temperature then
-                        action_data.temperature = override.temperature
-                    end
-                    if override.extended_thinking then
-                        action_data.extended_thinking = override.extended_thinking
-                    end
-                    if override.thinking_budget then
-                        action_data.thinking_budget = override.thinking_budget
-                    end
-                    if override.provider then
-                        action_data.provider = override.provider
-                    end
-                    if override.model then
-                        action_data.model = override.model
-                    end
-                    -- Reasoning (2026-08-18): "global" CLEARS a built-in's pin
-                    -- (nil in the merged action = follow the global stance).
-                    -- nil cannot be stored in the override table, so without a
-                    -- sentinel an action whose built-in pins reasoning_config
-                    -- (xray, quiz, recap, summarize...) could never be set back
-                    -- to Global from the GUI. model_tier "none" precedent.
-                    if override.reasoning_config ~= nil then
-                        if override.reasoning_config == "global" then
-                            action_data.reasoning_config = nil
-                        else
-                            action_data.reasoning_config = override.reasoning_config
-                        end
-                    end
-                    if override.skip_language_instruction ~= nil then
-                        action_data.skip_language_instruction = override.skip_language_instruction
-                    end
-                    if override.skip_domain ~= nil then
-                        action_data.skip_domain = override.skip_domain
-                    end
-                    -- Model tier override (item 18e): a tier name/"fastest" sets the
-                    -- hint; "none" CLEARS a built-in's default hint (nil in the
-                    -- override table can't be told apart from "absent" — same
-                    -- sentinel shape as skip_background/domain below)
-                    if override.model_tier ~= nil then
-                        if override.model_tier == "none" then
-                            action_data.model_tier = nil
-                        else
-                            action_data.model_tier = override.model_tier
-                        end
-                    end
-                    -- Background override (tri-state: true/false/"domain" sentinel —
-                    -- a nil in the override table can't be told apart from "absent",
-                    -- same shape as the web-search override above)
-                    if override.skip_background ~= nil then
-                        if override.skip_background == "domain" then
-                            action_data.skip_background = nil  -- Reset to follow skip_domain
-                        else
-                            action_data.skip_background = override.skip_background
-                        end
-                    end
-                    if override.domain ~= nil then
-                        if override.domain == "global" then
-                            action_data.domain = nil
-                        else
-                            action_data.domain = override.domain
-                        end
-                    end
-                    if override.include_book_context ~= nil then
-                        action_data.include_book_context = override.include_book_context
-                    end
-                    -- Takes the Quick preset (R6, 2026-10-20): the editor's checkbox
-                    if override.accept_quick_answer ~= nil then
-                        action_data.accept_quick_answer = override.accept_quick_answer
-                    end
-                    -- Context extraction flag overrides
-                    if override.use_book_text ~= nil then
-                        action_data.use_book_text = override.use_book_text
-                    end
-                    if override.use_highlights ~= nil then
-                        action_data.use_highlights = override.use_highlights
-                    end
-                    if override.use_annotations ~= nil then
-                        action_data.use_annotations = override.use_annotations
-                    end
-                    if override.use_reading_progress ~= nil then
-                        action_data.use_reading_progress = override.use_reading_progress
-                    end
-                    if override.use_reading_stats ~= nil then
-                        action_data.use_reading_stats = override.use_reading_stats
-                    end
-                    if override.use_advanced_stats ~= nil then
-                        action_data.use_advanced_stats = override.use_advanced_stats
-                    end
-                    if override.use_notebook ~= nil then
-                        action_data.use_notebook = override.use_notebook
-                    end
-                    if override.use_library ~= nil then
-                        action_data.use_library = override.use_library
-                    end
-                    -- Web search override (tri-state: true/false/"global")
-                    if override.enable_web_search ~= nil then
-                        if override.enable_web_search == "global" then
-                            action_data.enable_web_search = nil  -- Reset to follow global
-                        else
-                            action_data.enable_web_search = override.enable_web_search
-                        end
-                    end
-                    -- View mode overrides
-                    if override.compact_view ~= nil then
-                        action_data.compact_view = override.compact_view
-                    end
-                    if override.dictionary_view ~= nil then
-                        action_data.dictionary_view = override.dictionary_view
-                    end
-                    if override.translate_view ~= nil then
-                        action_data.translate_view = override.translate_view
-                    end
-                    if override.minimal_buttons ~= nil then
-                        action_data.minimal_buttons = override.minimal_buttons
-                    end
+                    ActionFields.applyEdits(action_data, override)
                 end
 
                 table.insert(self.actions_cache[context], action_data)
@@ -504,6 +373,36 @@ function ActionService:setActionEnabled(context, action_id, enabled)
     self.settings:flush()
 
     -- Invalidate cache
+    self.actions_cache = nil
+end
+
+-- ============================================================
+-- The reader's edits of a built-in action (action_fields.lua: what they hold)
+-- ============================================================
+
+-- Where they are stored: under each context the action works in, which is
+-- where loadActions looks for them
+local function editKeys(action)
+    local keys = {}
+    for _idx, context in ipairs(Constants.expandContext(action.context)) do
+        keys[#keys + 1] = context .. ":" .. action.id
+    end
+    return keys
+end
+
+--- The edits stored now, or nil.
+function ActionService:getBuiltinEdits(action)
+    local all = self.settings:readSetting("builtin_action_overrides") or {}
+    return all[editKeys(action)[1]]
+end
+
+--- Stores a built-in's edits in place of the ones it had; nil = none, the
+--- action is as it ships.
+function ActionService:setBuiltinEdits(action, edits)
+    local all = self.settings:readSetting("builtin_action_overrides") or {}
+    for _idx, key in ipairs(editKeys(action)) do all[key] = edits end
+    self.settings:saveSetting("builtin_action_overrides", all)
+    self.settings:flush()
     self.actions_cache = nil
 end
 
@@ -2404,90 +2303,16 @@ function ActionService:generateUniqueDuplicateName(base_name)
     return base_name .. " Copy (" .. os.time() .. ")"
 end
 
--- Returns a table suitable for the wizard state (NOT saved yet)
--- @param action: The action to duplicate
--- @return table: Duplicate action data
+--- The record of a copy, not stored yet (addUserAction gives it its id): the
+--- action's settings under a name that is free. What makes an action save its
+--- answer (use_response_caching, cache_as_*, use_*_cache, update_prompt,
+--- storage_key, source_selection) stays behind, and so do its places in the
+--- menus: action_fields.lua lists what goes along.
+--- @param action table an action as the service holds it
 function ActionService:createDuplicateAction(action)
-    local duplicate = {
-        text = self:generateUniqueDuplicateName(action.text or "Action"),
-        context = action.context or "highlight",
-        behavior_variant = action.behavior_variant,
-        behavior_override = action.behavior_override,
-        extended_thinking = action.extended_thinking,
-        thinking_budget = action.thinking_budget,
-        reasoning_config = action.reasoning_config,
-        provider = action.provider,
-        model = action.model,
-        model_tier = action.model_tier,  -- 18e speed hint
-        include_book_context = action.include_book_context,
-        skip_language_instruction = action.skip_language_instruction,
-        skip_domain = action.skip_domain,
-        skip_background = action.skip_background,
-        -- the action's own domain is a setting of the action like the rest (B575)
-        domain = action.domain,
-        -- Web search override (tri-state: true/false/nil)
-        enable_web_search = action.enable_web_search,
-        -- The three pins a copy used to drop (the Quick audit, finding 16)
-        accept_quick_answer = action.accept_quick_answer,
-        skip_spoiler = action.skip_spoiler,
-        use_surrounding_context = action.use_surrounding_context,
-        -- Context extraction flags
-        use_book_text = action.use_book_text,
-        use_highlights = action.use_highlights,
-        use_annotations = action.use_annotations,
-        use_reading_progress = action.use_reading_progress,
-        use_reading_stats = action.use_reading_stats,
-        use_advanced_stats = action.use_advanced_stats,
-        use_notebook = action.use_notebook,
-        use_library = action.use_library,
-        -- NOT copying artifact flags: use_response_caching, cache_as_*, use_*_cache,
-        -- update_prompt, storage_key, source_selection (tightly coupled system)
-        -- Requirements & blocking
-        blocked_hint = action.blocked_hint,
-        -- View mode flags
-        translate_view = action.translate_view,
-        compact_view = action.compact_view,
-        dictionary_view = action.dictionary_view,
-        minimal_buttons = action.minimal_buttons,
-        -- Description
-        description = action.description,
-        -- NOT copying: id (auto-generated), source (will be "ui"), enabled (default true)
-        -- NOT copying: requires_open_book (dynamically inferred from flags above)
-        -- NOT copying: menu placement (in_dictionary_popup, in_highlight_menu, etc.)
-    }
-
-    -- Handle requires array (shallow copy to avoid shared reference)
-    if action.requires then
-        duplicate.requires = {}
-        for _idx, req in ipairs(action.requires) do
-            duplicate.requires[_idx] = req
-        end
-    end
-
-    -- Handle prompt: copy directly if exists, or resolve from template
-    if action.prompt then
-        duplicate.prompt = action.prompt
-    elseif action.template then
-        -- For builtin actions with templates, resolve the template to prompt text
-        local ok, Templates = pcall(require, "koassistant.prompts.templates")
-        if ok and Templates and Templates.get then
-            duplicate.prompt = Templates.get(action.template)
-        end
-    end
-
-    -- Handle temperature: check both top-level (from prompt entries) and api_params (from raw actions)
-    if action.temperature then
-        duplicate.temperature = action.temperature
-    elseif action.api_params and action.api_params.temperature then
-        duplicate.temperature = action.api_params.temperature
-    end
-
-    -- Handle max_tokens from api_params if present
-    if action.api_params and action.api_params.max_tokens then
-        duplicate.max_tokens = action.api_params.max_tokens
-    end
-
-    return duplicate
+    local record = ActionFields.copy(action)
+    record.text = self:generateUniqueDuplicateName(action.text or "Action")
+    return record
 end
 
 -- ============================================================
@@ -3396,20 +3221,14 @@ function ActionService:resetInputActions(ctx_name)
     self.settings:flush()
 end
 
--- Get the input context name for an action based on its context type
+-- Get the input context name for an action based on its context type (the
+-- first of its places, where it has several)
 -- Returns ctx_name or nil if action doesn't belong to any input context
 function ActionService.getInputContextForAction(action)
     if not action or action.menu_button then return nil end
-    local context = action.context
-    if context == "book" then
-        return "book"
-    elseif context == "highlight" or context == "both" then
-        return "highlight"
-    elseif context == "library" then
-        return "library"
-    end
+    local context = Constants.expandContext(action.context)[1]
     -- general context actions use the existing general menu system, not input contexts
-    return nil
+    return INPUT_CONTEXTS[context] and context or nil
 end
 
 return ActionService

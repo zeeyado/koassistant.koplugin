@@ -12,6 +12,8 @@
 -- (tests/lib/ui_recorder.lua): every editor is opened from both doors (the
 -- manager's list entry, and the action as the service hands it to the hold
 -- menu), saved unchanged, and the stored record compared with what was stored.
+-- The merge itself, field by field: tests/unit/test_action_fields.lua; every
+-- button of the editors: tests/unit/test_action_editor.lua.
 --
 -- Run: lua tests/unit/test_action_editors_roundtrip.lua  (or lua tests/run_tests.lua --unit)
 
@@ -269,33 +271,6 @@ TestRunner:test("a new action is stored as the wizard filled it", function()
     TestRunner:assertEqual(rec.prompt, "Say hello to {highlighted_text}.", "with its prompt")
     TestRunner:assertEqual(rec.enabled, true, "enabled")
     TestRunner:assertTrue(rec.api_params == nil, "and no empty api_params table")
-end)
-
--- ------------------------------------------------------------------ the merge itself
-TestRunner:test("mergeEdit: a state that remembers nothing still keeps what no editor knows", function()
-    local stored = fullAction()
-    local state = { name = "Margin Notes", prompt = stored.prompt, context = "highlight", temperature = 0.9 }
-    local out = PromptsManager.mergeEdit(stored, state)
-    TestRunner:assertEqual(out.skip_spoiler, true, "the spoiler setting stays")
-    TestRunner:assertEqual(out.use_surrounding_context, false, "the surrounding-text setting stays, false included")
-    TestRunner:assertEqual(out.requires[1], "book_text", "requires stays")
-    TestRunner:assertEqual(out.api_params.max_tokens, 1234, "max_tokens stays beside a new temperature")
-    TestRunner:assertEqual(out.api_params.temperature, 0.9, "the temperature is the state's")
-    TestRunner:assertEqual(out.domain, nil, "a field the state holds as nil is written as nil (no memory, no guess)")
-    TestRunner:assertTrue(stored.api_params.temperature == 0.3, "the stored record's own table is not written to")
-end)
-
-TestRunner:test("mergeEdit: a reasoning table replaced by an equal one is no change; a cleared temperature leaves max_tokens", function()
-    local stored = fullAction()
-    local state = PromptsManager.rememberLoaded({ name = "Margin Notes", prompt = stored.prompt, context = "highlight",
-        temperature = 0.3, reasoning_config = { default = "high" }, domain = "philosophy" })
-    state.reasoning_config = { default = "high" }   -- a picker hands back a new table with the same choice
-    state.temperature = nil                          -- the reader set the temperature back to Global
-    local out = PromptsManager.mergeEdit(stored, state)
-    TestRunner:assertTrue(out.reasoning_config == stored.reasoning_config, "the stored reasoning table is kept")
-    TestRunner:assertEqual(out.api_params.temperature, nil, "the temperature is gone")
-    TestRunner:assertEqual(out.api_params.max_tokens, 1234, "max_tokens is not")
-    TestRunner:assertEqual(out.model_tier, "fast", "a field the state never loaded is kept")
 end)
 
 -- ------------------------------------------------------------------ built-in actions
@@ -610,21 +585,26 @@ end)
 
 -- ------------------------------------------------------------------ the guard
 TestRunner:test("no editor stores a record it built itself", function()
-    local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/prompts_manager.lua", "r"))
-    local src = f:read("*a")
-    f:close()
+    local function read(path)
+        local f = assert(io.open(PLUGIN_DIR .. path, "r"))
+        local text = f:read("*a")
+        f:close()
+        return text
+    end
+    local src = read("/koassistant/ui/action_editor.lua")
     local updates, merged = 0, 0
     for line in src:gmatch("[^\n]+") do
         if line:find("service:updateUserAction(", 1, true) then
             updates = updates + 1
-            if line:find("PromptsManager.mergeEdit(", 1, true) then merged = merged + 1 end
+            if line:find("ActionFields.merge(", 1, true) then merged = merged + 1 end
         end
     end
     TestRunner:assertTrue(updates >= 1, "the Save path is still where this test looks")
-    TestRunner:assertEqual(merged, updates, "every Save of a custom action goes through mergeEdit")
-    TestRunner:assertTrue(src:find("updateUserPrompt", 1, true) == nil, "and none calls a function the service does not have")
-    TestRunner:assertTrue(src:find("service:addUserAction(PromptsManager.mergeEdit(nil, state))", 1, true) ~= nil,
+    TestRunner:assertEqual(merged, updates, "every Save of a custom action goes through ActionFields.merge")
+    TestRunner:assertTrue(src:find("service:addUserAction(ActionFields.merge(nil, state))", 1, true) ~= nil,
         "a new action is written by the same view of the state")
+    TestRunner:assertTrue(read("/koassistant/ui/prompts_manager.lua"):find("updateUserAction(", 1, true) == nil,
+        "and the manager writes no action itself")
 end)
 
 -- everything replaced goes back: one Lua process runs the whole suite

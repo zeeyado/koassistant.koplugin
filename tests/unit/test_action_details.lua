@@ -134,12 +134,13 @@ TestRunner:test("the model row names the tier an action runs on, as the editors 
         "anthropic / claude-sonnet-5-5")
     TestRunner:assertEqual(row(details(pm_own, by_name["Pinned Provider"]), "Provider/Model"),
         "anthropic / Provider default")
-    -- one copy of the words: the three editors and this window call it
-    local src = io.open("koassistant/ui/prompts_manager.lua", "r"):read("*a")
-    local _text, calls = src:gsub("self:modelDisplayText%(", "")
-    TestRunner:assertEqual(calls, 4, "the three editors and Action Details")
-    TestRunner:assertTrue(src:find('local model_text = prompt.model or _("Global")', 1, true) == nil,
-        "no second copy that reads bare Global")
+    -- one copy of the words: the editor's, for its screens and for this window
+    for path, call in pairs({ ["koassistant/ui/prompts_manager.lua"] = "Editor.modelText(prompt, features)",
+            ["koassistant/ui/action_editor.lua"] = "ActionEditor.modelText(state, features)" }) do
+        local src = io.open(path, "r"):read("*a")
+        TestRunner:assertTrue(src:find(call, 1, true) ~= nil, path .. " takes the words from there")
+        TestRunner:assertTrue(src:find('.model or _("Global")', 1, true) == nil, path .. ": no second copy that reads bare Global")
+    end
 end)
 
 TestRunner:test("web search: an action that leaves it open follows the chip, the book, then the global setting", function()
@@ -171,7 +172,8 @@ end)
 
 TestRunner:test("reasoning: a table that turns it off for every provider reads Force OFF", function()
     local pm = world()
-    local function shown(config) return pm:getReasoningDisplayText({ reasoning_config = config }) end
+    local reasoningText = require("koassistant.ui.action_editor").reasoningText
+    local function shown(config) return reasoningText({ reasoning_config = config }) end
     TestRunner:assertEqual(shown({ default = "off" }), "Force OFF", "the shipped library actions' value")
     TestRunner:assertEqual(shown({ default = false }), "Force OFF")
     TestRunner:assertEqual(shown("off"), "Force OFF", "the plain choice, as before")
@@ -181,7 +183,7 @@ TestRunner:test("reasoning: a table that turns it off for every provider reads F
         "a provider's own value, then what every other provider gets")
     TestRunner:assertEqual(shown({ anthropic = { effort = "high" } }), "A:H", "no default: nothing added")
     TestRunner:assertEqual(shown({}), "Configured", "a table that says nothing the window knows")
-    TestRunner:assertEqual(pm:getReasoningDisplayText({}), "Global")
+    TestRunner:assertEqual(reasoningText({}), "Global")
     -- the window agrees with the request for every one of these
     for _idx, case in ipairs({
         { { default = "off" }, "off" }, { { default = false }, "off" },

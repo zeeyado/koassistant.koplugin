@@ -483,7 +483,7 @@ local function runCreateDuplicateTests()
         TestRunner:assertEqual(dup.use_reading_progress, true)
     end)
 
-    TestRunner:test("copies temperature from api_params", function()
+    TestRunner:test("copies temperature and max_tokens where an action keeps them", function()
         local service = createService({ disabled_actions = {} })
         service.actions_cache = { highlight = {}, book = {}, library = {}, general = {} }
         local action = {
@@ -494,8 +494,9 @@ local function runCreateDuplicateTests()
             api_params = { temperature = 0.3, max_tokens = 2048 },
         }
         local dup = service:createDuplicateAction(action)
-        TestRunner:assertEqual(dup.temperature, 0.3)
-        TestRunner:assertEqual(dup.max_tokens, 2048)
+        TestRunner:assertEqual(dup.api_params.temperature, 0.3)
+        TestRunner:assertEqual(dup.api_params.max_tokens, 2048)
+        TestRunner:assertTrue(dup.api_params ~= action.api_params, "a table of its own")
     end)
 
     TestRunner:test("copies view mode flags", function()
@@ -806,6 +807,11 @@ local function runOrderingAndContextTests()
         { { context = "library" }, "library" },
         { { context = "general" }, nil },
         { nil, nil },
+        -- an action of two places: the first of them (it stood in none of the
+        -- input windows; the general one has a list of its own)
+        { { context = "highlight+general" }, "highlight" },
+        { { context = "book+general" }, "book" },
+        { { context = "both+general" }, "highlight" },
     }
     TestRunner:test("context map incl. the deliberate both->highlight-only asymmetry", function()
         for _idx, case in ipairs(MAP_CASES) do
@@ -819,6 +825,44 @@ end
 -- The model button (#86) is the model_switch pseudo-action: the two action
 -- editors place it (first when added; first in the highlight menu by default,
 -- not in the dictionary popup), and it is no action for an input dialog
+-- An action of two places ("book+general") is kept under each of them and names
+-- itself by both (B571).
+local function runTwoPlacesTests()
+    print("\n--- an action of two places ---")
+
+    TestRunner:test("an action is found by the context it names itself, one or two places", function()
+        local service = createService({})
+        service.actions_cache = { highlight = {}, library = {},
+            book = { { id = "ui_1", context = "book+general" }, { id = "ui_2", context = "book" } },
+            general = { { id = "ui_1", context = "book+general" }, { id = "ui_3", context = "general" } } }
+        TestRunner:assertEqual(service:getAction("book+general", "ui_1"), service.actions_cache.book[1], "by both")
+        TestRunner:assertEqual(service:getAction("general", "ui_1"), service.actions_cache.general[1], "by one of them")
+        TestRunner:assertEqual(service:getAction("book+general", "ui_3"), service.actions_cache.general[2], "in either place")
+        TestRunner:assertNil(service:getAction("highlight", "ui_1"), "never in a place it does not work in")
+        TestRunner:assertEqual(service:getAction(nil, "ui_3"), service.actions_cache.general[2], "no context: anywhere")
+        TestRunner:assertNil(service:getAction("book+general", "gone"))
+    end)
+
+    TestRunner:test("a built-in's edits: read, stored and taken away where loading an action looks for them", function()
+        local service = createService({ builtin_action_overrides = { ["highlight:other"] = { domain = "x" } } })
+        local stored = function() return service.settings:readSetting("builtin_action_overrides") end
+        local both, one = { id = "a", context = "both" }, { id = "b", context = "book" }
+        TestRunner:assertNil(service:getBuiltinEdits(both))
+        service.actions_cache = { "loaded" }
+        service:setBuiltinEdits(both, { temperature = 1 })
+        TestRunner:assertNil(service.actions_cache, "the actions are read again")
+        TestRunner:assertEqual(stored()["highlight:a"].temperature, 1)
+        TestRunner:assertEqual(stored()["book:a"].temperature, 1, "under each of its places")
+        TestRunner:assertEqual(service:getBuiltinEdits(both).temperature, 1)
+        service:setBuiltinEdits(one, { model_tier = "fast" })
+        TestRunner:assertEqual(stored()["book:b"].model_tier, "fast")
+        service:setBuiltinEdits(both, nil)
+        TestRunner:assertNil(stored()["highlight:a"])
+        TestRunner:assertNil(stored()["book:a"])
+        TestRunner:assertEqual(stored()["highlight:other"].domain, "x", "nobody else's edits are touched")
+    end)
+end
+
 local function runModelButtonTests()
     print("\n--- The model button (model_switch) ---")
 
@@ -1585,6 +1629,7 @@ local function runAll()
     runFileBrowserTests()
     runInputInjectionTests()
     runOrderingAndContextTests()
+    runTwoPlacesTests()
     runModelButtonTests()
     runPageSelectButtonTests()
     runSelectionButtonsTests()
