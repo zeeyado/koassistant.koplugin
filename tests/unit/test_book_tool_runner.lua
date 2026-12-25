@@ -2132,6 +2132,55 @@ TestRunner:test("run: Answer now before anything was found says so to the model"
         .. "Answer from the conversation and general knowledge, and say so when the book text would have been needed.", 1, true) ~= nil, note)
 end)
 
+-- A chat's system text is written at its start, with a sentence about "running a web search"
+-- where the web is on then, and an action's question can tell the model to search. A reply
+-- after the web was turned off in that chat, or one that goes to a model that cannot search,
+-- carried them still (B1095): a model that is told to search and has nothing to search with
+-- writes the search out as its answer (B798).
+TestRunner:test("queryWith: a request that does not search says nothing of searching", function()
+    local Templates = require("koassistant.prompts.templates")
+    local SYSTEM = "Be brief.\n\n" .. Templates.WEB_SEARCH_PROSE_NUDGE
+    local ASKED = "Who is she? " .. Templates.HALLUCINATION_NUDGE_WEB
+    local function send(provider, model, web, features)
+        local cfg = { provider = provider, model = model, enable_web_search = web, api_params = {},
+            system = { text = SYSTEM, one = 1 }, features = features or {} }
+        local messages = { { role = "user", content = ASKED }, { role = "assistant", content = "A letter writer." },
+            { role = "user", content = "And he?" } }
+        local sent
+        BookToolRunner.queryWith(function(m, c, callback)
+            sent = { messages = m, config = c }
+            callback(true, "Nobody.")
+        end, messages, cfg, function() end, nil, makeUi())
+        TestRunner:assertEqual(cfg.system.text, SYSTEM, "the chat keeps its own text")
+        TestRunner:assertEqual(messages[1].content, ASKED, "and what was asked in it")
+        return sent.config, sent.messages
+    end
+    local plain = "Who is she? " .. Templates.HALLUCINATION_NUDGE
+    -- turned off in the Reply box
+    local cfg, messages = send("anthropic", "claude-haiku-5-5", false)
+    TestRunner:assertEqual(cfg.system.text, "Be brief.", "Web off: the system text")
+    TestRunner:assertEqual(cfg.system.one, 1, "the rest of the system block goes along")
+    TestRunner:assertEqual(messages[1].content, plain, "Web off: the question")
+    -- on, with a model that cannot search
+    cfg, messages = send("groq", "openai/gpt-oss-120b", true)
+    TestRunner:assertEqual(cfg.system.text, "Be brief.", "a model that cannot search: the system text")
+    TestRunner:assertEqual(messages[1].content, plain, "a model that cannot search: the question")
+    -- as the reader's own setting says, where the chat has no value of its own
+    cfg = send("anthropic", "claude-haiku-5-5", nil, { enable_web_search = false })
+    TestRunner:assertEqual(cfg.system.text, "Be brief.", "off for all books")
+    -- a request that searches keeps every word
+    for _idx, own in ipairs({ true, false }) do
+        local kept, asked
+        if own then
+            kept, asked = send("anthropic", "claude-haiku-5-5", true)
+        else
+            kept, asked = send("anthropic", "claude-haiku-5-5", nil, { enable_web_search = true })
+        end
+        TestRunner:assertEqual(kept.system.text, SYSTEM, "a request that searches: the system text")
+        TestRunner:assertEqual(asked[1].content, ASKED, "a request that searches: the question")
+    end
+end)
+
 -- Without streaming there is no such window: each round has a waiting message of its own, and a
 -- tap on it stops the round (gpt_query). That was reported as a failed search.
 TestRunner:test("gatherForAction: a tap on a round's waiting message is the reader's cancel, no failure", function()

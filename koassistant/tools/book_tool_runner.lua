@@ -1168,6 +1168,14 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
         features._answering_now = nil
         send_cfg, send_messages = AnswerNow.request(send_cfg, send_messages)
     end
+    -- A chat's system text is written at its start, and an action's question
+    -- with it. Where the web was turned off in the chat since, or a model was
+    -- picked that cannot search, our words about searching stay out of what is
+    -- sent (B1095): told to search, with nothing to search with, a model
+    -- writes the search out as its answer (B798)
+    if send_cfg and not AnswerNow.searches(send_cfg) then
+        send_cfg, send_messages = AnswerNow.withoutSearchWords(send_cfg, send_messages)
+    end
     if BookToolRunner.shouldUse(send_cfg, ui) then
         return BookToolRunner.run({
             query_fn = query_fn,

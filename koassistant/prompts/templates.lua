@@ -94,10 +94,11 @@ Templates.LOOKUPS_EMPTY_WEB = "Search the web if that would help answer it; othe
 Templates.LOOKUPS_EMPTY = "Answer from the conversation"
 
 --- The text of a request without the plugin's own words about searching the
---- web: for the same request sent once more without a search (answer_now.lua).
---- Left in, a model with nothing to search with writes the search out as its
---- answer (B798). Every such sentence of ours is here; the ones that say
---- themselves "if web search is available" stay.
+--- web: for a request that does not search although its chat or its action was
+--- begun with the web on (AnswerNow.withoutSearchWords). Left in, a model with
+--- nothing to search with writes the search out as its answer (B798). Every
+--- such sentence of ours is here; the ones that say themselves "if web search
+--- is available" stay.
 --- @param text string|nil
 --- @return string|nil the text it was handed, where it says nothing of the kind
 function Templates.withoutSearchWords(text)

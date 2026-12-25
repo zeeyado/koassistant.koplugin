@@ -51,9 +51,11 @@ local function lessThinking(config)
     return nil
 end
 
--- Whether a request searches the web as it is set (a value of its own, else
--- the reader's) and can (ModelConstraints.requestCanSearch)
-local function searches(config)
+--- Whether a request searches the web as it is set (a value of its own, else
+--- the reader's) and can (ModelConstraints.requestCanSearch).
+--- @param config table the config a request is sent with
+--- @return boolean
+function AnswerNow.searches(config)
     local on = config.enable_web_search
     if on == nil then
         on = require("koassistant.books.book_settings").resolveWebSearch(nil, config.features,
@@ -62,11 +64,46 @@ local function searches(config)
     return on == true and ModelConstraints.requestCanSearch(config)
 end
 
+--- A request without the plugin's own words about searching the web
+--- (Templates.withoutSearchWords), in its system text and in its messages. They
+--- are taken out on copies: the chat keeps its text.
+--- @param config table
+--- @param messages table
+--- @return table, table the config and the messages to send (the ones it was
+---   handed, where they say nothing of the kind)
+function AnswerNow.withoutSearchWords(config, messages)
+    local plain = require("koassistant.prompts.templates").withoutSearchWords
+    local function copyOf(t)
+        local copy = {}
+        for k, v in pairs(t) do copy[k] = v end
+        return copy
+    end
+    local system = config.system
+    if type(system) == "table" then
+        local text = plain(system.text)
+        if text ~= system.text then
+            config = copyOf(config)
+            config.system = copyOf(system)
+            config.system.text = text
+        end
+    end
+    local all
+    for i, message in ipairs(messages) do
+        local content = plain(message.content)
+        if content ~= message.content then
+            all = all or copyOf(messages)
+            all[i] = copyOf(message)
+            all[i].content = content
+        end
+    end
+    return config, all or messages
+end
+
 --- Whether anything a request does before its answer can be left out.
 --- @param config table|nil the config a request is sent with
 --- @return boolean
 function AnswerNow.canSkip(config)
-    return type(config) == "table" and (searches(config) or lessThinking(config) ~= nil)
+    return type(config) == "table" and (AnswerNow.searches(config) or lessThinking(config) ~= nil)
 end
 
 --- The same request, to be answered at once: whatever can be left out of it is.
@@ -79,27 +116,10 @@ function AnswerNow.request(config, messages)
     for k, v in pairs(config) do now[k] = v end
     now._answering_now, now._can_answer_now = true, nil  -- (one tap is enough)
     now.api_params = lessThinking(config) or config.api_params
-    if searches(config) then
+    if AnswerNow.searches(config) then
         now.enable_web_search = false
         -- the plugin's own words about searching go with the search
-        local plain = require("koassistant.prompts.templates").withoutSearchWords
-        if type(config.system) == "table" then
-            now.system = {}
-            for k, v in pairs(config.system) do now.system[k] = v end
-            now.system.text = plain(config.system.text)
-        end
-        local all = {}
-        for i, message in ipairs(messages) do
-            local content = plain(message.content)
-            if content ~= message.content then
-                local copy = {}
-                for k, v in pairs(message) do copy[k] = v end
-                copy.content = content
-                message = copy
-            end
-            all[i] = message
-        end
-        messages = all
+        now, messages = AnswerNow.withoutSearchWords(now, messages)
     end
     return now, messages
 end
