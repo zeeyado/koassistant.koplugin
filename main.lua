@@ -20478,7 +20478,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
 
   local dict_ov = bookLangOverride(BookSettingsQS.KEY_DICTIONARY_LANG)
   button_defs["dictionary_language"] = {
-    text = E(Constants.SIGNS.dictionary, T(_("Dictionary: %1"),
+    text = E("\u{1F4D4}", T(_("Dictionary: %1"),
       dict_ov and (getLanguageDisplay(dict_ov) .. _(" (book)")) or dict_display)),
     callback = function()
       opening_subdialog = true
@@ -20676,8 +20676,7 @@ function AskGPT:onKOAssistantAISettings(on_close_callback)
     -- (new_book_chat tile retired 2026-08-17, maintainer: it only rendered
     -- with a book open, exactly when the QA panel carries the same entry.)
     button_defs["quick_actions"] = {
-      -- 🚀 as on the Settings menu's Quick Actions row
-      text = E("\u{1F680}", _("Quick Actions...")),
+      text = E(Constants.SIGNS.other_panel, _("Quick Actions...")),
       callback = function()
         opening_subdialog = true
         UIManager:close(dialog)
@@ -20847,9 +20846,8 @@ function AskGPT:onKOAssistantQuickActions()
     view_caches = "\u{1F4E6}",         -- 📦
     background_tasks = require("koassistant.ui.background_tasks").EMOJI, -- ⏳
     book_group = "\u{1F5C2}\u{FE0F}",  -- 🗂️ (one icon for groups everywhere)
-    -- (these two as on the Settings menu's own rows)
-    book_overview = "\u{1F4D6}",       -- 📖
-    ai_quick_settings = "\u{1F39B}\u{FE0F}", -- 🎛️
+    book_overview = "\u{1F4D6}",       -- 📖 (as on the Settings menu's own row)
+    ai_quick_settings = Constants.SIGNS.other_panel,
     book_settings = "\u{1F4D5}",       -- 📕
   }
 

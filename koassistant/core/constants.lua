@@ -474,13 +474,18 @@ end
 -- KOReader's own icons (its symbols font, which every KOReader has and draws
 -- its interface with), standing where an emoji would and shown by the emojis'
 -- switches. The globe is the language's alone (Quick Settings had it on
--- Translate and Dictionary too).
+-- Translate and Dictionary too). `other_panel` = a tap swaps the panel for the
+-- other one: Quick Settings' door to Quick Actions, and the one back.
 Constants.SIGNS = {
     translate = "\u{ECC9}",
-    dictionary = "\u{ED1C}",
     bypass = "\u{EDD0}",
     continue_chat = "\u{EC4C}",
+    other_panel = "\u{EB55}",
 }
+-- An icon of that font stands in a narrower cell than an emoji (0.946 of the
+-- letter size against 1.270), each in the middle of its own. With a thin space
+-- (0.166) on both sides it stands where an emoji would, and so do its words.
+local THIN_SPACE = "\u{2009}"
 
 --- Get text with optional emoji prefix
 --- Returns emoji version if enable_emoji_icons is true, otherwise text-only version
@@ -490,9 +495,8 @@ Constants.SIGNS = {
 --- @return string: Either "🔍 Web ON" or "Web ON" depending on setting
 function Constants.getEmojiText(emoji, text, enable_emoji)
     if enable_emoji then
-        -- (one of SIGNS is a letter narrower than an emoji: a second space puts
-        -- its text under the others' in a column)
-        return emoji .. (emoji:byte() == 0xEE and "  " or " ") .. text
+        if emoji:find("^[\238\239]") then emoji = THIN_SPACE .. emoji .. THIN_SPACE end
+        return emoji .. " " .. text
     end
     return text
 end

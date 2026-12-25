@@ -477,10 +477,14 @@ function TestConstants:runAll()
         self:assertEquals(notebook_rows, 1, "the notebook's own format row")
     end)
 
-    self:test("a sign stands one space from its text, one of KOReader's narrower icons two; with icons off neither", function()
-        self:assertEquals(Constants.getEmojiText("\u{1F50D}", "Text", true), "\u{1F50D} Text")
-        for _name, sign in pairs(Constants.SIGNS) do
-            self:assertEquals(Constants.getEmojiText(sign, "Text", true), sign .. "  Text")
+    self:test("a sign stands one space from its text, one of KOReader's narrower icons in the middle of an emoji's place; with icons off neither", function()
+        for _idx, emoji in ipairs({ "\u{1F50D}", "\u{26A1}", "\u{1F6E1}\u{FE0F}" }) do
+            self:assertEquals(Constants.getEmojiText(emoji, "Text", true), emoji .. " Text")
+        end
+        local signs = { "\u{F0EC}" }  -- (that font's icons lie in two rows of the code, this is one of the second)
+        for _name, sign in pairs(Constants.SIGNS) do signs[#signs + 1] = sign end
+        for _idx, sign in ipairs(signs) do
+            self:assertEquals(Constants.getEmojiText(sign, "Text", true), "\u{2009}" .. sign .. "\u{2009} Text")
             self:assertEquals(Constants.getEmojiText(sign, "Text", false), "Text")
         end
     end)
@@ -504,8 +508,6 @@ function TestConstants:runAll()
         local menu = {}
         for _idx, item in ipairs(require("koassistant.ui.settings_schema").items) do menu[item.id] = item.emoji end
         for _idx, page in ipairs({
-            { "quick_settings_panel", nil, "ai_quick_settings" },
-            { "quick_actions_panel", "quick_actions" },
             { "chat_about_book", nil, "new_book_chat" },
             { "book_hub", nil, "book_overview" },
             { "new_general_chat", "general_chat", "general_chat" },
@@ -526,6 +528,9 @@ function TestConstants:runAll()
         end
         self:assertEquals(tile("continue_last_chat"), utility("continue_last_chat"))
         self:assertEquals(tile("h_bypass"), tile("d_bypass"))
+        -- from one panel to the other: a pair of arrows on both doors, no page's own sign
+        self:assertEquals(tile("quick_actions"), Constants.SIGNS.other_panel)
+        self:assertEquals(utility("ai_quick_settings"), Constants.SIGNS.other_panel)
         self:assert(tile("language") ~= tile("translation_language") and tile("language") ~= tile("dictionary_language")
             and tile("translation_language") ~= tile("dictionary_language"), "language, translation and dictionary each have their own")
     end)

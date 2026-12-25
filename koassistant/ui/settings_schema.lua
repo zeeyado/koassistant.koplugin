@@ -1769,7 +1769,7 @@ local SettingsSchema = {
             id = "dictionary_settings",
             type = "submenu",
             text = _("Dictionary Settings"),
-            emoji = Constants.SIGNS.dictionary,
+            emoji = "📔",
             items = {
                 -- Grouped under headers (B785): the language row leads without
                 -- one (it names itself; with a "Language" header a later header

@@ -213,7 +213,7 @@ end
 
 -- The facet's icon (the chips' and Quick Settings' own) when emoji icons are on
 local function withIcon(icon, text, st)
-    return st.emoji and (icon .. " " .. text) or text
+    return require("koassistant.core.constants").getEmojiText(icon, text, st.emoji)
 end
 
 local function labelFor(v, st)
