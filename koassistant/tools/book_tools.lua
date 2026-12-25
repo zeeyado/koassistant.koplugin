@@ -104,6 +104,14 @@ local function clamp(value, min_value, max_value)
     return value
 end
 
+-- A field that a call leaves empty is one it does not use: some models send every field a tool
+-- has (an empty text or list, a zero; JSON's null decodes to a function).
+local function given(value)
+    if value == "" or value == 0 or type(value) == "function" then return nil end
+    if type(value) == "table" and next(value) == nil then return nil end
+    return value
+end
+
 local function trim(text)
     if type(text) ~= "string" then return "" end
     return (text:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -1239,7 +1247,7 @@ function BookTools:searchBook(args)
 
     local first_page, last_page = self:getReadFloor(), self:getReadCeiling()
     local case_sensitive = args.case_sensitive == true
-    local max_hits = clamp(args.max_hits or DEFAULT_MAX_HITS, 1, MAX_HITS_CEILING)
+    local max_hits = clamp(given(args.max_hits) or DEFAULT_MAX_HITS, 1, MAX_HITS_CEILING)
     self.last_hits = {}
     self.walks_this_call = 0
 
@@ -1275,13 +1283,14 @@ local function parseHitIdPage(hit_id)
     return nil
 end
 
+-- The page a call's hit_id or page names.
+function BookTools:pageNamed(hit_id, page)
+    local hit = hit_id and self.last_hits[hit_id]
+    return hit and hit.page or type(hit_id) == "string" and parseHitIdPage(hit_id) or tonumber(page)
+end
+
 function BookTools:resolveReadTarget(args)
-    local page = tonumber(args.page)
-    if args.hit_id and self.last_hits[args.hit_id] then
-        page = self.last_hits[args.hit_id].page
-    elseif args.hit_id then
-        page = parseHitIdPage(args.hit_id)
-    end
+    local page = self:pageNamed(args.hit_id, args.page)
     if not page then
         return nil, "hit_id or page is required"
     end
@@ -1342,40 +1351,33 @@ function BookTools:readAround(args)
         return { ok = false, error = "book text is not available" }
     end
 
-    local targets = nil
-    if type(args.targets) == "table" then
-        targets = args.targets
-    elseif type(args.hit_ids) == "table" then
-        targets = {}
-        for _, hit_id in ipairs(args.hit_ids) do
-            table.insert(targets, { hit_id = hit_id })
-        end
-    elseif type(args.pages) == "table" then
-        targets = {}
-        for _, page in ipairs(args.pages) do
-            table.insert(targets, { page = page })
+    -- What it names, each page once, in whichever fields it came
+    local targets, named = {}, {}
+    local function add(target)
+        local hit_id, page = given(target.hit_id), given(target.page)
+        local key = self:pageNamed(hit_id, page) or hit_id
+        if not key or named[key] then return end
+        named[key] = true
+        table.insert(targets, { hit_id = hit_id, page = page,
+            before_pages = target.before_pages or args.before_pages, after_pages = target.after_pages or args.after_pages })
+    end
+    local function each(list, field)
+        for _, item in ipairs(type(list) == "table" and list or {}) do
+            add(type(item) == "table" and item or { [field] = item })
         end
     end
+    each(args.targets, "hit_id")
+    each(args.hit_ids, "hit_id")
+    each(args.pages, "page")
+    local several = #targets > 0
+    add(args)
 
-    if targets then
+    if several then
         local results = {}
         local unresolved = 0
         for i, target in ipairs(targets) do
             if i > MAX_READ_TARGETS then break end
-            local merged = {}
-            for key, value in pairs(args) do
-                if key ~= "targets" and key ~= "hit_ids" and key ~= "pages" then
-                    merged[key] = value
-                end
-            end
-            if type(target) == "table" then
-                for key, value in pairs(target) do
-                    merged[key] = value
-                end
-            else
-                merged.hit_id = target
-            end
-            local result = self:resolveReadTarget(merged)
+            local result = self:resolveReadTarget(target)
             if result then
                 table.insert(results, result)
             else
@@ -1404,7 +1406,7 @@ function BookTools:readAround(args)
         return batch
     end
 
-    local result, err = self:resolveReadTarget(args)
+    local result, err = self:resolveReadTarget(targets[1] or {})
     if not result then
         return { ok = false, error = err }
     end
@@ -1646,8 +1648,8 @@ function BookTools:toc(args)
     self:logDocumentState("toc")
 
     local max_snippet_chars = clamp(args.max_snippet_chars or DEFAULT_TOC_SNIPPET_CHARS, 0, MAX_TOC_SNIPPET_CHARS)
-    local max_entries = clamp(args.max_entries or MAX_TOC_ENTRIES, 1, MAX_TOC_ENTRIES)
-    local max_depth = tonumber(args.max_depth)
+    local max_entries = clamp(given(args.max_entries) or MAX_TOC_ENTRIES, 1, MAX_TOC_ENTRIES)
+    local max_depth = tonumber(given(args.max_depth))
     local title_filter = type(args.title_contains) == "string" and trim(args.title_contains):lower() or nil
     if title_filter == "" then title_filter = nil end
 

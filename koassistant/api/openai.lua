@@ -132,6 +132,9 @@ function OpenAIHandler:buildResponsesRequest(message_history, config, model)
                 name = spec.name,
                 description = spec.description,
                 parameters = spec.parameters,
+                -- Responses makes a tool strict unless told otherwise, and then the model must
+                -- send every field, those it does not use included.
+                strict = false,
             })
         end
         if config.tools.mode == "NONE" then

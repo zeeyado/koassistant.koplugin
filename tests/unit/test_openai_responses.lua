@@ -223,6 +223,17 @@ TestRunner:test("plain answer extracts", function()
     TestRunner:assertEqual(text, "Hello there.", "text extracted")
 end)
 
+TestRunner:test("an answer that searched nothing says nothing of a web search (B1086)", function()
+    -- every text of this API carries the list of its sources, empty or not
+    local ok, text, _r, web = ResponseParser:parseResponse({
+        status = "completed",
+        output = { msgItem("Hello there.", {}) },
+    }, "openai_responses")
+    TestRunner:assertTrue(ok, "parse succeeds")
+    TestRunner:assertEqual(text, "Hello there.", "text extracted")
+    TestRunner:assertEqual(web, nil, "no web mark")
+end)
+
 TestRunner:test("search + citations produce provenance", function()
     local ok, text, _r, web = ResponseParser:parseResponse({
         status = "completed",
@@ -454,6 +465,7 @@ TestRunner:test("tool session body: flat function defs, tool_choice, encrypted-r
     TestRunner:assertEqual(body.tools[1].type, "function", "flat function tool")
     TestRunner:assertEqual(body.tools[1].name, "search_book", "name at top level")
     TestRunner:assertEqual(body.tools[1]["function"], nil, "no nested function wrapper")
+    TestRunner:assertEqual(body.tools[1].strict, false, "a call may leave fields out (strict unless told otherwise)")
     TestRunner:assertEqual(body.tool_choice, "auto", "AUTO -> auto")
     TestRunner:assertEqual(body.include[1], "reasoning.encrypted_content", "encrypted reasoning requested")
     TestRunner:assertEqual(#body.tools, 1, "no web_search tool when web off")

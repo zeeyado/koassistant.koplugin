@@ -1117,12 +1117,45 @@ TestRunner:test("read_around states a moved target and truncated batches", funct
     TestRunner:assertEqual(moved.page, 3, "clamped to the reader")
     TestRunner:assertTrue(hasNote(moved.notes, "Page 4 is past the readable range"), "move stated")
     TestRunner:assertEqual(moved.chars, #moved.text, "chars describes the returned text")
-    local batch = tools:readAround({ pages = { 1, 2, 3, 1, 2 }, before_pages = 0, after_pages = 0 })
+    local batch = makeToolsWithPages({ "One.", "Two.", "Three.", "Four.", "Five." }, 5)
+        :readAround({ pages = { 1, 2, 3, 4, 5 }, before_pages = 0, after_pages = 0 })
     TestRunner:assertEqual(batch.target_count, 4, "4 targets read")
     TestRunner:assertTrue(hasNote(batch.notes, "Read 4 of 5 requested targets"), "batch cap stated")
     local skipped = tools:readAround({ hit_ids = { "nonsense", "q1:p1:1" }, before_pages = 0, after_pages = 0 })
     TestRunner:assertEqual(skipped.target_count, 1, "one resolved")
     TestRunner:assertTrue(hasNote(skipped.notes, "1 target(s) could not be resolved"), "skip stated")
+end)
+
+TestRunner:test("a field a call leaves empty is one it does not use, whichever fields name the place (B1085)", function()
+    local function pagesOf(result)
+        local pages = {}
+        for _idx, one in ipairs(result.results or { result }) do table.insert(pages, one.page) end
+        return table.concat(pages, ",")
+    end
+    local tools = makeToolsWithPages({ "The lamp is lit.", "Rain.", "A second lamp.", "Wind.", "Dawn." }, 5)
+    -- the shapes a model sent that fills in every field it is offered
+    local by_pages = tools:readAround({ targets = {}, hit_ids = {}, pages = { 2, 4 }, hit_id = "", page = 0,
+        before_pages = 0, after_pages = 1 })
+    TestRunner:assertEqual(pagesOf(by_pages), "2,4", "pages")
+    TestRunner:assertEqual(by_pages.results[1].range.end_page, 3, "with the pages asked for around them")
+    TestRunner:assertEqual(by_pages.results[1].range.start_page, 2, "a zero there is a real number")
+    TestRunner:assertEqual(pagesOf(tools:readAround({ hit_id = "", page = 0, hit_ids = {}, pages = {},
+        targets = { { hit_id = "", page = 1 }, { hit_id = "", page = 5 } } })), "1,5", "targets")
+    TestRunner:assertEqual(tools:searchBook({ query = "lamp", queries = {}, max_hits = 0 }).queries[1].total_hits, 2,
+        "a search that asks for no hits asks for the usual number")
+    TestRunner:assertEqual(pagesOf(tools:readAround({ targets = {}, pages = {}, page = 0, hit_id = "",
+        hit_ids = { "q1:p1:1", "q1:p3:2" } })), "1,3", "hit_ids")
+    TestRunner:assertEqual(pagesOf(tools:readAround({ targets = {}, pages = {}, page = 4, hit_id = "", hit_ids = {} })), "4", "page")
+    -- the same places named in several fields are read once
+    local twice = tools:readAround({ targets = { { hit_id = "q1:p1:1", page = 1 } }, hit_ids = { "q1:p1:1", "q1:p3:2" },
+        pages = { 1, 3 }, hit_id = "q1:p1:1", page = 3, before_pages = 0, after_pages = 0 })
+    TestRunner:assertEqual(pagesOf(twice), "1,3", "each place once")
+    TestRunner:assertTrue(not hasNote(twice.notes, "requested targets"), "and none reported as left out")
+    TestRunner:assertEqual(tools:readAround({ targets = {}, pages = {}, page = 0, hit_id = "", hit_ids = {} }).ok, false,
+        "nothing named stays an error")
+    local contents = makeTools()
+    TestRunner:assertEqual(contents:toc({ max_entries = 0, max_depth = 0, title_contains = "" }).entry_count,
+        contents:toc().entry_count, "and the contents come whole")
 end)
 
 TestRunner:test("read_around says a passage was cut only when it was (B993)", function()

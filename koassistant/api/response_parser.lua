@@ -798,9 +798,10 @@ local RESPONSE_TRANSFORMERS = {
                             table.insert(text_blocks, part.text)
                             last_was_search = false
                             if type(part.annotations) == "table" then
-                                web_prov = web_prov or {}
+                                -- (every text carries the list, empty when nothing was searched)
                                 for _j, ann in ipairs(part.annotations) do
                                     if type(ann) == "table" and ann.type == "url_citation" then
+                                        web_prov = web_prov or {}
                                         addProvSource(web_prov, ann.url, ann.title)
                                     end
                                 end
