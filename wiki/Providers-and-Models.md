@@ -366,7 +366,7 @@ The community hosts ship short built-in lists (the first id is the default). Som
 | **Chutes** | `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` |
 | **Featherless** | `Qwen/Qwen3-32B` |
 | **Vercel AI Gateway** | `openai/gpt-5.5`, `anthropic/claude-sonnet-5` |
-| **MartLLM** | `deepseek/deepseek-v4.1-flash`, `anthropic/claude-sonnet-5` |
+| **MartLLM** | `deepseek/deepseek-v4.1-flash`, `z-ai/glm-5.3` |
 | **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5`, `global.anthropic.claude-sonnet-4-6` and 11 more |
 <!-- /generated: community -->
 

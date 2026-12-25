@@ -677,7 +677,7 @@ local ModelLists = {
         -- vendor/model ids, as its public catalog spells them
         -- (https://api.martllm.com/v1/models, no key needed).
         "deepseek/deepseek-v4.1-flash",             -- catalog 2026-11-12
-        "anthropic/claude-sonnet-5",                -- catalog 2026-11-12
+        "z-ai/glm-5.3",                             -- catalog 2026-12-26
     },
     -- OpenCode (#107, added 2026-09-05; CURATED: keyed, /models on both plans
     -- read the same day, every id below GREEN on the full model_audit battery
