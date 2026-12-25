@@ -603,6 +603,16 @@ function HighlightNote.remove(ui, saved, opts)
     return removed
 end
 
+-- The newest open window that takes typing (KOReader's InputDialog; its
+-- keyboard is a window of its own, over it)
+local function typingWindow()
+    local stack = require("ui/uimanager")._window_stack
+    for i = #(type(stack) == "table" and stack or {}), 1, -1 do
+        local widget = stack[i].widget
+        if type(widget) == "table" and type(widget.getInputText) == "function" then return widget end
+    end
+end
+
 --- KOReader's note editor with `text` filled in ("Edit before saving…"), on
 --- the same highlight rule: the passage's own highlight when there is one,
 --- else a new one as KOReader's Add note makes it (the reader's question
@@ -625,11 +635,13 @@ function HighlightNote.edit(ui, selection, text, opts)
     text = text:gsub("%s+$", "")
     local hl = ui.highlight
     -- The editor as ReaderHighlight:editNote opens it, through the function it
-    -- calls, which runs a caller's function once Save has written the note
+    -- calls
     local function open(index, is_new)
         local annotation = ui.annotation.annotations[index]
         local old = annotation.note
-        ui.bookmark:setBookmarkNote(index, is_new, text, function()
+        local heard = false
+        local function saved()
+            heard = true
             redraw(ui)
             local ok, err = pcall(function()
                 local ds = bookStore(ui, opts)
@@ -640,7 +652,23 @@ function HighlightNote.edit(ui, selection, text, opts)
                 HighlightNote.keepFormat(ds, annotation, old and (old .. "\n\n" .. text) or text)
             end)
             if not ok then logger.warn("KOAssistant: the note was saved, its record was not:", err) end
-        end)
+        end
+        -- KOReader up to 2026.07 runs a caller's function once Save has written
+        -- the note. Builds since 2026-12-12 drop it without a word (B1087): there
+        -- the editor's window is watched instead. Both its buttons close it, and
+        -- Save writes the note after that, in the same tap: a tick later a note
+        -- that changed was saved, and one that did not was cancelled.
+        local before = typingWindow()
+        ui.bookmark:setBookmarkNote(index, is_new, text, saved)
+        local editor = typingWindow()
+        if not editor or editor == before then return end
+        local closing = editor.onCloseWidget
+        editor.onCloseWidget = function(...)
+            require("ui/uimanager"):nextTick(function()
+                if not heard and annotation.note ~= old then saved() end
+            end)
+            if closing then return closing(...) end
+        end
     end
     local index = existing(ui, selection, opts.extend and extended(ui, selection) or nil)
     if index then

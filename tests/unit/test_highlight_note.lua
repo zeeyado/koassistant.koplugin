@@ -69,6 +69,38 @@ local function newStore()
     }
 end
 
+-- KOReader's list of open windows, and what waits for the tick after a tap
+local saved_stack, saved_nextTick = rawget(UIManager, "_window_stack"), rawget(UIManager, "nextTick")
+local waiting = {}
+UIManager._window_stack = {}
+UIManager.nextTick = function(_um, fn) waiting[#waiting + 1] = fn end
+local function nextTick()
+    local due = waiting
+    waiting = {}
+    for _i, fn in ipairs(due) do fn() end
+    return #due
+end
+
+-- KOReader's editor as a window of its own (InputDialog), the keyboard's
+-- window over it. Closing tells the window, as UIManager:close does.
+-- @return function what closes it
+local function openEditor(input)
+    local stack = UIManager._window_stack
+    local editor = setmetatable({ closed = 0 }, { __index = {
+        getInputText = function() return input end,
+        onCloseWidget = function(self) self.closed = self.closed + 1 end,
+    } })
+    stack[#stack + 1] = { widget = editor }
+    stack[#stack + 1] = { widget = { name = "the keyboard" } }
+    return function()
+        editor:onCloseWidget()
+        eq(editor.closed, 1, "KOReader's own closing ran, once")
+        for i = #stack, 1, -1 do
+            if stack[i].widget == editor or stack[i].widget.name == "the keyboard" then table.remove(stack, i) end
+        end
+    end
+end
+
 local function newReader(opts)
     opts = opts or {}
     local r = { events = {}, pdf = {}, edits = {}, adds = {}, cleared = 0, stamps = 0, clock = 0, extension_asked = 0,
@@ -156,15 +188,25 @@ local function newReader(opts)
     -- note, the PDF's copy, the event that counts or the change time, then the
     -- caller's function. `cancel()` is its Cancel: a highlight made for the
     -- note goes, and nothing is called.
+    -- `new_editor`: KOReader since 2026-12-12 (its bookmark browser's editor):
+    -- a caller's function is dropped without a word, the editor is a window
+    -- with the keyboard's over it, and both buttons close it FIRST; Save
+    -- writes the note after that, in the same tap.
     ui.bookmark = {
         setBookmarkNote = function(_self, index, is_new, text, caller_callback)
             local item = ui.annotation.annotations[index]
             local input = item.note
             if text then input = input and (input .. "\n\n" .. text) or text end
+            local close = function() end
+            if opts.new_editor then
+                caller_callback = nil
+                close = openEditor(input)
+            end
             r.edits[#r.edits + 1] = {
                 index = index, is_new = is_new, text = text, input = input,
                 save = function(value)
                     if value == nil then value = input end
+                    close()
                     local was_note = item.note ~= nil
                     item.note = value ~= "" and value or nil
                     ui.highlight:writePdfAnnotation("content", item, item.note or "")
@@ -177,6 +219,7 @@ local function newReader(opts)
                     if caller_callback then caller_callback() end
                 end,
                 cancel = function()
+                    close()
                     if is_new then table.remove(ui.annotation.annotations, index) end
                 end,
             }
@@ -719,6 +762,77 @@ TestRunner:test("Edit before saving on a highlight that has a note: recorded whe
     eq(kept.annotation.note_format, "md")
     state, parts = HighlightNote.recordOf(t.store, kept.annotation)
     eq(state, "mixed"); eq(#parts, 2, "the translation and the explanation both stand")
+end)
+
+TestRunner:test("Edit before saving on KOReader's next version, which calls nobody back: the note is ours all the same (B1087)", function()
+    waiting = {}
+    local chat = { extend = true, kind = "chat", action = "explain", action_name = "Explain", chat = "c1", lead = 10 }
+    local function options(r) local o = {}; for k, v in pairs(chat) do o[k] = v end; o.store = r.store; return o end
+    local passage = selection("/body/p[3].0", "/body/p[3].22")
+    -- saved as proposed: recorded, formatted and drawn as in the KOReader that calls back
+    local r = newReader({ new_editor = true })
+    ok(HighlightNote.edit(r.ui, passage, "Explain:\n\n**Awake** here.", options(r)))
+    eq(r.store.saves, 0, "nothing before the Save")
+    dirty = {}
+    r.edits[1].save()
+    nextTick()
+    local item = r.list[1]
+    eq(item.note, "Explain:\n\n**Awake** here.")
+    local state, parts = HighlightNote.recordOf(r.store, item)
+    eq(state, "ours"); eq(#parts, 1)
+    eq(parts[1].action, "explain"); eq(parts[1].action_name, "Explain"); eq(parts[1].chat, "c1"); eq(parts[1].lead, 10)
+    eq(item.note_format, "md")
+    eq(#dirty, 1, "the page is drawn again once")
+    -- a line typed in the editor, under a note the reader had
+    local m = newReader({ new_editor = true })
+    local mine = highlightOf(m, "/body/p[3].0", "/body/p[3].22", "why grey?")
+    ok(HighlightNote.edit(m.ui, passage, "Explain:\n\nIt was early.", options(m)))
+    m.edits[1].save(m.edits[1].input .. "\n\nmy own line")
+    nextTick()
+    state, parts = HighlightNote.recordOf(m.store, mine)
+    eq(state, "mixed"); eq(#parts, 1); eq(parts[1].from, #"why grey?" + 3)
+    -- Cancel: a highlight made for the note goes with it, nothing is recorded
+    local c = newReader({ new_editor = true })
+    ok(HighlightNote.edit(c.ui, passage, "Explain:\n\nIt was early.", options(c)))
+    c.edits[1].cancel()
+    nextTick()
+    eq(#c.list, 0); eq(c.store.saves, 0)
+    -- Cancel on a highlight that has a note: as it was
+    local k = newReader({ new_editor = true })
+    local kept = highlightOf(k, "/body/p[3].0", "/body/p[3].22", "why grey?")
+    ok(HighlightNote.edit(k.ui, passage, "Explain:\n\nIt was early.", options(k)))
+    k.edits[1].cancel()
+    nextTick()
+    eq(kept.note, "why grey?"); eq(k.store.saves, 0)
+    -- a blank editor saved: no note, nothing recorded
+    local b = newReader({ new_editor = true })
+    ok(HighlightNote.edit(b.ui, passage, "Explain:\n\nIt was early.", options(b)))
+    b.edits[1].save("")
+    nextTick()
+    eq(b.list[1].note, nil); eq(b.store.data[HighlightNote.RECORD_KEY], nil)
+    -- the KOReader that calls back shows the same window: recorded once, never twice
+    local o = newReader()
+    local set = o.ui.bookmark.setBookmarkNote
+    o.ui.bookmark.setBookmarkNote = function(...)
+        set(...)
+        local close, save = openEditor(o.edits[1].input), o.edits[1].save
+        o.edits[1].save = function(value) save(value); close() end
+    end
+    ok(HighlightNote.edit(o.ui, passage, "Explain:\n\nIt was early.", options(o)))
+    dirty = {}
+    o.edits[1].save()
+    local saves = o.store.saves
+    ok(saves > 0, "recorded in KOReader's call")
+    nextTick()
+    eq(o.store.saves, saves, "and not a second time")
+    eq(#dirty, 1)
+    -- a text window that was open before is nobody's editor
+    local older = { getInputText = function() return "" end }
+    UIManager._window_stack = { { widget = older } }
+    local w = newReader()
+    ok(HighlightNote.edit(w.ui, passage, "Explain:\n\nIt was early.", options(w)))
+    eq(rawget(older, "onCloseWidget"), nil, "it is left alone")
+    UIManager._window_stack = {}
 end)
 
 -- ── what KOReader is told of the note, and which notes open in the popup ─────
@@ -1399,6 +1513,7 @@ for _i, name in ipairs({ "ui/event", "apps/reader/readerui", "koassistant.chat.e
     if SAVED[name] == nil then package.loaded[name] = nil end
 end
 UIManager.setDirty = saved_setDirty
+UIManager._window_stack, UIManager.nextTick = saved_stack, saved_nextTick
 
 print("")
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))
