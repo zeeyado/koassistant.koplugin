@@ -252,7 +252,7 @@ Tap a line to see it in action.
 
 - **[X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray)**: a guide to the characters, places, ideas and terms up to the current page, updated while reading, with names underlined in the text.
 - **[Recaps, summaries and quizzes](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions)**: the story so far, a summary or an analysis of the document, an overview before reading, discussion questions, a quiz at the end of a chapter, suggestions for what to read next.
-- **[Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series)**: a series or a project with a page and settings of its own, made by hand or kept in sync with a folder or a collection. The X-Rays in it share what they know.
+- **[Book Groups](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series)**: a series or a project with a page and settings of its own, made by hand or kept in sync with a folder or a collection. The X-Rays in it share what they know, and one page shows everybody in all of its books.
 - **[Research Mode](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode)**: academic prompts and an academic X-Ray, turned on automatically for papers with a DOI.
 - **[Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub)**: one page per book with its saved results, chats, notebook, group and settings. A folder can have settings too, for every book in it.
 

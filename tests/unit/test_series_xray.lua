@@ -372,6 +372,21 @@ TestRunner:test("an entry's page: its names once, then each book's own words", f
         "no connections, no other names twice, no line the second book was given about the first")
 end)
 
+TestRunner:test("what was written later keeps its place in the book, and no heading stands there but the books'", function()
+    local XrayEntry = require("koassistant.xray.xray_entry")
+    local X = XrayEntry.open(XrayEntry.begin({ type = "fiction", characters = {
+        { name = "Ada Reed", role = "Keeper", description = "Keeps the gate." } } }, 20))
+    X.entries[1].lines[1] = { at = 45, text = "She leaves it." }
+    local v = view({ XrayEntry.close(X), { characters = { { name = "Ada Reed", description = "Comes back." } } } })
+    local heads, said = {}, {}
+    for _idx, b in ipairs(SeriesXray.entryBlocks(kindOf(SeriesXray.join(v.books), "people").rows[1], v)) do
+        local list = b.kind == "heading" and heads or said
+        list[#list + 1] = (b.label and b.label .. " " or "") .. b.text
+    end
+    TestRunner:eq(table.concat(heads, "; "), "Book 1 \u{00B7} Volume 1; Book 2 \u{00B7} Volume 2")
+    TestRunner:eq(table.concat(said, "; "), "Ada Reed; Keeper; Keeps the gate.; 45%: She leaves it.; Comes back.")
+end)
+
 TestRunner:test("Current State: a finished book's Conclusion and the current one's state, by book", function()
     local v = view({
         { conclusion = { summary = "It ended well.", resolutions = { "The gate is shut." } } },

@@ -502,7 +502,10 @@ function SeriesPage.show(opts)
     readFirst(page, group)
     logger.dbg("KOAssistant SeriesXray: open,", #page.view.books, "of", page.view.total, "books")
     if #page.view.books == 0 and not page.view.next then
-        say(_("None of these books has an X-Ray yet. Make one in any of them, and what it holds shows here."))
+        local there = false
+        for _idx, file in ipairs(group.books) do there = there or groups().fileExists(file) end
+        say(there and _("None of these books has an X-Ray yet. Make one in any of them, and what it holds shows here.")
+            or _("The files of these books are not on the device, so their X-Rays cannot be read."))
         return
     end
     local title, subtitle, items = build(page)

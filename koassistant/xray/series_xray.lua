@@ -320,15 +320,16 @@ function SeriesXray.reachOf(entry)
 end
 
 -- What one book says of an entry, as an X-Ray page's blocks: its own text,
--- without the name (the page's), its other names (under it) and what other
--- books gave to it (they stand here themselves)
+-- without the name (the page's), its other names (under it), what other books
+-- gave to it (they stand here themselves) and any heading inside it: on this
+-- page a heading is a book
 local function saidBy(part)
     local _text, pieces = XrayParser.itemDetail(part.item, part.category_key, { omit_connections = true })
     local out = {}
     for _idx, piece in ipairs(pieces) do
         if piece.kind == "name" then
             if piece.note then out[#out + 1] = { kind = "quiet", text = piece.note } end
-        elseif piece.kind ~= "quiet" and piece.kind ~= "book" then
+        elseif piece.kind ~= "quiet" and piece.kind ~= "book" and piece.kind ~= "heading" then
             out[#out + 1] = piece
         end
     end

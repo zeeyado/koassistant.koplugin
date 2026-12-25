@@ -96,6 +96,16 @@ S.check(names:find("Missing: 2 books", 1, true) and not names:find("No X-Ray yet
 S.tap("Missing: 2 books")
 S.shot("2b_missing")
 S.closeAll()
+-- (a group of which nothing is there: said, not that no X-Ray was made)
+local gone = BookGroups.create("Gone")
+BookGroups.setKind(gone.id, "project")
+BookGroups.addBooks(gone.id, { one, two })
+page.show({ group_id = gone.id, plugin = S.plugin, ui = S.plugin.ui })
+S.settle()
+local said = tostring(S.top().text)
+S.check(not page._menu and said:find("not on the device", 1, true), "a group whose every file is gone says that: " .. said)
+S.closeAll()
+BookGroups.remove(gone.id)
 
 -- ── 2. what the volume gave ─────────────────────────────────────────────────
 require("koassistant.xray.xray_merge").refreshCarried(three)
