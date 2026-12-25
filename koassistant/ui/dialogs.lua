@@ -12088,10 +12088,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         buttons = buildInputDialogButtons(),
         allow_newline = true,
         input_multiline = true,
-        -- ~3 lines, scaled by screen size (like fonts) so the box holds a
-        -- consistent line-count across e-readers / phones / desktop.
-        -- (Was a raw, unscaled 300px — device-inconsistent and oversized.)
-        text_height = Screen:scaleBySize(96),
+        -- Three lines and no blank rest of a fourth, scaled by screen size
+        -- (like fonts) so the box holds the same number of lines across
+        -- e-readers / phones / desktop.
+        text_height = Screen:scaleBySize(80),
         -- Settings icon in title bar — opens anchored gear menu
         title_bar_left_icon = "appbar.settings",
         title_bar_left_icon_tap_callback = function()
@@ -12269,6 +12269,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     end
     input_dialog.title_bar.title_face = Font:getFace("smallinfofont")
     input_dialog.title_bar:init()
+
+    -- A little air above the window. KOReader centers it in the room its keyboard
+    -- leaves (kept free before the keyboard is up, too) and puts one that is
+    -- taller than that at the very top edge; most of ours are. Counting the air
+    -- as part of the window's own height keeps it, as far as the screen has it
+    do
+        local room, tall = input_dialog[1].dimen, input_dialog.dialog_frame:getSize().h
+        local air = math.min(require("ui/size").padding.large, math.floor((Screen:getHeight() - tall) / 2))
+        if air > 0 then room.h = math.max(room.h, tall + 2 * air) end
+    end
 
     -- Lighter input field border (default is COLOR_DARK_GRAY; use mid-gray for subtlety)
     local Blitbuffer = require("ffi/blitbuffer")
