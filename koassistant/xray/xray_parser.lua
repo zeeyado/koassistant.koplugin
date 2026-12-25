@@ -1760,7 +1760,9 @@ end
 ---     line = name and note as the text prints them }
 ---   { kind = "quiet", text }              a line about the entry (other names)
 ---   { kind = "text", text }               running text, its paragraphs as written
----   { kind = "labelled", label, text }    "Details: ..."
+---   { kind = "labelled", label, text }    "Details: ..."; `at` on a later
+---     piece of news, whose label is its place in the book ("45%:"), under
+---     { kind = "heading", text } of its own
 ---   { kind = "list", label, items }       "Active conflicts:" and its lines
 ---   { kind = "book", title, text, file }  what an earlier book of the group says
 --- @param item table The item entry
@@ -1794,9 +1796,15 @@ function XrayParser.itemDetail(item, category_key, opts)
         if not text or text == "" then return end
         local p = XrayEntry.parts(item, category_key)
         add({ kind = "text", text = #p.lines > 0 and p.before or text }, text, last)
-        if #p.lines > 0 and p.before == "" then pieces[#pieces] = nil end
+        if #p.lines == 0 then return end
+        -- (under a heading of their own: what stands above was written first)
+        if p.before == "" then
+            pieces[#pieces] = nil
+        else
+            pieces[#pieces + 1] = { kind = "heading", text = _("Added later") }
+        end
         for _idx, line in ipairs(p.lines) do
-            pieces[#pieces + 1] = { kind = "labelled", label = line.at .. "%:", text = line.text }
+            pieces[#pieces + 1] = { kind = "labelled", label = line.at .. "%:", text = line.text, at = line.at }
         end
     end
     local function addLabelled(label, text, last)

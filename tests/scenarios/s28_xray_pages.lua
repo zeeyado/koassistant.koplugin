@@ -386,8 +386,17 @@ do
     local title = w and w._titlebar.title_widget.text or ""
     S.check(w ~= nil and wholeScreen(w) and title:find("Tamsin Vael", 1, true) ~= nil,
         "an entry's history is such a page (" .. title .. ")")
-    S.check(w ~= nil and shown(w):find("Orchard warden", 1, true) ~= nil and shown(w):find("The Lantern", 1, true) == nil,
-        "it opens on what the X-Ray says now, without the other books")
+    local first, now = w and shown(w):find("Lantern keeper", 1, true), w and shown(w):find("Orchard warden", 1, true)
+    S.check(first and now and first < now and shown(w):find("The Lantern ", 1, true) == nil,
+        "it opens on what each checkpoint added, from the first on, without the other books")
+    local place, later = w and wordBox(w, "10%:"), w and wordBox(w, "40%:")
+    S.check(place and later and place.x0 == later.x0 and place.y0 < later.y0 and place.x0 < wordBox(w, "Lantern").x0,
+        "each beginning with its place in the book")
+    S.shot("history_changed")
+    S.tap(tr("Version by version"), w)
+    w = page()
+    S.check(w ~= nil and shown(w):find("Orchard warden", 1, true) ~= nil and shown(w):find("The Lantern ", 1, true) == nil,
+        "Version by version: what the X-Ray says now")
     S.shot("history")
     S.tap({ "^◀ " .. tr("Earlier (%1)"):gsub("%%1.*$", ""):gsub("%p", "%%%0") }, w)
     w = page()
@@ -603,6 +612,9 @@ do
     -- a step of the history
     w = openEntry("Tamsin Vael")
     S.tap(tr("History"), w)
+    S.check(linkWords(page()):find("Sorrel Dane", 1, true) ~= nil,
+        "what changed names another entry (" .. linkWords(page()) .. ")")
+    S.tap(tr("Version by version"), page())
     S.tap({ "^◀" }, page())
     w = page()
     S.check(w ~= nil and shown(w):find("Lantern keeper", 1, true) ~= nil and linkWords(w) == "Sorrel Dane",

@@ -38,6 +38,7 @@
 --   * B943: an entry's history one step at a time (the steps and their
 --     words, the window that walks them, the question before the first step
 --     past the reader's place)
+--   * B1090: that window opens on what each checkpoint added to the entry
 --
 -- Run: lua tests/unit/test_flow_xray_entry.lua  (or lua tests/run_tests.lua --unit)
 
@@ -3200,6 +3201,18 @@ local function sayYes(confirm)
     UIManager:close(confirm)
     confirm.ok_callback()
 end
+-- History opens on what changed; the versions one at a time are a tap further
+local function versionByVersion(page)
+    ui:tap("History", page)
+    ui:tap("Version by version", ui:top())
+    return ui:top()
+end
+-- What the first page tells, without its line on top
+local WHAT = "What each checkpoint added to this entry, by its place in the book."
+local function news(win)
+    TestRunner:assertEqual(win.text:match("^[^\n]*"), WHAT)
+    return (win.text:gsub("^[^\n]*\n+", ""))
+end
 local HER = "Tamsin Vael (Orchard warden)\n\n"
 local FIVE = {
     { at = 0.1, says = "A stranger at the gate." },
@@ -3215,8 +3228,7 @@ TestRunner:test("History on the page: the entry as the X-Ray shows it now, and a
     run(h, function()
         TestRunner:assertEqual(pageRows(h.page)[1], "Connections (3) | Appearances | History | Chat about this")
         local windows = #ui.stack
-        ui:tap("History", h.page)
-        local win = ui:top()
+        local win = versionByVersion(h.page)
         TestRunner:assertEqual(win._widget, CHAT_WINDOW)
         TestRunner:assertEqual(win.title, "History: Tamsin Vael")
         local head = win.full_page.html:match("^<h1>.-<p>")
@@ -3227,7 +3239,7 @@ TestRunner:test("History on the page: the entry as the X-Ray shows it now, and a
             .. HER .. "Tamsin Vael has come inland.")
         local rows = pageRows(win)
         TestRunner:assertEqual(rows[1], "◀ Earlier (10%) | Later (asks first) ▶")
-        TestRunner:assertEqual(rows[2], "← Tamsin Vael", "the way back names the page under the window")
+        TestRunner:assertEqual(rows[2], "What changed | ← Tamsin Vael", "the way back names the page under the window")
         -- a step back: the window is drawn again in its place
         ui:tap("◀ Earlier (10%)", win)
         TestRunner:assertEqual(#ui.stack, windows + 1, "one window, not two")
@@ -3256,7 +3268,7 @@ TestRunner:test("History: a name in a step leads to its entry as the X-Ray has i
     local h = historyHarness(versions, 0.45)
     runTapping(h, function(tap)
         function h.page:capturePlace() return { ratio = 0.7 } end
-        ui:tap("History", h.page)
+        versionByVersion(h.page)
         ui:tap("Later (asks first) ▶", ui:top())
         sayYes(ui:top())
         local html = ui:top().full_page.html
@@ -3283,16 +3295,17 @@ TestRunner:test("History: a name in a step leads to its entry as the X-Ray has i
         h.b:showItemDetail(h.tamsin, "characters", "Tamsin Vael", nil, h.nav)
         ui:tap("More…", ui:top())
         ui:tap("History through checkpoints…", ui:top())
-        ui:tap("◀ Earlier (10%)", ui:top())
-        card = tap(1)
+        -- (on what changed her role is running text too: its warden is the first)
+        TestRunner:assertTrue(ui:top().full_page.html:find("A stranger at " .. a(2, "Gil Rook") .. "'s gate.", 1, true) ~= nil,
+            ui:top().full_page.html)
+        card = tap(2)
         card.opts.on_full(card.hit)
         ui:tap("← Tamsin Vael", ui:top())
         h.b:_dismissDetail(ui:top())
         local held = listWith(h.b, "Tamsin Vael")
         local windows = #ui.stack
         ui:tap("History through checkpoints…", h.b:_showEntryMenu(held))
-        ui:tap("◀ Earlier (10%)", ui:top())
-        card = tap(1)
+        card = tap(2)
         card.opts.on_full(card.hit)
         TestRunner:assertEqual(#ui.stack, windows + 1, "his page over the list")
         TestRunner:assertEqual(ui:top().text:match("^Gil Rook"), "Gil Rook")
@@ -3302,8 +3315,7 @@ end)
 TestRunner:test("History: the first step past the reader's place asks, once for the window", function()
     local h = historyHarness(FIVE, 0.45)
     run(h, function()
-        ui:tap("History", h.page)
-        local win = ui:top()
+        local win = versionByVersion(h.page)
         ui:tap("Later (asks first) ▶", win)
         local confirm = ui:top()
         TestRunner:assertEqual(confirm._widget, "ui/widget/confirmbox")
@@ -3334,8 +3346,7 @@ TestRunner:test("History: the first step past the reader's place asks, once for 
         TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (60%) ▶")
         -- a window opened anew asks again
         ui:tap("← Tamsin Vael", ui:top())
-        ui:tap("History", h.page)
-        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (asks first) ▶")
+        TestRunner:assertEqual(pageRows(versionByVersion(h.page))[1], "◀ Earlier (10%) | Later (asks first) ▶")
     end)
 end)
 
@@ -3343,8 +3354,7 @@ TestRunner:test("History without spoiler protection: nothing is marked and nothi
     local h = historyHarness(FIVE, 0.45)
     run(h, function()
         features.spoiler_free_chat = false
-        ui:tap("History", h.page)
-        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (60%) ▶")
+        TestRunner:assertEqual(pageRows(versionByVersion(h.page))[1], "◀ Earlier (10%) | Later (60%) ▶")
         ui:tap("Later (60%) ▶", ui:top())
         TestRunner:assertEqual(ui:top().text, "Up to 60%\n\n" .. HER .. "Tamsin Vael has left the orchard.")
     end)
@@ -3357,17 +3367,16 @@ TestRunner:test("History: a version that has not met the entry shows nobody the 
     }
     local h = historyHarness(versions, 0.45)
     run(h, function()
-        ui:tap("History", h.page)
-        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | ▶", "who goes by her name counts as her")
+        TestRunner:assertEqual(pageRows(versionByVersion(h.page))[1], "◀ Earlier (10%) | ▶", "who goes by her name counts as her")
     end)
     local saved_never = ActionCache.getNeverMergePairs
     ActionCache.getNeverMergePairs = function() return { { "Tamsin Vael", "Old Vael" } } end
     h = historyHarness(versions, 0.45)
     local ok, err = pcall(run, h, function()
         ui:tap("History", h.page)
-        TestRunner:assertEqual(ui:top().text, "Up to 40%\nYour X-Ray shows this now.\n\n"
-            .. HER .. "Tamsin Vael has come inland.")
-        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ | ▶", "kept apart: her history begins with her")
+        TestRunner:assertEqual(news(ui:top()), "40%: Orchard warden. Tamsin Vael has come inland.",
+            "kept apart: her history begins with her")
+        TestRunner:assertTrue(ui:top().buttons_table[1][1].enabled == false, "one version: nothing to go through")
     end)
     ActionCache.getNeverMergePairs = saved_never
     if not ok then error(err, 0) end
@@ -3385,7 +3394,9 @@ TestRunner:test("History from a held row: the same window over the list, closed 
         TestRunner:assertEqual(win.title, "History: Tamsin Vael")
         TestRunner:assertEqual(#ui.stack, windows + 1, "the menu went, the window is over the list")
         TestRunner:assertEqual(pageRows(win)[2], "Close", "no entry page is under it")
-        ui:tap("Close", win)
+        ui:tap("Version by version", win)
+        TestRunner:assertEqual(pageRows(ui:top())[2], "What changed | Close")
+        ui:tap("Close", ui:top())
         TestRunner:assertEqual(#ui.stack, windows)
     end)
 end)
@@ -3398,6 +3409,9 @@ TestRunner:test("History: any part of the entry that changed is a step; an earli
     }, 0.45)
     run(h, function()
         ui:tap("History", h.page)
+        TestRunner:assertEqual(news(ui:top()), "20%: A stranger. Tamsin Vael has come inland.\n\n"
+            .. "40%: Now described as: Orchard warden.")
+        ui:tap("Version by version", ui:top())
         TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (20%) | ▶")
         ui:tap("◀ Earlier (20%)", ui:top())
         TestRunner:assertEqual(ui:top().text, "Up to 20%\n\nTamsin Vael (A stranger)\n\nTamsin Vael has come inland.")
@@ -3410,10 +3424,9 @@ TestRunner:test("History: any part of the entry that changed is a step; an earli
     run(h, function()
         TestRunner:assertTrue(type(h.tamsin.background) == "table" and #h.tamsin.background > 0, "the fixture's line")
         ui:tap("History", h.page)
-        local win = ui:top()
-        TestRunner:assertEqual(win.text, "Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.\n\n"
-            .. HER .. "Tamsin Vael has come inland.")
-        TestRunner:assertEqual(pageRows(win)[1], "◀ | ▶", "one step: nothing changed in this book")
+        TestRunner:assertEqual(news(ui:top()), "20%: Orchard warden. Tamsin Vael has come inland.\n\n"
+            .. "Nothing new since then, up to 40%.", "one step: nothing changed in this book")
+        TestRunner:assertTrue(ui:top().buttons_table[1][1].enabled == false)
     end)
 end)
 
@@ -3432,11 +3445,164 @@ TestRunner:test("History: an entry no stored version knows, and one only later v
         ui:tap("History", h.page)
         local win = ui:top()
         TestRunner:assertEqual(win.text, "Every version carrying this entry is beyond your reading position.")
+        TestRunner:assertEqual(pageRows(win)[1], "Version by version | Later (asks first) ▶")
+        ui:tap("Later (asks first) ▶", win)
+        sayYes(ui:top())
+        TestRunner:assertEqual(news(ui:top()), "⚠ Beyond your reading position, may contain spoilers.\n\n"
+            .. "60%: Orchard warden. Tamsin Vael has left the orchard.")
+        TestRunner:assertEqual(pageRows(ui:top())[1], "Version by version")
+    end)
+    -- two of them, both past the reader's place: the versions begin before the first
+    h = historyHarness({ { at = 0.2, gone = true, now = true }, { at = 0.6, says = "Tamsin Vael has left the orchard." },
+        { at = 0.8, says = "Tamsin Vael is the Reeve." } }, 0.25)
+    run(h, function()
+        local win = versionByVersion(h.page)
+        TestRunner:assertEqual(win.text, "Every version carrying this entry is beyond your reading position.")
         TestRunner:assertEqual(pageRows(win)[1], "◀ | Later (asks first) ▶")
         ui:tap("Later (asks first) ▶", win)
         sayYes(ui:top())
         TestRunner:assertEqual(ui:top().text, "Up to 60%\n⚠ Beyond your reading position, may contain spoilers.\n\n"
             .. HER .. "Tamsin Vael has left the orchard.")
+    end)
+end)
+
+-- What a version's entry says, for the page of what changed (saysOf's shape)
+local function vrow(cov, says, more)
+    says.lines, says.others, says.at = says.lines or {}, says.others or {}, says.at or 0
+    says.opening, says.name = says.opening or "", says.name or "Tamsin Vael"
+    local r = hrow(cov, says.text .. (says.label or "") .. says.name .. table.concat(says.others, ","), more)
+    for _idx, line in ipairs(says.lines) do r.text = r.text .. "\n\n" .. line.at .. "%: " .. line.text end
+    r.says = says
+    return r
+end
+local function changed(rows, gate, revealed, status)
+    local page = XrayBrowser.historyNews(XrayBrowser.historySteps(rows, gate), revealed, status)
+    return (require("koassistant.xray.xray_page").text(page.blocks):gsub("^[^\n]*\n\n", "")), page.asks
+end
+
+TestRunner:test("what changed: the first text whole, then only what was not said before (B1090)", function()
+    local first = "Tamsin Vael keeps the orchard. She came from the coast with one trunk."
+    local rows = {
+        vrow(0.1, { label = "Orchard warden", text = first }),
+        vrow(0.2, { label = "Orchard warden", text = first }),
+        -- told again in other words, with one thing new
+        vrow(0.3, { label = "Orchard warden", text = "From the coast she came with one trunk, Tamsin Vael, and keeps the orchard now. "
+            .. "The salt has killed the lower rows." }),
+        -- in other words alone: nothing to tell
+        vrow(0.4, { label = "Orchard warden", text = "Tamsin Vael keeps the orchard. Coast born, she came with one trunk. "
+            .. "Salt has killed the lower rows." }),
+        vrow(0.6, { label = "The Reeve", others = { "the Reeve" }, text = "Tamsin Vael keeps the orchard. Coast born, she came with one trunk. "
+            .. "Salt has killed the lower rows." }, { installed = true }),
+    }
+    TestRunner:assertEqual(changed(rows), "10%: Orchard warden. " .. first
+        .. "\n\n30%: The salt has killed the lower rows."
+        .. "\n\n60%: Now described as: The Reeve. Also known as: the Reeve.")
+    -- read on with nothing new: the page says how far that holds
+    rows[#rows + 1] = vrow(0.8, rows[5].says)
+    TestRunner:assertEqual(changed(rows):match("[^\n]*$"), "Nothing new since then, up to 80%.")
+end)
+
+TestRunner:test("what changed: dated news under its own place, folded news once, another sentence of who this is", function()
+    local open_, body = "Tamsin Vael is a stranger from the coast.", "She keeps to herself."
+    local one, two = { at = 20, text = "She buys the orchard." }, { at = 30, text = "The well runs dry." }
+    local both = "She buys the orchard and keeps to herself. Its well runs dry."
+    local rows = {
+        vrow(0.1, { opening = open_, at = 10, text = open_ .. " " .. body }),
+        -- two updates came between this version and the one before
+        vrow(0.3, { opening = open_, at = 10, text = open_ .. " " .. body, lines = { one, two } }),
+        -- the news is worked into the text: told already, and one thing more
+        vrow(0.4, { opening = open_, at = 40, text = open_ .. " " .. both .. " A letter came for her at midsummer." }),
+        vrow(0.5, { opening = "Tamsin Vael is the orchard's keeper, who came from the coast.", at = 40,
+            text = "Tamsin Vael is the orchard's keeper, who came from the coast. " .. both .. " A letter came for her at midsummer." }),
+        -- an update named her anew
+        vrow(0.6, { name = "Tamsin Rook", others = { "Tamsin Vael" }, opening = "Tamsin Vael is the orchard's keeper, who came from the coast.", at = 40,
+            text = "Tamsin Vael is the orchard's keeper, who came from the coast. " .. both .. " A letter came for her at midsummer." }),
+    }
+    TestRunner:assertEqual(changed(rows), "10%: " .. open_ .. " " .. body
+        .. "\n\n20%: She buys the orchard.\n\n30%: The well runs dry."
+        .. "\n\n40%: A letter came for her at midsummer."
+        .. "\n\n50%: Now described as: Tamsin Vael is the orchard's keeper, who came from the coast."
+        .. "\n\n60%: Now called: Tamsin Rook.")
+    -- the first version there is has news from before it: each at its place, what was written first on top
+    table.remove(rows, 1)
+    TestRunner:assertEqual(changed({ rows[1] }), "10%: " .. open_ .. " " .. body
+        .. "\n\n20%: She buys the orchard.\n\n30%: The well runs dry.")
+end)
+
+TestRunner:test("what changed under protection: nothing past the reader's place until they say so", function()
+    local rows = {
+        vrow(0, { text = "Tamsin Vael is named on the first page." }, { intro = true }),
+        vrow(0.2, { text = "Tamsin Vael has come inland." }, { installed = true }),
+        vrow(0.4, { text = "Tamsin Vael has come inland." }),
+        vrow(0.6, { text = "Tamsin Vael is buried under the salt-apples." }),
+    }
+    local before = "Introduction: Tamsin Vael is named on the first page.\n\n20%: Tamsin Vael has come inland."
+    local text, asks = changed(rows, 0.3, false)
+    TestRunner:assertEqual(text, before, "that nothing is new to 40% is not said either")
+    TestRunner:assertTrue(asks == true)
+    text, asks = changed(rows, 0.3, true)
+    TestRunner:assertEqual(text, before .. "\n\n⚠ Beyond your reading position, may contain spoilers."
+        .. "\n\n60%: Tamsin Vael is buried under the salt-apples.")
+    TestRunner:assertTrue(asks == nil)
+    text, asks = changed({ rows[2], rows[3] }, 0.4, false)
+    TestRunner:assertEqual(text, "20%: Tamsin Vael has come inland.\n\nNothing new since then, up to 40%.")
+    TestRunner:assertTrue(asks == nil)
+    -- where what comes later begins, for the window to open there
+    local function later(rows_, revealed)
+        local page = XrayBrowser.historyNews((XrayBrowser.historySteps(rows_, 0.3)), revealed)
+        return page.later and page.blocks[page.later].text, page.blocks[#page.blocks].text
+    end
+    TestRunner:assertEqual(later(rows, true), "Tamsin Vael is buried under the salt-apples.")
+    TestRunner:assertEqual(later(rows, false), nil)
+    local none, last = later({ rows[1], rows[2], vrow(0.9, { text = "Tamsin Vael has come inland." }) }, true)
+    TestRunner:assertEqual(none, nil, "what comes later brought nothing")
+    TestRunner:assertEqual(last, "Nothing new since then, up to 90%.", "and the page's last line says so")
+end)
+
+TestRunner:test("History opens on what changed, and leads to the versions and back (B1090)", function()
+    local h = historyHarness(FIVE, 0.45)
+    run(h, function()
+        local windows = #ui.stack
+        ui:tap("History", h.page)
+        local win = ui:top()
+        TestRunner:assertEqual(win.title, "History: Tamsin Vael")
+        TestRunner:assertEqual(news(win), "10%: Orchard warden. A stranger at the gate.\n\n20%: Tamsin Vael has come inland."
+            .. "\n\nNothing new since then, up to 40%.")
+        TestRunner:assertTrue(win.full_page.html:find("<p><b>20%:</b> Tamsin Vael has come", 1, true) ~= nil, win.full_page.html)
+        local rows = pageRows(win)
+        TestRunner:assertEqual(rows[1], "Version by version | Later (asks first) ▶")
+        TestRunner:assertEqual(rows[2], "← Tamsin Vael")
+        -- the versions and back: one window
+        ui:tap("Version by version", win)
+        TestRunner:assertEqual(#ui.stack, windows + 1)
+        ui:tap("What changed", ui:top())
+        TestRunner:assertEqual(#ui.stack, windows + 1)
+        TestRunner:assertEqual(news(ui:top()), news(win))
+        -- what comes later: asked for once, and the window opens where it begins
+        win = ui:top()
+        TestRunner:assertEqual(win._initial_place, nil, "before that at its top")
+        ui:tap("Later (asks first) ▶", win)
+        UIManager:close(ui:top())
+        TestRunner:assertTrue(ui:top() == win, "No: nothing moves")
+        ui:tap("Later (asks first) ▶", win)
+        sayYes(ui:top())
+        win = ui:top()
+        TestRunner:assertEqual(table.concat(win._initial_place.words, " "), "60 Tamsin Vael has left the orchard")
+        local begins = win.text:find("60%: Tamsin", 1, true)
+        TestRunner:assertTrue(math.abs(win._initial_place.ratio - begins / #win.text) < 0.02, tostring(win._initial_place.ratio))
+        TestRunner:assertEqual(news(win), "10%: Orchard warden. A stranger at the gate.\n\n20%: Tamsin Vael has come inland."
+            .. "\n\n⚠ Beyond your reading position, may contain spoilers."
+            .. "\n\n60%: Tamsin Vael has left the orchard.\n\n100%: Tamsin Vael is the Reeve.")
+        TestRunner:assertEqual(pageRows(win)[1], "Version by version", "nothing more to ask for")
+        ui:tap("Version by version", win)
+        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ Earlier (10%) | Later (60%) ▶", "nor in the versions")
+        ui:tap("← Tamsin Vael", ui:top())
+        TestRunner:assertTrue(ui:top() == h.page, "the entry's page")
+        -- words selected on it, for a chat: the page's own
+        ui:tap("History", h.page)
+        local about = ui:top().describe_window()
+        TestRunner:assertEqual(about.text, ui:top().text)
+        TestRunner:assertEqual(about.entry.name .. "/" .. about.entry.category, "Tamsin Vael/characters")
     end)
 end)
 
@@ -3462,10 +3628,15 @@ TestRunner:test("History of where things stand: the block of each version, the c
         ui:tap("History", page)
         local win = ui:top()
         TestRunner:assertEqual(win.title, "History: Current State", "it has no name: its page's title")
+        TestRunner:assertEqual(win.text, "Where things stood at each checkpoint, by its place in the book.\n\n"
+            .. "20%: Tamsin arrives at Hollowmere.\n\n40%: The salt is rising.")
+        TestRunner:assertEqual(pageRows(win)[2], "← Current State")
+        ui:tap("Version by version", win)
+        win = ui:top()
         TestRunner:assertEqual(win.text, "Up to 40%\nYour X-Ray shows this now.\n\nThe salt is rising.")
         local rows = pageRows(win)
         TestRunner:assertEqual(rows[1], "◀ Earlier (20%) | Later (asks first) ▶")
-        TestRunner:assertEqual(rows[2], "← Current State")
+        TestRunner:assertEqual(rows[2], "What changed | ← Current State")
         ui:tap("◀ Earlier (20%)", win)
         TestRunner:assertEqual(ui:top().text, "Up to 20%\n\nTamsin arrives at Hollowmere.")
         ui:tap("Later (40%) ▶", ui:top())
@@ -3474,6 +3645,8 @@ TestRunner:test("History of where things stand: the block of each version, the c
         TestRunner:assertEqual(ui:top().text,
             "The whole book\n⚠ Beyond your reading position, may contain spoilers.\n\nConclusion\n\nThe orchard holds.",
             "the last version has its conclusion in that place, under its own word")
+        ui:tap("What changed", ui:top())
+        TestRunner:assertTrue(ui:top().text:find("\n\n100%: The orchard holds.", 1, true) ~= nil, ui:top().text)
     end)
 end)
 
@@ -4414,8 +4587,7 @@ TestRunner:test("History of one of two: that one's versions alone", function()
     run(h, function()
         h.b.xray_data = XrayParser.parse(ActionCache.getXrayCache(h.b.metadata.book_file).result)
         h.b:showItemDetail(numbered(h.b.xray_data, ids.son), "characters", "Gil Rook")
-        ui:tap("History", ui:top())
-        local win = ui:top()
+        local win = versionByVersion(ui:top())
         TestRunner:assertTrue(told(win):find("He keeps the bees.", 1, true) ~= nil, win.text)
         TestRunner:assertEqual(pageRows(win)[1], "◀ | Later (asks first) ▶",
             "nothing at 20%: the only Gil Rook there is his father")
@@ -4424,8 +4596,7 @@ TestRunner:test("History of one of two: that one's versions alone", function()
         TestRunner:assertTrue(told(ui:top()):find("He keeps the bees and mends the hives.", 1, true) ~= nil, ui:top().text)
         ui:tap("← Gil Rook", ui:top())
         h.b:showItemDetail(numbered(h.b.xray_data, ids.father), "characters", "Gil Rook")
-        ui:tap("History", ui:top())
-        win = ui:top()
+        win = versionByVersion(ui:top())
         TestRunner:assertTrue(win.text:find("Up to 40%\nYour X-Ray shows this now.\nUnchanged since 20%.", 1, true) == 1, win.text)
         TestRunner:assertTrue(not win.text:find("bees", 1, true), "no word of his son's: " .. win.text)
         ui:tap("Later (asks first) ▶", win)
@@ -4449,8 +4620,7 @@ TestRunner:test("History of one of two in an X-Ray that was built anew: the one 
     run(h, function()
         h.b.xray_data = XrayParser.parse(ActionCache.getXrayCache(h.b.metadata.book_file).result)
         h.b:showItemDetail(numbered(h.b.xray_data, ids.son), "characters", "Gil Rook")
-        ui:tap("History", ui:top())
-        TestRunner:assertEqual(pageRows(ui:top())[1], "◀ | Later (asks first) ▶")
+        TestRunner:assertEqual(pageRows(versionByVersion(ui:top()))[1], "◀ | Later (asks first) ▶")
         ui:tap("Later (asks first) ▶", ui:top())
         sayYes(ui:top())
         TestRunner:assertTrue(told(ui:top()):find("He sells the honey.", 1, true) ~= nil, ui:top().text)

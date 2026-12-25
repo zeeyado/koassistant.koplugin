@@ -99,7 +99,7 @@ TestRunner:test("an entry: the name the heading, its role and other names quiet,
         .. "In other books of the group:\nVolume One: Kept the light.")
 end)
 
-TestRunner:test("what later updates brought: each line's place in the book is a label, as bold as any other", function()
+TestRunner:test("what later updates brought: under a heading of its own, each line's place in the book a label as bold as any other", function()
     local XrayEntry = require("koassistant.xray.xray_entry")
     local X = XrayEntry.open(XrayEntry.begin({ type = "fiction", characters = { { name = "Mira Fenn", role = "Ferryman",
             identity = "She keeps the ferry.", description = "She rows by night." }, { name = "Osric" } },
@@ -110,17 +110,19 @@ TestRunner:test("what later updates brought: each line's place in the book is a 
     sweep.lines = { { at = 45, text = "It breaks." } }
     local data = XrayEntry.close(X)
     local blocks = blocksOf(data.characters[1], "characters")
-    eq(XrayPage.html(blocks), "<h1>Mira Fenn</h1><h6>Ferryman</h6><p>She keeps the ferry. She rows by night.</p>"
+    eq(XrayPage.html(blocks), "<h1>Mira Fenn</h1><h6>Ferryman</h6><p>She keeps the ferry. She rows by night.</p><h3>Added later</h3>"
         .. "<p><b>45%:</b> She sells &lt;half&gt; the boat.</p><p><b>50%:</b> Her father dies.</p>")
-    -- the text says what it always said, for Plain Text and for a chat
-    local text = "Mira Fenn (Ferryman)\n\nShe keeps the ferry. She rows by night.\n\n45%: She sells <half> the boat.\n\n50%: Her father dies."
-    eq(XrayPage.text(blocks), text)
-    eq((XrayParser.formatItemDetail(data.characters[1], "characters"):gsub("%s+$", "")), text)
-    -- an entry that has nothing but news
+    -- the page's text has the heading too; the entry's own text, for a
+    -- request, says what it always said
+    local before, after = "Mira Fenn (Ferryman)\n\nShe keeps the ferry. She rows by night.\n\n",
+        "45%: She sells <half> the boat.\n\n50%: Her father dies."
+    eq(XrayPage.text(blocks), before .. "Added later\n\n" .. after)
+    eq((XrayParser.formatItemDetail(data.characters[1], "characters"):gsub("%s+$", "")), before .. after)
+    -- an entry that has nothing but news has nothing they came after
     eq(XrayPage.html(blocksOf(data.characters[2], "characters")), "<h1>Osric</h1><p><b>20%:</b> He crosses the river.</p>")
     -- a percent the text itself opens a sentence with is no place in the book
     eq(XrayPage.html(blocksOf(data.lexicon[1], "lexicon")), "<h1>The sweep</h1>"
-        .. "<p>A long oar. 30%: of its length is under water.</p><p><b>45%:</b> It breaks.</p>")
+        .. "<p>A long oar. 30%: of its length is under water.</p><h3>Added later</h3><p><b>45%:</b> It breaks.</p>")
 end)
 
 TestRunner:test("where things stand: a heading and a list for each label, without its colon", function()

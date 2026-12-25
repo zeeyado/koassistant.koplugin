@@ -237,6 +237,27 @@ TestRunner:test("outside this book the text stands without the positions", funct
     eq(XrayEntry.plainText({ name = "x" }, "characters"), nil)
 end)
 
+TestRunner:suite("what a text says that the one before it did not")
+TestRunner:test("a sentence whose words stood there is not new, however it is put; one with other words is", function()
+    local before = "Mara Venn keeps the ledger of the crossing.\n\n45%: She takes over the ferry."
+    eq(table.concat(XrayEntry.newSentences("At the crossing she keeps the ledger. She takes over the ferry after her father. "
+        .. "He is buried on the far bank.", before, { "Mara Venn", "Mara" }), "|"), "He is buried on the far bank.")
+    eq(#XrayEntry.newSentences("Mara Venn keeps the ledger of the crossing.", before, { "Mara Venn" }), 0)
+    eq(#XrayEntry.newSentences("", before, {}), 0)
+end)
+TestRunner:test("the entry's own names count for nothing, and a sentence of small words is told once", function()
+    local before = "Mara Venn rows. Tobin helps Mara Venn."
+    eq(table.concat(XrayEntry.newSentences("Mara Venn is dead.", before, { "Mara Venn" }), "|"), "Mara Venn is dead.")
+    eq(#XrayEntry.newSentences("He is ill.", "He is ill. So is she.", { "Venn" }), 0, "it stands there as it is")
+    eq(#XrayEntry.newSentences("He is ill.", "He is old.", { "Venn" }), 1)
+end)
+TestRunner:test("a script without spaces is compared by its pairs, one with other stops sentence by sentence", function()
+    local before = "她在河边管理渡船。"
+    eq(table.concat(XrayEntry.newSentences("她在河边管理渡船。父亲秋天去世了。", before, {}), "|"), "父亲秋天去世了。")
+    eq(#XrayEntry.newSentences("她在河边管理渡船多年。", before, {}), 0)
+    eq(table.concat(XrayEntry.newSentences("تدير مارا العبّارة. مات أبوها في الخريف؟", "مارا تدير العبارة.", {}), "|"), "مات أبوها في الخريف؟")
+end)
+
 TestRunner:suite("opened and closed again")
 TestRunner:test("nothing changes, however often", function()
     local d = withLines()

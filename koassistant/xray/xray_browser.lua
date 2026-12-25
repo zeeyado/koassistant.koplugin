@@ -3981,9 +3981,10 @@ end
 --- @param source table|nil Navigation source for back-button chain
 --- @param nav_context table|nil Category navigation context (preserved for detail view)
 
---- An entry's history, one step at a time: how the entry read at each
---- checkpoint of the book, with no AI in it. Three parts: the steps (pure),
---- a step's words (pure), and the window that walks them.
+--- An entry's history, with no AI in it: what each checkpoint of the book
+--- added to it, on one page, and how it read at each, one at a time. Four
+--- parts: the steps (pure), the page of what each added (pure), the page of
+--- one step (pure), and the window that shows them.
 
 local function historyPercent(cov)
     return string.format("%d%%", math.floor(cov * 100 + 0.5))
@@ -4008,9 +4009,9 @@ end
 --- The steps of an entry's history (pure). `rows` are the versions that carry
 --- the entry: { cov = how far that version reaches (0 to 1), ts, text = the
 --- entry's words (two versions with the same ones are one step), pieces = the
---- same as a page shows them (XrayParser.itemDetail), installed = it is the
---- X-Ray the reader has now, intro = the introduction, complete, chapter =
---- the chapter it ends with }.
+--- same as a page shows them (XrayParser.itemDetail), says = the same apart
+--- (saysOf), installed = it is the X-Ray the reader has now, intro = the
+--- introduction, complete, chapter = the chapter it ends with }.
 --- A step is a stretch of versions through which the text stayed the same,
 --- named by the last of them; `since` is where the text first read so. The
 --- X-Ray the reader has stands for the checkpoint it was copied from (it is
@@ -4045,7 +4046,7 @@ function XrayBrowser.historySteps(rows, gate)
         end
         if live then
             versions[#versions] = {
-                cov = live.cov, text = live.text, pieces = live.pieces, installed = true,
+                cov = live.cov, text = live.text, pieces = live.pieces, says = live.says, installed = true,
                 intro = live.intro or rung.intro, complete = live.complete or rung.complete,
                 chapter = live.chapter or rung.chapter,
             }
@@ -4063,7 +4064,7 @@ function XrayBrowser.historySteps(rows, gate)
         else
             steps[#steps + 1] = {
                 cov = v.cov, intro = v.intro, complete = v.complete, chapter = v.chapter,
-                text = v.text, pieces = v.pieces, ahead = ahead, installed = v.installed,
+                text = v.text, pieces = v.pieces, says = v.says, ahead = ahead, installed = v.installed,
                 since = (step and step.text == v.text and step.since) or { cov = v.cov, intro = v.intro },
             }
         end
@@ -4077,6 +4078,119 @@ function XrayBrowser.historySteps(rows, gate)
         if not step.ahead then start = i end
     end
     return steps, start
+end
+
+-- What an entry of one version says, apart: its name, its label (a role, an
+-- event's chapter), its other names, the sentence of who this is, the dated
+-- news, and all of its running text (the fields with a label of their own
+-- among it). Lists are left out (where things stand has three of them).
+local function saysOf(item, category_key, pieces)
+    local own = XrayEntry.parts(item, category_key)
+    local says = { opening = own.opening, lines = own.lines, at = own.at, others = XrayParser.otherNames(item) }
+    local text = {}
+    for _idx, piece in ipairs(pieces) do
+        if piece.kind == "name" then
+            says.name, says.label = piece.text, piece.note
+        elseif piece.kind == "text" then
+            text[#text + 1] = piece.text
+        elseif piece.kind == "labelled" and not piece.at then
+            text[#text + 1] = piece.label .. " " .. piece.text
+        end
+    end
+    says.text = table.concat(text, "\n")
+    return says
+end
+
+--- What an entry's history says first (pure): on one page, what each step
+--- added to it. The first step is told whole; of a later one what the step
+--- before did not say: another label or another sentence of who this is, the
+--- dated news, what a text written again says for the first time
+--- (XrayEntry.newSentences), a new name. A step that brought nothing is not
+--- named. Steps past the reader's place are left out until they said yes.
+--- @param steps table from historySteps
+--- @param revealed boolean the reader has said yes to the steps ahead
+--- @param status boolean|nil the entry is where things stand
+--- @return table { blocks, asks = steps are left out, later = the number of
+---   the first block that tells of what lies past the reader's place (nil: none) }
+function XrayBrowser.historyNews(steps, revealed, status)
+    local blocks, asks, later = {}, nil, nil
+    local function add(kind, text, label)
+        blocks[#blocks + 1] = { kind = kind, text = text, label = label }
+    end
+    local before, news_at, upto
+    for _idx, step in ipairs(steps) do
+        if step.ahead and not revealed then
+            asks = true
+            break
+        end
+        local says, since = step.says, step.since
+        local percent = math.floor(since.cov * 100 + 0.5)
+        -- The step's paragraphs, each under its place in the book: the news
+        -- of an update that has no version of its own any more stands under
+        -- its own place, all else under the step's
+        local places, at_place = {}, {}
+        local function tell(place, text)
+            if text == "" then return end
+            if not at_place[place] then
+                at_place[place] = {}
+                places[#places + 1] = place
+            end
+            table.insert(at_place[place], text)
+        end
+        local label = XrayEntry.withStop(XrayEntry.oneLine(says.label))
+        if not before then
+            local first = says.at > 0 and says.at < percent and #says.lines > 0 and says.at or percent
+            tell(first, label)
+            tell(first, says.text)
+            for _idx2, line in ipairs(says.lines) do tell(line.at, line.text) end
+        elseif step.text ~= before.text then
+            local was, now = before.says, {}
+            if label ~= "" and says.label ~= was.label then now[1] = label end
+            if says.opening ~= "" and says.opening ~= was.opening then now[#now + 1] = says.opening end
+            local had = XrayEntry.oneLine(before.text)
+            for _idx2, line in ipairs(says.lines) do
+                if not had:find(XrayEntry.oneLine(line.text), 1, true) then tell(line.at, line.text) end
+            end
+            if says.name ~= was.name and not status then tell(percent, T(_("Now called: %1"), XrayEntry.withStop(says.name))) end
+            if #now > 0 then tell(percent, T(_("Now described as: %1"), table.concat(now, " "))) end
+            local names = { says.name }
+            for _idx2, name in ipairs(says.others) do names[#names + 1] = name end
+            for _idx2, sentence in ipairs(XrayEntry.newSentences(says.text, had .. " " .. says.opening, names)) do
+                tell(percent, sentence)
+            end
+            local known, new = { [was.name or ""] = true, [says.name or ""] = true }, {}
+            for _idx2, name in ipairs(was.others) do known[name] = true end
+            for _idx2, name in ipairs(says.others) do
+                if not known[name] then new[#new + 1] = name end
+            end
+            if #new > 0 then
+                tell(percent, _("Also known as:") .. " " .. XrayEntry.withStop(table.concat(new, ", ")))
+            end
+        end
+        if #places > 0 then
+            if step.ahead and not later then
+                add("quiet", "\u{26A0} " .. _("Beyond your reading position, may contain spoilers."))
+                later = #blocks + 2 -- (after this line, and the one on top)
+            end
+            for _idx2, place in ipairs(places) do
+                add("labelled", table.concat(at_place[place], " "),
+                    (place == percent and since.intro and _("Introduction") or place .. "%") .. ":")
+            end
+            news_at = since.cov
+        end
+        before, upto = step, step.cov
+    end
+    if #blocks == 0 then
+        add("text", _("Every version carrying this entry is beyond your reading position."))
+        return { blocks = blocks, asks = asks }
+    end
+    table.insert(blocks, 1, { kind = "quiet", text = status
+        and _("Where things stood at each checkpoint, by its place in the book.")
+        or _("What each checkpoint added to this entry, by its place in the book.") })
+    if news_at < upto - 0.001 then
+        add("quiet", T(_("Nothing new since then, up to %1."), historyPercent(upto)))
+    end
+    return { blocks = blocks, asks = asks, later = later }
 end
 
 --- What one step's page says (pure): its blocks (XrayPage), and the two
@@ -4182,6 +4296,7 @@ function XrayBrowser:_historyRows(item, category_key)
         shown.background = nil
         local text, pieces = XrayParser.itemDetail(shown, found_key or category_key, { omit_connections = true })
         text = text:gsub("%s+$", "")
+        local says = saysOf(shown, found_key or category_key, pieces)
         if other_kind then
             text = other_kind .. "\n\n" .. text
             table.insert(pieces, 1, { kind = "heading", text = other_kind })
@@ -4193,7 +4308,7 @@ function XrayBrowser:_historyRows(item, category_key)
             intro = src.intro and true or nil,
             complete = (src.full_document or cov >= 0.995) and true or nil,
             chapter = chapter,
-            text = text, pieces = pieces,
+            text = text, pieces = pieces, says = says,
             kinds = require("koassistant.request.privacy_gates").stampedList(src),
         }
     end
@@ -4212,9 +4327,10 @@ function XrayBrowser:_historyGate(live)
     return (require("koassistant.xray.xray_rows").versionGate(self.metadata.book_file, self.ui, features, live))
 end
 
---- An entry's history: the window. It opens on the entry as the reader's
---- X-Ray shows it now; Earlier and Later walk the steps; the first step past
---- the reader's place asks, once for the window.
+--- An entry's history: the window. It opens on what each step added
+--- (historyNews); Version by version shows the entry as it read at each, from
+--- the one the reader's X-Ray shows now, and Earlier and Later walk them. What
+--- lies past the reader's place asks, once for the window.
 --- @param item table The entity (from the hosting view)
 --- @param category_key string Its category
 --- @param opts table|nil { name = what the window is titled with (an entry's
@@ -4262,47 +4378,74 @@ function XrayBrowser:showEntityHistory(item, category_key, opts)
         end)
     end
     local revealed = false
-    local show
-    local function go(index)
-        UIManager:close(viewer)
-        show(index)
-    end
-    local function stepButton(side)
-        return {
-            text = side.text,
-            enabled = side.to ~= nil,
-            callback = function()
-                if not side.asks then return go(side.to) end
-                local ConfirmBox = require("ui/widget/confirmbox")
-                UIManager:show(ConfirmBox:new{
-                    text = _("The later versions are beyond your reading position and may contain spoilers.\n\nShow them?"),
-                    ok_text = _("Show them"),
-                    ok_callback = function()
-                        revealed = true
-                        go(side.to)
-                    end,
-                })
+    local function askFirst(on_yes)
+        local ConfirmBox = require("ui/widget/confirmbox")
+        UIManager:show(ConfirmBox:new{
+            text = _("The later versions are beyond your reading position and may contain spoilers.\n\nShow them?"),
+            ok_text = _("Show them"),
+            ok_callback = function()
+                revealed = true
+                on_yes()
             end,
-        }
+        })
     end
-    show = function(index)
-        local page = XrayBrowser.historyPage(steps, index, revealed)
+    local function show(blocks, rows_of_buttons, place)
+        if viewer then UIManager:close(viewer) end
         self:_showPage{
             title = title,
-            blocks = page.blocks,
-            buttons = {
-                { stepButton(page.earlier), stepButton(page.later) },
-                { { text = back_text, callback = function() UIManager:close(viewer) end } },
-            },
+            blocks = blocks,
+            buttons = rows_of_buttons,
             names = names, on_name = onName,
+            place = place,
             describe = function()
-                return { kind = "xray", text = XrayPage.text(page.blocks), kinds = kinds,
+                return { kind = "xray", text = XrayPage.text(blocks), kinds = kinds,
                     entry = { name = name, category = category_key } }
             end,
             on_open = function(window) viewer = window end,
         }
     end
-    show(start)
+    local back = { text = back_text, callback = function() UIManager:close(viewer) end }
+    -- Where in the text a block begins, for the window to open there
+    local function placeOf(blocks, index)
+        local above = {}
+        for i = 1, index - 1 do above[i] = blocks[i] end
+        return { ratio = #XrayPage.text(above) / #XrayPage.text(blocks),
+            words = require("koassistant.ui.viewer_place").anchor(XrayPage.text({ blocks[index] })) }
+    end
+    local showNews
+    local function showStep(index)
+        local page = XrayBrowser.historyPage(steps, index, revealed)
+        local function stepButton(side)
+            return {
+                text = side.text,
+                enabled = side.to ~= nil,
+                callback = function()
+                    if side.asks then return askFirst(function() showStep(side.to) end) end
+                    showStep(side.to)
+                end,
+            }
+        end
+        show(page.blocks, {
+            { stepButton(page.earlier), stepButton(page.later) },
+            { { text = _("What changed"), callback = function() showNews() end }, back },
+        })
+    end
+    showNews = function(at_later)
+        local page = XrayBrowser.historyNews(steps, revealed, isStatus(category_key))
+        local first = { {
+            text = _("Version by version"),
+            enabled = #steps > 1,
+            callback = function() showStep(start) end,
+        } }
+        if page.asks then
+            first[2] = {
+                text = _("Later (asks first)") .. " ▶",
+                callback = function() askFirst(function() showNews(true) end) end,
+            }
+        end
+        show(page.blocks, { first, { back } }, at_later and placeOf(page.blocks, page.later or #page.blocks) or nil)
+    end
+    showNews()
 end
 
 --- Whether an entry can be illustrated (image round S8, D16): an entry of this

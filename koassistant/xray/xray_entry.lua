@@ -196,6 +196,7 @@ local function withStop(s)
     if hasNoStop(cp) then return s end
     return s .. (isWideScript(cp) and "\227\128\130" or ".")
 end
+XrayEntry.withStop = withStop
 
 --- What stands between a sentence and the one that follows it.
 local function jointAfter(sentence)
@@ -304,6 +305,40 @@ function XrayEntry.says(text, what, share)
         if have[w] then there = there + 1 end
     end
     return n > 0 and there >= share * n
+end
+
+--- A sentence says nothing new when at least this share of its words that
+--- carry content stood in the text before.
+XrayEntry.SAID_BEFORE = 0.6
+
+--- The sentences of a text that say something the text before it did not (a
+--- description written again says the old news in other words, and the newest
+--- for the first time).
+--- @param text string
+--- @param before string the entry's whole text in the version before
+--- @param names table the entry's own names: they are said in every text, so
+---   they count for nothing ("X is the king" is news)
+--- @return table sentences
+function XrayEntry.newSentences(text, before, names)
+    local out = {}
+    local rest, was = oneLine(text), oneLine(before)
+    local have, own = XrayEntry.words(was), XrayEntry.words(table.concat(names, " "))
+    while rest ~= "" do
+        local cut = parser().sentenceEnd(rest)
+        local sentence = trim(cut and rest:sub(1, cut) or rest)
+        rest = cut and trim(rest:sub(cut + 1)) or ""
+        local n, there = 0, 0
+        for w in pairs((XrayEntry.words(sentence))) do
+            if not own[w] then
+                n = n + 1
+                if have[w] then there = there + 1 end
+            end
+        end
+        if (n == 0 or there < XrayEntry.SAID_BEFORE * n) and not was:find(sentence, 1, true) then
+            out[#out + 1] = sentence
+        end
+    end
+    return out
 end
 
 -- ── An entry's text and its pieces ────────────────────────────────────────
