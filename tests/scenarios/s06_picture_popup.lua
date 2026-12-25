@@ -392,9 +392,21 @@ S.check(drawn and drawn.gen_opts.entry and drawn.gen_opts.entry.name == "Gil Roo
 drawn = nil
 XrayBrowser:_illustrate(gil, "characters")
 S.settle()
+S.tap("Add a note…")
+for i = #S.UIManager._window_stack, 1, -1 do
+    local w = S.UIManager._window_stack[i].widget
+    if w.title == "Note for the picture" then w:setInputText("by the gate") break end
+end
+S.tap("OK")
 S.tap("Illustrate")
-S.check(drawn and drawn.gen_opts.entry and drawn.gen_opts.entry.name == "Gil Rook" and not drawn.gen_opts.start_away,
-    "Illustrate draws the entry, waited for in its window")
+S.check(drawn and drawn.gen_opts.entry and drawn.gen_opts.entry.name == "Gil Rook" and not drawn.gen_opts.start_away
+    and drawn.gen_opts.note == "by the gate", "Illustrate draws the entry with the note, waited for in its window")
+S.check(title() ~= "Illustrate \"Gil Rook\"", "and the popup is gone")
+-- (what a Cancel of the question that comes with it runs)
+S.check(drawn and type(drawn.gen_opts.back) == "function", "a Cancel there has a way back")
+drawn.gen_opts.back()
+S.settle()
+S.check(title() == "Illustrate \"Gil Rook\"" and S.find("Note: by the gate") ~= nil, "to the popup, with its note")
 S.closeAll()
 
 -- ── Carried entries: named, listed with their book, picked like the book's own ──

@@ -642,70 +642,25 @@ function ArtifactBrowser:migrateExistingArtifacts()
     logger.info("KOAssistant Artifacts: Migration complete, scanned", next(doc_paths) and "documents" or "0 documents", ", found", found, "with artifacts")
 end
 
---- Show hamburger menu with cross-browser navigation
+--- The ☰ menu of the artifact browser: the rows that lead to the plugin's
+--- other lists (IconMenu.places), then the browser's own
 --- @param opts table|nil Config passed through for refresh
 function ArtifactBrowser:showBrowserMenuOptions(opts)
-    local self_ref = self
-    local dialog
-
-    local function navClose()
-        UIManager:close(dialog)
-        if self_ref._cache_selector then
-            UIManager:close(self_ref._cache_selector)
-            self_ref._cache_selector = nil
+    local IconMenu = require("koassistant.ui.icon_menu")
+    local plugin = self:getAskGPTInstance()
+    local rows = IconMenu.places("artifacts", plugin, function()
+        if self._cache_selector then
+            UIManager:close(self._cache_selector)
+            self._cache_selector = nil
         end
-        local menu_to_close = self_ref.current_menu
-        self_ref.current_menu = nil
-        return menu_to_close
-    end
-
-    dialog = ButtonDialog:new{
-        -- (the rows, then the way to the settings: every full page's menu ends with it)
-        buttons = require("koassistant.ui.icon_menu").withSettings({
-            -- Uniform browser carousel (maintainer 2026-08-13): the SAME three
-            -- rows in the same order in every browser hamburger — " →" leaves
-            -- this browser (the navClose rows), the grayed row without it is
-            -- the current one, kept visible so the carousel is memorizable.
-            {{ text = _("Chat History") .. " →", align = "left", callback = function()
-                local mc = navClose()
-                UIManager:nextTick(function()
-                    if mc then UIManager:close(mc) end
-                    local AskGPT = self_ref:getAskGPTInstance()
-                    -- all_books: cross-book surface, swap lands on the top
-                    -- level (device 2026-08-17, notebook-swap sibling)
-                    if AskGPT then AskGPT:showChatHistory({ all_books = true }) end
-                end)
-            end }},
-            {{ text = _("Notebooks") .. " →", align = "left", callback = function()
-                local mc = navClose()
-                UIManager:nextTick(function()
-                    if mc then UIManager:close(mc) end
-                    local AskGPT = self_ref:getAskGPTInstance()
-                    if AskGPT then AskGPT:showNotebookBrowser() end
-                end)
-            end }},
-            {{ text = _("Artifacts"), align = "left", enabled = false,
-               callback = function() end }},
-            -- Group break (device 2026-08-13: hamburger pattern = carousel/nav
-            -- rows first, current-view rows below a separator). An EMPTY row is
-            -- ButtonTable's cheapest double-rule: it contributes only its
-            -- vertical span + row line, so two gray lines with a gap render
-            -- between the groups; column_cnt == 0 keeps it out of DPad focus
-            -- (verified in frontend buttontable.lua, incl. the shrink path).
-            {},
-            -- Stays INSIDE the browser (list overlays it) — no navClose, unlike
-            -- the cross-browser rows above
-            {{ text = _("Browse by type…"), align = "left", callback = function()
-                UIManager:close(dialog)
-                self_ref:showBrowseByType(opts)
-            end }},
-        }, self_ref:getAskGPTInstance(), function() UIManager:close(dialog) end),
-        shrink_unneeded_width = true,
-        anchor = function()
-            return self_ref.current_menu.title_bar.left_button.image.dimen, true
-        end,
-    }
-    UIManager:show(dialog)
+        local page = self.current_menu
+        self.current_menu = nil
+        if page then UIManager:close(page) end
+    end)
+    rows[#rows + 1] = {}
+    -- (stays inside the browser: the list opens over it)
+    rows[#rows + 1] = { text = _("Browse by type…"), callback = function() self:showBrowseByType(opts) end }
+    IconMenu.show(self.current_menu, rows, plugin)
 end
 
 --- How many artifacts a row stands for, when its newest was made, and whether

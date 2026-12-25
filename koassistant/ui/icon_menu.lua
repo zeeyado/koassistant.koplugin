@@ -13,6 +13,9 @@ line (settingsRow; the panel's own More Settings tile leads to the rest).
 `show` adds it when handed the plugin; a menu a page still builds by hand
 adds it with `withSettings`.
 
+The lists that cross all books (chats, notebooks, artifacts, pictures) lead to
+one another: each one's menu starts with the same rows (`places`).
+
 @module koassistant.ui.icon_menu
 ]]
 
@@ -51,9 +54,50 @@ function IconMenu.withSettings(buttons, plugin, close)
     return buttons
 end
 
+-- The lists that cross all books, in the order every one's menu shows them,
+-- by the names their pages have
+local PLACES = {
+    { id = "chats", text = _("Chat History"),
+      -- (all_books: from a page that crosses books the reader lands on every
+      -- book's chats, not on those of the book that happens to be open)
+      open = function(plugin) plugin:showChatHistory({ all_books = true }) end },
+    { id = "notebooks", text = _("Notebooks"), open = function(plugin) plugin:showNotebookBrowser() end },
+    { id = "artifacts", text = _("Artifacts"), open = function(plugin) plugin:showArtifactBrowser() end },
+    { id = "images", text = _("Generated Images"), open = function(plugin) plugin:showImageBrowser() end },
+}
+
+--- The rows that lead from one of these lists to the others, for the top of
+--- each one's menu: always the same rows in the same order, the list that is
+--- open greyed, " →" on every row that leaves the page. The page closes once
+--- the other list is on the screen: a list with nothing to show only says so,
+--- and the reader stays where they were.
+--- @param here string|nil the list that is open ("chats", "notebooks", "artifacts", "images"); nil on a
+---   page inside one (the chats by domain), where that list's own row leads back
+--- @param plugin table|nil the plugin's instance (nil = the rows do nothing)
+--- @param close function closes the page the rows stand on
+--- @param own table|nil { [id] = function }: how a page opens one of the lists itself (it closes itself then)
+--- @return table rows for `show`
+function IconMenu.places(here, plugin, close, own)
+    local rows = {}
+    for _idx, place in ipairs(PLACES) do
+        if place.id == here then
+            rows[#rows + 1] = { text = place.text, enabled = false, callback = function() end }
+        else
+            rows[#rows + 1] = { text = place.text .. " →", callback = own and own[place.id] or function()
+                if not plugin then return end
+                local before = UIManager:getTopmostVisibleWidget()
+                place.open(plugin)
+                local now = UIManager:getTopmostVisibleWidget()
+                if now and now ~= before and now.title_bar then close() end
+            end }
+        end
+    end
+    return rows
+end
+
 --- Show the rows under the page's left title-bar icon.
 --- @param menu table the page: a Menu whose title bar has a left icon
---- @param rows table { { text, callback, enabled }, ... }
+--- @param rows table { { text, callback, enabled }, ... }; an empty one ({}) is a double line
 --- @param plugin the plugin's instance: the settings row is added last (nil = the rows alone)
 --- @return table the dialog, shown
 function IconMenu.show(menu, rows, plugin)
@@ -61,7 +105,9 @@ function IconMenu.show(menu, rows, plugin)
     local buttons = {}
     for _idx, row in ipairs(rows) do
         local run = row.callback
-        buttons[#buttons + 1] = {{
+        -- (an empty row is what ButtonTable draws as two lines with a gap,
+        -- and what a key's cursor passes over)
+        buttons[#buttons + 1] = row.text and {{
             text = row.text,
             enabled = row.enabled,
             align = "left",
@@ -69,7 +115,7 @@ function IconMenu.show(menu, rows, plugin)
                 UIManager:close(dialog)
                 run()
             end,
-        }}
+        }} or {}
     end
     IconMenu.withSettings(buttons, plugin, function() UIManager:close(dialog) end)
     dialog = ButtonDialog:new{

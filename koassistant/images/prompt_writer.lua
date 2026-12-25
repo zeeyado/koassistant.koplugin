@@ -207,6 +207,27 @@ function PromptWriter.layoutLabel(features)
     return PromptWriter.layoutOf(features).text
 end
 
+--- The style a picture's record keeps (the words its prompt carried), in the
+--- words of the pickers: "Ink drawing", "Storyboard", "Storyboard, Ink
+--- drawing", a typed style as it was typed. nil for no style, and for a picture
+--- with none on record. Pure.
+function PromptWriter.recordedLook(style)
+    if type(style) ~= "string" or style == "" then return nil end
+    local parts, look = {}, style
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        if l.prompt and style:sub(1, #l.prompt) == l.prompt then
+            parts[1] = l.text
+            -- (how styleText joins the two)
+            look = style:sub(#l.prompt + 1):gsub("^, drawn as ", ""):gsub("^, in this style: ", "")
+        end
+    end
+    for _idx, s in ipairs(PromptWriter.STYLES) do
+        if s.prompt ~= "" and s.prompt == look then look = s.text end
+    end
+    if look ~= "" then parts[#parts + 1] = look end
+    return table.concat(parts, ", ")
+end
+
 --- The style and the layout in words, for a sentence that names how a
 --- picture is drawn: the style's ("Watercolor"), with the layout in front
 --- where it is not One scene ("Storyboard, Watercolor"), or where the

@@ -9,8 +9,10 @@ reader's data its prompt carries). show() opens on a list when the pictures
 come from more than one place (All images, each book with the newest
 picture first, Without a book), else on the pictures themselves: a grid of
 thumbnails (koassistant/images/image_grid.lua; a device without a
-touchscreen keeps the list of names). Tap = the picture with its prompt as
-the caption; hold = who drew it and its prompt, with a dial that says how
+touchscreen keeps the list of names). Tap = the picture on the whole screen,
+the others of the set before and after it (B881: koassistant/images/
+image_view.lua; closing it leaves the grid on the page of the picture shown
+last); hold = who drew it and its prompt, with a dial that says how
 Regenerate draws (B880: as the picture was made, as it was made but by
 another image provider, or with the settings now;
 ImageGenerator.regenerateWays), Regenerate (beside the old picture, or in
@@ -18,11 +20,13 @@ its place), Edit prompt…, Image settings… (koassistant/images/
 image_options.lua: the settings rows, then Regenerate with those settings;
 S9) and Delete image…; ☰ = New picture… (from the reader's own words, for the
 book whose pictures these are or for none: AskGPT:newPicture, B965) and delete
-all of the set shown. Thumbnails the grid lacks are made when their page is
-first shown.
+all of the set shown; on the gallery's first page also the rows that lead to
+the plugin's other lists (IconMenu.places). Thumbnails the grid lacks are made
+when their page is first shown.
 
 show(opts): opts.book_file (+ opts.book_title for the title) = that book's
-pictures (the per-book entry points).
+pictures (the per-book entry points). showNew(name, ...) = a picture just made,
+on the whole screen, its book's others behind it.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -170,25 +174,49 @@ function ImageBrowser.holdText(entry)
     return table.concat(lines, "\n") .. "\n" .. shown
 end
 
-local function viewImage(path, prompt)
-    local ok, ImageViewer = pcall(require, "ui/widget/imageviewer")
-    if not ok then return end
-    -- Sent prompt as the native toggleable caption (triangle icon; starts
-    -- hidden). Truncated so the title bar can't squeeze the image out — the
-    -- full prompt lives behind the picture's hold.
-    local caption = prompt
-    if caption and #caption > 400 then
-        caption = require("util").fixUtf8(caption:sub(1, 400), "") .. "…"
+-- What stands behind the view's triangle of the prompt: its start (the whole
+-- of it is on the picture's Info), so that the text leaves the picture room
+local PROMPT_SHOWN = 400
+
+--- What the full-screen view says of a picture (image_view.lua): what it is of
+--- on one line (the passage as the book has it, the entry's name, the reader's
+--- words; the file's name for a picture with no record), and under it where it
+--- is from and how it is drawn: the book in a set of several books'
+--- (`with_book`), how far into the book, the style. Behind the triangle the
+--- whole passage, then who wrote the prompt and the prompt. Pure.
+--- @return table { title, line, passage, more }
+function ImageBrowser.said(item, with_book)
+    local entry = item.entry or {}
+    local utf8Head = require("koassistant.request.scope_resolver").utf8Head
+    local passage = type(entry.description) == "string" and entry.description:match("^%s*(.-)%s*$") or ""
+    if passage == "" then
+        passage = item.label
+    elseif #entry.description > 296 then
+        passage = passage .. "…"  -- (the record holds its first 300 bytes)
     end
-    UIManager:show(ImageViewer:new{
-        file = path,
-        with_title_bar = true,
-        title_text = path:match("([^/]+)%.%w+$") or path:match("([^/]+)$"),
-        caption = caption,
-        caption_visible = false,
-        is_doc_page = false,
-    })
+    local parts = {}
+    if with_book and type(entry.book_title) == "string" and entry.book_title ~= "" then
+        parts[#parts + 1] = require("koassistant.books.book_groups").shortName(entry.book_title, 30)
+    end
+    local share = type(entry.place) == "table" and tonumber(entry.place.share)
+    if share then parts[#parts + 1] = string.format("%d%%", math.floor(share * 100 + 0.5)) end
+    parts[#parts + 1] = require("koassistant.images.prompt_writer").recordedLook(entry.style)
+    local more
+    if type(entry.prompt) == "string" and entry.prompt ~= "" then
+        more = ImageGenerator.promptShown(entry.prompt, type(entry.provenance) == "string" and entry.provenance or nil)
+        if #more > PROMPT_SHOWN then more = utf8Head(more, PROMPT_SHOWN) .. "…" end
+    end
+    return {
+        title = (passage:gsub("%s+", " ")),
+        line = #parts > 0 and table.concat(parts, " · ") or nil,
+        passage = passage,
+        more = more,
+    }
 end
+
+-- The full-screen view that is open (image_view.lua): a picture drawn again
+-- from it comes into it
+local open_view
 
 -- The plugin instance: the reader's when a book is open, else the file
 -- browser's (its configuration and settings make a regenerate's request)
@@ -266,10 +294,14 @@ local function editPrompt(prompt, way_text, on_ok)
     dialog:onShowKeyboard()
 end
 
---- One place's pictures on screen. set = { key, title }; on_close runs when
---- it closes (the books list recounts).
-local function showSet(set, on_close)
+--- One place's pictures on screen. set = { key, title, first }; on_close runs
+--- when it closes (the books list recounts). set.first = it is the gallery's
+--- own first page (every picture is in one place): its ☰ leads to the
+--- plugin's other lists. new = { name, image }: no grid, the full-screen view
+--- alone, on a picture just made (image = it, decoded; nil = its file is read).
+local function showSet(set, on_close, new)
     local view  -- the grid, or the list of names
+    local full  -- the full-screen view over it, while it is open
     local touch = Device:isTouchDevice()
 
     local function titleFor(n)
@@ -337,25 +369,18 @@ local function showSet(set, on_close)
         end)
     end
 
-    local function onTap(item)
-        local entry = item.entry
-        -- a picture made in the background is opened here: it no longer
-        -- waits in the list of background tasks
-        require("koassistant.ui.background_tasks").opened("picture", item.name)
-        viewImage(item.path, entry and type(entry.prompt) == "string"
-            and ImageGenerator.promptShown(entry.prompt, type(entry.provenance) == "string" and entry.provenance or nil)
-            or nil)
-    end
-
     -- Hold = the prompt, scrollable (InfoMessage truncated — device
     -- 2026-08-13), with the dial that says how Regenerate draws (B880),
     -- Regenerate (beside the old picture, or in its place), Edit prompt…,
     -- Image settings… (S9: the panel, then the same two, drawn with the
     -- settings it shows) and Delete; a picture with no recorded prompt (made
     -- before the index) gets the delete confirm
+    local function hasPrompt(entry)
+        return entry ~= nil and type(entry.prompt) == "string" and entry.prompt ~= ""
+    end
     local function onHold(item)
         local entry = item.entry
-        if not (entry and type(entry.prompt) == "string" and entry.prompt ~= "") then
+        if not hasPrompt(entry) then
             confirmDelete(item)
             return
         end
@@ -521,6 +546,48 @@ local function showSet(set, on_close)
         UIManager:show(tv)
     end
 
+    -- The full-screen view, on one picture of the set (B881). closed(name) runs
+    -- when it closes, with the picture it showed last
+    local function openFull(name, closed, image)
+        local under = open_view
+        full = require("koassistant.images.image_view"):new{
+            plugin = pluginInstance(),
+            read = itemsNow,
+            first = name,
+            image = image,
+            words = function(item) return ImageBrowser.said(item, set.key == "all" and not set.one_place) end,
+            buttons = function(v)
+                return {
+                    { id = "image_info", text = _("Info"),
+                        enabled_func = function() return hasPrompt(v:item().entry) end,
+                        callback = function() onHold(v:item()) end },
+                    { id = "delete_image", text = _("Delete"), callback = function() confirmDelete(v:item()) end },
+                }
+            end,
+            -- a picture made in the background is opened here: it no longer
+            -- waits in the list of background tasks
+            on_shown = function(item) require("koassistant.ui.background_tasks").opened("picture", item.name) end,
+            on_close = function(last)
+                full, open_view = nil, under
+                closed(last)
+            end,
+        }
+        open_view = full
+        UIManager:show(full)
+    end
+
+    -- A picture just made: the view alone, and what its caller had to do once
+    -- it is closed
+    if new then
+        reload = function() if full then full:readAgain() end end
+        openFull(new.name, function() if on_close then on_close() end end, new.image)
+        return
+    end
+
+    local function onTap(item)
+        openFull(item.name, function(last) reload(nil, last) end)
+    end
+
     -- Thumbnails a page lacks are made before it is built (once per picture;
     -- a failure shows the placeholder and is not tried again this session)
     local function ensureThumbnails(page_items)
@@ -556,11 +623,17 @@ local function showSet(set, on_close)
         })
     end
 
+    local close  -- (defined below)
+
     -- The ☰ menu, the same in both views: its rows hang from the icon, the
     -- settings row last
     local function showMenu(items)
         local plugin = pluginInstance()
         local rows = {}
+        if set.first then
+            rows = require("koassistant.ui.icon_menu").places("images", plugin, function() close() end)
+            rows[#rows + 1] = {}
+        end
         -- A picture from the reader's own words (B965): in a book's set it is
         -- that book's (while the book is there), in All images and Without a
         -- book nobody's. An X-Ray entry's set has its own door, Illustrate
@@ -577,10 +650,18 @@ local function showSet(set, on_close)
         require("koassistant.ui.icon_menu").show(view, rows, plugin)
     end
 
-    local function close()
+    close = function()
         if view then UIManager:close(view) end
         view = nil
         if on_close then on_close() end
+    end
+
+    -- The place of a picture in the set as it is now, nil when it is not there
+    local function placeOf(list, name)
+        for i, item in ipairs(list) do
+            if item.name == name then return i end
+        end
+        return nil
     end
 
     local items = itemsNow()
@@ -598,15 +679,19 @@ local function showSet(set, on_close)
             end,
             before_page = ensureThumbnails,
         }
-        reload = function(page)
-            if not view then return end
+        -- (last = the picture the full-screen view closed on: the grid shows
+        -- its page. While that view is open it goes on with what is left)
+        reload = function(page, last)
+            if full then full:readAgain() end
+            if full or not view then return end
             local now = itemsNow()
             if #now == 0 then
                 close()
                 return
             end
+            local at = last and placeOf(now, last)
             view.title_bar:setTitle(titleFor(#now), true)
-            view:setItems(now, page)
+            view:setItems(now, at and math.ceil(at / view:perPage()) or page)
         end
         UIManager:show(view)
         return
@@ -654,15 +739,18 @@ local function showSet(set, on_close)
         items_font_size = 18,
         items_mandatory_font_size = 14,
     }
-    reload = function(page)
-        if not view then return end
+    reload = function(page, last)
+        if full then full:readAgain() end
+        if full or not view then return end
         list_items = itemsNow()
         if #list_items == 0 then
             close()
             return
         end
-        -- the same page after a deletion; the first after a new picture
-        local keep = page and 1 or ((view.page or 1) - 1) * (view.perpage or 1) + 1
+        -- the page of the picture the full-screen view closed on; the same
+        -- page after a deletion; the first after a new picture
+        local keep = last and placeOf(list_items, last)
+            or page and 1 or ((view.page or 1) - 1) * (view.perpage or 1) + 1
         view:switchItemTable(titleFor(#list_items), menuItems(list_items), keep)
     end
     UIManager:show(view)
@@ -704,7 +792,7 @@ function ImageBrowser.show(opts)
     local groups = ImageBrowser.groups(files, index)
     if #groups <= 2 then
         -- one place: its pictures straight away
-        showSet(groups[1])
+        showSet({ key = groups[1].key, title = groups[1].title, first = true, one_place = true })
         return
     end
     -- More than one place: a list of them, recounted when a set closes
@@ -732,12 +820,35 @@ function ImageBrowser.show(opts)
         end
         return out
     end
+    -- its ☰: the plugin's other lists, and a picture from the reader's own
+    -- words (B965), which belongs to no book here
+    local function showMenu()
+        local plugin = pluginInstance()
+        local IconMenu = require("koassistant.ui.icon_menu")
+        local menu_rows = IconMenu.places("images", plugin, function()
+            UIManager:close(menu)
+            menu = nil
+        end)
+        if plugin and plugin.newPicture then
+            menu_rows[#menu_rows + 1] = {}
+            menu_rows[#menu_rows + 1] = { text = _("New picture…"), callback = function()
+                plugin:newPicture(nil, function()
+                    if menu then
+                        menu:switchItemTable(nil, rows(ImageBrowser.groups(listImages(), ImageGenerator.readIndex())), 1)
+                    end
+                end)
+            end }
+        end
+        IconMenu.show(menu, menu_rows, plugin)
+    end
     menu = Menu:new{
         title = _("Generated Images"),
         item_table = rows(groups),
         is_borderless = true,
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
+        title_bar_left_icon = "appbar.menu",
+        onLeftButtonTap = showMenu,
         close_callback = function() menu = nil end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
@@ -748,6 +859,23 @@ function ImageBrowser.show(opts)
         items_mandatory_font_size = 14,
     }
     UIManager:show(menu)
+end
+
+--- A picture just made, on the whole screen: the newest of its book's, whose
+--- others are behind it (of the pictures without a book for one that has none).
+--- Asked for from the full-screen view, it comes into that view.
+--- @param name string its file name
+--- @param on_close function|nil what follows once the reader has closed it
+--- @param image table|nil the picture as it was decoded for its thumbnail
+---   (the view frees it)
+function ImageBrowser.showNew(name, on_close, image)
+    if open_view and UIManager:getTopmostVisibleWidget() == open_view and open_view:readAgain(name, image) then
+        if on_close then on_close() end
+        return
+    end
+    local entry = ImageGenerator.readIndex()[name]
+    local book = type(entry) == "table" and type(entry.book_file) == "string" and entry.book_file or nil
+    showSet({ key = book or "none", title = book and entry.book_title or "" }, on_close, { name = name, image = image })
 end
 
 return ImageBrowser

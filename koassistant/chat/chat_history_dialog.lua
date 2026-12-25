@@ -98,53 +98,46 @@ function ChatHistoryDialog:showChatListMenuOptions(ui, document, chat_history_ma
     UIManager:show(dialog)
 end
 
-function ChatHistoryDialog:showDocumentMenuOptions(ui, chat_history_manager, config)
+--- The ☰ menu of the chats that are not one book's: the rows that lead to the
+--- plugin's other lists (IconMenu.places), then chat history's own views.
+--- @param here string the view that is open: "all" (the list of places),
+---   "domain", "tag" or "starred"
+function ChatHistoryDialog:_showViewMenu(ui, chat_history_manager, config, here)
     -- Close any existing options dialog first
     safeClose(self.current_options_dialog)
+    self.current_options_dialog = nil
 
-    local self_ref = self
-    local dialog
-
-    local function navClose()
-        safeClose(dialog)
-        self_ref.current_options_dialog = nil
-        local menu_to_close = self_ref.current_menu
-        self_ref.current_menu = nil
-        return menu_to_close
+    local IconMenu = require("koassistant.ui.icon_menu")
+    local plugin = ui and ui.koassistant
+    local function close()
+        local page = self.current_menu
+        self.current_menu = nil
+        safeClose(page)
     end
-
-    -- Uniform browser carousel (maintainer 2026-08-13): same three rows in the
-    -- same order in every browser hamburger, the grayed row = current;
-    -- second group = chat history's own views; the empty {} rows are
-    -- ButtonTable's double-rule group breaks; " →" = leaves this view
-    local buttons = {
-        {{ text = _("Chat History"), align = "left", enabled = false,
-           callback = function() end }},
-        {{ text = _("Notebooks") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            if ui.koassistant then ui.koassistant:showNotebookBrowser() end
-        end }},
-        {{ text = _("Artifacts") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            if ui.koassistant then ui.koassistant:showArtifactBrowser() end
-        end }},
-        {},
-        {{ text = _("View by Domain") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            self_ref:showChatsByDomainBrowser(ui, chat_history_manager, config)
-        end }},
-        {{ text = _("View by Tag") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            self_ref:showChatsByTagBrowser(ui, chat_history_manager, config)
-        end }},
-        {},
-        {{ text = _("Delete all chats"), align = "left", callback = function()
-            safeClose(dialog)
-            self_ref.current_options_dialog = nil
+    local rows = IconMenu.places(here == "all" and "chats" or nil, plugin, close, {
+        chats = function()
+            close()
+            self:showChatHistoryBrowser(ui, nil, chat_history_manager, config)
+        end,
+    })
+    if here ~= "starred" then
+        rows[#rows + 1] = {}
+        for _idx, view in ipairs({
+            { id = "domain", text = _("View by Domain"),
+              open = function() self:showChatsByDomainBrowser(ui, chat_history_manager, config) end },
+            { id = "tag", text = _("View by Tag"),
+              open = function() self:showChatsByTagBrowser(ui, chat_history_manager, config) end },
+        }) do
+            rows[#rows + 1] = view.id == here and { text = view.text, enabled = false, callback = function() end }
+                or { text = view.text .. " →", callback = function()
+                    close()
+                    view.open()
+                end }
+        end
+    end
+    if here == "all" then
+        rows[#rows + 1] = {}
+        rows[#rows + 1] = { text = _("Delete all chats"), callback = function()
             UIManager:show(ConfirmBox:new{
                 text = _("Delete all saved chats?\n\nThis action cannot be undone."),
                 ok_text = _("Delete"),
@@ -154,138 +147,15 @@ function ChatHistoryDialog:showDocumentMenuOptions(ui, chat_history_manager, con
                         text = T(_("Deleted %1 chat(s) from %2 book(s)"), total_deleted, docs_deleted),
                         timeout = 2,
                     })
-                    safeClose(self_ref.current_menu)
-                    self_ref.current_menu = nil
+                    safeClose(self.current_menu)
+                    self.current_menu = nil
                     -- Refresh shows empty state or returns to caller
-                    self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config)
+                    self:showChatHistoryBrowser(ui, nil, chat_history_manager, config)
                 end,
             })
-        end }},
-    }
-
-    -- every full page's menu ends with the way to the settings (IconMenu)
-    require("koassistant.ui.icon_menu").withSettings(buttons, ui and ui.koassistant, function() safeClose(dialog) end)
-    dialog = ButtonDialog:new{
-        buttons = buttons,
-        shrink_unneeded_width = true,
-        anchor = function()
-            return self_ref.current_menu.title_bar.left_button.image.dimen, true
-        end,
-    }
-    self.current_options_dialog = dialog
-    UIManager:show(dialog)
-end
-
--- Show navigation options when in Domain browser
-function ChatHistoryDialog:showDomainBrowserMenuOptions(ui, chat_history_manager, config)
-    safeClose(self.current_options_dialog)
-
-    local self_ref = self
-    local dialog
-
-    local function navClose()
-        safeClose(dialog)
-        self_ref.current_options_dialog = nil
-        local menu_to_close = self_ref.current_menu
-        self_ref.current_menu = nil
-        return menu_to_close
+        end }
     end
-
-    -- Uniform browser carousel + chat-views group; current view = grayed, no arrow
-    -- (Chat History → returns to the main list)
-    local buttons = {
-        {{ text = _("Chat History") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config)
-        end }},
-        {{ text = _("Notebooks") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            if ui.koassistant then ui.koassistant:showNotebookBrowser() end
-        end }},
-        {{ text = _("Artifacts") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            if ui.koassistant then ui.koassistant:showArtifactBrowser() end
-        end }},
-        {},
-        {{ text = _("View by Domain"), align = "left", enabled = false,
-           callback = function() end }},
-        {{ text = _("View by Tag") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            self_ref:showChatsByTagBrowser(ui, chat_history_manager, config)
-        end }},
-    }
-
-    -- every full page's menu ends with the way to the settings (IconMenu)
-    require("koassistant.ui.icon_menu").withSettings(buttons, ui and ui.koassistant, function() safeClose(dialog) end)
-    dialog = ButtonDialog:new{
-        buttons = buttons,
-        shrink_unneeded_width = true,
-        anchor = function()
-            return self_ref.current_menu.title_bar.left_button.image.dimen, true
-        end,
-    }
-    self.current_options_dialog = dialog
-    UIManager:show(dialog)
-end
-
--- Show navigation options when in Tag browser
-function ChatHistoryDialog:showTagBrowserMenuOptions(ui, chat_history_manager, config)
-    safeClose(self.current_options_dialog)
-
-    local self_ref = self
-    local dialog
-
-    local function navClose()
-        safeClose(dialog)
-        self_ref.current_options_dialog = nil
-        local menu_to_close = self_ref.current_menu
-        self_ref.current_menu = nil
-        return menu_to_close
-    end
-
-    -- Uniform browser carousel + chat-views group; current view = grayed, no arrow
-    -- (Chat History → returns to the main list)
-    local buttons = {
-        {{ text = _("Chat History") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config)
-        end }},
-        {{ text = _("Notebooks") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            if ui.koassistant then ui.koassistant:showNotebookBrowser() end
-        end }},
-        {{ text = _("Artifacts") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            if ui.koassistant then ui.koassistant:showArtifactBrowser() end
-        end }},
-        {},
-        {{ text = _("View by Domain") .. " →", align = "left", callback = function()
-            local mc = navClose()
-            safeClose(mc)
-            self_ref:showChatsByDomainBrowser(ui, chat_history_manager, config)
-        end }},
-        {{ text = _("View by Tag"), align = "left", enabled = false,
-           callback = function() end }},
-    }
-
-    -- every full page's menu ends with the way to the settings (IconMenu)
-    require("koassistant.ui.icon_menu").withSettings(buttons, ui and ui.koassistant, function() safeClose(dialog) end)
-    dialog = ButtonDialog:new{
-        buttons = buttons,
-        shrink_unneeded_width = true,
-        anchor = function()
-            return self_ref.current_menu.title_bar.left_button.image.dimen, true
-        end,
-    }
-    self.current_options_dialog = dialog
-    UIManager:show(dialog)
+    IconMenu.show(self.current_menu, rows, plugin)
 end
 
 -- Show chats grouped by domain
@@ -371,7 +241,7 @@ function ChatHistoryDialog:showChatsByDomainBrowser(ui, chat_history_manager, co
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
         onLeftButtonTap = function()
-            self_ref:showDomainBrowserMenuOptions(ui, chat_history_manager, config)
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "domain")
         end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
@@ -662,7 +532,7 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
         items_font_size = 18,
         items_mandatory_font_size = 14,
         onLeftButtonTap = function()
-            self_ref:showDocumentMenuOptions(ui, chat_history_manager, config)
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "all")
         end,
         -- Override onMenuSelect to prevent close_callback from firing on item tap.
         onMenuSelect = function(_self_menu, item)
@@ -2896,7 +2766,7 @@ function ChatHistoryDialog:showStarredChats(ui, chat_history_manager, config, na
         onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = not select_mode and "appbar.menu" or nil,
         onLeftButtonTap = function()
-            self_ref:showStarredMenuOptions(ui, chat_history_manager, config)
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "starred")
         end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
@@ -2936,47 +2806,6 @@ function ChatHistoryDialog:showStarredChats(ui, chat_history_manager, config, na
 
     self.current_menu = menu
     UIManager:show(menu)
-end
-
--- Navigation menu for starred chats browser
-function ChatHistoryDialog:showStarredMenuOptions(ui, chat_history_manager, config)
-    local self_ref = self
-    local dialog
-
-    local function navClose()
-        safeClose(dialog)
-        self_ref.current_options_dialog = nil
-        local menu_to_close = self_ref.current_menu
-        self_ref.current_menu = nil
-        return menu_to_close
-    end
-
-    dialog = ButtonDialog:new{
-        buttons = require("koassistant.ui.icon_menu").withSettings({
-            {{ text = _("Chat History"), align = "left", callback = function()
-                local mc = navClose()
-                safeClose(mc)
-                self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config)
-            end }},
-            {{ text = _("Notebooks"), align = "left", callback = function()
-                local mc = navClose()
-                safeClose(mc)
-                local AskGPT = ui and ui.koassistant
-                if AskGPT then AskGPT:showNotebookBrowser() end
-            end }},
-            {{ text = _("Artifacts"), align = "left", callback = function()
-                local mc = navClose()
-                safeClose(mc)
-                local AskGPT = ui and ui.koassistant
-                if AskGPT then AskGPT:showArtifactBrowser() end
-            end }},
-        }, ui and ui.koassistant, function() safeClose(dialog) end),
-        shrink_unneeded_width = true,
-        anchor = function()
-            return self_ref.current_menu.title_bar.left_button.image.dimen, true
-        end,
-    }
-    UIManager:show(dialog)
 end
 
 -- Show chats grouped by tag
@@ -3045,7 +2874,7 @@ function ChatHistoryDialog:showChatsByTagBrowser(ui, chat_history_manager, confi
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
         onLeftButtonTap = function()
-            self_ref:showTagBrowserMenuOptions(ui, chat_history_manager, config)
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "tag")
         end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end

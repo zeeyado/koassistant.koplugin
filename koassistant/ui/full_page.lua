@@ -15,6 +15,9 @@ A page of ours therefore hands its list no width and no height (KOReader's
 default is the screen's, read again at every layout), and names one of the
 functions below as its onScreenResize. What the reader was looking at stays:
 the title, the rows, the way back.
+
+A page that a reader turns their device for (the gallery's pictures) names
+turnScreen as well: a device's own sensor asks the window on top alone.
 ]]
 
 local Screen = require("device").screen
@@ -56,6 +59,34 @@ end
 function FullPage.onTextScreenResize(viewer)
     viewer.width, viewer.height = Screen:getWidth(), Screen:getHeight()
     viewer:reinit()
+end
+
+--- The reader turned the device, and its own sensor says so (a Kobo, a
+--- Kindle). KOReader hands that to the window on top and to nobody else, so
+--- the page turns the screen itself, through the book or the file browser
+--- underneath; then it and the windows under it are told of the new size, as
+--- KOReader tells every window where the device turns its own screen
+--- (Android). For a page that lays itself out in place (its onScreenResize);
+--- the chat window, which is built again, has its own (B713).
+--- @param page table the window on top
+--- @param rotation number|nil KOReader's rotation mode
+--- @return boolean true: the turn is dealt with
+function FullPage.turnScreen(page, rotation)
+    local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+    local ui = ChatGPTViewer.liveUI()
+    local app = ui and ui.view and ui.view.onSetRotationMode and ui.view or ui
+    if rotation == nil or rotation == Screen:getRotationMode() or not (app and app.onSetRotationMode) then return true end
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    local windows = ChatGPTViewer._windowsBelow(page, ui)
+    app:onSetRotationMode(rotation)
+    -- (a half turn: the same size, and KOReader draws everything again)
+    if Screen:getWidth() == w and Screen:getHeight() == h then return true end
+    local size = Screen:getSize()
+    page:onScreenResize(size)
+    for _idx, window in ipairs(windows) do
+        window:handleEvent(require("ui/event"):new("ScreenResize", size))
+    end
+    return true
 end
 
 return FullPage

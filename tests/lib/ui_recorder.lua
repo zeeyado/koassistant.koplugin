@@ -46,6 +46,7 @@ function Recorder.install(also)
     self.saved.show = rawget(UIManager, "show")
     self.saved.close = rawget(UIManager, "close")
     self.saved.isWidgetShown = rawget(UIManager, "isWidgetShown")
+    self.saved.getTopmostVisibleWidget = rawget(UIManager, "getTopmostVisibleWidget")
     UIManager.show = function(_um, w)
         self.stack[#self.stack + 1] = w
         self.shown[#self.shown + 1] = w
@@ -64,6 +65,7 @@ function Recorder.install(also)
         end
         return false
     end
+    UIManager.getTopmostVisibleWidget = function() return self.stack[#self.stack] end
     local names = {}
     for _idx, name in ipairs(WIDGETS) do names[#names + 1] = name end
     for _idx, name in ipairs(also or {}) do names[#names + 1] = name end
@@ -195,6 +197,7 @@ function R:restore()
     UIManager.show = self.saved.show
     UIManager.close = self.saved.close
     UIManager.isWidgetShown = self.saved.isWidgetShown
+    UIManager.getTopmostVisibleWidget = self.saved.getTopmostVisibleWidget
     for name, s in pairs(self.saved.modules) do
         if s.fresh then
             package.loaded[name] = nil

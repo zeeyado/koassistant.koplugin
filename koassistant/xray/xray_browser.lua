@@ -4384,8 +4384,7 @@ function XrayBrowser:_illustrate(item, category_key)
     }
     local book_info = { file = file, title = title }
     local state = {}
-    -- the provider question first, when nobody can draw as the settings stand
-    ImageGenerator.providerFirst(plugin, function()
+    local function popup()
         require("koassistant.images.image_options").show(plugin, {
             title = T(_("Illustrate \"%1\""), XrayParser.getItemName(item, category_key)),
             writer = true,
@@ -4405,7 +4404,12 @@ function XrayBrowser:_illustrate(item, category_key)
                 end },
             },
         })
-    end)
+    end
+    -- (the same again, with its note, after a Cancel of the question that
+    -- comes with Illustrate)
+    gen_opts.back = popup
+    -- the provider question first, when nobody can draw as the settings stand
+    ImageGenerator.providerFirst(plugin, popup)
 end
 
 --- One popup for per-entry management (2026-08-09 unified entry-management

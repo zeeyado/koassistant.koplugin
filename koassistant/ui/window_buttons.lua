@@ -109,6 +109,20 @@ WindowButtons.LISTS = {
             "more", "close",
         },
     },
+    -- A generated image on the whole screen (B881, images/image_view.lua). A
+    -- picture alone in its set has no arrows
+    image = {
+        key = "image_window_buttons",
+        ids = {
+            "image_info", "delete_image",
+            "", "image_size", "image_rotate",
+            "", "prev_image", "next_image",
+            "", "close", "more",
+        },
+        shipped = {
+            "image_size", "image_rotate", "image_info", "delete_image", "prev_image", "next_image", "more", "close",
+        },
+    },
     -- An entry of KOReader's dictionary in the Minimal Popup (B1009,
     -- dict_popup.lua), for a reader who turned its row on. As shipped: what
     -- leads on from a definition and has no sign of its own there (the +
@@ -127,7 +141,7 @@ WindowButtons.LISTS = {
 }
 
 --- The lists in the order the menus show them
-WindowButtons.ORDER = { "chat", "result", "translate", "dictionary" }
+WindowButtons.ORDER = { "chat", "result", "translate", "image", "dictionary" }
 
 --- A list's name, as its manager's title and its Settings row say it
 -- @param name string a key of LISTS
@@ -136,6 +150,7 @@ function WindowButtons.listName(name)
     if name == "chat" then return _("Chat Window Buttons") end
     if name == "result" then return _("Artifact Window Buttons") end
     if name == "translate" then return _("Translate Window Buttons") end
+    if name == "image" then return _("Image Window Buttons") end
     if name == "dictionary" then return _("Minimal Popup Buttons") end
     return tostring(name)
 end
@@ -306,6 +321,12 @@ function WindowButtons.words(id)
     if id == "open_book" then return _("Open Doc"), _("open the book") end
     if id == "delete_cache" then return _("Delete"), "" end
     if id == "info_cache" then return _("Info"), _("model, date, what it was made from") end
+    if id == "image_size" then return _("Original size"), _("or fitted to the screen") end
+    if id == "image_rotate" then return _("Rotate"), _("a quarter turn") end
+    if id == "image_info" then return _("Info"), _("who drew it, its prompt, draw it again") end
+    if id == "delete_image" then return _("Delete"), "" end
+    if id == "prev_image" then return "\u{E840}", _("the picture before") end
+    if id == "next_image" then return "\u{E841}", _("the next picture") end
     if id == "wikipedia" then return _("Wikipedia"), _("the word's article") end
     if id == "search" then return _("Search"), _("the word in the book") end
     if id == "translate" then return _("Translate"), _("the word") end
@@ -333,6 +354,8 @@ local STATES = {
     toggle_markdown = function() return { "MD ON", "TXT ON" } end,
     toggle_highlight = function() return { _("Show Quote"), _("Hide Quote") } end,
     toggle_quote = function() return { _("Show Original"), _("Hide Original") } end,
+    image_size = function() return { _("Original size"), _("Fit to screen") } end,
+    image_rotate = function() return { _("Rotate"), _("Rotate back") } end,
     vocab_add = function() return { _("+Vocab"), _("Added") } end,
     highlight = function() return { _("Highlight"), _("Unhighlight") } end,
 }
@@ -366,6 +389,7 @@ WindowButtons.ICONS = {
     artifacts = "\u{E978}", group_hub = "\u{E955}", open_book = "\u{E28B}",
     delete_cache = "\u{F014}", info_cache = "\u{E9FC}",
     more = "\u{E8D7}", close = "\u{E855}",
+    image_size = "\u{EDEB}", image_rotate = "\u{EDA8}", image_info = "\u{E9FC}", delete_image = "\u{F014}",
     -- the Minimal Popup's over KOReader's dictionary (its AI action keeps its
     -- name: which one it is, is the reader's)
     wikipedia = "\u{ECAB}", search = "\u{EA48}", translate = Constants.SIGNS.translate, ai_actions = "\u{E767}",
@@ -476,6 +500,9 @@ local MENU_WORDS = {
     show_sources = function() return _("Show Sources") end,
     to_popup = function() return _("Back to Popup") end,
     info_cache = function() return _("About this result…") end,
+    image_info = function() return _("About this picture…") end,
+    prev_image = function() return _("Previous picture") end,
+    next_image = function() return _("Next picture") end,
     copy_definition = function() return _("Copy the definition") end,
     vocab_add = function() return _("Add to vocabulary builder") end,
     look_up = function() return _("Look up another word…") end,

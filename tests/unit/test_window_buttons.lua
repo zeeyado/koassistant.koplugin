@@ -693,8 +693,9 @@ TestRunner:test("the gear: how the window shows its text, on the row or not, and
         for _idx, id in ipairs(WindowButtons.listIds(name)) do
             if WindowButtons.IN_GEAR[id] then n = n + 1 end
         end
-        -- (the popup over KOReader's dictionary shows its entry one way, and has no gear)
-        if name == "dictionary" then
+        -- (the popup over KOReader's dictionary shows its entry one way and has no
+        -- gear, and a picture is no text)
+        if name == "dictionary" or name == "image" then
             TestRunner:assertEqual(n, 0)
         else
             TestRunner:assertTrue(n >= 1, name)
@@ -1263,7 +1264,7 @@ TestRunner:test("Window Buttons → asks which window; the open list's own row i
     first.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
-        "(Chat Window Buttons) / Artifact Window Buttons / Translate Window Buttons / Minimal Popup Buttons / Entry Page Buttons")
+        "(Chat Window Buttons) / Artifact Window Buttons / Translate Window Buttons / Image Window Buttons / Minimal Popup Buttons / Entry Page Buttons")
     TestRunner:assertEqual(type(ui:top().anchor), "function", "a submenu of the list it was opened from")
     TestRunner:assertTrue(ui.UIManager:isWidgetShown(first), "the list stays until something is picked")
     ui:tap("Translate Window Buttons")
@@ -1272,13 +1273,13 @@ TestRunner:test("Window Buttons → asks which window; the open list's own row i
     pm.window_buttons_menu.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
-        "Chat Window Buttons / Artifact Window Buttons / (Translate Window Buttons) / Minimal Popup Buttons / Entry Page Buttons")
+        "Chat Window Buttons / Artifact Window Buttons / (Translate Window Buttons) / Image Window Buttons / Minimal Popup Buttons / Entry Page Buttons")
     ui:tap("Entry Page Buttons")
     TestRunner:assertTrue(pm.entry_buttons_menu ~= nil and pm.window_buttons_menu == nil)
     pm.entry_buttons_menu.onLeftButtonTap()
     ui:tap("Window Buttons →")
     TestRunner:assertEqual(menuRows(),
-        "Chat Window Buttons / Artifact Window Buttons / Translate Window Buttons / Minimal Popup Buttons / (Entry Page Buttons)")
+        "Chat Window Buttons / Artifact Window Buttons / Translate Window Buttons / Image Window Buttons / Minimal Popup Buttons / (Entry Page Buttons)")
 end)
 
 TestRunner:test("a window that opened a list hears of it once, when the reader leaves the lists of buttons", function()
@@ -1347,15 +1348,16 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     -- the group stands last on its screen, under its own heading
     local items = screen.items
     -- (a list per kind of window: the chat window's, a saved result's, whose
-    -- own cases are in test_result_window.lua, then the translate window's
-    -- and the popup's, whose own cases are below)
+    -- own cases are in test_result_window.lua, then the translate window's,
+    -- a generated image's and the popup's, whose own cases are below)
     TestRunner:assertEqual(items[#items].id, "window_button_icons")
     TestRunner:assertEqual(items[#items - 1].id, "window_button_rows")
     TestRunner:assertEqual(items[#items - 2].id, "dict_popup_buttons")
-    TestRunner:assertEqual(items[#items - 3].id, "translate_window_buttons")
-    TestRunner:assertEqual(items[#items - 4].id, "result_window_buttons")
-    TestRunner:assertEqual(items[#items - 5].id, "chat_window_buttons")
-    TestRunner:assertEqual(items[#items - 6].type, "header")
+    TestRunner:assertEqual(items[#items - 3].id, "image_window_buttons")
+    TestRunner:assertEqual(items[#items - 4].id, "translate_window_buttons")
+    TestRunner:assertEqual(items[#items - 5].id, "result_window_buttons")
+    TestRunner:assertEqual(items[#items - 6].id, "chat_window_buttons")
+    TestRunner:assertEqual(items[#items - 7].type, "header")
     local translate = find("translate_window_buttons")
     TestRunner:assertEqual(translate.callback, "showTranslateWindowButtons")
     TestRunner:assertEqual(translate.keep_menu_open, true)
@@ -1376,6 +1378,12 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
         "the row's method exists")
     TestRunner:assertTrue(main:find("function AskGPT:showTranslateWindowButtons(touchmenu_instance)", 1, true) ~= nil)
     TestRunner:assertTrue(main:find('showWindowButtonsManager("translate"', 1, true) ~= nil)
+    local picture = find("image_window_buttons")
+    TestRunner:assertEqual(picture.callback, "showImageWindowButtons")
+    TestRunner:assertEqual(picture.keep_menu_open, true)
+    TestRunner:assertEqual(label(picture, {}), "Image Window Buttons: 8")
+    TestRunner:assertTrue(main:find("function AskGPT:showImageWindowButtons(touchmenu_instance)", 1, true) ~= nil)
+    TestRunner:assertTrue(main:find('showWindowButtonsManager("image"', 1, true) ~= nil)
     local registry = source("koassistant/storage/storage_registry.lua")
     for name, list in pairs(WindowButtons.LISTS) do
         TestRunner:assertTrue(registry:find('"' .. list.key .. '",', 1, true) ~= nil, "the key of the list \"" .. name .. "\" is registered")

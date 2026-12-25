@@ -24,11 +24,13 @@ require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 
 -- The module reads the screen when it is loaded: a screen of this file's own
-local screen = { w = 1072, h = 1448 }
+local screen = { w = 1072, h = 1448, mode = 0 }
 local saved_device, saved_page = package.loaded["device"], package.loaded["koassistant.ui.full_page"]
 package.loaded["device"] = { screen = {
     getWidth = function() return screen.w end,
     getHeight = function() return screen.h end,
+    getSize = function() return { w = screen.w, h = screen.h } end,
+    getRotationMode = function() return screen.mode end,
 } }
 package.loaded["koassistant.ui.full_page"] = nil
 local FullPage = require("koassistant.ui.full_page")
@@ -135,6 +137,72 @@ TestRunner:test("a text page takes the screen's size and lays itself out again",
     TestRunner:assertEqual(viewer.seen[2], 1072)
     screen.w, screen.h = 1072, 1448
 end)
+
+-- A device's own sensor asks the window on top alone: that page turns the
+-- screen through the app underneath and tells the windows below it
+do
+    local VIEWER, EVENT = "koassistant.ui.chatgptviewer", "ui/event"
+    -- the stand-ins for one turn: `app(turn)` makes KOReader's side
+    local function turned(app, rotation, run)
+        local saved_viewer, saved_event = package.loaded[VIEWER], package.loaded[EVENT]
+        local told = {}
+        local function window(name)
+            return { handleEvent = function(_self, e) told[#told + 1] = name .. " " .. e.name .. " " .. e.arg.w end }
+        end
+        package.loaded[EVENT] = { new = function(_cls, name, arg) return { name = name, arg = arg } end }
+        package.loaded[VIEWER] = {
+            liveUI = function() return app end,
+            _windowsBelow = function() return { window("grid"), window("places") } end,
+        }
+        local page = { onScreenResize = function(_self, size) told[#told + 1] = "page " .. size.w end }
+        local ok, err = pcall(run, FullPage.turnScreen(page, rotation), table.concat(told, ", "))
+        package.loaded[VIEWER], package.loaded[EVENT] = saved_viewer, saved_event
+        screen.w, screen.h, screen.mode = 1072, 1448, 0
+        if not ok then error(err, 0) end
+    end
+    local function turn(asked)
+        return function(_self, mode)
+            asked[#asked + 1] = mode
+            if (mode - screen.mode) % 2 == 1 then screen.w, screen.h = screen.h, screen.w end
+            screen.mode = mode
+        end
+    end
+
+    TestRunner:test("turnScreen: the screen turned through the book, then the page and the windows under it told", function()
+        local asked = {}
+        turned({ view = { onSetRotationMode = turn(asked) } }, 1, function(handled, told)
+            TestRunner:assertEqual(handled, true)
+            TestRunner:assertEqual(asked[1], 1, "the reader's view turns the screen")
+            TestRunner:assertEqual(told, "page 1448, grid ScreenResize 1448, places ScreenResize 1448")
+        end)
+        -- the file browser underneath turns it itself
+        asked = {}
+        turned({ onSetRotationMode = turn(asked) }, 3, function(_handled, told)
+            TestRunner:assertEqual(asked[1], 3)
+            TestRunner:assertEqual(told, "page 1448, grid ScreenResize 1448, places ScreenResize 1448")
+        end)
+    end)
+    TestRunner:test("turnScreen: a half turn, the turn the screen has, and no app underneath: nothing is laid out again", function()
+        local asked = {}
+        turned({ view = { onSetRotationMode = turn(asked) } }, 2, function(handled, told)
+            TestRunner:assertEqual(asked[1], 2, "upside down: turned")
+            TestRunner:assertEqual(told, "", "and the size is the same")
+            TestRunner:assertEqual(handled, true)
+        end)
+        asked = {}
+        for _idx, rotation in ipairs({ 0, false }) do
+            turned({ view = { onSetRotationMode = turn(asked) } }, rotation or nil, function(handled, told)
+                TestRunner:assertEqual(#asked, 0)
+                TestRunner:assertEqual(told, "")
+                TestRunner:assertEqual(handled, true)
+            end)
+        end
+        turned(nil, 1, function(handled, told)
+            TestRunner:assertEqual(told, "")
+            TestRunner:assertEqual(handled, true)
+        end)
+    end)
+end
 
 -- Every page of the plugin, read from the source
 

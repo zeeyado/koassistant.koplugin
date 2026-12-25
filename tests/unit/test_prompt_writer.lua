@@ -221,6 +221,28 @@ TestRunner:test("styleRule: Storyboard's line for the writer, whatever the look;
     TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "map" }), nil)
     TestRunner:assertEquals(PromptWriter.styleRule({ image_gen_layout = "scene" }), nil)
 end)
+TestRunner:test("recordedLook: the words a picture's record keeps, said as the pickers say them (B881)", function()
+    -- every style and layout by the words a prompt really carries
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        for _idx2, s in ipairs(PromptWriter.STYLES) do
+            local style = PromptWriter.styleText({ image_gen_style = s.value, image_gen_layout = l.value })
+            -- (a layout says it alone when the style is the default or None)
+            local expected = s.text
+            if l.prompt then
+                expected = l.text .. ((s.value == PromptWriter.DEFAULT_STYLE or s.value == "none") and "" or ", " .. s.text)
+            elseif s.value == "none" then
+                expected = nil
+            end
+            TestRunner:assertEquals(PromptWriter.recordedLook(style), expected, l.value .. " + " .. s.value)
+        end
+    end
+    local typed = PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = "stained glass" })
+    TestRunner:assertEquals(PromptWriter.recordedLook(typed), "stained glass", "a typed one as it was typed")
+    typed = PromptWriter.styleText({ image_gen_style = "custom", image_gen_style_custom = "stained glass", image_gen_layout = "storyboard" })
+    TestRunner:assertEquals(PromptWriter.recordedLook(typed), "Storyboard, stained glass")
+    TestRunner:assertEquals(PromptWriter.recordedLook(nil), nil, "none on record")
+    TestRunner:assertEquals(PromptWriter.recordedLook(""), nil, "drawn under None")
+end)
 TestRunner:test("lookLabel: the style, with the layout in front where it is not One scene", function()
     TestRunner:assertEquals(PromptWriter.lookLabel({}), "Book illustration")
     TestRunner:assertEquals(PromptWriter.lookLabel({ image_gen_style = "ink" }), "Ink drawing")

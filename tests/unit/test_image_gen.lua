@@ -1586,7 +1586,7 @@ local function runAll()
         local ok, err = pcall(withApikeys, { openai = "sk-real-key" }, function()
             ImageGenerator._regenerateImpl({ name = "2026-10-15 00.10.50 lighthouse keeper (2).jpg",
                 entry = { prompt = "A lamp.", provenance = "Prompt written by W.", kinds = {},
-                    book_file = "/books/b.epub", book_title = "B" },
+                    book_file = "/books/b.epub", book_title = "B", place = { share = 0.43 } },
                 prompt = "A lamp at night.", edited = true }, config({ image_gen_provider = "openai" }), mockSettings({}))
         end)
         ImageGenerator._run = real_run
@@ -1595,6 +1595,7 @@ local function runAll()
         TestRunner:assertEquals(ImageGenerator.regeneratedProvenance(got.fixed_head, nil, got.fixed_source),
             "Drawn from your edit of an earlier picture's prompt. Prompt written by W.")
         TestRunner:assertEquals(got.book_info.file, "/books/b.epub")
+        TestRunner:assertEquals(got.place.share, 0.43, "and its place in the book: what it is of has not changed (B881)")
         TestRunner:assertEquals(got.description, "lighthouse keeper", "recorded before S7: the subject from its name")
         TestRunner:assertEquals(got.writer_on, false)
         TestRunner:assertEquals(list(got.kinds), "")
@@ -1660,6 +1661,52 @@ local function runAll()
             TestRunner:assertEquals(index["c.png"].written, false)
             TestRunner:assertEquals(ImageGenerator.promptWritten(index["c.png"]), false, "not taken for a written one")
             TestRunner:assertEquals(ImageGenerator.recordedStyle(index["c.png"]), "", "drawn under Style None")
+        end)
+    end)
+    TestRunner:test("placeOf (B881): where the passage begins, else the page the reader is on; of the open book alone", function()
+        local epub = { file = "/b/one.epub", info = { number_of_pages = 200 },
+            getPageFromXPointer = function(_self, xp) return ({ ["/body/p[7].0"] = 86, ["/body/p[2].0"] = 10 })[xp] end,
+            getXPointer = function() return "/body/p[2].0" end,
+            getCurrentPage = function() return 10 end,
+            getPageXPointer = function(_self, page) return "/page" .. page end }
+        local ui = { document = epub, view = { state = { page = 10 } } }
+        local place = ImageGenerator.placeOf(ui, "/b/one.epub", "/body/p[7].0")
+        TestRunner:assertEquals(place.share, 0.43)
+        TestRunner:assertEquals(place.xpointer, "/body/p[7].0", "where the passage begins, not where its page does")
+        TestRunner:assertEquals(place.page, nil, "a reflowable book's pages change with its font size")
+        place = ImageGenerator.placeOf(ui, "/b/one.epub")
+        TestRunner:assertEquals(place.share, 0.05, "no passage: the reader's own page")
+        TestRunner:assertEquals(place.xpointer, "/page10")
+        TestRunner:assertEquals(ImageGenerator.placeOf(ui, "/b/two.epub", "/body/p[7].0"), nil, "another book's: nobody can say")
+        TestRunner:assertEquals(ImageGenerator.placeOf(ui, nil), nil, "no book")
+        TestRunner:assertEquals(ImageGenerator.placeOf(nil, "/b/one.epub"), nil, "none open")
+        -- a book with pages of its own: its selection holds a page
+        local pdf = { file = "/b/three.pdf", info = { number_of_pages = 50, has_pages = true } }
+        ui = { document = pdf, view = { state = { page = 4 } } }
+        place = ImageGenerator.placeOf(ui, "/b/three.pdf", { page = 20, x = 1, y = 2 })
+        TestRunner:assertEquals(place.share, 0.4)
+        TestRunner:assertEquals(place.page, 20)
+        TestRunner:assertEquals(place.xpointer, nil)
+        TestRunner:assertEquals(ImageGenerator.placeOf(ui, "/b/three.pdf").page, 4)
+        -- a document that fails costs the picture nothing but its place
+        epub.getPageFromXPointer = function() error("no such place") end
+        TestRunner:assertEquals(ImageGenerator.placeOf({ document = epub, view = { state = { page = 10 } } }, "/b/one.epub", "/x"), nil)
+    end)
+    TestRunner:test("recordImage keeps the picture's place, nothing that is not one", function()
+        withImageIndex(function()
+            local book = { file = "/b/one.epub", title = "One" }
+            ImageGenerator.recordImage("a.png", book, "p", nil, { place = { share = 0.43, xpointer = "/body/p[7].0", note = "x" } })
+            ImageGenerator.recordImage("b.png", book, "p", nil, { place = { share = 0.4, page = 20 } })
+            ImageGenerator.recordImage("c.png", book, "p", nil, { place = { xpointer = "/body" } })
+            ImageGenerator.recordImage("d.png", book, "p", nil, { place = "0.4" })
+            local index = ImageGenerator.readIndex()
+            TestRunner:assertEquals(index["a.png"].place.share, 0.43)
+            TestRunner:assertEquals(index["a.png"].place.xpointer, "/body/p[7].0")
+            TestRunner:assertEquals(index["a.png"].place.note, nil)
+            TestRunner:assertEquals(index["b.png"].place.page, 20)
+            TestRunner:assertEquals(index["b.png"].place.xpointer, nil)
+            TestRunner:assertEquals(index["c.png"].place, nil, "no share: nowhere")
+            TestRunner:assertEquals(index["d.png"].place, nil)
         end)
     end)
     TestRunner:test("Regenerate in another style: a plain prompt's sentence swapped, no request; under None as it stands", function()
@@ -1891,6 +1938,31 @@ local function runAll()
         TestRunner:assertEquals(B.holdText({ prompt = "P", provenance = "Written by W.", provider = "openai", model = "m1" }),
             "Drawn by OpenAI / m1.\nWritten by W.\n\nP")
         TestRunner:assertEquals(B.holdText({ prompt = "P" }), "P", "before S7: the prompt alone")
+    end)
+
+    TestRunner:test("said (B881): what a picture is of, the line under it, and what the triangle opens", function()
+        local B = loadBrowser()
+        local said = B.said({ label = "Mara untied", entry = { description = " Mara untied\n the dinghy. ", prompt = "A girl in a boat.",
+            provenance = "Prompt written by m.", place = { share = 0.4349 }, style = "a woodcut print",
+            book_title = "The Lamp at Black Rocks, an Account in Four Parts" } })
+        TestRunner:assertEquals(said.title, "Mara untied the dinghy.", "on one line")
+        TestRunner:assertEquals(said.passage, "Mara untied\n the dinghy.", "as the book has it")
+        TestRunner:assertEquals(said.line, "43% · Woodcut")
+        TestRunner:assertEquals(said.more, "Prompt written by m.\n\nA girl in a boat.")
+        -- in a set of several books' the book comes first, short enough for the rest to be read
+        said = B.said({ label = "x", entry = { place = { share = 0.4349 }, style = "a woodcut print",
+            book_title = "The Lamp at Black Rocks, an Account in Four Parts" } }, true)
+        TestRunner:assertEquals(said.line, "The Lamp at Black Rocks, an Ac… · 43% · Woodcut")
+        TestRunner:assertEquals(said.title, "x", "no passage on record: the file's own words")
+        TestRunner:assertEquals(said.more, nil, "no prompt on record: no triangle")
+        -- a picture with no record at all
+        said = B.said({ label = "2026-08-01 An owl" })
+        TestRunner:assertEquals(said.title, "2026-08-01 An owl")
+        TestRunner:assertEquals(said.line, nil)
+        -- the record holds a passage's first 300 bytes, and a long prompt is behind Info
+        said = B.said({ label = "x", entry = { description = string.rep("a", 300), prompt = string.rep("b", 900) } })
+        TestRunner:assertEquals(said.passage, string.rep("a", 300) .. "…")
+        TestRunner:assertEquals(#said.more, 400 + #"…")
     end)
 
     print("  [The picture popup (S9, B537)]")
@@ -6091,7 +6163,7 @@ local function runAll()
                 local UIManager = require("ui/uimanager")
                 local Device = require("device")
                 local saved = { confirm = package.loaded["ui/widget/confirmbox"],
-                    viewer = package.loaded["ui/widget/imageviewer"],
+                    browser = package.loaded["koassistant.images.image_browser"],
                     instance = BackgroundTasks.pluginInstance, wifi = Device.hasWifiManager,
                     terminate = require("ffi/util").terminateSubProcess }
                 local function class(kind)
@@ -6102,7 +6174,10 @@ local function runAll()
                     end }
                 end
                 package.loaded["ui/widget/confirmbox"] = class("confirm")
-                package.loaded["ui/widget/imageviewer"] = class("viewer")
+                -- a finished picture opens in the gallery's view (B881)
+                package.loaded["koassistant.images.image_browser"] = { showNew = function(name, on_close, image)
+                    cap.shown[#cap.shown + 1] = { kind = "viewer", name = name, onClose = on_close, image = image }
+                end }
                 cap.status = {}
                 package.loaded["koassistant.request.stream_handler"].showToolStatusDialog = function(o)
                     cap.windows = cap.windows + 1
@@ -6149,7 +6224,8 @@ local function runAll()
                 BackgroundTasks._reset()
                 BackgroundTasks.pluginInstance, Device.hasWifiManager = saved.instance, saved.wifi
                 require("ffi/util").terminateSubProcess = saved.terminate
-                package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/imageviewer"] = saved.confirm, saved.viewer
+                package.loaded["ui/widget/confirmbox"] = saved.confirm
+                package.loaded["koassistant.images.image_browser"] = saved.browser
                 if not ok then error(err, 0) end
             end)
         end
@@ -6201,9 +6277,10 @@ local function runAll()
                     ask.ok_callback()
                     local viewer = cap.last("viewer")
                     TestRunner:assert(viewer, "View opens it")
-                    TestRunner:assertEquals(viewer.file, "/tmp/koreader/picture.jpg", "from its file: nothing decoded was held")
+                    TestRunner:assertEquals(viewer.name, "picture.jpg", "by its file's name")
+                    TestRunner:assertEquals(viewer.image, nil, "nothing decoded was held")
                     TestRunner:assertEquals(BackgroundTasks.any(), false, "an opened picture leaves the list")
-                    viewer.onClose(viewer)
+                    viewer.onClose()
                     TestRunner:assertEquals(closed_viewer, 1, "the caller hears of the viewer's close")
                 end)
             end)
@@ -6261,7 +6338,7 @@ local function runAll()
                     TestRunner:assertEquals(heard, 1, "a gallery that waits for the new picture reloads")
                     TestRunner:assertEquals(cap.rows(), "Picture: Mara ran. [View]")
                     BackgroundTasks.rows()[1].task:open()
-                    TestRunner:assertEquals(cap.last("viewer").file, "/tmp/koreader/picture.jpg", "View from the list opens it")
+                    TestRunner:assertEquals(cap.last("viewer").name, "picture.jpg", "View from the list opens it")
                 end)
             end)
         end)
@@ -6291,7 +6368,7 @@ local function runAll()
                     start()
                     cap.status[1].opts.on_background()
                     cap.step()
-                    package.loaded["ui/widget/imageviewer"].new = function() error("no viewer today") end
+                    package.loaded["koassistant.images.image_browser"].showNew = function() error("no viewer today") end
                     local ok = pcall(cap.last("confirm").ok_callback)
                     TestRunner:assert(ok, "the error does not reach KOReader's event loop")
                     local text = cap.shown[#cap.shown].text or ""
@@ -6314,12 +6391,11 @@ local function runAll()
                             cap.last("confirm").ok_callback()
                             local viewer = cap.last("viewer")
                             TestRunner:assertEquals(viewer.image, nil, "never handed on once freed")
-                            TestRunner:assertEquals(viewer.file, "/tmp/koreader/picture.jpg", "the viewer reads the file")
+                            TestRunner:assertEquals(viewer.name, "picture.jpg", "the view reads the file")
                         else
                             local viewer = cap.last("viewer")
-                            TestRunner:assertEquals(freed, 0, "the viewer frees it on close")
+                            TestRunner:assertEquals(freed, 0, "the view frees it")
                             TestRunner:assertEquals(viewer.image, bb, "the decode is shown, as before")
-                            TestRunner:assertEquals(viewer.file, nil)
                         end
                     end)
                 end
@@ -6656,7 +6732,7 @@ local function runAll()
                         TestRunner:assertEquals(cap.rows(), "Picture: one [Stop]; Picture: two [View]",
                             "the first is still on its way")
                         cap.last("confirm").ok_callback()
-                        TestRunner:assertEquals(cap.last("viewer").file, "/tmp/koreader/two.jpg", "View opens its own picture")
+                        TestRunner:assertEquals(cap.last("viewer").name, "two.jpg", "View opens its own picture")
                         TestRunner:assertEquals(cap.rows(), "Picture: one [Stop]")
                         -- stopping the first: nothing of it is saved, and the second's picture stays
                         BackgroundTasks.show()

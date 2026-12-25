@@ -6634,6 +6634,15 @@ function AskGPT:showTranslateWindowButtons(touchmenu_instance)
   end)
 end
 
+-- The buttons under a generated image on the whole screen
+-- (features.image_window_buttons)
+function AskGPT:showImageWindowButtons(touchmenu_instance)
+  local prompts_manager = PromptsManager:new(self)
+  prompts_manager:showWindowButtonsManager("image", function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 -- The buttons under an entry of KOReader's dictionary in the Minimal Popup
 -- (features.dict_popup_buttons; the row is there where features.dict_popup_row
 -- is on, which the list's own screen switches too)

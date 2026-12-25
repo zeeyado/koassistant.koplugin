@@ -154,7 +154,7 @@ function NotebookManager:showNotebookBrowser(opts)
         onScreenResize = FullPage.onScreenResize,
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
-            self_ref:showBrowserMenuOptions(opts)
+            self_ref:showBrowserMenuOptions()
         end,
         -- Override onMenuSelect to prevent close_callback from firing on item tap.
         -- Without this, clicking an item clears current_menu, making the hamburger
@@ -337,57 +337,21 @@ function NotebookManager:showKeptNotebookOptions(kept, opts)
     UIManager:show(dialog)
 end
 
---- Show hamburger menu with cross-browser navigation
---- @param opts table|nil Config passed through for refresh
-function NotebookManager:showBrowserMenuOptions(opts)
-    local self_ref = self
-    local dialog
-
-    local function navClose()
-        UIManager:close(dialog)
-        if self_ref._current_options_dialog then
-            UIManager:close(self_ref._current_options_dialog)
-            self_ref._current_options_dialog = nil
+--- The ☰ menu of the notebooks list: the rows that lead to the plugin's other
+--- lists (IconMenu.places)
+function NotebookManager:showBrowserMenuOptions()
+    local IconMenu = require("koassistant.ui.icon_menu")
+    local plugin = self:getAskGPTInstance()
+    local rows = IconMenu.places("notebooks", plugin, function()
+        if self._current_options_dialog then
+            UIManager:close(self._current_options_dialog)
+            self._current_options_dialog = nil
         end
-        local menu_to_close = self_ref.current_menu
-        self_ref.current_menu = nil
-        return menu_to_close
-    end
-
-    dialog = ButtonDialog:new{
-        -- (the rows, then the way to the settings: every full page's menu ends with it)
-        buttons = require("koassistant.ui.icon_menu").withSettings({
-            -- Uniform browser carousel (maintainer 2026-08-13): same three rows
-            -- in the same order everywhere — " →" leaves this browser, the
-            -- grayed row is the current one
-            {{ text = _("Chat History") .. " →", align = "left", callback = function()
-                local mc = navClose()
-                UIManager:nextTick(function()
-                    if mc then UIManager:close(mc) end
-                    local AskGPT = self_ref:getAskGPTInstance()
-                    -- all_books: this browser is a cross-book surface, so the
-                    -- swap lands on the top level — without it, an open book
-                    -- jumped the swap into that book's chats (device 2026-08-17)
-                    if AskGPT then AskGPT:showChatHistory({ all_books = true }) end
-                end)
-            end }},
-            {{ text = _("Notebooks"), align = "left", enabled = false,
-               callback = function() end }},
-            {{ text = _("Artifacts") .. " →", align = "left", callback = function()
-                local mc = navClose()
-                UIManager:nextTick(function()
-                    if mc then UIManager:close(mc) end
-                    local AskGPT = self_ref:getAskGPTInstance()
-                    if AskGPT then AskGPT:showArtifactBrowser() end
-                end)
-            end }},
-        }, self_ref:getAskGPTInstance(), function() UIManager:close(dialog) end),
-        shrink_unneeded_width = true,
-        anchor = function()
-            return self_ref.current_menu.title_bar.left_button.image.dimen, true
-        end,
-    }
-    UIManager:show(dialog)
+        local page = self.current_menu
+        self.current_menu = nil
+        if page then UIManager:close(page) end
+    end)
+    IconMenu.show(self.current_menu, rows, plugin)
 end
 
 --- Get AskGPT plugin instance

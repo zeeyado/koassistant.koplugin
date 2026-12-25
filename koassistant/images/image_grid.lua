@@ -282,6 +282,10 @@ function ImageGrid:onScreenResize()
     self:refresh()
 end
 
+function ImageGrid:onSetRotationMode(rotation)
+    return require("koassistant.ui.full_page").turnScreen(self, rotation)
+end
+
 -- Pictures want a dithered refresh on e-ink
 function ImageGrid:refresh()
     UIManager:setDirty(self, function()

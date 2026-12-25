@@ -2,8 +2,8 @@
 KOAssistant Image Generator
 
 Generates an image from a text description using the currently configured
-AI provider's image-generation endpoint and displays the result in
-KOReader's full-screen ImageViewer.
+AI provider's image-generation endpoint and shows the result on the whole
+screen, in the gallery's view (koassistant/images/image_view.lua).
 
 Currently supported providers and their image-generation endpoints:
   • openai     → https://api.openai.com/v1/images/generations   (gpt-image family)
@@ -1047,7 +1047,7 @@ end
 --- asked for; no detail for a model that takes none), screen ({ w, h }:
 --- what Fit my screen fitted) and caps (catalogCaps: what an OpenRouter model
 --- picked from the catalog takes), so that Regenerate can draw it as it was
---- made (B880) }.
+--- made (B880); place (where in its book it belongs, placeOf) }.
 function ImageGenerator.recordImage(filename, book_info, prompt, provenance, meta)
     meta = meta or {}
     local index = ImageGenerator.readIndex()
@@ -1059,6 +1059,8 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
     -- prompt's last line, which a plain prompt has too)
     local written
     if type(meta.written) == "boolean" then written = meta.written end
+    local place = type(meta.place) == "table" and meta.place or {}
+    local share = tonumber(place.share)
     index[filename] = {
         book_file = book_info and book_info.file or nil,
         book_title = book_info and book_info.file and book_info.title or nil,
@@ -1080,9 +1082,43 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
         -- B486: the X-Ray entries the picture shows, by name (the entry drawn,
         -- or the ones the passage, the note and the reader's picks name)
         entries = type(meta.entries) == "table" and #meta.entries > 0 and meta.entries or nil,
+        place = share and { share = share, page = tonumber(place.page),
+            xpointer = type(place.xpointer) == "string" and place.xpointer ~= "" and place.xpointer or nil } or nil,
         created = os.time(),
     }
     writeIndex(index)
+end
+
+--- Where in its book a picture belongs (B881: the gallery's order, and the
+--- line under a picture's title): where its passage begins, else the page the
+--- reader is on when they ask for it. Of the open book alone.
+--- @param ui table|nil KOReader's UI
+--- @param file string|nil the picture's book
+--- @param pos string|table|nil where the passage begins, as KOReader's
+---   selection has it (a place in the text, or { page } in a PDF)
+--- @return table|nil { share = how far into the book, 0 to 1; xpointer (a
+---   reflowable book) or page (a book with pages of its own) }
+function ImageGenerator.placeOf(ui, file, pos)
+    local document = ui and ui.document
+    if not (document and file and document.file == file) then return nil end
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    local ok, place = pcall(function()
+        local paged = document.info ~= nil and document.info.has_pages == true
+        local xpointer, page
+        if type(pos) == "string" and pos ~= "" and not paged then
+            xpointer, page = pos, document:getPageFromXPointer(pos)
+        elseif type(pos) == "table" then
+            page = tonumber(pos.page)
+        end
+        page = page or ContextExtractor.currentPage(ui)
+        if not page then return nil end
+        return {
+            share = math.floor(ContextExtractor.flowFraction(document, page) * 1e6 + 0.5) / 1e6,
+            xpointer = not paged and (xpointer or ContextExtractor.pageXPointer(document, page)) or nil,
+            page = paged and page or nil,
+        }
+    end)
+    return ok and place or nil
 end
 
 -- The frame around a passage or an X-Ray entry until v0.26.0, as recorded
@@ -1655,8 +1691,9 @@ function ImageGenerator.saveImage(image_data, description, book_info, full_promp
     return path, bb
 end
 
---- Save the generated image (saveImage) and show it in KOReader's
---- ImageViewer. `image_data` is the raw PNG/JPEG/WebP binary string.
+--- Save the generated image (saveImage) and show it on the whole screen, its
+--- book's others behind it (ImageBrowser.showNew). `image_data` is the raw
+--- PNG/JPEG/WebP binary string.
 --- `book_info` = optional { file, title } → recorded in the images index.
 --- full_prompt (optional): the exact prompt sent to the API (context-framed);
 --- recorded in the index so the gallery's "Show full prompt" shows the truth.
@@ -1668,8 +1705,6 @@ end
 --- is saved and the task tells them (a question, or a notice), and it opens
 --- when they ask for it.
 local function showImage(image_data, description, on_close, book_info, full_prompt, provenance, meta, on_saved, task)
-    local UIManager  = require("ui/uimanager")
-
     local path, bb = ImageGenerator.saveImage(image_data, description, book_info, full_prompt, provenance, meta)
     if not path then
         local message = _("Failed to save generated image to disk.")
@@ -1687,58 +1722,11 @@ local function showImage(image_data, description, on_close, book_info, full_prom
         if not ok_s then logger.warn("KOAssistant: after saving an image:", err_s) end
     end
 
-    -- Try to load KOReader's ImageViewer
-    local ok, ImageViewer = pcall(require, "ui/widget/imageviewer")
-    if not ok then
-        -- Older KOReader builds may not have ImageViewer — offer a save notice
-        if bb then bb:free() end
-        if task then task:leave() end
-        showNotice(T(_("Image saved to:\n%1"), path), task ~= nil)
-        if on_close then on_close() end
-        return
-    end
-
-    local title_text = _("Generated image")
-    if description then
-        title_text = description
-        if #title_text > 60 then
-            -- Byte-truncate, then drop a possibly split trailing UTF-8 sequence
-            title_text = require("util").fixUtf8(title_text:sub(1, 60), "") .. "…"
-        end
-    end
-
-    -- Framed prompt rides as the native ImageViewer caption (triangle icon in
-    -- the title bar toggles it; starts hidden). Truncated — a full multi-side
-    -- frame as a title-bar subtitle would squeeze the image out; the complete
-    -- prompt is a gallery hold away. Skipped when unframed (= title already).
-    local caption
-    if (full_prompt and full_prompt ~= description) or provenance then
-        caption = ImageGenerator.promptShown(full_prompt or description, provenance)
-        if #caption > 400 then
-            caption = require("util").fixUtf8(caption:sub(1, 400), "") .. "…"
-        end
-    end
-    -- the picture decoded once for its thumbnail is the one shown (the
-    -- viewer frees it on close); the file when it did not decode here
+    -- the picture decoded once for its thumbnail is the one shown (the view
+    -- frees it); its file when it did not decode here
+    local name = path:match("([^/]+)$")
     local function view()
-        local viewer = ImageViewer:new{
-            file = (not bb) and path or nil,
-            image = bb,
-            image_disposable = true,
-            with_title_bar = true,
-            title_text = title_text,
-            caption = caption,
-            caption_visible = false,
-            is_doc_page = false,
-        }
-        if on_close then
-            local orig_onClose = viewer.onClose
-            viewer.onClose = function(self_v, ...)
-                if orig_onClose then orig_onClose(self_v, ...) end
-                on_close()
-            end
-        end
-        UIManager:show(viewer)
+        require("koassistant.images.image_browser").showNew(name, on_close, bb)
     end
     if task then
         -- Nothing decoded is held while the picture waits to be opened (it
@@ -1747,7 +1735,7 @@ local function showImage(image_data, description, on_close, book_info, full_prom
         if bb then bb:free() end
         bb = nil
         task:ready({
-            key = path:match("([^/]+)$"),
+            key = name,
             view = function()
                 -- a button's callback is outside the run's guard
                 local ok_v, err_v = pcall(view)
@@ -3462,6 +3450,8 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
             kinds = kinds,
             about = type(entry.entries) == "table" and entry.entries or nil,
             screen = fitted,
+            -- (what a picture is of does not change when it is drawn again)
+            place = entry.place,
         }
         if #kinds == 0 then
             ImageGenerator._run(st)
@@ -3771,6 +3761,7 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
         writer_provider = writer_provider, writer_model = writer_model, recipients = recipients,
         entries = entries, stored = stored, window = window, path = path, about = about, looks = looks,
         attached = attached, judged_by = judged_by, passage_kinds = passage_kinds, fill = fill,
+        place = ImageGenerator.placeOf(opts.ui, path, opts.passage_at),
     }
     local start = search and ImageGenerator._findScene or ImageGenerator._run
     if #kinds == 0 and #attached == 0 then
@@ -4482,7 +4473,7 @@ function ImageGenerator._run(st)
             entries = st.about, provider_name = endpoint.open and provider_name or nil,
             shape = shape, screen = shape == "fit" and screen or nil,
             detail = ImageGenerator.pictureFacts(provider, resolved_model, features).detail and detail or nil,
-            caps = ImageGenerator.catalogCaps(provider, resolved_model, features) }
+            caps = ImageGenerator.catalogCaps(provider, resolved_model, features), place = st.place }
         -- The answer in hand: the picture is decoded, saved and shown on the UI
         -- thread, a few seconds on a slow reader while the clock cannot tick,
         -- so the window says so first

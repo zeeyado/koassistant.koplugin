@@ -36,4 +36,35 @@ S.settle()
 S.wiki("picture-own-words-popup.png")
 S.closeAll()
 
+-- The gallery, and one of its pictures on the whole screen (B881): with the
+-- pictures of the folder KOA_PICS names, whose pictures.lua says what each is of
+local pics = os.getenv("KOA_PICS")
+if pics then
+    local ImageGenerator = require("koassistant.images.image_generator")
+    local lfs = require("libs/libkoreader-lfs")
+    local set = dofile(pics .. "/pictures.lua")
+    local shown
+    for i, pic in ipairs(set) do
+        local f = assert(io.open(pics .. "/" .. pic.file, "rb"))
+        local bytes = f:read("*a")
+        f:close()
+        local path, bb = ImageGenerator.saveImage(bytes, pic.subject, { file = ui.document.file, title = set.book }, pic.prompt,
+            nil, { provider = pic.provider, model = pic.model, style = pic.style, place = { share = pic.share } })
+        lfs.touch(path, 1700000000 + i * 60)
+        if bb then bb:free() end
+        if pic.file == set.view then shown = path:match("([^/]+)$") end
+    end
+    S.plugin:showImageBrowser()
+    S.settle()
+    local grid = S.top()
+    S.wiki("generated-images-gallery.png")
+    for _idx, item in ipairs(grid.items) do
+        if item.name == shown then grid.on_tap(item) end
+    end
+    S.settle()
+    S.note("on the whole screen:", S.top().title_bar.title, "|", S.top().title_bar.subtitle)
+    S.wiki("generated-image-view.png")
+    S.closeAll()
+end
+
 S.finish()

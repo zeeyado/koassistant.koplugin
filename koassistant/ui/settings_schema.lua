@@ -3451,6 +3451,19 @@ local SettingsSchema = {
                     help_text = _("The buttons under a translation in its own window: tick the ones you want on the row and move them into your order. As shipped: → Chat (With AI after Google Translate), Copy, Save to Note, Show Original, the arrows to the first and the last page, More… and Close. What is not ticked, or does not fit on the row, is under More… in the window: Language, for one. Markdown or plain text, and Show Original, are in its gear menu, on the row or not. This list is also in that gear menu, and a long press on More… opens it. A translation in the Minimal Popup has no buttons: a tap inside it opens this window."),
                 },
                 {
+                    -- A generated image on the whole screen (B881)
+                    id = "image_window_buttons",
+                    type = "action",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        return T(_("Image Window Buttons: %1"),
+                            #require("koassistant.ui.window_buttons").picked("image", f))
+                    end,
+                    callback = "showImageWindowButtons",
+                    keep_menu_open = true,
+                    help_text = _("The buttons under a generated image on the whole screen: tick the ones you want on the row and move them into your order. As shipped: Original size, Rotate, Info (who drew it, its prompt, drawing it again), Delete, the arrows to the picture before it and the next one, and Close. What is not ticked, or does not fit on the row, is under More… there. A tap in the middle of the picture takes the title and the buttons away, and another brings them back."),
+                },
+                {
                     -- The row under an entry of KOReader's dictionary in the
                     -- Minimal Popup (B1009): one row, there where it is switched on
                     id = "dict_popup_buttons",
@@ -3474,7 +3487,7 @@ local SettingsSchema = {
                         { value = 1, text = _("One row, the rest under More…") },
                         { value = 2, text = _("Two rows") },
                     },
-                    help_text = _("How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. The Minimal Popup's buttons always have one row. Also at the foot of those three windows' lists above."),
+                    help_text = _("How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. A generated image and the Minimal Popup always have one row. Also at the foot of those three windows' lists above."),
                 },
                 {
                     id = "window_button_icons",
@@ -3482,7 +3495,7 @@ local SettingsSchema = {
                     text = _("Button Icons"),
                     path = "features.window_button_icons",
                     default = true,
-                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation and KOReader's dictionary in the Minimal Popup. The buttons are equally wide then, whatever your language; Reply, → Chat, MD ON and your AI action keep their words. Hold an icon to see its name, or the choices behind it; More… in a window and the lists above show each icon beside its name. Turn this off for words on every button. The window an answer arrives in always has words. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above."),
+                    help_text = _("Icons in place of words on the buttons of the chat window, a saved result, a translation, a generated image and KOReader's dictionary in the Minimal Popup. The buttons are equally wide then, whatever your language; Reply, → Chat, MD ON and your AI action keep their words. Hold an icon to see its name, or the choices behind it; More… in a window and the lists above show each icon beside its name. Turn this off for words on every button. The window an answer arrives in always has words. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above."),
                     separator = true,
                 },
                 -- (The old tail "Input dialog" header + gear-pointer info row is

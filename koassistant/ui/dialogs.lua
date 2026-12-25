@@ -14212,6 +14212,10 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
         local picture = pictureRun(ui, document_path, book_metadata, config, plugin, opts)
         local gen_opts = picture.gen
         gen_opts.window = window
+        -- where the passage begins: the picture's place in the book (B881). A
+        -- text from a window has none, and the picture is the reader's page's
+        local selection = config and config.features and config.features.selection_data
+        gen_opts.passage_at = type(selection) == "table" and selection.pos0 or nil
         -- (an X-Ray entry's text, from the window of its chat: no passage)
         gen_opts.xray_context = opts and opts.xray_context
         -- the reader's note: the input dialog's text, or the one typed in the popup

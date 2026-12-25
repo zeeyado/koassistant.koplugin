@@ -122,6 +122,100 @@ TestRunner:test("a menu a page builds by hand gets the same row: its own rows ke
     TestRunner:assertEqual(#alone, 1, "no plugin, nothing added")
 end)
 
+-- The lists that cross all books: each one's menu starts with the same four
+-- rows (B1059), and a list with nothing to show keeps the page under its message
+local function said(rows)
+    local out = {}
+    for i, row in ipairs(rows) do out[i] = row.enabled == false and "(" .. row.text .. ")" or row.text end
+    return table.concat(out, " / ")
+end
+
+TestRunner:test("the lists that cross all books lead to one another: the same rows, the open one greyed", function()
+    local ui = Recorder.install()
+    local IconMenu = require("koassistant.ui.icon_menu")
+    local ran, empty = {}, false
+    -- each list as it opens: a page with a title bar, or the message of an empty one
+    local function lists(what)
+        return function(_self, opts)
+            ran[#ran + 1] = what .. (opts and opts.all_books and " of every book" or "")
+            ui.UIManager:show(empty and { text = "Nothing yet." } or { title_bar = {}, name = what })
+        end
+    end
+    local plugin = { showChatHistory = lists("chats"), showNotebookBrowser = lists("notebooks"),
+        showArtifactBrowser = lists("artifacts"), showImageBrowser = lists("images") }
+    local page = { title_bar = {} }
+    local function close()
+        ran[#ran + 1] = "closed"
+        ui.UIManager:close(page)
+    end
+    local function did()
+        local out = table.concat(ran, ", ")
+        for i = #ran, 1, -1 do ran[i] = nil end
+        return out
+    end
+    local ok, err = pcall(function()
+        ui.UIManager:show(page)
+        local rows = IconMenu.places("notebooks", plugin, close)
+        TestRunner:assertEqual(said(rows), "Chat History → / (Notebooks) / Artifacts → / Generated Images →")
+        TestRunner:assertEqual(said(IconMenu.places("chats", plugin, close)),
+            "(Chat History) / Notebooks → / Artifacts → / Generated Images →")
+        TestRunner:assertEqual(said(IconMenu.places("artifacts", plugin, close)),
+            "Chat History → / Notebooks → / (Artifacts) / Generated Images →")
+        TestRunner:assertEqual(said(IconMenu.places("images", plugin, close)),
+            "Chat History → / Notebooks → / Artifacts → / (Generated Images)")
+        rows[1].callback()
+        TestRunner:assertEqual(did(), "chats of every book, closed", "the page closes once the other list is there")
+        TestRunner:assertEqual(ui:top().name, "chats", "which is on top")
+        rows[2].callback()
+        TestRunner:assertEqual(did(), "", "the row of the list that is open does nothing")
+        rows[3].callback()
+        rows[4].callback()
+        TestRunner:assertEqual(did(), "artifacts, closed, images, closed")
+        -- a list with nothing to show says so over the page
+        empty = true
+        for _idx, i in ipairs({ 1, 3, 4 }) do rows[i].callback() end
+        TestRunner:assertEqual(did(), "chats of every book, artifacts, images", "nothing was closed")
+        -- a page inside one of them has its own way to it, and closes itself
+        rows = IconMenu.places(nil, plugin, close, { chats = function() ran[#ran + 1] = "its own" end })
+        TestRunner:assertEqual(said(rows), "Chat History → / Notebooks → / Artifacts → / Generated Images →")
+        rows[1].callback()
+        TestRunner:assertEqual(did(), "its own")
+        -- no plugin at hand: a row does nothing, and nothing fails
+        rows = IconMenu.places("chats", nil, close)
+        rows[2].callback()
+        TestRunner:assertEqual(did(), "")
+    end)
+    ui:restore()
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("an empty row of a page's list is a double line", function()
+    local ui = Recorder.install()
+    local IconMenu = require("koassistant.ui.icon_menu")
+    local page = { title_bar = { left_button = { image = { dimen = { x = 0, y = 0, w = 40, h = 40 } } } } }
+    local dialog = IconMenu.show(page, { { text = "One", callback = function() end }, {},
+        { text = "Two", callback = function() end } })
+    ui:restore()
+    TestRunner:assertEqual(#dialog.buttons, 3)
+    TestRunner:assertEqual(#dialog.buttons[2], 0, "what KOReader draws as two lines")
+    TestRunner:assertEqual(dialog.buttons[3][1].text, "Two")
+end)
+
+-- The four lists take their first rows from there: a page that typed them
+-- itself would miss the next one
+TestRunner:test("the four lists' menus start with those rows", function()
+    for file, here in pairs({
+        ["koassistant/chat/chat_history_dialog.lua"] = 'IconMenu.places(here == "all" and "chats" or nil',
+        ["koassistant/chat/notebook_manager.lua"] = 'IconMenu.places("notebooks"',
+        ["koassistant/artifacts/artifact_browser.lua"] = 'IconMenu.places("artifacts"',
+        ["koassistant/images/image_browser.lua"] = 'IconMenu.places("images"',
+    }) do
+        local text = source(file)
+        TestRunner:assertTrue(text:find(here, 1, true) ~= nil, file .. ": " .. here)
+        TestRunner:assertEqual(text:find('_("Artifacts") .. " →"', 1, true), nil, file .. ": no rows of its own for them")
+    end
+end)
+
 -- A page whose title bar carries the ☰ icon opens rows, and rows hang from the
 -- icon: through IconMenu, or (the pages built before it) a dialog of their own
 -- that names an anchor. A page with the icon and neither is the fault this
@@ -137,7 +231,8 @@ TestRunner:test("every page with a ☰ icon opens its rows under the icon", func
         end
         if has_icon then
             pages = pages + 1
-            local hangs = text:find('icon_menu").show(', 1, true) or text:find("[%s%.]anchor%s*=%s*function")
+            local hangs = text:find('icon_menu").show(', 1, true) or text:find("[^%w]IconMenu%.show%(")
+                or text:find("[%s%.]anchor%s*=%s*function")
             if not hangs then floating[#floating + 1] = rel end
         end
     end
@@ -153,15 +248,16 @@ local FULL_PAGES = {
     { file = "koassistant/books/book_page.lua", menus = 1 },
     { file = "koassistant/books/group_page.lua", menus = 1 },       -- one builder, the hub's and the list's
     { file = "koassistant/xray/xray_browser.lua", menus = 1 },
-    { file = "koassistant/chat/chat_history_dialog.lua", menus = 5 },
+    { file = "koassistant/chat/chat_history_dialog.lua", menus = 2 },   -- one book's chats; one builder for the views across books
     { file = "koassistant/chat/notebook_manager.lua", menus = 1 },
     { file = "koassistant/artifacts/artifact_browser.lua", menus = 1 },
-    { file = "koassistant/images/image_browser.lua", menus = 1 },   -- one builder, the grid's and the list's
+    { file = "koassistant/images/image_browser.lua", menus = 2 },   -- one builder, the grid's and the list's; the list of places
 }
 
 TestRunner:test("every full page's menu ends with the way to the settings", function()
     for _i, page in ipairs(FULL_PAGES) do
-        local text = source(page.file)
+        -- (called through the module or through a local of its name)
+        local text = source(page.file):gsub("([^%w])IconMenu%.show%(", '%1require("koassistant.ui.icon_menu").show(')
         local n = 0
         for _ in text:gmatch('icon_menu"%)%.withSettings%(') do n = n + 1 end
         -- a menu shown through the helper hands it the plugin as the third argument:
