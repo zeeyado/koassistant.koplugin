@@ -860,10 +860,9 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     end
 
     -- Answer now (B547): the windows a reader waits in offer it for what they
-    -- typed (action == nil) and for the actions that take Quick. How well a
-    -- saved result (X-Ray, Summarize, …) is thought through is what it was made
-    -- for. Read by AnswerNow.offered at each send.
-    features._can_answer_now = action == nil or ActionServiceModule.takesQuick(action)
+    -- typed (action == nil) and for this action's answer, or not. Read by
+    -- AnswerNow.offered at each send.
+    features._can_answer_now = ActionServiceModule.canAnswerNow(action)
     -- Quick Answer preset: web search off for this request unless the preset
     -- component is disabled, the action forces web on (explicit action flag
     -- wins — matrix §10), or the chip was touched while Quick was on (the pin,
@@ -7891,10 +7890,10 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
                     lookups = n, trace = info.trace, whole_text = info.whole_text and true or nil,
                 }
             end
-            -- Answer now ended the search: the answer is asked for at once too.
-            -- One the book keeps is thought through as it is set to be
+            -- Answer now ended the search: the answer is asked for at once too,
+            -- unless it is one that cannot be (that one follows as it is set to be)
             local answer_now = info and info.answer_now
-            if answer_now and not require("koassistant.request.run_options").isModelOnly(action) then
+            if answer_now and ActionServiceModule.canAnswerNow(action) then
                 config.features._answering_now = true
             end
             local Notification = require("ui/widget/notification")

@@ -313,16 +313,21 @@ end)
 
 print("  [which answers have it]")
 
-TestRunner:test("what is typed, and the actions that take Quick", function()
+TestRunner:test("what is typed, and every action but the saved ones and those made to search the web", function()
     local h = Actions.highlight
     for _idx, case in ipairs({
         { "typed", nil, true },
         { "Explain", h.explain, true }, { "ELI5", h.eli5, true }, { "Elaborate", h.elaborate, true },
-        { "Connect", h.connect, false },
-        { "an action of the reader's", mineWith({ accept_quick_answer = false }), false },
+        { "Connect", h.connect, true }, { "Simplify", h.simplify, true },
+        { "Find Similar", Actions.book.similar_books, true }, { "Recommend", Actions.library.recommend_books, true },
+        { "an action of the reader's", mineWith({ accept_quick_answer = false }), true },
         { "one they let take Quick", MINE, true },
+        { "Fact Check", h.fact_check, false }, { "Current Context", h.current_context, false },
+        { "Reviews", Actions.book.book_reviews, false }, { "News Update", Actions.general.news_update, false },
+        { "one of the reader's that always searches", mineWith({ accept_quick_answer = false, enable_web_search = true }), false },
+        { "one that always searches and takes Quick", mineWith({ enable_web_search = true }), true },
         { "one that is saved, whatever it says", mineWith({ use_response_caching = true }), false },
-        { "an X-Ray", Actions.book.xray, false },
+        { "an X-Ray", Actions.book.xray, false }, { "AI Wiki, kept with the book", h.wiki, false },
     }) do
         local cfg = typed("anthropic", "claude-opus-5-6", {}, case[2])
         TestRunner:assertEqual(cfg.features._can_answer_now, case[3], case[1])
@@ -331,7 +336,7 @@ TestRunner:test("what is typed, and the actions that take Quick", function()
 end)
 
 TestRunner:test("every reply is typed, in the chat of an action that has none too", function()
-    local cfg = typed("anthropic", "claude-opus-5-6", {}, Actions.highlight.connect)
+    local cfg = typed("anthropic", "claude-opus-5-6", {}, Actions.highlight.fact_check)
     TestRunner:assertFalse(AnswerNow.offered(cfg, ASK), "its answer")
     TestRunner:assertTrue(AnswerNow.offered(cfg, {
         ASK[1], { role = "assistant", content = "It echoes the first chapter." }, { role = "user", content = "How?" },

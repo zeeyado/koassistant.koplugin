@@ -847,6 +847,7 @@ local function smartRetrievalFrom(gather, shown)
             gatherForAction = gather,
             actionTask = require("koassistant.tools.book_tool_runner").actionTask,
         },
+        ActionServiceModule = require("koassistant.prompts.action_service"),
         queryChatGPT = function() end,
         UIManager = { show = function(_self, w) shown[#shown + 1] = w.text end },
         InfoMessage = widget,
@@ -952,6 +953,8 @@ TestRunner:test("Answer now in that search: the answer after it is asked for at 
     TestRunner:assertEqual(searched(explain, 0), "nil | No lookups needed")
     TestRunner:assertEqual(searched({ text = "Summary", prompt = "x", use_response_caching = true }, 1, true),
         "nil | Searched the text: 1 lookup", "a result the book keeps is thought through as it is set to be")
+    TestRunner:assertEqual(searched({ text = "Fact Check", prompt = "x", enable_web_search = true }, 1, true),
+        "nil | Searched the text: 1 lookup", "one made to search the web goes on to do so")
 end)
 
 TestRunner:test("a run sent to the background in a book, then the book closed: it is announced by the settings as they are then", function()

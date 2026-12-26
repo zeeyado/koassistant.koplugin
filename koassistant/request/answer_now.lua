@@ -125,9 +125,9 @@ function AnswerNow.request(config, messages)
 end
 
 --- Which answers have the button: what the reader typed (every reply is), and
---- the actions that take Quick (the bake's `_can_answer_now`). Not an answer
---- that is saved as a result or read by the plugin: how well it is thought
---- through is what it was made for.
+--- an action's answer where ActionService.canAnswerNow says so (the bake's
+--- `_can_answer_now`). Not an answer that is saved as a result or read by the
+--- plugin: how well it is thought through is what it was made for.
 --- @param config table|nil the config of the send
 --- @param messages table|nil the chat's messages
 --- @return boolean

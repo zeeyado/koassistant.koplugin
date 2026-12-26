@@ -2581,6 +2581,20 @@ function ActionService.takesQuick(action)
         and not require("koassistant.request.run_options").isModelOnly(action)
 end
 
+--- Whether an action's answer can be asked for at once (Answer now, B547),
+--- without its thinking and its web search. Not one the book keeps: how well it
+--- is thought through is what it was made for. Not one whose own setting is to
+--- search the web (Fact Check, Current Context, News Update, Reviews): the
+--- search is what its answer is made of; an action that takes Quick can still.
+--- A question the reader typed (nil) can.
+--- @param action table|nil
+--- @return boolean
+function ActionService.canAnswerNow(action)
+    if action == nil or ActionService.takesQuick(action) then return true end
+    return action.enable_web_search ~= true
+        and not require("koassistant.request.run_options").isModelOnly(action)
+end
+
 --- Whether a run of an action is in Research Mode. THE rule of the request
 --- (Dialogs, handlePredefinedPrompt) and of the marks. In this order: the type
 --- set for X-Rays, for a run that builds one (Academic is the research one);
