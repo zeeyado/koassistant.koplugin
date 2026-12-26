@@ -11,6 +11,11 @@ that run's own configuration, `features._picture` (Pictures.passage reads it).
 The message builder puts the picture where the words would stand, and the
 dispatch asks what it asks for any run.
 
+What was picked is a passage of the book too: an answer about it is kept as a note on
+it, and "Highlight" makes a highlight of it (B1101). A picture has no words, so its
+highlight is called what was picked ("Word on page 14") until they are read for it
+(`readFor`).
+
 @module koassistant.ui.picture_menu
 ]]
 
@@ -468,13 +473,26 @@ local function openBook(ui)
     return ui and ui.document and ui.document.file or nil
 end
 
+-- What was picked as a passage for a highlight, or nil where there can be none: with its
+-- text (a book whose text flows has it), or its name in place of one, `unread` while that
+-- stands for words
+local function passageOf(pick)
+    local passage = pick.passage
+    if passage and not passage.text then
+        passage.text = PictureMenu.name(pick.record)
+        passage.unread = passage.pos0.picked == "words" or pick.record.unit == "formula" or nil
+    end
+    return passage
+end
+
 -- A run's own configuration: the reader's settings as they are now, nothing of
 -- the window or the selection before it, and the picture in place of a passage
 local function runConfig(plugin, pick)
     local config = require("koassistant.ui.chatgptviewer").selectionRunConfig(plugin)
     local features = config.features
     features._picture = { label = PictureMenu.label(pick.record), record = pick.record, page = pick.page,
-        place = pick.place, around = pick.around, path = openBook(plugin.ui) }
+        place = pick.place, around = pick.around, passage = pick.passage, path = openBook(plugin.ui) }
+    features.selection_data = passageOf(pick)
     -- (no chat's chips: this run starts a chat of its own)
     features._session_model, features._session_reasoning, features._session_quick_answer = nil, nil, nil
     features.compact_view, features.dictionary_view, features.minimal_buttons = nil, nil, nil
@@ -502,38 +520,94 @@ function PictureMenu.chat(plugin, pick)
     end)
 end
 
--- The picked word as text, for what looks words up and cannot see (KOReader's
--- dictionary, the X-Ray): one small request reads it, Read as Text's own on the word
--- in its lines. It asks what a run asks; a cancel ends there.
--- @param name string  what the reader tapped (the question names it)
--- @param done function(word)
-local function readWord(plugin, pick, name, done)
+-- What was picked as text, for what cannot see: one small request reads it, Read as
+-- Text's own (a word in its lines).
+-- @param spec table { text = what the reader tapped (the question names it), waiting =
+--   what the screen's corner says while it is read, nil = nothing is shown, to =
+--   { provider, model } that was shown the picture already: it goes there, and nothing
+--   is asked again; nil = where a run goes, asked as one asks }
+-- @param done function(answer, err)  not called where the reader said no
+local function read(plugin, pick, spec, done)
     require("ui/network/manager"):runWhenConnected(function()
         local action = {}
         for k, v in pairs(require("koassistant.prompts.actions").getById("read_as_text")) do action[k] = v end
-        action.text, action.waiting = name, _("Reading the word…")
-        action.whole_answer = true  -- (a cut answer's notice is no word to look up)
+        action.text, action.waiting, action.unseen = spec.text, spec.waiting, spec.waiting == nil
+        action.whole_answer = true  -- (a cut answer's notice is no word of the book)
         local config, label = runConfig(plugin, pick)
+        config.features._run_variant = spec.to
         if plugin:_checkRequirements(action) then return end
-        local Dialogs = require("koassistant.ui.dialogs")
-        Dialogs.executeActionForResult(action, label, plugin.ui, config, plugin, nil, function(answer, err)
-            local word = Pictures.asWord(answer)
-            if word then
-                done(word)
-            elseif answer then
-                UIManager:show(require("ui/widget/infomessage"):new{ text = _("The word could not be read."), timeout = 4 })
-            elseif not require("koassistant.core.constants").isUserCancel(err) then
-                Dialogs.showRequestError(_("Error: ") .. tostring(err))
-            end
-        end, true)
+        require("koassistant.ui.dialogs").executeActionForResult(action, label, plugin.ui, config, plugin, nil,
+            done, spec.to == nil)
     end)
 end
 
---- KOReader's own dictionary for a picked word.
+-- The picked word, for what looks words up: KOReader's dictionary, the X-Ray
+-- @param name string  what the reader tapped
+-- @param done function(word)
+local function readWord(plugin, pick, name, done)
+    read(plugin, pick, { text = name, waiting = _("Reading the word…") }, function(answer, err)
+        local word = Pictures.asWord(answer)
+        if word then
+            done(word)
+        elseif answer then
+            UIManager:show(require("ui/widget/infomessage"):new{ text = _("The word could not be read."), timeout = 4 })
+        elseif not require("koassistant.core.constants").isUserCancel(err) then
+            require("koassistant.ui.dialogs").showRequestError(_("Error: ") .. tostring(err))
+        end
+    end)
+end
+
+--- KOReader's own dictionary for a picked word. (Its window can keep what it finds as a
+--- note there.)
 function PictureMenu.dictionary(plugin, name, pick)
     readWord(plugin, pick, name, function(word)
-        require("koassistant.ui.chatgptviewer").lookupNative(word, plugin.ui)
+        local passage = passageOf(pick)
+        if passage and passage.unread then
+            passage.text, passage.unread = word, nil
+        end
+        require("koassistant.ui.chatgptviewer").lookupNative(word, plugin.ui, passage)
     end)
+end
+
+--- The words of a highlight that was picked as a picture: read for it, with nothing on
+--- the screen, unless it has some already. What was read of a word or a few is shown, so
+--- that a wrong letter is seen.
+--- @param pick table  PageCapture.take's, or a run's features._picture
+--- @param annotation table  KOReader's
+--- @param to table|nil  { provider, model } that was shown the picture already (`read`)
+function PictureMenu.readFor(plugin, pick, annotation, to)
+    local HighlightNote = require("koassistant.chat.highlight_note")
+    local name = PictureMenu.name(pick.record)
+    if not HighlightNote.isWordless(plugin.ui, annotation, name) then return end
+    -- (the chat may have gone on with a model that reads none)
+    if to and not reads(to.provider, to.model) then to = nil end
+    read(plugin, pick, { text = _("Highlight"), to = to }, function(answer, err)
+        local words = Pictures.asPassage(pick.record, answer)
+        local text
+        if words then
+            local given = HighlightNote.giveText(plugin.ui, annotation, words, name)
+            text = given and Pictures.isFewWords(pick.record) and T(_("Highlighted: %1"), words)
+        elseif HighlightNote.isWordless(plugin.ui, annotation, name)
+                and not require("koassistant.core.constants").isUserCancel(err) then
+            text = _("Highlighted, but the words could not be read")
+        end
+        if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 3 }) end
+    end)
+end
+
+--- What was picked as a highlight of the book, as KOReader's own Highlight makes one.
+function PictureMenu.highlight(plugin, pick)
+    local HighlightNote = require("koassistant.chat.highlight_note")
+    local made = HighlightNote.mark(plugin.ui, passageOf(pick))
+    local text
+    if not made then
+        text = _("Failed to create highlight")
+    elseif pick.passage.unread and HighlightNote.isWordless(plugin.ui, made.annotation, PictureMenu.name(pick.record)) then
+        return PictureMenu.readFor(plugin, pick, made.annotation)
+    elseif not made.created then
+        text = _("This passage is a highlight already")
+    end
+    if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 }) end
 end
 
 --- An action that looks the word up here and asks no model: the X-Ray's.
@@ -762,12 +836,17 @@ function PictureMenu.show(plugin, pick, picker)
         end
         local rows = {}
         for i = 1, #flat, 2 do rows[#rows + 1] = { flat[i], flat[i + 1] } end
+        local book = {}
+        if pick.passage then
+            book[1] = { text = _("Highlight"), callback = function() menu.use(PictureMenu.highlight, plugin, pick) end }
+        end
         if Pictures.isFewWords(record) then
             local name = _("Open KOReader's dictionary")
-            rows[#rows + 1] = { { text = name, callback = function()
+            book[#book + 1] = { text = name, callback = function()
                 menu.use(PictureMenu.dictionary, plugin, name, pick)
-            end } }
+            end }
         end
+        if book[1] then rows[#rows + 1] = book end
         for _idx, row in ipairs(picker.rows and picker:rows(menu) or {}) do rows[#rows + 1] = row end
         -- (under the double line: what changes this menu, not what runs)
         rows[#rows + 1] = {}

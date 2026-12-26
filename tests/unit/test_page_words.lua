@@ -2,7 +2,8 @@
 -- koassistant/ui/page_words.lua), on invented pages of print drawn here: what a word
 -- is in both directions, what a finger is on, how a pick is cut out and what in it is
 -- somebody else's, a frame drawn by hand brought to whole words, the lines around a
--- word, a formula, all from one word to another, paragraphs, columns, and what is no print. How
+-- word, a formula, all from one word to another, paragraphs, columns, and what is no print;
+-- where some words begin and end, and all of them as KOReader keeps a page's words. How
 -- well it reads real pages is measured elsewhere (docs/vision_plan.md 16).
 -- Pure. No API calls, no screen.
 
@@ -295,12 +296,18 @@ TestRunner:test("the word under it, or the nearest one within a fingertip", func
     TestRunner:assertEqual(at(200, 255), "none")
 end)
 
-TestRunner:test("print on a photograph is a bit of the picture, no word", function()
-    -- a dark square, and in it white rings, each with a dark bit the size of a letter
+-- Two lines, and under them a dark square with white rings in it, each around a dark bit
+-- the size of a letter
+local function withPhotograph()
     local drawn = PrintPage.new(420, 300)
     local rows = drawn:paragraph(20, 20, { { 4, 6, 3, 5, 2, 8, 3 }, { 5, 2, 7, 3, 6, 4, 4 } })
     drawn:fill(100, 100, 340, 280)
     for x = 160, 260, 12 do drawn:fill(x, 180, x + 9, 197, 0):fill(x + 2, 183, x + 7, 194) end
+    return drawn, rows
+end
+
+TestRunner:test("print on a photograph is a bit of the picture, no word", function()
+    local drawn, rows = withPhotograph()
     local page = PageWords.read(drawn)
     TestRunner:assertEqual(#page.lines, 3, "it looks like a line of letters")
     TestRunner:assertEqual(PageWords.at(page, 200 / drawn.w, 188 / drawn.h), nil)
@@ -715,6 +722,65 @@ TestRunner:test("from one column to the other: what stands in the rectangle betw
     local page = PageWords.read(drawn)
     local a, b = PageWords.at(page, middle(drawn, left[3][3])), PageWords.at(page, middle(drawn, right[4][1]))
     TestRunner:assertEqual(names(PageWords.between(page, a, b)), "3.3 3.4 13.1 4.4 14.1")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [what KOReader keeps of them]")
+
+TestRunner:test("where some words begin and end: in the first and in the last, as they are read", function()
+    -- which word each of the two places is in
+    local function ends(page, name, words)
+        local at = PageWords.ends(page, words)
+        TestRunner:assertEqual(#at, 2)
+        return name(assert(PageWords.at(page, at[1].x, at[1].y))) .. " to " .. name(assert(PageWords.at(page, at[2].x, at[2].y)))
+    end
+    local drawn, rows = book()
+    local name = naming(rows)
+    local page = PageWords.read(drawn)
+    local function word(i, k) return PageWords.at(page, middle(drawn, rows[i][k])) end
+    TestRunner:assertEqual(ends(page, name, { word(2, 3) }), "2.3 to 2.3", "one word")
+    TestRunner:assertEqual(ends(page, name, page.lines[2].words), "2.1 to 2.7", "a line")
+    TestRunner:assertEqual(ends(page, name, PageWords.between(page, word(2, 4), word(3, 2))), "2.4 to 3.2", "over the end of a line")
+    TestRunner:assertEqual(ends(page, name, PageWords.paragraph(word(2, 3).line)), "1.1 to 4.3", "a paragraph")
+    -- each stands on its letters, whatever hangs under them or rises over them
+    local at = PageWords.ends(page, { word(2, 3) })[1]
+    local b = rows[2][3]
+    TestRunner:assertTrue(at.x * 420 > b.l and at.x * 420 < b.r and at.y * 260 > 58 and at.y * 260 < 70, at.x * 420 .. "," .. at.y * 260)
+
+    -- read from the right: it begins at the right
+    drawn, rows = arabic()
+    name, page = naming(rows), PageWords.read(drawn)
+    TestRunner:assertEqual(ends(page, name, page.lines[2].words), "2.1 to 2.7", "a line")
+    TestRunner:assertEqual(ends(page, name, PageWords.between(page, word(1, 5), word(2, 2))), "1.5 to 2.2")
+    TestRunner:assertEqual(ends(page, name, PageWords.between(page, word(2, 2), word(1, 5))), "1.5 to 2.2", "whichever was touched first")
+end)
+
+TestRunner:test("a page's words as KOReader keeps them: its lines, each word in them as high as its line", function()
+    local drawn, rows = book()
+    local page = PageWords.read(drawn)
+    local lines = PageWords.boxes(page, 210, 130)     -- (the page is half as large as its picture)
+    TestRunner:assertEqual(#lines, #rows)
+    for i, line in ipairs(lines) do
+        TestRunner:assertEqual(#line, #rows[i], "line " .. i)
+        for k, w in ipairs(line) do
+            TestRunner:assertEqual(w.x0 .. " " .. w.x1, rows[i][k].l / 2 .. " " .. (rows[i][k].r + 1) / 2, i .. "." .. k)
+            TestRunner:assertEqual(w.y0 .. " " .. w.y1, line.y0 .. " " .. line.y1, "as high as the line")
+        end
+        TestRunner:assertTrue(line.x0 <= line[1].x0 and line.x1 >= line[#line].x1, "the line holds them")
+    end
+    -- from the left there too, where the print is read from the right: KOReader turns to it itself
+    drawn, rows = arabic()
+    lines = PageWords.boxes(PageWords.read(drawn), 420, 200)
+    TestRunner:assertEqual(#lines, #rows)
+    TestRunner:assertEqual(lines[3][1].x0, rows[3][#rows[3]].l)
+    for i, line in ipairs(lines) do
+        for k = 2, #line do TestRunner:assertTrue(line[k].x0 > line[k - 1].x1, i .. "." .. k) end
+    end
+    -- what is a bit of a photograph is no word, and a line of nothing else is no line
+    drawn, rows = withPhotograph()
+    page = PageWords.read(drawn)
+    TestRunner:assertEqual(#page.lines .. " " .. #PageWords.boxes(page, 420, 300), "3 " .. #rows)
+    TestRunner:assertEqual(#PageWords.boxes(PageWords.read(PrintPage.new(300, 200)), 300, 200), 0, "an empty page")
 end)
 
 return TestRunner:summary()

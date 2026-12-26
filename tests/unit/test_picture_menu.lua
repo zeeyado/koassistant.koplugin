@@ -13,6 +13,7 @@ pick to what is sent, with the dialogs recorded.
 - a run through the real dispatch: what is sent and what the chat records
 - a reply: a new picture, the one from earlier, one that is gone
 - the menu on a pick, where it stands, and the ways in
+- what was picked as a highlight of the book, and its words read for it (B1101)
 
 Run: lua tests/unit/test_picture_menu.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -1586,6 +1587,250 @@ TestRunner:test("KOReader's dictionary and the X-Ray get the word as text: one s
     Dialogs.executeActionForResult, Dialogs.executeDirectAction, ChatGPTViewer.lookupNative, plugin._checkRequirements,
         Dialogs.showRequestError = saved[1], saved[2], saved[3], saved[4], saved[5]
     if not ok then error(err, 0) end
+end)
+
+-- The open book's highlights as KOReader keeps them, and the requests that read words
+-- (each { action, label, config, on_result, asks }); `fn(list, reading, reader)`
+local function onHighlights(fn)
+    local util = require("util")
+    local saved = { ui.annotation, ui.highlight, rawget(util, "cleanupSelectedText"), Dialogs.executeActionForResult,
+        plugin._checkRequirements }
+    local list, reading, reader = {}, {}, {}
+    ui.annotation = { annotations = list, onAnnotationsModified = function() end }
+    ui.highlight = { clear = function() end, saveHighlight = function(self)
+        local sel = self.selected_text
+        if reader.fails then return nil end
+        list[#list + 1] = { drawer = sel.drawer or "lighten", text = sel.text, pos0 = sel.pos0, pos1 = sel.pos1, pboxes = sel.pboxes }
+        return #list
+    end }
+    util.cleanupSelectedText = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end
+    Dialogs.executeActionForResult = function(action, label, _ui, config, _plugin, _book, on_result, asks)
+        reading[#reading + 1] = { action = action, label = label, config = config, on_result = on_result, asks = asks }
+    end
+    plugin._checkRequirements = function() return false end
+    local ok, err = pcall(fn, list, reading, reader)
+    ui.annotation, ui.highlight, util.cleanupSelectedText, Dialogs.executeActionForResult, plugin._checkRequirements =
+        saved[1], saved[2], saved[3], saved[4], saved[5]
+    if not ok then error(err, 0) end
+end
+-- What page_capture.lua hands along with a pick, a fresh one for each touch: the words
+-- stand where they stood, the finger somewhere else in them
+local touches = 0
+local function passage(picked, more)
+    touches = touches + 1
+    local got = { pos0 = { page = 14, x = 10 + touches / 10, y = 20, picked = picked }, pos1 = { page = 14, x = 40, y = 20, picked = picked },
+        pboxes = { { x = 8, y = 12, w = 40, h = 14 } } }
+    for k, v in pairs(more or {}) do got[k] = v end
+    return got
+end
+-- What was said last in the screen's corner
+local function noticed()
+    local last = rec.shown[#rec.shown]
+    rec.shown = {}
+    return last and last._widget == "ui/widget/notification" and last.text or nil
+end
+
+TestRunner:test("the menu has KOReader's Highlight wherever one can be made: beside its dictionary for a word", function()
+    local function last(record, what, pass)
+        reset({ _picture_notice_seen = true })
+        plugin.action_service = { getHighlightMenuActionObjects = function() return { explain } end, getAction = function() return nil end }
+        PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = what, passage = pass },
+            { close = function() end })
+        local rows = rec:top().buttons
+        local texts = {}
+        for i, b in ipairs(rows[#rows - 2]) do texts[i] = b.text end
+        return table.concat(texts, " | ")
+    end
+    TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, passage("words")), "Highlight | Open KOReader's dictionary")
+    TestRunner:assertEqual(last(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")), "Highlight")
+    TestRunner:assertEqual(last(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "Highlight")
+    -- a whole page, a picture of the book, a file that is a picture
+    hasNot(last(picture("page"), nil, nil), "Highlight")
+    TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, nil), "Open KOReader's dictionary")
+end)
+
+TestRunner:test("Highlight on a scan's word: made at once under its name, then one small request reads the word for it", function()
+    onHighlights(function(list, reading)
+        local record = wordPicked()
+        local pass = passage("words")
+        reset({ _picture_notice_seen = true })
+        plugin.action_service = { getHighlightMenuActionObjects = function() return { explain } end, getAction = function() return nil end }
+        local closed = 0
+        PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = { unit = "word" }, passage = pass },
+            { close = function() closed = closed + 1 end })
+        rec.shown = {}
+        rec:tap("Highlight")
+        TestRunner:assertEqual(closed .. " " .. #list .. " " .. #reading, "1 1 1")
+        TestRunner:assertEqual(list[1].text, "Word on page 12")
+        TestRunner:assertEqual(#list[1].pboxes, 1)
+        local asked = reading[1]
+        TestRunner:assertEqual(asked.action.id .. " " .. asked.action.text, "read_as_text Highlight", "a question names what was tapped")
+        TestRunner:assertTrue(asked.action.unseen and asked.action.waiting == nil and asked.action.whole_answer, "nothing is shown while it runs")
+        TestRunner:assertEqual(Actions.getById("read_as_text").unseen, nil, "Read as Text itself is as it was")
+        TestRunner:assertTrue(asked.asks and asked.config.features._picture.record == record, "it asks what a run asks")
+        TestRunner:assertEqual(asked.config.features._run_variant, nil, "and goes where a run goes")
+        TestRunner:assertEqual(noticed(), nil)
+        asked.on_result("**horn,**")
+        TestRunner:assertEqual(list[1].text .. " / " .. noticed(), "horn / Highlighted: horn", "shown, so that a wrong letter is seen")
+        -- the same word once more
+        PictureMenu.highlight(plugin, { record = record, passage = passage("words") })
+        TestRunner:assertEqual(#list .. " " .. #reading .. " " .. noticed(), "1 1 This passage is a highlight already")
+    end)
+end)
+
+TestRunner:test("words that cannot be read leave the highlight its name, and Highlight on them tries again", function()
+    onHighlights(function(list, reading)
+        reset()
+        local record = wordPicked()
+        local function tap() PictureMenu.highlight(plugin, { record = record, passage = passage("words") }) return reading[#reading] end
+        local why = "Highlighted, but the words could not be read"
+        for _i, bad in ipairs({ { "hor[?]" }, { "  " }, { nil, "no credit" } }) do
+            tap().on_result(bad[1], bad[2])
+            TestRunner:assertEqual(list[1].text .. " / " .. noticed(), "Word on page 12 / " .. why)
+        end
+        TestRunner:assertTrue(#why <= 60, "KOReader cuts a longer one at the screen's edge")
+        tap().on_result(nil, "Request cancelled by user.")
+        TestRunner:assertEqual(noticed(), nil, "the reader said no")
+        TestRunner:assertEqual(#list .. " " .. #reading, "1 4")
+        -- gone, or with words of the reader's own, by the time the answer comes
+        tap()
+        list[1].text = "horn (mine)"
+        reading[5].on_result("corn")
+        TestRunner:assertEqual(list[1].text .. " " .. tostring(noticed()), "horn (mine) nil")
+        list[1].text = "Word on page 12"
+        tap()
+        list[1] = nil
+        reading[6].on_result("horn")
+        reading[6].on_result(nil, "no credit")
+        TestRunner:assertEqual(noticed(), nil)
+    end)
+end)
+
+TestRunner:test("KOReader's own highlight there has no text: Highlight on the same words gives it theirs", function()
+    onHighlights(function(list, reading)
+        reset()
+        local own = passage()
+        list[1] = { drawer = "lighten", text = "", pos0 = own.pos0, pos1 = own.pos1, pboxes = own.pboxes }
+        PictureMenu.highlight(plugin, { record = wordPicked(), passage = passage("words") })
+        TestRunner:assertEqual(#list .. " " .. #reading, "1 1")
+        reading[1].on_result("horn")
+        TestRunner:assertEqual(list[1].text .. " / " .. noticed(), "horn / Highlighted: horn")
+    end)
+end)
+
+TestRunner:test("what needs no reading: a figure, the book's own text; a passage's words are not all shown", function()
+    onHighlights(function(list, reading, reader)
+        reset()
+        PictureMenu.highlight(plugin, { record = picture("area", "12", { unit = "figure" }), passage = passage("part", { drawer = "underscore" }) })
+        TestRunner:assertEqual(list[1].text .. " " .. list[1].drawer .. " " .. #reading .. " " .. tostring(noticed()), "Figure on page 12 underscore 0 nil")
+        PictureMenu.highlight(plugin, { record = wordPicked(), passage = { text = "horn", pos0 = "/body/p[3].4", pos1 = "/body/p[3].8" } })
+        TestRunner:assertEqual(list[2].text .. " " .. #reading .. " " .. tostring(noticed()), "horn 0 nil")
+        local formula = passage("part", { pboxes = { { x = 50, y = 90, w = 80, h = 20 } } })
+        PictureMenu.highlight(plugin, { record = picture("area", "12", { unit = "formula" }), passage = formula })
+        reading[1].on_result("E = mc²")
+        TestRunner:assertEqual(list[3].text .. " " .. tostring(noticed()), "E = mc² nil")
+        local lines = passage("words", { pboxes = { { x = 5, y = 190, w = 80, h = 20 }, { x = 5, y = 210, w = 80, h = 20 } } })
+        PictureMenu.highlight(plugin, { record = picture("area", "12", { unit = "paragraph", words = 30 }), passage = lines })
+        reading[2].on_result("The horn\nand its use.")
+        TestRunner:assertEqual(list[4].text .. " " .. tostring(noticed()), "The horn\nand its use. nil")
+        -- KOReader makes none
+        reader.fails = true
+        PictureMenu.highlight(plugin, { record = wordPicked(), passage = passage("words", { pboxes = { { x = 1, y = 1, w = 9, h = 9 } } }) })
+        TestRunner:assertEqual(#list .. " " .. noticed(), "4 Failed to create highlight")
+    end)
+end)
+
+TestRunner:test("for an answer that is kept, the model that gave it reads the words: it has the picture, and nobody is asked again", function()
+    onHighlights(function(list, reading)
+        reset()
+        local pass = passage("words")
+        list[1] = { drawer = "lighten", text = "Word on page 12", pos0 = pass.pos0, pos1 = pass.pos1, note = "corne" }
+        local pick = { record = wordPicked(), passage = pass }
+        PictureMenu.readFor(plugin, pick, list[1], { provider = "openai", model = "small" })
+        TestRunner:assertEqual(reading[1].config.features._run_variant.model, "small")
+        TestRunner:assertEqual(reading[1].asks, false)
+        -- the chat went on with a model that reads no pictures: asked as a run asks
+        PictureMenu.readFor(plugin, pick, list[1], { provider = "zai", model = "glm-5.2" })
+        TestRunner:assertEqual(tostring(reading[2].config.features._run_variant) .. " " .. tostring(reading[2].asks), "nil true")
+        -- one that has its words is left alone
+        list[1].text = "horn"
+        PictureMenu.readFor(plugin, pick, list[1], { provider = "openai", model = "small" })
+        TestRunner:assertEqual(#reading, 2)
+    end)
+end)
+
+TestRunner:test("through the real dispatch: the word is asked for with nothing on the screen, and is written on the highlight", function()
+    local headless = Dialogs.executeActionForResult
+    onHighlights(function(list)
+        Dialogs.executeActionForResult = headless
+        reset({ _picture_notice_seen = true, enable_streaming = true, provider = "openai", minimal_popup_mode = "always" })
+        local record, around, asked = wordPicked()
+        answer, sent = "**horn**", 0
+        local ok, err = pcall(function()
+            PictureMenu.highlight(plugin, { record = record, around = around, passage = passage("words") })
+            TestRunner:assertEqual(sent .. " " .. list[1].text .. " / " .. noticed(), "1 horn / Highlighted: horn")
+            local f = sent_config.features
+            TestRunner:assertEqual(tostring(f._suppress_loading_dialog) .. " " .. tostring(f.enable_streaming) .. " " .. tostring(f._corner_notice),
+                "true false nil", "no box, no window, no notice")
+            -- (Read as Text's own answers arrive in the small popup, beside the part, which is marked)
+            local Mark = require("koassistant.ui.selection_mark")
+            TestRunner:assertEqual(tostring(f._minimal_popup_eligible) .. " " .. tostring(Mark.current), "nil nil")
+            local msg = withPicture()
+            TestRunner:assertEqual(#msg.pictures .. " " .. msg.pictures[1].lines .. " " .. table.concat(asked, " "), "1 1 2/2",
+                "in its lines, as for every action: it is read right far more often")
+            -- the dictionary's word is waited for: the corner says so
+            local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+            local native = ChatGPTViewer.lookupNative
+            ChatGPTViewer.lookupNative = function() end
+            PictureMenu.dictionary(plugin, "Open KOReader's dictionary", { record = record, around = around })
+            ChatGPTViewer.lookupNative = native
+            f = sent_config.features
+            TestRunner:assertEqual(sent .. " " .. tostring(f._suppress_loading_dialog) .. " " .. tostring(f._corner_notice) .. " " .. f.loading_message,
+                "2 nil true Reading the word…")
+            TestRunner:assertEqual(tostring(f._minimal_popup_eligible) .. " " .. tostring(Mark.current), "nil nil")
+        end)
+        answer = nil
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("a run knows the passage its answer can be kept on; the dictionary is handed it with the word", function()
+    onHighlights(function(_list, reading)
+        local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+        local saved = { Dialogs.executeDirectAction, ChatGPTViewer.lookupNative }
+        local ran, looked
+        Dialogs.executeDirectAction = function(_ui, _action, _text, config) ran = config.features end
+        ChatGPTViewer.lookupNative = function(word, _ui, pass) looked = { word, pass } end
+        local ok, err = pcall(function()
+            reset()
+            local pass = passage("words")
+            PictureMenu.run(plugin, explain, { record = wordPicked(), passage = pass })
+            TestRunner:assertEqual(ran.selection_data, pass)
+            TestRunner:assertEqual(ran._picture.passage, pass)
+            TestRunner:assertEqual(pass.text .. " " .. tostring(pass.unread), "Word on page 12 true")
+            pass = passage("part")
+            PictureMenu.run(plugin, explain, { record = picture("area", "12", { unit = "figure" }), passage = pass })
+            TestRunner:assertEqual(pass.text .. " " .. tostring(pass.unread), "Figure on page 12 nil", "it stands for no words")
+            pass = passage("part")
+            PictureMenu.run(plugin, explain, { record = picture("area", "12", { unit = "formula" }), passage = pass })
+            TestRunner:assertEqual(tostring(pass.unread), "true")
+            PictureMenu.run(plugin, explain, { record = picture("page") })
+            TestRunner:assertEqual(ran.selection_data, nil, "a whole page is no passage")
+
+            pass = passage("words")
+            PictureMenu.dictionary(plugin, "Open KOReader's dictionary", { record = wordPicked(), passage = pass })
+            reading[#reading].on_result("horn,")
+            TestRunner:assertEqual(looked[1] .. " " .. looked[2].text .. " " .. tostring(looked[2].unread), "horn horn nil")
+            TestRunner:assertEqual(looked[2], pass)
+            -- (the book's own text there is what the highlight has)
+            pass = { text = "Horn,", pos0 = "/body/p[3].4", pos1 = "/body/p[3].9" }
+            PictureMenu.dictionary(plugin, "Open KOReader's dictionary", { record = wordPicked(), passage = pass })
+            reading[#reading].on_result("horn")
+            TestRunner:assertEqual(looked[1] .. " " .. looked[2].text, "horn Horn,")
+        end)
+        Dialogs.executeDirectAction, ChatGPTViewer.lookupNative = saved[1], saved[2]
+        if not ok then error(err, 0) end
+    end)
 end)
 
 TestRunner:test("a tap while attaching shows what it means first; a frame the reader drew is attached at once", function()

@@ -15,6 +15,11 @@ over the first (KOReader's own translator does the same with the highlight it
 was opened from). A highlight that already has a note keeps it: the new text
 goes after a blank line, as KOReader's editor joins a text it is handed.
 
+A part of a page picked as a picture (Select from Page, B1101) is a passage like
+any other, but for its text: a scan has none. Its highlight says what was picked
+("Word on page 14") until its words are read, and then has them (`opts.words`,
+giveText): KOReader's lists, an export and the Anki file know it by them.
+
 Which answers the plugin wrote is recorded per book (RECORD_KEY, in the book's
 plugin settings file), by the annotation's creation time: KOReader's own
 identity for an annotation, kept when a highlight is extended, while a field
@@ -100,6 +105,27 @@ local function samePassage(rolling, passage, item)
     return a0.page == b0.page and a0.x == b0.x and a0.y == b0.y and a1.x == b1.x and a1.y == b1.y
 end
 
+-- A page of a PDF or DjVu keeps where the finger was, another place at every touch, so
+-- the same words are known by where they are drawn: as many rectangles, each with its
+-- sides where the other's are, by less than half a letter. (How high one is depends on
+-- who found the words.)
+local function samePlace(passage, item)
+    local a, b = passage.pboxes, item.pboxes
+    if not (item.drawer and type(a) == "table" and type(b) == "table") or #a == 0 or #a ~= #b
+            or passage.pos0.page ~= item.pos0.page or passage.pos1.page ~= item.pos1.page then
+        return false
+    end
+    for i, p in ipairs(a) do
+        local q = b[i]
+        local least, most = math.min(p.h, q.h), math.max(p.h, q.h)
+        if math.abs(p.x - q.x) > least * 0.3 or math.abs(p.x + p.w - q.x - q.w) > least * 0.3
+                or math.abs(p.y + p.h / 2 - q.y - q.h / 2) > least * 0.4 or most > least * 2 then
+            return false
+        end
+    end
+    return true
+end
+
 --- The highlight that IS this passage, when the reader has one
 -- @return number|nil its index in the book's annotations
 function HighlightNote.find(ui, passage)
@@ -108,6 +134,10 @@ function HighlightNote.find(ui, passage)
     local rolling = ui.rolling ~= nil
     for index, item in ipairs(list) do
         if samePassage(rolling, passage, item) then return index end
+    end
+    if rolling or type(passage.pos0) ~= "table" or type(passage.pos1) ~= "table" then return nil end
+    for index, item in ipairs(list) do
+        if samePlace(passage, item) then return index end
     end
     return nil
 end
@@ -490,6 +520,8 @@ end
 --               chat = the id of the chat it came from,
 --               headword = a kept definition's entry word, onward = it is another word's than the passage's,
 --               lead = how many bytes of `text` stand before the answer (all eight optional),
+--               words = function(annotation), for a passage whose text only says what it is:
+--               called once its note is there, it reads the words and hands them to giveText,
 --               store = the book's settings object (tests) }
 -- @return table|nil { index, annotation, text = what was written, created = a highlight was made,
 --                     appended = it had a note, already = nothing to write }
@@ -533,13 +565,14 @@ function HighlightNote.save(ui, selection, text, opts)
         HighlightNote.keepFormat(ds, annotation)
     end)
     if not ok then logger.warn("KOAssistant: the note was saved, its record was not:", err) end
+    if opts.words then opts.words(annotation) end
     return { index = index, annotation = annotation, text = text, created = created, appended = old ~= nil, already = false }
 end
 
 --- The passage as a highlight with no note, as KOReader's own Highlight makes
---- one (the dictionary popup's button of that name). One the reader has
---- already stays as it is.
--- @return table|nil { annotation, created = false where the passage was a highlight before }
+--- one (the dictionary popup's button of that name, the row of the menu on a
+--- picked part of a page). One the reader has already stays as it is.
+-- @return table|nil { annotation, marked = true, created = false where the passage was a highlight before }
 -- @return string|nil why not: "no_reader" | "no_selection" | "no_highlight"
 function HighlightNote.mark(ui, selection)
     local why = noPassage(ui, selection)
@@ -550,21 +583,44 @@ function HighlightNote.mark(ui, selection)
         index = newHighlight(ui, copy(selection))
         if not index then return nil, "no_highlight" end
     end
-    return { annotation = ui.annotation.annotations[index], created = created }
+    return { annotation = ui.annotation.annotations[index], marked = true, created = created }
+end
+
+--- Whether a highlight of the open book has no words yet: its text says what was picked
+--- (`called`), or nothing at all, as one KOReader made on a page without text.
+function HighlightNote.isWordless(ui, annotation, called)
+    if not (ui and ui.document) then return false end
+    for _idx, item in ipairs(ui.annotation and ui.annotation.annotations or {}) do
+        if item == annotation then
+            local text = annotation.text or ""
+            return text == called or not text:find("%S")
+        end
+    end
+    return false
+end
+
+--- The words of such a highlight, as KOReader's own "Edit text" writes them.
+-- @return boolean  false where it has others by now, or is gone: nothing is written
+function HighlightNote.giveText(ui, annotation, text, called)
+    if not HighlightNote.isWordless(ui, annotation, called) then return false end
+    annotation.text = require("util").cleanupSelectedText(text)
+    ui.annotation:onAnnotationsModified({ annotation })
+    return true
 end
 
 --- Take a saved answer back out (the popup's tick tapped again): the
 --- highlight too when the save made it and its note is still that answer
 --- alone, else the answer's text from the end of the note, as KOReader's own
 --- "Delete note" does it. A note that is no longer as the save left it is not
---- touched.
--- @param saved what save returned
+--- touched. A highlight that was all there was to save (mark) goes where it was
+--- made for it, unless it has a note by now.
+-- @param saved what save (or mark) returned
 -- @return string|nil "highlight" | "note" (what was removed)
 -- @return string|nil why not: "no_reader" | "gone" (the highlight is no longer there) | "changed"
 function HighlightNote.remove(ui, saved, opts)
     opts = opts or {}
     if not (ui and ui.highlight and ui.annotation and ui.annotation.annotations) then return nil, "no_reader" end
-    if not (saved and saved.annotation and type(saved.text) == "string") then return nil, "gone" end
+    if not (saved and saved.annotation and (saved.marked or type(saved.text) == "string")) then return nil, "gone" end
     local annotation, hl, text = saved.annotation, ui.highlight, saved.text
     local index
     for i, item in ipairs(ui.annotation.annotations) do
@@ -572,6 +628,12 @@ function HighlightNote.remove(ui, saved, opts)
     end
     if not index then return nil, "gone" end
     local note = annotation.note
+    if saved.marked then
+        if note and note ~= "" then return nil, "changed" end
+        -- (one the reader had before stays)
+        if saved.created then hl:deleteHighlight(index) end
+        return "highlight"
+    end
     local removed
     if note == text and saved.created then
         -- KOReader's own delete: the PDF's copy, the list, the counters, the page
@@ -625,7 +687,7 @@ end
 --- stands there as proposed, and whatever the reader changed or added is
 --- theirs (recordOf). The note's format is decided as for a save at once
 --- (keepFormat), whatever the reader changed.
--- @param opts as save's (extend, kind, action, action_name, model, provider, chat, lead, store)
+-- @param opts as save's (extend, kind, action, action_name, model, provider, chat, lead, words, store)
 -- @return boolean|nil the editor is opening (after KOReader's own question, where the reader has one)
 -- @return string|nil why not (as save)
 function HighlightNote.edit(ui, selection, text, opts)
@@ -652,6 +714,7 @@ function HighlightNote.edit(ui, selection, text, opts)
                 HighlightNote.keepFormat(ds, annotation, old and (old .. "\n\n" .. text) or text)
             end)
             if not ok then logger.warn("KOAssistant: the note was saved, its record was not:", err) end
+            if opts.words then opts.words(annotation) end
         end
         -- KOReader up to 2026.07 runs a caller's function once Save has written
         -- the note. Builds since 2026-12-12 drop it without a word (B1087): there

@@ -290,6 +290,16 @@ function Pictures.headword(record, answer)
     return Pictures.asWord(answer:match("^[%s#]*%*%*([^*\n]+)%*%*"))
 end
 
+--- What a model wrote for picked words when it was asked to write them out (Read as Text),
+--- as the words alone, for the highlight there: its Markdown is no part of them. nil where
+--- it is nothing, or for a word or a few what `asWord` refuses.
+function Pictures.asPassage(record, answer)
+    if type(answer) ~= "string" then return nil end
+    if Pictures.isFewWords(record) then return Pictures.asWord(answer) end
+    local text = ("\n" .. answer):gsub("\n#+%s+", "\n"):gsub("%*%*(.-)%*%*", "%1"):gsub("%*([^%s*][^*\n]*)%*", "%1")
+    return text:find("%S") and (text:gsub("^%s+", ""):gsub("%s+$", "")) or nil
+end
+
 local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas. "
     .. "If something in it cannot be read, say so and do not guess."
 

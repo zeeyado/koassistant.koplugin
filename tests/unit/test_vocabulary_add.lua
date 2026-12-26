@@ -185,13 +185,18 @@ TestRunner:test("a word picked as a picture is the one the answer begins with", 
         TestRunner:assertTrue(w:vocabularyRow() ~= nil, "the row is there")
         TestRunner:assertEqual(w:addToVocabulary(), true)
         TestRunner:assertEqual(seen[1].word .. " " .. seen[1].selection, "horn none", "no place in the book's text: no sentence")
+        -- (its place on the page is a note's, B1101: KOReader has no words there to read a sentence from)
+        w.selection_data = { text = "Word on page 12", unread = true, pos0 = { page = 12, x = 1, y = 1, picked = "words" },
+            pos1 = { page = 12, x = 9, y = 1, picked = "words" } }
+        TestRunner:assertEqual(w:addToVocabulary(), true)
+        TestRunner:assertEqual(seen[2].word .. " " .. seen[2].selection, "horn none")
         for name, other in pairs({ ["no answer yet"] = picked(nil), ["no headword"] = picked("I cannot read it."),
                 ["a passage"] = picked("**horn** is one of its words", 40) }) do
             TestRunner:assertEqual(other:aboutWord(), nil, name)
             TestRunner:assertEqual(other:vocabularyRow(), nil, name)
             TestRunner:assertEqual(other:addToVocabulary(), false, name .. ": the label is never added")
         end
-        TestRunner:assertEqual(#seen, 1)
+        TestRunner:assertEqual(#seen, 2)
         -- words selected in that answer are words again
         w.original_highlighted_text = "animal"
         TestRunner:assertEqual(w:aboutWord(), "animal")

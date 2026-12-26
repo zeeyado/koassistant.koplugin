@@ -337,6 +337,7 @@ function AskGPT:init()
     self:syncHighlightBypass()
     -- A long press that picks from the picture of the page (read at every touch)
     require("koassistant.ui.page_hold").install(self)
+    require("koassistant.ui.page_highlights").install(self)
     -- Round 5 (per-book intercept): the dict wrapper's install gate consults
     -- the OPEN book's override, so re-evaluate per book open (idempotent)
     self:syncDictionaryBypass()
@@ -18570,6 +18571,7 @@ end
 function AskGPT:onCloseDocument()
   require("koassistant.xray.xray_marks").teardown(self)
   require("koassistant.ui.page_hold").forget()
+  require("koassistant.ui.page_highlights").forget()
   if self._xray_auto_pending then
     UIManager:unschedule(self._xray_auto_pending)
     self._xray_auto_pending = nil

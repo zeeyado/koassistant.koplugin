@@ -50,7 +50,7 @@ It is for PDF, DjVu and comics, and off until you turn it on. With the book open
 Your finger does what it does on a page with text: long-press a word to take it, or keep the finger down and move on to take everything up to another word. Long-press a chart, a table or a drawing to take all of it. From a place where nothing is printed, drag a frame. The menu is the one [below](#what-you-can-do-with-it), with two more buttons:
 
 - **Select from Page** opens the screen above with the same thing framed, for when you want a little more or less of it.
-- **Open KOReader's menu** opens KOReader's own menu for the same place, to highlight it or add a note. On a page without text KOReader looks for the words in its own way, and it can mark a word beside the one you pressed.
+- **Open KOReader's menu** opens KOReader's own menu for the same place, to highlight it in another style or to add a note of your own. While the long-press is on for the book, KOReader marks the same words there as this menu does.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-a-scan.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-a-scan.gif" width="360" alt="A sentence on a scanned page of an Arabic book is selected from its first word to its last, Translate is tapped in the menu, and the English opens under the sentence, which has a line around it"></a><br>
 <sub>A sentence in a scanned Arabic book, translated in place. KOAssistant 0.27.0</sub>
@@ -68,13 +68,34 @@ A menu opens on what you picked, with the picture above it (on KOReader 2025.10 
 - **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. **Dictionary**, **Quick Define**, **AI Wiki** and **Look up in X-Ray** are there when you picked a word or a few (up to five). **Generate Image** is left out, since it draws from text. A long press opens the same menu as elsewhere ([the action hold menu](Actions-and-Menus#the-action-hold-menu)); the models it offers are those that read pictures. A whole page you translate opens the translate window, as Translate Page does.
 - **The model button and Quick Answer,** where your highlight menu has them: a tap changes the model, or turns short, fast answers on or off, and the menu stays open for the action you tap next. The model's list has two tabs: **Select from Page** for a model that only what you pick from a page goes to ([more](#a-model-of-its-own)), and **Global** for the model you chat with.
 - **Explain Figure,** on a chart, a table, a diagram, a map or another picture: what it shows, what can be read off it (what the lines of a chart stand for and what they do, which cells of a table stand out) and what to take from it. It says more about a figure than **Explain** does. On a figure it comes before your highlight actions, and **Read as Text** right after it.
+- **Highlight** makes a highlight of it in the book ([Keeping what you picked](#keeping-what-you-picked)).
 - **Open KOReader's dictionary,** for a word or a few: your model reads the word from the picture (one short request), then KOReader's own dictionary opens on it.
-- **Read as Text** writes out the words in the picture as they are printed: paragraphs, headings, a table as a table, a formula as a formula. It translates and corrects nothing, and writes `[?]` for what cannot be read. The text of a word, a passage or a part of the page comes in the [Minimal Popup](Chat-Windows#minimal-popup) beside it, unless you take the action's tick off there; a whole page comes in a window. Copy the text from the answer, or put it in your notebook with the **Notebook** button. Like every reading of a picture it can misread a word, so check names and numbers.
+- **Read as Text** writes out the words in the picture as they are printed: paragraphs, headings, a table as a table, a formula as a formula. It translates and corrects nothing, and writes `[?]` for what cannot be read. The text of a word, a passage or a part of the page comes in the [Minimal Popup](Chat-Windows#minimal-popup) beside it, unless you take the action's tick off there; a whole page comes in a window. Copy the text from the answer, put it in your notebook with the **Notebook** button, or keep it as a highlight with the popup's **+**. Like every reading of a picture it can misread a word, so check names and numbers.
 - **Chat/Action** opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on the picture: type your own question, or run any other highlight action. On a word, a passage or a formula the dialog has the **Ctx** chip, as it has on text you select ([what goes along](#what-is-sent)). Around anything else there is no text to send along, and the **Scope** chip stands in its place.
 - **Your own highlight actions** are in the menu too, when you keep them in the highlight menu. Where their prompt says `{highlighted_text}`, the AI is given the picture.
 - **Choose and Sort Actions…** opens the list of the highlight menu, where you add, remove and move actions, **Chat/Action** and the model button among them. The two menus share that list, and closing it brings you back.
 
-Closing the menu brings you back to the frame. The answer opens where that action's answers open: one that comes in the [Minimal Popup](Chat-Windows#minimal-popup) stands beside the part of the page you picked, with a line around that part while you wait and read. In a chat window, a line above the answer says what it is about ("Picture: part of page 12"): tap it, or **More… → Show Picture**, to see the picture again. You can reply and go on asking: the picture goes along with your replies. **Save to Note** is grayed out, because there is no highlight to keep the note on.
+Closing the menu brings you back to the frame. The answer opens where that action's answers open: one that comes in the [Minimal Popup](Chat-Windows#minimal-popup) stands beside the part of the page you picked, with a line around that part while you wait and read. In a chat window, a line above the answer says what it is about ("Picture: part of page 12"): tap it, or **More… → Show Picture**, to see the picture again. You can reply and go on asking: the picture goes along with your replies.
+
+## Keeping what you picked
+
+A word, a passage or a figure you picked can be kept in the book, as text you select can:
+
+- **With its answer:** tap the **+** in the popup's corner, or **Save to Note** in a larger window. What you picked becomes a highlight, and the answer is its note ([Save to Note](Contexts-and-Chat#save-to-note)). Keep another answer about the same words, and it joins the same note.
+- **By itself:** tap **Highlight** in the menu.
+- **With a definition from KOReader's dictionary:** tap **+Note** in the dictionary's window.
+
+These are KOReader's own highlights, saved with the others of the book. They are drawn on the page, a tap on one shows its note, and they are in KOReader's list of bookmarks, in its exports and in the [file for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki). Words are marked in your highlight style; a figure or a part you framed gets a line under it.
+
+**The highlight's own words.** A list or a card needs the words, and on a scanned page there is only a picture of them. So they are read:
+
+- **Dictionary** and **Quick Define** begin their answer with the word, and the answer of **Read as Text** is the text. Nothing more is sent.
+- After any other answer, and for **Highlight**, KOAssistant asks the model to write the words out, in one more short request. For a word or a few, a notice shows what was read, so that you see a wrong letter.
+- Until then, and when it fails (without a connection, for one), the highlight is called by its place: "Word on page 14". Pick the same word again and tap **Highlight**, and it is read again. Or type it yourself: hold the entry in KOReader's list of bookmarks and tap **Edit text**.
+- A figure or a part you framed is called "Figure on page 12" or "Part of page 12".
+- On a page of an EPUB the highlight has the book's own words, and nothing is sent for them.
+
+A whole page and a picture in an EPUB cannot be kept as a highlight. **Save to Note** is grayed out there: copy the answer, or put it in your notebook.
 
 ## Its settings
 
@@ -132,6 +153,7 @@ A whole page counts for about as much as a few pages of text, a part of a page f
 - **The picture.** Everything in the frame is in it: words, drawings, and what is written or printed on the page. Your highlights, notes and the status bar are not. The first time you send one, a notice says so. When you picked words, other words that stand in the same frame are covered.
 - **The lines around it,** when you picked a word, a passage or a formula: they are in the same picture, with a box drawn around what you picked, so that the AI knows what it means there (and reads it more reliably). The settings for the text around a selection decide how many lines, if any: the dictionary's [Context Mode](Dictionary-and-Translation#context-mode) for Dictionary and Quick Define, and [Surrounding Context](Contexts-and-Chat#surrounding-context) for the rest. While Surrounding Context is on, a word or a few words take their lines along whatever you run on them, Translate included, since a word alone can mean many things. A longer passage you translate goes without them, unless you turn on Translate's **Include Surrounding Context**. Spoiler protection limits the lines after it in the same way.
 - **The colors of the file,** also on a gray screen, so that the lines of a chart can be told apart.
+- **The same picture once more,** when you keep something whose words have to be read ([Keeping what you picked](#keeping-what-you-picked)). It goes to the model that answered, and for **Highlight** to the one your picks go to.
 - **What goes with every request about a passage** goes here too: the book's title and author, your domain and behavior ([What Gets Sent](Privacy-and-Data#what-gets-sent)).
 
 A picture you pick counts as **Text around what you tap** in **Settings → Privacy & Data**: on Allow (the default) it goes without a question, on Ask you are asked, with the provider named, and under Never the tool says so and does not open. A book can have its own value. See [Privacy and Data](Privacy-and-Data).

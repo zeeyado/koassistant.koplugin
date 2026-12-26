@@ -1177,6 +1177,42 @@ function PageWords.part(page, words)
     return partIn(page, padded(page, box, letter), picked, rows)
 end
 
+--- Where some words begin and where they end, as they are read: the middle of the first
+--- one and of the last one, each in the row its letters stand on.
+--- @param words table  as `part` takes them, line by line
+--- @return table { { x, y }, { x, y } }, 0 to 1
+function PageWords.ends(page, words)
+    local first, last = words[1], words[#words]
+    for _idx, w in ipairs(words) do
+        local rtl = w.line.rtl
+        if w.line == first.line and (rtl and w.at > first.at or not rtl and w.at < first.at) then first = w end
+        if w.line == last.line and (rtl and w.at < last.at or not rtl and w.at > last.at) then last = w end
+    end
+    local function middle(w)
+        local x = (w.l + w.r + 1) / 2
+        return { x = x / page.w, y = (rowAt(page, w.line, x) + 0.5) / page.h }
+    end
+    return { middle(first), middle(last) }
+end
+
+--- The page's words as KOReader keeps the ones of a page (KoptInterface:getTextBoxes): a
+--- list of lines { x0, y0, x1, y1, { x0, y0, x1, y1 }, .. }, from the left, each word as
+--- high as its line. (No line of it is without a word: KOReader would stumble over one.)
+--- @param w, h number  the page's size in its own measure
+function PageWords.boxes(page, w, h)
+    local by_x, by_y, lines = w / page.w, h / page.h, {}
+    for _idx, line in ipairs(page.lines) do
+        local box = { x0 = line.l * by_x, y0 = line.t * by_y, x1 = (line.r + 1) * by_x, y1 = (line.b + 1) * by_y }
+        for _i, word in ipairs(line.words) do
+            if isPrint(page, word) then
+                box[#box + 1] = { x0 = word.l * by_x, y0 = box.y0, x1 = (word.r + 1) * by_x, y1 = box.y1 }
+            end
+        end
+        if box[1] then lines[#lines + 1] = box end
+    end
+    return lines
+end
+
 -- Whether what a line is made of is as narrow as letters and signs are, not as words
 local function isNarrow(line)
     local widths = {}

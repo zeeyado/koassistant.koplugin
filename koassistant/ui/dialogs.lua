@@ -4334,6 +4334,9 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             -- text, picture_menu.lua): what is waited for, in the screen's corner
             if prompt.waiting then
                 tf.loading_message, tf._corner_notice, tf.enable_streaming = prompt.waiting, true, false
+            elseif prompt.unseen then
+                -- (one nobody waits for: nothing is shown)
+                tf._suppress_loading_dialog, tf.enable_streaming = true, false
             end
         end
     end
@@ -4540,10 +4543,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         local popup_run = false
         -- (the view on and the action on the popup's list: Constants' one rule;
         -- and not started with Run in background: that answer comes back
-        -- through Background tasks, and opens in its window)
+        -- through Background tasks, and opens in its window; nor one whose answer
+        -- goes to whoever asked for it, above)
         if prompt.id and prompt.context == "highlight"
                 and not (temp_config.features and temp_config.features.is_full_page_translate)
                 and temp_config.features._start_in_background ~= true
+                and not (prompt.waiting or prompt.unseen)
                 -- (a whole page as a picture: Translate Page by another door, B085, or
                 -- all its words; that is a window's)
                 and not ((prompt.translate_view or prompt.picture_not_kept) and picture and picture.record.kind == "page")

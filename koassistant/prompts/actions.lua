@@ -99,6 +99,9 @@ local Constants = require("koassistant.core.constants")
 --   picture_not_kept - The answer to a picture is that picture's own words (read_as_text,
 --                      translate): a chat that begins with it keeps no copy of a part of
 --                      an EPUB's page (koassistant/chat/chat_pictures.lua) (optional)
+--   passage_as_text  - The answer is the passage itself, written out (read_as_text): kept
+--                      with the passage it is the text of the highlight there and no
+--                      note on it (ChatGPTViewer:keepAsNote) (optional)
 --   menu_button      - A button of the highlight menu and the dictionary popup, not an
 --                      action on the selection (model_switch, quick_switch, page_select,
 --                      selection_chat, add_to_notebook, lookup_chat): placed, moved and
@@ -2975,6 +2978,7 @@ Actions.special = {
         context = "highlight",
         picture_only = true,
         picture_not_kept = true,
+        passage_as_text = true,
         no_duplicate = true,
         behavior_variant = "none",  -- The prompt says all there is to do
         prompt = [[Write out the text of {highlighted_text} exactly as it is printed.

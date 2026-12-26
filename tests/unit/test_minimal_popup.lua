@@ -1398,6 +1398,15 @@ TestRunner:test("an answer about a word: KOReader's dictionary among what is don
             .. SHAPE_BOX .. " | " .. SIZE_ROW .. " | == | Minimal Popup Settings…")
         tapOn(shown, "Open KOReader's dictionary")
         TestRunner:assertEqual(looked[1], "lantern")
+        -- a word picked as a picture: with the word the answer begins with (B1101)
+        local with_word = { pos0 = "a", pos1 = "b", text = "lantern" }
+        viewer.notePassage = function() return with_word end
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer, ui = the_ui,
+            selection_data = { pos0 = "a", pos1 = "b", text = "Word on page 14", unread = true } })
+        painted(shown)
+        shown:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        TestRunner:assertEqual(looked.asked.selection, with_word)
+        viewer.notePassage = nil
         -- a passage has no such row
         viewer.original_highlighted_text = "Morning came grey over the town."
         MinimalPopup.showForResponse({ history = history("Une ligne."), viewer = viewer })
@@ -1973,6 +1982,10 @@ TestRunner:test("Always: a long answer is as tall as the room beside its selecti
         TestRunner:assertEqual(shown:selectionRoom().above, room.above)
         TestRunner:assertEqual(shown:selectionRoom().below, room.below)
         TestRunner:assertEqual(shown.selection_data.place, place)
+        -- (it is a passage for a note too, B1101: the part's own line marks it all the same)
+        MinimalPopup.showForResponse({ history = history("long"), viewer = long, place = place, selection_data = on_page, ui = pdf })
+        TestRunner:assertEqual(shown.selection_data.place, place)
+        TestRunner:assertEqual(shown:selectionRoom().above, room.above)
         -- a kept note shown again stands beside its passage too
         MinimalPopup.showForResponse({ text = "a long note", viewer = long, selection_data = selection, ui = {},
             cap_share = MinimalPopup.NOTE_CAP })

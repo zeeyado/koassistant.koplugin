@@ -8,6 +8,7 @@ stand-ins for KOReader's drawing. What only a screen shows is a scenario's.
 - the picture that goes out: its format and size, the page as the file has it on
   every KOReader the plugin runs on, nothing left behind on disk; somebody else's
   words in it, and the lines around a word with a box around it
+- the pick as a passage of the book, for a highlight there
 - what a chat remembers of it, and the same picture drawn again from the file
 - a frame around KOReader's selection
 - a finger: a tap that takes at once, a long press that goes from word to word, a
@@ -1035,6 +1036,89 @@ TestRunner:test("where the picked part stands goes with the picture: on the page
     pick = PageCapture.take(view, view:find(0.5, 0.5))
     TestRunner:assertEqual(pick.record.kind .. " " .. said(pick.place), "item nowhere")
     pick.bb:free()
+end)
+
+-- What a highlight of it is made from (B1101): two places and the boxes that are drawn, in
+-- the page's own measure, as KOReader keeps a selection
+TestRunner:test("what was picked is a passage too: the words where they were marked, a figure as its frame", function()
+    local rows = printed()
+    local view = PageCapture.open(pdf())
+    local function passage(what)
+        local pick = PageCapture.take(view, what)
+        pick.bb:free()
+        return pick.passage, pick
+    end
+    local function near(a, b) return math.abs(a - b) < 0.01 end
+    -- whether a place is on what was drawn there
+    local function on(at, b)
+        TestRunner:assertEqual(at.page .. " " .. at.zoom .. " " .. at.rotation, "7 1 0")
+        return at.x > b.l and at.x < b.r and at.y > b.t and at.y < b.b
+    end
+    local word = view:find(middle(rows[2][3]))
+    local got = passage(word)
+    TestRunner:assertTrue(on(got.pos0, rows[2][3]) and on(got.pos1, rows[2][3]), "it begins and ends in the word")
+    TestRunner:assertEqual(got.pos0.picked .. " " .. got.pos1.picked, "words words")
+    TestRunner:assertEqual(#got.pboxes .. " " .. tostring(got.text) .. " " .. tostring(got.drawer), "1 nil nil",
+        "its text is not known, and it looks as the reader has it")
+    local marked, b = word.boxes[1], got.pboxes[1]
+    TestRunner:assertTrue(near(b.x, marked.x0 * 600) and near(b.y, marked.y0 * 800) and near(b.w, (marked.x1 - marked.x0) * 600)
+        and near(b.h, (marked.y1 - marked.y0) * 800), "the box that was marked is the one that is drawn")
+    -- a paragraph: from its first word to its last, a box for each line
+    got = passage(word.choices[3])
+    TestRunner:assertTrue(on(got.pos0, rows[1][1]) and on(got.pos1, rows[4][3]))
+    TestRunner:assertEqual(#got.pboxes, 4)
+    -- a frame around nothing but words is those words
+    got = passage(view:fitted({ x0 = rows[2][2].l / 600 - 0.003, y0 = rows[2][2].t / 800 - 0.003,
+        x1 = rows[2][4].r / 600 + 0.003, y1 = rows[2][4].b / 800 + 0.003 }))
+    TestRunner:assertTrue(on(got.pos0, rows[2][2]) and on(got.pos1, rows[2][4]))
+    -- a figure, or a frame around something drawn: its corners, and a line under it
+    got = passage({ frame = { x0 = 0.1, y0 = 0.5, x1 = 0.7, y1 = 0.75 }, unit = "figure" })
+    TestRunner:assertEqual(got.pos0.picked .. " " .. got.drawer .. " " .. #got.pboxes, "part underscore 1")
+    TestRunner:assertTrue(near(got.pos0.x, 60) and near(got.pos0.y, 400) and near(got.pos1.x, 420) and near(got.pos1.y, 600))
+    TestRunner:assertEqual(passage({ frame = { x0 = 0.1, y0 = 0.5, x1 = 0.7, y1 = 0.75 } }).drawer, "underscore")
+    TestRunner:assertEqual(tostring(passage({ frame = { x0 = 0.1, y0 = 0.5, x1 = 0.7, y1 = 0.75 }, unit = "formula" }).drawer), "nil",
+        "a formula is text: it is highlighted")
+    -- all of the page is no passage; and KOReader has no highlights in a file that is a picture
+    TestRunner:assertEqual(passage({ frame = Frame.whole() }), nil)
+    TestRunner:assertEqual(PageCapture.open(pdf{ is_pic = true }):passage({ frame = { x0 = 0.1, y0 = 0.5, x1 = 0.7, y1 = 0.75 } }), nil)
+    -- all the words of the page, for KOReader's own selection there (page_highlights.lua)
+    local lines = view:textBoxes()
+    TestRunner:assertEqual(#lines .. " " .. #lines[2], #rows .. " " .. #rows[2])
+    TestRunner:assertTrue(near(lines[2][3].x0, rows[2][3].l) and near(lines[2][3].x1, rows[2][3].r + 1))
+    looksLike(nil)
+    TestRunner:assertEqual(PageCapture.open(pdf()):textBoxes(), nil, "a page that cannot be looked at")
+end)
+
+TestRunner:test("on a flowing page the words are the book's own text; what is not text there is no passage", function()
+    printed()
+    local asked
+    local found = { text = "horn and hollow", pos0 = "/body/p[3].4", pos1 = "/body/p[3].19", sboxes = { "boxes" } }
+    local ui = epub{ getTextFromPositions = function(_doc, from, to, undrawn)
+        asked = string.format("%d,%d %d,%d %s", from.x, from.y, to.x, to.y, tostring(undrawn))
+        if not found then error("an older engine") end
+        return found
+    end }
+    local view = PageCapture.open(ui)
+    local function passage(what)
+        asked = nil
+        local pick = PageCapture.take(view, what)
+        pick.bb:free()
+        return pick.passage
+    end
+    local frame = { x0 = 0.1, y0 = 0.5, x1 = 0.6, y1 = 0.75 }
+    local words = { frame = frame, words = 3, ends = { { x = 0.1, y = 0.25 }, { x = 0.3, y = 0.25 } } }
+    local got = passage(words)
+    -- (under KOReader's line of 40, on a page of 1000 by 1360)
+    TestRunner:assertEqual(asked, "100,380 300,380 true", "KOReader selects nothing on the screen for it")
+    TestRunner:assertEqual(table.concat({ got.text, got.pos0, got.pos1, got.sboxes[1] }, " "), "horn and hollow /body/p[3].4 /body/p[3].19 boxes")
+    -- print in a picture of the book, an engine that finds nothing, one that fails
+    for _i, none in ipairs({ { text = "  ", pos0 = "a", pos1 = "b" }, { text = "x" }, false }) do
+        found = none
+        TestRunner:assertEqual(passage(words), nil)
+    end
+    TestRunner:assertEqual(passage({ frame = frame, unit = "figure" }), nil)
+    TestRunner:assertEqual(asked, nil, "a figure is not asked for")
+    looksLike(nil)
 end)
 
 TestRunner:test("a picture of the book goes as the file has it, on white where it is see-through", function()

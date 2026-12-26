@@ -2599,7 +2599,7 @@ function ChatGPTViewer:init()
   -- (the reader's installed dictionaries, whatever the bypass is set to)
   local native_row = ChatGPTViewer.nativeDictionaryRow(self:aboutWord(),
     self.configuration and self.configuration.features,
-    self._ui or (self.configuration and self.configuration._rerun_ui), self.selection_data)
+    self._ui or (self.configuration and self.configuration._rerun_ui), self:notePassage())
 
   table.insert(minimal_button_row2, {
     text = current_action_text,
@@ -4953,7 +4953,9 @@ function ChatGPTViewer:addToVocabulary()
   local place = self.selection_data
   local hl = reader_ui.highlight
   local lent = false
-  if hl and hl.selected_text == nil and type(place) == "table" and place.pos0 and place.pos1 then
+  -- (KOReader has no words at a picked part of a page: nothing to read a sentence from)
+  if hl and hl.selected_text == nil and type(place) == "table" and place.pos0 and place.pos1
+      and not (type(place.pos0) == "table" and place.pos0.picked) then
     hl.selected_text = { text = place.text or self.original_highlighted_text, pos0 = place.pos0, pos1 = place.pos1 }
     lent = true
   end
@@ -6122,6 +6124,51 @@ function ChatGPTViewer:canKeepNote()
   return noteSource(self) ~= nil
 end
 
+--- What this window's note is saved on: the selection, or the part of a page that was
+--- picked as a picture (picture_menu.lua). A picked word is known by the one a dictionary
+--- answer begins with; any other words are yet to be read (`unread`).
+function ChatGPTViewer:notePassage()
+  local passage = self.selection_data
+  local word = passage and passage.unread and self:noteKind() == "dictionary" and self:aboutWord()
+  if not word then return passage end
+  local known = {}
+  for k, v in pairs(passage) do known[k] = v end
+  known.text, known.unread = word, nil
+  return known
+end
+
+-- An answer that is the picked passage itself, written out (Read as Text), is no note on
+-- it: the passage becomes a highlight with that text.
+-- @return table|nil what HighlightNote.mark returned; nil = it is kept as any answer is
+--   (another action's, one of a chat that went on, a table or a figure)
+function ChatGPTViewer:_keepAsHighlight(reader_ui, history)
+  local features = self.configuration and self.configuration.features or {}
+  local service = self._plugin and self._plugin.action_service
+  local action = service and features._note_action and service:getAction("highlight", features._note_action)
+  local Pictures = require("koassistant.request.pictures")
+  local picked = action and action.passage_as_text and Pictures.passage(features, self.original_highlighted_text)
+  if not picked or not (picked.record.words or picked.record.unit == "formula") then return nil end
+  local answer
+  for _i, msg in ipairs(history:getMessages() or {}) do
+    if msg.role == "assistant" then
+      if answer then return nil end
+      answer = msg.content
+    end
+  end
+  local text = Pictures.asPassage(picked.record, answer)
+  if not text then return nil end
+  local HighlightNote = require("koassistant.chat.highlight_note")
+  local passage, name = {}, self.selection_data.text
+  for k, v in pairs(self.selection_data) do passage[k] = v end
+  if passage.unread then passage.text = text end
+  local made = HighlightNote.mark(reader_ui, passage)
+  -- (it was a highlight before, whose words nobody had read)
+  if made and not made.created and passage.unread then
+    HighlightNote.giveText(reader_ui, made.annotation, text, name)
+  end
+  return made
+end
+
 --- One of the reader's settings as it is now. This window's own copy of them
 --- is from when it opened, and what Copy, Save to Note, Notebook and Export
 --- take by themselves can be changed while it is open (standingRows, the
@@ -6327,11 +6374,22 @@ end
 function ChatGPTViewer:_noteOrigin(history, spec, lead)
   local config = self.configuration or {}
   local features = config.features or {}
-  return { extend = spec.extend, kind = self:noteKind(), action = features._note_action,
+  local origin = { extend = spec.extend, kind = self:noteKind(), action = features._note_action,
     action_name = history.prompt_action, lead = lead,
     model = history.getModel and history:getModel() or config.model,
     provider = history.provider or config.provider,
     chat = history.chat_id or history.conversation_id }
+  -- (a picked passage this answer does not hold the words of: the model that answered
+  -- about it reads them for the highlight)
+  local picked = self:notePassage().unread and self._plugin
+    and require("koassistant.request.pictures").passage(features, self.original_highlighted_text)
+  if picked then
+    origin.words = function(annotation)
+      require("koassistant.ui.picture_menu").readFor(self._plugin, picked, annotation,
+        { provider = origin.provider, model = origin.model })
+    end
+  end
+  return origin
 end
 
 --- Keep this window's answer as the note of the selection's highlight, with
@@ -6344,13 +6402,15 @@ end
 function ChatGPTViewer:keepAsNote(selected_content)
   local reader_ui, history, why = noteSource(self)
   if not reader_ui then return nil, why end
+  local made = not selected_content and self:_keepAsHighlight(reader_ui, history)
+  if made then return made end
   local content, spec = self:_noteContent()
   if not selected_content then
     selected_content = content == "ask" and spec.default or content
   end
   local note_text, lead = self:_noteText(history, selected_content)
   if note_text == "" then return nil, _("No response to save") end
-  local saved = require("koassistant.chat.highlight_note").save(reader_ui, self.selection_data, note_text,
+  local saved = require("koassistant.chat.highlight_note").save(reader_ui, self:notePassage(), note_text,
     self:_noteOrigin(history, spec, lead))
   if not saved then return nil, _("Failed to create highlight") end
   return saved
@@ -6381,7 +6441,7 @@ function ChatGPTViewer:keepPartAsNote(part)
   -- each a paragraph of the note, which is drawn as Markdown again (one line
   -- break is a space there). A translation's note is plain text: as selected.
   if self:noteKind() ~= "translate" then text = HighlightNote.linesAsParagraphs(text) end
-  local saved = HighlightNote.save(reader_ui, self.selection_data, text,
+  local saved = HighlightNote.save(reader_ui, self:notePassage(), text,
     self:_noteOrigin(history, spec, 0))
   if not saved then
     notify(_("Failed to create highlight"))
@@ -6444,7 +6504,9 @@ function ChatGPTViewer:saveToNote(pick, opts)
       if self.translate_view then
         UIManager:close(self)
       end
-      if saved.already then
+      if saved.marked then
+        notify(saved.created and _("Saved as a highlight") or _("This passage is a highlight already"))
+      elseif saved.already then
         notify(_("Already in this highlight's note"))
       elseif saved.created then
         local done, seconds = _("Saved as a note"), nil
@@ -6470,7 +6532,7 @@ function ChatGPTViewer:saveToNote(pick, opts)
     if self.translate_view and not opts.popup then
       UIManager:close(self)
     end
-    if not require("koassistant.chat.highlight_note").edit(reader_ui, self.selection_data, note_text,
+    if not require("koassistant.chat.highlight_note").edit(reader_ui, self:notePassage(), note_text,
         self:_noteOrigin(history, spec, lead)) then
       notify(_("Failed to create highlight"))
     end
@@ -6491,7 +6553,7 @@ function ChatGPTViewer:saveToNote(pick, opts)
     showContentPicker(_("Note Content"), self:noteKind(), saveNow, anchor, rows,
       content ~= "ask" and content or nil)
   else
-    saveNow(content)
+    saveNow()
   end
 end
 

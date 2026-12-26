@@ -1941,9 +1941,9 @@ end
 
 --- Convenience for the response flow: pull the latest assistant message out of
 -- a MessageHistory and show it.
--- @param opts { history, viewer, style, selection_data, place (in its stead:
---               where the part of a page stands that was picked as a picture,
---               PageCapture.take's), ui, only_if_fits,
+-- @param opts { history, viewer, style, selection_data, place (where the part
+--               of a page stands that was picked as a picture,
+--               PageCapture.take's: the popup stands by it), ui, only_if_fits,
 --               on_expand, on_close, on_gone, kept, auto, window_selection (the
 --               answer is about text selected in a window: the popup stands
 --               beside it there and takes its mark off when it goes, B819);
@@ -2017,7 +2017,9 @@ function MinimalPopup.showForResponse(opts)
         end
     end
     if not text or not text:find("%S") then return false end
-    local about = opts.selection_data or opts.place and { place = opts.place } or nil
+    -- (a picked part has the line around it that it was picked with, and is a passage
+    -- a note can stand at)
+    local about = opts.place and { place = opts.place } or opts.selection_data
     local spec = {
         style = MinimalPopup.STYLES[opts.style] and opts.style or "box",
         selection_data = about,
@@ -2115,8 +2117,8 @@ function MinimalPopup.showForResponse(opts)
         if opts.menu then
             spec.menu = opts.menu
         elseif not opts.more then
-            -- an answer's menu, kept as a note or about text no note can
-            -- stand at (selected in a window, picked as a picture: B1106)
+            -- an answer's menu, kept as a note or about something no note can
+            -- stand at (text selected in a window, a whole page: B1106)
             spec.menu = function(popup)
                 local rows = {}
                 local function set(now) popup:setKept(now) end
@@ -2132,7 +2134,8 @@ function MinimalPopup.showForResponse(opts)
                 -- answer about a word (B827)
                 rows[#rows + 1] = viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(
                     viewer:aboutWord(),
-                    viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
+                    viewer.configuration and viewer.configuration.features, opts.ui,
+                    opts.selection_data and viewer.notePassage and viewer:notePassage() or opts.selection_data)
                 rows[#rows + 1] = viewer.vocabularyRow and viewer:vocabularyRow()
                 -- a machine translation again by the AI model (the popup
                 -- closes, the new answer takes its place)

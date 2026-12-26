@@ -21,10 +21,11 @@ Two kinds of page:
 What is picked is a table: { frame = the part of the page (page_frame.lua), unit =
 "word", "line", "paragraph", "formula", "figure" or nil (a frame drawn by hand), words
 = how many it holds when it is nothing but words, out = the frames in it that hold
-somebody else's words, around = function(above, below) -> the lines it stands in, as
-another such table: with the unit and the words of what was picked, mark = where in
-them it stands (PageWords.around) and lines = how many boxes that is }, or
-{ item = a picture of the book }.
+somebody else's words, boxes = the lines its words stand in, a frame each, ends = where
+its first and its last word stand (PageWords.ends), around = function(above, below) ->
+the lines it stands in, as another such table: with the unit and the words of what was
+picked, mark = where in them it stands (PageWords.around) and lines = how many boxes
+that is }, or { item = a picture of the book }.
 
 A picture that is ready is handed to `Pictures.add`, which keeps its bytes for
 this session. KOReader's encoders write files only: the bytes pass through one
@@ -268,6 +269,7 @@ end
 
 -- Some words of a page, picked
 local function asWords(pick, page, words, unit)
+    pick.ends = PageWords.ends(page, words)
     return called(pick, unit, #words, function(above, below) return PageWords.around(page, words, above, below) end)
 end
 
@@ -353,6 +355,12 @@ local function fitted(view, frame)
     return pick
 end
 
+-- The page's words as KOReader knows a page's words (page_highlights.lua), or nil
+local function textBoxes(view)
+    local page = wordsOf(view)
+    return page and PageWords.boxes(page, view.w, view.h)
+end
+
 -- What was worked out for the touches goes; the view itself stays usable
 local function forget(view)
     if view.ink then view.ink.buffer:free() end
@@ -362,7 +370,7 @@ end
 -- What both kinds of page can do
 local function withWords(kind)
     kind.wordAt, kind.held, kind.between, kind.fitted = wordAt, held, between, fitted
-    kind.ahead, kind.free = ahead, forget
+    kind.ahead, kind.free, kind.textBoxes = ahead, forget, textBoxes
 end
 
 --------------------------------------------------------------------------------
@@ -566,6 +574,29 @@ function Fixed:place(what)
     return { page = self.page, rect = Frame.onPage(what.frame, self.w, self.h) }
 end
 
+--- What was picked as a passage of the book in KOReader's own shape, for a highlight
+--- there: its two ends and the rectangles that are drawn, without a text of its own.
+--- `picked` in the ends keeps it where it is (page_highlights.lua): "words", or "part" for
+--- anything else, a figure of which gets a line under it and no colour over it.
+--- @return table|nil { pos0, pos1, pboxes, drawer }  nil for a picture file, in which
+---   KOReader has no highlights
+function Fixed:passage(what)
+    if self.doc.is_pic then return nil end
+    local w, h, frame, ends = self.w, self.h, what.frame, what.ends
+    local boxes = {}
+    for i, f in ipairs(ends and what.boxes or { frame }) do
+        boxes[i] = Geom:new{ x = f.x0 * w, y = f.y0 * h, w = (f.x1 - f.x0) * w, h = (f.y1 - f.y0) * h }
+    end
+    local function place(x, y)
+        return { page = self.page, x = x * w, y = y * h, zoom = 1, rotation = 0, picked = ends and "words" or "part" }
+    end
+    return {
+        pos0 = ends and place(ends[1].x, ends[1].y) or place(frame.x0, frame.y0),
+        pos1 = ends and place(ends[2].x, ends[2].y) or place(frame.x1, frame.y1),
+        pboxes = boxes, drawer = not ends and what.unit ~= "formula" and "underscore" or nil,
+    }
+end
+
 -- Frames as a chat keeps them, with no more figures than a picture can show
 local function short(frames)
     if not (frames and frames[1]) then return nil end
@@ -719,6 +750,16 @@ function Flowing:place(what)
         screen_w = Screen:getWidth(), screen_h = Screen:getHeight() } or nil
 end
 
+--- As Fixed:passage: the book's own text where the picked words stand, as KOReader
+--- would select it. nil for a picture of the book, and for words in one.
+function Flowing:passage(what)
+    if not what.ends then return nil end
+    local function place(at) return { x = at.x * self.w, y = self.header + at.y * self.h } end
+    local ok, found = pcall(self.doc.getTextFromPositions, self.doc, place(what.ends[1]), place(what.ends[2]), true)
+    if not (ok and found and found.pos0 and found.pos1 and (found.text or ""):find("%S")) then return nil end
+    return { text = found.text, pos0 = found.pos0, pos1 = found.pos1, sboxes = found.sboxes }
+end
+
 -- (its lines stand where they stood while the same piece of the book is shown)
 function Flowing:isThere(place)
     return self.ui.document == self.doc and place ~= nil and self.doc:getCurrentPos() == place.pos
@@ -855,8 +896,9 @@ end
 --- @return table|nil pick  { record = what a message carries (pictures.lua),
 ---   bb = the picture as it goes out (the caller frees it), page = the
 ---   document's own number of the page it is on, place = where on that page it
----   stands (SelectionMark.boxes reads it; nil for a whole page), around =
----   function(above, below) -> the record of a picture of the lines it stands in,
+---   stands (SelectionMark.boxes reads it; nil for a whole page), passage = the same
+---   for a highlight of it (Fixed:passage; nil for a whole page and where there can be
+---   none), around = function(above, below) -> the record of a picture of the lines it stands in,
 ---   with a box around it (nil for what is no words; the function gives nil where
 ---   nothing more stands around it, and once the page is gone) }
 --- @return string|nil err  "draw" (no picture), or `Pictures.add`'s
@@ -893,7 +935,7 @@ function PageCapture.take(view, what)
     end
     logger.dbg("KOAssistant: a picture of", kind, record.w .. "x" .. record.h, mime, record.size, "bytes")
     local place = kind ~= "page" and view:place(what) or nil
-    return { record = record, bb = bb, page = view.page, place = place,
+    return { record = record, bb = bb, page = view.page, place = place, passage = place and view:passage(what),
         around = what.around and function(above, below)
             local lines = view:isThere(place) and what.around(above, below)
             local pick = lines and PageCapture.take(view, lines)

@@ -44,7 +44,7 @@ The search happens on the device and sends nothing. With many long chats it can 
 
 ## Export saved answers for Anki
 
-The answers you saved as notes in a book ([Save to Note](Contexts-and-Chat#save-to-note), the Minimal Popup's **+**, or saved automatically) can be written as a text file that [Anki](https://apps.ankiweb.net) imports, one card per highlight: the passage on one side, its note on the other. Nothing is sent anywhere and no AI request is made.
+The answers you saved as notes in a book ([Save to Note](Contexts-and-Chat#save-to-note), the Minimal Popup's **+**, or saved automatically) can be written as a text file that [Anki](https://apps.ankiweb.net) imports, one card per highlight: the passage on one side, its note on the other. Words you picked on a scanned page and kept are in it like any others ([Keeping what you picked](Select-from-Page#keeping-what-you-picked)). Nothing is sent anywhere and no AI request is made.
 
 **To export one book:** open the book's [Book Hub](Book-Settings-and-Book-Hub#the-book-hub), tap the ☰ menu, then **Export saved answers for Anki**. A notice says how many answers were exported and where the file is. It lands in an `anki/` folder of your export folder (the Save Location above; with **Ask every time** you pick the folder), named after the book.
 

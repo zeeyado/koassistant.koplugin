@@ -56,12 +56,19 @@ local function bookOf(ui)
     return require("koassistant.storage.doc_settings").resolve(ui.document.file, ui)
 end
 
+--- What the reader has it on for the open book: the value of one of CHOICES.
+--- @return string mode
+--- @return string layer  who says so ("book", ..)
+function PageHold.mode(plugin)
+    return require("koassistant.books.book_settings").resolvePageHold(
+        bookOf(plugin.ui), plugin.settings:readSetting("features"))
+end
+
 -- What decides about a long press on a page of the open book, as `takes` reads it
 local function stateOf(plugin, page)
     local ui = plugin.ui
     local hl, doc = ui.highlight, ui.document
-    local mode, layer = require("koassistant.books.book_settings").resolvePageHold(
-        bookOf(ui), plugin.settings:readSetting("features"))
+    local mode, layer = PageHold.mode(plugin)
     return {
         mode = mode, by_book = layer == "book", disabled = hl.view.highlight.disabled,
         select_mode = hl.select_mode, reflow = doc.configurable.text_wrap == 1, panel_zoom = hl.panel_zoom_enabled,
@@ -278,7 +285,7 @@ local function rest(plugin, hl, pos)
     touch = nil
     local at = hl.view:screenToPageTransform(pos)
     if not (at and at.page and PageHold.takes(stateOf(plugin, at.page))) then return false end
-    if not (seen and seen.page == at.page and seen:isThere()) then
+    if not PageHold.seen(at.page) then
         PageHold.forget()
         seen = require("koassistant.ui.page_capture").open(plugin.ui, at.page)
     end
@@ -327,6 +334,11 @@ function PageHold.install(plugin)
         if lifted then lifted:lift() end
         return lifted ~= nil
     end)
+end
+
+--- What was read from a page that was touched, while it is kept, or nil.
+function PageHold.seen(page)
+    return seen and seen.page == page and seen:isThere() and seen or nil
 end
 
 --- Nothing of a page is kept any longer (its book is closed).

@@ -10,6 +10,7 @@
 -- Three parts:
 --   * the writer on a reader that keeps KOReader's rules for a highlight and
 --     for a changed note (what an event counts, what stamps the change time);
+--     a part of a page picked as a picture, whose words are read later (B1101);
 --   * the windows' own saveToNote, run as it is: a tap saves, a hold asks,
 --     "Edit before saving…" is KOReader's editor;
 --   * guards: no other file writes a highlight or a note.
@@ -45,8 +46,9 @@ end
 
 -- What this file replaces, put back at the end (one process runs every file)
 local SAVED = {}
-for _i, name in ipairs({ "ui/event", "apps/reader/readerui", "koassistant.chat.export",
-        "koassistant.storage.doc_settings" }) do
+local STOOD_IN = { "ui/event", "apps/reader/readerui", "koassistant.chat.export",
+    "koassistant.storage.doc_settings", "koassistant.ui.picture_menu" }
+for _i, name in ipairs(STOOD_IN) do
     SAVED[name] = package.loaded[name]
 end
 local UIManager = require("ui/uimanager")
@@ -57,6 +59,13 @@ UIManager.setDirty = function(_um, widget, mode) dirty[#dirty + 1] = { widget = 
 package.loaded["ui/event"] = {
     new = function(_cls, name, arg) return { name = name, arg = arg } end,
 }
+-- KOReader's, as its own Edit text calls it
+local util = require("util")
+local saved_cleanup = rawget(util, "cleanupSelectedText")
+util.cleanupSelectedText = function(text)
+    text = text:gsub("^[\n%s]*", ""):gsub("[\n%s]*$", ""):gsub("%s*\n%s*", "\n"):gsub("%s%s+", " ")
+    return text
+end
 
 local HighlightNote = require("koassistant.chat.highlight_note")
 
@@ -562,6 +571,129 @@ TestRunner:test("a PDF: found by its page and coordinates; a page bookmark on th
     eq(#r.list, 4)
 end)
 
+-- A selection on a page of a PDF: where the finger was, and where the words are drawn
+local function onPage(boxes, finger, more)
+    local sel = { text = "horn", sboxes = {}, pboxes = {},
+        pos0 = { page = 4, x = finger or boxes[1][1] + 3, y = boxes[1][2] + 5 },
+        pos1 = { page = 4, x = finger or boxes[#boxes][1] + boxes[#boxes][3] - 6, y = boxes[#boxes][2] + 6 } }
+    for i, b in ipairs(boxes) do sel.pboxes[i] = { x = b[1], y = b[2], w = b[3], h = b[4] } end
+    for k, v in pairs(more or {}) do sel[k] = v end
+    return sel
+end
+-- (KOReader keeps the boxes on the highlight)
+local function markedOnPage(r, sel)
+    local item = highlightOf(r, sel.pos0, sel.pos1)
+    item.pboxes, item.text = sel.pboxes, sel.text
+    return item
+end
+
+TestRunner:test("a PDF: the same words held a second time are the same highlight, wherever in them the finger was", function()
+    local r = newReader({ paging = true })
+    local word = onPage({ { 100, 50, 40, 12 } })
+    local first = HighlightNote.save(r.ui, word, "One.", { store = r.store })
+    first.annotation.pboxes = word.pboxes
+    local again = HighlightNote.save(r.ui, onPage({ { 100, 50, 40, 12 } }, 131), "Two.", { store = r.store })
+    eq(#r.list, 1, "one highlight")
+    ok(again.appended and again.annotation == first.annotation)
+    eq(r.list[1].note, "One.\n\nTwo.")
+    -- its box drawn a little otherwise (another way to find the words, KOReader's or ours)
+    eq(HighlightNote.find(r.ui, onPage({ { 98, 46, 45, 20 } })), 1, "a taller one around the same word")
+    -- and what is another passage
+    for what, sel in pairs({
+        ["the word beside it"] = onPage({ { 145, 50, 40, 12 } }),
+        ["that word and the next"] = onPage({ { 100, 50, 85, 12 } }),
+        ["the word under it"] = onPage({ { 100, 64, 40, 12 } }),
+        ["it and the line under it"] = onPage({ { 100, 50, 40, 12 }, { 20, 64, 120, 12 } }),
+        ["a figure around it"] = onPage({ { 98, 26, 44, 60 } }),
+        ["the same place on another page"] = onPage({ { 100, 50, 40, 12 } }, nil,
+            { pos0 = { page = 5, x = 103, y = 55 }, pos1 = { page = 5, x = 106, y = 56 } }),
+        ["one without boxes"] = onPage({ { 100, 50, 40, 12 } }, 131, { pboxes = {} }),
+    }) do
+        eq(HighlightNote.find(r.ui, sel), nil, what)
+    end
+    -- a passage over lines: every line's box counts
+    local lines = { { 60, 80, 200, 12 }, { 20, 94, 240, 12 }, { 20, 108, 90, 12 } }
+    local mine = markedOnPage(r, onPage(lines))
+    eq(r.ui.annotation.annotations[HighlightNote.find(r.ui, onPage(lines, 77))], mine)
+    lines[3] = { 20, 108, 130, 12 }
+    eq(HighlightNote.find(r.ui, onPage(lines, 77)), nil, "a word more at its end is another passage")
+    -- a page bookmark, and a highlight of an older KOReader without its boxes, are passed over
+    table.insert(r.list, 1, { page = 4, datetime = "2026-11-01 08:00:00" })
+    table.insert(r.list, 2, { drawer = "lighten", pos0 = { page = 4, x = 1, y = 1 }, pos1 = { page = 4, x = 2, y = 1 } })
+    eq(HighlightNote.find(r.ui, onPage({ { 100, 50, 40, 12 } }, 131)), 3)
+end)
+
+TestRunner:test("in a book whose text flows the two ends decide, and nothing else", function()
+    local r = newReader()
+    local item = highlightOf(r, "/body/p[3].0", "/body/p[3].22")
+    item.pboxes = { { x = 1, y = 1, w = 9, h = 9 } }
+    local other = selection("/body/p[3].1", "/body/p[3].22")
+    other.pboxes = item.pboxes
+    eq(HighlightNote.find(r.ui, other), nil)
+end)
+
+TestRunner:test("a picked part of a page: its words are asked for once the note is there, and are written as Edit text writes them (B1101)", function()
+    local r = newReader({ paging = true })
+    local name = "Word on page 14"
+    local pick = onPage({ { 100, 50, 40, 12 } }, nil, { text = name, unread = true })
+    local asked
+    local function words(annotation) asked = { annotation, annotation.note } end
+    local saved = HighlightNote.save(r.ui, pick, "A lamp.", { kind = "translate", words = words, store = r.store })
+    eq(asked[1], saved.annotation)
+    eq(asked[2], "A lamp.", "the note is there first: a word that cannot be read costs no note")
+    eq(saved.annotation.text, name, "until then the highlight says what was picked")
+    ok(HighlightNote.isWordless(r.ui, saved.annotation, name))
+    local stamps = r.stamps
+    eq(HighlightNote.giveText(r.ui, saved.annotation, " horn\n", name), true)
+    eq(saved.annotation.text, "horn")
+    eq(r.stamps, stamps + 1, "the change time is stamped: a sync takes it along")
+    eq(saved.annotation.note, "A lamp.")
+    -- it has words now: nobody writes over them
+    ok(not HighlightNote.isWordless(r.ui, saved.annotation, name))
+    eq(HighlightNote.giveText(r.ui, saved.annotation, "corn", name), false)
+    eq(saved.annotation.text, "horn")
+    -- the same answer once more writes nothing, and nothing is read for it
+    asked = nil
+    ok(HighlightNote.save(r.ui, pick, "A lamp.", { words = words, store = r.store }).already)
+    eq(asked, nil)
+    -- one that KOReader made there has no text at all
+    local theirs = highlightOf(r, { page = 4, x = 1, y = 1 }, { page = 4, x = 2, y = 1 })
+    theirs.text = ""
+    ok(HighlightNote.isWordless(r.ui, theirs, name))
+    theirs.text = nil
+    ok(HighlightNote.isWordless(r.ui, theirs, name))
+    theirs.text = "their own words"
+    ok(not HighlightNote.isWordless(r.ui, theirs, name))
+    -- one that is gone by the time its words come, and a book that is closed
+    r.ui.annotation.annotations[#r.ui.annotation.annotations] = nil
+    theirs.text = ""
+    eq(HighlightNote.giveText(r.ui, theirs, "late", name), false)
+    eq(theirs.text, "")
+    saved.annotation.text = name
+    r.ui.document = nil
+    eq(HighlightNote.giveText(r.ui, saved.annotation, "late", name), false)
+    eq(HighlightNote.isWordless(nil, saved.annotation, name), false)
+end)
+
+TestRunner:test("Edit before saving on a picked part: its words are asked for at the editor's Save, never at a Cancel", function()
+    for _i, new_editor in ipairs({ false, true }) do
+        waiting = {}
+        local r = newReader({ paging = true, new_editor = new_editor })
+        local asked = 0
+        local opts = { kind = "translate", words = function() asked = asked + 1 end, store = r.store }
+        local pick = onPage({ { 100, 50, 40, 12 } }, nil, { text = "Word on page 14", unread = true })
+        ok(HighlightNote.edit(r.ui, pick, "A lamp.", opts))
+        eq(asked, 0)
+        r.edits[1].cancel()
+        nextTick()
+        eq(asked, 0)
+        ok(HighlightNote.edit(r.ui, pick, "A lamp.", opts))
+        r.edits[2].save()
+        nextTick()
+        eq(asked, 1, tostring(new_editor))
+    end
+end)
+
 TestRunner:test("nothing to save on: said, and nothing written", function()
     local r = newReader()
     local sel = selection("/body/p[3].0", "/body/p[3].22")
@@ -584,7 +716,7 @@ TestRunner:test("a highlight alone, as KOReader's own Highlight makes one: no no
     local r = newReader()
     local sel = selection("/body/p[1].4", "/body/p[1].11", "lantern")
     local made = HighlightNote.mark(r.ui, sel)
-    ok(made and made.created, "a highlight was made")
+    ok(made and made.created and made.marked, "a highlight was made, and it is all there was to save")
     eq(#r.list, 1)
     eq(made.annotation, r.list[1])
     eq(r.list[1].note, nil, "with no note")
@@ -618,6 +750,26 @@ TestRunner:test("a highlight alone, as KOReader's own Highlight makes one: no no
     eq(res, nil); eq(why, "no_selection")
     res, why = HighlightNote.mark(newReader({ no_highlight = true }).ui, sel)
     eq(res, nil); eq(why, "no_highlight")
+end)
+
+TestRunner:test("a highlight that was all there was to save is taken back out, unless it was there before or has a note by now", function()
+    local r = newReader()
+    local sel = selection("/body/p[1].4", "/body/p[1].11", "lantern")
+    local made = HighlightNote.mark(r.ui, sel)
+    eq(HighlightNote.remove(r.ui, made, { store = r.store }), "highlight")
+    eq(#r.list, 0); eq(r.deleted, 1)
+    eq(select(2, HighlightNote.remove(r.ui, made, { store = r.store })), "gone")
+    -- the reader's own stays
+    local mine = highlightOf(r, "/body/p[1].4", "/body/p[1].11")
+    eq(HighlightNote.remove(r.ui, HighlightNote.mark(r.ui, sel), { store = r.store }), "highlight", "nothing of it is kept any more")
+    eq(r.list[1], mine)
+    -- and one with a note
+    table.remove(r.list, 1)
+    made = HighlightNote.mark(r.ui, sel)
+    made.annotation.note = "mine"
+    local removed, why = HighlightNote.remove(r.ui, made, { store = r.store })
+    eq(removed, nil); eq(why, "changed")
+    eq(#r.list, 1)
 end)
 
 TestRunner:test("a record that cannot be written does not lose the note", function()
@@ -1401,6 +1553,128 @@ TestRunner:test("keepAsNote: the save with no notice and no window closed; Ask e
     rec:restore()
 end)
 
+-- A window about a part of a page picked as a picture (Select from Page, B1101): `what` =
+-- the picture's record, `answers` = the chat's messages from the model
+local PICKED = "Picture: a word on page 14"
+local function pickedWindow(r, action, what, answers, more)
+    local messages = {}
+    for _i, answer in ipairs(answers) do messages[#messages + 1] = { role = "assistant", content = answer } end
+    table.insert(messages, 1, { role = "user", content = PICKED })
+    local record = { id = "1", kind = "area" }
+    for k, v in pairs(what) do record[k] = v end
+    local asked = {}
+    package.loaded["koassistant.ui.picture_menu"] = { readFor = function(_plugin, pick, annotation, to)
+        asked[#asked + 1] = { pick = pick, annotation = annotation, to = to }
+    end }
+    local v = window(r, {
+        original_highlighted_text = PICKED,
+        selection_data = onPage({ { 100, 50, 40, 12 } }, nil, { text = "Word on page 14", unread = true }),
+        _message_history = { prompt_action = action, getMessages = function() return messages end, provider = "openai",
+            getModel = function() return "small" end },
+        _plugin = { action_service = { getAction = function(_s, _context, id)
+            return require("koassistant.prompts.actions").getById(id)
+        end } },
+        configuration = { features = { _note_action = action, _picture = { label = PICKED, record = record } } },
+    })
+    for k, value in pairs(more or {}) do
+        if k == "features" then
+            for name, is in pairs(value) do v.configuration.features[name] = is end
+        else
+            v[k] = value
+        end
+    end
+    return v, asked, record
+end
+
+TestRunner:test("an answer about a picked word is kept on it; the model that answered is asked for the word", function()
+    local r = newReader({ paging = true })
+    local v, asked, record = pickedWindow(r, "translate", { unit = "word", words = 1 }, { "corne" }, { translate_view = true })
+    ok(v:canKeepNote())
+    local saved = v:keepAsNote()
+    eq(r.list[1].note, "NOTE:response")
+    eq(r.list[1].text, "Word on page 14")
+    eq(#asked, 1)
+    eq(asked[1].annotation, saved.annotation)
+    eq(asked[1].pick.record, record, "the picture it was about")
+    eq(asked[1].to.provider .. "/" .. asked[1].to.model, "openai/small", "it was shown that picture already")
+    -- the book's own text is there (a page whose text flows): nothing is read
+    r = newReader()
+    v, asked = pickedWindow(r, "translate", { unit = "word", words = 1 }, { "corne" }, { translate_view = true,
+        selection_data = selection("/body/p[1].4", "/body/p[1].8", "horn") })
+    v:keepAsNote()
+    eq(r.list[1].text, "horn"); eq(#asked, 0)
+    -- a figure has a name and no words
+    r = newReader({ paging = true })
+    v, asked = pickedWindow(r, "explain", { unit = "figure" }, { "It says" }, {
+        selection_data = onPage({ { 60, 80, 200, 120 } }, nil, { text = "Figure on page 14", drawer = "underscore" }) })
+    v:keepAsNote()
+    eq(r.list[1].text, "Figure on page 14"); eq(r.list[1].drawer, "underscore"); eq(#asked, 0)
+end)
+
+TestRunner:test("a dictionary answer's own first word is the picked word: no request for it", function()
+    local r = newReader({ paging = true })
+    local v, asked = pickedWindow(r, "quick_define", { unit = "word", words = 1 }, { "**horn,** noun: a thing" },
+        { features = { minimal_buttons = true } })
+    local held = v.selection_data
+    v:keepAsNote()
+    eq(r.list[1].text, "horn"); eq(#asked, 0)
+    eq(held.text, "Word on page 14", "the window's own passage is not written to")
+    -- and where it begins otherwise it is read like any other
+    r = newReader({ paging = true })
+    v, asked = pickedWindow(r, "quick_define", { unit = "word", words = 1 }, { "A thing on a head." },
+        { features = { minimal_buttons = true } })
+    v:keepAsNote()
+    eq(r.list[1].text, "Word on page 14"); eq(#asked, 1)
+    -- a passage that was selected is what it was
+    v = window(newReader(), { configuration = { features = { minimal_buttons = true } } })
+    eq(v:notePassage(), v.selection_data)
+end)
+
+TestRunner:test("Read as Text kept is the highlight with that text, and no note on it", function()
+    local rec = Recorder.install()
+    local r = newReader({ paging = true })
+    local v, asked = pickedWindow(r, "read_as_text", { unit = "paragraph", words = 40 }, { "## The **horn**\n\nand its *use* [?]." })
+    local saved = v:keepAsNote()
+    ok(saved.marked and saved.created)
+    eq(#r.list, 1)
+    eq(r.list[1].text, "The horn\n\nand its use [?].", "without its Markdown")
+    eq(r.list[1].note, nil); eq(#asked, 0)
+    eq(v.selection_data.text, "Word on page 14", "the window's own passage is not written to")
+    -- the tick takes it away again; a button of the window says what a tap did
+    eq(v:dropNote(saved), true)
+    eq(#r.list, 0)
+    v:saveToNote()
+    eq(lastNotice(rec), "Saved as a highlight")
+    v:saveToNote()
+    eq(lastNotice(rec), "This passage is a highlight already")
+    eq(#r.list, 1)
+    -- one that was made before anybody had read its words has them now
+    r.list[1].text = "Word on page 14"
+    v:keepAsNote()
+    eq(r.list[1].text, "The horn\nand its use [?].", "(as KOReader writes a text with lines)")
+    -- a pick in the button's long press is what the reader asked for: a note
+    v:saveToNote(true)
+    rec:tap("Last response only")
+    eq(r.list[1].note, "NOTE:response")
+    rec:restore()
+end)
+
+TestRunner:test("what else Read as Text gave is kept as any answer: a table, a page of a book with a chat behind it", function()
+    local function kept(what, answers, more)
+        local r = newReader({ paging = true })
+        local v = pickedWindow(r, "read_as_text", what, answers, more)
+        local saved = v:keepAsNote()
+        return tostring(saved.marked) .. " " .. tostring(r.list[1].note) .. " " .. r.list[1].text
+    end
+    eq(kept({ unit = "formula" }, { "E = mc^2" }), "true nil E = mc^2")
+    eq(kept({ words = 3 }, { "a horn, blown" }), "true nil a horn, blown", "a few words")
+    eq(kept({ unit = "figure" }, { "| a | b |" }), "nil NOTE:qa Word on page 14", "a table is an answer about it")
+    eq(kept({ unit = "paragraph", words = 40 }, { "The horn.", "It means" }), "nil NOTE:qa Word on page 14", "a chat that went on")
+    eq(kept({ unit = "word", words = 1 }, { "hor[?]" }), "nil NOTE:qa Word on page 14", "half a word is no text for it")
+    -- where the book has the words itself the highlight has those
+    eq(kept({ unit = "word", words = 1 }, { "hom" }, { selection_data = onPage({ { 1, 1, 9, 9 } }, nil, { text = "horn" }) }), "true nil horn")
+end)
+
 TestRunner:test("dropNote: the kept answer leaves; a note changed since is said and stays", function()
     local rec = Recorder.install()
     local r = newReader()
@@ -1507,13 +1781,10 @@ TestRunner:test("the two buttons share the hold: Save to Note (one for the chat 
 end)
 
 -- ── put everything back ─────────────────────────────────────────────────────
-for name, mod in pairs(SAVED) do package.loaded[name] = mod end
-for _i, name in ipairs({ "ui/event", "apps/reader/readerui", "koassistant.chat.export",
-        "koassistant.storage.doc_settings" }) do
-    if SAVED[name] == nil then package.loaded[name] = nil end
-end
+for _i, name in ipairs(STOOD_IN) do package.loaded[name] = SAVED[name] end
 UIManager.setDirty = saved_setDirty
 UIManager._window_stack, UIManager.nextTick = saved_stack, saved_nextTick
+util.cleanupSelectedText = saved_cleanup
 
 print("")
 print(string.format("  Results: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

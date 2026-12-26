@@ -707,9 +707,14 @@ TestRunner:test("whether KOReader finds text on a page, by its own test", functi
     TestRunner:assertEqual(FixedPage.hasText(document, 5), false, "a page that cannot be read")
     got[4] = { { { word = NONE:rep(4) } }, { { word = NONE:rep(9) } } }
     TestRunner:assertEqual(FixedPage.hasText(document, 4), false, "one whose letters are missing")
+    -- the words are the file's all the same: KOReader draws a highlight there by them
+    TestRunner:assertEqual(FixedPage.hasWords(document, 4), got[4])
+    TestRunner:assertEqual(FixedPage.hasWords(document, 1), got[1])
+    for p = 2, 5 do if p ~= 4 then TestRunner:assertEqual(FixedPage.hasWords(document, p), false, "page " .. p) end end
     -- (its own switch: the letters are read from the page's picture)
     document.configurable.forced_ocr = 1
     TestRunner:assertEqual(FixedPage.hasText(document, 1), false)
+    TestRunner:assertEqual(FixedPage.hasWords(document, 1), false)
 end)
 
 TestRunner:test("one reader of a page-based document's words: nobody else loops over them", function()

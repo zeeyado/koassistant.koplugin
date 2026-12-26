@@ -187,6 +187,20 @@ TestRunner:test("the word a picture shows, as a dictionary's answer writes it", 
     TestRunner:assertEqual(Pictures.headword(passage, "**horn** noun"), nil, "a picture of more than a few words")
 end)
 
+TestRunner:test("what a model wrote out of a picture, as the text of a highlight: the words without its Markdown", function()
+    local word, passage, formula = { words = 1 }, { words = 30 }, { unit = "formula" }
+    TestRunner:assertEqual(Pictures.asPassage(word, " **horn,**\n"), "horn", "a word as a dictionary takes it")
+    TestRunner:assertEqual(Pictures.asPassage(word, "hor[?]"), nil)
+    TestRunner:assertEqual(Pictures.asPassage({ words = Pictures.FEW }, "a horn of plenty,"), "a horn of plenty")
+    TestRunner:assertEqual(Pictures.asPassage(passage, "\n## The Horn\n\nIt is **blown** at *dawn*, and\n**twice** at night.\n"),
+        "The Horn\n\nIt is blown at dawn, and\ntwice at night.")
+    TestRunner:assertEqual(Pictures.asPassage(passage, "It costs 3 * 4 * 5, see [?] and #7."), "It costs 3 * 4 * 5, see [?] and #7.",
+        "signs that are the text's own stay, and what could not be read is seen")
+    TestRunner:assertEqual(Pictures.asPassage(formula, "$E = mc^2$"), "$E = mc^2$")
+    for _i, none in ipairs({ "", " \n ", "****" }) do TestRunner:assertEqual(Pictures.asPassage(passage, none), nil) end
+    TestRunner:assertEqual(Pictures.asPassage(passage, nil), nil)
+end)
+
 TestRunner:test("the model kept for what is picked from a page: a provider and a model, or none", function()
     local function kept(value)
         local k = Pictures.keptModel({ picture_model = value })

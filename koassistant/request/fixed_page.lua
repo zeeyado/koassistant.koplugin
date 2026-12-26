@@ -482,9 +482,16 @@ end
 --- @param page number raw page
 --- @return boolean
 function FixedPage.hasText(document, page)
+    local lines = FixedPage.hasWords(document, page)
+    return lines and not FixedPage.lettersMissing(FixedPage.join(lines))
+end
+
+--- Whether KOReader takes a page's words from the file, whatever they are worth: else it
+--- looks for them in the page's picture.
+--- @return table|boolean  them, or false
+function FixedPage.hasWords(document, page)
     local ok, lines = pcall(document.getPageTextBoxes, document, page)
-    return ok and type(lines) == "table" and #lines > 1 and document.configurable.forced_ocr ~= 1
-        and not FixedPage.lettersMissing(FixedPage.join(lines))
+    return ok and type(lines) == "table" and #lines > 1 and document.configurable.forced_ocr ~= 1 and lines or false
 end
 
 -- KOReader's running clock, in milliseconds
