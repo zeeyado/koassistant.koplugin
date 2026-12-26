@@ -4,9 +4,14 @@ What stands on which panel, and in which order: THE reader and the writer of
 nothing (koassistant/ui/panels.lua does) and knows no tile
 (koassistant/ui/panel_tiles.lua does).
 
-What is kept is a list of records, one for each panel the reader has arranged:
+What is kept is a list of records, one for each panel the reader has arranged
+or made:
 
     { id = "quick_settings", left = false, tiles = { ... }, seen = { ... } }
+    { id = "own_<time>_<number>", name = "Evening", tiles = { ... } }
+
+    name    a panel of the reader's own has one; Quick Settings and Quick
+            Actions have none here
 
     tiles   the panel's tiles, in the reader's order. A tile is its id, a
             string, or a table with that `id` where more has to be kept: an
@@ -17,8 +22,10 @@ What is kept is a list of records, one for each panel the reader has arranged:
             beside the one it ships next to. One that is only here was taken off
     left    the words of its tiles at the left (true) or in the middle
 
-A panel with no record, or one without `tiles`, shows what it ships with, also
-after an update changes that.
+One of the two with no record, or one without `tiles`, shows what it ships
+with, also after an update changes that. One of the reader's own holds what
+they put there and nothing else: an update never adds to it. Its id is never
+used again, so a gesture that still names a deleted panel opens no other one.
 
 The ids of tiles:
 
@@ -26,6 +33,8 @@ The ids of tiles:
     action:<id>         an action about the open book
     action:general:<id> a general action
     setting:<id>        a row of the Settings menu
+    panel:<id>          a panel of the reader's own (Quick Settings and Quick
+                        Actions are tiles of ours)
     line:<n>            a line between tiles (<n>: only to tell two apart)
 
 @module koassistant.ui.panel_store
@@ -36,6 +45,7 @@ local _ = require("koassistant.core.gettext")
 local PanelStore = {}
 
 local ACTION, GENERAL, SETTING, LINE = "action:", "action:general:", "setting:", "line:"
+local PANEL, OWN = "panel:", "own_"
 
 -- ── The ids of tiles ────────────────────────────────────────────────────────
 
@@ -56,6 +66,12 @@ function PanelStore.settingId(item_id) return SETTING .. item_id end
 
 --- @return string|nil the Settings row an id is about
 function PanelStore.settingOf(tile_id) return tile_id:match("^" .. SETTING .. "(.+)$") end
+
+--- The id of the tile that opens a panel of the reader's own
+function PanelStore.panelId(panel_id) return PANEL .. panel_id end
+
+--- @return string|nil the panel of the reader's own an id is about
+function PanelStore.panelOf(tile_id) return tile_id:match("^" .. PANEL .. "(.+)$") end
 
 function PanelStore.isLine(tile_id) return tile_id:sub(1, #LINE) == LINE end
 
@@ -117,10 +133,19 @@ end
 
 -- ── Reading ─────────────────────────────────────────────────────────────────
 
+local function recordsOf(features)
+    return type(features.panels) == "table" and features.panels or {}
+end
+
 local function recordOf(features, id)
-    for i, record in ipairs(type(features.panels) == "table" and features.panels or {}) do
+    for i, record in ipairs(recordsOf(features)) do
         if type(record) == "table" and record.id == id then return record, i end
     end
+end
+
+-- A panel of the reader's own, by its record
+local function ownName(record)
+    return type(record) == "table" and not BY_ID[record.id] and type(record.name) == "string" and record.name or nil
 end
 
 local function setOf(...)
@@ -160,15 +185,25 @@ local function withNew(entries, shipped, known)
     return entries
 end
 
---- The panels there are, in their order: { { id, name }, ... }
-function PanelStore.all()
+--- The panels there are: the two that come with the plugin, then the reader's own
+--- in the order they were made: { { id, name, own = true or nil }, ... }
+function PanelStore.all(features)
     local out = {}
     for i, panel in ipairs(SHIPPED) do out[i] = { id = panel.id, name = panel.name } end
+    for _idx, record in ipairs(recordsOf(features)) do
+        if ownName(record) then out[#out + 1] = { id = record.id, name = record.name, own = true } end
+    end
     return out
 end
 
---- A panel's name, nil where there is no such panel
-function PanelStore.name(id) return BY_ID[id] and BY_ID[id].name end
+--- A panel's name, nil where there is no such panel (any more)
+function PanelStore.name(features, id)
+    if BY_ID[id] then return BY_ID[id].name end
+    return ownName(recordOf(features, id))
+end
+
+--- Whether the panel is one of the reader's own
+function PanelStore.isOwn(features, id) return ownName(recordOf(features, id)) ~= nil end
 
 --- Whether the reader has arranged the panel (it keeps a list of its own)
 function PanelStore.isArranged(features, id)
@@ -240,7 +275,7 @@ function PanelStore.setTiles(features, id, entries)
             end
         end
     end
-    record.tiles, record.seen = entries, seen
+    record.tiles, record.seen = entries, BY_ID[id] and seen or nil
 end
 
 --- The panel's tiles in the order a screen shows them now, those it took out
@@ -305,6 +340,35 @@ function PanelStore.moveTo(features, id, entry, target_id)
     PanelStore.setTiles(features, id, entries)
 end
 
+-- ── The reader's own panels ─────────────────────────────────────────────────
+
+--- Makes a panel with no tiles.
+-- @return string its id
+function PanelStore.create(features, name)
+    local id
+    repeat
+        id = string.format("%s%d_%d", OWN, os.time(), math.random(1000, 9999))
+    until not recordOf(features, id)
+    local record = ownRecord(features, id)
+    record.name, record.tiles = name, {}
+    return id
+end
+
+function PanelStore.rename(features, id, name)
+    local record = recordOf(features, id)
+    if ownName(record) then record.name = name end
+end
+
+--- Deletes a panel of the reader's own, and the tiles that open it on others.
+-- @return boolean whether there was one
+function PanelStore.delete(features, id)
+    local record, at = recordOf(features, id)
+    if not ownName(record) then return false end
+    table.remove(features.panels, at)
+    PanelStore.forget(features, PanelStore.panelId(id))
+    return true
+end
+
 --- Turns the words of its tiles to the left or to the middle
 function PanelStore.setLeft(features, id, left) ownRecord(features, id).left = left end
 
@@ -324,7 +388,7 @@ end
 -- @return boolean whether one had it
 function PanelStore.forget(features, tile_id)
     local changed = false
-    for _idx, record in ipairs(type(features.panels) == "table" and features.panels or {}) do
+    for _idx, record in ipairs(recordsOf(features)) do
         local at = type(record.tiles) == "table" and placeOf(record.tiles, tile_id)
         if at then
             table.remove(record.tiles, at)
@@ -340,7 +404,7 @@ end
 -- @return boolean whether a panel had it
 function PanelStore.replace(features, from, to)
     local changed = false
-    for _idx, record in ipairs(type(features.panels) == "table" and features.panels or {}) do
+    for _idx, record in ipairs(recordsOf(features)) do
         local at = type(record.tiles) == "table" and placeOf(record.tiles, from)
         if at then
             if placeOf(record.tiles, to) then table.remove(record.tiles, at) else record.tiles[at] = to end

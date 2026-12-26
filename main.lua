@@ -1336,170 +1336,23 @@ function AskGPT:genMultipleKOAssistantButton(close_dialog_toggle_select_mode_cal
 end
 
 function AskGPT:onDispatcherRegisterActions()
-  logger.dbg("KOAssistant: onDispatcherRegisterActions called")
-
   if not Dispatcher then
     logger.warn("KOAssistant: Dispatcher module not available!")
     return
   end
+  require("koassistant.ui.gesture_targets").registerAll(self)
+end
 
-  -- Register chat history action
-  Dispatcher:registerAction("koassistant_chat_history", {
-    category = "none",
-    event = "KOAssistantChatHistory",
-    title = _("KOAssistant: Chat History"),
-    general = true
-  })
-
-  -- Register continue last saved chat action
-  Dispatcher:registerAction("koassistant_continue_last", {
-    category = "none",
-    event = "KOAssistantContinueLast",
-    title = _("KOAssistant: Continue Last Saved Chat"),
-    general = true,
-  })
-
-  -- Register continue last opened chat action
-  Dispatcher:registerAction("koassistant_continue_last_opened", {
-    category = "none",
-    event = "KOAssistantContinueLastOpened",
-    title = _("KOAssistant: Continue Last Chat"),
-    general = true,
-    separator = true
-  })
-
-  -- Register KOAssistant settings action
-  Dispatcher:registerAction("koassistant_settings", {
-    category = "none",
-    event = "KOAssistantSettings",
-    title = _("KOAssistant: Settings"),
-    general = true
-  })
-
-  -- Register general context chat action
-  Dispatcher:registerAction("koassistant_general_chat", {
-    category = "none",
-    event = "KOAssistantGeneralChat",
-    title = _("KOAssistant: General Chat/Action"),
-    general = true
-  })
-
-  -- Register book context chat action (requires open book)
-  Dispatcher:registerAction("koassistant_book_chat", {
-    category = "none",
-    event = "KOAssistantBookChat",
-    title = _("KOAssistant: Book Chat/Action"),
-    general = false,  -- Requires open book
-    reader = true,
-  })
-
-  -- Register Book Hub action (A4 — gesture-assignable like its peer
-  -- destinations; internal ids keep book_overview)
-  Dispatcher:registerAction("koassistant_book_overview", {
-    category = "none",
-    event = "KOAssistantBookOverview",
-    title = _("KOAssistant: Book Hub"),
-    general = false,  -- Requires open book
-    reader = true,
-  })
-
-  Dispatcher:registerAction("koassistant_ai_settings", {
-    category = "none",
-    event = "KOAssistantAISettings",
-    title = _("KOAssistant: Quick Settings"),
-    general = true,
-  })
-
-  Dispatcher:registerAction("koassistant_quick_actions", {
-    category = "none",
-    event = "KOAssistantQuickActions",
-    title = _("KOAssistant: Quick Actions"),
-    general = false,
-    reader = true,
-    separator = true
-  })
-
-  Dispatcher:registerAction("koassistant_library_actions", {
-    category = "none",
-    event = "KOAssistantLibraryActions",
-    title = _("KOAssistant: Library Chat/Action"),
-    general = true,
-  })
-
-  Dispatcher:registerAction("koassistant_toggle_dictionary_bypass", {
-    category = "none",
-    event = "KOAssistantToggleDictionaryBypass",
-    title = _("KOAssistant: Toggle Dictionary Bypass"),
-    general = true,
-  })
-
-  Dispatcher:registerAction("koassistant_toggle_highlight_bypass", {
-    category = "none",
-    event = "KOAssistantToggleHighlightBypass",
-    title = _("KOAssistant: Toggle Highlight Bypass"),
-    general = true,
-    separator = true
-  })
-
-  Dispatcher:registerAction("koassistant_select_from_page", {
-    category = "none",
-    event = "KOAssistantSelectFromPage",
-    title = _("KOAssistant: Select from Page"),
-    general = false,
-    reader = true,
-  })
-
-  Dispatcher:registerAction("koassistant_translate_page", {
-    category = "none",
-    event = "KOAssistantTranslatePage",
-    title = _("KOAssistant: Translate Page"),
-    general = false,
-    reader = true,
-    separator = true
-  })
-
-  -- Register user-configured action gestures (gated by show_in_gesture_menu toggle)
-  -- (ticked on an action's page: In menus, Gestures)
-  -- Uses ActionService:getGestureActions() to inject defaults from in_gesture_menu flags
-  local gesture_features = self.settings:readSetting("features") or {}
-  if gesture_features.show_in_gesture_menu ~= false then
-    local gesture_actions = {}
-    if self.action_service then
-      gesture_actions = self.action_service:getGestureActions() or {}
-    end
-
-    for action_key, _enabled in pairs(gesture_actions) do
-      -- Parse "context:id" format
-      local context, action_id = action_key:match("^([^:]+):(.+)$")
-      if context and action_id and self.action_service then
-        local action = self.action_service:getAction(context, action_id)
-        if action then
-          local gesture_id = "koassistant_action_" .. context .. "_" .. action_id
-          local event_name = "KOAssistantAction_" .. context .. "_" .. action_id
-
-          Dispatcher:registerAction(gesture_id, {
-            category = "none",
-            event = event_name,
-            title = _("KOAssistant: ") .. (action.text or action_id),
-            general = (context == "general" or context == "book+general"),
-            reader = (context == "book" or context == "book+general"),
-          })
-
-          -- Dynamically create handler using closure
-          AskGPT["on" .. event_name] = function(self_ref)
-            self_ref:ensureInitialized()
-            self_ref:executeConfigurableAction(context, action_id)
-            return true
-          end
-          logger.dbg("KOAssistant: Registered action gesture:", gesture_id)
-        else
-          logger.dbg("KOAssistant: Skipping gesture for missing action:", context, action_id)
-        end
-      end
-    end
+--- The event an action's own gesture sends, with what answers it
+--- (koassistant/ui/gesture_targets.lua registers it).
+function AskGPT:actionGestureEvent(context, action_id)
+  local event_name = "KOAssistantAction_" .. context .. "_" .. action_id
+  AskGPT["on" .. event_name] = AskGPT["on" .. event_name] or function(self_ref)
+    self_ref:ensureInitialized()
+    self_ref:executeConfigurableAction(context, action_id)
+    return true
   end
-
-  logger.dbg("KOAssistant: Dispatcher actions registered successfully")
+  return event_name
 end
 
 function AskGPT:registerToMainMenu()
@@ -20099,6 +19952,16 @@ function AskGPT:onKOAssistantQuickActions()
   return require("koassistant.ui.panels").show(self, "quick_actions")
 end
 
+-- A panel of the reader's own, by the gesture it was given
+function AskGPT:onKOAssistantPanel(id)
+  return require("koassistant.ui.panels").show(self, id)
+end
+
+-- A tile that has a gesture of its own: what a tap on it does
+function AskGPT:onKOAssistantTile(tile_id)
+  return require("koassistant.ui.panel_tiles").run(self, tile_id)
+end
+
 --- The list of background tasks (koassistant/ui/background_tasks.lua): what
 --- the reader sent to the background, and what finished there and was not
 --- opened. The panels' "Background tasks (N)" row.
@@ -23118,7 +22981,7 @@ function AskGPT:resetPanel(id)
   local PanelStore = require("koassistant.ui.panel_store")
   PanelStore.change(self.settings, function(features) PanelStore.reset(features, id) end)
   UIManager:show(Notification:new{
-    text = T(_("%1 reset"), PanelStore.name(id)),
+    text = T(_("%1 reset"), PanelStore.name(self.settings:readSetting("features") or {}, id)),
     timeout = 2,
   })
 end
@@ -25200,171 +25063,11 @@ end
     Wizard (rerunSetupWizard). The language step below is shared.
 --]]
 
--- Check if a gesture slot is empty (nil or empty table)
---[[
-    The Gestures screen (Settings → Gestures; the Shortcuts screen until
-    B489, 2026-10-19): every KOAssistant dispatcher action with its current
-    gesture bindings, each action opening its own dialog (Remove rows, Add a
-    gesture per mode) on the one gesture picker (koassistant/ui/gesture_picker.lua),
-    which writes through the live Gestures plugin when it is loaded (applies
-    at once) and through gestures.lua's own settings object otherwise.
---]]
-
--- The static dispatcher registrations from onDispatcherRegisterActions, in
--- display order. fm/reader eligibility mirrors the registration flags
--- (general=true actions appear in both gesture menus).
-function AskGPT:_shortcutActionList()
-  local list = {
-    { id = "koassistant_general_chat", title = _("General Chat/Action"), fm = true, reader = true },
-    { id = "koassistant_book_chat", title = _("Book Chat/Action"), fm = false, reader = true },
-    { id = "koassistant_library_actions", title = _("Library Chat/Action"), fm = true, reader = true },
-    { id = "koassistant_book_overview", title = _("Book Hub"), fm = false, reader = true },
-    { id = "koassistant_quick_actions", title = _("Quick Actions"), fm = false, reader = true },
-    { id = "koassistant_ai_settings", title = _("Quick Settings"), fm = true, reader = true },
-    { id = "koassistant_chat_history", title = _("Chat History"), fm = true, reader = true },
-    { id = "koassistant_continue_last_opened", title = _("Continue Last Chat"), fm = true, reader = true },
-    { id = "koassistant_continue_last", title = _("Continue Last Saved Chat"), fm = true, reader = true },
-    { id = "koassistant_settings", title = _("Settings"), fm = true, reader = true },
-    { id = "koassistant_select_from_page", title = _("Select from Page"), fm = false, reader = true },
-    { id = "koassistant_translate_page", title = _("Translate Page"), fm = false, reader = true },
-    { id = "koassistant_toggle_dictionary_bypass", title = _("Toggle Dictionary Bypass"), fm = true, reader = true },
-    { id = "koassistant_toggle_highlight_bypass", title = _("Toggle Highlight Bypass"), fm = true, reader = true },
-  }
-  -- Per-action gestures (ticked on an action's page: In menus, Gestures) —
-  -- same ids onDispatcherRegisterActions builds.
-  local features = self.settings:readSetting("features") or {}
-  if features.show_in_gesture_menu ~= false and self.action_service then
-    local gesture_actions = self.action_service:getGestureActions() or {}
-    local keys = {}
-    for k in pairs(gesture_actions) do table.insert(keys, k) end
-    table.sort(keys)
-    for _idx, action_key in ipairs(keys) do
-      local context, action_id = action_key:match("^([^:]+):(.+)$")
-      local action = context and self.action_service
-        and self.action_service:getAction(context, action_id)
-      if action then
-        local is_general = (context == "general" or context == "book+general")
-        table.insert(list, {
-          id = "koassistant_action_" .. context .. "_" .. action_id,
-          title = action.text or action_id,
-          fm = is_general,
-          reader = is_general or context == "book" or context == "book+general",
-        })
-      end
-    end
-  end
-  return list
-end
-
--- Settings → Gestures (B489): every KOAssistant gesture action with the
--- gestures it has now, set here or in KOReader's gesture manager; a tap
--- opens the action's own dialog.
+-- Settings → Gestures
 function AskGPT:showGesturesScreen()
-  local GesturePicker = require("koassistant.ui.gesture_picker")
-  local data, live = GesturePicker.access(self)
-  local self_ref = self
-  local dialog
-  local buttons = {}
-  local known = {}
-  for _idx, act in ipairs(self:_shortcutActionList()) do
-    local action = act
-    known[action.id] = true
-    table.insert(buttons, { {
-      text = T(_("%1: %2"), action.title, GesturePicker.bindingsText(data, action.id) or _("not set")),
-      callback = function()
-        UIManager:close(dialog)
-        self_ref:showGestureActionDialog(action)
-      end,
-    } })
-  end
-  -- A gesture bound to a plugin id that no longer resolves (one of your own
-  -- actions deleted before B609 took its gestures with it, an id of an older
-  -- version): KOReader's gesture manager calls it "Unknown item"; here it is
-  -- listed so it can be removed (its dialog has the Remove rows alone)
-  for _idx, dead_id in ipairs(GesturePicker.boundIds(data, "koassistant_", known)) do
-    local action = { id = dead_id, title = _("An action that no longer exists") }
-    table.insert(buttons, { {
-      text = T(_("%1: %2"), action.title, GesturePicker.bindingsText(data, action.id) or _("not set")),
-      callback = function()
-        UIManager:close(dialog)
-        self_ref:showGestureActionDialog(action)
-      end,
-    } })
-  end
-  table.insert(buttons, { {
-    text = _("Close"), id = "close",
-    callback = function() UIManager:close(dialog) end,
-  } })
-  local title = _("Gestures") .. "\n"
-  if live then
-    title = title .. _("Tap an action to give it a gesture or remove one. Changes apply at once.")
-  else
-    title = title .. _("Tap an action to give it a gesture or remove one. KOReader's gesture plugin is not loaded here, so a change takes effect after a restart.")
-  end
-  dialog = ButtonDialog:new{ title = title, buttons = buttons }
-  UIManager:show(dialog)
+  require("koassistant.ui.gesture_targets").showPage(self)
 end
 
--- One action's gestures: a Remove row per binding, then Add a gesture per
--- mode the action works in, on the one picker
-function AskGPT:showGestureActionDialog(act)
-  local GesturePicker = require("koassistant.ui.gesture_picker")
-  local data = GesturePicker.access(self)
-  local self_ref = self
-  local dialog
-  local function back()
-    if dialog then UIManager:close(dialog); dialog = nil end
-    self_ref:showGesturesScreen()
-  end
-  local buttons = {}
-  for _b, b in ipairs(GesturePicker.bindingsFor(data, act.id)) do
-    local binding = b
-    table.insert(buttons, { {
-      text = T(_("Remove: %1 (%2)"), GesturePicker.slotLabel(binding.slot), GesturePicker.modeLabel(binding.section)),
-      callback = function()
-        local how = GesturePicker.remove(self_ref, binding.section, binding.slot, act.id)
-        UIManager:show(Notification:new{
-          text = how == "live" and _("Gesture removed.") or _("Gesture removed (after a restart)."), timeout = 2 })
-        back()
-      end,
-    } })
-  end
-  local modes = {}
-  if act.reader then table.insert(modes, "gesture_reader") end
-  if act.fm then table.insert(modes, "gesture_fm") end
-  for _m, section_key in ipairs(modes) do
-    local key = section_key
-    table.insert(buttons, { {
-      text = T(_("Add a gesture (%1)…"), GesturePicker.modeLabel(key)),
-      callback = function()
-        if dialog then UIManager:close(dialog); dialog = nil end
-        GesturePicker.show({
-          plugin = self_ref, action_id = act.id, action_label = act.title, section_key = key,
-          on_done = function(slot, how)
-            if slot then
-              UIManager:show(Notification:new{
-                text = how == "live" and T(_("Gesture assigned: %1"), GesturePicker.slotLabel(slot))
-                  or T(_("Gesture assigned: %1 (after a restart)"), GesturePicker.slotLabel(slot)),
-                timeout = 2 })
-            end
-            self_ref:showGesturesScreen()
-          end,
-          on_cancel = function() self_ref:showGestureActionDialog(act) end,
-        })
-      end,
-    } })
-  end
-  table.insert(buttons, { { text = _("Back"), id = "close", callback = back } })
-  dialog = ButtonDialog:new{
-    title = T(_("Gestures for: %1"), act.title),
-    buttons = buttons,
-    tap_close_callback = back,
-  }
-  UIManager:show(dialog)
-end
-
--- Live-first gestures access. Returns data, live_instance (nil = file
--- fallback, display only).
 -- The Setup Wizard at the first interaction: a fresh install gets the
 -- welcome chain, a configured install the update check of a release that
 -- lists one, once (SetupWizard.face). Returns true when a wizard dialog

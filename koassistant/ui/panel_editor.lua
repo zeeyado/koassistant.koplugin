@@ -1,7 +1,7 @@
 --[[--
-Arranging a panel (B501): the menu behind every panel's gear, the lists a tile
-is picked from, the list that sorts a panel's tiles, and the page with all
-panels.
+Arranging a panel and making one (B501): the menu behind every panel's gear,
+the lists a tile is picked from, the list that sorts a panel's tiles, the page
+with all panels, and the steps of a new one.
 
 One way for every panel: what can stand on one is
 koassistant/ui/panel_tiles.lua's, what stands there koassistant/ui/panel_store.lua's,
@@ -15,14 +15,15 @@ that sorts), so each is handed where it was opened from, its `from`:
     back()        shows that again, at the end of whatever was opened
     redraw()      the same after a change made without leaving
     place(entry)  asks where a tile goes that is not on the panel yet (a line)
+    gone()        what follows once the panel is deleted
+    gestures()    draws the panels' gestures again, where they are shown
 
 @module koassistant.ui.panel_editor
 ]]
 
 local ButtonDialog = require("ui/widget/buttondialog")
-local FullPage = require("koassistant.ui.full_page")
+local GestureTargets = require("koassistant.ui.gesture_targets")
 local ListRows = require("koassistant.ui.list_rows")
-local Menu = require("ui/widget/menu")
 local PanelStore = require("koassistant.ui.panel_store")
 local PanelTiles = require("koassistant.ui.panel_tiles")
 local Screen = require("device").screen
@@ -34,6 +35,10 @@ local PanelEditor = {}
 
 local function say(text)
     UIManager:show(require("ui/widget/infomessage"):new{ text = text })
+end
+
+local function notify(text)
+    UIManager:show(require("ui/widget/notification"):new{ text = text })
 end
 
 local function featuresOf(plugin) return plugin.settings:readSetting("features") or {} end
@@ -70,16 +75,24 @@ function PanelEditor.over(ctx)
             ctx.close()
             ctx.move(entry)
         end,
+        gone = function() ctx.dialog():onClose() end,
+        gestures = function() end,
     }
 end
 
 -- ── Adding ──────────────────────────────────────────────────────────────────
 
+-- `text`: a row of the menu; `title`: over the list; `name`, `about`: a row of a
+-- new panel's first page
 local KINDS = {
-    { id = "setting", text = _("A Setting…"), title = _("Settings for %1") },
-    { id = "action", text = _("An Action…"), title = _("Actions for %1") },
-    { id = "page", text = _("A Page or a Chat…"), title = _("Pages and Chats for %1") },
-    { id = "panel", text = _("Another Panel…"), title = _("Panels for %1") },
+    { id = "setting", text = _("A Setting…"), title = _("Settings for %1"),
+        name = _("Settings"), about = _("Model, Web Search, Spoiler Protection and all the others.") },
+    { id = "action", text = _("An Action…"), title = _("Actions for %1"),
+        name = _("Actions"), about = _("X-Ray, Recap and the others, your own too.") },
+    { id = "page", text = _("A Page or a Chat…"), title = _("Pages and Chats for %1"),
+        name = _("Pages and Chats"), about = _("Book Hub, Chat History, General Chat/Action and more.") },
+    { id = "panel", text = _("Another Panel…"), title = _("Panels for %1"),
+        name = _("Other Panels"), about = _("A tile that opens another panel.") },
 }
 for _idx, kind in ipairs(KINDS) do KINDS[kind.id] = kind end
 
@@ -161,44 +174,7 @@ local function pickItems(page)
             callback = deeper(page, { settings = true }),
         }
     end
-    return T(kind.title, PanelStore.name(page.id)), items
-end
-
--- A full page of rows with a second line, over whatever is on the screen
--- @param o table { title, subtitle, items, rows = function() -> its ☰'s rows,
---   plugin, on_close, on_hold = function(item), on_return }
-local function fullPage(o)
-    local menu
-    menu = Menu:new{
-        title = o.title, subtitle = o.subtitle, item_table = o.items,
-        covers_fullscreen = true, is_borderless = true, is_popout = false,
-        single_line = true, items_font_size = 18, items_mandatory_font_size = 14,
-        onScreenResize = FullPage.onScreenResize,
-        title_bar_left_icon = "appbar.menu",
-        onLeftButtonTap = function()
-            require("koassistant.ui.icon_menu").show(menu, o.rows(), o.plugin)
-        end,
-        -- (KOReader's own runs close_callback after every tap on a row)
-        onMenuSelect = function(_menu, item)
-            if item.callback then item.callback() end
-            return true
-        end,
-        onMenuHold = function(_menu, item)
-            o.on_hold(item)
-            return true
-        end,
-        onReturn = o.on_return,
-        close_callback = o.on_close,
-    }
-    -- Rows with a second line are fewer to a page, on a turned screen too
-    local plain = menu.perpage
-    menu.rows_for_height = function(self) return ListRows.perPage(self, plain) end
-    ListRows.install(menu)
-    menu.items_per_page = menu:rows_for_height()
-    menu:_recalculateDimen()
-    menu:switchItemTable(nil, o.items)
-    UIManager:show(menu)
-    return menu
+    return T(kind.title, PanelStore.name(page.ctx.features, page.id)), items
 end
 
 --- The list of one kind of tiles, for one panel.
@@ -214,7 +190,7 @@ function PanelEditor.pick(plugin, id, kind, on_close)
         page.menu:switchItemTable(title, items, -1)
     end
     local title, items = pickItems(page)
-    page.menu = fullPage{
+    page.menu = ListRows.page{
         title = title, items = items, plugin = plugin, on_close = on_close,
         on_hold = function(item) if item.help then say(item.help) end end,
         on_return = function()
@@ -253,9 +229,10 @@ end
 
 local function countWords(n) return n == 1 and _("1 tile") or T(_("%1 tiles"), n) end
 
---- The question before a panel is as it shipped again.
+--- The question before a panel is as it shipped again (one of the reader's own
+--- has nothing to go back to).
 function PanelEditor.resetText(id)
-    return T(_("Reset %1?\n\nIt gets back the tiles it came with, in their order."), PanelStore.name(id))
+    return T(_("Reset %1?\n\nIt gets back the tiles it came with, in their order."), PanelStore.name({}, id))
 end
 
 --- The list that sorts a panel's tiles: the one every ordering list of ours is
@@ -280,7 +257,7 @@ function PanelEditor.sort(plugin, id, on_close)
     }
     spec = {
         field = "panel_tiles_menu", carousel = true,
-        title = function() return T(_("%1 (%2)"), PanelStore.name(id), countWords(count(plugin, id))) end,
+        title = function() return T(_("%1 (%2)"), PanelStore.name(featuresOf(plugin), id), countWords(count(plugin, id))) end,
         help = _("✓ = in the panel | Tap = take out | Hold = move"),
         top = { { text = _("Add a Tile…"), callback = function() PanelEditor.pickKind(plugin, id, from) end } },
         ids = function()
@@ -317,18 +294,138 @@ function PanelEditor.sort(plugin, id, on_close)
             local tile = PanelTiles.get(plugin, kept[tile_id] or tile_id)
             return PanelTiles.nameOf(tile), PanelTiles.kindOf(tile)
         end,
-        reset_text = PanelEditor.resetText(id),
-        reset = function() plugin:resetPanel(id) end,
     }
+    if not PanelStore.isOwn(featuresOf(plugin), id) then
+        spec.reset_text, spec.reset = PanelEditor.resetText(id), function() plugin:resetPanel(id) end
+    end
     manager:showButtonListManager(spec, on_close)
+end
+
+-- ── A panel of the reader's own ─────────────────────────────────────────────
+
+-- The box for a panel's name. One that another panel has is refused: KOReader's
+-- list of actions would show two alike
+-- @param o { title, name = what stands in it, hint = the name an empty box gives,
+--   go = the button that goes on, done = function(name) }
+local function askName(plugin, id, o)
+    local box
+    box = require("ui/widget/inputdialog"):new{
+        title = o.title, input = o.name or "", input_hint = o.hint,
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(box) end },
+            { text = o.go, is_enter_default = true, callback = function()
+                local name = box:getInputText():match("^%s*(.-)%s*$")
+                if name == "" then name = o.hint end
+                for _idx, panel in ipairs(PanelStore.all(featuresOf(plugin))) do
+                    if panel.name == name and panel.id ~= id then
+                        return notify(_("Another panel has this name."))
+                    end
+                end
+                UIManager:close(box)
+                o.done(name)
+            end },
+        } },
+    }
+    UIManager:show(box)
+    box:onShowKeyboard()
+end
+
+local function renamePanel(plugin, id, from)
+    local name = PanelStore.name(featuresOf(plugin), id)
+    askName(plugin, id, { title = _("Rename Panel"), name = name, hint = name, go = _("Save"), done = function(new)
+        PanelStore.change(plugin.settings, function(f) PanelStore.rename(f, id, new) end)
+        GestureTargets.registerAgain(plugin, GestureTargets.forPanel(plugin, id))
+        from.redraw()
+    end })
+end
+
+local function deletePanel(plugin, id, from)
+    local target = GestureTargets.forPanel(plugin, id)
+    local text = T(_("Delete the panel %1?\n\nWhat its tiles change or open stays as it is."), target.title)
+    local gestures = GestureTargets.words(plugin, target)
+    if gestures then text = text .. "\n\n" .. T(_("Its gestures are free again: %1."), gestures) end
+    UIManager:show(require("ui/widget/confirmbox"):new{
+        text = text, ok_text = _("Delete"),
+        ok_callback = function()
+            GestureTargets.forget(plugin, target)
+            PanelStore.change(plugin.settings, function(f) PanelStore.delete(f, id) end)
+            from.gone()
+            notify(T(_("%1 deleted"), target.title))
+        end,
+    })
+end
+
+-- What stands on a new panel: a page with the kinds of tiles, each leading to its
+-- list and saying how many of it are picked
+-- @param on_close function runs at Done, and at the page's X alike
+local function fill(plugin, id, on_close)
+    local menu
+    local draw
+    local function items()
+        local features, picked, rows = featuresOf(plugin), {}, {}
+        for _idx, entry in ipairs(PanelStore.tiles(features, id)) do
+            local tile = PanelTiles.get(plugin, entry)
+            if tile then picked[tile.kind] = (picked[tile.kind] or 0) + 1 end
+        end
+        for i, kind in ipairs(KINDS) do
+            local n = picked[kind.id]
+            rows[i] = {
+                text = kind.name, list_row = { right = n and T(_("%1 picked"), n) or "▸", detail = kind.about },
+                callback = function() PanelEditor.pick(plugin, id, kind.id, draw) end,
+            }
+        end
+        rows[#rows + 1] = {
+            text = _("Done"),
+            list_row = { detail = GestureTargets.offered() and _("Next: a gesture that opens the panel.") or _("Shows the panel.") },
+            callback = function()
+                UIManager:close(menu)
+                on_close()
+            end,
+        }
+        return rows
+    end
+    draw = function() menu:switchItemTable(nil, items(), -1) end
+    menu = ListRows.page{
+        title = T(_("Tiles for %1"), PanelStore.name(featuresOf(plugin), id)), items = items(),
+        plugin = plugin, on_close = on_close,
+        on_hold = function(item) item.callback() end,
+        rows = function()
+            return {
+                { text = _("Sort Tiles…"), callback = function() PanelEditor.sort(plugin, id, draw) end },
+                { text = _("How to Use a Panel"), callback = function() say(PanelEditor.HELP) end },
+            }
+        end,
+    }
+end
+
+--- A new panel: its name, its tiles, a gesture (for the place the reader is in),
+--- then the panel itself. It is there from its name on, so nothing picked is lost
+--- wherever the reader stops.
+-- @param on_close function runs when the reader closes the new panel
+function PanelEditor.create(plugin, on_close)
+    local taken, n = {}, 1
+    for _idx, panel in ipairs(PanelStore.all(featuresOf(plugin))) do taken[panel.name] = true end
+    while taken[T(_("Panel %1"), n)] do n = n + 1 end
+    askName(plugin, nil, { title = _("New Panel"), hint = T(_("Panel %1"), n), go = _("Next"), done = function(name)
+        local id = PanelStore.change(plugin.settings, function(f) return PanelStore.create(f, name) end)
+        local target = GestureTargets.forPanel(plugin, id)
+        GestureTargets.register(plugin, target)
+        fill(plugin, id, function()
+            local function open() require("koassistant.ui.panels").show(plugin, id, on_close) end
+            -- (no gesture is asked for where nothing was put on it)
+            if count(plugin, id) == 0 or not GestureTargets.offered() then return open() end
+            GestureTargets.pick(plugin, target, nil, open, open)
+        end)
+    end })
 end
 
 -- ── The gear ────────────────────────────────────────────────────────────────
 
 -- What arranges a panel, wherever its rows are shown
 local function arrangeRows(plugin, id, from)
-    local left = PanelStore.isLeft(featuresOf(plugin), id)
-    return {
+    local features = featuresOf(plugin)
+    local left = PanelStore.isLeft(features, id)
+    local rows = {
         { text = _("Add a Tile…"), callback = function() PanelEditor.pickKind(plugin, id, from) end },
         { text = _("Sort Tiles…"), callback = function()
             from.leave()
@@ -339,12 +436,22 @@ local function arrangeRows(plugin, id, from)
             from.redraw()
         end },
     }
+    if GestureTargets.offered() then
+        rows[#rows + 1] = { text = _("Gesture…"), callback = function()
+            GestureTargets.show(plugin, GestureTargets.forPanel(plugin, id), from.gestures)
+        end }
+    end
+    if PanelStore.isOwn(features, id) then
+        rows[#rows + 1] = { text = _("Rename…"), callback = function() renamePanel(plugin, id, from) end }
+        rows[#rows + 1] = { text = _("Delete Panel…"), callback = function() deletePanel(plugin, id, from) end }
+    end
+    return rows
 end
 
 --- How a panel is used, in a few sentences (B808).
 PanelEditor.HELP = _("Tap a tile to change it, to open what it names, or to run the action.")
-    .. "\n\n" .. _("Hold a tile to read what it does, to change what goes with it, to move it or to take it off the panel. An action can be run once another way there: with another model, without reasoning, with or without web search.")
-    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages and chats), sorts them and leads to all panels.")
+    .. "\n\n" .. _("Hold a tile to read what it does, to change what goes with it, to give it a gesture, to move it or to take it off the panel. An action can be run once another way there: with another model, without reasoning, with or without web search.")
+    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages and chats), sorts them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
 
 --- The menu behind a panel's gear.
 function PanelEditor.showGear(plugin, id, from)
@@ -360,10 +467,8 @@ end
 
 -- ── The page with all panels ────────────────────────────────────────────────
 
--- What each of ours is for, in the words of its own tile
-local ABOUT = { quick_settings = "ai_quick_settings", quick_actions = "quick_actions" }
-
---- Every panel, a full page: a tap opens one over it, a long press arranges it.
+--- Every panel, a full page: a tap opens one over it, a long press arranges it,
+--- and the first row makes a new one.
 --- One of the lists that say what stands where: its ☰ leads to the others
 --- (PromptsManager:_managerNavButtons).
 -- @param on_close function|nil runs when the reader closes it
@@ -375,13 +480,20 @@ function PanelEditor.showPanels(plugin, on_close)
         require("koassistant.ui.panels").show(plugin, id, draw)
     end
     local function items()
-        local rows = {}
-        for i, panel in ipairs(PanelStore.all()) do
-            rows[i] = {
+        local gestures = GestureTargets.offered()
+        local rows = { {
+            text = _("New Panel…"),
+            list_row = { detail = gestures and _("Any settings, actions and pages, with a gesture of its own.")
+                or _("Any settings, actions and pages.") },
+            callback = function() PanelEditor.create(plugin, draw) end,
+        } }
+        for _idx, panel in ipairs(PanelStore.all(featuresOf(plugin))) do
+            rows[#rows + 1] = {
                 text = panel.name, panel = panel,
                 list_row = {
                     right = countWords(count(plugin, panel.id)),
-                    detail = PanelTiles.get(plugin, ABOUT[panel.id]).about,
+                    detail = gestures and (GestureTargets.words(plugin, GestureTargets.forPanel(plugin, panel.id))
+                        or _("No gesture yet")) or nil,
                 },
                 callback = function() open(panel.id) end,
             }
@@ -389,7 +501,7 @@ function PanelEditor.showPanels(plugin, on_close)
         return rows
     end
     draw = function() menu:switchItemTable(nil, items(), -1) end
-    menu = fullPage{
+    menu = ListRows.page{
         title = _("Panels"), subtitle = _("Tap = open | Hold = arrange"), items = items(),
         plugin = plugin, on_close = on_close,
         rows = function()
@@ -399,9 +511,10 @@ function PanelEditor.showPanels(plugin, on_close)
             return rows
         end,
         on_hold = function(item)
+            if not item.panel then return item.callback() end
             local id = item.panel.id
             local rows = arrangeRows(plugin, id, {
-                leave = function() end, back = draw, redraw = draw,
+                leave = function() end, back = draw, redraw = draw, gone = draw, gestures = draw,
                 place = function(entry) require("koassistant.ui.panels").show(plugin, id, draw, entry) end,
             })
             table.insert(rows, 1, { text = _("Open"), callback = function() open(id) end })

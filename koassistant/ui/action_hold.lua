@@ -29,8 +29,8 @@ local ActionHold = {}
 -- Surface id -> the membership pair on action_service + the words used in rows
 -- and toasts. "input" is per context (ctx): isInInput/toggleInputAction, and the
 -- general dialog's own pair. "panel" is one of the panels: its lists are
--- koassistant/ui/panel_store.lua's, and ctx is { panel = its id, tile = the
--- action's tile there }.
+-- koassistant/ui/panel_store.lua's, and ctx is { panel = its id, name = its name,
+-- tile = the action's tile there }.
 ActionHold.SURFACES = {
     highlight     = { is_in = "isInHighlightMenu",   toggle = "toggleHighlightMenuAction" },
     dictionary    = { is_in = "isInDictionaryPopup", toggle = "toggleDictionaryPopupAction" },
@@ -44,7 +44,7 @@ ActionHold.SURFACES = {
 function ActionHold.surfaceLabel(surface, ctx)
     if surface == "highlight" then return _("the highlight menu")
     elseif surface == "dictionary" then return _("the dictionary popup")
-    elseif surface == "panel" then return require("koassistant.ui.panel_store").name(ctx.panel)
+    elseif surface == "panel" then return ctx.name
     elseif surface == "file_browser" then return _("the file browser menu")
     elseif surface == "input" then return _("this input dialog")
     elseif surface == "selection" then return _("the selection menu")
@@ -400,6 +400,7 @@ end
 ---   popup = true, with no option: the X-Ray's popup, where a tap opens the X-Ray itself),
 ---   rows = { { text, callback }, ... }|nil (rows of a button's own, above the double line),
 ---   move = function()|nil (Move, beside the row that takes the action off this menu),
+---   gesture = table|nil (its target, koassistant/ui/gesture_targets.lua: Gesture…),
 ---   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row),
 ---   picture = true on the menu of a picture of the page (B085) }
 function ActionHold.show(plugin, action, opts)
@@ -480,6 +481,16 @@ function ActionHold.show(plugin, action, opts)
             end,
         })
     end
+    -- What gives it a gesture, before what changes it
+    if opts.gesture then
+        local at = primary[1] and primary[1].id == "membership" and 2 or 1
+        table.insert(manage, at, { text = _("Gesture…"), callback = function()
+            UIManager:close(dialog)
+            require("koassistant.ui.gesture_targets").show(plugin, opts.gesture, function()
+                ActionHold.show(plugin, action, opts)
+            end)
+        end })
+    end
     if #more > 0 then
         table.insert(manage, {
             text = _("More…"),
@@ -535,6 +546,11 @@ function ActionHold.show(plugin, action, opts)
         plugin.settings and plugin.settings:readSetting("features") or {}, opts.picture)
     if ok_line and line then
         title = title and (title .. "\n\n" .. line) or line
+    end
+    local gestures = opts.gesture and require("koassistant.ui.gesture_targets").words(plugin, opts.gesture)
+    if gestures then
+        gestures = T(_("Gesture: %1"), gestures)
+        title = title and (title .. "\n\n" .. gestures) or gestures
     end
     dialog = ButtonDialog:new{
         title = title,

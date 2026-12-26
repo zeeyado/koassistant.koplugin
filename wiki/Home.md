@@ -7,7 +7,7 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 ## Start here
 
 - [Getting Started](Getting-Started): install, add an API key, run your first action.
-- [Setup, Gestures and Panels](Setup-Gestures-and-Panels): the wizard, the two quick panels, gestures and shortcuts.
+- [Setup, Gestures and Panels](Setup-Gestures-and-Panels): the wizard, the quick panels and panels of your own, gestures and shortcuts.
 - [Privacy and Data](Privacy-and-Data): what is sent to the AI, what is asked first, and how to control it per book.
 
 ## Using KOAssistant

@@ -109,12 +109,12 @@ TestRunner:test("the Setup Wizard's privacy answers are presets the plugin knows
     assert(missing == "", "a preset's method that is not there: " .. missing)
 end)
 
-TestRunner:test("every Dispatcher event registered in main.lua has its handler", function()
+TestRunner:test("every event a gesture of ours sends has its handler", function()
     local names = {}
-    for event in MAIN:gmatch('event%s*=%s*"(KOAssistant[%w_]+)"') do
+    for event in source("koassistant/ui/gesture_targets.lua"):gmatch('event%s*=%s*"(KOAssistant[%w_]+)"') do
         names[#names + 1] = { name = "on" .. event, where = "Dispatcher event" }
     end
-    assert(#names >= 10, "events walked: " .. #names)
+    assert(#names >= 16, "events walked: " .. #names)
     local missing = missingOf(names)
     assert(missing == "", "events with no handler: " .. missing)
 end)

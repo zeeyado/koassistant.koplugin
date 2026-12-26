@@ -12,7 +12,10 @@ From top to bottom:
     what can be changed there, a setting to a row
     ============================================  (a double line)
     [Move | Remove from Panel], where the button is a panel's tile
-    [All Settings… | Close]
+    [Gesture… | All Settings… | Close]
+
+Where a gesture can do what a tap on it does, the gestures it has stand under
+the sentence.
 
 A part nobody gave is not there. It stands in the middle of the screen, over
 whatever it was opened from. After a change it is drawn again where it stands,
@@ -24,6 +27,7 @@ closes it (Close, a tap outside, Back).
 
 local UIManager = require("ui/uimanager")
 local _ = require("koassistant.core.gettext")
+local T = require("ffi/util").template
 
 local HoldWindow = {}
 
@@ -51,10 +55,12 @@ end
 --             drawing; an empty one ({}) is a double line
 --   place     function(win)|nil -> a row of buttons about where the button
 --             itself stands, right above the foot
---   settings  string|nil: the id of its page in the Settings menu (the foot's
---             All Settings…)
---   page      { text, open }|nil: that button, where its page is no page of
---             that menu
+--   gesture   table|nil: its target (koassistant/ui/gesture_targets.lua), where
+--             a gesture can do what a tap on it does: the foot's Gesture…
+--   settings  string|nil: the id of its page in the Settings menu, which the
+--             foot's All Settings… opens
+--   page      function|nil: what All Settings… opens where its page is no page
+--             of that menu
 --   leave     function|nil: closes what stands under the window, before
 --             something else opens in the place of both
 --   back      function|nil: shows that again, once the settings are closed
@@ -119,11 +125,18 @@ function HoldWindow.show(spec)
         if #rows > 0 then rows[#rows + 1] = {} end
         if spec.place then rows[#rows + 1] = spec.place(win) end
         local foot = {}
-        local page = spec.page or spec.settings and {
-            text = _("All Settings…"),
-            open = function() spec.plugin:onKOAssistantSettings(spec.settings, spec.back) end,
-        }
-        if page then foot[1] = { text = page.text, callback = function() leave(page.open) end } end
+        if spec.gesture then
+            local GestureTargets = require("koassistant.ui.gesture_targets")
+            local has = GestureTargets.words(spec.plugin, spec.gesture)
+            if has then words = (words and words .. "\n" or "") .. T(_("Gesture: %1"), has) end
+            foot[1] = { text = _("Gesture…"), callback = function()
+                hide()
+                GestureTargets.show(spec.plugin, spec.gesture, win.redraw)
+            end }
+        end
+        local page = spec.page or spec.settings
+            and function() spec.plugin:onKOAssistantSettings(spec.settings, spec.back) end
+        if page then foot[#foot + 1] = { text = _("All Settings…"), callback = function() leave(page) end } end
         foot[#foot + 1] = { text = _("Close"), id = "close", callback = function()
             hide()
             over()

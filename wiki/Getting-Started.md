@@ -144,7 +144,7 @@ Your highlights, notes, notebook, the book's text, your library scan and your re
 
 ## Related
 
-- [Setup, Gestures and Panels](Setup-Gestures-and-Panels): the wizard, the two panels, gestures and bypass modes.
+- [Setup, Gestures and Panels](Setup-Gestures-and-Panels): the wizard, the panels, gestures and bypass modes.
 - [Privacy and Data](Privacy-and-Data): what is sent to the AI and how to control it.
 - [Providers and Models](Providers-and-Models): every provider, free tiers, subscriptions and multiple keys.
 - [Backups and Updates](Backups-and-Updates): how KOAssistant updates itself and keeps your settings.

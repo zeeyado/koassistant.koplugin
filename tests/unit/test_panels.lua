@@ -47,6 +47,12 @@ standIn("mime", { b64 = function(text) return text end, unb64 = function(text) r
 -- (KOReader's number picker runs its callback and then closes itself)
 standIn("ui/widget/spinwidget", { new = function(_cls, o) return o end })
 
+-- (no touch screen, so that no window speaks of gestures: those are
+-- test_flow_panel_editor.lua's)
+local Device = require("device")
+local kept_touch = Device.isTouchDevice
+Device.isTouchDevice = function() return false end
+
 local UIManager = require("ui/uimanager")
 local ActionService = require("koassistant.prompts.action_service")
 local Constants = require("koassistant.core.constants")
@@ -415,8 +421,7 @@ TestRunner:test("every tile has a long press: its name, one sentence, its page w
                     TestRunner:assertEqual(sentences[about], id, "a sentence of its own")
                     local rows = rowsOf(w)
                     local page = tile.panel or tile.settings
-                    local foot = "Move %+ Remove from Panel / " .. (page and "All Settings… %+ Close$"
-                        or id == "book_settings" and "All Book Settings… %+ Close$" or "Close$")
+                    local foot = "Move %+ Remove from Panel / " .. ((page or tile.page) and "All Settings… %+ Close$" or "Close$")
                     TestRunner:assertTrue(rows:find("^" .. foot) ~= nil or rows:find(" / == / " .. foot) ~= nil, id .. ": " .. rows)
                     if page then TestRunner:assertTrue(settingsPage(page) ~= nil, id .. ": no page " .. page) end
                     TestRunner:assertTrue(#w.buttons <= 13, id .. ": short (" .. #w.buttons .. ")")
@@ -539,9 +544,9 @@ TestRunner:test("with a book open: its own value beside the one for all, and its
         Panels.show(p, QA)
         hold("^Book Settings$")
         TestRunner:assertEqual(rowsOf(), "Type: Follow global (Paper) ▾ / Domain: Follow global (None) ▾ / Background: not set ▾"
-            .. " / Spoiler protection: Off ▾ / This Book's Languages… / == / Move + Remove from Panel / All Book Settings… + Close",
+            .. " / Spoiler protection: Off ▾ / This Book's Languages… / == / Move + Remove from Panel / All Settings… + Close",
             "this book alone, so without the tabs")
-        button("^All Book Settings…$").callback()
+        button("^All Settings…$").callback()
         TestRunner:assertEqual(called(p, "onKOAssistantBookSettings"), 1)
         TestRunner:assertEqual(#shown, 0)
     end)
@@ -802,6 +807,7 @@ end)
 
 UIManager.show, UIManager.close, UIManager.nextTick, Panels.Window.new = real.show, real.close, real.tick, real.new
 ActionCache.getAvailableArtifactsWithPinned = real.results
+Device.isTouchDevice = kept_touch
 for name in pairs(package.loaded) do
     if type(name) == "string" and name:find("^koassistant%.") and not loaded_before[name] then package.loaded[name] = nil end
 end

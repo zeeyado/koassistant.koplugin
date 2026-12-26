@@ -1,6 +1,6 @@
 # Setup, Gestures and Panels
 
-The Setup Wizard, a checklist for your first ten minutes, the two quick-access panels, gestures, and the bypass modes that run an action with no menu at all. If KOAssistant is not installed yet, start with [Getting Started](Getting-Started).
+The Setup Wizard, a checklist for your first ten minutes, the panels (Quick Settings, Quick Actions and your own), gestures, and the bypass modes that run an action with no menu at all. If KOAssistant is not installed yet, start with [Getting Started](Getting-Started).
 
 ## Setup Wizard
 
@@ -40,7 +40,7 @@ After the wizard, complete these steps for the best experience:
 - [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**Settings → Dictionary Settings → Bypass KOReader Dictionary**). See [Bypass Modes](#bypass-modes).
 - [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**Settings → Highlight Settings → Enable Highlight Bypass**).
 - [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your primary one in **Settings → AI Language Settings**. See [Languages](Languages).
-- [ ] **Add actions to gestures:** any book or general action can become a gesture (Manage Actions → hold the action → **In menus → Gestures**; needs a restart). See [Custom Action Gestures](#custom-action-gestures).
+- [ ] **Give what you use most a gesture:** any tile of a panel, an action or a setting (hold it, then **Gesture…**). See [Gestures for actions](#gestures-for-actions) and [A gesture for a tile](#a-gesture-for-a-tile).
 - [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **In menus → File browser**).
 - [ ] **Hold any action button:** in the highlight menu, the dictionary popup, Quick Actions, the input dialog and the file browser menu, a long press on an action opens the same menu: its description; buttons that run it once another way (Quick answer, up to three models: your favorites, then recent picks, then your provider's fast model; No reasoning; with or without web search; **More models…**); then Add to or Remove from that menu, and **Edit…** for all its settings and its other menus. See [Actions and Menus](Actions-and-Menus).
 - [ ] **Try Generate Image:** turn a highlighted passage into an AI-generated illustration (highlight menu → Generate Image), or type what to draw in a chat window and tap Generate Image there (either way it needs an OpenAI, xAI, Gemini, OpenRouter or Replicate key, which the first tap lets you add, or another provider of yours that makes images (Z.AI, a server of your own) picked for images). See [Image Generation](Image-Generation).
@@ -49,13 +49,13 @@ After the wizard, complete these steps for the best experience:
 
 ## Quick Panels
 
-KOAssistant has two quick-access panels: **Quick Settings**, for what you change, and **Quick Actions**, for what you do with the book you are reading. Each is a set of tiles, two to a row, and you decide what stands on it: a setting can stand on Quick Actions and an action on Quick Settings ([Arranging a panel](#arranging-a-panel)). While a book is open, each has a tile that switches to the other.
+KOAssistant comes with two panels: **Quick Settings**, for what you change, and **Quick Actions**, for what you do with the book you are reading. Each is a set of tiles, two to a row, and you decide what stands on it: a setting can stand on Quick Actions and an action on Quick Settings ([Arranging a panel](#arranging-a-panel)). While a book is open, each has a tile that switches to the other. You can make more of them: [A panel of your own](#a-panel-of-your-own).
 
 A tap on a tile changes it, opens what it names or runs the action. A long press on any tile says what it does, lets you change more of it, and moves it or takes it off: [A long press on a tile](#a-long-press-on-a-tile).
 
 A tile that needs an open book shows only while one is open.
 
-Give each a gesture for one-tap access ([Gestures](#gestures)), or add them to a KOReader QuickMenu alongside other actions ([Build a KOReader QuickMenu](#build-a-koreader-quickmenu)). Without a gesture, both are the first rows of the KOAssistant menu (Tools → KOAssistant): Quick Settings, and Quick Actions while reading.
+Give each a gesture for one-tap access (**Gesture…** behind its gear, or [Gestures](#gestures)), or add them to a KOReader QuickMenu alongside other actions ([Build a KOReader QuickMenu](#build-a-koreader-quickmenu)). Without a gesture, both are the first rows of the KOAssistant menu (Tools → KOAssistant): Quick Settings, and Quick Actions while reading.
 
 ### Quick Settings
 
@@ -91,7 +91,7 @@ While something runs in the background or waits to be opened, a **Background tas
 
 With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(Type: Paper)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
 
-The panel's gear icon adds tiles and sorts them: [Arranging a panel](#arranging-a-panel).
+The panel's gear icon adds tiles, sorts them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel).
 
 ### Quick Actions
 
@@ -116,16 +116,30 @@ Tap a panel's **gear icon**, at the top left:
   - **A Line Between Tiles**: a double line that sets groups of tiles apart. Tap the first tile that should stand under it.
 - **Sort Tiles…** lists the panel's tiles. Tap one to take it out, tap it again to put it back; hold one for the arrows, **To the Top** and **To the End**. The list's ☰ menu has **Reset to defaults**: the tiles the panel came with, in their order.
 - **Align Left** puts the words at the left of the tiles, or back in the middle. Quick Settings starts at the left, Quick Actions in the middle.
-- **All Panels…** is the page with every panel: tap one to open it, hold it for the rows above. **Settings → Menus & Buttons → All Panels…** opens the same page.
+- **Gesture…** shows the gestures that open the panel: take one away, or add one for the reader or the file browser ([The gesture picker](#the-gesture-picker)). It works at once.
+- **All Panels…** is the page with every panel, how many tiles each has and its gestures: tap one to open it, hold it for the rows above. **New Panel…** makes another one. **Settings → Menus & Buttons → All Panels…** opens the same page.
 - **How to Use This Panel** says all this in a few sentences.
 
 You can also move a tile right on the panel: hold it, tap **Move**, then tap the tile whose place it should take, or **(at the end)**. **Remove from Panel**, beside it, takes it off.
 
-An action's own page has the panels too: hold the action in Manage Actions, then **In menus → Quick Settings** or **Quick Actions** ([An action's page](Actions-and-Menus#an-actions-page)).
+An action's own page has the panels too: hold the action in Manage Actions, then **In menus** and the panel's name ([An action's page](Actions-and-Menus#an-actions-page)).
+
+### A panel of your own
+
+Make a panel for what you need together: the switches you change in the evening, all you do with a paper, your chats, the settings of your languages.
+
+1. Open **All Panels…** (behind the gear of any panel, or in **Settings → Menus & Buttons**) and tap **New Panel…**.
+2. Give it a name. Left empty, it is called "Panel 1"; **Rename…** changes it later.
+3. Pick its tiles. **Settings**, **Actions**, **Pages and Chats** and **Other Panels** each open the list of the [same name](#arranging-a-panel), and say how many you have picked. Tap **Done** when you have what you want; more can be added at any time.
+4. Pick a gesture that opens it ([The gesture picker](#the-gesture-picker)), for the reader if a book is open, else for the file browser. You can leave that out and add one later. A panel without a gesture opens from **All Panels…**, or from a tile on another panel (**Add a Tile… → Another Panel…**).
+
+It works like the other two, in a book and in the file browser: the same gear, the same long press on every tile, and the tiles that need an open book are left out when there is none. Behind its gear are two more rows, **Rename…** and **Delete Panel…**. Deleting a panel frees its gestures; what its tiles change or open stays as it is.
+
+An update can bring new tiles to Quick Settings and Quick Actions, never to a panel you made. Your panels are part of a [backup](Backups-and-Updates).
 
 ### A long press on a tile
 
-Hold a tile, on either panel, and a window opens over the panel: the tile's name, one sentence that says what it does, what you can change there, **Move** and **Remove from Panel** ([above](#arranging-a-panel)), and **All Settings…**, the way to its page in Settings. **Close** goes back to the panel, which shows what you changed.
+Hold a tile, on any panel, and a window opens over the panel: the tile's name, one sentence that says what it does, what you can change there, **Move** and **Remove from Panel** ([above](#arranging-a-panel)), **Gesture…** ([below](#a-gesture-for-a-tile)) and **All Settings…**, the way to its page in Settings. **Close** goes back to the panel, which shows what you changed.
 
 Where a book can have a value of its own, the window begins with **For this book** and **Global** (while a book is open). What you pick under For this book counts for this book alone, and **Follow global** goes back to the value for all books. A tap on the tile itself always changes the value for all books.
 
@@ -153,12 +167,18 @@ Where a book can have a value of its own, the window begins with **For this book
 | **Translate Page** | Who translates, and the language |
 | **Select from Page** | Whether a long-press on this book's page picks from it too, and which model gets what you pick ([its settings](Select-from-Page#its-settings)) |
 | **Group Hub** | **Group Settings…** |
-| **Book Settings** | This book's Type, domain, Background, spoiler protection and languages; **All Book Settings…** |
+| **Book Settings** | This book's Type, domain, Background, spoiler protection and languages; **All Settings…** opens the Book Settings |
 | Any other setting | On or Off, or its value |
 
-The other tiles say what they open. An action has the menu every action button has, with **Move** and **Remove from Panel** in it ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
+The other tiles say what they open. An action has the menu every action button has, with **Move**, **Remove from Panel** and **Gesture…** in it ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
 
 A row that ends with ▾ opens a list; hold a row to read more about that setting. The windows of Minimal Popup, Translate and Dictionary also open from the [Minimal Popup](Chat-Windows#minimal-popup) itself: long-press its **+**, or tap the menu sign that sits there when there is nothing to keep, then **Minimal Popup Settings…**, **Translate Settings…** or **Dictionary Settings…**.
+
+### A gesture for a tile
+
+Hold a tile, tap **Gesture…** and pick one: from then on the gesture does what a tap on the tile does, with no panel on the screen. A switch turns over and a short line says what it is now ("Web Search: On"), a list opens, a chat or a page opens, an action runs. The window then names the gesture under the tile's sentence.
+
+The gesture stays when you take the tile off the panel. [The Gestures screen](#the-gestures-screen) lists every tile that has one.
 
 ## Gestures
 
@@ -188,14 +208,21 @@ Now the same tap gives you Quick Settings in the file browser and Quick Actions 
 
 ### The Gestures Screen
 
-**Settings → Gestures** lists KOAssistant's gesture actions with the gestures each one has now, whether they were set there or in KOReader's gesture manager: the built-in ones ([Available Gesture Actions](#available-gesture-actions)) and any action you added to the gesture menu. Tap an action for its own dialog: a **Remove** row per gesture it has, and **Add a gesture (reader)…** or **Add a gesture (file browser)…** for the modes it works in, which opens the gesture picker. Changes apply at once while KOReader's gesture plugin is loaded; otherwise they take effect after a restart, and the screen says so. A gesture bound to a KOAssistant action that no longer exists (one of your own actions that you deleted, for instance) is listed too, as "An action that no longer exists", with its **Remove** rows; deleting one of your own actions removes its gestures with it.
+**Settings → Gestures** is a page with everything in KOAssistant that a gesture can open, run or turn over, and the gestures each has now, whether they were set there or in KOReader's gesture manager. It has these headings:
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png" width="360" alt="The Gestures screen: Quick Actions and Quick Settings on a corner, the rest not set"></a><br>
+- **Panels:** Quick Settings, Quick Actions and the ones you made.
+- **Chats and Pages** and **Settings:** the ones that are always in KOReader's own list ([Available Gesture Actions](#available-gesture-actions)), and every other tile you gave a gesture.
+- **Actions:** those ticked for **Gestures** on their page, and those that have a gesture.
+- **No Longer There:** a gesture whose panel or action is gone, shown as "Something that no longer exists". Deleting an action or a panel of yours takes its gestures with it, so this is for the rest: after a reset, for instance.
+
+Tap a row for its window: a **Remove** row for each gesture it has, and **Add a gesture (reader)…** and **Add a gesture (file browser)…** for the places it works in, which open the gesture picker. **Gesture…** in a panel's gear and in the long press of a tile opens the same window. Changes apply at once while KOReader's gesture plugin is loaded; otherwise they take effect after a restart, and the page says so. The page's ☰ leads to **All Panels…**.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png" width="360" alt="The Gestures screen: the panels with their gestures, then the chats and pages"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 ### The gesture picker
 
-The picker lists KOReader's gesture sections with their free counts: Tap corner, Long-press on corner, One-finger swipe (the edge swipes and the short diagonal swipe), Double tap, Two-finger tap corner, Two-finger swipe, Spread and pinch, Two-finger rotation, and Multiswipes (offered while KOReader's multiswipes are on). A section lists its gestures; one in use shows what holds it ("Tap top-left corner: Toggle frontlight") and can still be picked: a confirm names the replacement, and the gesture then does only this (KOReader's own gesture manager can stack several actions on one gesture; the picker gives a gesture one). A gesture that already opens this action reads "(this one)" and offers to remove it. The corner long-presses carry a note while KOReader's "Ignore long-press on corners" setting is on.
+The picker lists KOReader's gesture sections with their free counts: Tap corner, Long-press on corner, One-finger swipe (the edge swipes and the short diagonal swipe), Double tap, Two-finger tap corner, Two-finger swipe, Spread and pinch, Two-finger rotation, and Multiswipes (offered while KOReader's multiswipes are on). A section lists its gestures; one in use shows what holds it ("Tap top-left corner: Toggle frontlight") and can still be picked: a confirm names the replacement, and the gesture then does only this (KOReader's own gesture manager can stack several actions on one gesture; the picker gives a gesture one). A gesture that already opens this action reads "(this one)" and offers to remove it. Three of the corner gestures work in a book only (a tap on either top corner, a long-press on the top-left one), since the file browser has its own icons there: for the file browser they are greyed out. The corner long-presses carry a note while KOReader's "Ignore long-press on corners" setting is on.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcut-slot-picker.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcut-slot-picker.png" width="360" alt="The gesture picker for Quick Settings: each kind of gesture with how many are free"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -208,11 +235,11 @@ For full customization, assign several KOAssistant actions to one gesture and tu
 - Toggle Dictionary Bypass, Toggle Highlight Bypass
 - Translate Page, Settings, and so on
 
-Unlike KOAssistant's own panels (Quick Settings, Quick Actions), which show two buttons per row, KOReader's QuickMenu shows one button per row but lets you mix KOAssistant actions with any other KOReader actions.
+KOAssistant's own panels, [yours](#a-panel-of-your-own) included, show two tiles to a row, each setting with its value, and every tile has a long press. KOReader's QuickMenu shows one button per row, but lets you mix KOAssistant actions with any other KOReader actions. A panel can stand in a QuickMenu too.
 
 ### Direct Gesture Assignments
 
-You can also give single actions their own gestures for instant one-tap access:
+You can also give single things their own gestures for instant one-tap access (hold its tile on a panel, then **Gesture…**, or use **Settings → Gestures**):
 
 - **Translate Page** on a multiswipe, for instant page translation
 - **Toggle Dictionary Bypass** on a corner tap, if you switch modes often
@@ -240,19 +267,28 @@ You can also give single actions their own gestures for instant one-tap access:
 - **KOAssistant: Toggle Dictionary Bypass:** turn dictionary bypass on or off
 - **KOAssistant: Toggle Highlight Bypass:** turn highlight bypass on or off
 
-**Custom actions:** any book or general action can be added, with **In menus → Gestures** on its page in Manage Actions ([Custom Action Gestures](#custom-action-gestures)). Book actions are reader only; general actions are available in both contexts. That includes artifact actions (X-Ray, Recap, Document Summary and others), utility actions and your own custom actions. **News Update** is in the gesture menu by default.
+- **KOAssistant: and the name of a panel you made:** opens it
 
-### Custom Action Gestures
+**Any other tile** of a panel is in the list once it has a gesture ([A gesture for a tile](#a-gesture-for-a-tile)).
 
-You can add any **book** or **general** action to KOReader's gesture menu:
+**Actions:** any book or general action can be added ([Gestures for actions](#gestures-for-actions)). Book actions are reader only; general actions are available in both contexts. That includes artifact actions (X-Ray, Recap, Document Summary and others), utility actions and your own custom actions. **News Update** is in the gesture menu by default.
+
+### Gestures for actions
+
+Any **book** or **general** action can have a gesture, built in or your own.
+
+**One that stands on a panel:** hold its tile, tap **Gesture…** and pick one. It works at once.
+
+**Any other:**
 
 1. Go to **Settings → Actions & Prompts → Manage Actions**.
 2. Hold a book or general action to open its page.
 3. Tap **In menus** and tick **Gestures**.
-4. **Restart KOReader** for the change to take effect.
-5. Bind it in **Settings → Gestures**, which applies changes immediately ([The Gestures Screen](#the-gestures-screen)). KOReader's own gesture screen works too: KOReader's gear menu → Taps and gestures → Gesture manager.
+4. Give it a gesture in **Settings → Gestures**, under **Actions** ([The Gestures screen](#the-gestures-screen)). It works at once.
 
-Actions in the gesture menu show a `[gesture]` indicator in the Manage Actions list.
+After a restart of KOReader a ticked action is in KOReader's own list too (KOReader's gear menu → Taps and gestures → Gesture manager), for a QuickMenu, a profile or a key.
+
+Actions in KOReader's list show a `[gesture]` indicator in the Manage Actions list.
 
 **Where gestures appear:**
 
@@ -261,7 +297,7 @@ Actions in the gesture menu show a `[gesture]` indicator in the Manage Actions l
 
 **Why only book and general actions?** Highlight actions need selected text, so a gesture cannot start them.
 
-**Note:** changes need a restart because KOReader's gesture system loads the available actions at startup. To turn off all custom action gestures at once, use **Settings → Menus & Buttons → Register gesture actions** (also needs a restart). The built-in gestures (Quick Settings, Chat History and the others listed above) are not affected by this toggle.
+**Note:** a tick on an action's page needs a restart because KOReader's list is filled when it starts. To keep the ticked actions out of that list, turn off **Settings → Menus & Buttons → Register gesture actions** (also needs a restart). An action that has a gesture stays in it, or its gesture would do nothing. The panels, chats and pages listed above are not affected by this switch.
 
 ## Bypass Modes
 

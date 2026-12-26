@@ -28,6 +28,11 @@ local PLUGIN_DIR = setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 
+-- (no touch screen: a tile's window has no word about gestures then)
+local Device = require("device")
+local kept_touch = Device.isTouchDevice
+Device.isTouchDevice = function() return false end
+
 local UIManager = require("ui/uimanager")
 local Schema = require("koassistant.ui.settings_schema")
 local QuickPanel = require("koassistant.ui.quick_panel")
@@ -751,5 +756,6 @@ TestRunner:test("the wiring: one way to a feature's panel, and the Settings wind
 end)
 
 UIManager.show, UIManager.close = real_show, real_close
+Device.isTouchDevice = kept_touch
 
 return TestRunner:summary()

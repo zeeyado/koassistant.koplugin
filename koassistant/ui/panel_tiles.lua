@@ -22,6 +22,11 @@ A tile:
     tap     function(ctx)
     path    the setting it stands for, by its path in the Settings menu: a row of
             that menu for the same setting is this tile (PanelTiles.idOfSetting)
+    gesture its name in KOReader's list of actions, where that has it anyway
+            (koassistant/ui/gesture_targets.lua: any other gets one with its
+            first gesture)
+    panel_id  the panel it opens
+    action  the action it runs
 
 Its long press opens one window over the panel (PanelTiles.hold,
 koassistant/ui/hold_window.lua):
@@ -35,8 +40,11 @@ koassistant/ui/hold_window.lua):
     rows    { function(ctx, win) -> a row of buttons, or nil, ... }: what else
             can be changed or opened there
     settings  the id of its page in Settings (All Settings…; never a path)
-    page    function(ctx) -> { text, open }: that button, for a page elsewhere
+    page    function(plugin): what that button opens, for a page elsewhere
     hold    function(ctx): in place of all that, an action's own window
+
+A gesture does what a tap on the tile does (PanelTiles.run), with no panel on
+the screen.
 
 `ctx` is the panel that is being drawn (PanelTiles.context, then the panel's own):
 
@@ -62,6 +70,7 @@ local T = require("ffi/util").template
 local PanelTiles = {}
 
 local function BookSettings() return require("koassistant.books.book_settings") end
+local function GestureTargets() return require("koassistant.ui.gesture_targets") end
 
 -- ── What several tiles read of the panel they stand on ──────────────────────
 
@@ -199,7 +208,7 @@ end
 local function bypass(o)
     return {
         id = o.id, name = o.name, title = o.title, about = o.about, settings = o.settings,
-        path = "features." .. o.key,
+        path = "features." .. o.key, gesture = "koassistant_toggle_" .. o.kind .. "_bypass",
         rows = { switch(o.key), setting(o.kind .. "_bypass_action") },
         -- the bypasses' own icon: ⚡ is Quick Answer's
         emoji = Constants.SIGNS.bypass,
@@ -542,6 +551,7 @@ local PAGES = {
     {
         -- every book's chats, with a book open too (this book's: book_chats)
         id = "chat_history", name = _("Chat History"), emoji = "\u{1F4DC}",
+        title = _("Chat History (All Books)"),
         about = _("Your saved chats. A tap opens the chats of all books."),
         rows = {
             door(_("This Book's Chats"), function(plugin) plugin:onKOAssistantChatHistory() end, bookIsOpen),
@@ -588,16 +598,19 @@ local PAGES = {
     },
     {
         id = "library_actions", name = _("Library Chat/Action"), emoji = "\u{1F4DA}",
+        gesture = "koassistant_library_actions",
         about = _("A chat or an action about several books."),
         tap = opens(function(plugin) plugin:openLibraryDialog() end),
     },
     {
         id = "general_chat", name = _("General Chat/Action"), emoji = "\u{1F5E8}\u{FE0F}",
+        gesture = "koassistant_general_chat",
         about = _("A chat or an action about anything, without a book."),
         tap = opens(function(plugin) plugin:startGeneralChat() end),
     },
     {
         id = "continue_last_chat", name = _("Continue Last Chat"), emoji = Constants.SIGNS.continue_chat,
+        gesture = "koassistant_continue_last_opened",
         about = _("Opens the chat you had open last."),
         rows = { door(_("Last Saved Chat"), function(plugin) plugin:onKOAssistantContinueLast() end) },
         tap = opens(function(plugin) plugin:onKOAssistantContinueLastOpened() end),
@@ -616,7 +629,7 @@ local PAGES = {
     },
     {
         id = "more_settings", name = _("More Settings..."), emoji = "\u{2699}\u{FE0F}",
-        title = _("More Settings"),
+        title = _("More Settings"), gesture = "koassistant_settings",
         about = _("The whole Settings menu."),
         rows = { door(_("Search Settings…"), function(plugin, ctx)
             plugin:onKOAssistantSettings("search_settings", ctx.reopen)
@@ -628,6 +641,7 @@ local PAGES = {
     {
         -- (no sign: it stands among the actions)
         id = "translate_page", name = _("Translate Page"), needs = "book",
+        gesture = "koassistant_translate_page",
         about = _("Translates the page you are on."),
         rows = { setting("translate_engine"), setting("translation_language") },
         settings = "translate_settings",
@@ -635,17 +649,20 @@ local PAGES = {
     },
     {
         id = "select_from_page", name = _("Select from Page"), needs = "book",
+        gesture = "koassistant_select_from_page",
         about = _("Pick words or a drawing from a picture of the page."),
         panel = "select_from_page_settings",
         tap = opens(function(plugin) plugin:onKOAssistantSelectFromPage() end),
     },
     {
         id = "new_book_chat", name = _("Book Chat/Action"), emoji = "\u{1F4AC}", needs = "book",
+        gesture = "koassistant_book_chat",
         about = _("A chat or an action about the book you are reading."),
         tap = opens(function(plugin) plugin:onKOAssistantBookChat() end),
     },
     {
         id = "book_chats", name = _("Chat History"), emoji = "\u{1F4DC}", needs = "book",
+        title = _("Chat History (This Book)"), gesture = "koassistant_chat_history",
         about = _("Your saved chats about this book."),
         tap = opens(function(plugin) plugin:onKOAssistantChatHistory() end),
     },
@@ -678,6 +695,7 @@ local PAGES = {
     },
     {
         id = "book_overview", name = _("Book Hub"), emoji = "\u{1F4D6}", needs = "book",
+        gesture = "koassistant_book_overview",
         about = _("This book on one page: results, chats, settings."),
         tap = opens(function(plugin) plugin:onKOAssistantBookOverview() end),
     },
@@ -685,9 +703,7 @@ local PAGES = {
         id = "book_settings", name = _("Book Settings"), emoji = "\u{1F4D5}", needs = "book",
         about = _("What is different for this book."),
         layered = function() return BookSettings().bookSpecs() end,
-        page = function(ctx)
-            return { text = _("All Book Settings…"), open = function() ctx.plugin:onKOAssistantBookSettings() end }
-        end,
+        page = function(plugin) plugin:onKOAssistantBookSettings() end,
         tap = opens(function(plugin) plugin:onKOAssistantBookSettings() end),
     },
     {
@@ -698,12 +714,13 @@ local PAGES = {
     },
 }
 
-local BY_ID, BY_PATH = {}, {}
+local BY_ID, BY_PATH, BY_PANEL = {}, {}, {}
 for kind, tiles in pairs({ setting = SETTINGS, page = PAGES }) do
     for _idx, tile in ipairs(tiles) do
         tile.kind = tile.kind or kind
         BY_ID[tile.id] = tile
         if tile.path then BY_PATH[tile.path] = tile end
+        if tile.panel_id then BY_PANEL[tile.panel_id] = tile end
     end
 end
 
@@ -753,7 +770,7 @@ local function actionTile(plugin, entry)
     end
     local tile_id = PanelStore.idOf(entry)
     return {
-        id = tile_id, kind = "action", name = action.text or action.id, about = action.description,
+        id = tile_id, kind = "action", action = action, name = action.text or action.id, about = action.description,
         needs = not anywhere and "book" or nil,
         -- (its id as a list of actions has it)
         action_tile = PanelStore.actionId(action.id, general),
@@ -763,7 +780,8 @@ local function actionTile(plugin, entry)
         tap = opens(function() run() end),
         hold = function(ctx)
             require("koassistant.ui.action_hold").show(plugin, action, {
-                surface = "panel", ctx = { panel = ctx.panel, tile = tile_id },
+                surface = "panel", ctx = { panel = ctx.panel, name = PanelStore.name(ctx.features, ctx.panel), tile = tile_id },
+                gesture = GestureTargets().offered() and GestureTargets().forAction(plugin, action) or nil,
                 on_change = ctx.redraw,
                 move = function()
                     ctx.close()
@@ -776,6 +794,19 @@ local function actionTile(plugin, entry)
                 end,
             })
         end,
+    }
+end
+
+-- ── A panel of the reader's own as a tile ───────────────────────────────────
+
+local function panelTile(plugin, panel_id)
+    local name = PanelStore.name(plugin.settings:readSetting("features") or {}, panel_id)
+    if not name then return nil end
+    return {
+        id = PanelStore.panelId(panel_id), kind = "panel", panel_id = panel_id,
+        name = name .. "...", title = name, emoji = Constants.SIGNS.other_panel,
+        about = _("A panel of your own."),
+        tap = opens(function() plugin:onKOAssistantPanel(panel_id) end),
     }
 end
 
@@ -922,6 +953,8 @@ function PanelTiles.get(plugin, entry)
     if PanelStore.actionOf(id) then return actionTile(plugin, entry) end
     local item_id = PanelStore.settingOf(id)
     if item_id then return settingTile(plugin, item_id) end
+    local panel_id = PanelStore.panelOf(id)
+    if panel_id then return panelTile(plugin, panel_id) end
     return BY_ID[id]
 end
 
@@ -978,6 +1011,43 @@ function PanelTiles.words(tile, ctx)
     return sign and Constants.getEmojiText(sign, text, ctx.emoji) or text
 end
 
+--- What a tap on a tile does, with no panel on the screen: its gesture. A value
+--- it changes is said in a short notice, where the panel would show it.
+-- @param tile_id its id, or the table that is kept for it
+-- @return true
+function PanelTiles.run(plugin, tile_id)
+    plugin:ensureInitialized()
+    local tile, ctx = PanelTiles.get(plugin, tile_id), PanelTiles.context(plugin)
+    local function say(text)
+        UIManager:show(require("ui/widget/infomessage"):new{ text = text })
+        return true
+    end
+    if not tile then return say(_("What this gesture opened no longer exists.")) end
+    if tile.needs == "book" and not ctx.ui then return say(_("Please open a book first")) end
+    if tile.kind == "setting" and not (PanelTiles.isShown(tile, ctx) and PanelTiles.isUsable(tile, ctx)) then
+        return say(T(_("%1 cannot be changed now."), tile.name) .. "\n\n" .. tile.about)
+    end
+    -- (the notice has no signs, so it names what it is about)
+    local function words(of)
+        local now = PanelTiles.context(plugin)
+        now.emoji = false
+        return PanelTiles.words(of, now)
+    end
+    local before = words(tile)
+    local function changed()
+        local now = PanelTiles.get(plugin, tile_id)
+        local text = now and words(now)
+        if text and text ~= before then
+            before = text
+            UIManager:show(require("ui/widget/notification"):new{ text = text })
+        end
+    end
+    ctx.close, ctx.dialog = function() end, function() end
+    ctx.reopen, ctx.redraw = changed, changed
+    tile.tap(ctx)
+    return true
+end
+
 --- A long press on a tile: an action's own window, or the one every other tile
 --- has. It stands over the panel, which is drawn again once something was changed.
 function PanelTiles.hold(tile, ctx)
@@ -1007,14 +1077,15 @@ function PanelTiles.hold(tile, ctx)
                         PanelStore.change(plugin.settings, function(f) PanelStore.take(f, ctx.panel, tile.id) end)
                         ctx.reopen()
                         UIManager:show(require("ui/widget/notification"):new{
-                            text = T(_("Removed from %1"), PanelStore.name(ctx.panel)),
+                            text = T(_("Removed from %1"), PanelStore.name(ctx.features, ctx.panel)),
                         })
                     end)
                 end },
             }
         end,
+        gesture = GestureTargets().offered() and GestureTargets().forTile(plugin, tile) or nil,
         settings = tile.panel or tile.settings,
-        page = tile.page and tile.page(ctx),
+        page = tile.page and function() tile.page(plugin) end or nil,
         leave = ctx.close, back = ctx.reopen,
         on_close = function(changed) if changed then ctx.redraw() end end,
     }
@@ -1069,8 +1140,14 @@ function PanelTiles.groups(plugin, kind, panel_id)
         return groups
     end
     local tiles = {}
-    for _idx, tile in ipairs(kind == "setting" and SETTINGS or PAGES) do
-        if tile.kind == kind and tile.panel_id ~= panel_id then tiles[#tiles + 1] = tile end
+    if kind == "panel" then
+        for _idx, panel in ipairs(PanelStore.all(plugin.settings:readSetting("features") or {})) do
+            if panel.id ~= panel_id then tiles[#tiles + 1] = BY_PANEL[panel.id] or panelTile(plugin, panel.id) end
+        end
+    else
+        for _idx, tile in ipairs(kind == "setting" and SETTINGS or PAGES) do
+            if tile.kind == kind then tiles[#tiles + 1] = tile end
+        end
     end
     return { { tiles = tiles } }
 end

@@ -83,6 +83,15 @@ TestRunner:test("the frozen copy matches the installed KOReader's gestures plugi
     TestRunner:assertEqual(table.concat(missing, ","), "", "KOReader slots this copy lacks")
     TestRunner:assertEqual(table.concat(extra, ","), "", "slots KOReader no longer has")
     TestRunner:assertEqual(n_slots, n_theirs, "the count")
+    -- the ones it takes in a book alone
+    local only = src:match("local reader_only = {(.-)}")
+    TestRunner:assertTrue(only, "reader_only found")
+    local in_a_book = {}
+    for id in only:gmatch("([%w_]+)%s*=%s*true") do in_a_book[id] = true end
+    for id in pairs(ids) do
+        TestRunner:assertTrue(GesturePicker.works(id, "gesture_reader"), id .. " works in a book")
+        TestRunner:assertEqual(GesturePicker.works(id, "gesture_fm"), not in_a_book[id], id .. " in the file browser")
+    end
     -- the sections too: every id of a KOReader section sits in ours
     local items = src:match("local section_items = {(.-)\n}")
     TestRunner:assertTrue(items, "section_items found")
@@ -116,6 +125,9 @@ TestRunner:test("freeCount counts a section's free slots in one mode", function(
     TestRunner:assertEqual(free, 3)
     free = GesturePicker.freeCount(section, nil)
     TestRunner:assertEqual(free, 4, "no data: all free")
+    free, total = GesturePicker.freeCount(section, mode, "gesture_fm")
+    TestRunner:assertEqual(total, 2, "the file browser has its own icons in the top corners")
+    TestRunner:assertEqual(free, 1, "and one of the two others is taken")
 end)
 
 TestRunner:test("plan: free assigns, mine offers Remove, taken asks", function()

@@ -604,9 +604,15 @@ TestRunner:test("whatever a gesture of ours opens first brings what the wizard l
     local panels = p:read("*a"); p:close()
     TestRunner:assertTrue((panels:match("\nfunction Panels%.show%(.-%)\n(.-)\nend\n") or ""):find("plugin:ensureInitialized()", 1, true) ~= nil,
         "a panel brings it")
-    local register = body("onDispatcherRegisterActions")
+    local tiles = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/panel_tiles.lua", "r"))
+    local run_tile = (tiles:read("*a"):match("\nfunction PanelTiles%.run%(.-%)\n(.-)\nend\n") or "")
+    tiles:close()
+    TestRunner:assertTrue(run_tile:find("plugin:ensureInitialized()", 1, true) ~= nil, "a tile's own gesture brings it")
+    TestRunner:assertTrue(body("onKOAssistantTile"):find('require("koassistant.ui.panel_tiles").run(self, ', 1, true) ~= nil)
+    local events = { "KOAssistantPanel" }
+    for _idx, target in ipairs(require("koassistant.ui.gesture_targets").FIXED) do events[#events + 1] = target.event end
     local doors, missing = 0, {}
-    for event in register:gmatch('event = "(%w+)"') do
+    for _idx, event in ipairs(events) do
         if not SWITCHES[event] then
             doors = doors + 1
             local run = body("on" .. event)
@@ -621,9 +627,9 @@ TestRunner:test("whatever a gesture of ours opens first brings what the wizard l
             end
         end
     end
-    TestRunner:assertTrue(doors >= 12, doors .. " gestures read")
+    TestRunner:assertTrue(doors >= 13, doors .. " gestures read")
     TestRunner:assertEqual(table.concat(missing, ", "), "", "gestures that never bring it")
-    TestRunner:assertTrue(register:find("self_ref:ensureInitialized()", 1, true) ~= nil, "nor an action's own gesture")
+    TestRunner:assertTrue(body("actionGestureEvent"):find("self_ref:ensureInitialized()", 1, true) ~= nil, "nor an action's own gesture")
 end)
 
 return TestRunner:summary()

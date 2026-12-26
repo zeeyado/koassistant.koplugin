@@ -443,7 +443,7 @@ local SettingsSchema = {
                             text = _("Emoji Panel Icons"),
                             path = "features.enable_emoji_panel_icons",
                             default = false,
-                            help_text = _("Show emoji icons on Quick Settings and Quick Actions panel buttons (🔗 Provider, 🎭 Behavior, 📜 Chat History, etc.). Needs the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show emoji icons on the tiles of your panels, Quick Settings and Quick Actions among them (🔗 Provider, 🎭 Behavior, 📜 Chat History, etc.). Needs the emoji font (the Emoji Font row above installs it)."),
                         },
                         {
                             id = "enable_data_access_indicators",
@@ -3352,7 +3352,7 @@ local SettingsSchema = {
                     text = _("All Panels…"),
                     callback = "showPanels",
                     keep_menu_open = true,
-                    help_text = _("Quick Settings and Quick Actions: what is on each of them (settings, actions, pages and chats), in which order, and whether the words stand at the left. Each panel's own gear has the same."),
+                    help_text = _("Quick Settings, Quick Actions and panels of your own: what is on each (settings, actions, pages and chats), in which order, and its gesture. New Panel… makes one. Each panel's own gear has the same."),
                     separator = true,
                 },
                 -- Gestures
@@ -3367,7 +3367,7 @@ local SettingsSchema = {
                     text = _("Register gesture actions"),
                     path = "features.show_in_gesture_menu",
                     default = true,
-                    help_text = _("Register KOAssistant actions in KOReader's gesture dispatcher. Requires restart."),
+                    help_text = _("The actions ticked for gestures (on an action's page, In menus) stand in KOReader's own list, where its gestures and profiles pick from. One that has a gesture stands there anyway. A change counts after a restart of KOReader."),
                     on_change = function()
                         local InfoMessage = require("ui/widget/infomessage")
                         local UIManager = require("ui/uimanager")
@@ -3526,7 +3526,7 @@ local SettingsSchema = {
             emoji = "👆",
             callback = "showGesturesScreen",
             keep_menu_open = true,
-            help_text = _("Every KOAssistant gesture action with the gestures it has now. Tap one to give it any KOReader gesture (a gesture in use shows what holds it and can be replaced) or to remove one. Changes apply at once while KOReader's gesture plugin is loaded."),
+            help_text = _("Every panel, page, setting and action of KOAssistant that KOReader's gestures can open or run, with the gestures it has now. Tap one to give it any KOReader gesture (a gesture in use shows what holds it and can be replaced) or to remove one. Changes apply at once while KOReader's gesture plugin is loaded."),
         },
         -- The Setup Wizard by topic (its two faces run at the first interaction)
         {
@@ -3638,9 +3638,9 @@ local SettingsSchema = {
                             id = "quick_reset_actions",
                             type = "action",
                             text = _("Quick: Actions only"),
-                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, the panels you made, gesture registrations, chat history."),
                             confirm = true,
-                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, the panels you made, gesture registrations, chat history."),
                             callback = "quickResetActions",
                         },
                         -- Quick: Fresh start
@@ -3648,9 +3648,9 @@ local SettingsSchema = {
                             id = "quick_reset_fresh_start",
                             type = "action",
                             text = _("Quick: Fresh start"),
-                            help_text = _("Resets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups. Offers the Setup Wizard when it is done."),
+                            help_text = _("Resets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions, and the panels you made\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups. Offers the Setup Wizard when it is done."),
                             confirm = true,
-                            confirm_text = _("Fresh start?\n\nResets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups.\n\nThe Setup Wizard is offered when it is done."),
+                            confirm_text = _("Fresh start?\n\nResets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions, and the panels you made\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups.\n\nThe Setup Wizard is offered when it is done."),
                             callback = "quickResetFreshStart",
                             separator = true,
                         },

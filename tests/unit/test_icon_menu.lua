@@ -260,7 +260,7 @@ local FULL_PAGES = {
     { file = "koassistant/artifacts/artifact_browser.lua", menus = 1 },
     { file = "koassistant/images/image_browser.lua", menus = 3 },   -- one builder, the grid's and the list's; the list of places; the pages of tiles
     { file = "koassistant/ui/action_editor.lua", menus = 1 },
-    { file = "koassistant/ui/panel_editor.lua", menus = 1 },   -- one builder: a panel's tiles, what can be added, all panels
+    { file = "koassistant/ui/list_rows.lua", menus = 1 },   -- one builder (ListRows.page): the lists of tiles, all panels, the gestures
 }
 
 TestRunner:test("every full page's menu ends with the way to the settings", function()

@@ -10,11 +10,11 @@ through the live Gestures plugin when it is loaded (applies at once), else
 through gestures.lua's own settings object (after a restart).
 
 The slot ids, sections and words are a frozen copy of gestures.koplugin's
-section_titles, section_items and gestures_list (file-local there, not
-reachable from a plugin; read from KOReader 2026-10-19), checked by
-tests/unit/test_gesture_picker.lua against the installed KOReader's file
-whenever it is present. Pure: SECTIONS, sectionOf, slotLabel, freeCount,
-plan, holder, bindingsFor.
+section_titles, section_items and gestures_list, and of the three slots it
+takes in a book alone (all file-local there, not reachable from a plugin; read
+from KOReader 2026-10-19), checked by tests/unit/test_gesture_picker.lua
+against the installed KOReader's file whenever it is present. Pure: SECTIONS,
+sectionOf, slotLabel, works, freeCount, plan, holder, bindingsFor.
 ]]
 
 local _ = require("koassistant.core.gettext")
@@ -142,6 +142,15 @@ function GesturePicker.slotLabel(slot_id)
     return (tostring(slot_id):gsub("_", " "))
 end
 
+-- The slots KOReader takes in a book alone: in the file browser its own icons
+-- stand in those corners
+local IN_A_BOOK_ONLY = { tap_top_left_corner = true, tap_top_right_corner = true, hold_top_left_corner = true }
+
+--- Whether a gesture on this slot can work in one mode. Pure.
+function GesturePicker.works(slot_id, section_key)
+    return section_key ~= "gesture_fm" or not IN_A_BOOK_ONLY[slot_id]
+end
+
 --- The mode a gestures section key stands for, in words.
 function GesturePicker.modeLabel(section_key)
     return section_key == "gesture_fm" and _("file browser") or _("reader")
@@ -163,14 +172,18 @@ local function slotState(entry)
 end
 GesturePicker.slotState = slotState
 
---- How many of a section's slots are free in one mode's data. Pure.
+--- How many of a section's slots are free in one mode's data, of those that work
+--- there. Pure.
 --- @return number free, number total
-function GesturePicker.freeCount(section, mode_data)
-    local free = 0
+function GesturePicker.freeCount(section, mode_data, section_key)
+    local free, total = 0, 0
     for _idx, slot in ipairs(section.slots) do
-        if slotState((mode_data or {})[slot.id]) == "free" then free = free + 1 end
+        if GesturePicker.works(slot.id, section_key) then
+            total = total + 1
+            if slotState((mode_data or {})[slot.id]) == "free" then free = free + 1 end
+        end
     end
-    return free, #section.slots
+    return free, total
 end
 
 --- What a tap on a slot does for this action: "free" assigns, "mine" offers
@@ -392,13 +405,16 @@ function GesturePicker.show(opts)
         for _idx, slot in ipairs(section.slots) do
             local entry = mode_data[slot.id]
             local plan = GesturePicker.plan(entry, action_id)
+            local works = GesturePicker.works(slot.id, section_key)
             local text = slot.label
-            if plan == "mine" then
+            if not works then
+                text = T(_("%1 (in a book only)"), slot.label)
+            elseif plan == "mine" then
                 text = T(_("%1 (this one)"), slot.label)
             elseif plan == "taken" then
                 text = T(_("%1: %2"), slot.label, GesturePicker.holder(entry, describeEntry))
             end
-            buttons[#buttons + 1] = {{ text = text, callback = function()
+            buttons[#buttons + 1] = {{ text = text, enabled = works, callback = function()
                 if plan == "free" then
                     UIManager:close(dialog); dialog = nil
                     done(slot.id, GesturePicker.assign(plugin, section_key, slot.id, action_id, { wizard = opts.wizard }))
@@ -440,7 +456,7 @@ function GesturePicker.show(opts)
     local buttons = {}
     for _idx, section in ipairs(GesturePicker.SECTIONS) do
         local off = section.enable_setting and not settingOn(section.enable_setting)
-        local free, total = GesturePicker.freeCount(section, mode_data)
+        local free, total = GesturePicker.freeCount(section, mode_data, section_key)
         local text
         if off then
             text = T(_("%1 (off in KOReader's gesture settings)"), section.label)

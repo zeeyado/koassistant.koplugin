@@ -540,7 +540,7 @@ function ActionEditor:_places()
         local PanelTiles = require("koassistant.ui.panel_tiles")
         -- (one for a book and for no book alike is one tile, the book's)
         local tile = { id = PanelStore.actionId(id, not of_book), name = action.text }
-        for _idx, panel in ipairs(PanelStore.all()) do
+        for _idx, panel in ipairs(PanelStore.all(self:_features())) do
             place("panel_" .. panel.id, panel.name,
                 function() return PanelTiles.on(self.plugin, panel.id)[tile.id] ~= nil end,
                 function() PanelTiles.toggle(self.plugin, panel.id, tile) end)

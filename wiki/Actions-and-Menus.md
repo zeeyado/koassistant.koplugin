@@ -123,9 +123,10 @@ The action's own settings still apply: an action that turns reasoning off, or al
 
 **Change the action for good.** Below a double line:
 
-- **Add to …** or **Remove from …**, naming this menu: "the highlight menu", "the dictionary popup", "Quick Actions", "this input dialog", "the file browser menu" or "the selection menu".
+- **Add to …** or **Remove from …**, naming this menu: "the highlight menu", "the dictionary popup", "this input dialog", "the file browser menu" or "the selection menu". On a panel, **Move** and **Remove from Panel** ([Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel)).
 - **Source: … ▾**, for the same actions: what a tap takes of the text, for this book or for all books. **Ask every time**, as shipped, opens their popup; the others run at once ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)).
 - **X-Ray Settings…**, for X-Ray alone: [its settings panel](Using-X-Ray#the-x-ray-settings-panel). Closing the panel comes back to this menu.
+- **Gesture…**, on a panel: gives the action a gesture or takes one away, at once. The gestures it has stand under the description ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)).
 - **Edit…** opens [the action's page](#an-actions-page), with all its settings and the other menus it can stand in. Closing it comes back here.
 - **Duplicate** makes a copy of your own and opens its page (not for X-Ray, whose result needs the X-Ray browser). For a built-in you have changed there is **More…** instead, with **Duplicate** and **Reset to default**.
 
@@ -341,13 +342,13 @@ See `custom_actions.lua.sample` for more examples.
 | Dictionary popup | Actions on selected text | **In menus → Dictionary popup**, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Popup Actions |
 | Selection menu (text selected inside a window) | Actions on selected text that need nothing typed | **In menus → Selection menu**, or a long-press in the menu to remove one | Settings → Menus & Buttons → Selection Menu Actions |
 | Input dialogs | Each context its own list | **In menus → Chat/Action**, **X-Ray Chat**, **Book Chat/Action** (also for a book that is not open), **Library Chat/Action** or **General Chat/Action**; a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Input Dialog Actions |
-| Quick Settings and Quick Actions panels | Book and general actions | **In menus → Quick Settings** or **Quick Actions**, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Sort Tiles…** |
+| Panels: Quick Settings, Quick Actions, [your own](Setup-Gestures-and-Panels#a-panel-of-your-own) | Book and general actions | **In menus** and the panel's name, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Sort Tiles…** |
 | File browser long-press menu | Book actions that need no open book | **In menus → File browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser Items |
-| Gestures | Book and general actions | **In menus → Gestures**, then restart KOReader | bind it in Settings → Gestures |
+| Gestures | Book and general actions | **Gesture…** in a long-press on a panel; or **In menus → Gestures**, then Settings → Gestures | |
 
 - **In menus** is a row of the action's [page](#an-actions-page). It lists the menus that can have this action, and says "none while it is off" for an action that is turned off.
 - An action whose prompt needs typed input (`{user_input}`) can't go in the highlight menu or the dictionary popup.
-- Changes to the highlight menu, the dictionary popup and the file browser show the next time that menu opens. Action gestures are covered in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#custom-action-gestures).
+- Changes to the highlight menu, the dictionary popup and the file browser show the next time that menu opens. Action gestures are covered in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures-for-actions).
 
 ## Highlight menu actions
 
@@ -461,13 +462,13 @@ Listed in the order the buttons appear in the long-press popup. The nine switche
 
 ### Panels
 
-**All Panels…** opens the page with Quick Settings and Quick Actions: tap a panel to open it, hold it to add tiles, to sort them or to align them. Settings, actions and pages can stand on either: [Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel).
+**All Panels…** opens the page with Quick Settings, Quick Actions and the panels you made: tap one to open it, hold it to add tiles, to sort or align them or to give it a gesture. **New Panel…** makes another one. Settings, actions and pages can stand on any of them: [Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel), [A panel of your own](Setup-Gestures-and-Panels#a-panel-of-your-own).
 
 ### Gestures
 
-- **Register gesture actions** (on): registers the actions you ticked for **Gestures** (**In menus** on an action's page) in KOReader's gesture dispatcher (needs a restart). The built-in gestures (Chat History, Quick Settings, the toggles and the others) are always available.
+- **Register gesture actions** (on): puts the actions you ticked for **Gestures** (**In menus** on an action's page) into KOReader's own list of what a gesture can do (needs a restart). An action that has a gesture is there either way, and so are the panels, the chats and pages, and the two bypasses.
 
-To give KOAssistant's panels and actions a gesture, use **Settings → Gestures**: it lists every KOAssistant gesture action with the gestures it has now and offers any KOReader gesture, showing what holds a gesture that is already in use. More in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures).
+To give a tile of a panel a gesture, hold it and tap **Gesture…**; to give the panel one, tap its gear and **Gesture…**. **Settings → Gestures** has them all: it lists everything of KOAssistant's that can have one, with the gestures it has now, and offers any KOReader gesture, showing what holds a gesture that is already in use. More in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures).
 
 ### Text selection in viewers
 
@@ -485,7 +486,7 @@ To give KOAssistant's panels and actions a gesture, use **Settings → Gestures*
 - **Button Rows** (One): one row with every other button under More…, or two rows, in the chat window, in artifact windows and in the translate window. A generated image and the Minimal Popup always have one row.
 - **Button Icons** (on): icons in place of words on the buttons of all these windows, the Minimal Popup's row included. The window an answer arrives in has words either way. They are KOReader's own icons, so nothing has to be installed.
 
-**Restarts:** ticking **Gestures** for an action and **Register gesture actions** need a KOReader restart, since they are registered when the plugin starts. Binding a gesture in **Settings → Gestures** does not while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
+**Restarts:** ticking **Gestures** for an action and **Register gesture actions** need a KOReader restart, since KOReader's list is filled when it starts. Giving something a gesture (**Gesture…**, or **Settings → Gestures**) does not, while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 
 ## The first rows of the KOAssistant menu
 

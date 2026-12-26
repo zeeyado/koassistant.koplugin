@@ -228,6 +228,12 @@ local function editor() return require("koassistant.ui.panel_editor") end
 function Panels.show(plugin, id, on_close, placing)
     plugin:ensureInitialized()
     local ctx = PanelTiles.context(plugin, id)
+    local name = PanelStore.name(ctx.features, id)
+    if not name then
+        -- (a profile or a hotkey of KOReader's can still name a deleted one)
+        UIManager:show(require("ui/widget/infomessage"):new{ text = _("This panel no longer exists.") })
+        return true
+    end
     local dialog
     local left_by_a_tile = false
     function ctx.dialog() return dialog end
@@ -235,7 +241,14 @@ function Panels.show(plugin, id, on_close, placing)
         left_by_a_tile = true
         UIManager:close(dialog)
     end
-    function ctx.reopen() Panels.show(plugin, id, on_close) end
+    function ctx.reopen()
+        -- (one that was deleted on the page with all panels does not come back)
+        if PanelStore.name(plugin.settings:readSetting("features") or {}, id) then
+            Panels.show(plugin, id, on_close)
+        elseif on_close then
+            on_close()
+        end
+    end
     function ctx.redraw()
         ctx.close()
         ctx.reopen()
@@ -278,7 +291,7 @@ function Panels.show(plugin, id, on_close, placing)
     end
 
     dialog = PanelWindow:new{
-        title = not moved and PanelStore.name(id)
+        title = not moved and name
             or PanelStore.isLine(moved) and _("Tap the first tile under the line") or _("Tap its new place"),
         buttons = rows,
         left_icon_tap_callback = not moved and function() editor().showGear(plugin, id, editor().over(ctx)) end or nil,

@@ -1,7 +1,7 @@
 -- What stands on which panel (koassistant/ui/panel_store.lua, B501): the ids of
 -- tiles, what a panel ships with, how the reader's own list takes in a tile that
--- comes with an update, every change of it, and the one move of the lists of
--- before v0.27 into it.
+-- comes with an update, every change of it, the reader's own panels, and the one
+-- move of the lists of before v0.27 into it.
 --
 -- Pure on a table of settings; the action service is the real one where an action
 -- is deleted. What is drawn of it: test_panels.lua; the screens that arrange a
@@ -71,6 +71,8 @@ TestRunner:test("an id says what kind of tile it is", function()
     TestRunner:assertEqual((PanelStore.actionOf("web_search")), nil)
     TestRunner:assertEqual(PanelStore.settingOf(PanelStore.settingId("enable_streaming")), "enable_streaming")
     TestRunner:assertEqual(PanelStore.settingOf("web_search"), nil)
+    TestRunner:assertEqual(PanelStore.panelOf(PanelStore.panelId("own_1_2")), "own_1_2")
+    TestRunner:assertEqual(PanelStore.panelOf("quick_actions"), nil)
     TestRunner:assertTrue(PanelStore.isLine("line:3") and not PanelStore.isLine("language"))
     TestRunner:assertEqual(PanelStore.idOf({ id = "action:config_1", name = "Mine" }), "action:config_1")
 end)
@@ -93,9 +95,9 @@ TestRunner:test("a panel nobody arranged is what it ships with, and reading it w
     TestRunner:assertEqual(PanelStore.isLeft(features, QS), true)
     TestRunner:assertEqual(PanelStore.isLeft(features, QA), false)
     local names = {}
-    for i, panel in ipairs(PanelStore.all()) do names[i] = panel.id .. "=" .. PanelStore.name(panel.id) end
+    for i, panel in ipairs(PanelStore.all(features)) do names[i] = panel.id .. "=" .. PanelStore.name(features, panel.id) end
     TestRunner:assertEqual(table.concat(names, " "), "quick_settings=Quick Settings quick_actions=Quick Actions")
-    TestRunner:assertEqual(PanelStore.name("no_such_panel"), nil)
+    TestRunner:assertEqual(PanelStore.name(features, "no_such_panel"), nil)
 end)
 
 -- ── A tile that comes with an update ────────────────────────────────────────
@@ -242,6 +244,49 @@ TestRunner:test("a deleted action's tile goes from both panels with it (the acti
     TestRunner:assertEqual(tiles(store.features, QA), "action:recap")
     service:deleteUserAction("ui_2")
     TestRunner:assertEqual(tiles(store.features, QS), "model")
+end)
+
+-- ── The reader's own panels ─────────────────────────────────────────────────
+
+TestRunner:test("a panel of the reader's own: made empty, under an id of its own, and it holds what they put there alone", function()
+    local features = {}
+    local one, two = PanelStore.create(features, "Evening"), PanelStore.create(features, "Study")
+    TestRunner:assertTrue(one:find("^own_%d+_%d+$") ~= nil and one ~= two, one .. " " .. two)
+    TestRunner:assertEqual(PanelStore.name(features, one), "Evening")
+    TestRunner:assertEqual(tiles(features, one), "")
+    TestRunner:assertEqual(PanelStore.isLeft(features, one), false, "its words in the middle")
+    TestRunner:assertTrue(PanelStore.isOwn(features, one) and not PanelStore.isOwn(features, QS) and not PanelStore.isOwn(features, "own_9_9"))
+    local names = {}
+    for i, panel in ipairs(PanelStore.all(features)) do names[i] = panel.name .. (panel.own and "*" or "") end
+    TestRunner:assertEqual(table.concat(names, " "), "Quick Settings Quick Actions Evening* Study*", "after the two that come with the plugin")
+    PanelStore.put(features, one, "web_search")
+    PanelStore.put(features, one, "action:recap")
+    PanelStore.moveTo(features, one, "action:recap", "web_search")
+    TestRunner:assertEqual(tiles(features, one), "action:recap web_search", "arranged as any other, and no tile of ours comes to it by itself")
+    TestRunner:assertEqual(features.panels[1].seen, nil)
+    PanelStore.setLeft(features, one, true)
+    TestRunner:assertEqual(PanelStore.isLeft(features, one), true)
+    PanelStore.resetShipped(features)
+    TestRunner:assertEqual(tiles(features, one), "action:recap web_search", "a reset of ours is not about it")
+end)
+
+TestRunner:test("renamed, it stays the same panel; deleted, it is gone with the tiles that opened it", function()
+    local features = {}
+    local one, two = PanelStore.create(features, "Evening"), PanelStore.create(features, "Study")
+    PanelStore.put(features, one, "model")
+    PanelStore.put(features, two, PanelStore.panelId(one))
+    PanelStore.put(features, QA, PanelStore.panelId(one))
+    PanelStore.rename(features, one, "Night")
+    TestRunner:assertEqual(PanelStore.name(features, one) .. ": " .. tiles(features, one), "Night: model")
+    PanelStore.rename(features, QS, "Mine")
+    TestRunner:assertEqual(PanelStore.name(features, QS), "Quick Settings", "ours keep their names")
+    TestRunner:assertEqual(PanelStore.delete(features, one), true)
+    TestRunner:assertEqual(PanelStore.name(features, one), nil)
+    TestRunner:assertEqual(tiles(features, two), "")
+    TestRunner:assertEqual(tiles(features, QA), line(PanelStore.shipped(QA)))
+    TestRunner:assertEqual(PanelStore.delete(features, one), false, "there is none any more")
+    TestRunner:assertEqual(PanelStore.delete(features, QS), false, "and ours are not deleted")
+    TestRunner:assertEqual(#PanelStore.all(features), 3)
 end)
 
 -- ── The lists of before v0.27 ───────────────────────────────────────────────

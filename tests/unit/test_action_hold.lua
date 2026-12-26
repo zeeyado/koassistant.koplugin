@@ -129,7 +129,7 @@ TestRunner:test("membership of a panel: the tile the action has there, on that p
     local svc = { settings = {
         readSetting = function() return features end, saveSetting = function() end, flush = function() end,
     } }
-    local qa = { panel = "quick_actions", tile = "action:recap" }
+    local qa = { panel = "quick_actions", name = "Quick Actions", tile = "action:recap" }
     TestRunner:assertEqual(ActionHold.surfaceLabel("panel", qa), "Quick Actions", "the line that says where it went")
     TestRunner:assertEqual(ActionHold.isOn(svc, "panel", qa, "recap"), true, "as shipped")
     TestRunner:assertEqual(ActionHold.isOn(svc, "panel", { panel = "quick_settings", tile = "action:recap" }, "recap"), false)

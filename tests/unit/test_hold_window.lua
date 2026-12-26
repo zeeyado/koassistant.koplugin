@@ -112,8 +112,8 @@ TestRunner:test("a part nobody gave is not there", function()
     open{ about = false }
     TestRunner:assertEqual(top().added, nil)
     TestRunner:assertEqual(top().title, "Web Search")
-    open{ page = { text = "All Book Settings…", open = function() end } }
-    TestRunner:assertEqual(rows(), "All Book Settings… + Close", "a page that is none of the Settings menu's")
+    open{ page = function() end }
+    TestRunner:assertEqual(rows(), "All Settings… + Close", "a page that is none of the Settings menu's")
 end)
 
 TestRunner:test("a KOReader that takes no text between title and buttons has both in the title", function()
@@ -203,8 +203,8 @@ TestRunner:test("what opens in its place and in the panel's: both are closed fir
     tap("All Settings…")
     TestRunner:assertEqual(table.concat(log, " | "), "what stands under it closed | settings web_search_submenu")
     TestRunner:assertEqual(log.back, back, "the settings know the way back")
-    log = open{ page = { text = "All Book Settings…", open = function() log[#log + 1] = "book" end } }
-    tap("All Book Settings…")
+    log = open{ page = function() log[#log + 1] = "book" end }
+    tap("All Settings…")
     TestRunner:assertEqual(table.concat(log, " | "), "what stands under it closed | book")
 end)
 

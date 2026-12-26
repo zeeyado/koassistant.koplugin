@@ -490,4 +490,50 @@ function ListRows.fit(menu, look)
     menu:updateItems(1)
 end
 
+--- A full page of such rows over whatever is on the screen, with a ☰ of its own:
+--- a list of things that are opened, changed or picked by a tap and stay on the
+--- page (koassistant/ui/panel_editor.lua, gesture_targets.lua).
+-- @param o table
+--   title, subtitle  of the page
+--   items            KOReader's, each with its `callback` and its list_row
+--   rows             function() -> the rows of its ☰ (koassistant/ui/icon_menu.lua)
+--   plugin           the plugin's instance
+--   on_close         function|nil runs when the reader closes it
+--   on_hold          function(item): a long press on a row
+--   on_return        function|nil the arrow back, for a page with pages in it
+-- @return table KOReader's Menu
+function ListRows.page(o)
+    local menu
+    menu = require("ui/widget/menu"):new{
+        title = o.title, subtitle = o.subtitle, item_table = o.items,
+        covers_fullscreen = true, is_borderless = true, is_popout = false,
+        single_line = true, items_font_size = TEXT_SIZE, items_mandatory_font_size = RIGHT_SIZE,
+        onScreenResize = require("koassistant.ui.full_page").onScreenResize,
+        title_bar_left_icon = "appbar.menu",
+        onLeftButtonTap = function()
+            require("koassistant.ui.icon_menu").show(menu, o.rows(), o.plugin)
+        end,
+        -- (KOReader's own runs close_callback after every tap on a row)
+        onMenuSelect = function(_menu, item)
+            if item.callback then item.callback() end
+            return true
+        end,
+        onMenuHold = function(_menu, item)
+            o.on_hold(item)
+            return true
+        end,
+        onReturn = o.on_return,
+        close_callback = o.on_close,
+    }
+    -- Rows with a second line are fewer to a page, on a turned screen too
+    local plain = menu.perpage
+    menu.rows_for_height = function(self) return ListRows.perPage(self, plain) end
+    ListRows.install(menu)
+    menu.items_per_page = menu:rows_for_height()
+    menu:_recalculateDimen()
+    menu:switchItemTable(nil, o.items)
+    require("ui/uimanager"):show(menu)
+    return menu
+end
+
 return ListRows
