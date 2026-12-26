@@ -61,8 +61,9 @@ local function isLeft(c)
         or c >= 0x900 and c <= 0x1fff or c >= 0x2c00 and c <= 0x2dff or c >= 0x3040 and c <= 0xd7ff
         or c >= 0xfb00 and c <= 0xfb06
 end
+-- (a tab is one, whatever number below 32 a program writes for it)
 local function isSpace(c)
-    return c == 0x20 or c == 0xa0 or c >= 0x2000 and c <= 0x200a or c == 0x202f or c == 0x3000 or c == 9
+    return c <= 0x20 or c == 0xa0 or c >= 0x2000 and c <= 0x200a or c == 0x202f or c == 0x3000
 end
 -- What stands between two digits of one number
 local function isSeparator(c)
@@ -88,6 +89,24 @@ for _i, set in ipairs({ { 0x64a, 0x649, 0x6cc, 0x6d0 }, { 0x647, 0x6be, 0x6c1, 0
 end
 for d = 0, 9 do ALIKE[0x6f0 + d] = 0x660 + d end
 local function alike(a, b) return (ALIKE[a] or a) == (ALIKE[b] or b) end
+
+-- Letters that differ by their dots alone (or by a hamza, a small tah). Many fonts draw one body for all
+-- of them and the dots as a shape of their own.
+local BODY = {}
+for _i, set in ipairs({
+    { 0x628, 0x62a, 0x62b, 0x646, 0x64a, 0x649, 0x626, 0x66e, 0x679, 0x67a, 0x67b, 0x67c, 0x67d, 0x67e, 0x67f, 0x6ba, 0x6cc, 0x6d0 },
+    { 0x62c, 0x62d, 0x62e, 0x681, 0x683, 0x684, 0x685, 0x686, 0x687 },
+    { 0x62f, 0x630, 0x688, 0x689, 0x68a, 0x68c, 0x68d, 0x68e },
+    { 0x631, 0x632, 0x691, 0x692, 0x693, 0x695, 0x696, 0x698, 0x699 },
+    { 0x633, 0x634, 0x69a, 0x69c }, { 0x635, 0x636, 0x69e }, { 0x637, 0x638, 0x69f }, { 0x639, 0x63a, 0x6a0 },
+    { 0x641, 0x642, 0x66f, 0x6a1, 0x6a4, 0x6a6, 0x6a7, 0x6a8 },
+    { 0x643, 0x6a9, 0x6aa, 0x6ab, 0x6ad, 0x6af, 0x6b1, 0x6b3 },
+    { 0x627, 0x622, 0x623, 0x625, 0x671 }, { 0x648, 0x624, 0x6c6, 0x6c7, 0x6c8, 0x6cb },
+    { 0x647, 0x629, 0x6be, 0x6c0, 0x6c1, 0x6c2, 0x6c3, 0x6d5 }, { 0x6d2, 0x6d3 },
+}) do
+    for _j, c in ipairs(set) do BODY[c] = set[1] end
+end
+local function sameBody(a, b) return BODY[a] ~= nil and BODY[a] == BODY[b] end
 
 -- Brackets, each with the one that is its picture in a mirror
 local OPENS = { [0x28] = 0x29, [0x5b] = 0x5d, [0x7b] = 0x7d, [0xab] = 0xbb, [0x2039] = 0x203a, [0x3c] = 0x3e }
@@ -164,19 +183,24 @@ end
 -- One entry for each shape: { codes = its letters, with the signs among them, signs = those drawn
 -- behind it, and its box }. A further letter of a shape has no width and stands at one end of it.
 local function shapesOf(line)
-    local shapes, last = {}, nil
+    local shapes, last, joiner = {}, nil, nil
     for _i, ch in ipairs(line) do
         if ch.made or isSpace(ch.c) and not wide(ch) then
             -- (gaps are looked at anew; the second is what is left of a sign the file names apart)
+        elseif ch.c == JOINER and last and not wide(ch) and last.x1 - last.x0 > EPS and math.abs(ch.x0 - last.x1) < EPS then
+            -- (it keeps the letter that begins there from the one before it, and is read between the two)
+            joiner = ch.x0
         elseif last and (isMark(ch.c) or not wide(ch) and not last.space and math.abs(ch.y - last.y) < EPS
                 and (math.abs(ch.x0 - last.x1) < EPS or math.abs(ch.x0 - last.x0) < EPS)) then
             last.signs[#last.signs + 1] = ch.c
             last.with_sign = last.space and isMark(ch.c)
+            if ch.c == UNKNOWN then last.unnamed = ch.x0 end
         else
             last = { codes = { ch.c }, signs = {}, space = isSpace(ch.c), back = ch.back,
                 x0 = math.min(ch.x0, ch.x1), x1 = math.max(ch.x0, ch.x1), y0 = ch.y0, y1 = ch.y1,
                 y = ch.y, size = ch.size or 10 }
-            shapes[#shapes + 1] = last
+            last.joiner = joiner and math.abs(joiner - last.x0) < EPS and not last.space
+            joiner, shapes[#shapes + 1] = nil, last
         end
     end
     -- (in a mirror a sign takes as much room as a letter: that is no gap)
@@ -230,35 +254,59 @@ local function collide(a, b)
     return hit > 0.3 * shown
 end
 
+-- The height that most letters of a line stand on (in Nastaliq the letters of a word climb, and each piece of it
+-- ends on the line). `heights` = how many stand on which, added to.
+-- @return the height; nil: no letter of it has a width (one without, and a sign, may stand anywhere)
+local function heightOf(line, heights)
+    local best
+    for _i, ch in ipairs(line) do
+        if wide(ch) and not ch.made and not isMark(ch.c) then
+            local at = math.floor(ch.y * 5 + 0.5)
+            heights[at] = heights[at] or { n = 0, y = ch.y }
+            heights[at].n = heights[at].n + 1
+        end
+    end
+    for _at, height in pairs(heights) do
+        if not best or height.n > best.n or height.n == best.n and height.y > best.y then best = height end
+    end
+    return best and best.y
+end
+
 -- The parts of a printed line that the engine broke in several, together again. `right` = it has
--- right-to-left letters; `firm` = the height it stands on is a letter's own (one without a width,
--- and a sign, may stand higher or lower than the line).
+-- right-to-left letters; `firm` = the height it stands on is a letter's own.
 local function printedLines(lines)
     local out = {}
     for _i, line in ipairs(lines) do
         local first = line[1]
         if first then
             local new = { block = line.block, last = line.block, across = line.across, right = false, parts = { line },
-                x0 = math.huge, x1 = -math.huge, y = first.y, size = first.size or 10 }
+                x0 = math.huge, x1 = -math.huge, size = first.size or 10, heights = {} }
             for _j, ch in ipairs(line) do
                 new.x0, new.x1 = math.min(new.x0, ch.x0, ch.x1), math.max(new.x1, ch.x0, ch.x1)
                 if isRight(ch.c) or isEasternDigit(ch.c) then new.right = true end
-                if not new.firm and wide(ch) and not isMark(ch.c) then new.y, new.firm = ch.y, true end
             end
+            new.y = heightOf(line, new.heights)
+            new.y, new.firm = new.y or first.y, new.y ~= nil
             local home
             for k = #out, math.max(1, #out - 80), -1 do
                 local old = out[k]
                 local firm = old.firm and new.firm
+                -- (in Nastaliq the letters of a word climb: one that begins where another ends is in its line)
+                local touches = old.right and new.right
+                    and math.min(math.abs(old.x1 - new.x0), math.abs(new.x1 - old.x0)) < 0.02 * new.size
                 if (old.right or new.right) and new.across and old.across
                         and new.block - old.last <= 1
-                        and math.abs(old.y - new.y) < (firm and 0.12 or 0.5) * new.size
+                        and math.abs(old.y - new.y) < (touches and 1 or firm and 0.12 or 0.5) * new.size
                         and math.abs(old.size - new.size) < 0.35 * new.size
                         and math.max(new.x0 - old.x1, old.x0 - new.x1) < (firm and NEAR or NEAR_BARE) * new.size
                         and not collide(old, new) then
                     old.x0, old.x1, old.right = math.min(old.x0, new.x0), math.max(old.x1, new.x1), old.right or new.right
                     old.last = math.max(old.last, new.last)
-                    if new.firm then old.y, old.firm = new.y, true end
-                    for _j, part in ipairs(new.parts) do old.parts[#old.parts + 1] = part end
+                    for _j, part in ipairs(new.parts) do
+                        old.parts[#old.parts + 1] = part
+                        local y = heightOf(part, old.heights)
+                        old.y, old.firm = y or old.y, y ~= nil or old.firm
+                    end
                     if home then table.remove(out, home) end
                     new, home = old, k
                 end
@@ -271,130 +319,417 @@ end
 
 -- Two readings of one page -------------------------------------------------------------------------
 
--- Some of a shape's letters and signs, from its letter number `first` to number `last`; a sign that comes
--- twice in a row once
+-- `stands` has every shape at its place, with the one name its font has for it. `said`, the engine's own
+-- reading, has the letters the file tells, in the order their shapes are drawn: some with the width of a
+-- shape, the others without one, where the pen stood, before their shape or behind it, now and then twice. So
+-- the two are laid side by side as two spellings of one word would be: what has its width in both holds
+-- them together, and between two such places each letter gets the shape that costs least.
+
+local function isKnown(shape) return shape.codes[1] ~= UNKNOWN end
+
+-- Some of a shape's letters and signs, from its letter number `first` to number `last`
 local function partOf(shape, first, last)
     local part, n = {}, 0
     for _i, list in ipairs({ shape.codes, shape.signs }) do
         for _k, c in ipairs(list) do
             if not isMark(c) then n = n + 1 end
-            if n >= first and n <= last and not (isMark(c) and part[#part] == c) then part[#part + 1] = c end
+            if n >= first and n <= last then part[#part + 1] = c end
         end
     end
     return part
 end
 
--- A file can give a text for a letter and its sign together, and the engine then has the two once more,
--- where the letter before them ends: `own`, its reading of `shape`, has letters of the next one, `after`,
--- behind the shape's own `letters`. What it says of that one is kept with it (`told`: the sign is right
--- there; a letter's own text can have the sign it had where the file used it first).
--- @return table|nil the shape's own letters and signs, where it is so
-local function withoutNext(own, letters, after)
-    local more = lettersOf(own)
-    if #more <= letters or not after or after.space then return nil end
-    local next_letters = lettersOf(after)
-    for k = letters + 1, #more do
-        if more[k] ~= next_letters[k - letters] then return nil end
+-- A sign can be told with its letter and be given by its own shape too: a letter has it once
+local function signsOnce(shape)
+    local had = {}
+    for _i, list in ipairs({ shape.codes, shape.signs }) do
+        local k = 1
+        while list[k] do
+            local c = list[k]
+            if not isMark(c) then had = {} end
+            if had[c] then table.remove(list, k) else had[c], k = isMark(c), k + 1 end
+        end
     end
-    after.told = partOf(own, letters + 1, #more)
-    return partOf(own, 1, letters)
 end
 
--- The letters and signs of the engine's own reading for the shapes of the other. A letter that has
--- its width in both is the same shape; one without stands about where its shape begins.
-local function nameShapes(shapes, said)
-    for i, t in ipairs(said) do
-        local bare, after = not wide(t), said[i + 1]
-        if bare and after and wide(after) and math.abs(after.x0 - t.x0) < EPS and withoutNext(t, 0, after) then
-            -- (that copy by itself: the letter before it stood at another height)
-            t.placed = true
-        elseif not t.space then
-            local letters = lettersOf(t)
-            local best, best_rank, best_far
-            for _k, shape in ipairs(shapes) do
-                local known, rank = shape.codes[1] ~= UNKNOWN, nil
-                if shape.space or shape.whole then
-                    rank = nil
-                elseif not bare then
-                    if math.abs(t.x0 - shape.x0) < EPS and math.abs(t.x1 - shape.x1) < EPS then rank = 1 end
-                elseif not wide(shape) then
-                    -- (a shape whose width the file does not know)
-                    if not known and math.abs(t.x0 - shape.x0) < EPS then rank = 4 end
-                elseif t.x0 > shape.x0 - 0.2 * shape.size and t.x0 < shape.x1 + EPS then
-                    if not known then
-                        rank = t.x0 > shape.x0 - EPS and 2 or 3
-                        -- (one that has its letter only where no other is near)
-                        if shape.names then rank = rank + 2 end
-                    else
-                        shape.letters = shape.letters or lettersOf(shape)
-                        local got = shape.got or 0
-                        if #shape.letters > got and #letters <= 4 then
-                            rank = 1
-                            for k = 1, math.min(#letters, #shape.letters - got) do
-                                if not alike(letters[k], shape.letters[got + k]) then rank = nil break end
-                            end
-                        end
-                    end
-                end
-                local far = math.abs(t.x0 - shape.x0)
-                if rank and (not best or rank < best_rank or rank == best_rank and far < best_far) then
-                    best, best_rank, best_far = shape, rank, far
-                end
-            end
-            if best then
-                t.placed = true
-                local codes = best.codes[1] ~= UNKNOWN and not best.got and withoutNext(t, #lettersOf(best), after)
-                codes = not bare and t.told or codes
-                if codes then
-                    best.codes, best.signs, best.named = codes, {}, true
-                elseif not bare and not best.got and best.codes[1] ~= UNKNOWN then
-                    best.twin = best.twin or t
-                else
-                    best.names = best.names or {}
-                    best.names[#best.names + 1] = t
-                    best.got = (best.got or 0) + #letters
-                    if best.letters and best.got >= #best.letters then best.whole = true end
+-- What has its width in both readings is one shape (`shape`; the shape is `seen`; `placed` = the letter
+-- has a shape). `both` = how many of a text's first letters both have at one place without a width: a sign's
+-- own shape, named with the letter it was first used on; the file does not tell them. A shape without a name
+-- has its number in the font for one; so has one whose name is no letter, where the engine's own reading has
+-- nothing of its width.
+local function compareReadings(shapes, said)
+    for _i, t in ipairs(said) do
+        signsOnce(t)
+        for _k, shape in ipairs(shapes) do
+            if math.abs(t.x0 - shape.x0) < EPS and math.abs(t.x1 - shape.x1) < EPS then
+                if wide(t) and (shape.space or not t.space) and not (t.shape or shape.seen) then
+                    t.shape, t.placed, shape.seen = shape, true, true
+                    if shape.space and not t.space then shape.space, shape.codes = false, { UNKNOWN } end
+                elseif not wide(t) and math.abs(t.y - shape.y) < EPS and isKnown(shape) then
+                    local a, b = lettersOf(t), lettersOf(shape)
+                    local same = true
+                    for m, c in ipairs(b) do if c ~= a[m] then same = false end end
+                    if same then t.both = math.max(t.both or 0, #b) end
                 end
             end
         end
     end
-    for _i, shape in ipairs(shapes) do
-        if shape.names and (shape.whole or shape.codes[1] == UNKNOWN) then
-            local codes, had = {}, {}
-            for _k, t in ipairs(shape.names) do
-                local all = {}
-                for _j, c in ipairs(t.codes) do all[#all + 1] = c end
-                once(all)
-                for _j, c in ipairs(t.signs) do all[#all + 1] = c end
-                for _j, c in ipairs(all) do
-                    if not isMark(c) then had = {} end
-                    if not had[c] then codes[#codes + 1] = c end
-                    if isMark(c) then had[c] = true end
+    for i = #shapes, 1, -1 do
+        local shape = shapes[i]
+        if wide(shape) and not shape.space and not shape.seen and not isRight(shape.codes[1]) then
+            shape.codes = { UNKNOWN }
+        end
+        -- (one without a width behind it, a sign's or the dots of the next letter: it stands by itself)
+        if shape.unnamed then
+            for k = #shape.codes, 2, -1 do if shape.codes[k] == UNKNOWN then table.remove(shape.codes, k) end end
+            table.insert(shapes, i + 1, { codes = { UNKNOWN }, signs = {}, x0 = shape.unnamed, x1 = shape.unnamed,
+                y0 = shape.y0, y1 = shape.y1, y = shape.y, size = shape.size })
+        end
+    end
+end
+
+-- The engine's own reading with the letters that have no width one by one, each with its signs
+local function textsOf(said)
+    local texts = {}
+    for _i, t in ipairs(said) do
+        local letters, own = #lettersOf(t), t.both or 0
+        if wide(t) then
+            own = t.space and letters or t.shape and isKnown(t.shape) and math.min(letters, #lettersOf(t.shape)) or 1
+            local text = { shape = t.shape, space = t.space, codes = t.codes, signs = t.signs }
+            if own < letters then text.codes, text.signs, text.split = partOf(t, 1, own), {}, true end
+            text.letters = lettersOf(text)
+            texts[#texts + 1] = text
+        end
+        for k = own + 1, letters do
+            local codes = partOf(t, k, k)
+            local text = { letter = codes[1], codes = codes, x0 = wide(t) and t.x1 or t.x0, size = t.size, of = t }
+            -- (the last letter of a text for several shapes can come once more)
+            text.again = k == letters and k > own + 1 and texts[#texts].letter == text.letter
+            texts[#texts + 1] = text
+        end
+    end
+    return texts
+end
+
+-- What one is worth against another
+local COST = { body = 0.2, other = 3, unnamed = 0.3, bare = 1, gap = 0.5, further = 0.9, joined = 0.2, part = 0.7,
+    copy = 0.1, again = 0.3, text_left = 1.5, left = 1, far = 0.3 }
+
+local function letterCost(a, b) return alike(a, b) and 0 or sameBody(a, b) and COST.body or COST.other end
+
+-- `count` letters, from texts[first] on, as those of one shape or of a gap
+local function costOf(place, texts, first, count)
+    local cost, shape = 0, place.shape
+    if place.lost or not isKnown(shape) then
+        cost = not shape and COST.gap or (place.lost or wide(shape)) and COST.unnamed or COST.bare
+        for k = first + 1, first + count - 1 do
+            local a, b = texts[k - 1], texts[k]
+            -- (lam and alef are one shape in nearly every font)
+            local joined = a.letter == LAM and ALEFS[b.letter] ~= nil and a.of == b.of
+            cost = cost + (joined and COST.joined or COST.further)
+        end
+    else
+        local letters = lettersOf(shape)
+        for k = 1, count do
+            cost = cost + (letters[k] and letterCost(texts[first + k - 1].letter, letters[k]) or COST.text_left)
+        end
+    end
+    local text = texts[first]
+    local off = math.max(0, place.x0 - text.x0, text.x0 - place.x1) / text.size
+    return cost + COST.far * math.min(2, off)
+end
+
+-- `count` letters, from texts[first] on, as more of a shape that is `held` (its width is in both readings):
+-- the ones before its own (`where` = "before") or behind them, or its own once more.
+-- @return the cost, whether they are its own once more; nil: they are not
+local function costHeld(held, texts, first, count, where)
+    if not held or held.space then return nil end
+    local own, letters = held.letters, lettersOf(held.shape)
+    local best, copy
+    if not isKnown(held.shape) then
+        best = COST.part * count
+    elseif #letters == #own + count then
+        best = 0
+        for k = 1, count do
+            best = best + letterCost(texts[first + k - 1].letter, letters[where == "before" and k or #own + k])
+        end
+    end
+    if count == #own then
+        local cost = COST.copy * (where == "before" and 1 or 1.5) * count
+        for k = 1, count do if not alike(texts[first + k - 1].letter, own[k]) then cost = nil break end end
+        if cost and (not best or cost < best) then best, copy = cost, true end
+    end
+    return best, copy
+end
+
+-- The letters told between two shapes that are held, `before` and `after`, to the shapes drawn between them
+local function giveTexts(texts, places, before, after)
+    local m, n = #texts, #places
+    local cost, how = {}, {}
+    for i = 0, m do cost[i], how[i] = {}, {} end
+    cost[0][0] = 0
+    local function offer(i, j, value, from_i, from_j, copy)
+        if value and (not cost[i][j] or value < cost[i][j]) then
+            cost[i][j], how[i][j] = value, { i = from_i, j = from_j, copy = copy }
+        end
+    end
+    for k = 1, m do
+        local value, copy = costHeld(before, texts, 1, k, "behind")
+        offer(k, 0, value, 0, -1, copy)
+    end
+    for i = 0, m do
+        for j = 0, n do
+            local here = cost[i][j]
+            if here then
+                if i < m then offer(i + 1, j, here + (texts[i + 1].again and COST.again or COST.text_left), i, j) end
+                local place = places[j + 1]
+                if place then
+                    offer(i, j + 1, here + place.left, i, j)
+                    for k = 1, math.min(4, m - i) do offer(i + k, j + 1, here + costOf(place, texts, i + 1, k), i, j) end
                 end
             end
-            shape.codes, shape.named = codes, true
-        elseif shape.twin then
-            if #lettersOf(shape.twin) >= #lettersOf(shape) then shape.codes = shape.twin.codes
-            else shape.codes[1] = shape.twin.codes[1] end
+        end
+    end
+    local best, best_i, copied = cost[m][n], m, nil
+    for i = 0, m - 1 do
+        local value, copy = costHeld(after, texts, i + 1, m - i, "before")
+        if value and cost[i][n] and (not best or cost[i][n] + value < best) then
+            best, best_i, copied = cost[i][n] + value, i, copy
+        end
+    end
+    local function codesOf(first, last)
+        local codes = {}
+        for k = first, last do
+            texts[k].of.placed = true
+            for _i, c in ipairs(texts[k].codes) do codes[#codes + 1] = c end
+        end
+        return codes
+    end
+    if best_i < m then after[copied and "told" or "first"] = codesOf(best_i + 1, m) end
+    local i, j = best_i, n
+    while i > 0 or j > 0 do
+        local step = how[i][j]
+        if step.j < 0 then
+            before[step.copy and "told" or "further"] = codesOf(1, i)
+            break
+        elseif step.j < j and step.i < i then
+            places[j].codes = codesOf(step.i + 1, i)
+        end
+        i, j = step.i, step.j
+    end
+end
+
+-- The shapes from number `first` to `last` that nothing of the engine's own reading has the width of, with the
+-- rooms between those drawn one after the other: the engine takes two shapes without a name near each other for
+-- one that is printed twice, and where a letter is lost that way its dots are left, with nothing under them.
+local function placesOf(shapes, first, last, before)
+    local places, loose = {}, {}
+    local function room(a, b)
+        local size = (a or b).size
+        local way = 1
+        if b and (a or loose[1] and loose[1].shape).x0 > b.x0 or not b and loose[1] and loose[1].shape.x0 < a.x0 then way = -1 end
+        local function begins(shape) return way == 1 and shape.x0 or -shape.x1 end
+        local function ends(shape) return way == 1 and shape.x1 or -shape.x0 end
+        local from = a and ends(a) or begins(loose[1].shape)
+        local to = b and begins(b) or begins(loose[#loose].shape) + 0.3 * size
+        local spaced = not a or a.space or not b or b.space
+        for _i, shape in ipairs(shapes) do
+            if shape.space and begins(shape) < to - EPS and ends(shape) > from + EPS then
+                spaced, to = true, math.max(from, begins(shape))
+            end
+        end
+        if to - from < 0.15 * size or to - from > (1.2 + #loose) * size then return end
+        local inside = {}
+        for _i, place in ipairs(loose) do
+            local x = begins(place.shape)
+            if x > from - (spaced and 0 or 0.1 * size) - EPS and x < to - 0.1 * size then inside[#inside + 1] = place end
+        end
+        table.sort(inside, function(p, q) return begins(p.shape) < begins(q.shape) end)
+        for i, place in ipairs(inside) do
+            local x0 = i == 1 and from or begins(place.shape)
+            local x1 = inside[i + 1] and begins(inside[i + 1].shape) or to
+            place.lost, place.left, place.x0, place.x1 = true, COST.left, math.min(way * x0, way * x1), math.max(way * x0, way * x1)
+        end
+        if not inside[1] and not spaced and to - from < 1.2 * size then
+            places[#places + 1] = { lost = true, left = 0, x0 = math.min(way * from, way * to), x1 = math.max(way * from, way * to),
+                behind = a }
+        end
+    end
+    for k = first, last + 1 do
+        local shape = shapes[k]
+        if not shape or wide(shape) then
+            if before and shape or loose[1] and (before or shape) then room(before, shape) end
+            before, loose = shape, {}
+        end
+        if shape and k <= last and not (shape.space or shape.seen) and (wide(shape) or not isKnown(shape)) then
+            local place = { shape = shape, x0 = shape.x0, x1 = shape.x1,
+                left = wide(shape) and COST.left or 0 }
+            places[#places + 1] = place
+            if not wide(shape) then loose[#loose + 1] = place end
+        end
+    end
+    return places
+end
+
+-- For a page whose file tells no other letters than the names of its shapes: the engine's own reading with what
+-- the other has more of. That is a further letter of a shape (lam and alef in one, of which the engine keeps the
+-- lam), an alef right behind such a pair (the engine takes it for the pair's own, printed twice) and the width
+-- of a letter.
+-- @param said, stands tables both as drawn; `said` is changed
+local function withMore(said, stands)
+    local there, own_of = {}, {}
+    for _i, line in ipairs(said) do
+        for k, ch in ipairs(line) do
+            if isRight(ch.c) and not isMark(ch.c) then
+                local x, own = math.floor(ch.x0), { line = line, k = k, ch = ch }
+                there[x] = there[x] or {}
+                table.insert(there[x], own)
+                own_of[ch] = own
+            end
+        end
+    end
+    -- The letter of the engine's own reading for `o`: the same one at its place, else, for a further letter of a
+    -- shape (`before` = the letter in front of it), the next that this shape has there
+    local function find(o, before)
+        local same
+        for x = math.floor(o.x0) - 1, math.floor(o.x0) + 1 do
+            for _i, own in ipairs(there[x] or {}) do
+                if own.ch.c == o.c and not own.used and math.abs(own.ch.x0 - o.x0) < EPS and math.abs(own.ch.y - o.y) < EPS then
+                    if math.abs(own.ch.x1 - o.x1) < EPS then return own end
+                    same = same or own
+                end
+            end
+        end
+        if same or not before or wide(o) then return same end
+        for k = before.k + 1, #before.line do
+            local ch = before.line[k]
+            if wide(ch) then return nil end
+            if own_of[ch] and not own_of[ch].used then return own_of[ch] end
+        end
+    end
+    local function at(o, x) return math.abs(o.x0 - x) < EPS or math.abs(o.x1 - x) < EPS end
+    -- Is it there under another name? (the hamza of "لأ" as a shape of its own over the pair, named "أ")
+    local function named(before, o)
+        for step = -1, 1, 2 do
+            local k = before.k + step
+            while before.line[k] and isMark(before.line[k].c) do k = k + step end
+            local ch = before.line[k]
+            if ch and not wide(ch) and sameBody(ch.c, o.c) and ch.x0 > before.ch.x0 and ch.x0 < before.ch.x1 then return true end
+        end
+        return false
+    end
+    local more = {}
+    for _i, line in ipairs(stands) do
+        local before
+        for _k, o in ipairs(line) do
+            if isRight(o.c) and not isMark(o.c) then
+                local own = find(o, before)
+                local lost = not own and before and before.ch
+                if own then
+                    own.used = true
+                    if wide(o) and not wide(own.ch) then
+                        if before and before.ch.c == LAM and ALEFS[o.c] ~= nil and at(before.ch, o.x0) then
+                            more[#more + 1] = { line = own.line, k = own.k, ch = o }
+                        else
+                            own.line[own.k] = o
+                        end
+                    end
+                elseif lost and (wide(lost) and not wide(o) and at(lost, o.x0) and not named(before, o)
+                        or not wide(lost) and wide(o) and lost.c == o.c and at(o, lost.x0)) then
+                    more[#more + 1] = { line = before.line, k = before.k, ch = o }
+                end
+                before = own or before
+            elseif not isMark(o.c) then
+                before = nil
+            end
+        end
+    end
+    -- (from the last of a line to its first: the numbers of those before stay right)
+    for i, one in ipairs(more) do one.i = i end
+    table.sort(more, function(p, q) if p.k ~= q.k then return p.k > q.k end return p.i > q.i end)
+    for _i, one in ipairs(more) do table.insert(one.line, one.k + 1, one.ch) end
+end
+
+-- The letters and signs of the engine's own reading for the shapes of the other.
+local function nameShapes(shapes, said)
+    compareReadings(shapes, said)
+    local texts, at = textsOf(said), {}
+    for k, shape in ipairs(shapes) do at[shape] = k end
+    local open, before, from = {}, nil, 0
+    local lost = {}
+    for i = 1, #texts + 1 do
+        local text = texts[i]
+        if text and not text.shape then
+            if text.letter then open[#open + 1] = text end
+        else
+            local to = text and at[text.shape] or #shapes + 1
+            if open[1] and from < to then
+                local places = placesOf(shapes, from + 1, to - 1, before and before.shape)
+                giveTexts(open, places, before, text)
+                for _k, place in ipairs(places) do
+                    local shape = place.shape
+                    if place.codes and shape then
+                        shape.codes, shape.named, shape.x0, shape.x1 = place.codes, true, place.x0, place.x1
+                    elseif place.codes then
+                        local a = place.behind
+                        lost[a] = { codes = place.codes, signs = {}, named = true, x0 = place.x0, x1 = place.x1,
+                            y0 = a.y0, y1 = a.y1, y = a.y, size = a.size }
+                    end
+                end
+            end
+            open, before, from = {}, text, math.max(from, to)
+        end
+    end
+    for _i, text in ipairs(texts) do
+        local shape = text.shape
+        if shape and not text.space then
+            if text.told then
+                shape.codes, shape.named = text.told, true
+            elseif text.first or text.further or text.split or not isKnown(shape) then
+                local codes = {}
+                for _k, list in ipairs({ text.first or {}, text.codes, text.signs, text.further or {} }) do
+                    for _j, c in ipairs(list) do codes[#codes + 1] = c end
+                end
+                shape.codes, shape.named = codes, true
+            elseif text.signs[1] and not shape.signs[1] then
+                -- (signs that are not drawn there: they were told with the letter)
+                shape.codes, shape.named = partOf(text, 1, math.huge), true
+            else
+                shape.twin = text
+                if #text.letters >= #lettersOf(shape) then shape.codes = text.codes
+                else shape.codes[1] = text.codes[1] end
+            end
         end
     end
     -- The signs behind a shape: as the engine's own reading has them, unless the next shape is in the
     -- other one alone (the engine loses a letter now and then)
     local kept, after = {}, nil
-    for i = #shapes, 1, -1 do
-        local shape = shapes[i]
+    for k = #shapes, 1, -1 do
+        local shape = shapes[k]
         if (shape.named or shape.twin) and not (after and not after.named and not after.twin and not after.space) then
             shape.signs = not shape.named and shape.twin.signs or {}
         end
         -- (a sign's own shape has no width: it is none)
         if wide(shape) or shape.named then after = shape end
     end
+    -- (one that a letter there was told with is that letter's already)
+    local function told(c, there)
+        for _i, shape in ipairs(shapes) do
+            if shape.named and there.x0 > shape.x0 - 0.3 * shape.size and there.x0 < shape.x1 + 0.3 * shape.size then
+                for _k, own in ipairs(shape.codes) do if own == c then return true end end
+            end
+        end
+        return false
+    end
     for _i, shape in ipairs(shapes) do
         if wide(shape) or shape.named then
             kept[#kept + 1] = shape
         elseif kept[1] then
-            for _k, c in ipairs(shape.signs) do table.insert(kept[#kept].signs, c) end
+            for _k, c in ipairs(shape.signs) do
+                if not told(c, shape) then table.insert(kept[#kept].signs, c) end
+            end
         end
+        if lost[shape] then kept[#kept + 1] = lost[shape] end
     end
     return kept
 end
@@ -413,6 +748,8 @@ local function piecesOf(shapes)
             if right >= -slack and right < near then way = 1
             elseif left >= -slack and left < near then way = -1
             elseif right >= near or left >= near then way = 0 end
+            -- (a file can draw all its spaces first: each by itself)
+            if shape.space and before.space and math.max(right, left) > 0.1 * shape.size then way = 0 end
         end
         if not piece or way == 0 or way and piece.way and way ~= piece.way then
             piece = { x0 = shape.x0, x1 = shape.x1, n = #pieces + 1, shape }
@@ -593,7 +930,7 @@ end
 -- A row's gaps as spaces, measured as the engine measures one: from the end of all before it. A line
 -- with spaces of its own has another one only where a gap is nearly as wide as they are.
 local function withSpaces(row)
-    local narrowest
+    local narrowest, widest
     for i, shape in ipairs(row) do
         if shape.space then
             local width, before, after = shape.x1 - shape.x0, row[i - 1], row[i + 1]
@@ -606,32 +943,40 @@ local function withSpaces(row)
                 shape.covered = true
                 shape.joins = not shape.with_sign and joinsOn(after.codes[1])
             else
-                narrowest = math.min(narrowest or math.huge, width)
+                narrowest, widest = math.min(narrowest or math.huge, width), math.max(widest or 0, width)
             end
         end
     end
-    local out, reach = {}, nil
+    -- A shape without a letter, over letters the file gives by themselves (a pair's dots, named alone):
+    -- it is theirs, and so is its room
     for i, shape in ipairs(row) do
-        if shape.joins then shape.codes, shape.space, shape.x1 = { JOINER }, false, shape.x0 end
-        -- (a shape without a letter, over a letter the file gives by itself: that letter)
-        local left_out = shape.covered and not shape.joins
-        if shape.codes[1] == UNKNOWN then
+        if shape.codes[1] == UNKNOWN and wide(shape) then
+            local x0, last = shape.x0, nil
             for j = math.max(1, i - 4), math.min(#row, i + 4) do
                 local o = row[j]
                 if not wide(o) and o.codes[1] ~= UNKNOWN and o.x0 >= shape.x0 - EPS and o.x0 <= shape.x1 + EPS then
-                    left_out = true
-                    break
+                    if last then last.x1, x0 = o.x0, o.x0 end
+                    o.x0, last, shape.left_out = x0, o, true
                 end
             end
+            if last then last.x1 = shape.x1 end
         end
-        if not left_out then
-            local last = out[#out]
+    end
+    -- (Nastaliq's are narrower than the room between two letters of a word can be)
+    local own_narrow = widest and widest < 0.15 * row[1].size
+    local out, reach = {}, nil
+    for i, shape in ipairs(row) do
+        if shape.joins then shape.codes, shape.space, shape.x1 = { JOINER }, false, shape.x0 end
+        if not shape.left_out and not (shape.covered and not shape.joins) then
+            local last, begins = out[#out], shape.x0
+            -- (a letter without a width begins where the shape it stands over does)
+            if not wide(shape) and row[i + 1] then begins = math.min(begins, row[i + 1].x0) end
             if last and not last.space and not wide(last) and shape.x0 > last.x0
                     and shape.x0 - last.x0 < NEAR_BARE * shape.size then
                 -- (behind a letter without a width the gap is its shape)
                 last.x1 = shape.x0
             elseif last and not shape.space and not last.space
-                    and shape.x0 - reach > math.max(0.15 * shape.size, 0.7 * (narrowest or 0)) then
+                    and begins - reach > math.max((own_narrow and 0.25 or 0.15) * shape.size, 0.7 * (narrowest or 0)) then
                 out[#out + 1] = { codes = { 0x20 }, signs = {}, space = true, x0 = reach, x1 = shape.x0,
                     y0 = shape.y0, y1 = shape.y1 }
             end
@@ -825,12 +1170,17 @@ local function bracketsSpeak(brackets)
     return as_given, as_turned
 end
 
--- A shape of several letters and as many vowels, all of them drawn behind it: one for each, in their order
+-- A shape of several letters and as many vowels, all of them drawn behind it: one for each, in their order. A long
+-- vowel at its end is written without a sign of its own, behind the short one that goes with it.
+local LONG = { [0x64a] = 0x650, [0x6cc] = 0x650, [0x648] = 0x64f, [0x649] = 0x64e, [0x627] = 0x64e }
 local function eachItsVowel(codes, signs)
-    local letters, vowels = #codes, 0
-    for _i, c in ipairs(codes) do if isMark(c) or not takesVowel(c) then return codes, signs end end
-    for _i, c in ipairs(signs) do if isVowel(c) then vowels = vowels + 1 end end
-    if letters < 2 or vowels ~= letters then return codes, signs end
+    local letters, vowels, last = #codes, 0, nil
+    for _i, c in ipairs(signs) do if isVowel(c) then vowels, last = vowels + 1, c end end
+    local long = vowels == letters - 1 and vowels > 0 and LONG[codes[letters]] == last
+    for i, c in ipairs(codes) do
+        if isMark(c) or not takesVowel(c) and not (long and i == letters) then return codes, signs end
+    end
+    if letters < 2 or vowels ~= letters and not long then return codes, signs end
     local out, at = {}, 1
     for i, c in ipairs(codes) do
         out[#out + 1] = c
@@ -843,6 +1193,28 @@ local function eachItsVowel(codes, signs)
     local rest = {}
     for k = at, #signs do rest[#rest + 1] = signs[k] end
     return out, rest
+end
+
+-- A letter and a hamza or madda that a font draws as a sign of its own: the one letter they are. A madda over an
+-- alef behind an "a" is no letter, it lengthens the vowel (the Quran is written so).
+local WITH_SIGN = { [0x627] = { [0x653] = 0x622, [0x654] = 0x623, [0x655] = 0x625 }, [0x648] = { [0x654] = 0x624 },
+    [0x64a] = { [0x654] = 0x626 }, [0x6d5] = { [0x654] = 0x6c0 }, [0x6c1] = { [0x654] = 0x6c2 }, [0x6d2] = { [0x654] = 0x6d3 } }
+local function inOne(letters)
+    local out, base, a_before, a_here = {}, nil, false, false
+    for _i, letter in ipairs(letters) do
+        local one = base and WITH_SIGN[base.c] and WITH_SIGN[base.c][letter.c]
+        if one and not (letter.c == 0x653 and a_before) then
+            base.c = one
+        else
+            out[#out + 1] = letter
+            if not isMark(letter.c) then
+                base, a_before, a_here = letter, a_here, false
+            elseif letter.c == 0x64e then
+                a_here = true
+            end
+        end
+    end
+    return out
 end
 
 -- The letters of a line that is read, each { c, x0, x1, y0, y1 }
@@ -878,8 +1250,9 @@ local function lettersIn(shapes)
         for _k, c in ipairs(signs) do
             out[#out + 1] = { c = c, x0 = shape.x1, x1 = shape.x1, y0 = shape.y0, y1 = shape.y1 }
         end
+        if shape.joiner then out[#out + 1] = { c = JOINER, x0 = shape.x0, x1 = shape.x0, y0 = shape.y0, y1 = shape.y1 } end
     end
-    return out
+    return inOne(out)
 end
 
 -- Letters named for one that is drawn alike when it is joined ("ی" for "ي", "ھ" for "ه"): which of
@@ -914,7 +1287,7 @@ end
 --- @param said table the engine's own reading: its lines
 --- @return table|nil what `settled` is to look at
 function PrintOrder.doubts(said)
-    local alone, ends = 0, {}
+    local alone, ends, bare = 0, {}, {}
     for _i, line in ipairs(said) do
         for k, ch in ipairs(line) do
             if isRight(ch.c) and not wide(ch) and not isMark(ch.c) then
@@ -928,35 +1301,56 @@ function PrintOrder.doubts(said)
                     end
                     if o and math.abs(o.x0 - ch.x0) < EPS then followed = true end
                 end
-                if not further then alone = alone + 1
+                if not further then alone, bare[#bare + 1] = alone + 1, ch
                 elseif not followed then ends[#ends + 1] = ch end
             end
         end
     end
-    return (alone > 0 or ends[1]) and { alone = alone, ends = ends } or nil
+    return (alone > 0 or ends[1]) and { alone = alone, bare = bare, ends = ends } or nil
 end
 
--- How often the letter `ch` stands at its place
-local function timesThere(lines, ch)
-    local n = 0
-    for _i, line in ipairs(lines) do
+-- The shapes with a width that the second reading has and the engine's own does not. (Not one whose letter is
+-- there without a width: that takes no text of the file to be named.)
+local function lostShapes(said, stands)
+    local there, lost = {}, {}
+    for _i, line in ipairs(said) do
         for _j, o in ipairs(line) do
-            if o.c == ch.c and math.abs(o.x0 - ch.x0) < EPS and math.abs(o.y - ch.y) < EPS then n = n + 1 end
+            local x = math.floor(o.x0)
+            there[x] = there[x] or {}
+            table.insert(there[x], o)
         end
     end
-    return n
+    for _i, line in ipairs(stands) do
+        for _j, o in ipairs(line) do
+            local found = not wide(o) or isSpace(o.c)
+            for x = math.floor(o.x0) - 1, math.floor(o.x0) + 1 do
+                for _k, other in ipairs(not found and there[x] or {}) do
+                    if math.abs(other.x0 - o.x0) < EPS and math.abs(other.y - o.y) < EPS
+                            and (math.abs(other.x1 - o.x1) < EPS or other.c == o.c and isRight(o.c)) then found = true break end
+                end
+            end
+            if not found then lost[#lost + 1] = o end
+        end
+    end
+    return lost
 end
 
 --- Does the second reading settle them? It does where the letters without a width are gone from it
---- (a font can also put its letters together from pieces: they stay), or where it has a letter that
---- is missing in the engine's own.
+--- (a font can also put its letters together from pieces: they stay), or where it has a shape at one
+--- of them that the engine's own reading lost.
 function PrintOrder.settled(doubts, said, stands)
     if doubts.alone > 0 then
         local again = PrintOrder.doubts(stands)
         if (again and again.alone or 0) <= 0.3 * doubts.alone then return true end
     end
-    for _i, ch in ipairs(doubts.ends) do
-        if timesThere(stands, ch) > timesThere(said, ch) then return true end
+    local lost = lostShapes(said, stands)
+    for _i, list in ipairs({ doubts.bare, doubts.ends }) do
+        for _j, ch in ipairs(list) do
+            for _k, o in ipairs(lost) do
+                local near = 0.1 * (o.size or 10)
+                if ch.x0 > o.x0 - near and ch.x0 < o.x1 + near and math.abs(o.y - ch.y) < 5 * near then return true end
+            end
+        end
     end
     return false
 end
@@ -965,28 +1359,36 @@ end
 --- @param said table the engine's own reading: a list of lines, each a list of letters with
 ---   `block` = the number of its block, `across` = it is written across the page
 --- @param stands table|nil the page read without the texts its file gives beside the shapes
+--- @param told boolean|nil the file tells its letters in these texts (`settled`)
 --- @return table|nil the lines: the caller's own where nothing was to be done, else { letters,
 ---   read = true }. Nil: the page has no right-to-left letters, or they are not what is printed
-function PrintOrder.page(said, stands)
+function PrintOrder.page(said, stands, told)
     said, stands = asDrawn(said), stands and asDrawn(stands)
+    if stands and not told then
+        withMore(said, stands)
+        stands = nil
+    end
     local printed = printedLines(stands or said)
     local home = {}
     if stands then
         -- what the engine reads on each printed line, in the order it was drawn
         for _i, line in ipairs(said) do
             if line[1] and line.across then
-                local x0, x1, y0, y1, right = math.huge, -math.huge, math.huge, -math.huge, false
+                local x0, x1, right = math.huge, -math.huge, false
                 for _k, ch in ipairs(line) do
                     x0, x1 = math.min(x0, ch.x0, ch.x1), math.max(x1, ch.x0, ch.x1)
-                    if wide(ch) then y0, y1 = math.min(y0, ch.y), math.max(y1, ch.y) end
                     if isRight(ch.c) or isEasternDigit(ch.c) then right = true end
                 end
-                local y = y0 <= y1 and (y0 + y1) / 2 or line[1].y
-                local best, off
+                -- (letters that have no width can stand as high as those of a word in Nastaliq climb)
+                local firm = heightOf(line, {})
+                local y = firm or line[1].y
+                -- (and of two printed lines at one height, the one it shares more of its room with)
+                local best, off, most
                 for _k, p in ipairs(printed) do
-                    if p.across and x1 > p.x0 - 0.3 * p.size and x0 < p.x1 + 0.3 * p.size
-                            and math.abs(y - p.y) < 0.5 * p.size and (not best or math.abs(y - p.y) < off) then
-                        best, off = p, math.abs(y - p.y)
+                    local away, shared, near = math.abs(y - p.y), math.min(x1, p.x1) - math.max(x0, p.x0), 0.12 * p.size
+                    if p.across and shared > -0.3 * p.size and away < (firm and 0.5 or 1) * p.size
+                            and (not best or away < off - near or away < off + near and shared > most) then
+                        best, off, most = p, away, shared
                     end
                 end
                 if best then

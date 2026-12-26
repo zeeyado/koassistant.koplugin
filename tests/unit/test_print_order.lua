@@ -3,9 +3,11 @@
 -- places, signs on the wrong letter and words in the wrong order.
 --
 -- First an invented page as three programs set it, in the letters two versions of the engine give for
--- it (tests/fixtures/right_to_left_letters.txt), and two lines of a scan with the text an OCR program
--- put under it. Then a small line drawn by hand for each of the rule's cases. The rule was measured on
--- printed books and on a bench of such pages (docs/research/2026-12-26/arabic_pdf_order/README.md).
+-- it (tests/fixtures/right_to_left_letters.txt), two lines of a scan with the text an OCR program put
+-- under it, and short lines in fonts that make it hard. Then a small line drawn by hand for each of the
+-- rule's cases. The rule was measured on printed books and on a bench of such pages
+-- (docs/research/2026-12-26/arabic_pdf_order/README.md; its fixture/mutate.lua takes each part of the
+-- rule out and says which of the lines notice).
 --
 -- Run: lua tests/unit/test_print_order.lua  (or lua tests/run_tests.lua --unit)
 
@@ -58,9 +60,11 @@ local function settled(text)
 end
 
 -- A page's lines after the rule, each as its words with a space between. `> ` before one that was read
--- anew; one that needed nothing is the caller's own table.
+-- anew; one that needed nothing is the caller's own table. `told` as right_to_left.lua asks for it.
 local function read(said, stands)
-    local lines = PrintOrder.page(said, stands)
+    local doubts = PrintOrder.doubts(said)
+    local told = stands and doubts and PrintOrder.settled(doubts, said, stands)
+    local lines = PrintOrder.page(said, stands, told)
     if not lines then return nil end
     local out = {}
     for _i, line in ipairs(lines) do
@@ -112,6 +116,14 @@ local PRINTED = {
     "to Create خَلَقَ",
     "نَعَمْ", "Yes",
 }
+-- (one line each, in fonts that draw the dots of a letter apart, let the letters of a word climb, or draw a
+-- hamza apart, by the last part of the page's name)
+local SHORT = {
+    urdu = "بچوں نے لاہور میں پرانی کتابیں پڑھیں۔",
+    ar = "قرأ الأولاد الاسم ثلاث مرات في المدينة.",
+    vowels = "كَتَبَ الْمُعَلِّمُ رِسَالَةً لِابْنِهِ فِي الْحَدِيقَةِ، ثُمَّ قَرَأَهَا.",
+    persian = "بچه\226\128\140ها کتاب\226\128\140های زیادی از کتابخانه گرفتند.",
+}
 local SCANNED = {
     "ولد الشاعر في عام 1895 وتوفي في عام 1962 في القاهرة.",
     "ولد الشاعر في عام \217\161890 وتوفي في عام \217\161977 في القاهرة.",
@@ -119,23 +131,29 @@ local SCANNED = {
 
 local pages = loadPages(tests_dir .. "/fixtures/right_to_left_letters.txt")
 
-TestRunner:test("the fixture holds the page from three programs in two engines, and a scan's two lines", function()
-    local names = {}
-    for _i, page in ipairs(pages) do names[#names + 1] = page.name .. " " .. page.engine end
+local function linesOf(page)
+    local short = SHORT[page.name:match("_([^_]+)$")]
+    return short and { short } or page.name == "tess" and SCANNED or PRINTED
+end
+
+TestRunner:test("the fixture holds the page from three programs in two engines, a scan's two lines, and short ones", function()
+    local names, short = {}, 0
+    for _i, page in ipairs(pages) do
+        if page.name:find("_") then short = short + 1 else names[#names + 1] = page.name .. " " .. page.engine end
+    end
     TestRunner:assertEqual(table.concat(names, ", "), "chromium 2026-11, office 2026-11, quartz 2026-11, "
         .. "chromium 2026.07, office 2026.07, quartz 2026.07, tess 2026-11")
+    TestRunner:assertEqual(short, 10)
 end)
 
 for _i, page in ipairs(pages) do
     TestRunner:test("every line reads as it is printed: " .. page.name .. ", KOReader " .. page.engine, function()
-        local doubts = PrintOrder.doubts(page.said)
-        -- (read a second time only where the file gives texts beside its shapes)
-        TestRunner:assertEqual(doubts ~= nil, page.stands ~= nil)
-        if page.stands then TestRunner:assertTrue(PrintOrder.settled(doubts, page.said, page.stands)) end
+        -- (read a second time only where the letters say that there is more to know)
+        TestRunner:assertEqual(PrintOrder.doubts(page.said) ~= nil, page.stands ~= nil)
         local got = {}
         for _k, line in ipairs(read(page.said, page.stands)) do got[#got + 1] = (line:gsub("^> ", "")) end
         local text = settled(table.concat(got, " "))
-        for _k, line in ipairs(page.name == "tess" and SCANNED or PRINTED) do
+        for _k, line in ipairs(linesOf(page)) do
             TestRunner:assertTrue(text:find(settled(line), 1, true) ~= nil, line .. "\n   not in\n" .. text)
         end
     end)
@@ -146,7 +164,9 @@ for _i, page in ipairs(pages) do
             for _j, word in ipairs(PrintOrder.words(line)) do got[#got + 1] = word.word end
         end
         local text, right = settled(table.concat(got, " ")), 0
-        for _k, line in ipairs({ PRINTED[1], PRINTED[2], PRINTED[3], PRINTED[4], SCANNED[1], SCANNED[2] }) do
+        local wanted = linesOf(page)
+        for k = 1, math.min(4, #wanted) do
+            local line = wanted[k]
             if text:find(settled(line), 1, true) then right = right + 1 end
         end
         TestRunner:assertEqual(right, 0)
@@ -312,6 +332,77 @@ TestRunner:test("a word's box stands where most of it is printed, and a joiner d
     local line = draw(M("می\226\128\140شود"))
     table.insert(line, 1, { c = 0x200f, b = 0, x0 = 50, x1 = 50, y = 100, size = 10, y0 = 92, y1 = 103 })
     expect(read({ line }), { "> می\226\128\140شود" })
+end)
+
+TestRunner:test("a tab that a program writes as another control character is a gap", function()
+    expect(read({ draw("\8" .. M("في الأحساء")) }), { "> في الأحساء" })
+end)
+
+TestRunner:test("a hamza or madda drawn as a sign of its own is part of its letter, not the madda that lengthens an a", function()
+    local HAMZA, MADDA = "\217\148", "\217\147"
+    expect(read({ draw(M("سا" .. HAMZA .. "ل ا" .. MADDA .. "خر")) }), { "> سأل آخر" })
+    expect(read({ draw(M("إِلَّا" .. MADDA .. " مَا" .. MADDA)) }), { "> إِلَّا" .. MADDA .. " مَا" .. MADDA })
+end)
+
+-- Shapes where they stand, in the order they are drawn: { letters, x0, x1, y (100) }. The first letter has
+-- the shape's width, a further one none, at its right end; "?" = a shape whose font has no name for it.
+local function at(shapes)
+    local line = { block = 1, across = true }
+    for _i, shape in ipairs(shapes) do
+        local first, y = true, shape[4] or 100
+        for ch in shape[1]:gmatch(CHAR) do
+            line[#line + 1] = { c = ch == "?" and 0xfffd or code(ch), b = 0, x0 = first and shape[2] or shape[3], x1 = shape[3],
+                y = y, size = 10, y0 = y - 8, y1 = y + 3 }
+            first = false
+        end
+    end
+    return line
+end
+
+TestRunner:test("one shape of two letters: each its vowel, and a long vowel's short one before it", function()
+    expect(read({ at({ { "فيِ", 60, 68 }, { " ", 57, 60 }, { "لمَْ", 48, 57 } }) }), { "> فِي لَمْ" })
+end)
+
+TestRunner:test("letters of a word that climb are in its line, others at that height are not", function()
+    expect(read({ at({ { "م", 50, 55 }, { "ل", 55, 60 } }), at({ { "ع", 60, 65, 94 } }) }), { "> علم" })
+    expect(read({ at({ { "م", 50, 55 }, { "ل", 55, 60 } }), at({ { "ع", 66, 71, 94 } }) }), { "> لم", "> ع" })
+end)
+
+TestRunner:test("a page read twice whose file tells no letters: what the second reading has more of", function()
+    -- (the hamza of a pair is a shape of its own here, named "أ": such a letter without a width asks for it)
+    local pair = { { "ب", 50, 55 }, { "د", 55, 60 }, { "أ", 62, 62, 92 }, { "ل", 60, 68 } }
+    local said = { at({ { "م", 50, 55 }, { "ل", 55, 62 }, { "س", 62, 70 } }), at(pair) }
+    said[2].block = 2
+    pair[4] = { "لا", 60, 68 }
+    local stands = { at({ { "م", 50, 55 }, { "لا", 55, 62 }, { "س", 62, 70 } }), at(pair) }
+    stands[2].block = 2
+    for _i, ch in ipairs(said[2]) do ch.y = ch.y + 20 end
+    for _i, ch in ipairs(stands[2]) do ch.y = ch.y + 20 end
+    TestRunner:assertFalse(PrintOrder.settled(PrintOrder.doubts(said), said, stands))
+    expect(read(said, stands), { "> سلام", "> لأدب" })
+    -- an alef right behind the pair, which the engine takes for the pair's own
+    said = { at({ { "ب", 50, 55 }, { "ل", 55, 62 }, { "ا", 62, 62 } }) }
+    stands = { at({ { "ب", 50, 55 }, { "لا", 55, 62 }, { "ا", 62, 65 } }) }
+    TestRunner:assertFalse(PrintOrder.settled(PrintOrder.doubts(said), said, stands))
+    expect(read(said, stands), { "> الاب" })
+end)
+
+TestRunner:test("letters a file tells beside its shapes: the last one told twice, two for one shape, one whose shape is lost", function()
+    expect(read({ at({ { "ن", 50, 55 }, { "ب", 55, 60 }, { "ل", 62, 62, 101 }, { "ا", 60, 60 }, { "ا", 60, 60 } }) },
+        { at({ { "ن", 50, 55 }, { "ب", 55, 60 }, { "لا", 60, 68 } }) }), { "> لابن" })
+    expect(read({ at({ { "ا", 98.9, 103.3 }, { "ه", 104.4, 104.4, 101 }, { "ت", 110.2, 110.2, 97 }, { "ن", 113.5, 113.5, 99 },
+            { "ب", 118.5, 118.5, 101 }, { "لا", 123.2, 123.2, 97 } }) },
+        { at({ { "ا", 98.9, 103.3 }, { "?", 103.3, 109.6 }, { "?", 109.6, 114.1 }, { "?", 114.1, 118.5 }, { "?", 118.5, 123 },
+            { "?", 121.3, 129.1 } }) }), { "> لابنتها" })
+    expect(read({ at({ { "م", 51, 51 }, { "ل", 56, 56 }, { "ع", 61, 61 } }) }, { at({ { "?", 50, 55 }, { "?", 60, 65 } }) }), { "> علم" })
+end)
+
+TestRunner:test("a shape without a name is the letters' whose dots stand over it, and so is its room: no gap in the word", function()
+    -- (two letters in one shape the file names nothing for, their dots shapes of their own)
+    expect(read({ at({ { "؟", 40, 44 }, { "ز", 50, 57.7 }, { "و", 56.6, 65.2 }, { "ج", 70.5, 70.5 }, { "ي", 76.4, 76.4 },
+        { "?", 65.2, 78.6 }, { "ا", 82, 85 } }) }), { "> ا يجوز ؟" })
+    -- (two letters in one shape named for the first of them, the second by its dot)
+    expect(read({ at({ { "ر", 50, 56 }, { "و", 55, 62 }, { "ر", 62, 68 }, { "ج", 71.4, 71.4 }, { "م", 68, 78 } }) }), { "> مجرور" })
 end)
 
 TestRunner:test("which texts have right-to-left letters", function()

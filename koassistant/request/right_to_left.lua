@@ -102,6 +102,21 @@ end
 
 local function same(a, b) return math.abs(a - b) < 0.01 end
 
+-- One line in two, each with its own box
+local function halvesOf(line)
+    local halves, middle = {}, math.floor(#line / 2)
+    for n = 1, 2 do
+        local half = { right_to_left = line.right_to_left, x0 = math.huge, x1 = -math.huge, y0 = line.y0, y1 = line.y1 }
+        for k = n == 1 and 1 or middle + 1, n == 1 and middle or #line do
+            local word = line[k]
+            half[#half + 1] = word
+            half.x0, half.x1 = math.min(half.x0, word.x0), math.max(half.x1, word.x1)
+        end
+        halves[n] = half
+    end
+    return halves
+end
+
 --- A page's lines of words in the order they are read.
 --- @param page table the open page of KOReader's engine
 --- @param own table what KOReader has for it (`page:getPageText()`)
@@ -127,13 +142,11 @@ function RightToLeft.read(page, own)
     end
     if count ~= #own then return nil end
     local doubts, stands = PrintOrder.doubts(said), nil
-    if doubts then
-        stands = PageLetters.lines(page, take, true)
-        if not (stands and PrintOrder.settled(doubts, said, stands)) then stands = nil end
-    end
+    if doubts then stands = PageLetters.lines(page, take, true) end
+    local told = stands and PrintOrder.settled(doubts, said, stands)
     local lines, any = {}, false
     local size = 0
-    for _i, line in ipairs(PrintOrder.page(said, stands) or {}) do
+    for _i, line in ipairs(PrintOrder.page(said, stands, told) or {}) do
         local words = words_of[line]
         if line.read then
             words = PrintOrder.words(line)
@@ -145,7 +158,8 @@ function RightToLeft.read(page, own)
             for _k, word in ipairs(words) do size = size + 40 + #word.word end
         end
     end
-    -- (KOReader takes a page of one line for one without text)
+    -- (KOReader takes a page of one line for one without text: what it has in parts stays two of them)
+    if #lines == 1 and #own > 1 and #lines[1] > 1 then lines = halvesOf(lines[1]) end
     if not any or #lines < 2 and #own > 1 then return nil end
     lines.size, lines.right_to_left = size, true
     return lines

@@ -252,11 +252,17 @@ TestRunner:test("a page that is not made up as KOReader's lines are stays KORead
     pages[2] = pageOf(draw(M(ARABIC), 100), draw(LATIN, 120))
     pages[2].own[2].x1 = pages[2].own[2].x1 + 1
     TestRunner:assertEqual(document:getPageText(2), pages[2].own)
-    -- a page of two lines never becomes one: KOReader takes that for a page without text
-    pages[3] = pageOf(draw(M("في الأحساء"), 100), draw("     " .. M("ولد الشاعر"), 100))
-    for _k, ch in ipairs(pages[3].letters[2]) do ch.x0, ch.x1 = ch.x0 + 36, ch.x1 + 36 end
-    pages[3].own[2] = wordsOf(pages[3].letters[2])
-    TestRunner:assertEqual(document:getPageText(3), pages[3].own)
+end)
+
+TestRunner:test("a page of one printed line in several parts comes as two: KOReader takes a page of one line for one without text", function()
+    start()
+    pages[1] = pageOf(draw(M("في الأحساء"), 100), draw("     " .. M("ولد الشاعر"), 100))
+    for _k, ch in ipairs(pages[1].letters[2]) do ch.x0, ch.x1 = ch.x0 + 36, ch.x1 + 36 end
+    pages[1].own[2] = wordsOf(pages[1].letters[2])
+    local lines = document:getPageText(1)
+    TestRunner:assertEqual(show(lines), "> ولد الشاعر\n> في الأحساء")
+    -- (each half where its words stand)
+    TestRunner:assertTrue(lines[2].x0 < lines[2].x1 and lines[2].x1 < lines[1].x0 and lines[1].x0 < lines[1].x1)
 end)
 
 TestRunner:test("a page that cannot be read is KOReader's, said once in the log, and closed again", function()
