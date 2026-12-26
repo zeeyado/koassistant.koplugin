@@ -70,7 +70,10 @@ end
 --- inside string values is never touched. Also covers the fully unquoted form
 --- `\n    key: ` when the value that follows is structural or a string, and a
 --- list's dash in front of a key (`\n    - "name": `, `\n    -locations: [`: one
---- answer in fifteen of a small model), which goes.
+--- answer in fifteen of a small model), which goes. Three more slips of small
+--- models go with it: a backslash in front of a key (`],\"lexicon": [`), a dash
+--- behind a comma (`"name": "Ali",-`), and what sticks to an id's number
+--- (`"id": 4",`, `"id": 10ji,`).
 --- @param text string
 --- @return string
 function JsonRepair.quoteBareKeys(text)
@@ -78,6 +81,9 @@ function JsonRepair.quoteBareKeys(text)
     local out = text:gsub('(\n[ \t]*)%-[ \t]*("[^"\n]*"%s*:)', '%1%2')
     out = out:gsub('(\n[ \t]*)%-?[ \t]*([%a_][%w_]*)("%s*:)', '%1"%2%3')
     out = out:gsub('(\n[ \t]*)%-?[ \t]*([%a_][%w_]*)(%s*:%s*[%[{"])', '%1"%2"%3')
+    out = out:gsub('([{,]%s*)\\("[^"\\\n]*"%s*:)', '%1%2')
+    out = out:gsub(',%-([ \t]*\n)', ',%1')
+    out = out:gsub('("id"%s*:%s*%d+)["%a]+(%s*[,}])', '%1%2')
     return out
 end
 
