@@ -4890,10 +4890,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
                 message_data.book_title = book_metadata.title
                 message_data.book_author = book_metadata.author
             end
-            -- Pass DOI clause from book metadata (for {doi_clause} placeholder)
-            if book_metadata and book_metadata.doi_clause then
-                message_data.doi_clause = book_metadata.doi_clause
-            end
+        end
+        -- The DOI's line, for {doi_clause}: a passage's run is handed the title and the
+        -- author alone (B1116)
+        if message_data.book_title then
+            local doi = require("koassistant.books.doi_resolver").ofText(per_book_ds)
+            message_data.doi_clause = doi and ("\nDOI: " .. doi) or nil
         end
 
         -- Extract surrounding context for dictionary action if not already provided
@@ -5144,7 +5146,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         xray_type = require("koassistant.books.book_settings").resolveXrayType(per_book_ds, config.features)
     end
     -- Whether this run is handled as research: an X-Ray by the shape set for it
-    -- (above), else the action's own value, else the text's Type or its DOI
+    -- (above), else the action's own value, else the text's Type
     -- (ActionService.runsInResearch, which the marks on the buttons ask too)
     -- DOI scan always runs independently (for {doi_clause} placeholder) — this only controls behavior
     local research_mode_active = require("koassistant.prompts.action_service").runsInResearch(prompt, {
@@ -11478,7 +11480,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     configuration.features._web_search_active = session_web_search == true
 
                     -- Whether a typed question is handled as research: the text's
-                    -- Type, or its DOI (BookSettings.resolveResearch).
+                    -- Type, set or by a sign in its file (BookSettings.resolveResearch).
                     -- Research is about a book: general and library chats get none (B420).
                     local freeform_research = false
                     if not is_general_context and not is_library_context then

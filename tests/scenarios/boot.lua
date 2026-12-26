@@ -300,8 +300,9 @@ end
 --- A book a scenario makes itself, for what the fixture's books do not have: <dir>/<name>.epub
 --- (dir under S.BOOKS), one file of the book per entry of `files` (the inside of its <body>, so
 --- each one starts a page), and with `toc` a table of contents: { title, the id it points to in
---- the first file, depth (1) } per entry; returns its path
-function S.makeEpub(dir, name, title, files, toc)
+--- the first file, depth (1) } per entry. `more` = what else its metadata says: identifiers = {
+--- "a number", ... }, series = "its name". Returns its path
+function S.makeEpub(dir, name, title, files, toc, more)
     local function run(cmd)
         local ok = os.execute(cmd)
         assert(ok == 0 or ok == true, "command failed: " .. cmd)
@@ -352,6 +353,11 @@ function S.makeEpub(dir, name, title, files, toc)
             "<docTitle><text>" .. S.xml(title) .. "</text></docTitle><navMap>", table.concat(points, "\n"), "</navMap></ncx>", "" })
         manifest[#manifest + 1] = '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
     end
+    local said = {}
+    for _i, id in ipairs(more and more.identifiers or {}) do
+        said[#said + 1] = "    <dc:identifier>" .. S.xml(id) .. "</dc:identifier>"
+    end
+    if more and more.series then said[#said + 1] = '    <meta name="calibre:series" content="' .. S.xml(more.series) .. '"/>' end
     write("OEBPS/content.opf", {
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">',
@@ -360,6 +366,7 @@ function S.makeEpub(dir, name, title, files, toc)
         "    <dc:creator>A. Fixture</dc:creator>",
         '    <dc:identifier id="uid">koa-' .. S.NAME .. "-" .. name .. "</dc:identifier>",
         "    <dc:language>en</dc:language>",
+        table.concat(said, "\n"),
         "  </metadata>",
         "  <manifest>",
         table.concat(manifest, "\n"),

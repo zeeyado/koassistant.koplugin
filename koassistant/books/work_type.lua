@@ -25,7 +25,8 @@ WorkType.MAX_WORD = 60
 -- xray            the shape of a new X-Ray (Actions.normalizeXrayType's values;
 --                 none = the AI decides between fiction and nonfiction)
 -- research        its requests are handled as a paper's (BookSettings.resolveResearch)
--- nothing_to_spoil  spoiler protection is off where a reader picked it
+-- nothing_to_spoil  spoiler protection is off where a reader picked it (where only
+--                 the file says so: BookSettings.resolveType)
 WorkType.LIST = {
     { id = "book", word = "book" },
     -- (a novel and a biography are named as what they are to anybody: a book)
@@ -166,22 +167,39 @@ local XRAY = {
     academic = _("A new X-Ray holds concepts, methods, findings and cited works."),
 }
 
+-- Under AUTO: what the file says the text is, and what follows, by the sign
+local FOUND = {
+    doi = _("The file has a DOI or an arXiv number, so the AI is told that this is a paper, and actions treat it as research."),
+    long_doi = _("The file is long and has a DOI, so the AI is told that this is an academic book, and actions treat it as research. Spoiler protection stays as it is set."),
+    page = _("The first page looks like a paper's, so the AI is told that this is one, and actions treat it as research."),
+    web = _("It was saved from the web, so the AI is told that this is an article."),
+    number = _("The file has the number of a book or belongs to a series, so the AI is told that this is a book."),
+}
+local LEFT_TO_AI = _("Whether a new X-Ray is for fiction or for nonfiction, the AI decides.")
+
 --- What a value does, in two or three sentences for the reader: under the title
 --- of the picker, for the value in effect there.
 --- @param value string|nil a value (nil = AUTO)
---- @param found string|nil under AUTO: what a sign in the file says
+--- @param by_sign table|nil under AUTO: what a sign in the file says
+---   (BookSettings.resolveType's answer: found, type, nothing_to_spoil)
 --- @return string
-function WorkType.about(value, found)
+function WorkType.about(value, by_sign)
     if value == nil or value == WorkType.AUTO then
-        if found then
-            return T(_("The file has a DOI, so the AI is told: %1, and actions treat it as research. A new X-Ray and spoiler protection do not follow a sign. For those, pick the Type yourself."),
-                WorkType.label(found))
+        local found = by_sign and by_sign.found
+        if not found then
+            return _("The AI is told the title alone, unless the file says what it is: a paper by a DOI, an arXiv number or its abstract, an article by where it was saved from, a book by its ISBN.")
+                .. " " .. LEFT_TO_AI
         end
-        return _("The AI is told the title alone, unless the file has a DOI, which means a paper or an academic book. Whether a new X-Ray is for fiction or for nonfiction, the AI decides.")
+        local said = { FOUND[found == "doi" and by_sign.type ~= "paper" and "long_doi" or found] }
+        if by_sign.nothing_to_spoil then
+            said[#said + 1] = _("Spoiler protection is off, unless you turn it on for this text.")
+        end
+        said[#said + 1] = by_sign.type == "paper" and _("For the X-Ray made for papers, pick Paper.") or LEFT_TO_AI
+        return table.concat(said, " ")
     end
     local t = BY_ID[value]
     local lines = { TOLD[value] or t and TOLD.book or T(_("The AI is told what it is: %1."), WorkType.label(value)) }
-    lines[#lines + 1] = t and XRAY[t.xray] or _("Whether a new X-Ray is for fiction or for nonfiction, the AI decides.")
+    lines[#lines + 1] = t and XRAY[t.xray] or LEFT_TO_AI
     if t and t.nothing_to_spoil then lines[#lines + 1] = _("Spoiler protection is off.") end
     return table.concat(lines, " ")
 end

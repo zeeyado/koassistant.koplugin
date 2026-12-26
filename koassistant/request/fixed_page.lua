@@ -431,6 +431,23 @@ function FixedPage.text(document, page, left_out)
     return asText(without(pageLines(document, page), left_out))
 end
 
+--- That text, and its printed lines one by one: for what is told by how a page is set (a heading
+--- that stands alone in its line).
+--- @return string, table the lines as strings, those without words left out
+function FixedPage.textAndLines(document, page)
+    local got = pageLines(document, page)
+    local text, printed = asText(got), {}
+    if type(got) ~= "table" then
+        for line in text:gmatch("[^\r\n]+") do printed[#printed + 1] = line end
+    elseif text ~= "" then
+        for _i, line in ipairs(got) do
+            local words = FixedPage.lineText(line)
+            if words ~= "" then printed[#printed + 1] = words end
+        end
+    end
+    return text, printed
+end
+
 --- That text word by word, each with the place it is printed at: put together, the pieces are the
 --- text.
 --- @return table { { text = the word as it is kept and what stands after it, word = the printed

@@ -135,6 +135,14 @@ TestRunner:test("strips multiple trailing punctuation", function()
     TestRunner:assertEqual(DOIResolver.matchDOI("10.1234/abc.)."), "10.1234/abc")
 end)
 
+TestRunner:test("strips what a web address carries after a DOI", function()
+    TestRunner:assertEqual(
+        DOIResolver.matchDOI("https://www.jstor.org/stable/10.2307/2846135?seq=1&cid=pdf-reference#references_tab_contents"),
+        "10.2307/2846135"
+    )
+    TestRunner:assertEqual(DOIResolver.matchDOI("https://doi.org/10.1234/abc.?ref=x)"), "10.1234/abc")
+end)
+
 TestRunner:test("preserves internal periods", function()
     TestRunner:assertEqual(
         DOIResolver.matchDOI("10.1016/j.neuroimage.2023.119955"),
@@ -271,10 +279,10 @@ TestRunner:test("handles missing fields gracefully", function()
 end)
 
 -- ============================================================
--- extractDOIFromPage()
+-- readFirstPage()
 -- ============================================================
 
-TestRunner:suite("extractDOIFromPage — page text extraction")
+TestRunner:suite("readFirstPage — page text extraction")
 
 TestRunner:test("extracts DOI from string page text", function()
     local mock_doc = {
@@ -282,7 +290,7 @@ TestRunner:test("extracts DOI from string page text", function()
             return "Header text doi:10.1098/rstb.2013.0299 footer text"
         end,
     }
-    TestRunner:assertEqual(DOIResolver.extractDOIFromPage(mock_doc), "10.1098/rstb.2013.0299")
+    TestRunner:assertEqual(DOIResolver.readFirstPage(mock_doc), "10.1098/rstb.2013.0299")
 end)
 
 TestRunner:test("extracts DOI from structured PDF text (blocks/spans)", function()
@@ -303,7 +311,7 @@ TestRunner:test("extracts DOI from structured PDF text (blocks/spans)", function
             }
         end,
     }
-    TestRunner:assertEqual(DOIResolver.extractDOIFromPage(mock_doc), "10.1016/j.neuroimage.2023.119955")
+    TestRunner:assertEqual(DOIResolver.readFirstPage(mock_doc), "10.1016/j.neuroimage.2023.119955")
 end)
 
 TestRunner:test("returns nil when page has no DOI", function()
@@ -312,7 +320,7 @@ TestRunner:test("returns nil when page has no DOI", function()
             return "Just regular text on page 1 without any identifier"
         end,
     }
-    TestRunner:assertNil(DOIResolver.extractDOIFromPage(mock_doc))
+    TestRunner:assertNil(DOIResolver.readFirstPage(mock_doc))
 end)
 
 TestRunner:test("returns nil when getPageText throws", function()
@@ -321,7 +329,7 @@ TestRunner:test("returns nil when getPageText throws", function()
             error("page extraction failed")
         end,
     }
-    TestRunner:assertNil(DOIResolver.extractDOIFromPage(mock_doc))
+    TestRunner:assertNil(DOIResolver.readFirstPage(mock_doc))
 end)
 
 TestRunner:test("returns nil when getPageText returns nil", function()
@@ -330,7 +338,7 @@ TestRunner:test("returns nil when getPageText returns nil", function()
             return nil
         end,
     }
-    TestRunner:assertNil(DOIResolver.extractDOIFromPage(mock_doc))
+    TestRunner:assertNil(DOIResolver.readFirstPage(mock_doc))
 end)
 
 TestRunner:test("returns nil for empty table page text", function()
@@ -339,7 +347,7 @@ TestRunner:test("returns nil for empty table page text", function()
             return {}
         end,
     }
-    TestRunner:assertNil(DOIResolver.extractDOIFromPage(mock_doc))
+    TestRunner:assertNil(DOIResolver.readFirstPage(mock_doc))
 end)
 
 TestRunner:test("handles mixed block types (some without word field)", function()
@@ -353,7 +361,7 @@ TestRunner:test("handles mixed block types (some without word field)", function(
             }
         end,
     }
-    TestRunner:assertEqual(DOIResolver.extractDOIFromPage(mock_doc), "10.1234/mixed-block")
+    TestRunner:assertEqual(DOIResolver.readFirstPage(mock_doc), "10.1234/mixed-block")
 end)
 
 -- ============================================================
@@ -477,6 +485,191 @@ TestRunner:test("cache prevents re-scanning", function()
     -- Second call: reads from cache
     DOIResolver.resolveDOI(nil, nil, mock_doc, settings)
     TestRunner:assertEqual(scan_count, 1, "should not re-scan")
+end)
+
+-- ============================================================
+-- The signs of a paper beside a printed DOI (B973): arXiv's number, the heading
+-- "Abstract"; what counts as one is test_type_signs.lua's
+-- ============================================================
+
+TestRunner:suite("the signs of a paper")
+
+-- A PDF of one printed line per entry, and how often its first page was read
+local function printed(lines)
+    local doc = { reads = 0, file = "/books/a.pdf", info = { has_pages = true, number_of_pages = 12 } }
+    function doc:getPageText()
+        self.reads = self.reads + 1
+        local out = {}
+        for i, line in ipairs(lines) do
+            local words, x = { x0 = 40, y0 = i * 20, x1 = 400, y1 = i * 20 + 12 }, 40
+            for word in line:gmatch("%S+") do
+                words[#words + 1] = { word = word, x0 = x, y0 = i * 20, x1 = x + 6 * #word, y1 = i * 20 + 12 }
+                x = x + 6 * #word + 6
+            end
+            out[i] = words
+        end
+        return out
+    end
+    return doc
+end
+
+TestRunner:test("arXiv's number down the side is this paper's, before a DOI the page names", function()
+    local doc = printed({ "A Study of Tolls", "It builds on doi:10.1234/another.one, arXiv:1412.6980 and others.",
+        "arXiv:2201.11903v6 [cs.CL] 10 Jan 2023" })
+    local settings = makeMockSettings({})
+    TestRunner:assertEqual(DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings), "10.48550/arXiv.2201.11903")
+    TestRunner:assertEqual(settings._store.koassistant_doi, "10.48550/arXiv.2201.11903")
+end)
+
+TestRunner:test("arXiv's number in the file's name, with no document at all; after the metadata's own DOI", function()
+    local settings = makeMockSettings({})
+    TestRunner:assertEqual(DOIResolver.resolveDOI("/books/2201.11903v6.pdf", {}, nil, settings), "10.48550/arXiv.2201.11903")
+    TestRunner:assertEqual(settings._store.koassistant_doi, "10.48550/arXiv.2201.11903")
+    TestRunner:assertEqual(DOIResolver.resolveDOI("/books/2201.11903v6.pdf", { identifiers = "doi:10.1234/its.own" }, nil,
+        makeMockSettings({})), "10.1234/its.own")
+end)
+
+TestRunner:test("a paper's first page is kept beside the DOI, and looked at once", function()
+    local doc = printed({ "A Study of Tolls", "Abstract", "We count the tolls of a river." })
+    local settings = makeMockSettings({})
+    TestRunner:assertNil(DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings))
+    TestRunner:assertEqual(settings._store.koassistant_first_page, "paper")
+    TestRunner:assertEqual(settings._store.koassistant_doi, false)
+    DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings)
+    TestRunner:assertEqual(doc.reads, 1, "one look for a book")
+    -- a page that is no paper's
+    settings, doc = makeMockSettings({}), printed({ "CHAPTER ONE", "The abstract idea of a toll had never crossed his mind." })
+    DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings)
+    TestRunner:assertEqual(settings._store.koassistant_first_page, false)
+    DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings)
+    TestRunner:assertEqual(doc.reads, 1)
+end)
+
+TestRunner:test("a book looked at by a version that knew the DOI alone is looked at once more", function()
+    local doc = printed({ "A Study of Tolls", "ABSTRACT. We count the tolls of a river." })
+    local settings = makeMockSettings({ koassistant_doi = false })
+    DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings)
+    TestRunner:assertEqual(settings._store.koassistant_first_page, "paper")
+    -- one whose DOI is known needs no look
+    settings, doc = makeMockSettings({ koassistant_doi = "10.1234/kept" }), printed({ "Abstract" })
+    TestRunner:assertEqual(DOIResolver.resolveDOI("/books/a.pdf", {}, doc, settings), "10.1234/kept")
+    TestRunner:assertEqual(doc.reads, 0)
+end)
+
+-- A text that flows, page by page
+local function flowing(pages, file)
+    local ranges = {}
+    local doc = { file = file or "/books/a.epub", info = { has_pages = false, number_of_pages = #pages } }
+    local extractor = require("koassistant.request.context_extractor")
+    local before = extractor.rangeText
+    return function(fn)
+        extractor.rangeText = function(_document, from, to)
+            ranges[#ranges + 1] = from .. "-" .. to
+            return table.concat(pages, "\n", from, to)
+        end
+        local ok, err = pcall(fn, doc, ranges)
+        extractor.rangeText = before
+        if not ok then error(err, 0) end
+    end
+end
+
+TestRunner:test("of a text that flows the first three pages are read: its first is often the cover", function()
+    flowing({ "", "A Study of Tolls", "Abstract\nWe count the tolls of a river.", "10.1234/of-the-fourth" })(function(doc, ranges)
+        local settings = makeMockSettings({})
+        TestRunner:assertNil(DOIResolver.resolveDOI(doc.file, {}, doc, settings))
+        TestRunner:assertEqual(table.concat(ranges, " "), "1-3")
+        TestRunner:assertEqual(settings._store.koassistant_first_page, "paper")
+    end)
+    flowing({ "One page. doi:10.1234/of-one-page" })(function(doc, ranges)
+        TestRunner:assertEqual(DOIResolver.resolveDOI(doc.file, {}, doc, makeMockSettings({})), "10.1234/of-one-page")
+        TestRunner:assertEqual(table.concat(ranges, " "), "1-1")
+    end)
+end)
+
+TestRunner:test("a page saved from the web is not read: the DOI on it is that of a work it writes about", function()
+    flowing({ "A page about tolls. See doi:10.1234/another.one" }, "/books/[w-id_7] Tolls.epub")(function(doc, ranges)
+        local settings = makeMockSettings({})
+        TestRunner:assertNil(DOIResolver.resolveDOI(doc.file, {}, doc, settings))
+        TestRunner:assertEqual(#ranges, 0)
+        TestRunner:assertEqual(settings._store.koassistant_first_page, false, "and not asked about again")
+    end)
+    -- a PDF kept by such a plugin is a paper's own page as any other
+    local doc = printed({ "A Study of Tolls", "Abstract" })
+    doc.file = "/books/[w-id_7] Tolls.pdf"
+    local settings = makeMockSettings({})
+    DOIResolver.resolveDOI(doc.file, {}, doc, settings)
+    TestRunner:assertEqual(settings._store.koassistant_first_page, "paper")
+end)
+
+-- ofText with this reader open (nil = none), whose stand-in goes back after it
+local function ofText(settings, instance)
+    local name = "apps/reader/readerui"
+    local before = package.loaded[name]
+    package.loaded[name] = { instance = instance }
+    local ok, doi = pcall(DOIResolver.ofText, settings)
+    package.loaded[name] = before
+    if not ok then error(doi, 0) end
+    return doi
+end
+
+TestRunner:test("ofText: the open text's first page is read the first time anybody asks, and once", function()
+    local doc = printed({ "A Study of Tolls", "Abstract", "doi:10.1234/on-the-page" })
+    local settings = makeMockSettings({ doc_path = doc.file })
+    local reader = { document = doc, doc_settings = settings }
+    TestRunner:assertEqual(ofText(settings, reader), "10.1234/on-the-page")
+    TestRunner:assertEqual(settings._store.koassistant_first_page, "paper")
+    TestRunner:assertEqual(ofText(settings, reader), "10.1234/on-the-page")
+    TestRunner:assertEqual(doc.reads, 1)
+    -- where the page says nothing, that is kept as well
+    doc = printed({ "CHAPTER ONE" })
+    settings = makeMockSettings({ doc_path = doc.file })
+    reader = { document = doc, doc_settings = settings }
+    TestRunner:assertNil(ofText(settings, reader)); TestRunner:assertNil(ofText(settings, reader))
+    TestRunner:assertEqual(doc.reads, 1); TestRunner:assertEqual(settings._store.koassistant_first_page, false)
+    -- a DOI put into its properties later is found all the same
+    settings._store.doc_props = { identifiers = "doi:10.1234/added.later" }
+    TestRunner:assertEqual(ofText(settings, reader), "10.1234/added.later")
+end)
+
+TestRunner:test("ofText: for any other text its metadata and its name, with nothing opened and nothing written", function()
+    local doc = printed({ "doi:10.1234/of-the-open-one" })
+    local reader = { document = doc, doc_settings = makeMockSettings({ doc_path = doc.file }) }
+    local function other(values)
+        local settings = makeMockSettings(values)
+        local doi = ofText(settings, reader)
+        TestRunner:assertEqual(settings:has("koassistant_first_page"), false)
+        return doi, settings:has("koassistant_doi")
+    end
+    local doi, kept = other({ doc_path = "/books/b.pdf" })
+    TestRunner:assertNil(doi); TestRunner:assertEqual(kept, false)
+    doi, kept = other({ doc_path = "/books/b.pdf", doc_props = { description = "doi:10.1234/its.own" } })
+    TestRunner:assertEqual(doi, "10.1234/its.own"); TestRunner:assertEqual(kept, false)
+    TestRunner:assertEqual((other({ doc_path = "/books/2201.11903v6.pdf" })), "10.48550/arXiv.2201.11903")
+    TestRunner:assertNil((other({})), "a group's or a folder's settings are of no file")
+    TestRunner:assertNil(ofText(nil, reader))
+    TestRunner:assertEqual(doc.reads, 0)
+    -- and with no reader open at all
+    TestRunner:assertEqual(ofText(makeMockSettings({ koassistant_doi = "10.1234/kept" })), "10.1234/kept")
+    TestRunner:assertNil(ofText(makeMockSettings({ doc_path = "/books/a.pdf" })))
+end)
+
+TestRunner:test("ofText: a text that flows is read once it is laid out, and a held selection is drawn again", function()
+    flowing({ "", "A Study of Tolls", "Abstract" })(function(doc, ranges)
+        local drawn = {}
+        function doc:getTextFromXPointers(from, to, draw) drawn[#drawn + 1] = from .. ">" .. to .. " " .. tostring(draw) end
+        local settings = makeMockSettings({ doc_path = doc.file })
+        local reader = { document = doc, doc_settings = settings,
+            highlight = { selected_text = { text = "tolls", pos0 = "/p[2].4", pos1 = "/p[2].9" } } }
+        doc.info.number_of_pages = 0
+        TestRunner:assertNil(ofText(settings, reader))
+        TestRunner:assertEqual(#ranges, 0); TestRunner:assertEqual(settings:has("koassistant_first_page"), false, "asked again later")
+        doc.info.number_of_pages = 3
+        ofText(settings, reader)
+        TestRunner:assertEqual(settings._store.koassistant_first_page, "paper")
+        TestRunner:assertEqual(table.concat(drawn, " "), "/p[2].4>/p[2].9 true")
+        ofText(settings, reader)
+        TestRunner:assertEqual(#drawn, 1, "nothing was read, so nothing is drawn")
+    end)
 end)
 
 -- ============================================================

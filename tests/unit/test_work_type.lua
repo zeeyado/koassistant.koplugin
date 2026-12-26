@@ -5,12 +5,13 @@ What a text is: its Type (B973). The list and its words
 the picker for a text, a group, a folder and all of them, and what a request says.
 
 - the list: every Type has its name, its word and its sentences; a typed word
-- the order: the text, the group it follows, the nearest folder, all texts, a DOI
+- the order: the text, the group it follows, the nearest folder, all texts, a sign
+  in the file (which signs there are: test_type_signs.lua), and the order of those
 - what a reader had set before (Research Mode, the type of new X-Rays) keeps its
   effect until a Type is picked at that place
 - a new X-Ray: fiction or nonfiction by itself, a paper's only where somebody set it
-- spoiler protection: off for a Type with nothing to spoil that was picked, never
-  for a sign in the file
+- spoiler protection: off for a Type with nothing to spoil that was picked; for a
+  paper or an article by its sign too, until the reader turns it on for the text
 - a pick: what it writes and what it ends; a group's brings its books along
 - the words of a request: the naming line, {type}, the short reminder; the reader's
   place stays home where "Reading position" is off (cut from dialogs.lua)
@@ -118,7 +119,8 @@ local normalizeXrayType = require("koassistant.prompts.actions").normalizeXrayTy
 
 local TYPE, RESEARCH, XRAY_TYPE, SPOILER = BS.KEY_TYPE, BS.KEY_RESEARCH, BS.KEY_XRAY_TYPE, BS.KEY_SPOILER_FREE
 local A, B, LONG, PDF = "/lib/Papers/a.epub", "/lib/Papers/b.epub", "/lib/Papers/long.epub", "/lib/Papers/c.pdf"
-local DOI = "10.1000/182"
+local DOI, ARXIV = "10.1000/182", "10.48550/arXiv.2201.11903"
+local WIKIPEDIA, ISBN = "wikipedia_en_342342_1261111111", "calibre:12\nISBN:9780141439600"
 
 local features, plugin, ticks
 local function fresh(folder_values)
@@ -139,10 +141,12 @@ local function fresh(folder_values)
     ui.shown = {}
 end
 local function bookOf(path) return SafeDocSettings.resolve(path or A) end
--- What a text's file is known to hold: a DOI (kept with the text), its pages
-local function given(path, doi, pages)
-    metadata[path] = { doc_pages = pages }
+-- What a text's file is known to hold: a DOI (kept with the text), its pages (nil = it was
+-- never opened), what its first page said, KOReader's identifiers of it
+local function given(path, doi, pages, first_page, identifiers)
+    metadata[path] = { doc_pages = pages, doc_props = { identifiers = identifiers } }
     bookOf(path):saveSetting("koassistant_doi", doi)
+    bookOf(path):saveSetting("koassistant_first_page", first_page)
 end
 local function typeOf(path) return BS.resolveType(bookOf(path), features) end
 local function rows() return table.concat(ui:texts(), " | ") end
@@ -193,7 +197,25 @@ test("every Type has its name, its word and its two or three sentences", functio
     eq(WorkType.word(nil), nil); eq(WorkType.heading(nil), nil)
     eq(WorkType.label(nil), "Automatic"); eq(WorkType.word(WorkType.AUTO), nil)
     ok(WorkType.about(nil):find("The AI is told the title alone", 1, true), WorkType.about(nil))
-    ok(WorkType.about(nil, "paper"):find("The file has a DOI, so the AI is told: Paper", 1, true), WorkType.about(nil, "paper"))
+end)
+
+test("Automatic says which sign it goes by, and what follows from it", function()
+    local cases = {
+        { { found = "doi", type = "paper", nothing_to_spoil = true }, "has a DOI or an arXiv number", "that this is a paper", true },
+        { { found = "doi", type = "paper" }, "has a DOI or an arXiv number", "that this is a paper", false },
+        { { found = "doi", type = "academic_book" }, "is long and has a DOI", "that this is an academic book", false },
+        { { found = "page", type = "paper", nothing_to_spoil = true }, "The first page looks like a paper's", "that this is one", true },
+        { { found = "web", type = "article", nothing_to_spoil = true }, "It was saved from the web", "that this is an article", true },
+        { { found = "number", type = "book" }, "has the number of a book or belongs to a series", "that this is a book", false },
+    }
+    for _idx, c in ipairs(cases) do
+        local about = WorkType.about(WorkType.AUTO, c[1])
+        ok(about:find(c[2], 1, true) and about:find(c[3], 1, true), about)
+        eq(about:find("Spoiler protection is off, unless you turn it on for this text.", 1, true) ~= nil, c[4], about)
+        eq(about:find("For the X-Ray made for papers, pick Paper.", 1, true) ~= nil, c[1].type == "paper", about)
+        eq(about:find("the AI decides", 1, true) ~= nil, c[1].type ~= "paper", about)
+        ok(#about < 330 and not about:find("\226\128\148", 1, true), about)
+    end
 end)
 
 test("a typed word: one line, no quotes and no braces, cut between two letters; a listed name is that Type", function()
@@ -271,6 +293,72 @@ test("Automatic picked near wins over a Type set farther away, and the sign coun
     eq(typeOf(B).type, "book")
 end)
 
+test("the signs in their order: a DOI, a paper's first page, where it was saved from, a book's number", function()
+    fresh()
+    local function signs(...)
+        given(A, ...)
+        local t = typeOf()
+        return tostring(t.type) .. " by " .. tostring(t.found)
+    end
+    eq(signs(DOI, 30, "paper", WIKIPEDIA .. "\n" .. ISBN), "paper by doi")
+    eq(signs(false, 30, "paper", WIKIPEDIA .. "\n" .. ISBN), "paper by page")
+    eq(signs(false, 30, false, WIKIPEDIA .. "\n" .. ISBN), "article by web")
+    eq(signs(false, 30, false, ISBN), "book by number")
+    eq(signs(false, 30, false, "calibre:12"), "nil by nil")
+    -- a first page like a paper's in front of a whole book (a thesis, a collection) makes no paper of it
+    eq(signs(false, 400, "paper", nil), "nil by nil"); eq(signs(false, 400, "paper", ISBN), "book by number")
+    eq(signs(false, nil, "paper", nil), "nil by nil", "nor in one nobody has counted the pages of")
+    eq(signs(ARXIV, 400), "paper by doi", "arXiv's own are papers, whatever their length")
+    metadata[A] = { doc_props = { series = "The Crossing" } }
+    bookOf():saveSetting("koassistant_doi", false)
+    eq(typeOf().type, "book"); eq(typeOf().found, "number")
+    -- a file nobody opened is known by its name alone
+    files["/lib/[w-id_12] Tolls.epub"], files["/lib/2201.11903v6.pdf"] = true, true
+    eq(typeOf("/lib/[w-id_12] Tolls.epub").type, "article")
+    eq(typeOf("/lib/2201.11903v6.pdf").type, "paper")
+    eq(bookOf("/lib/2201.11903v6.pdf"):readSetting("koassistant_doi"), nil, "and nothing is kept for it")
+    -- and what somebody set stands over all of them
+    given(A, DOI, 30, "paper", ISBN)
+    features.work_type = "manual"
+    local t = typeOf()
+    eq(t.type, "manual"); eq(t.found, nil); eq(t.nothing_to_spoil, true)
+end)
+
+test("the open text's own file is looked at the first time anybody asks, whoever that is", function()
+    local READER = "apps/reader/readerui"
+    local before = package.loaded[READER]
+    local function readerWith(line)
+        local reads = 0
+        package.loaded[READER] = { instance = { doc_settings = bookOf(PDF), document = { file = PDF,
+            info = { has_pages = true, number_of_pages = 12 },
+            getPageText = function() reads = reads + 1; return line end } } }
+        return function() return reads end
+    end
+    local good, err = pcall(function()
+        for name, ask in pairs({
+            ["its Type"] = function() return typeOf(PDF).type == "paper" end,
+            ["the word for the AI"] = function() return BS.typeWord(bookOf(PDF), features) == "paper" end,
+            ["research"] = function() return BS.resolveResearch(bookOf(PDF), features) end,
+            ["spoiler protection"] = function() return not BS.resolveSpoilerPosture(bookOf(PDF), features).protected end,
+        }) do
+            fresh()
+            metadata[PDF] = { doc_pages = 12 }
+            local reads = readerWith("doi:10.1234/on-the-page")
+            ok(ask(), name); ok(ask(), name)
+            eq(reads(), 1, name .. ": one look")
+            eq(typeOf(A).type, nil, "another text is not opened")
+        end
+        -- a Type somebody picked needs no look
+        fresh()
+        metadata[PDF] = { doc_pages = 12 }
+        bookOf(PDF):saveSetting(TYPE, "manual")
+        local reads = readerWith("doi:10.1234/on-the-page")
+        eq(typeOf(PDF).type, "manual"); eq(reads(), 0)
+    end)
+    package.loaded[READER] = before
+    if not good then error(err, 0) end
+end)
+
 test("a DOI: a paper, and an academic book where the text is long", function()
     fresh()
     eq(typeOf().type, nil, "no sign")
@@ -292,7 +380,7 @@ end)
 -- ------------------------------------------------------------------ what was set before
 print("\n  [what a reader had set before]")
 
-test("Research Mode: On is a paper, Off is Automatic under which a DOI says nothing, at every place", function()
+test("Research Mode: On is a paper, Off is Automatic under which nothing is taken for one, at every place", function()
     local places = {
         { "a text", function(v) bookOf():saveSetting(RESEARCH, v) end },
         { "a group", function(v) groupOf({ [RESEARCH] = v }, A) end },
@@ -315,6 +403,8 @@ test("Research Mode: On is a paper, Off is Automatic under which a DOI says noth
         local off = place[1] ~= "all texts"
         eq(typeOf().type, not off and "paper" or nil, place[1])
         eq(BS.resolveResearch(bookOf(), features), not off, place[1])
+        given(A, false, 30, "paper", WIKIPEDIA)
+        eq(typeOf().type, off and "article" or "paper", place[1] .. ": the signs of anything else count all the same")
     end
 end)
 
@@ -368,7 +458,7 @@ test("a new X-Ray: the Type's shape; by itself fiction or nonfiction, never a pa
     eq(shape, nil, "a DOI: the AI tells fiction from nonfiction"); eq(layer, nil)
 end)
 
-test("research: a paper, and a text with a DOI whose Type nobody set", function()
+test("research: a paper, picked or by its sign, and a text with a DOI whose Type nobody set", function()
     fresh()
     for _idx, t in ipairs(WorkType.LIST) do
         bookOf():saveSetting(TYPE, t.id)
@@ -378,9 +468,13 @@ test("research: a paper, and a text with a DOI whose Type nobody set", function(
     eq(BS.resolveResearch(bookOf(LONG), features), true, "an academic book by its sign, as before")
     bookOf(LONG):saveSetting(TYPE, "academic_book")
     eq(BS.resolveResearch(bookOf(LONG), features), false, "picked: it keeps people and arguments, no paper's handling")
+    given(B, false, 30, "paper")
+    eq(BS.resolveResearch(bookOf(B), features), true, "a paper by its first page")
+    given(B, false, 30, false, WIKIPEDIA)
+    eq(BS.resolveResearch(bookOf(B), features), false); eq(typeOf(B).type, "article")
 end)
 
-test("spoiler protection: off for a picked Type with nothing to spoil, over the text's own row; never for a sign", function()
+test("spoiler protection: off for a picked Type with nothing to spoil, over the text's own row", function()
     fresh()
     local off = { academic_book = true, textbook = true, paper = true, article = true, manual = true }
     for _idx, t in ipairs(WorkType.LIST) do
@@ -397,12 +491,55 @@ test("spoiler protection: off for a picked Type with nothing to spoil, over the 
         eq(BS.spoilerRowText(ds, features), off[t.id]
             and "Spoiler protection: On (off: Type is " .. WorkType.label(t.id) .. ")" or "Spoiler protection: On")
     end
-    fresh()
-    given(A, DOI)
-    eq(BS.resolveSpoilerPosture(bookOf(), features).protected, true, "a novel can have a DOI")
-    eq(BS.typeWithoutSpoilers(bookOf(), features), nil)
     metadata[B] = { summary = { status = "complete" } }
     eq(BS.spoilerRowText(bookOf(B), features), "Spoiler protection: Follow global (On) (off: book finished)")
+end)
+
+test("spoiler protection by a sign: off for an article and for a paper that is one, never for whatever has a DOI", function()
+    local cases = {
+        { true, nil, "no sign" },
+        { true, "paper", "a DOI, and nobody has counted the pages", DOI },
+        { true, "academic_book", "a DOI and a book's length: a university press prints novels too", DOI, 400 },
+        { false, "paper", "a DOI, and short", DOI, 30 },
+        { false, "paper", "arXiv's, short or long", ARXIV, 400 },
+        { false, "paper", "arXiv's by its name, never opened", ARXIV },
+        { false, "paper", "a paper's first page", false, 30, "paper" },
+        { false, "article", "saved from the web", false, 9, false, WIKIPEDIA },
+        { true, "book", "a book's number", false, 400, false, ISBN },
+    }
+    for _idx, c in ipairs(cases) do
+        fresh()
+        given(A, c[4], c[5], c[6], c[7])
+        local ds = bookOf()
+        local p = BS.resolveSpoilerPosture(ds, features)
+        eq(typeOf().type, c[2], c[3]); eq(p.protected, c[1], c[3])
+        eq(BS.typeWithoutSpoilers(ds, features), not c[1] and c[2] or nil, c[3])
+        eq((BS.resolveXrayPosture(ds, features)), c[1] and "track" or "full", c[3])
+        if not c[1] then
+            eq(p.reason, "type"); ok(p.found, c[3])
+            eq(BS.spoilerRowText(ds, features), "Spoiler protection: Follow global (On) (off: Type is " .. WorkType.label(c[2]) .. ")")
+            local note = BS.spoilerSpec().note({ doc_settings = ds, features = features })
+            ok(note:find("Off here by itself: the Type is " .. WorkType.label(c[2]) .. ",", 1, true), note)
+            -- (nobody picked that Type: what is set for the text stands over it, a chat's own button over both)
+            ds:saveSetting(SPOILER, true)
+            p = BS.resolveSpoilerPosture(ds, features)
+            eq(p.protected, true, c[3]); eq(p.reason, "book")
+            eq((BS.resolveXrayPosture(ds, features)), "track", c[3])
+            eq(BS.spoilerRowText(ds, features), "Spoiler protection: On")
+            eq(BS.resolveSpoilerPosture(ds, features, { session = false }).protected, false)
+            ds:delSetting(SPOILER)
+            features.spoiler_free_chat = true
+            eq(BS.resolveSpoilerPosture(ds, features).protected, false, c[3] .. ": the value for all texts is no pick for this one")
+        end
+    end
+    -- On for a folder or a group is somebody's pick too
+    fresh({ ["/lib/Papers"] = { [SPOILER] = true } })
+    given(A, DOI, 30)
+    eq(BS.resolveSpoilerPosture(bookOf(), features).protected, true)
+    fresh()
+    given(A, DOI, 30)
+    groupOf({ [SPOILER] = true }, A)
+    eq(BS.resolveSpoilerPosture(bookOf(), features).protected, true)
 end)
 
 -- ------------------------------------------------------------------ the picker
@@ -416,7 +553,7 @@ test("for a text: every Type, what the picked one does, and what a pick ends", f
     open()
     eq(rows(), "● For this book | ○ Global | ○ Follow global (Automatic) | ● Automatic (Paper) | ○ Book | ○ Fiction | ○ Nonfiction"
         .. " | ○ Academic book | ○ Textbook | ○ Paper | ○ Article | ○ Manual | Your own word… | Close")
-    ok(ui:top().title:find("Research Mode was turned off before, so it says nothing", 1, true), ui:top().title)
+    ok(ui:top().title:find("Research Mode was turned off before, so that does not count", 1, true), ui:top().title)
     ok(ui:top().title:find("New X-Rays: Fiction, set before.", 1, true), ui:top().title)
     ui:tap("○ Article")
     eq(ds:readRaw(TYPE), "article"); eq(ds:readRaw(RESEARCH), nil); eq(ds:readRaw(XRAY_TYPE), nil)
@@ -432,6 +569,24 @@ test("for a text: every Type, what the picked one does, and what a pick ends", f
     open()
     ui:tap("○ Follow global (Automatic)")
     eq(ds:readRaw(TYPE), nil)
+end)
+
+test("for a text a sign knows: the picker says which, and a pick stands over it", function()
+    fresh()
+    given(A, false, 9, false, WIKIPEDIA)
+    open()
+    ok(rows():find("● Follow global (Automatic) | ○ Automatic (Article)", 1, true), rows())
+    ok(ui:top().title:find("Type\nIt was saved from the web, so the AI is told that this is an article.", 1, true) == 1, ui:top().title)
+    ok(ui:top().title:find("Spoiler protection is off, unless you turn it on for this text.", 1, true), ui:top().title)
+    ui:tap("○ Fiction")
+    eq(BS.typeLabel(bookOf(), features), "Fiction")
+    eq(BS.resolveSpoilerPosture(bookOf(), features).protected, true, "a story saved from the web")
+    -- (Research Mode off from before keeps only a paper's signs from counting: nothing to explain)
+    fresh()
+    given(A, false, 9, false, WIKIPEDIA)
+    bookOf():saveSetting(RESEARCH, false)
+    open()
+    ok(ui:top().title:find("It was saved from the web", 1, true), ui:top().title)
 end)
 
 test("for all texts: the older two end with it, and a text that follows says so", function()

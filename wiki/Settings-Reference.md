@@ -310,7 +310,7 @@ Explained on [Actions and Menus](Actions-and-Menus).
 | Manage Behaviors (N) | action | Select or create AI behavior styles that define how the AI communicates. |  |  | [Actions and Menus](Actions-and-Menus) |
 | Manage Domains... | action | Manage knowledge domains. The selected domain applies globally or per book. |  |  | [Actions and Menus](Actions-and-Menus) |
 | Default Domain (…) | action | The default domain for AI requests. A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings. |  |  | [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains) |
-| Default Type (Automatic / Book / Fiction / Nonfiction / Academic book / Textbook / Paper / Article / Manual / your own word) | action | What your texts are: books, papers, articles, manuals, or a word of your own. The AI is told that word, and it decides what a new X-Ray holds and whether there is anything to spoil. Automatic leaves it to the text. A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings. |  |  | [Types of Text](Types-of-Text) |
+| Default Type (Automatic / Book / Fiction / Nonfiction / Academic book / Textbook / Paper / Article / Manual / your own word) | action | What your texts are: books, papers, articles, manuals, or a word of your own. The AI is told that word, and it decides what a new X-Ray holds and whether there is anything to spoil. Automatic goes by what the file itself says (a DOI, an ISBN, where it was saved from). A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings. |  |  | [Types of Text](Types-of-Text) |
 
 ## Notebook Settings
 

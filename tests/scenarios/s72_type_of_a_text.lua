@@ -14,8 +14,13 @@ from the requests as they would go out, what a reader sees from the screens:
   5. That word in another book: listed there, taken out by a long press; the book that has it
      keeps it.
   6. A group's Type, and 7. a folder's, for books that hold none; the nearest place decides.
-  8. A PDF with a DOI on its first page: Automatic finds a paper out. Told so and handled as
-     research, yet still protected, and its X-Ray is no paper's: both wait for a pick.
+  8. What a text's own file says, where nobody picked a Type. A PDF with a DOI on its first page is
+     a paper before anything was asked about it: told so, handled as research and unprotected, until
+     protection is turned on for it; its X-Ray is no paper's until that is picked. Then the other
+     signs, each in a book of its own: the heading "Abstract" (first met by a run on a highlight),
+     arXiv's number, a page saved from the web by its number or its file's name, an ISBN, a series;
+     and a long text with a DOI, a novel for all we know, which keeps its protection. An action on
+     a passage tells the AI the DOI too, as its prompt says it does (B1116).
   9. All texts: the row in the settings menu; a book with a Type of its own keeps it.
  10. Research Mode as it was set before there was a Type: it reads Paper until a Type is picked.
 ]]
@@ -32,23 +37,27 @@ local BookToolRunner = require("koassistant.tools.book_tool_runner")
 require("ui/network/manager").runWhenConnected = function(_self, fn) fn() end
 
 -- ── The books ───────────────────────────────────────────────────────────────
-local function made(dir, name, title)
+local function made(dir, name, title, more, parts)
     local files = {}
-    for n = 1, 12 do
+    for n = 1, parts or 12 do
         files[n] = "<h1>Part " .. n .. "</h1><p>" .. ("The keeper trims the wick and writes the hour down. "):rep(30) .. "</p>"
     end
-    return S.makeEpub(S.BOOKS .. "/" .. dir, name, title, files)
+    for n, html in pairs(more and more.files or {}) do files[n] = html end
+    return S.makeEpub(S.BOOKS .. "/" .. dir, name, title, files, nil, more)
 end
 local lamp = made("Shelf", "keeping_a_lamp", "Keeping a Lamp")
 local tolls = made("Shelf", "on_tolls", "On Tolls")
 local quay = made("Quay", "quay_rules", "Quay Rules")
 local older = made("Shelf", "night_boats", "Night Boats")
-local pages = {}
-for n = 1, 12 do
-    pages[n] = { "This is page " .. n .. " of the study of ferry tolls.", "The keeper wrote the toll down before the boat was made fast." }
+local function printed(name, title, count, first)
+    local pages = {}
+    for n = 1, count do
+        pages[n] = { "This is page " .. n .. " of the study of ferry tolls.", "The keeper wrote the toll down before the boat was made fast." }
+    end
+    table.insert(pages[1], first)
+    return PagedBooks.pdf(S.BOOKS .. "/" .. name .. ".pdf", { title = title, pages = pages })
 end
-table.insert(pages[1], "https://doi.org/10.5555/ferry.2026.114")
-local pdf = PagedBooks.pdf(S.BOOKS .. "/ferry_tolls.pdf", { title = "Ferry Tolls", pages = pages })
+local pdf = printed("ferry_tolls", "Ferry Tolls", 12, "https://doi.org/10.5555/ferry.2026.114")
 
 -- ── What goes out ───────────────────────────────────────────────────────────
 local sent = {}
@@ -91,8 +100,8 @@ end
 local function has(text, what) return text:find(what, 1, true) ~= nil end
 -- What a request is told about spoilers: the reminder, the line that there is nothing to spoil, or neither
 local function spoilers(r)
-    if has(r.last, "IMPORTANT: Do not reveal") then return "protected" end
-    if has(r.last, "There is nothing in it to spoil: answer about all of it.") then return "nothing to spoil" end
+    if has(r.text, "IMPORTANT: Do not reveal") then return "protected" end
+    if has(r.text, "There is nothing in it to spoil: answer about all of it.") then return "nothing to spoil" end
     return "silent: " .. r.last:sub(1, 60)
 end
 local function research(r) return has(r.system, "This is an academic/research paper.") end
@@ -256,23 +265,31 @@ went = ask()
 S.check(named(went, "Quay Rules") == 'Book: "Quay Rules"' and spoilers(went) == "protected",
     "7: a novel among the articles, by a pick of its own: " .. named(went, "Quay Rules"))
 
--- ── 8. A DOI ────────────────────────────────────────────────────────────────
+-- ── 8. What its own file says ───────────────────────────────────────────────
 S.open(pdf)
 page(5)
 settings()
-S.check(typeRow() == "Type: Automatic", "8: before anything was asked about the PDF: " .. typeRow())
-went = ask()
-S.check(named(went, "Ferry Tolls") == 'Paper: "Ferry Tolls"' and research(went), "8: its DOI says that it is a paper: "
-    .. named(went, "Ferry Tolls"))
-S.check(spoilers(went) == "protected", "8: but takes no protection away: " .. spoilers(went))
-settings()
-S.check(typeRow() == "Type: Automatic (Paper)", "8: the row says what was found: " .. typeRow())
-S.check(rowOf("^Spoiler protection") == "Spoiler protection: Follow global (On)", "8: and the one below is as it was")
+S.check(typeRow() == "Type: Automatic (Paper)", "8: before anything was asked about the PDF: " .. typeRow())
+S.check(rowOf("^Spoiler protection") == "Spoiler protection: Follow global (On) (off: Type is Paper)",
+    "8: and nothing in it to spoil: " .. rowOf("^Spoiler protection"))
+S.shot("book_settings_found")
 S.tap("Type: Automatic (Paper)")
-S.check(S.find("● Follow global (Automatic)") ~= nil and has(title(), "The file has a DOI, so the AI is told: Paper"),
-    "8: the picker says why: " .. title():gsub("\n", " / "))
+S.check(S.find("● Follow global (Automatic)") ~= nil and has(title(), "The file has a DOI or an arXiv number")
+    and has(title(), "Spoiler protection is off, unless you turn it on for this text."), "8: the picker says why: " .. title():gsub("\n", " / "))
 S.shot("found")
 S.closeAll()
+went = ask()
+S.check(named(went, "Ferry Tolls") == 'Paper: "Ferry Tolls"' and research(went) and spoilers(went) == "nothing to spoil",
+    "8: its DOI says that it is a paper: " .. named(went, "Ferry Tolls") .. ", " .. spoilers(went))
+settings()
+S.tap("Spoiler protection: Follow global (On) (off: Type is Paper)")
+S.check(has(title(), "Off here by itself: the Type is Paper"), "8: the picker of the protection says it too: " .. title():gsub("\n", " / "))
+S.shot("protection_of_a_found_paper")
+S.tap("○ On")
+S.check(rowOf("^Spoiler protection") == "Spoiler protection: On", "8: a pick for this text stands: " .. rowOf("^Spoiler protection"))
+went = ask()
+S.check(named(went, "Ferry Tolls") == 'Paper: "Ferry Tolls"' and spoilers(went) == "protected",
+    "8: a paper all the same, with the reminder: " .. named(went, "Ferry Tolls") .. ", " .. spoilers(went))
 local function form()
     S.closeAll()
     S.plugin:_showXrayCreationChooser(S.plugin.action_service:getAction("book", "xray"), "xray", function() end)
@@ -288,6 +305,62 @@ S.closeAll()
 settings()
 S.check(typeRow() == "Type: Paper" and has(rowOf("^Spoiler protection"), "(off: Type is Paper)"), "8: which is the book's Type: " .. typeRow())
 S.closeAll()
+
+-- The other signs, each in a book nobody said anything about
+local bell = made("Signs", "weight_of_a_bell", "The Weight of a Bell",
+    { files = { "<h1>The Weight of a Bell</h1>", "<h2>Abstract</h2><p>We weigh a bell without taking it down.</p>" } })
+S.open(bell)
+page(5)
+sent = {}
+W.select(0, 16)
+W.highlightMenu()
+S.tap("Explain")
+S.settle()
+went = sent[1] or NOTHING
+S.check(named(went, "The Weight of a Bell") == 'From the paper "The Weight of a Bell"' and research(went)
+    and spoilers(went) == "nothing to spoil", "8: a run on a highlight is the first to meet it: "
+    .. named(went, "The Weight of a Bell") .. ", " .. spoilers(went))
+S.open(made("Signs", "casting_a_bell", "Casting a Bell",
+    { files = { "<h1>Casting a Bell</h1><p>doi:10.5555/casting.7</p>" } }))
+page(5)
+sent = {}
+W.select(0, 16)
+W.highlightMenu()
+S.tap({ "^Chat/Action" })
+S.tap({ "^Explain in Context" })
+S.tap({ "^AI knowledge" })
+S.tap("Run")
+S.settle()
+went = sent[1] or NOTHING
+S.check(has(went.text, "\nDOI: 10.5555/casting.7\n") and has(went.text, 'the paper "Casting a Bell"'),
+    "8: an action on a passage says the DOI: " .. named(went, "Casting a Bell") .. ", " .. tostring(went.text:match("DOI:[^\n]*")))
+local NONE = "Type: Automatic"
+for _i, b in ipairs({
+    { "a paper's first page", bell, "The Weight of a Bell", NONE .. " (Paper)", "Paper", "nothing to spoil" },
+    { "arXiv's number down the side of a long one", printed("moving_bells", "Moving Bells", 120, "arXiv:2201.11903v6 [cs.CL] 10 Jan 2023"),
+        "Moving Bells", NONE .. " (Paper)", "Paper", "nothing to spoil" },
+    { "a page KOReader saved from Wikipedia", made("Signs", "bell_towers", "Bell Towers", { identifiers = { "wikipedia_en_342342_1261111111" } }),
+        "Bell Towers", NONE .. " (Article)", "Article", "nothing to spoil" },
+    { "one kept for reading later, by its file's name", made("Signs", "[w-id_12] Bell Ringers", "Bell Ringers"),
+        "Bell Ringers", NONE .. " (Article)", "Article", "nothing to spoil" },
+    { "one of a news feed, by its file's name", made("Signs", "26-12-24_08-15_A Bell Is Stolen", "A Bell Is Stolen"),
+        "A Bell Is Stolen", NONE .. " (Article)", "Article", "nothing to spoil" },
+    { "an ISBN", made("Signs", "bell_and_candle", "Bell and Candle", { identifiers = { "ISBN:9780141439600" } }),
+        "Bell and Candle", NONE .. " (Book)", "Book", "protected" },
+    { "a series", made("Signs", "the_third_bell", "The Third Bell", { series = "The Bells" }),
+        "The Third Bell", NONE .. " (Book)", "Book", "protected" },
+    { "a DOI in a text as long as a book", made("Signs", "bells_of_the_north", "Bells of the North",
+        { identifiers = { "doi:10.5555/bells.2026" } }, 160), "Bells of the North", NONE .. " (Academic book)", "Academic book", "protected" },
+}) do
+    S.open(b[2])
+    page(5)
+    settings()
+    local row, spoiler_row = typeRow(), rowOf("^Spoiler protection")
+    went = ask()
+    S.check(row == b[4] and named(went, b[3]) == b[5] .. ': "' .. b[3] .. '"' and spoilers(went) == b[6]
+        and has(spoiler_row, "(off: Type is") == (b[6] == "nothing to spoil"),
+        "8: " .. b[1] .. ": " .. row .. " | " .. spoiler_row .. " | " .. named(went, b[3]) .. ", " .. spoilers(went))
+end
 
 -- ── 9. All texts ────────────────────────────────────────────────────────────
 local MENU = { "KOAssistant", "Actions & Prompts" }

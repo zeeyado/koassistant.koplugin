@@ -9,7 +9,7 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 
 | Type | The AI is told | A new X-Ray holds | Spoiler protection |
 |---|---|---|---|
-| **Automatic** | the title alone, or what the file says it is ([below](#what-automatic-goes-by)) | the AI decides between fiction and nonfiction | as you set it |
+| **Automatic** | the title alone, or what the file says it is ([below](#what-automatic-goes-by)) | the AI decides between fiction and nonfiction | as you set it; off for a paper or an article it finds |
 | **Book** | book | the AI decides | as you set it |
 | **Fiction** | book | characters, places and the story | as you set it |
 | **Nonfiction** | book | people, concepts and the argument | as you set it |
@@ -24,9 +24,9 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 
 **The X-Ray.** The Type counts when an X-Ray is created or rebuilt; one you have keeps the kind it was built as. When you pick a Type for the open book and its X-Ray is of another kind, you are offered a rebuild (**Rebuild…** or **Not now**). See [Using X-Ray](Using-X-Ray#type).
 
-**Spoiler protection.** There is nothing to spoil in an academic book, a textbook, a paper, an article or a manual. With one of these picked, the text is not protected, whatever its own row says: the AI is told that it can answer about all of it, [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) may read the whole document, and X-Ray checkpoints are shown as soon as they are built. The row says so: "Spoiler protection: Follow global (On) (off: Type is Paper)". Your stored setting stays as it is, and the Spoiler button of a chat can still turn protection on for that chat. See [Spoiler Protection](Spoiler-Protection).
+**Spoiler protection.** There is nothing to spoil in an academic book, a textbook, a paper, an article or a manual. With one of these picked, the text is not protected, whatever its own row says: the AI is told that it can answer about all of it, [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) may read the whole document, and X-Ray checkpoints are shown as soon as they are built. The row says so: "Spoiler protection: Follow global (On) (off: Type is Paper)". Your stored setting stays as it is, and the Spoiler button of a chat can still turn protection on for that chat. A paper or an article that Automatic [finds by itself](#what-automatic-goes-by) starts without protection too, but there your own **On** counts: set for the text, its group or its folder, it keeps protection on. See [Spoiler Protection](Spoiler-Protection).
 
-**Research.** Actions treat a **Paper** as research, and a text with a DOI too: see [Papers](#papers).
+**Research.** Actions treat a **Paper** as research, whether you picked it or Automatic found it, and a long text with a DOI too: see [Papers](#papers).
 
 ## Setting it
 
@@ -43,21 +43,36 @@ Under its title the picker says in two or three sentences what the Type in effec
 
 ## What Automatic goes by
 
-A **DOI** (Digital Object Identifier) is the number a publisher gives a paper. When KOAssistant finds one in the text, Automatic takes the text for a **paper**, or for an **academic book** when it is long: 100 pages or more in a PDF, 150 in a text that flows, such as an EPUB. The row then reads **Type: Automatic (Paper)**. The AI is told so, and actions treat the text as research.
+KOAssistant looks at what the file itself says. The first of these that applies decides:
 
-Two things wait for your own pick, because a number in a file can mislead (a novel from a university press has a DOI too): the X-Ray for papers, and turning spoiler protection off. For those, pick **Paper**.
+| What the file has | Automatic takes it for | Spoiler protection |
+|---|---|---|
+| a **DOI** (the number a publisher gives a paper), in a short text | a **paper** | off |
+| a DOI in a long text: 100 pages or more in a PDF, 150 in a text that flows, such as an EPUB | an **academic book** | as you set it |
+| an **arXiv number**, in the file's name (`2201.11903v6.pdf`) or down the side of the first page, whatever the length | a **paper** | off |
+| in a short text, a first page with the heading **Abstract**, or with the cover that JSTOR, SSRN, ResearchGate or HAL puts in front | a **paper** | off |
+| a page **saved from the web** with KOReader: a Wikipedia page, an article from Wallabag (or from a plugin that names its files the same way), an item of the news downloader with its date in the name | an **article** | off |
+| a **book's number** (an ISBN, or the number of a shop or a library: Amazon, Goodreads, Project Gutenberg and others), or a place in a **series** | a **book** | as you set it |
+| none of these | nothing: the AI is told the title alone | as you set it |
 
-Without a DOI the AI is told the title alone.
+The row then reads **Type: Automatic (Paper)**, and the picker says which sign it was.
+
+A sign can mislead, so what you say yourself comes first: a Type picked for the text, its group, its folder or everything stands over whatever the file says, and protection you turned **On** for the text, its group or its folder stays on. A long text with a DOI keeps its protection in any case (a novel from a university press has a DOI too), and the X-Ray for papers always waits for your pick.
+
+Everything is read on the device, and nothing is sent to find out what a text is. The name is enough for a file you have not opened yet. For the rest KOReader has to have opened it once.
 
 ### Finding the DOI
 
-KOAssistant looks for the DOI when you run an action or a chat about the text:
+KOAssistant looks for the DOI the first time anything asks what the open text is: an action, a chat, its Book Settings.
 
 1. **The kept result**, instant (checked first).
 2. **The file's metadata**: the identifier, description and keyword fields (EPUB identifiers, PDF description or keywords).
-3. **The first page**: its text is read on the device, searched for a DOI, and discarded. This is the most reliable way for PDFs, since publishers print the DOI on page 1. The document has to be open.
+3. **The file's name**, for an arXiv number.
+4. **The first page** (the first three of a text that flows, whose first is often the cover): its text is read on the device, searched for a DOI, an arXiv number and the other signs of a paper, and discarded. This is the most reliable way for PDFs, since publishers print the DOI on page 1. The document has to be open. An EPUB saved from the web is left out, because a DOI in it is that of a work it writes about.
 
-What was found is kept with the text, so later actions (also from the file browser) have it at once. When the first page holds none, that is kept too: later runs look at the metadata again (a DOI you add to the identifiers or the description is found) and never repeat the search of the page. From the file browser, without the document open, only the kept result and the metadata are checked.
+An arXiv number counts as the DOI that arXiv gives the paper: `10.48550/arXiv.2201.11903`.
+
+What was found is kept with the text, so later actions (also from the file browser) have it at once. When the first page holds none, that is kept too: later runs look at the metadata and the name again (a DOI you add to the identifiers or the description is found) and never repeat the search of the page. From the file browser, without the document open, only the kept result, the metadata and the name are checked.
 
 The search runs whatever Type is set, so prompts can always name the DOI: most built-in actions about a text put it on a "DOI:" line, which helps the AI identify the exact paper. Quiz and Suggest from Library do not. On highlights Explain in Context, Analyze in Context, Thematic Connection and AI Wiki do. An action of your own names it with `{doi_clause}` ([Template Variables](Template-Variables)).
 
@@ -65,7 +80,7 @@ The search runs whatever Type is set, so prompts can always name the DOI: most b
 
 ## Papers
 
-A text whose Type is **Paper**, and one with a DOI under Automatic, is treated as research. The Domain button and the Quick Settings tile show a microscope 🔬 in place of 🏛️ then, or "(research)" beside the name when emoji icons are off.
+A text whose Type is **Paper**, picked or found by Automatic, is treated as research, and so is a long text with a DOI under Automatic. The Domain button and the Quick Settings tile show a microscope 🔬 in place of 🏛️ then, or "(research)" beside the name when emoji icons are off.
 
 | What changes | How |
 |---|---|
@@ -90,7 +105,7 @@ When you update one, it stays what it is, and so does every other X-Ray: a nonfi
 ## Tips
 
 - **A folder of papers.** Set **Type: Paper** in its Folder Settings once: every paper in it, and every one you add, is told to the AI as one, gets the X-Ray for papers and is not held back by spoiler protection.
-- **Good metadata.** Calibre or a reference manager (Zotero, Mendeley) can put the DOI into a document's identifier or description field.
+- **Good metadata.** Calibre or a reference manager (Zotero, Mendeley) can put the DOI into a document's identifier or description field, and Calibre puts a book's ISBN there. Both tell Automatic what the text is.
 - **Give the AI the text.** The AI may not know a paper by its title, so answers from its own knowledge are limited. Allow the text for better ones ([Privacy and Data](Privacy-and-Data)).
 - **More reasoning for dense texts.** For short, dense works (papers, academic chapters, technical documents under about 100 pages), more reasoning can improve an X-Ray or a Document Analysis: see [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search).
 

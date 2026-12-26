@@ -308,7 +308,7 @@ A **shorter long-press interval** makes text selection easier. Go to KOReader's 
 
 ### Document Metadata
 
-**Good metadata improves AI responses.** Use Calibre, Zotero or similar tools to make sure titles, authors and identifiers are correct; a DOI tells KOAssistant that a text is a paper, which actions then treat as research ([Types of Text](Types-of-Text)). The AI uses this metadata for context in book chats and book actions, and in highlight actions when **Title and author** is ticked for the action. A title, author or series edited in KOReader's own **Book information** screen counts as the real one everywhere KOAssistant shows or sends it (artifact and notebook lists, book pickers, groups, the library scan, chat history), and editing it refreshes that book's entry right away.
+**Good metadata improves AI responses.** Use Calibre, Zotero or similar tools to make sure titles, authors and identifiers are correct; a DOI tells KOAssistant that a text is a paper, which actions then treat as research, and an ISBN that it is a book ([Types of Text](Types-of-Text)). The AI uses this metadata for context in book chats and book actions, and in highlight actions when **Title and author** is ticked for the action. A title, author or series edited in KOReader's own **Book information** screen counts as the real one everywhere KOAssistant shows or sends it (artifact and notebook lists, book pickers, groups, the library scan, chat history), and editing it refreshes that book's entry right away.
 
 ## What Next
 

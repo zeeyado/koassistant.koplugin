@@ -18,6 +18,8 @@ local Languages = require("koassistant.core.languages")
 -- caller becomes a BookStore facade; facades pass through unchanged)
 local BookStore = require("koassistant.storage.book_store")
 local WorkType = require("koassistant.books.work_type")
+local TypeSigns = require("koassistant.books.type_signs")
+local DOIResolver = require("koassistant.books.doi_resolver")
 
 local BookSettings = {}
 
@@ -67,16 +69,18 @@ end
 
 --- THE spoiler-posture resolver (Track 36 / spoiler_posture_plan.md §2): one
 -- rule, two layers. Request layer (prompts, tool reading clamps, scope
--- checks): session chip > the text's Type > finished book > per-book override
--- > global. Mechanical layer (X-Ray installs/promotion): the same MINUS the
+-- checks): session chip > the text's Type, where somebody picked it > finished
+-- book > per-book override > the Type a sign in the file says it has > global.
+-- Mechanical layer (X-Ray installs/promotion): the same MINUS the
 -- session chip — by design a per-chat toggle must never silently reinstall a
 -- different X-Ray version for the book, so opts.session is ignored there.
 -- A Type with nothing in it to spoil (a paper, an article, a manual, a
 -- textbook, an academic book; Research Mode set before it, which reads as
 -- Paper) disables spoiler protection OUTRIGHT for the whole text, even over
--- an explicit per-book spoiler override. Only one that was PICKED, for the
--- text, its group, its folder or all: a sign in the file is not asked (a
--- novel of a university press has a DOI too).
+-- an explicit per-book spoiler override, where it was PICKED, for the text,
+-- its group, its folder or all. A paper or an article that only its file says
+-- it is (resolveType: a short one, never whatever has a DOI) starts without
+-- protection, and what somebody set for it (KEY_SPOILER_FREE) stands over that.
 -- A book marked Finished (KOReader's summary.status == "complete") stands
 -- protection down the same way (maintainer 2026-08-11): there is nothing
 -- left to protect, so a re-reader can flip around without touching their
@@ -94,7 +98,8 @@ end
 --   chain predicate reads this resolver as is.)
 -- @return table { protected = boolean, reason = "session"|"type"|
 --   "finished"|"book"|"global"|"default", layer = the resolved layer,
---   type = the Type that turned it off (reason "type") }.
+--   type = the Type that turned it off (reason "type"), found = the sign it is
+--   known by, where nobody picked it }.
 --   "default" = nothing set anywhere (the schema default: protection ON
 --   since the §4.3 flip) — kept distinct from an explicit global value so
 --   the flip lives in exactly one branch.
@@ -105,10 +110,10 @@ function BookSettings.resolveSpoilerPosture(doc_settings, features, opts)
     if layer == "request" and opts.session ~= nil then
         return { protected = opts.session == true, reason = "session", layer = layer }
     end
-    local picked = BookSettings.typeWithoutSpoilers(doc_settings, features)
-    if picked then
-        return { protected = false, reason = "type", type = picked, layer = layer }
-    end
+    local t = BookSettings.resolveType(doc_settings, features)
+    local by_type = t.nothing_to_spoil
+        and { protected = false, reason = "type", type = t.type, found = t.found, layer = layer }
+    if by_type and not t.found then return by_type end
     local summary = doc_settings and doc_settings:readSetting("summary")
     if summary and summary.status == "complete" then
         return { protected = false, reason = "finished", layer = layer }
@@ -117,6 +122,7 @@ function BookSettings.resolveSpoilerPosture(doc_settings, features, opts)
     if book ~= nil then
         return { protected = book == true, reason = "book", layer = layer }
     end
+    if by_type then return by_type end
     local global = features and features.spoiler_free_chat
     if global ~= nil then
         return { protected = global == true, reason = "global", layer = layer }
@@ -124,12 +130,12 @@ function BookSettings.resolveSpoilerPosture(doc_settings, features, opts)
     return { protected = true, reason = "default", layer = layer }
 end
 
---- The Type of a text that has nothing in it to spoil, when somebody picked such
---- a one for it (never a sign in its file: a novel can have a DOI).
+--- The Type of a text that has nothing in it to spoil (resolveType); nil for any
+--- other text.
 --- @return string|nil
 function BookSettings.typeWithoutSpoilers(doc_settings, features)
-    local picked = BookSettings.pickedType(doc_settings, features).value
-    return WorkType.nothingToSpoil(picked) and picked or nil
+    local t = BookSettings.resolveType(doc_settings, features)
+    return t.nothing_to_spoil and t.type or nil
 end
 
 --- The row "Spoiler protection" of a screen about a book, a group or a folder:
@@ -299,35 +305,61 @@ end
 
 -- Whether a text is as long as a book: 100 pages of a PDF, about 30,000 words of
 -- a text that flows (KOReader's page count, by the screen it was opened on)
+-- @return boolean|nil nil = it was never opened, so nobody has counted
 local function isLong(doc_settings)
     local pages = tonumber(doc_settings and doc_settings:readSetting("doc_pages")) or 0
-    if pages < 100 then return false end
-    return pages >= 150 or BookSettings.isPageBased(nil, doc_settings:readSetting("doc_path"))
+    if pages < 1 then return nil end
+    return pages >= 150 or pages >= 100 and BookSettings.isPageBased(nil, doc_settings:readSetting("doc_path"))
 end
 
--- What a sign in a text's file says it is: a DOI, a paper, or an academic book
--- where the text is long. nil = no sign.
--- @return string|nil Type, string|nil sign ("doi")
-local function signOf(doc_settings, doi)
-    doi = doi or doc_settings and doc_settings:readSetting("koassistant_doi")
-    if not doi then return nil end
-    return isLong(doc_settings) and "academic_book" or "paper", "doi"
+-- What a sign in a text's file says it is; the first that says something decides:
+-- a DOI (arXiv's number is one), its first page, where it was saved from, a book's
+-- number. What is a sign: koassistant/books/type_signs.lua. The open text's first
+-- page is read here, the first time anybody asks (DOIResolver.ofText).
+-- @param doi string|nil the DOI a request knows
+-- @param no_papers boolean|nil nothing is taken for a paper here
+-- @return string|nil a listed Type; nil = no sign
+-- @return string|nil the sign: "doi" | "page" | "web" | "number"
+-- @return boolean|nil whether there is nothing in it to spoil: an article, a paper
+--   known to be short or to be arXiv's. Not whatever has a DOI: a novel of a
+--   university press has one too
+local function signOf(doc_settings, doi, no_papers)
+    if not no_papers then
+        local long = isLong(doc_settings)
+        doi = doi or DOIResolver.ofText(doc_settings)
+        if doi then
+            local arxiv = TypeSigns.isArxiv(doi)
+            if long and not arxiv then return "academic_book", "doi" end
+            return "paper", "doi", arxiv or long == false
+        end
+        if long == false and doc_settings:readSetting("koassistant_first_page") == "paper" then
+            return "paper", "page", true
+        end
+    end
+    local props = doc_settings and doc_settings:readSetting("doc_props") -- raw-props: identifiers and series
+    if TypeSigns.fromTheWeb(props, doc_settings and doc_settings:readSetting("doc_path")) then
+        return "article", "web", true
+    end
+    if TypeSigns.hasBookNumber(props) then return "book", "number" end
+    return nil
 end
 
 --- What a text is, as far as anybody knows: the Type that was set for it, else
 --- what a sign in its file says. THE one decision, for every request and every
 --- screen.
---- @param opts table|nil { doi = the DOI a request knows; else the one kept with
----   the book (DOIResolver) is read }
+--- @param opts table|nil { doi = the DOI a request knows; else DOIResolver.ofText's }
 --- @return table pickedType's answer with `type` = a listed Type or a word of the
----   reader's own, nil = nothing is known; `found` = the sign that says so ("doi")
+---   reader's own, nil = nothing is known; `found` = the sign that says so (signOf's);
+---   `nothing_to_spoil`
 function BookSettings.resolveType(doc_settings, features, opts)
     doc_settings = BookStore.wrap(doc_settings)
     local out = BookSettings.pickedType(doc_settings, features)
     if out.value and out.value ~= WorkType.AUTO then
-        out.type = out.value
-    elseif not out.older then
-        out.type, out.found = signOf(doc_settings, opts and opts.doi)
+        out.type, out.nothing_to_spoil = out.value, WorkType.nothingToSpoil(out.value)
+    else
+        -- (where Research Mode was turned off before there was a Type, a DOI and a
+        -- paper's first page say nothing)
+        out.type, out.found, out.nothing_to_spoil = signOf(doc_settings, opts and opts.doi, out.older)
     end
     return out
 end
@@ -3126,7 +3158,10 @@ function BookSettings.spoilerSpec()
         -- the stored state the rows edit.
         note = function(ctx)
             local posture = BookSettings.resolveSpoilerPosture(ctx.doc_settings, ctx.features)
-            if posture.reason == "type" then
+            if posture.reason == "type" and posture.found then
+                return T(_("Off here by itself: the Type is %1, and there is nothing in one to spoil. Pick On for this book to keep it on."),
+                    WorkType.label(posture.type))
+            elseif posture.reason == "type" then
                 return T(_("Off here, whatever is picked below: the Type is %1, and there is nothing in one to spoil."),
                     WorkType.label(posture.type))
             elseif posture.reason == "finished" then
@@ -4190,9 +4225,9 @@ function BookSettings.showTypePicker(opts)
         title = function(ctx)
             local here = ctx.is_book_target and ctx.doc_settings or nil
             local t = BookSettings.resolveType(here, ctx.features)
-            local lines = { _("Type"), WorkType.about(t.value, t.found and t.type) }
-            if t.older and t.value == AUTO and here and by_sign then
-                lines[2] = _("The file has a DOI, but Research Mode was turned off before, so it says nothing. Pick Automatic to have it count again.")
+            local lines = { _("Type"), WorkType.about(t.value, t) }
+            if t.older and t.value == AUTO and here and by_sign ~= t.type then
+                lines[2] = _("By its file this is a paper or an academic book, but Research Mode was turned off before, so that does not count. Pick Automatic to have it count again.")
             end
             local shape, _layer, older = BookSettings.resolveXrayType(here, ctx.features)
             if older then
@@ -4674,7 +4709,7 @@ function BookSettings.show(opts)
     -- Seam 2 (2026-08-12) + consolidation P2 (2026-08-16): rows open the SHARED
     -- scope-aware pickers on the book tab (Global one tap away) instead of
     -- hand-rolled book-only locals — the same dialogs as the chip holds and QS
-    -- tiles. Domain and Research share one dialog (showDomainResearch). The
+    -- tiles. The Domain's window has the Type's row (showDomainResearch). The
     -- Chat behavior sub-screen keeps its own copy of this helper for the
     -- tools/web/quick/highlight-context rows.
     local function sharedPicker(show_fn)

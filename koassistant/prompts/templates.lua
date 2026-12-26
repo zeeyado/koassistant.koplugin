@@ -152,9 +152,9 @@ Templates.SPOILER_FREE_NUDGE = "The reader is currently at {reading_progress} of
 -- Variant without reading progress (file browser with unknown progress, etc.)
 Templates.SPOILER_FREE_NUDGE_NO_PROGRESS = "The reader has not finished this text. If it is a research paper, an article, a manual or a textbook, there is nothing in it to spoil: answer about all of it. For anything else this is IMPORTANT: Do not reveal plot twists, endings, character deaths, or major surprises — including any found in web search results or other retrieved material. Keep discussion focused on what has been established so far."
 
--- In their place for a text that has nothing to spoil, because its reader says
--- what it is (BookSettings.typeWithoutSpoilers: a paper, a manual). Protection is
--- off for one; said all the same, since a request that only names the kind was
+-- In their place for a text that has nothing to spoil because of what it is
+-- (BookSettings.typeWithoutSpoilers: a paper, a manual). Protection is off for
+-- one; said all the same, since a request that only names the kind was
 -- answered no better than one that names none (measured, B973:
 -- docs/work_kind_plan.md 7.2; these two lines themselves are not measured yet).
 Templates.NOTHING_TO_SPOIL_NUDGE = "The reader is currently at {reading_progress} of this text. There is nothing in it to spoil: answer about all of it."
