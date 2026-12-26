@@ -19,7 +19,7 @@
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/tour_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/trio_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/tour_phone.webp">
-    <img src="screenshots/readme/trio.webp" alt="Three e-readers: a selected passage is explained in a small popup under it; an underlined name is tapped and its card opens; an Arabic sentence is translated in place">
+    <img src="screenshots/readme/trio.webp" alt="Three e-readers: a selected passage is explained in a small popup under it; an underlined name is tapped, its card opens, then its full entry, the list of characters and the page again; an Arabic sentence is translated in place">
   </picture>
 </p>
 
@@ -194,7 +194,7 @@ Tap a line to see it in action.
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-who-is-this_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-who-is-this_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-who-is-this_phone.webp">
-    <img src="screenshots/readme/how-who-is-this.webp" alt="An underlined name is tapped: its card opens, then its full entry, then the people it is connected to">
+    <img src="screenshots/readme/how-who-is-this.webp" alt="An underlined name is tapped: its card opens, then its full entry; the way back leads through the list of characters and the X-Ray's menu to the page">
   </picture>
   <br>
   <sub>In the wiki: <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray">Using X-Ray</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray#marks-and-cards-while-you-read">Marks and cards while reading</a></sub>
