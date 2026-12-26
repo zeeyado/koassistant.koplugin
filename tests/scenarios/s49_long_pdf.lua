@@ -31,7 +31,9 @@ local time = require("ui/time")
 local UIManager = S.UIManager
 S.allowForks()
 
-S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic },
+-- (no names underlined on the pages: their look after each turn would find every name before the Mentions are asked for,
+-- and settle() runs at once what a reader's page turns never wait for; s73_underlined_names_on_a_pdf has them)
+S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic }, xray_marking = false,
     enable_emoji_icons = false, enable_emoji_panel_icons = false, enable_data_access_indicators = false,
     enable_web_search = false, enable_book_tools = false, quick_answer_default = false, spoiler_free_chat = false })
 
