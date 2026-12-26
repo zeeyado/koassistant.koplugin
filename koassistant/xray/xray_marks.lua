@@ -763,6 +763,33 @@ local function laidOutAnew(doc, page)
   end
 end
 
+-- KOReader gives a printed word and the marks printed at it ("Edgar?”") one
+-- box, and the line belongs under the name alone, as in an EPUB. What the
+-- marks take of that box is told by their number: a stop, a comma or a bracket
+-- is about half as wide as a letter, another mark as wide as one (measured on
+-- the letters' own places in 87 PDFs: nine of ten lines end within a tenth of
+-- their height of where the name does).
+local NARROW, NARROW_MARKS = 0.55, {}
+for mark in (". , : ; ! ' | ( ) [ ] \u{2018} \u{2019} \u{060C} \u{061B}"):gmatch("%S+") do NARROW_MARKS[mark] = true end
+local function breadth(text)
+  local sum = 0
+  for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do sum = sum + (NARROW_MARKS[ch] and NARROW or 1) end
+  return sum
+end
+--- @param first boolean the name begins in this word (what stands before it is none of it)
+--- @param last boolean it ends in it
+--- @return number, number the shares of the word's box left and right of the name
+local function besideName(word, first, last)
+  local name = require("koassistant.xray.xray_parser").trimEdgePunctuation(word)
+  local from, to = word:find(name, 1, true)
+  if name == "" or not from then return 0, 0 end
+  local whole = breadth(word)
+  local before = first and breadth(word:sub(1, from - 1)) / whole or 0
+  local behind = last and breadth(word:sub(to + 1)) / whole or 0
+  if require("koassistant.ui.bidi").hasRTL(word) then return behind, before end
+  return before, behind
+end
+
 -- One page of a PDF or a DjVu, in its own measures (those of its new layout
 -- where KOReader lays its text out anew): a rectangle for each line the words
 -- of a name stand on.
@@ -782,7 +809,9 @@ local function fixedMarks(state, ui, pageno, stamp, dbg)
     local lines = {}
     for q = first, last do
       local w = pieces[q].word
-      local box = { x = w.x0, y = w.y0, w = w.x1 - w.x0, h = w.y1 - w.y0 }
+      local before, behind = besideName(w.word, q == first, q == last)
+      local wide = w.x1 - w.x0
+      local box = { x = w.x0 + before * wide, y = w.y0, w = (1 - before - behind) * wide, h = w.y1 - w.y0 }
       if placed then box = placed(box) end
       local line = lines[#lines]
       if box and line and math.abs(line.y + line.h / 2 - box.y - box.h / 2) < math.max(line.h, box.h) / 2 then

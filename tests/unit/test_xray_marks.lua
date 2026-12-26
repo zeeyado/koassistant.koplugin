@@ -9,6 +9,7 @@
 --   * the page after the ones in view is looked at next, so that a turn to it brings its lines along
 --   * what is printed over the pages is no name's place once the name index knows it
 --   * after a change the old lines stay until the new ones are there
+--   * a line stands under the name, not under the comma or the quote printed at it
 --   * a DjVu's line stands under the word's box; a text laid out anew has its own places
 --
 -- The rules that decide which names count (capitals, longer names, density) are one function for both
@@ -72,6 +73,10 @@ local TEXT = {
     [2] = { "the name of Theo-", "dora Lint twice" },
     [3] = { "nobody at all" },
     [4] = { "Mara Quill and Quill" },
+    [11] = { "\226\128\156Quill?\226\128\157 (he)" },
+    [12] = { "so (Mara", "Quill), he" },
+    [13] = { "\194\171\216\179\216\167\216\177\216\169\194\187\216\140 he" }, -- Sara, in Arabic, in quotes, a comma behind them
+    [14] = { "on Theo-", "dora Lint. so" },
 }
 local function book(fields)
     local pages = {}
@@ -125,7 +130,8 @@ local function viewOf(ui)
 end
 
 local XRAY = { type = "fiction", characters = {
-    { name = "Mara Quill", aliases = { "Quill" }, description = "d" }, { name = "Theodora Lint", description = "d" } },
+    { name = "Mara Quill", aliases = { "Quill" }, description = "d" }, { name = "Theodora Lint", description = "d" },
+    { name = "\216\179\216\167\216\177\216\169", description = "d" } },
     locations = {}, themes = {}, lexicon = {}, timeline = {} }
 -- A book opened with this X-Ray and these settings: what the test does with it afterwards
 local function open(features, fields)
@@ -224,6 +230,27 @@ TestRunner:test("a name over a line's end has a line under each part", function(
     o.turn(2) o.wait()
     -- "Theo-" ends its line, "dora Lint" begins the next (its head names Mara Quill)
     eq(o.paint(), "16-112@" .. foot(0) .. " 108-156@" .. foot(1) .. " 0-86@" .. foot(2))
+end)
+
+TestRunner:test("what is printed at a name is not underlined with it: a comma, a bracket, a quote", function()
+    local o = open({ xray_marking_density = "all" })
+    local function under(page, x, line)
+        if o.view.state.page ~= page then o.turn(page) o.wait() end
+        local _name, box = o.tap(x, line * 24 + 24 + 7)
+        return box and box.x .. "+" .. box.w
+    end
+    -- a quote, five letters, a question mark, a quote: the name is the letters 2 to 6 of 8, 5 wide each
+    eq(under(11, 30, 1), "10+50")
+    -- "(Mara" ends a line, 25 wide from 13 on; "Quill)," begins the next, 35 wide: a bracket and a comma
+    -- count as 0.55 of a letter
+    eq(under(12, 40, 1), "32+44")
+    eq(under(12, 20, 2), "0+58")
+    -- from right to left what follows the name stands at its left (a quote and a comma), what goes
+    -- before it at its right (a quote)
+    eq(under(13, 30, 1), "16+43")
+    -- the hyphen of a name the print broke stands inside the name
+    eq(under(14, 40, 1), "26+50")
+    eq(under(14, 20, 2), "0+90")
 end)
 
 TestRunner:test("a turn back to a page that is known: its lines come with the page", function()
