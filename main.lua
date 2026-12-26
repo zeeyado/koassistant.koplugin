@@ -1455,6 +1455,8 @@ function AskGPT:initSettings()
       _old_text_limits_migrated = true,
       -- Simplify among the Minimal Popup's actions (B301), the same way
       _minimal_popup_simplify_migrated = true,
+      -- Text Search's new default, on (B1073), the same way
+      _text_search_on_migrated = true,
       -- No wizard has run here yet: the welcome comes also where a key stands
       -- in apikeys.lua already (SetupWizard.faceFor; its last step clears it)
       _wizard_new_install = true,

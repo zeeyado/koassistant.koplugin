@@ -2476,6 +2476,35 @@ function ModelConstraints.canLookUpWhileAnswering(provider, model, web)
         or ModelConstraints.supportsCapability(provider, model, "responses_web_search")
 end
 
+--- What a model must take at once for the search of the text to be on by itself, in tokens:
+--- some 2,000 are the search's own words, then come the chat, what a few lookups find, and
+--- the answer.
+ModelConstraints.LOOKUP_ROOM = 16384
+
+--- The room a model has on a server the reader runs: Ollama, or one of theirs that takes no
+--- key (LM Studio, llama.cpp). Such a server gives a model the window it is set to, left
+--- alone often 4,096 tokens, and cuts or refuses what is longer. A hosted model's window is
+--- its provider's, and large (_context_windows); so is that of Ollama's cloud models.
+--- @param provider string|nil
+--- @param model string|nil the id the request is sent with (dispatchModel)
+--- @param features table|nil
+--- @return boolean own  whether the model runs on such a server
+--- @return number|nil tokens  its window, where that is known
+function ModelConstraints.ownServerRoom(provider, model, features)
+    if provider == "ollama" then
+        if type(model) == "string" and model:find("[:%-]cloud$") then return false end
+        return true, require("koassistant.api.ollama").knownWindow(model, features)
+    end
+    for _idx, server in ipairs(features and features.custom_providers or {}) do
+        if server.id == provider then
+            if server.api_key_required ~= false then return false end
+            local stated = ModelOverrides.stated(provider, model)
+            return true, stated and tonumber(stated.context) or nil
+        end
+    end
+    return false
+end
+
 --- Web search effort dial (report 3(a), 2026-07-12): one 3-level setting mapped to
 --- provider-specific wire params by each request builder — Anthropic max_uses
 --- (2/5/10), Perplexity + OpenAI Responses search_context_size (low/–/high;

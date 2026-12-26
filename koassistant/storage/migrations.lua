@@ -622,6 +622,24 @@ function Migrations.run(features)
     needs_save = true
   end
 
+  -- ONE-TIME migration (B1073; the maintainer, 2026-12-25): Text Search became
+  -- on by default (Constants.TEXT_SEARCH_DEFAULT; the AI decides at each message
+  -- whether it looks something up). A stored "off" is cleared so those installs
+  -- follow the new default too: the two tools steps above wrote one for every
+  -- reader who had never touched the switch, and a settings reset wrote the
+  -- schema default into the file, so it says nothing about a choice. The stamp
+  -- means that turning it off afterwards sticks. A stored "on" is the reader's
+  -- own and stays (it searches where that costs a request of its own, too:
+  -- BookToolRunner.defaultOn); so does a book's, a group's and a folder's value.
+  if not features._text_search_on_migrated then
+    if features.enable_book_tools == false then
+      features.enable_book_tools = nil
+      logger.info("KOAssistant: Text Search moved to its new default, on")
+    end
+    features._text_search_on_migrated = true
+    needs_save = true
+  end
+
   return needs_save
 end
 

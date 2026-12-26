@@ -1259,20 +1259,25 @@ end
 --- open book or for all of them; where nobody picked anything, what it ships as. As shipped
 --- it is on only where the search is part of the answer (oneConversation): in two steps
 --- every message would pay one more request, those that need nothing from the text too, and
---- that is the reader's to choose.
+--- that is the reader's to choose. And not on a server of the reader's own whose window for
+--- the model is small or not known (ModelConstraints.ownServerRoom).
 --- @param opts table|nil oneConversation's
 --- @return boolean on
 --- @return string|nil held  it ships as On and is off here for a reason of ours: "web" (in two
----   steps for the web search alone), "model" (in two steps whatever is on) or "refused" (the
----   provider lately refused a message for its tools, as it seems)
+---   steps for the web search alone), "model" (in two steps whatever is on), "room" (the
+---   window) or "refused" (the provider lately refused a message for its tools, as it seems)
 function BookToolRunner.defaultOn(config, ui, opts)
     config = config or {}
     local on, chosen = BookSettings.resolveBookTools(ui and ui.doc_settings, config.features)
     local held
     if on and not chosen then
         local refused = refused_with_tools[modelKey(config)]
+        local own_server, room = ModelConstraints.ownServerRoom(config.provider or config.default_provider,
+            ModelConstraints.dispatchModel(config), config.features)
         if refused and BookToolRunner._now() - refused < REFUSED_SECONDS then
             held = "refused"
+        elseif own_server and (room or 0) < ModelConstraints.LOOKUP_ROOM then
+            held = "room"
         elseif not BookToolRunner.oneConversation(config, opts) then
             held = BookToolRunner.oneConversation(config, { web = false, data = opts and opts.data }) and "web" or "model"
         end
@@ -1330,7 +1335,7 @@ end
 ---   eligible, reason = sessionEligible's (a text on Ask is offered),
 ---   on = whether the message searches the text,
 ---   by_quick = Quick turned it off (QuickPreset.shown),
----   held = nil | "web" | "model" | "refused": off for a reason of ours (defaultOn),
+---   held = nil | "web" | "model" | "room" | "refused": off for a reason of ours (defaultOn),
 ---   asks_first = the text is asked for before the message is sent (asksFirst) }
 function BookToolRunner.inNextMessage(to, ui, has)
     local QuickPreset = require("koassistant.request.quick_preset")
@@ -1386,6 +1391,8 @@ function BookToolRunner.heldNote(held)
         return _("Text is off because Web is on: with this model, searching both takes one more request for every message. A tap on Text turns it on anyway.")
     elseif held == "model" then
         return _("Text is off here: with this model, it takes one more request for every message. A tap on Text turns it on anyway.")
+    elseif held == "room" then
+        return _("Text is off here: your own server may give the model too small a context window for it (it needs 16K or more). A tap on Text turns it on anyway.")
     elseif held == "refused" then
         return _("Text is off for now: the provider refused a message that could search, and answered it without. A tap on Text turns it on anyway.")
     end
@@ -1525,18 +1532,21 @@ BookToolRunner.wholeTextLimit = wholeTextLimit  -- exposed for unit tests
 
 -- What the model is known to take (B402), for the text plus the rest of the prompt: the
 -- per-minute plan or context window this session has learned (the dispatch path's own
--- RateLimits condition) and the curated context window. A text that would not fit is
--- searched instead of sent to be refused.
+-- RateLimits condition), the curated context window, and the one a server of the reader's
+-- own is known to give, less what the answer needs. A text that would not fit is searched
+-- instead of sent to be refused.
+local ANSWER_ROOM = 4096  -- tokens (what ollama.lua adds to a prompt when it asks for a window)
 local function wholeTextFitsModel(config, messages)
     local RateLimits = require("koassistant.request.rate_limits")
     local provider = config.provider or config.default_provider
     local model = ModelConstraints.dispatchModel(config)
     local base = RateLimits.promptChars(config.system and config.system.text, messages)
+    local _own, room = ModelConstraints.ownServerRoom(provider, model, config.features)
     return function(text_chars)
         local chars = base + text_chars
         if RateLimits.promptExceedsPlan(provider, model, chars) then return false end
         if ModelConstraints.checkContextWindow(provider, model, chars) then return false end
-        return true
+        return not room or chars / RateLimits.BYTES_PER_TOKEN + ANSWER_ROOM <= room
     end
 end
 BookToolRunner.wholeTextFitsModel = wholeTextFitsModel  -- exposed for unit tests

@@ -178,7 +178,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_privacy_ask_migrated", "_stream_autoscroll_off_migrated",
         "_minimal_popup_always_migrated", "_highlight_context_sentence_migrated",
         "_koa_mark_same_name_migrated", "_old_text_limits_migrated",
-        "_minimal_popup_simplify_migrated",
+        "_minimal_popup_simplify_migrated", "_text_search_on_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -214,11 +214,12 @@ TestRunner:test("legacy auto-X-Ray master ON -> one-way grant recorded, master O
     TestRunner:assertEqual(f.xray_auto_update, false, "master must switch off (new all-books meaning stays opt-in)")
 end)
 
-TestRunner:test("enable_tool_workflows=false -> chains to enable_book_tools=false, old keys removed", function()
-    -- Two-hop chain in one launch: old bool -> posture "manual" -> binary false
+TestRunner:test("enable_tool_workflows=false -> chains to off, which the new default clears; old keys removed", function()
+    -- Three hops in one launch: old bool -> posture "manual" -> binary false -> nothing
+    -- stored, so what it ships as holds (B1073)
     local f = v020Fixture()
     Migrations.run(f)
-    TestRunner:assertEqual(f.enable_book_tools, false, "behavior-preserving off (chip starts off)")
+    TestRunner:assertEqual(f.enable_book_tools, nil, "nobody picked it: the old default, written down by the chain")
     TestRunner:assertEqual(f.tools_posture, nil, "intermediate posture key consumed")
     TestRunner:assertEqual(f.enable_tool_workflows, nil, "old bool removed")
 end)
@@ -233,7 +234,8 @@ end)
 
 TestRunner:test("binary collapse maps every posture; nil stays nil (schema default true reachable)", function()
     for posture, expect in pairs({ auto = true, manual = false, off = false }) do
-        local f = { _tools_posture_migrated = true, tools_posture = posture }
+        -- (this hop alone: the one after it clears an off)
+        local f = { _tools_posture_migrated = true, tools_posture = posture, _text_search_on_migrated = true }
         Migrations.run(f)
         TestRunner:assertEqual(f.enable_book_tools, expect, "posture " .. posture)
         TestRunner:assertEqual(f.tools_posture, nil, "posture key consumed for " .. posture)
@@ -906,6 +908,81 @@ TestRunner:test("every action that joined the popup's defaults after v0.26 has s
     end
     TestRunner:assertTrue(source("main.lua"):find("_minimal_popup_simplify_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
     TestRunner:assertTrue(source("koassistant/storage/storage_registry.lua"):find('"_minimal_popup_simplify_migrated"', 1, true) ~= nil, "registered")
+end)
+
+TestRunner:suite("Text Search's new default, on (B1073)")
+
+-- A file of v0.21 to v0.26: the switch came with the two steps before it, so whoever has the
+-- one has the stamps of the others
+local function before(value)
+    return { enable_book_tools = value, _tools_posture_migrated = true, _tools_binary_migrated = true,
+        _privacy_ask_migrated = true }
+end
+
+TestRunner:test("a stored off is cleared once; turned off again afterwards, it stays off", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local f = before(false)
+    local on, chosen = BookSettings.resolveBookTools(nil, f)
+    TestRunner:assertEqual(on, false, "the control: before the step it is off")
+    TestRunner:assertEqual(chosen, true, "as if somebody had picked that")
+    TestRunner:assertTrue(Migrations.run(f), "a change")
+    TestRunner:assertEqual(f.enable_book_tools, nil, "the old default leaves the file")
+    TestRunner:assertEqual(f._text_search_on_migrated, true, "stamped")
+    on, chosen = BookSettings.resolveBookTools(nil, f)
+    TestRunner:assertEqual(on, true, "so what it ships as holds")
+    TestRunner:assertEqual(chosen, false, "and it is nobody's pick: on where it costs no request of its own")
+    f.enable_book_tools = false   -- the reader turns it off
+    Migrations.run(f)
+    TestRunner:assertEqual(f.enable_book_tools, false, "their own off is kept")
+end)
+
+TestRunner:test("a stored on is the reader's own; an unset one is left unset; a book keeps its own value", function()
+    local f = before(true)
+    Migrations.run(f)
+    TestRunner:assertEqual(f.enable_book_tools, true, "picked: on in two steps too")
+    TestRunner:assertEqual(f._text_search_on_migrated, true, "stamped all the same")
+    f = before(nil)
+    Migrations.run(f)
+    TestRunner:assertEqual(f.enable_book_tools, nil, "nothing written")
+    TestRunner:assertEqual(f._text_search_on_migrated, true)
+    -- (a book's own off was only ever somebody's pick for that book: no step touches it)
+    local BookSettings = require("koassistant.books.book_settings")
+    local book = { readSetting = function(_self, key) if key == BookSettings.KEY_TOOLS then return false end end }
+    TestRunner:assertEqual(BookSettings.resolveBookTools(book, f), false)
+end)
+
+TestRunner:test("a settings reset leaves it as it ships: the default is not written down as somebody's pick", function()
+    local Schema = require("koassistant.ui.settings_schema")
+    local BookSettings = require("koassistant.books.book_settings")
+    for _idx, value in ipairs({ true, false }) do
+        local fresh = Schema.applyDefaults({ enable_book_tools = value, tool_whole_text = "large" }, {})
+        TestRunner:assertEqual(fresh.enable_book_tools, nil, "not in the file")
+        TestRunner:assertEqual(fresh.tool_whole_text, true, "(the row beside it is written as ever)")
+        local on, chosen = BookSettings.resolveBookTools(nil, fresh)
+        TestRunner:assertEqual(on, true)
+        TestRunner:assertEqual(chosen, false)
+    end
+    -- the only switch of that kind: every other default is written as before
+    local defaults, unset = Schema.getDefaults()
+    local left = {}
+    for key in pairs(unset) do left[#left + 1] = key end
+    TestRunner:assertEqual(table.concat(left, " "), "features.enable_book_tools")
+    TestRunner:assertEqual(defaults["features.enable_book_tools"], true, "the settings screen still knows it")
+end)
+
+TestRunner:test("what it ships as is written once; the fresh install and the registry carry the stamp", function()
+    local function source(path)
+        local fh = assert(io.open(path, "r"))
+        local text = fh:read("*a")
+        fh:close()
+        return text
+    end
+    local Constants = require("koassistant.core.constants")
+    TestRunner:assertEqual(Constants.TEXT_SEARCH_DEFAULT, true)
+    TestRunner:assertTrue(source("koassistant/ui/settings_schema.lua"):find("default = Constants.TEXT_SEARCH_DEFAULT,", 1, true) ~= nil,
+        "the settings screen reads the same value")
+    TestRunner:assertTrue(source("main.lua"):find("_text_search_on_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
+    TestRunner:assertTrue(source("koassistant/storage/storage_registry.lua"):find('"_text_search_on_migrated"', 1, true) ~= nil, "registered")
 end)
 
 return TestRunner:summary()

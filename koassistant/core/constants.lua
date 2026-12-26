@@ -530,7 +530,7 @@ Constants.DEFAULT_HIGHLIGHT_CONTEXT_MODE = "sentence"
 -- (BookSettings.resolveBookTools), which also says that nobody picked it: on
 -- as shipped it runs only where it is part of the answer
 -- (BookToolRunner.defaultOn). The settings schema's default is this one too.
-Constants.TEXT_SEARCH_DEFAULT = false
+Constants.TEXT_SEARCH_DEFAULT = true
 
 --- The Content Filter setting (Settings → Advanced → Provider Settings, and a
 --- door under Image Generation): whether a request asks its provider for the

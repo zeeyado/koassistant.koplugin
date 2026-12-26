@@ -85,6 +85,28 @@ TestRunner:test("system text counts toward the bucket", function()
     TestRunner:eq(r.body.options.num_ctx, 16384, "system message is part of the prompt")
 end)
 
+TestRunner:test("the tools a request declares count toward the bucket", function()
+    -- 8000 chars alone: 6763 -> 8192; with 8000 more of tools: 9430 -> 16384
+    local message = { { role = "user", content = string.rep("a", 8000) } }
+    local tools = { mode = "AUTO", specs = { { name = "search_text", description = string.rep("d", 8000), parameters = { type = "object" } } } }
+    local features = { ollama_num_ctx = 65536 }
+    TestRunner:eq(build(message, { features = features }).body.options.num_ctx, 8192, "the message alone")
+    local with = build(message, { features = features, tools = tools }).body
+    TestRunner:eq(#with.tools, 1, "the tool is declared")
+    TestRunner:eq(with.options.num_ctx, 16384, "with the tool's words")
+end)
+
+TestRunner:test("the window known without asking: the reader's limit, else what was seen", function()
+    local seen = OllamaHandler.observed_context
+    OllamaHandler.observed_context = { ["llama3.2"] = 4096 }
+    TestRunner:eq(OllamaHandler.knownWindow("llama3.2", { ollama_num_ctx = 32768 }), 32768, "the limit")
+    TestRunner:eq(OllamaHandler.knownWindow("llama3.2", { ollama_num_ctx = 4096 }), 4096, "one below the floor is no limit: seen")
+    TestRunner:eq(OllamaHandler.knownWindow("llama3.2", nil), 4096, "seen")
+    TestRunner:eq(OllamaHandler.knownWindow("qwen3", {}), nil, "not known")
+    TestRunner:eq(OllamaHandler.knownWindow(nil, {}), nil, "no model")
+    OllamaHandler.observed_context = seen
+end)
+
 -- The pre-send warning: knowing a prompt will be cut is only useful BEFORE the
 -- request goes out, because a truncated whole-book prompt on a local model
 -- streams for minutes (device 2026-08-20).

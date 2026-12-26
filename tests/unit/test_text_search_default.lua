@@ -88,6 +88,49 @@ TestRunner:test("on where it costs no request of its own, and what holds it back
     }, function(case) return BookToolRunner.defaultOn(case[2], reader()) end)
 end)
 
+-- A server of the reader's own that takes no key, and what its model list says of a window
+local HOME = { custom_providers = { { id = "custom_home", api_key_required = false }, { id = "custom_shop" } } }
+local function listStates(window)
+    ModelOverrides._setDerivedForTests(window and { custom_home = { m = { stated = { context = window } } } } or false)
+end
+
+TestRunner:test("on a server of the reader's own only where it is known to give the model enough room", function()
+    local Ollama = require("koassistant.api.ollama")
+    local seen = Ollama.observed_context
+    local LLAMA = "ollama/llama3.1:8b"
+    each({
+        { "Ollama, whose window nobody knows yet", to(LLAMA), want = { false, "room" } },
+        { "with the web on too", to(LLAMA, true), want = { false, "room" } },
+        { "Context window at 8K", to(LLAMA, false, { ollama_num_ctx = 8192 }), want = { false, "room" } },
+        { "at 16K", to(LLAMA, false, { ollama_num_ctx = 16384 }), want = { true, "nil" } },
+        { "seen to give it 4K", to(LLAMA), sees = 4096, want = { false, "room" } },
+        { "seen to give it 32K", to(LLAMA), sees = 32768, want = { true, "nil" } },
+        { "a model of Ollama's cloud", to("ollama/gpt-oss:120b-cloud"), want = { true, "nil" } },
+        { "one named by that alone", to("ollama/glm-4.6:cloud"), want = { true, "nil" } },
+        { "On picked by the reader", to(LLAMA, false, { enable_book_tools = true }), want = { true, "nil" } },
+        { "another server without a key", to("custom_home/m", false, HOME), want = { false, "room" } },
+        { "whose list states 8K", to("custom_home/m", false, HOME), states = 8192, want = { false, "room" } },
+        { "whose list states 32K", to("custom_home/m", false, HOME), states = 32768, want = { true, "nil" } },
+        { "one that takes a key is somebody's service", to("custom_shop/m", false, HOME), want = { true, "nil" } },
+    }, function(case)
+        Ollama.observed_context = { ["llama3.1:8b"] = case.sees }
+        listStates(case.states)
+        return BookToolRunner.defaultOn(case[2], reader())
+    end)
+    Ollama.observed_context = seen
+    listStates()
+end)
+
+TestRunner:test("what goes there is held to a window that is known, less the room its answer needs", function()
+    local function fits(chars, window)
+        return BookToolRunner.wholeTextFitsModel(to("ollama/llama3.1:8b", false, { ollama_num_ctx = window }), {})(chars)
+    end
+    TestRunner:assertTrue(fits(12000, 8192))
+    TestRunner:assertFalse(fits(13000, 8192))
+    TestRunner:assertTrue(fits(13000, 16384))
+    TestRunner:assertTrue(fits(1000000, nil), "not known: no claim (the handler asks the server, and tells the reader)")
+end)
+
 TestRunner:test("On picked by the reader is on everywhere, Off nowhere", function()
     each({
         { "for all books", to(KIMI, true, { enable_book_tools = true }), reader(), want = { true, "nil" } },
@@ -171,6 +214,8 @@ TestRunner:test("its long press says what holds it back, and a tap on Web what t
     TestRunner:assertTrue(BookToolRunner.heldNote("web"):find("because Web is on", 1, true) ~= nil)
     TestRunner:assertTrue(BookToolRunner.heldNote("model"):find("one more request", 1, true) ~= nil)
     TestRunner:assertTrue(BookToolRunner.heldNote("refused"):find("the provider refused", 1, true) ~= nil)
+    TestRunner:assertTrue(BookToolRunner.heldNote("room"):find("16K", 1, true) ~= nil)
+    TestRunner:assertEqual(require("koassistant.request.model_constraints").LOOKUP_ROOM, 16 * 1024, "the number it names")
     TestRunner:assertEqual(BookToolRunner.heldNote(nil), nil)
     local without, with = button(DEEPSEEK, { web = false }), button(DEEPSEEK, { web = true })
     TestRunner:assertTrue(BookToolRunner.offForWeb(without, with) ~= nil)

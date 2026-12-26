@@ -101,7 +101,7 @@ Best for questions about current events, recent developments, fact-checking and 
 
 ## Text Search
 
-With Text Search on, **the AI can search the text you are reading and read what it needs**: it looks for words, reads the pages around them and checks the table of contents, then answers with real page references. (It is no search box for you: KOReader has its own. Here the AI does the searching.)
+**The AI can search the text you are reading and read what it needs**: it looks for words, reads the pages around them and checks the table of contents, then answers with real page references. It is [on as shipped](#turning-text-search-on-or-off), and you are asked before anything of the text goes out. (It is no search box for you: KOReader has its own. Here the AI does the searching.)
 
 - **Where it works:** in chats about the open book, replies included. The actions that can search (Explain in Context, Analyze in Context, and any you gave their popup) offer it [there](#search-the-text-as-an-actions-source), whether it is on or off. It can also look up [a scene for a picture](Image-Generation#a-scene-from-the-book). The other actions are sent the text they need.
 - **When it helps:** when the answer stands somewhere else in the text. Who was this again? Where was that said? What does this passage go back to? When you know the part it stands in, or want all of it read, send the text yourself: with the [Scope chip](Contexts-and-Chat#session-controls-chips), or in a reply with [Attach → Book text…](Chat-Windows#replying).
@@ -111,16 +111,25 @@ With Text Search on, **the AI can search the text you are reading and read what 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/smart_retrieval_source.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/smart_retrieval_source.png" width="360" alt="Explain in Context's popup: Search the text chosen as the source"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-### Turning Text Search on
+### Turning Text Search on or off
 
-- **For all chats:** **Settings → Advanced → Text Search → Enable Text Search** (off as shipped), or the **Text Search** tile in Quick Settings.
+It is on as shipped, and the AI decides at each message, your replies included, whether it needs something from the text. A message that needs nothing from it is answered at once, in one request. That request is some 1,500 to 2,000 tokens longer than with the search off, because it says what can be searched: about 0.02 cents with Claude Haiku 5.5 and 0.8 cents with Claude Opus 5.6, and much less for the later messages of a chat where the provider caches prompts. A question it looks something up for takes three or four requests, which matters on a free key that allows only so many a day ([free tiers](Providers-and-Models#free-tiers)).
+
+- **For all chats:** **Settings → Advanced → Text Search → Enable Text Search**, or the **Text Search** tile in Quick Settings.
 - **For one chat:** the **Text** chip in the input window's toolbar and in the Reply box (**Text ON** or **Text OFF**; a 🔍 with emoji icons on). It is there in every chat about the open book, and a tap turns the search on or off for that chat.
 - **For one book:** a long press on the chip or on the tile opens a window with **For this book** and **Global**. It has the search depth and the size of texts read whole as well, and **All Settings…** opens the settings screen. The same values are in Book Settings → Chat behavior.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/text_search_picker.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/text_search_picker.png" width="360" alt="A long press on Text Search: what it is, For this book or Global, how much it may look up, the size of texts read whole, All Settings…"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-A chat follows these settings, a book's own value before the global one, until you tap its chip; from then on the chip decides for that chat. On means that the AI may look things up. It decides at each message, your replies included, and one that needs nothing from the text starts no lookup.
+A chat follows these settings, a book's own value before the global one, until you tap its chip; from then on the chip decides for that chat.
+
+**Where it stays off until you turn it on yourself:**
+
+- **With Kimi and the Qwen provider, and with most providers while web search is on.** The search is a step of its own there, [before the answer](#the-search-in-detail), and every message would take one more request, needed or not.
+- **On a server of your own** (Ollama, LM Studio and the like), unless it is known to give the model a context window of 16K or more. Many give it 4K when nothing else is set (Ollama does on a computer with less than 24 GB of graphics memory), which the search and what it finds would not fit in. With Ollama, set [Context window](Providers-and-Models#ollama) to **Fit to request, max 16K** or more, and the search is on by itself; Ollama's cloud models have it on anyway.
+
+The chip of a chat then reads **Text OFF**, and a long press on it says why. A tap turns it on for that chat. To have it on there in every chat, tap **On** in that window, even where it is marked already.
 
 ### Search the text as an action's source
 

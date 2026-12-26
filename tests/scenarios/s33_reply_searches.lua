@@ -7,7 +7,8 @@ search and never have a second one. And a default changed by a long press there
 changed new chats alone. Walked here with the reader's own taps, in the window
 a chat was made in and in the same chat opened again from the history; every
 request is read as it would go out, and the model (this script) reads a page
-before it answers wherever it is handed the search:
+before it answers wherever it is handed the search (the chat is begun with the
+search, on as shipped, turned off):
 
 - on Ask the button is a button: ON, and the reply goes out at once, with the
   search at hand and nothing of the book in it; when the model wants to look
@@ -166,9 +167,11 @@ end
 
 S.plugin:onKOAssistantBookChat()
 S.settle()
+S.check(button("Text") == "Text ON", "as shipped a book chat has the search: " .. tostring(button("Text")))
+S.tap("Text ON", box())
 type_("Who keeps the lamp?")
 local n, searched = send()
-S.check(n == 1 and not searched, "a book chat begins with no search")
+S.check(n == 1 and not searched, "turned off, the chat begins with no search")
 viewer = function() return _G.ActiveChatViewer end
 walk("a chat", "chat")
 local id = viewer().original_history.chat_id
@@ -205,9 +208,13 @@ S.tap("Web OFF", box())
 S.hold("Web ON")
 S.tap("Close", S.top())
 S.check(button("Web") == "Web ON", "a look at Web's default leaves the chat's own tap: " .. tostring(button("Web")))
+S.hold("Text ON")
+S.tap("○ Off")
+S.check(button("Text") == "Text OFF" and S.plugin.settings:readSetting("features").enable_book_tools == false,
+    "Text's default turned off for all books: the button follows: " .. tostring(button("Text")))
 S.hold("Text OFF")
 S.tap("○ On")
-S.check(button("Text") == "Text ON", "Text's default turned on for all books: the button follows: " .. tostring(button("Text")))
+S.check(button("Text") == "Text ON", "turned on again: the button follows: " .. tostring(button("Text")))
 S.check(S.plugin.settings:readSetting("features").enable_book_tools == true, "and it is the default of new chats")
 S.hold("Web ON")
 S.tap("● Off")

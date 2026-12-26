@@ -336,13 +336,15 @@ TestRunner:test("shouldUse skips when _xray_chat_active is set", function()
         "x-ray chat session must skip book tools")
 end)
 
-TestRunner:test("shouldUse follows the tools posture when no session choice exists", function()
+TestRunner:test("shouldUse follows the settings when no session choice exists", function()
     local cfg = {
         provider = "gemini",
         features = { is_book_context = true, enable_book_text_extraction = true },
     }
-    TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi()),
-        "untouched default (off since the 2026-08-17 flip) does not activate tools")
+    TestRunner:assertTrue(BookToolRunner.shouldUse(cfg, makeUi()),
+        "untouched: as it ships, on (B1073; where that holds: test_text_search_default)")
+    cfg.features.enable_book_tools = false
+    TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi()), "turned off for all books")
     cfg.features.enable_book_tools = true
     TestRunner:assertTrue(BookToolRunner.shouldUse(cfg, makeUi()),
         "explicit global on activates tools when consent+capability hold")
@@ -1541,7 +1543,8 @@ TestRunner:test("isOn: the chat's own On or Off, else the open book's default", 
     TestRunner:assertFalse(on({ enable_book_tools = true }, ds(false)), "the book's own value")
     TestRunner:assertTrue(on({ _tools_active = true }, ds(false)), "the chat's")
     TestRunner:assertFalse(on({ enable_book_tools = true, _tools_active = false }, nil))
-    TestRunner:assertFalse(BookToolRunner.isOn(nil, nil))
+    TestRunner:assertEqual(BookToolRunner.isOn(nil, nil), require("koassistant.core.constants").TEXT_SEARCH_DEFAULT,
+        "nothing known: what it ships as")
 end)
 
 TestRunner:test("isOn: an action whose request looks things up itself, whatever the switches say", function()
@@ -2273,8 +2276,10 @@ TestRunner:test("queryWith: a request that does not search says nothing of searc
     local SYSTEM = "Be brief.\n\n" .. Templates.WEB_SEARCH_PROSE_NUDGE
     local ASKED = "Who is she? " .. Templates.HALLUCINATION_NUDGE_WEB
     local function send(provider, model, web, features)
+        features = features or {}
+        features.enable_book_tools = false   -- (the web alone: a request that searches the text has words of its own)
         local cfg = { provider = provider, model = model, enable_web_search = web, api_params = {},
-            system = { text = SYSTEM, one = 1 }, features = features or {} }
+            system = { text = SYSTEM, one = 1 }, features = features }
         local messages = { { role = "user", content = ASKED }, { role = "assistant", content = "A letter writer." },
             { role = "user", content = "And he?" } }
         local sent

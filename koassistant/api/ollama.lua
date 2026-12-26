@@ -55,6 +55,16 @@ local CHARS_PER_TOKEN = 4.4
 OllamaHandler.observed_context = {}
 OllamaHandler.probed = {}   -- models the server has already been asked about
 
+--- The window a model's requests get, where that is known without asking the server: the
+--- most the reader's Context window lets a request ask for, else what the server was seen
+--- to give this session.
+--- @return number|nil tokens
+function OllamaHandler.knownWindow(model, features)
+    local ceiling = (features or {}).ollama_num_ctx
+    if type(ceiling) == "number" and ceiling >= NUM_CTX_FLOOR then return ceiling end
+    return model and OllamaHandler.observed_context[model] or nil
+end
+
 function OllamaHandler.recordObservedContext(model, tokens)
     if type(model) == "string" and type(tokens) == "number" and tokens > 0 then
         OllamaHandler.observed_context[model] = tokens
@@ -65,8 +75,9 @@ end
 -- 3,000 (Llama's vision models), counted here at 1,500 each.
 local PICTURE_CHARS = 1500 * 4
 
-local function promptChars(messages)
-    local chars = 0
+-- (the tools a request declares take room as its messages do)
+local function promptChars(messages, tools)
+    local chars = tools and #json.encode(tools) or 0
     for _, m in ipairs(messages) do
         if type(m.content) == "string" then
             chars = chars + #m.content
@@ -182,9 +193,9 @@ end
 -- model was last seen to allow, or — for a big request in the default mode,
 -- which is exactly where readers meet truncation — what the server says when
 -- asked. Only a request too small to be cut skips the question.
-local function checkTruncation(messages, config, model)
+local function checkTruncation(request_body, config, model)
     local features = config and config.features or {}
-    local chars = promptChars(messages)
+    local chars = promptChars(request_body.messages, request_body.tools)
     local bucket = contextBucket(chars, features)
     local est_tokens = math.ceil(chars / CHARS_PER_TOKEN)
     local window = bucket or OllamaHandler.observed_context[model]
@@ -312,7 +323,7 @@ function OllamaHandler:buildRequestBody(message_history, config)
     request_body.options = {
         temperature = api_params.temperature or default_params.temperature or 0.7,
         num_ctx = api_params.num_ctx
-            or contextBucket(promptChars(request_body.messages), config.features),
+            or contextBucket(promptChars(request_body.messages, request_body.tools), config.features),
     }
     -- Model parameter constraints (curated + custom_models.lua), on the options keys
     request_body.options = ModelConstraints.apply("ollama", model, request_body.options)
@@ -361,7 +372,7 @@ function OllamaHandler:query(message_history, config)
     request_body.options = {
         temperature = api_params.temperature or default_params.temperature or 0.7,
         num_ctx = api_params.num_ctx
-            or checkTruncation(request_body.messages, config, model),
+            or checkTruncation(request_body, config, model),
     }
     -- Model parameter constraints (curated + custom_models.lua), on the options keys
     request_body.options = ModelConstraints.apply("ollama", model, request_body.options)

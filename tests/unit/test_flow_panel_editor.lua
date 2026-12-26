@@ -300,7 +300,7 @@ TestRunner:test("a setting onto Quick Actions: gear, kind, the list with a tick,
     UIManager:close(ui:top())
     close()
     TestRunner:assertEqual(ui:top().title, "Quick Actions", "the panel again")
-    TestRunner:assertTrue(rows():find("Text Search: Off", 1, true) ~= nil, rows())
+    TestRunner:assertTrue(rows():find("Text Search: On", 1, true) ~= nil, rows())
     TestRunner:assertEqual(told, 0, "the reader has not closed it")
     ui:top():onClose()
     TestRunner:assertEqual(told, 1)

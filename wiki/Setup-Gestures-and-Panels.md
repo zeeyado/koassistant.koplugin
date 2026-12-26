@@ -70,7 +70,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Reasoning:** set the reasoning stance (Minimal, Default or Maximum) or override the current model's reasoning. Reasoning is per model: the stance is a global preference each model honors as far as it can.
 - **Behavior and Domain:** change the communication style and the knowledge context (the Domain tile opens the Domain & Type picker, where you can also say [what the text is](Types-of-Text)).
 - **Web Search:** turn AI web search on or off. This sets the global default; per-chat control is the input dialog's Web chip. Marked "N/A" when the active provider can't search.
-- **Text Search:** whether the AI can search the text you are reading and read what it needs (off by default). A tap changes the global default. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
+- **Text Search:** whether the AI can search the text you are reading and read what it needs (on as shipped). A tap changes the global default. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
 - **Spoiler Protection:** turn it on or off globally.
 - **Minimal Popup:** turn the small popup beside your text on or off ([Minimal Popup](Chat-Windows#minimal-popup)).
@@ -401,7 +401,7 @@ After the basic setup, these pages show what else KOAssistant can do. For tips o
 - [Spoiler Protection](Spoiler-Protection): on by default; replies and X-Ray checkpoint installs stay within your reading position.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recaps, summaries and a comprehension quiz, which can also be offered when you finish a chapter (off by default).
 - [Types of Text](Types-of-Text): tell KOAssistant that a text is a paper, an article, a manual or a textbook.
-- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search and how deep it goes, and Text Search: the AI searches the text you are reading (off by default).
+- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search and how deep it goes, and Text Search: the AI searches the text you are reading.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): one page for everything about a book, and per-book overrides for nearly everything.
 - [Book Groups and Series](Book-Groups-and-Series): a series or a project as a named list of books (a series in reading order) whose X-Rays share what they know.
 - [Actions and Menus](Actions-and-Menus): create your own actions and choose where they appear.

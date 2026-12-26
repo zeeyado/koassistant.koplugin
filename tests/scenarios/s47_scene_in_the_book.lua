@@ -1,8 +1,8 @@
 -- B965, step 3, on the real widgets: a picture in the reader's own words of a
 -- scene that is looked up in the open book first. The picture popup's row
 -- Search the text stands beside the X-Ray entries: Off as shipped, On where the
--- window's Text button is on (never while a Scope pick or Quick turns that
--- off). On, the prompt is written by AI for this picture, and the text says
+-- reader turned the window's Text button on (never while a Scope pick or Quick
+-- turns that off). On, the prompt is written by AI for this picture, and the text says
 -- which X-Ray entries go along, unless the reader made the list by hand; words
 -- sent as typed take none of it. No setting changes. A model without tools, or
 -- a book whose text is on Never: N/A, and a tap says why. No row for the
@@ -101,16 +101,17 @@ S.check(S.find("Search the text: Off ▾") ~= nil and S.find("Prompt: As you typ
 S.tap("Generate")
 S.check(drawn.gen_opts.search == false and drawn.gen_opts.written == false, "and nothing is looked up")
 
--- ── The window's Text button starts it; the text says who is there ──
+-- ── The window's Text button starts it once the reader turned it on; the text says who is there ──
 drawn = nil
 window("the scene where the first tree is cut down")
-S.check(S.find("Text OFF") ~= nil, "the window's Text button is off as shipped")
+S.check(S.find("Text ON") ~= nil, "the window's Text button is on as shipped, which starts no search for a picture (above)")
+S.tap("Text ON")
 S.tap("Text OFF")
 S.tap("Generate Image")
 all = texts()
 S.note("popup, from the window:", all)
 S.check(all:find("| Search the text: On ▾ | X-Ray entries: from the text ▾ | Prompt: Written by AI ▾", 1, true) ~= nil,
-    "Text ON in the window: On here, and the text says which entries go along")
+    "turned on by hand in the window: On here, and the text says which entries go along")
 lineLooks("from the text")
 S.shot("popup_from_the_text")
 -- a list made by hand stays as it is made
@@ -128,7 +129,8 @@ S.check(drawn and drawn.gen_opts.search == true and drawn.gen_opts.picked_by_han
 -- Text ON, but Quick turns it off: so it is off here
 drawn = nil
 window("the scene where the first tree is cut down")
-if S.find("Text OFF") then S.tap("Text OFF") end
+S.tap("Text ON")
+S.tap("Text OFF")
 S.tap({ "^Quick" })
 S.check(S.find("Text OFF*") ~= nil, "Quick turns the window's Text button off")
 S.tap("Generate Image")

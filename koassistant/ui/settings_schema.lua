@@ -3872,9 +3872,12 @@ local SettingsSchema = {
                             id = "enable_book_tools",
                             type = "toggle",
                             text = _("Enable Text Search"),
-                            help_text = _("The AI can search the text and read what it needs. Only those parts are sent, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nIt is for what you ask in a chat about the open book, and for a picture in your own words (Generate Image). Explain in Context and Analyze in Context ask you when they start, whether this is on or off.\n\nThis sets how new chats start. The Text button changes one chat, Book Settings one book.\n\nIt needs a model that can use tools, and your permission to send the book's text. With spoiler protection on, it reads up to your place."),
+                            help_text = _("The AI can search the text and read what it needs. Only those parts are sent, so long books work too. A short text is sent whole (Read Short Texts Whole).\n\nIn a chat about the open book, the AI decides at every message whether it needs the text. The first time it does, you are asked (unless you allowed it). With spoiler protection on, it reads up to your place.\n\nThe Text button changes one chat, Book Settings one book. Explain in Context and Analyze in Context ask you when they start, whether this is on or off.\n\nIt needs a model that can use tools. With some models and servers it stays off until you tap the Text button (a long press on it says why)."),
                             path = "features.enable_book_tools",
                             default = Constants.TEXT_SEARCH_DEFAULT,
+                            -- (a stored value says that the reader picked it:
+                            -- BookSettings.resolveBookTools)
+                            reset_unsets = true,
                         },
                         {
                             -- (features.action_sources: koassistant/ui/kept_source.lua)
@@ -4536,14 +4539,18 @@ local SettingsSchema = {
 
 -- Extract all defaults from schema into a flat table
 -- Returns: { ["features.render_markdown"] = true, ["features.default_temperature"] = 0.7, ... }
+--- @return table defaults  by path
+--- @return table unset  the paths a reset leaves unset (`reset_unsets`): where a stored value
+---   says that the reader picked it, the default written by a reset would say so too
 function SettingsSchema.getDefaults()
-    local defaults = {}
+    local defaults, unset = {}, {}
 
     local function extractFromItems(items)
         for _idx, item in ipairs(items) do
             -- Extract default from item if it has path and default
             if item.path and item.default ~= nil then
                 defaults[item.path] = item.default
+                unset[item.path] = item.reset_unsets
             end
             -- Recurse into submenus
             if item.items then
@@ -4553,7 +4560,7 @@ function SettingsSchema.getDefaults()
     end
 
     extractFromItems(SettingsSchema.items)
-    return defaults
+    return defaults, unset
 end
 
 -- Apply defaults to features table (used by reset functions)
@@ -4561,7 +4568,7 @@ end
 -- @param preserve: table of paths to preserve (e.g., {"features.api_keys", "features.custom_behaviors"})
 -- @return: new features table with defaults applied
 function SettingsSchema.applyDefaults(features, preserve)
-    local defaults = SettingsSchema.getDefaults()
+    local defaults, unset = SettingsSchema.getDefaults()
     local preserved_values = {}
 
     -- Save preserved values
@@ -4575,7 +4582,7 @@ function SettingsSchema.applyDefaults(features, preserve)
     -- Build new features with defaults
     local new_features = {}
     for path, default in pairs(defaults) do
-        local key = path:match("^features%.(.+)$")
+        local key = not unset[path] and path:match("^features%.(.+)$")
         if key then
             -- One level of nesting (features.reasoning_prefs.stance) — a dotted key
             -- must land in a subtable, not as a junk flat key (audit settings MEDIUM).

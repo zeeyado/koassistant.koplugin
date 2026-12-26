@@ -186,12 +186,16 @@ end)
 TestRunner:test("the switch says what it is, what goes out, where it works, what it needs, and nothing of Off", function()
     local switch = Schema:getItemById("enable_book_tools")
     TestRunner:assertEqual(switch.path, "features.enable_book_tools", "the stored key is the old one")
-    TestRunner:assertEqual(switch.default, false, "off as shipped")
+    TestRunner:assertEqual(switch.default, true, "on as shipped (B1073)")
     TestRunner:assertEqual(switch.help_text:sub(1, #LINE), LINE, "it begins with the one sentence")
-    for _idx, words in ipairs({ "Only those parts are sent", "a chat about the open book",
+    for _idx, words in ipairs({ "Only those parts are sent",
+        "In a chat about the open book, the AI decides at every message whether it needs the text",
+        "The first time it does, you are asked (unless you allowed it)",
         "Explain in Context and Analyze in Context ask you when they start, whether this is on or off",
         "The Text button changes one chat, Book Settings one book",
-        "a model that can use tools", "your permission to send the book's text", "it reads up to your place" }) do
+        "a model that can use tools",
+        "With some models and servers it stays off until you tap the Text button (a long press on it says why)",
+        "it reads up to your place" }) do
         TestRunner:assertTrue(switch.help_text:find(words, 1, true) ~= nil, words)
     end
     TestRunner:assertEqual(switch.help_text:find("Off:", 1, true), nil)
