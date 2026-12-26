@@ -294,6 +294,73 @@ TestRunner:test("a model picked in the menu: it stays open, and every button say
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("on something picked from a page the menu shows and marks the model kept for those, and its button opens that one's list (B1100)", function()
+    local r = reader({ features = { enable_data_access_indicators = true, picture_model = { provider = "openai", model = "small" } } })
+    local texts, marks = ActionService.getActionDisplayText, ActionService.tapIndicatorOpts
+    local judged = {}
+    ActionService.tapIndicatorOpts = function(_plugin, _features, _path, _as_in_a_book, model)
+        judged[#judged + 1] = model and model.provider .. "/" .. model.model or "the reader's"
+        return { model = model and model.model or r.plugin.model }
+    end
+    ActionService.getActionDisplayText = function(action, _features, said) return action.text .. " " .. said.model end
+    local show, for_pick, opened, changed = ModelSwitch.show, ModelSwitch.showForPick, {}, nil
+    ModelSwitch.show = function() opened[#opened + 1] = "the reader's list" end
+    ModelSwitch.showForPick = function(_plugin, done) opened[#opened + 1] = "the pick's list" changed = done end
+    local ok, err = pcall(function()
+        local ActionButtons = require("koassistant.ui.action_buttons")
+        local list = { r.service:getAction("highlight", "model_switch"), r.service:getAction("highlight", "explain") }
+        local by_id = {}
+        local function menu(picked)
+            local buttons = ActionButtons.new(r.plugin, list, { picked = picked, window = function()
+                return { getButtonById = function(_w, id) return by_id[id] end }
+            end })
+            for i in ipairs(list) do
+                by_id[ActionButtons.id(i)] = { text = buttons:text(list[i]), width = 100, setText = function(b, text) b.text = text end }
+            end
+            return buttons, function() return by_id[ActionButtons.id(1)].text .. " | " .. by_id[ActionButtons.id(2)].text end
+        end
+        local buttons, said = menu(true)
+        TestRunner:assertEqual(said(), "Model: small | Explain small")
+        buttons:switch(1).callback()
+        TestRunner:assertEqual(opened[1], "the pick's list")
+        r.data.features.picture_model = false
+        changed()
+        TestRunner:assertEqual(said(), "Model: m-1 | Explain m-1", "none of its own any more: the reader's")
+        r.data.features.picture_model = { provider = "openai", model = "small" }
+        buttons, said = menu(false)
+        TestRunner:assertEqual(said(), "Model: m-1 | Explain m-1", "on selected words the reader's model, whatever is kept")
+        buttons:switch(1).callback()
+        TestRunner:assertEqual(opened[2], "the reader's list")
+        TestRunner:assertEqual(table.concat(judged, " "), "openai/small the reader's the reader's")
+    end)
+    ActionService.getActionDisplayText, ActionService.tapIndicatorOpts = texts, marks
+    ModelSwitch.show, ModelSwitch.showForPick = show, for_pick
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a hold on Select from Page: its settings, on the panel, and closing that comes back to the hold's menu", function()
+    local r = reader()
+    r.service:addToHighlightMenu("page_select")
+    r.open()
+    local ActionHold = require("koassistant.ui.action_hold")
+    local hold, held = ActionHold.show, {}
+    ActionHold.show = function(_plugin, action, opts) held[#held + 1] = { action = action, opts = opts } end
+    local panel
+    r.plugin.showFeaturePanel = function(_self, id, opts) panel = { id = id, opts = opts } end
+    local ok, err = pcall(function()
+        r.button("Select from Page").hold_callback()
+        TestRunner:assertEqual(held[1].action.id .. " " .. held[1].opts.surface .. " " .. held[1].opts.rows[1].text,
+            "page_select highlight Select from Page Settings…")
+        held[1].opts.rows[1].callback()
+        TestRunner:assertEqual(panel.id, "select_from_page_settings")
+        panel.opts.on_close()
+        TestRunner:assertEqual(#held, 2)
+        TestRunner:assertEqual(r.hl.closed, 0, "the menu and the selection are there all along")
+    end)
+    ActionHold.show = hold
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("Quick Answer turned on in the menu: the same, and its long press has its settings", function()
     local r = reader({ features = {} })
     r.service:addToHighlightMenu("quick_switch")

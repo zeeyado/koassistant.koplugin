@@ -9,7 +9,7 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files,
 
 ## Opening it
 
-- **Quick Actions:** the **Select from Page** button of the [Quick Actions panel](Setup-Gestures-and-Panels#quick-actions).
+- **Quick Actions:** the **Select from Page** button of the [Quick Actions panel](Setup-Gestures-and-Panels#quick-actions). Hold it for its settings ([below](#its-settings)).
 - **A gesture:** **KOAssistant: Select from Page**, in the reader ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures)).
 - **A chat:** the **Attach** chip's **Select from Page…** row ([below](#a-picture-in-a-chat)).
 - **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
@@ -40,10 +40,10 @@ In a scanned book you may want this for every word you look up. Turn on **Select
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long-press-on-a-scan.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long-press-on-a-scan.gif" width="360" alt="On a scanned page a finger rests on a word, the word is marked in gray, and a menu opens with the word's picture on top and Translate, Explain, Dictionary and other actions under it; then the finger goes from one word to another, and the menu is about all of them"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-It is for PDF, DjVu and comics, and off until you turn it on:
+It is for PDF, DjVu and comics, and off until you turn it on. With the book open, hold **Select from Page** in Quick Actions and tap **On long-press**: the list has a tab for this book and one for all books (**Global**). The same choice is in other places too:
 
 - **For one book:** [Book Settings](Book-Settings-and-Book-Hub) → **Select from Page on long-press**. In a scanned book, the message that your selection holds no text turns it on too, with its button **Always do this in this book**.
-- **For all books:** **Settings → Highlight Settings → Select from Page on Long-Press**.
+- **For all books:** **Settings → Highlight Settings → Select from Page → Select from Page on Long-Press**.
 
 **On pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **On every page** is for a book whose text comes out as the wrong letters.
 
@@ -63,7 +63,7 @@ A menu opens on what you picked, with the picture above it (on KOReader 2025.10 
 
 - **What you mean,** after a tap: a row with **Word**, **Line**, **Paragraph**, **Formula** and **Figure**, as far as there is one. Tap another, and the menu is about that.
 - **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. **Dictionary**, **Quick Define**, **AI Wiki** and **Look up in X-Ray** are there when you picked a word or a few (up to five). **Generate Image** is left out, since it draws from text. A long press opens the same menu as elsewhere ([the action hold menu](Actions-and-Menus#the-action-hold-menu)); the models it offers are those that read pictures. A whole page you translate opens the translate window, as Translate Page does.
-- **The model button and Quick Answer,** where your highlight menu has them: a tap changes the model, or turns short, fast answers on or off, and the menu stays open for the action you tap next.
+- **The model button and Quick Answer,** where your highlight menu has them: a tap changes the model, or turns short, fast answers on or off, and the menu stays open for the action you tap next. The model's list has two tabs: **Select from Page** for a model that only what you pick from a page goes to ([more](#a-model-of-its-own)), and **Global** for the model you chat with.
 - **Explain Figure,** on a chart, a table, a diagram, a map or another picture: what it shows, what can be read off it (what the lines of a chart stand for and what they do, which cells of a table stand out) and what to take from it. It says more about a figure than **Explain** does. On a figure it comes before your highlight actions, and **Read as Text** right after it.
 - **Open KOReader's dictionary,** for a word or a few: your model reads the word from the picture (one short request), then KOReader's own dictionary opens on it.
 - **Read as Text** writes out the words in the picture as they are printed: paragraphs, headings, a table as a table, a formula as a formula. It translates and corrects nothing, and writes `[?]` for what cannot be read. The text of a word, a passage or a part of the page comes in the [Minimal Popup](Chat-Windows#minimal-popup) beside it, unless you take the action's tick off there; a whole page comes in a window. Copy the text from the answer, or put it in your notebook with the **Notebook** button. Like every reading of a picture it can misread a word, so check names and numbers.
@@ -72,6 +72,26 @@ A menu opens on what you picked, with the picture above it (on KOReader 2025.10 
 - **Choose and Sort Actions…** opens the list of the highlight menu, where you add, remove and move actions, **Chat/Action** and the model button among them. The two menus share that list, and closing it brings you back.
 
 Closing the menu brings you back to the frame. The answer opens where that action's answers open: one that comes in the [Minimal Popup](Chat-Windows#minimal-popup) stands beside the part of the page you picked, with a line around that part while you wait and read. In a chat window, a line above the answer says what it is about ("Picture: part of page 12"): tap it, or **More… → Show Picture**, to see the picture again. You can reply and go on asking: the picture goes along with your replies. **Save to Note** is grayed out, because there is no highlight to keep the note on.
+
+## Its settings
+
+Hold **Select from Page** in Quick Actions, and a small panel opens:
+
+- **On long-press:** whether [a long-press on the page](#a-long-press-on-the-page) picks from it too. The row is there in a PDF, a DjVu file or a comic.
+- **Model:** the model for what you pick from a page ([below](#a-model-of-its-own)).
+
+In the highlight menu, where you keep the button there, hold it and tap **Select from Page Settings…**. All of it is also in **Settings → Highlight Settings → Select from Page**.
+
+### A model of its own
+
+What you pick from a page can go to another model than the one you chat with. In the panel tap **Model**, then **Another model…**, and pick one that reads pictures.
+
+- **It does the whole job,** the reading and the answer, in one request. A small, cheap model is often enough: nearly every one reads printed English well. Arabic with its vowel signs is harder; of the cheap ones, Claude Haiku 5.5 and Gemini's Flash-Lite models read it well.
+- **A chat you start this way stays on it:** your replies go to the same model, unless you change it in the chat's own gear menu.
+- **What comes first:** a model you pick for one run or for one chat, and the model an action has of its own, if it reads pictures.
+- **A picture you attach to a chat** goes to that chat's model.
+
+The picture then goes to that model's provider, and your [privacy settings](Privacy-and-Data) count for that one. **Chat model** in the same list takes you back.
 
 ## A picture in a chat
 
@@ -96,7 +116,8 @@ Nearly every chat model reads pictures: Claude, Gemini, the GPT models, Grok, Ki
 
 When your model is known to read none (DeepSeek's V4 Pro, for example, or Z.AI's GLM text models), KOAssistant says so before anything is sent:
 
-- **Choose another model…** lists the models that read pictures, your favorites and recent picks first. The pick is for this picture; in a chat it becomes the chat's model.
+- **Choose a model for Select from Page…** lists the models that read pictures, your favorites and recent picks first. The one you pick is kept for everything you pick from a page from then on ([A model of its own](#a-model-of-its-own)).
+- **Choose another model this time…** has the same list. The pick is for this picture; in a chat it becomes the chat's model. For a picture you attached to a chat there is only this one, called **Choose another model…**.
 - **Send it anyway** sends it to your model all the same, for when a provider has changed a model and KOAssistant does not know it yet. That is remembered for this model; if the provider refuses the picture, KOAssistant remembers that too and asks again next time.
 
 For a model KOAssistant knows nothing about (a custom provider's, a new one) the picture is sent, and you see the provider's error if it cannot read it.

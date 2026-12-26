@@ -194,6 +194,38 @@ function Pictures.passage(features, text)
     return p
 end
 
+--- The model the reader keeps for what is picked from a page (Select from Page's own
+--- setting, `picture_model`); nil: the one they chat with. It does the whole work, the
+--- reading and the answer, in the one request (docs/vision_plan.md 17).
+--- @return table|nil { provider, model }
+function Pictures.keptModel(features)
+    local kept = type(features) == "table" and features.picture_model
+    if type(kept) ~= "table" or type(kept.provider) ~= "string" or kept.provider == ""
+            or type(kept.model) ~= "string" or kept.model == "" then
+        return nil
+    end
+    return { provider = kept.provider, model = kept.model }
+end
+
+--- That model for ONE run: where it is about something picked from a page, no other
+--- model was picked for its chat, and the action has none of its own that reads
+--- pictures. (One picked for this run alone comes before it: Gates.dispatchTarget.)
+--- @param features table  the run's
+--- @param action table|nil  nil = a message the reader typed
+--- @param picked boolean|nil  the run is about a pick, said by a menu that has no run
+---   of it yet; nil = as the features say
+--- @return table|nil { provider, model }
+function Pictures.modelFor(features, action, picked)
+    local kept = Pictures.keptModel(features)
+    if not kept or not picked and type(features._picture) ~= "table" then return nil end
+    if features._model_override_active or features._session_model then return nil end
+    if action and action.provider and require("koassistant.request.model_constraints")
+            .readsPictures(action.provider, action.model) ~= false then
+        return nil
+    end
+    return kept
+end
+
 -- What was picked, for the model.
 local PICKED = {
     page = "a whole page",

@@ -139,6 +139,12 @@ local IMAGE_WRITER_MODEL_OPTIONS = {
     { value = "pick", text = _("Another model…") },
 }
 
+-- The same for Select from Page's Model (ModelSwitch.pictureItems)
+local PICTURE_MODEL_OPTIONS = {
+    { value = false, text = _("Chat model") },
+    { value = "pick", text = _("Another model…") },
+}
+
 -- Helper: Build model list string from capabilities
 local function getModelList(provider, capability)
     local caps = ModelConstraints.capabilities[provider]
@@ -2547,18 +2553,42 @@ local SettingsSchema = {
                     help_text = _("A selection of up to this many words is looked up like a single long-pressed word: in KOReader's dictionary, or by the dictionary bypass's action when that is on. Longer selections open the highlight menu, or run the highlight bypass, as before. It also counts for text you select inside KOAssistant's windows. Off by default. In the book it applies whatever KOReader's own Long-press on text is set to; a very long press still opens the highlight menu."),
                 },
                 {
-                    -- (B1039, koassistant/ui/page_hold.lua: a book can have its own,
-                    -- BookSettings.resolvePageHold)
-                    id = "page_hold",
-                    type = "dropdown",
-                    text = _("Select from Page on Long-Press"),
-                    path = "features.page_hold",
-                    default = "off",
-                    options = require("koassistant.ui.page_hold").CHOICES,
-                    on_change = function(new_value, plugin)
-                        if new_value ~= "off" then plugin:warnIfLongPressBlocks("page") end
-                    end,
-                    help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the picture of the page, as Select from Page does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the drawing or the table there, or a frame you drag.\n\nOn pages without text: only where KOReader finds none. On every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book can have its own choice in Book Settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book itself has this turned on."),
+                    -- (B1099: what the small panel of its button in Quick Actions and
+                    -- in the highlight menu shows is made from this screen)
+                    id = "select_from_page_settings",
+                    type = "submenu",
+                    text = _("Select from Page"),
+                    items = {
+                        {
+                            -- (B1039, koassistant/ui/page_hold.lua: a book can have its own,
+                            -- BookSettings.resolvePageHold)
+                            id = "page_hold",
+                            type = "dropdown",
+                            text = _("Select from Page on Long-Press"),
+                            path = "features.page_hold",
+                            default = "off",
+                            options = require("koassistant.ui.page_hold").CHOICES,
+                            on_change = function(new_value, plugin)
+                                if new_value ~= "off" then plugin:warnIfLongPressBlocks("page") end
+                            end,
+                            help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the picture of the page, as Select from Page does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the drawing or the table there, or a frame you drag.\n\nOn pages without text: only where KOReader finds none. On every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book can have its own choice in Book Settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book itself has this turned on."),
+                        },
+                        {
+                            -- (B1100; Pictures.keptModel, Pictures.modelFor)
+                            id = "picture_model",
+                            type = "submenu",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                return T(_("Model: %1"), require("koassistant.ui.model_switch").pictureLabel(f))
+                            end,
+                            callback = "pictureModelItems",
+                            path = "features.picture_model",
+                            default = false,
+                            options = PICTURE_MODEL_OPTIONS,
+                            quick = 1,
+                            help_text = _("The model for what you pick from a page with Select from Page: the actions you run on it, the chats you start about it, and the reading of a word for the dictionary.\n\nChat model (the default): the model you chat with. Another model…: any model that reads pictures, of a provider you have set up, from your favorites, your recent picks or the full list. A small, cheap one is often enough here. It does the whole job, from reading the picture to writing the answer, and the picture goes to its provider.\n\nAn action that has a model of its own keeps it, and so does a run or a chat you pick one for. A picture you attach to a chat goes to that chat's model."),
+                        },
+                    },
                 },
                 -- (Highlight-menu visibility toggles + actions manager live in
                 -- Menus & Buttons; behavior settings stay here)

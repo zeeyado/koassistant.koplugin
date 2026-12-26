@@ -1,7 +1,8 @@
 -- The model button in the highlight menu and the dictionary popup
 -- (koassistant/ui/model_switch.lua, #86 / B345 step 4): its list is the favorites
 -- in their order, then the recent "More models…" picks not already listed, with
--- keyless providers left out; its label is the model in effect.
+-- keyless providers left out; its label is the model in effect. And the model of its
+-- own that Select from Page can have (B1100): the two tabs, the gear, the Settings row.
 --
 -- Run: lua tests/unit/test_model_switch.lua  (or lua tests/run_tests.lua --unit)
 
@@ -220,6 +221,131 @@ TestRunner:test("Quick Settings opened from a chat: a model changed there is the
     state.panel_close()
     TestRunner:assertEqual(state.followed, 1, "a model changed from inside the chat: the chat follows it")
     TestRunner:assertEqual(#state.picked, 0)
+    restore()
+end)
+
+-- A model of its own for what is picked from a page (B1100): the settings live in a
+-- table here, the list is stood in
+local function pickHarness(features)
+    local state = { features = features or {}, provider = "anthropic", model = "mine", switched = {}, synced = 0, flushed = 0 }
+    local plugin
+    plugin = {
+        settings = {
+            readSetting = function() return state.features end,
+            saveSetting = function(_s, _key, value) state.features = value end,
+            flush = function() state.flushed = state.flushed + 1 end,
+        },
+        getCurrentProvider = function() return state.provider end,
+        getCurrentModel = function() return state.model end,
+        getProviderDisplayName = function(_self, id) return id end,
+        updateConfigFromSettings = function() state.synced = state.synced + 1 end,
+        switchModel = function(_self, provider, model)
+            state.switched[#state.switched + 1] = provider .. "/" .. model
+            state.provider, state.model = provider, model
+        end,
+    }
+    local saved_show = ModelSwitch.show
+    ModelSwitch.show = function(_plugin, on_switched, opts) state.list = { on_switched = on_switched, opts = opts } end
+    function state.kept()
+        local k = state.features.picture_model
+        return type(k) == "table" and k.provider .. "/" .. k.model or tostring(k)
+    end
+    return state, plugin, function() ModelSwitch.show = saved_show end
+end
+
+TestRunner:test("the model of a pick's menu: its own when one is kept, and a list with its two tabs", function()
+    local state, plugin, restore = pickHarness()
+    local done = 0
+    local function open() ModelSwitch.showForPick(plugin, function() done = done + 1 end) return state.list.opts end
+    -- none kept: the reader's model is in use, so its tab is the one shown
+    TestRunner:assertEqual(ModelSwitch.forPick(plugin), "mine")
+    local opts = open()
+    TestRunner:assertEqual(opts.tabs[1].text .. " | " .. opts.tabs[2].text, "○ Select from Page | ● Global")
+    TestRunner:assertEqual(opts.current.model, "mine")
+    -- its own tab: the way back first, then the models that read pictures
+    opts.tabs[1].callback()
+    opts = state.list.opts
+    TestRunner:assertEqual(opts.tabs[1].text .. " | " .. opts.tabs[2].text, "● Select from Page | ○ Global")
+    TestRunner:assertEqual(opts.lead[1].text, "● Follow global (mine)")
+    TestRunner:assertTrue(opts.only("anthropic", "claude-haiku-5-5"))
+    TestRunner:assertTrue(opts.only("openai", "nobody-knows-1"), "one nobody described can be picked")
+    TestRunner:assertFalse(opts.only("groq", "openai/gpt-oss-120b"))
+    opts.pick("openai", "small")
+    TestRunner:assertEqual(state.kept(), "openai/small")
+    TestRunner:assertEqual(state.synced .. "/" .. state.flushed, "1/1", "it holds at once, and on disk")
+    TestRunner:assertEqual(#state.switched, 0, "the model the reader chats with is as it was")
+    TestRunner:assertEqual(ModelSwitch.forPick(plugin), "small")
+    -- opened again: its own tab, with the kept one marked and the reader's under it
+    opts = open()
+    TestRunner:assertEqual(opts.tabs[1].text, "● Select from Page")
+    TestRunner:assertEqual(opts.lead[1].text, "○ Follow global (mine)")
+    TestRunner:assertEqual(opts.current.provider .. "/" .. opts.current.model, "openai/small")
+    TestRunner:assertEqual(opts.first[1].model .. " " .. opts.first[2].model, "small mine")
+    opts.lead[1].callback()
+    TestRunner:assertEqual(state.kept(), "false", "stored as none: a key taken away does not reach every copy of the settings")
+    TestRunner:assertEqual(done, 1, "the menu draws itself again")
+    -- the Global tab switches the reader's model for good, and the picks follow it
+    ModelSwitch.keepForPictures(plugin, { provider = "openai", model = "small" })
+    open().tabs[2].callback()
+    TestRunner:assertEqual(state.list.opts.only, nil, "every model is there: it is the one the reader chats with")
+    state.list.opts.pick("gemini", "big")
+    TestRunner:assertEqual(table.concat(state.switched, " ") .. " " .. state.kept(), "gemini/big false")
+    restore()
+end)
+
+TestRunner:test("a chat's gear is the same list and lists every model; the gear of a window about a pick shows the pick's", function()
+    local state, plugin, restore = pickHarness({ picture_model = { provider = "openai", model = "small" } })
+    local after = 0
+    local function gear(picked)
+        return ModelSwitch.gearRows(plugin, { close = function() end, after = function() after = after + 1 end, picked = picked })
+    end
+    TestRunner:assertEqual(gear(false)[1][1].text, "Model: mine", "a window about words")
+    local rows = gear(true)
+    TestRunner:assertEqual(rows[1][1].text, "Model: small", "one about something picked from a page")
+    TestRunner:assertEqual(rows[2][1].text, "Quick Settings")
+    rows[1][1].callback()
+    TestRunner:assertEqual(state.list.opts.tabs[1].text, "● Select from Page")
+    state.list.opts.pick("openai", "other")
+    state.list.on_switched()
+    TestRunner:assertEqual(state.kept() .. " " .. after, "openai/other 1", "the window draws itself again")
+    restore()
+    local chat, chat_rows, chat_restore = gearHarness(true)
+    chat_rows[1][1].callback()
+    TestRunner:assertEqual(chat.list.opts.only, nil)
+    chat_restore()
+end)
+
+TestRunner:test("the Settings row of that model: what it says, and its two choices", function()
+    local state, plugin, restore = pickHarness()
+    TestRunner:assertEqual(ModelSwitch.pictureLabel(state.features), "Chat model")
+    TestRunner:assertEqual(ModelSwitch.pictureLabel(nil), "Chat model")
+    local items = ModelSwitch.pictureItems(plugin)
+    local function said()
+        local out = {}
+        for i, item in ipairs(items) do out[i] = (item.checked_func() and "● " or "○ ") .. item.text_func() end
+        return table.concat(out, " | ")
+    end
+    TestRunner:assertEqual(said(), "● Chat model (mine) | ○ Another model…")
+    TestRunner:assertEqual(state.synced .. " " .. tostring(state.list), "0 nil", "nothing is written or opened by looking")
+    -- the second leads on to the list; its own menu is drawn again after the pick
+    local drawn = 0
+    items[2].callback({ updateItems = function() drawn = drawn + 1 end })
+    TestRunner:assertEqual(state.list.opts.title, "Models that read pictures")
+    TestRunner:assertEqual(state.list.opts.current, false, "none is marked while none is kept")
+    TestRunner:assertFalse(state.list.opts.only("groq", "openai/gpt-oss-120b"))
+    state.list.opts.pick("openai", "small")
+    state.list.on_switched()
+    TestRunner:assertEqual(drawn, 1)
+    TestRunner:assertEqual(said(), "○ Chat model (mine) | ● Another model (small · openai)", "with its provider, where that is another")
+    TestRunner:assertEqual(ModelSwitch.pictureLabel(state.features), "small")
+    ModelSwitch.keepForPictures(plugin, { provider = "anthropic", model = "cheap" })
+    TestRunner:assertEqual(said(), "○ Chat model (mine) | ● Another model (cheap)")
+    -- opened again, the kept one is marked and leads
+    items[2].callback()
+    TestRunner:assertEqual(state.list.opts.current.model .. " " .. state.list.opts.first[1].model, "cheap cheap")
+    state.list.on_switched()  -- (a menu that hands nothing over)
+    items[1].callback()
+    TestRunner:assertEqual(state.kept() .. " " .. said(), "false ● Chat model (mine) | ○ Another model…")
     restore()
 end)
 

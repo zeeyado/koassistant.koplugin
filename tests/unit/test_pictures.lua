@@ -11,6 +11,7 @@ A picture that goes with a message (B085), from the message to the wire.
   table of names, and every model the plugin lists has an answer
 - a provider's refusal of a picture is told from every other refusal and kept
 - the size sums count a picture, the check for a cut prompt does not
+- the model the reader keeps for what is picked from a page, and which runs it does
 
 Run: lua tests/unit/test_pictures.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -184,6 +185,44 @@ TestRunner:test("the word a picture shows, as a dictionary's answer writes it", 
     TestRunner:assertEqual(Pictures.headword(word, "**...**"), nil)
     TestRunner:assertEqual(Pictures.headword(word, nil), nil)
     TestRunner:assertEqual(Pictures.headword(passage, "**horn** noun"), nil, "a picture of more than a few words")
+end)
+
+TestRunner:test("the model kept for what is picked from a page: a provider and a model, or none", function()
+    local function kept(value)
+        local k = Pictures.keptModel({ picture_model = value })
+        return k and k.provider .. "/" .. k.model
+    end
+    TestRunner:assertEqual(kept({ provider = "anthropic", model = "m-small" }), "anthropic/m-small")
+    for _i, value in ipairs({ false, true, "m-small", {}, { provider = "anthropic" }, { model = "m-small" },
+            { provider = "", model = "m" }, { provider = "anthropic", model = "" } }) do
+        TestRunner:assertEqual(kept(value), nil)
+    end
+    TestRunner:assertEqual(kept(nil), nil, "nothing chosen yet")
+    TestRunner:assertEqual(Pictures.keptModel(nil), nil)
+end)
+
+TestRunner:test("which runs that model does: the ones about a pick, unless another was picked for the chat or the action", function()
+    local KEPT = { provider = "anthropic", model = "m-small" }
+    local function run(more, action, picked)
+        local features = { picture_model = KEPT, _picture = { record = {} } }
+        for k, v in pairs(more or {}) do
+            if v == "none" then features[k] = nil else features[k] = v end
+        end
+        local m = Pictures.modelFor(features, action, picked)
+        return m and m.provider .. "/" .. m.model
+    end
+    TestRunner:assertEqual(run(), "anthropic/m-small", "a typed question")
+    TestRunner:assertEqual(run(nil, { id = "explain" }), "anthropic/m-small", "an action")
+    TestRunner:assertEqual(run({ picture_model = false }), nil, "none kept")
+    TestRunner:assertEqual(run({ _picture = "none" }, { id = "explain" }), nil, "a run about words")
+    TestRunner:assertEqual(run({ _picture = "none" }, { id = "explain" }, true), "anthropic/m-small", "a menu that has no run yet")
+    TestRunner:assertEqual(run({ _session_model = { provider = "openai", model = "m" } }), nil, "a model picked for this chat")
+    TestRunner:assertEqual(run({ _session_model = { follow = true } }), nil, "or the reader's, picked for it")
+    TestRunner:assertEqual(run({ _model_override_active = { provider = "openai", model = "m" } }), nil)
+    -- an action's own model keeps its action, except one known to read no pictures
+    TestRunner:assertEqual(run(nil, { id = "x", provider = "openai", model = "gpt-6.3-astra" }), nil)
+    TestRunner:assertEqual(run(nil, { id = "x", provider = "openai", model = "nobody-knows-1" }), nil, "one nobody described too")
+    TestRunner:assertEqual(run(nil, { id = "x", provider = "groq", model = "openai/gpt-oss-120b" }), "anthropic/m-small")
 end)
 
 TestRunner:test("what is no picture is refused", function()

@@ -376,6 +376,27 @@ TestRunner:test("stateFor on a picture: models that read none and the engine of 
         "a picture: the AI alone")
 end)
 
+-- The model kept for what is picked from a page (B1100): the hold menu on a pick
+-- offers what a run there changes, so its buttons are judged against that one.
+TestRunner:test("stateFor on something picked from a page: the model the reader keeps for those is the one in use", function()
+    local plugin = fakePlugin({ provider = "deepseek", model = "deepseek-v4-pro",
+        picture_model = { provider = "anthropic", model = "claude-haiku-5-5" } })
+    local function base(action, opts)
+        local st = RunOptions.stateFor(plugin, action, opts)
+        return st.base.provider .. "/" .. tostring(st.base.model)
+    end
+    local PIC = { surface = "highlight", picture = true }
+    TestRunner:assertEqual(base(PROSE, PIC), "anthropic/claude-haiku-5-5")
+    TestRunner:assertEqual(base(PROSE, { surface = "highlight" }), "deepseek/deepseek-v4-pro", "on words the reader's model")
+    TestRunner:assertEqual(base({ id = "x", context = "highlight", provider = "gemini", model = "gemini-3.8-flash" }, PIC),
+        "gemini/gemini-3.8-flash", "an action with a model of its own that reads pictures")
+    -- a Send names its own: the picture may be one attached to a chat, which is that
+    -- chat's model's to read
+    TestRunner:assertEqual(base({ id = "send" }, { send = true, picture = true }), "deepseek/deepseek-v4-pro")
+    TestRunner:assertEqual(base({ id = "send" }, { send = true, picture = true,
+        base = { provider = "anthropic", model = "claude-haiku-5-5" } }), "anthropic/claude-haiku-5-5")
+end)
+
 -- ---------------------------------------------------------------- stash
 
 -- createTempConfig's copy: two levels deep, nested per-provider tables shared
@@ -512,6 +533,23 @@ TestRunner:test("bake: a picked model beats the action's pin, and the trust gate
     TestRunner:assertEqual(trust, cfg.provider, "trust gate = dispatch")
     TestRunner:assertEqual(f._run_variant, nil, "consumed")
     TestRunner:assertEqual(f._run_model.provider, "openai", "recorded for the saved chat")
+end)
+
+TestRunner:test("bake: the model kept for what is picked from a page does the run, and stays its chat's (B1100)", function()
+    local kept = { provider = "openai", model = "gpt-5.5" }
+    local f = { picture_model = kept, _picture = { label = "Picture: a word", record = { id = "x" } } }
+    local cfg, trust = bake(f, { id = "translate", model_tier = "fast" }, "anthropic", "claude-sonnet-5")
+    TestRunner:assertEqual(cfg.provider .. "/" .. cfg.model, "openai/gpt-5.5")
+    TestRunner:assertEqual(trust, "openai", "trust gate = dispatch")
+    TestRunner:assertEqual(f._run_model.provider .. "/" .. f._run_model.model, "openai/gpt-5.5",
+        "recorded: its replies and the saved chat stay on it")
+    TestRunner:assertTrue(f._run_model ~= kept, "a copy, never the setting's own table")
+    -- a chat whose model was picked for it stays on that one, whatever is kept
+    f = { picture_model = kept, _picture = { label = "Picture: a word", record = { id = "x" } },
+        _model_override_active = { provider = "gemini", model = "gemini-3.8-flash" } }
+    cfg = bake(f, { id = "explain" }, "anthropic", "claude-sonnet-5")
+    TestRunner:assertEqual(cfg.provider .. "/" .. cfg.model, "gemini/gemini-3.8-flash")
+    TestRunner:assertEqual(f._run_model, nil)
 end)
 
 TestRunner:test("bake: the trust gate matches the dispatch provider for Quick parts", function()
@@ -736,6 +774,12 @@ TestRunner:test("dispatchTarget names the provider and model the bake sends to (
         "the fixture: anthropic has a fast tier of its own")
     local preset = { quick_preset_model_mode = "model", quick_preset_provider = "gemini",
         quick_preset_model = "gemini-3.8-flash" }
+    local KEPT = { provider = "anthropic", model = "claude-haiku-5-5" }
+    local function PICKED(more)
+        local f = more or {}
+        f.picture_model, f._picture = KEPT, { label = "Picture: a word on page 3", record = { id = "x" } }
+        return f
+    end
     local cases = {
         { "nothing picked", { id = "explain" }, {}, "anthropic", "claude-sonnet-5" },
         { "no model named: the provider's default", { id = "explain" }, {}, "deepseek", nil },
@@ -776,6 +820,27 @@ TestRunner:test("dispatchTarget names the provider and model the bake sends to (
         { "a tier hint with tiers switched off", { id = "translate", model_tier = "fast" },
             { use_action_tiers = false }, "anthropic", "claude-sonnet-5" },
         { "a tier the provider has no model for", { id = "translate", model_tier = "ultrafast" }, {}, "deepseek", "deepseek-v4-pro" },
+        -- the model kept for what is picked from a page (B1100): under a run
+        -- option's and one picked for the chat, over everything else
+        { "the kept model, on something picked from a page", { id = "explain" }, PICKED(), "deepseek", "deepseek-v4-pro" },
+        { "the kept model says nothing of a run about words", { id = "explain" },
+            { picture_model = KEPT }, "deepseek", "deepseek-v4-pro" },
+        { "a typed question about a pick", nil, PICKED(), "deepseek", "deepseek-v4-pro" },
+        { "a run option's model beats the kept one", { id = "explain" },
+            PICKED{ _run_variant = { provider = "openai", model = "gpt-5.5" } }, "deepseek", "deepseek-v4-pro" },
+        { "a run option without a model leaves it", { id = "explain", accept_quick_answer = true },
+            PICKED{ _run_variant = { quick = true } }, "deepseek", "deepseek-v4-pro" },
+        { "the chat's picked model beats the kept one", { id = "explain" },
+            PICKED{ _model_override_active = { provider = "openai", model = "gpt-5.5" } }, "deepseek", "deepseek-v4-pro" },
+        { "the kept model beats the Quick preset's", { id = "explain", accept_quick_answer = true },
+            PICKED{ _quick_answer_active = true, quick_preset_model_mode = preset.quick_preset_model_mode,
+              quick_preset_provider = preset.quick_preset_provider, quick_preset_model = preset.quick_preset_model },
+            "deepseek", "deepseek-v4-pro" },
+        { "and an action's tier hint", { id = "translate", model_tier = "fast" }, PICKED(), "openai", "gpt-5.5" },
+        { "an action's own model that reads pictures keeps its action",
+            { id = "x", provider = "gemini", model = "gemini-3.8-flash" }, PICKED(), "deepseek", "deepseek-v4-pro" },
+        { "one that reads none does not", { id = "x", provider = "deepseek", model = "deepseek-v4-pro" },
+            PICKED(), "openai", "gpt-5.5" },
     }
     for _idx, c in ipairs(cases) do
         local label, action, features, provider, model = c[1], c[2], c[3], c[4], c[5]

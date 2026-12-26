@@ -377,8 +377,14 @@ function RunOptions.stateFor(plugin, action, opts)
             or ModelConstraints.dispatchModel({ provider = provider, features = features }) }
     end
     local base
+    -- (on something picked from a page: the model the reader keeps for those. Send's
+    -- caller hands that one in itself, since its picture can be an attached one)
+    local kept = opts.picture and not opts.send
+        and require("koassistant.request.pictures").modelFor(features, action, true)
     if opts.base and opts.base.provider then
         base = withDefault(opts.base.provider, opts.base.model)
+    elseif kept then
+        base = withDefault(kept.provider, kept.model)
     elseif action.provider then
         local m = action.model
         if not m and action.model_tier and features.use_action_tiers ~= false then

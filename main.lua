@@ -1757,6 +1757,73 @@ function AskGPT:initSettings()
   end
 end
 
+-- Merge the settings into an existing features table instead of replacing it: the shared
+-- configuration's, or a window's own (refreshRunConfig).
+-- This preserves runtime-only keys (context flags, book_metadata, etc.)
+-- that callers set before the network callback fires.
+local function putSettings(into, features)
+  -- Skip runtime-only keys that may have leaked into saved settings.
+  local runtime_only_keys = {
+    is_general_context = true,
+    is_book_context = true,
+    is_library_context = true,
+    book_metadata = true,
+    book_context = true,
+    books_info = true,
+    selection_data = true,
+    compact_view = true,
+    dictionary_view = true,
+    minimal_buttons = true,
+    is_full_page_translate = true,
+    page_printed_lines = true,
+  }
+  for k, v in pairs(features) do
+    if not runtime_only_keys[k] then
+      into[k] = v
+    end
+  end
+  -- Clear settings deleted on disk (nil'd keys). The additive merge above
+  -- can't propagate nil values. Clear any non-runtime, non-transient key
+  -- that no longer exists in disk settings.
+  -- Preserve keys from configuration.lua (config_file_defaults) — those are
+  -- intentional overrides that shouldn't be wiped by the settings sync.
+  for k, _ in pairs(into) do
+    if not runtime_only_keys[k] and type(k) == "string" and k:sub(1, 1) ~= "_"
+        and features[k] == nil and config_file_defaults.features[k] == nil then
+      into[k] = nil
+    end
+  end
+  -- Apply configuration.lua features as defaults for keys not in settings.
+  -- Settings UI values take priority; configuration.lua fills in the gaps.
+  for k, v in pairs(config_file_defaults.features) do
+    if into[k] == nil then
+      into[k] = v
+    end
+  end
+end
+
+--- The same for a configuration that is a window's own: the input window about a
+--- picture of the page, about words selected in another window, about an X-Ray
+--- entry. It was made when the window opened, and would go on with the model and
+--- the settings of that moment, whatever the reader changes from inside it (the
+--- model in its gear, Quick Settings, a chip's default). What the window is about
+--- and its chips stay: runtime-only keys and the ones that begin with `_`.
+--- @param config table|nil  nothing is done to the shared one, which is up to date
+function AskGPT:refreshRunConfig(config)
+  if type(config) ~= "table" or type(config.features) ~= "table"
+      or config == configuration or config.features == configuration.features then
+    return
+  end
+  self:updateConfigFromSettings()
+  config.provider, config.model = configuration.provider, configuration.model
+  local stored = {}
+  for k, v in pairs(self.settings:readSetting("features") or {}) do
+    -- (the settings' own table can hold another window's chips)
+    if type(k) ~= "string" or k:sub(1, 1) ~= "_" then stored[k] = v end
+  end
+  putSettings(config.features, stored)
+end
+
 function AskGPT:updateConfigFromSettings(opts)
   -- Re-read settings from disk to ensure freshness across plugin instances.
   -- KOReader creates separate plugin instances for FileManager and ReaderUI;
@@ -1810,50 +1877,10 @@ function AskGPT:updateConfigFromSettings(opts)
   configuration.provider = require("koassistant.core.config_helper").mainProvider(features)
   configuration.model = features.model or config_file_defaults.model
 
-  -- Merge settings into existing features table instead of replacing it.
-  -- This preserves runtime-only keys (context flags, book_metadata, etc.)
-  -- that callers set before the network callback fires.
-  -- Skip runtime-only keys that may have leaked into saved settings.
-  local runtime_only_keys = {
-    is_general_context = true,
-    is_book_context = true,
-    is_library_context = true,
-    book_metadata = true,
-    book_context = true,
-    books_info = true,
-    selection_data = true,
-    compact_view = true,
-    dictionary_view = true,
-    minimal_buttons = true,
-    is_full_page_translate = true,
-    page_printed_lines = true,
-  }
   if not configuration.features then
     configuration.features = features
   else
-    for k, v in pairs(features) do
-      if not runtime_only_keys[k] then
-        configuration.features[k] = v
-      end
-    end
-    -- Clear settings deleted on disk (nil'd keys). The additive merge above
-    -- can't propagate nil values. Clear any non-runtime, non-transient key
-    -- in configuration.features that no longer exists in disk settings.
-    -- Preserve keys from configuration.lua (config_file_defaults) — those are
-    -- intentional overrides that shouldn't be wiped by the settings sync.
-    for k, _ in pairs(configuration.features) do
-      if not runtime_only_keys[k] and type(k) == "string" and k:sub(1, 1) ~= "_"
-          and features[k] == nil and config_file_defaults.features[k] == nil then
-        configuration.features[k] = nil
-      end
-    end
-    -- Apply configuration.lua features as defaults for keys not in settings.
-    -- Settings UI values take priority; configuration.lua fills in the gaps.
-    for k, v in pairs(config_file_defaults.features) do
-      if configuration.features[k] == nil then
-        configuration.features[k] = v
-      end
-    end
+    putSettings(configuration.features, features)
   end
 
   -- Ensure transient flags are cleared (these are only set at runtime for specific actions)
@@ -3477,6 +3504,10 @@ function AskGPT:removeCustomProvider(provider_id)
         features.image_gen_writer_pick = false
         if features.image_gen_writer_model == "pick" then features.image_gen_writer_model = "chat" end
       end
+      -- and Select from Page's (B1100)
+      if type(features.picture_model) == "table" and features.picture_model.provider == provider_id then
+        features.picture_model = false
+      end
 
       -- Remove API key for this provider
       if features.api_keys and features.api_keys[provider_id] then
@@ -4184,6 +4215,10 @@ function AskGPT:showManageCustomProvidersMenu(on_change)
             if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == cp.id then
               features.image_gen_writer_pick = false
               if features.image_gen_writer_model == "pick" then features.image_gen_writer_model = "chat" end
+            end
+            -- and Select from Page's (B1100)
+            if type(features.picture_model) == "table" and features.picture_model.provider == cp.id then
+              features.picture_model = false
             end
             -- Remove API key
             if features.api_keys and features.api_keys[cp.id] then
@@ -6869,9 +6904,11 @@ end
 -- with the book's own languages and translator.
 -- The X-Ray's panel ("xray_settings_menu") is the one door to the X-Ray's
 -- settings, from the X-Ray browser's menu and the X-Ray button's popup alike:
--- its own rows are _xrayPanelRows.
+-- its own rows are _xrayPanelRows. Select from Page's opens with a hold on its
+-- button in Quick Actions and in the highlight menu; with a book open whose pages
+-- can be without text, it begins with the long press on that book's page.
 -- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
---   on_settings = All Settings… was tapped,
+--   on_settings = All Settings… was tapped, about = a line under its title,
 --   file = the book the X-Ray's panel was opened for (default: the open book) }
 function AskGPT:showFeaturePanel(screen_id, opts)
   opts = opts or {}
@@ -6881,6 +6918,8 @@ function AskGPT:showFeaturePanel(screen_id, opts)
     rows = function(redraw) return self_ref:_minimalPopupActionRows(redraw) end
   elseif screen_id == "xray_settings_menu" then
     rows = function(redraw, close) return self_ref:_xrayPanelRows(opts.file, redraw, close) end
+  elseif screen_id == "select_from_page_settings" then
+    rows = function(redraw, close) return self_ref:_pagePickPanelRows(redraw, close) end
   elseif self.ui and self.ui.document then
     rows = function(redraw, close)
       return { { group = 1, { text = _("This Book's Languages…"), callback = function()
@@ -6895,8 +6934,31 @@ function AskGPT:showFeaturePanel(screen_id, opts)
   return require("koassistant.ui.quick_panel").show(self, screen_id, {
     on_close = opts.on_close,
     on_settings = opts.on_settings,
+    about = opts.about,
     rows = rows,
   })
+end
+
+-- Select from Page's own row on its panel: whether a long press on the open book's
+-- page picks from it too, for this book and for all (B1099). None in a book whose
+-- text flows: KOReader's own selection is there on every page.
+function AskGPT:_pagePickPanelRows(redraw, close)
+  local self_ref = self
+  local BookSettings = require("koassistant.books.book_settings")
+  local doc = self.ui and self.ui.document
+  if not (doc and doc.file and BookSettings.isPageBased(self.ui, doc.file)) then return {} end
+  local ds = require("koassistant.storage.doc_settings").resolve(doc.file, self.ui)
+  local features = self.settings:readSetting("features") or {}
+  return { { top = true, {
+    text = T(_("On long-press: %1"), BookSettings.pageHoldRowLabel(ds, features)) .. " ▾",
+    callback = function()
+      close()
+      BookSettings.showPageHoldPicker({
+        plugin = self_ref, ui = self_ref.ui, document_path = doc.file,
+        target_override = "book", on_close = redraw,
+      })
+    end,
+  } } }
 end
 
 -- The X-Ray panel's own rows, around the Settings screen's (how the lists
@@ -7963,6 +8025,13 @@ end
 function AskGPT:imageWriterModelItems(after)
   return require("koassistant.images.image_options").writerModelItems(self,
       type(after) == "function" and after or nil)
+end
+
+-- The Model row's submenu of Select from Page's screen (B1100): the chat model, or
+-- one of its own from the usual model list. No argument needed and no side
+-- effect: the menu search calls it.
+function AskGPT:pictureModelItems()
+  return require("koassistant.ui.model_switch").pictureItems(self)
 end
 
 -- The OpenRouter image model row's submenu (image round S3): Default, the
@@ -21085,6 +21154,15 @@ function AskGPT:onKOAssistantQuickActions()
               UIManager:close(dialog)
               self_ref[qa_util.callback](self_ref)
             end,
+            -- A long press: the small panel of its settings, where it has a
+            -- Settings screen of its own. Closing it comes back here
+            hold_callback = qa_util.settings and function()
+              UIManager:close(dialog)
+              self_ref:showFeaturePanel(qa_util.settings, {
+                about = qa_util.about,
+                on_close = function() self_ref:onKOAssistantQuickActions() end,
+              })
+            end or nil,
           })
         end
       end
@@ -22227,13 +22305,21 @@ function AskGPT:registerHighlightMenuActions()
           selection_chat = function() self:chatAboutSelection(reader_highlight_instance) end,
           add_to_notebook = function() self:addSelectionToNotebook(reader_highlight_instance) end,
         }
+        local function hold()
+          require("koassistant.ui.action_hold").show(self, action, { surface = "highlight",
+            -- (its settings, on the panel that a hold in Quick Actions opens too)
+            rows = action.local_handler == "page_select" and { {
+              text = _("Select from Page Settings…"),
+              callback = function()
+                self:showFeaturePanel("select_from_page_settings", { on_close = hold })
+              end,
+            } } or nil })
+        end
         return {
           id = ActionButtons.id(slot_index),
           text = menu:text(action),
           callback = work[action.local_handler],
-          hold_callback = function()
-            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight" })
-          end,
+          hold_callback = hold,
         }
       end
       -- Tap runs the action as set up; the hold menu's "Run once with:" buttons

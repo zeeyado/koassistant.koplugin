@@ -514,6 +514,10 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     local quick_answer = features._quick_answer_active
     local reasoning_override = features._reasoning_override_active
     local model_override = features._model_override_active
+    -- (what was picked from a page has a model of its own where the reader keeps
+    -- one; a model picked for this chat, read here before it is consumed, is
+    -- the stronger)
+    local picture_model = require("koassistant.request.pictures").modelFor(features, action)
     features._quick_answer_active = nil
     features._reasoning_override_active = nil
     features._model_override_active = nil
@@ -566,6 +570,8 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
             features._run_book_info = run_variant.book_info
         end
     end
+    -- (that model stays the chat's own from here on, as a run option's does)
+    run_model = run_model or picture_model
     -- Quick Answer reaches predefined actions only by opt-in (accept_quick_answer
     -- = true on Explain-type actions; never X-Ray/translate/quiz — §10). This one
     -- gate covers the WHOLE preset (two-source rule, maintainer 2026-07-19): every
@@ -8491,6 +8497,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- Stale-request hygiene (mirrors _web_search_active above): the
         -- attach-consume flag is normally consumed at dispatch.
         configuration.features._attachments_active = nil
+        -- About something picked from a page: what this window's buttons say (Web,
+        -- Text, the marks) is said of the model the reader keeps for those
+        local picture_model = require("koassistant.request.pictures").modelFor(configuration.features)
+        if picture_model then
+            configuration.provider, configuration.model = picture_model.provider, picture_model.model
+        end
     end
 
     -- session_spoiler_free is initialized further below, once the book's DocSettings is
@@ -11567,6 +11579,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             end
             require("koassistant.ui.action_hold").showSend(plugin, {
                 title = hint, picture = pictures ~= nil,
+                -- (what was picked from a page can have a model of its own)
+                base = require("koassistant.request.pictures").modelFor(configuration.features),
                 session = { quick = configuration.features._session_quick_answer == true,
                     book_info = configuration.features._session_book_info },
                 run = function(variant)
@@ -12029,6 +12043,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         input_dialog._koa_internal_close = true
         UIManager:close(input_dialog)
         if plugin then plugin.current_input_dialog = nil end
+        -- What was changed from inside this window counts in it, also where it has a
+        -- configuration of its own (B1107)
+        if plugin and plugin.refreshRunConfig then plugin:refreshRunConfig(configuration) end
         -- Re-set transient flags for the reopen
         if configuration and configuration.features then
             if is_xray_chat then configuration.features._xray_chat_context = true end
@@ -12187,6 +12204,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 local top = require("koassistant.ui.model_switch").gearRows(plugin, {
                     close = function() UIManager:close(gear_menu) end,
                     after = function() refreshInputDialog() end,
+                    picked = configuration.features._picture ~= nil,
                     -- The AI response language of the chat this window starts
                     -- (B893): on the config through the dialog's life, as Send
                     -- book info; the dispatch takes it to the chat's own copy

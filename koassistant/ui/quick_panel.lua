@@ -1,7 +1,8 @@
 --[[--
 A feature's settings as a quick panel (B807): the rows of a Settings screen
 that a reader changes while reading, in one popup, opened by a long-press on
-that feature's Quick Settings tile (Translate, Dictionary, Minimal Popup).
+that feature's Quick Settings tile (Translate, Dictionary, Minimal Popup) or on
+its button in Quick Actions (Select from Page).
 
 WHICH rows is the schema's: a row with `quick = <n>` is in its screen's
 panel, in the panel's group n (the groups in their order, a double line
@@ -132,18 +133,31 @@ function QuickPanel.choices(item, menu_item)
     return out
 end
 
+-- What a row's own code takes for the menu it stands in: it asks that menu to
+-- draw itself again after a change, which here is the panel
+local function standIn(redraw)
+    return setmetatable({ updateItems = function() redraw() end },
+        { __index = function() return function() end end })
+end
+
 -- A row's list of choices, titled with the row's name without its value; a
 -- list of boxes to tick stays open until it is closed. `anchor` = the button
 -- it hangs from (nil: the middle of the screen)
 local function openList(plugin, item, menu_item, on_done, anchor)
-    local items = menu_item.sub_item_table or menu_item.sub_item_table_func()
+    local items = QuickPanel.popupItems(menu_item.sub_item_table or menu_item.sub_item_table_func())
     local ticks = false
-    for _idx, it in ipairs(items or {}) do
+    for _idx, it in ipairs(items) do
         if it.checked_func and not it.radio then ticks = true end
+        -- (a choice that leads on, to the model list or a box to type in, closes
+        -- this list first; it says to its menu when it made its pick)
+        if it.opens_dialog and it.callback and on_done then
+            local lead_on = it.callback
+            it.callback = function() lead_on(standIn(on_done)) end
+        end
     end
     local label = labelOf(menu_item)
     plugin:showQuickSettingsPopup(item.text or label:match("^(.-): ") or label,
-        QuickPanel.popupItems(items), not ticks, on_done, anchor)
+        items, not ticks, on_done, anchor)
 end
 
 --- One Settings row by its id, for a menu elsewhere (QuickPanel.buttons)
@@ -224,13 +238,6 @@ function QuickPanel.groups(plugin, screen_id)
     return groups, screen
 end
 
--- What a row's own code takes for the menu it stands in: it asks that menu to
--- draw itself again after a change, which here is the panel
-local function standIn(redraw)
-    return setmetatable({ updateItems = function() redraw() end },
-        { __index = function() return function() end end })
-end
-
 --- One Settings row as a panel's row of buttons: its choices side by side
 --- where it has them (QuickPanel.choices), else one button (dialText). A
 --- held button says what the Settings row's help says.
@@ -282,6 +289,8 @@ end
 -- @param plugin the plugin's instance
 -- @param screen_id the Settings screen's id in the schema ("translate_settings")
 -- @param opts table|nil
+--   about        a line under the title: what the feature is, for a door that
+--                explains it nowhere else
 --   on_close()   the panel was closed (Close, a tap outside)
 --   on_settings()  All Settings… was tapped: the Settings screen opens next
 --   rows(redraw, close)  the caller's own rows: a list of button rows, each
@@ -370,8 +379,9 @@ function QuickPanel.show(plugin, screen_id, opts)
             end,
         },
     }
+    local title = screen.text or labelOf({ text_func = screen.text_func and function() return screen.text_func(plugin) end })
     dialog = ButtonDialog:new{
-        title = screen.text or labelOf({ text_func = screen.text_func and function() return screen.text_func(plugin) end }),
+        title = opts.about and title .. "\n" .. opts.about or title,
         buttons = buttons,
         tap_close_callback = opts.on_close,
     }
@@ -385,7 +395,7 @@ end
 function QuickPanel.helpText(which)
     if which == "actions" then
         return _("Tap an action to run it on the open book.")
-            .. "\n\n" .. _("Hold an action to run it once another way (another model, without reasoning, with or without web search), or to edit it, move it or take it off this panel.")
+            .. "\n\n" .. _("Hold an action to run it once another way (another model, without reasoning, with or without web search), or to edit it, move it or take it off this panel. Hold Select from Page for its settings.")
             .. "\n\n" .. _("The gear chooses which actions and utilities are here, and their order.")
     end
     return _("Tap a tile to change it, or to open what it names.")

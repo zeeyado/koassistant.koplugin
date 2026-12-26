@@ -130,6 +130,8 @@ local plugin = {
         saveSetting = function(_s, key, value) if key == "features" then stored = value end end,
         flush = function() flushed = flushed + 1 end,
     },
+    getCurrentProvider = function() return "anthropic" end,
+    updateConfigFromSettings = function() end,
 }
 local function reset(features)
     stored = features or {}
@@ -400,10 +402,13 @@ TestRunner:test("a model picked because the first reads none stays with that pic
     local saved, opts = ModelSwitch.show, nil
     ModelSwitch.show = function(_plugin, _after, o) opts = o end
     TestRunner:assertTrue(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() again = again + 1 end))
-    rec:tap("Choose another model…")
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "),
+        "Choose a model for Select from Page… | Choose another model this time… | Send it anyway | Cancel")
+    rec:tap("Choose another model this time…")
     ModelSwitch.show = saved
     opts.pick("anthropic", "claude-opus-5-6")
     TestRunner:assertEqual(again, 1, "the run comes through again")
+    TestRunner:assertEqual(stored.picture_model, nil, "and nothing is kept for the next one")
     local variant = PictureMenu.variant(config.features, pictures, nil)
     TestRunner:assertEqual(variant.provider .. "/" .. variant.model, "anthropic/claude-opus-5-6")
     TestRunner:assertFalse(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui, variant = variant }, function() end))
@@ -411,6 +416,42 @@ TestRunner:test("a model picked because the first reads none stays with that pic
     TestRunner:assertEqual(PictureMenu.variant(config.features, pictures, { provider = "openai", model = "m" }).provider, "openai")
     local with = PictureMenu.variant(config.features, pictures, { quick = true })
     TestRunner:assertEqual(with.quick and with.provider, "anthropic")
+end)
+
+TestRunner:test("a model chosen for Select from Page is kept for every pick, and this run goes on with it (B1100)", function()
+    reset()
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local saved, opts = ModelSwitch.show, nil
+    ModelSwitch.show = function(_plugin, _after, o) opts = o end
+    -- an action's run
+    local config = { provider = "zai", model = "glm-5.2", features = {} }
+    config.features._picture = { label = "Picture: part of page 12", record = picture(), path = BOOK }
+    local pictures, again = PictureMenu.ofRun(explain, "Picture: part of page 12", config.features), 0
+    PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() again = again + 1 end)
+    rec:tap("Choose a model for Select from Page…")
+    TestRunner:assertFalse(opts.only("zai", "glm-5.2"), "of the models that read pictures")
+    opts.pick("anthropic", "claude-haiku-5-5")
+    TestRunner:assertEqual(stored.picture_model.provider .. "/" .. stored.picture_model.model, "anthropic/claude-haiku-5-5")
+    TestRunner:assertTrue(flushed > 0)
+    TestRunner:assertEqual(again .. " " .. PictureMenu.variant(config.features, pictures, nil).model, "1 claude-haiku-5-5")
+    -- a question typed about a pick: its chat goes to it, and so do the next ones
+    reset()
+    config = { provider = "zai", model = "glm-5.2", features = { _picture = { record = picture() } } }
+    local sent_with = "nothing"
+    PictureMenu.askForSend(plugin, config, nil, function(v) sent_with = v end)
+    rec:tap("Choose a model for Select from Page…")
+    opts.pick("openai", "gpt-6")
+    ModelSwitch.show = saved
+    TestRunner:assertEqual(tostring(sent_with) .. " " .. config.features._session_model.model .. " " .. stored.picture_model.model, "nil gpt-6 gpt-6")
+    -- the next pick asks nothing: its model reads pictures
+    config = { provider = "zai", model = "glm-5.2", features = { picture_model = stored.picture_model, _picture = { record = picture() } } }
+    TestRunner:assertFalse(PictureMenu.askForSend(plugin, config, nil, function() end))
+    local p, m = PictureMenu.target(explain, config, nil, ui)
+    TestRunner:assertEqual(p .. "/" .. m, "openai/gpt-6")
+    -- a picture attached to a chat is that chat's model's to read
+    config.features._picture = nil
+    TestRunner:assertTrue(PictureMenu.askForSend(plugin, config, nil, function() end))
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Choose another model… | Send it anyway | Cancel")
 end)
 
 TestRunner:test("beside an action the pick lasts for the one dispatch, Send it anyway too", function()
@@ -728,6 +769,27 @@ TestRunner:test("a model that reads none is asked about before anything else", f
     has(titleOf(rec:top()), "Explain will send to", "then the question about the data")
     rec:tap("Allow once")
     TestRunner:assertEqual(sent, 1)
+end)
+
+TestRunner:test("the model kept for what is picked from a page gets the run, and is the one the question names (B1100)", function()
+    local kept = { provider = "openai", model = "gpt-5.5" }
+    reset({ _picture_notice_seen = true, picture_model = kept })
+    run(explain, (onPicture({ picture_model = kept })))
+    TestRunner:assertEqual(sent .. " " .. sent_config.provider .. "/" .. sent_config.model, "1 openai/gpt-5.5")
+    TestRunner:assertEqual(sent_config.features._run_model.model, "gpt-5.5", "and the replies of its chat")
+    TestRunner:assertEqual(#(withPicture()).pictures, 1)
+    -- a run about words is the reader's own model's
+    run(explain, { picture_model = kept }, { text = "a passage of words" })
+    TestRunner:assertEqual(sent .. " " .. sent_config.provider, "1 anthropic")
+    -- on Ask: whom the picture goes to
+    reset({ nearby_text_sharing = "ask", picture_model = kept })
+    run(explain, (onPicture({ nearby_text_sharing = "ask", picture_model = kept })))
+    has(titleOf(rec:top()), "Explain will send to openai:")
+    rec:tap("Cancel")
+    -- a model of the reader's that reads none is no hindrance any more
+    reset({ _picture_notice_seen = true, picture_model = kept })
+    run(explain, (onPicture({ picture_model = kept })), { provider = "zai", model = "glm-5.2" })
+    TestRunner:assertEqual(sent .. " " .. #rec.shown, "1 0", "nothing is asked")
 end)
 
 TestRunner:test("an attached picture rides in a message of its own after the action's", function()
@@ -1352,6 +1414,10 @@ TestRunner:test("the model's button and Quick Answer's: the menu stays, and its 
         changed()
         has(table.concat(rec:texts(menu), " | "), "Model: m-2 | Quick Answer: On | ")
         TestRunner:assertTrue(rec:top() == menu and picker.closed == 0 and bb.freed == 0 and Pictures.has(record), "nothing is closed, the pick is kept")
+        -- the model kept for picks alone (B1100): the button says it at once
+        ModelSwitch.keepForPictures(plugin, { provider = "openai", model = "small" })
+        changed()
+        has(table.concat(rec:texts(menu), " | "), "Model: small | Quick Answer: On | ")
     end)
     ModelSwitch.show, plugin.getCurrentModel, plugin._openBookDS, BookSettings.toggleQuickAnswer, ActionService.tapIndicatorOpts =
         saved[1], saved[2], saved[3], saved[4], saved[5]

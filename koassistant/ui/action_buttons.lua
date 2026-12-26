@@ -26,9 +26,12 @@ ActionButtons.__index = ActionButtons
 --- @param list table  the menu's actions, in their order
 --- @param opts table  window = function() -> the open window that holds the
 ---   buttons, nil while there is none; mark = function(text, action, features) ->
----   the text as that menu shows it (its (KOA) mark), nil = as it is
+---   the text as that menu shows it (its (KOA) mark), nil = as it is; picked =
+---   the menu is about something picked from a page, which can have a model of
+---   its own (Pictures.keptModel)
 function ActionButtons.new(plugin, list, opts)
-    local self = setmetatable({ plugin = plugin, list = list, window = opts.window, mark = opts.mark }, ActionButtons)
+    local self = setmetatable({ plugin = plugin, list = list, window = opts.window, mark = opts.mark,
+        picked = opts.picked }, ActionButtons)
     self:_read()
     return self
 end
@@ -43,14 +46,17 @@ end
 -- files, which is slow on a reader)
 function ActionButtons:_read()
     self.features = self.plugin.settings:readSetting("features") or {}
-    self.marks = ActionService.tapIndicatorOpts(self.plugin, self.features)
+    self.marks = ActionService.tapIndicatorOpts(self.plugin, self.features, nil, nil,
+        self.picked and require("koassistant.request.pictures").keptModel(self.features) or nil)
 end
 
 --- What an action's button says now.
 function ActionButtons:text(action)
     local features = self.features
     if action.local_handler == "model_switch" then
-        return require("koassistant.ui.model_switch").label(self.plugin)
+        local ModelSwitch = require("koassistant.ui.model_switch")
+        return self.picked and ModelSwitch.labelFor(features, ModelSwitch.forPick(self.plugin))
+            or ModelSwitch.label(self.plugin)
     end
     local text
     if action.local_handler == "quick_switch" then
@@ -94,7 +100,10 @@ function ActionButtons:switch(index)
     local function changed() self:relabel() end
     local tap, rows
     if action.local_handler == "model_switch" then
-        tap = function() require("koassistant.ui.model_switch").show(plugin, changed) end
+        tap = function()
+            local ModelSwitch = require("koassistant.ui.model_switch")
+            if self.picked then ModelSwitch.showForPick(plugin, changed) else ModelSwitch.show(plugin, changed) end
+        end
     else
         tap = function()
             BookSettings.toggleQuickAnswer(plugin, plugin:_openBookDS())

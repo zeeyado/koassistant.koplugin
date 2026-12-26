@@ -7,7 +7,8 @@
 --
 -- The panel's rows ARE the Settings rows, the ones the schema marks. Here:
 -- which rows each of the three panels holds and in which groups (run on the
--- real schema), how a row looks (choices side by side, a switch, a list), what
+-- real schema; Select from Page's opens with a hold on its button in Quick
+-- Actions), how a row looks (choices side by side, a switch, a list), what
 -- a tap on each does (a stand-in for the dialog and the list popup), the
 -- caller's rows, the foot, the help texts and their length, and the wiring in
 -- main.lua.
@@ -249,6 +250,107 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
     TestRunner:assertEqual(pickers, 2, "the picker's definition and Book Settings' row: no second copy of it")
 end)
 
+TestRunner:test("Select from Page's panel: what it is, this book's long press, its model; a pick from the model list draws it again (B1099, B1100)", function()
+    reset()
+    local ModelSwitch = require("koassistant.ui.model_switch")
+    local p, store = plugin()
+    p.getCurrentProvider = function() return "anthropic" end
+    p.getCurrentModel = function() return "mine" end
+    p.pictureModelItems = function(self) return ModelSwitch.pictureItems(self) end
+    local dialog = QuickPanel.show(p, "select_from_page_settings", { about = "What it is.", rows = function()
+        return { { top = true, { text = "On long-press: Off ▾", callback = function() end } } }
+    end })
+    TestRunner:assertEqual(dialog.title, "Select from Page\nWhat it is.", "the name, then the line of its door")
+    TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
+        "On long-press: Off ▾ / == / Model: Chat model ▾ / == / All Settings… + Close")
+    TestRunner:assertEqual(QuickPanel.show(p, "select_from_page_settings").title, "Select from Page", "without one, the name alone")
+    -- the model's list: its two choices, on the plugin's list popup, which closes at a pick
+    dialog.buttons[3][1].callback()
+    local list = p.lists[1]
+    TestRunner:assertEqual(list.title .. " " .. tostring(list.close_on_select), "Model true")
+    TestRunner:assertEqual(#list.items, 2)
+    -- the second leads on to the models: that list's pick is what draws the panel again
+    local show, models = ModelSwitch.show, nil
+    ModelSwitch.show = function(_plugin, on_switched, opts) models = { on_switched = on_switched, opts = opts } end
+    local before = #shown
+    list.items[2].callback()
+    ModelSwitch.show = show
+    TestRunner:assertEqual(#shown, before, "nothing is drawn while the models are being looked at")
+    models.opts.pick("openai", "small")
+    models.on_switched()
+    TestRunner:assertEqual(store.features.picture_model.provider .. "/" .. store.features.picture_model.model, "openai/small")
+    TestRunner:assertEqual(#shown, before + 1)
+    TestRunner:assertEqual(rowTexts(shown[#shown])[3], "Model: small ▾")
+    TestRunner:assertEqual(shown[#shown].title, "Select from Page\nWhat it is.", "with its line, as it was opened")
+end)
+
+TestRunner:test("Select from Page's own row: the open book's long press, for a book whose pages can be without text alone", function()
+    local main = read("main.lua")
+    local body = main:match("\nfunction AskGPT:_pagePickPanelRows%(redraw, close%)\n(.-)\nend\n")
+    TestRunner:assertTrue(body ~= nil, "it is one function of main.lua")
+    local build = assert((loadstring or load)("local _, T = ...\nreturn function(self, redraw, close)\n" .. body .. "\nend"))(
+        function(text) return text end, require("ffi/util").template)
+    local BS, SDS = "koassistant.books.book_settings", "koassistant.storage.doc_settings"
+    local saved_bs, saved_sds = package.loaded[BS], package.loaded[SDS]
+    local opened
+    package.loaded[BS] = {
+        isPageBased = function(_ui, path) return path:match("%.pdf$") ~= nil end,
+        pageHoldRowLabel = function(ds, f) return (ds and "book " or "none ") .. tostring(f.page_hold) end,
+        showPageHoldPicker = function(opts) opened = opts end,
+    }
+    package.loaded[SDS] = { resolve = function(path) return { path = path } end }
+    local ok, err = pcall(function()
+        local order = {}
+        local function rows(doc)
+            return build({ ui = doc and { document = doc } or {}, settings = { readSetting = function() return { page_hold = "no_text" } end } },
+                function() order[#order + 1] = "redraw" end, function() order[#order + 1] = "close" end)
+        end
+        TestRunner:assertEqual(#rows(nil), 0, "no book open")
+        TestRunner:assertEqual(#rows({ file = "/b/a.epub" }), 0, "a book whose text flows")
+        local r = rows({ file = "/b/a.pdf" })
+        TestRunner:assertEqual(#r, 1)
+        TestRunner:assertTrue(r[1].top == true, "above the Settings rows")
+        TestRunner:assertEqual(r[1][1].text, "On long-press: book no_text ▾")
+        r[1][1].callback()
+        TestRunner:assertEqual(table.concat(order, " "), "close", "the panel goes first")
+        TestRunner:assertEqual(opened.document_path .. " " .. opened.target_override, "/b/a.pdf book", "Book Settings' own list, on this book's tab")
+        opened.on_close()
+        TestRunner:assertEqual(table.concat(order, " "), "close redraw", "and it comes back")
+    end)
+    package.loaded[BS], package.loaded[SDS] = saved_bs, saved_sds
+    if not ok then error(err, 0) end
+    local opener = main:match("function AskGPT:showFeaturePanel%(screen_id, opts%)(.-)\nend\n")
+    TestRunner:assertTrue(opener:find('elseif screen_id == "select_from_page_settings" then', 1, true) ~= nil
+        and opener:find("self_ref:_pagePickPanelRows(redraw, close)", 1, true) ~= nil and opener:find("about = opts.about", 1, true) ~= nil)
+end)
+
+TestRunner:test("a hold in Quick Actions: a utility with settings of its own opens their panel, and closing it comes back", function()
+    local Constants = require("koassistant.core.constants")
+    local with = {}
+    for _i, u in ipairs(Constants.QUICK_ACTION_UTILITIES) do
+        if u.settings then
+            with[#with + 1] = u.id
+            TestRunner:assertTrue(Schema:getItemById(u.settings) ~= nil and Schema:getItemById(u.settings).type == "submenu", u.settings .. " is a screen of the Settings")
+            TestRunner:assertTrue(#(QuickPanel.groups(plugin(), u.settings)) > 0, u.settings .. " has a panel")
+            TestRunner:assertTrue(type(u.about) == "string" and #u.about < 80, "one line that says what it is")
+        end
+    end
+    TestRunner:assertEqual(table.concat(with, " "), "select_from_page")
+    local main = read("main.lua")
+    local body = main:match("\nfunction AskGPT:onKOAssistantQuickActions%(%)\n(.-)\nend\n")
+    local hold = body:match("hold_callback = qa_util%.settings and function%(%)\n(.-)\n            end or nil,")
+    TestRunner:assertTrue(hold ~= nil, "the standard utility's button has it")
+    local order = {}
+    assert((loadstring or load)("local UIManager, dialog, self_ref, qa_util = ...\n" .. hold))(
+        { close = function(_self, d) order[#order + 1] = "closed " .. d end }, "the panel",
+        { showFeaturePanel = function(_self, id, opts)
+            order[#order + 1] = id .. " (" .. opts.about .. ")"
+            opts.on_close()
+        end, onKOAssistantQuickActions = function() order[#order + 1] = "Quick Actions" end },
+        { settings = "some_settings", about = "what it is" })
+    TestRunner:assertEqual(table.concat(order, " | "), "closed the panel | some_settings (what it is) | Quick Actions")
+end)
+
 TestRunner:test("each panel holds the rows the schema marks, in their groups, and stays short", function()
     local want = {
         translate_settings = "translate_engine translation_language"
@@ -262,6 +364,8 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
         -- own rows are the caller's)
         xray_settings_menu = "xray_button_opens xray_entry_lists xray_appearances_rows",
+        -- (Select from Page's: the model; the long press on the open book's page is the caller's row)
+        select_from_page_settings = "picture_model",
     }
     for screen_id, ids in pairs(want) do
         local p = plugin()

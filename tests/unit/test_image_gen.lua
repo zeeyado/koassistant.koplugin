@@ -3760,7 +3760,8 @@ local function runAll()
             "=main.lua (cut)"))()
         local features = customFeatures(GATEWAY, { provider = "anthropic", image_gen_provider = "custom_gw",
             image_gen_model_custom_gw = "flux.1-dev",
-            image_gen_writer_model = "pick", image_gen_writer_pick = { provider = "custom_gw", model = "big-writer" } })
+            image_gen_writer_model = "pick", image_gen_writer_pick = { provider = "custom_gw", model = "big-writer" },
+            picture_model = { provider = "custom_gw", model = "eyes" } })
         AskGPT.settings = {
             readSetting = function() return features end, saveSetting = function() end, flush = function() end,
         }
@@ -3771,12 +3772,16 @@ local function runAll()
         -- the prompt writer's own model was one of that provider's (B850): back to the chat model
         TestRunner:assertEquals(features.image_gen_writer_model, "chat")
         TestRunner:assertEquals(require("koassistant.images.prompt_writer").pickedModel(features), nil)
+        -- and so was Select from Page's (B1100)
+        TestRunner:assertEquals(features.picture_model, false)
         -- a writer's model of another provider is left alone
         features = customFeatures(GATEWAY, { image_gen_writer_model = "pick",
-            image_gen_writer_pick = { provider = "openai", model = "gpt-big" } })
+            image_gen_writer_pick = { provider = "openai", model = "gpt-big" },
+            picture_model = { provider = "openai", model = "gpt-eyes" } })
         AskGPT:removeCustomProvider("custom_gw")
         TestRunner:assertEquals(features.image_gen_writer_model, "pick")
         TestRunner:assertEquals(features.image_gen_writer_pick.model, "gpt-big")
+        TestRunner:assertEquals(features.picture_model.model, "gpt-eyes")
         -- the Remove all button does the same for each
         local all = assert(main_src:find('text = T(_("Remove all (%1)"), #custom_providers),', 1, true))
         local close = assert(main_src:find("features.custom_providers = {}", all, true))
@@ -3786,6 +3791,7 @@ local function runAll()
             "and the Provider pick")
         TestRunner:assert(body:find('features.image_gen_writer_pick.provider == cp.id then', 1, true),
             "and the prompt writer's own model")
+        TestRunner:assert(body:find('features.picture_model.provider == cp.id then', 1, true), "and Select from Page's")
     end)
 
     print("  [Any provider the reader has set up (B851)]")

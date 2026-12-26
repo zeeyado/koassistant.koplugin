@@ -27,6 +27,13 @@ pick away. Global: a pick switches your model for good, and the chat follows
 it. Whatever was picked last from inside a chat is what that chat's next
 reply goes to. Quick Settings is the row after the model; a model changed
 there while it was opened from a chat is your model, and the chat follows it.
+
+Select from Page can have a model of its own, kept for everything that is picked
+from a page (B1100; `Pictures.keptModel`, `keepForPictures`). The menu on a pick and
+the gear of the input window about one show the model their run goes to
+(`forPick`), and their list has the same two tabs, **Select from Page** and **Global**
+(`showForPick`). Its own Settings row lists the choices as the Prompt writer's
+does (`pictureItems`).
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -236,6 +243,182 @@ function ModelSwitch.chatLabel(features, model, follows)
     return T(_("%1 (this chat)"), label)
 end
 
+local function dot(on) return on and "\u{25CF} " or "\u{25CB} " end
+
+-- The list for something that can have a model of its own beside the reader's: two
+-- tabs, its own and Global. Its own: a pick is its model alone, and the first row
+-- takes that away again. Global: the reader's model, switched for good, which it
+-- then follows, so whatever was picked last here is what it runs on.
+-- @param own table { name = the first tab's,
+--   target = function() -> provider, model   what it runs on now,
+--   follows = function() -> boolean          it has no model of its own,
+--   pick = function(provider, model)         a model of its own,
+--   follow = function()                      the reader's again,
+--   say = function(model)|nil                tells the reader,
+--   only = function(provider, model) -> boolean|nil  its models (ModelSwitch.show) }
+-- @param global boolean  the tab that is shown
+-- @param done function  runs after a pick
+local function layered(plugin, own, global, done)
+    local function say(model) if own.say then own.say(model) end end
+    local provider, model = own.target()
+    local my_provider, my_model = plugin:getCurrentProvider(), plugin:getCurrentModel()
+    local follows = own.follows()
+    local spec = {
+        title = _("Model"),
+        tabs = {
+            { text = dot(not global) .. own.name, active = not global,
+              callback = function() layered(plugin, own, false, done) end },
+            { text = dot(global) .. _("Global"), active = global,
+              callback = function() layered(plugin, own, true, done) end },
+        },
+    }
+    if not global then
+        spec.lead = { { text = dot(follows) .. T(_("Follow global (%1)"), my_model or "?"), callback = function()
+            if not follows then
+                own.follow()
+                say(my_model)
+            end
+            done()
+        end } }
+        -- following: the Follow row is the one marked
+        spec.current = (not follows) and { provider = provider, model = model } or false
+        spec.start = { provider = provider, model = model }
+        -- its model and the reader's own lead the list when they are no favorite
+        -- and no recent pick
+        spec.first = {
+            { provider = provider, model = model },
+            { provider = my_provider, model = my_model },
+        }
+        spec.only = own.only
+        spec.pick = function(new_provider, new_model)
+            own.pick(new_provider, new_model)
+            say(new_model)
+        end
+    else
+        spec.current = { provider = my_provider, model = my_model }
+        -- the reader's model is listed (and marked) also when it is no
+        -- favorite and no recent pick: the tab says what Global is
+        spec.first = { { provider = my_provider, model = my_model } }
+        spec.pick = function(new_provider, new_model)
+            -- for good, as the model button switches
+            plugin:switchModel(new_provider, new_model)
+            own.follow()
+        end
+        -- the reader's model tapped as it is: back to following
+        spec.same = function()
+            if not follows then
+                own.follow()
+                say(my_model)
+            end
+        end
+    end
+    ModelSwitch.show(plugin, done, spec)
+end
+
+local function reads(provider, model)
+    return require("koassistant.request.model_constraints").readsPictures(provider, model) ~= false
+end
+
+-- The model kept for what is picked from a page, nil for none
+local function kept(plugin)
+    return require("koassistant.request.pictures").keptModel(plugin.settings:readSetting("features"))
+end
+
+--- Keep a model for what is picked from a page (Select from Page), or none of its
+--- own any more: `false` is stored, since a key taken away does not reach every copy
+--- of the settings.
+--- @param model table|false { provider, model }
+function ModelSwitch.keepForPictures(plugin, model)
+    local features = plugin.settings:readSetting("features") or {}
+    features.picture_model = model and { provider = model.provider, model = model.model } or false
+    plugin.settings:saveSetting("features", features)
+    plugin.settings:flush()
+    plugin:updateConfigFromSettings()
+end
+
+--- The model a run about something picked from a page goes to, as its menu and its
+--- input window show it.
+--- @return string|nil model
+function ModelSwitch.forPick(plugin)
+    local own = kept(plugin)
+    return own and own.model or plugin:getCurrentModel()
+end
+
+--- The list behind it, on the tab whose model is in use.
+--- @param done function  runs after a pick
+function ModelSwitch.showForPick(plugin, done)
+    layered(plugin, {
+        name = _("Select from Page"),
+        target = function()
+            local own = kept(plugin)
+            if own then return own.provider, own.model end
+            return plugin:getCurrentProvider(), plugin:getCurrentModel()
+        end,
+        follows = function() return kept(plugin) == nil end,
+        pick = function(provider, model)
+            ModelSwitch.keepForPictures(plugin, { provider = provider, model = model })
+        end,
+        follow = function() if kept(plugin) then ModelSwitch.keepForPictures(plugin, false) end end,
+        only = reads,
+    }, kept(plugin) == nil, done)
+end
+
+--- What Select from Page's own Model row says: the model kept for it, or that it is
+--- the one the reader chats with.
+function ModelSwitch.pictureLabel(features)
+    local own = require("koassistant.request.pictures").keptModel(features)
+    return own and own.model or _("Chat model")
+end
+
+--- The choices of that row (Settings, the feature's small panel), as the Prompt
+--- writer's: the chat model, or another one from the usual list, of the models that
+--- read pictures. Nothing is written or shown before a tap, and no argument is
+--- needed: the menu search calls it.
+function ModelSwitch.pictureItems(plugin)
+    -- a model by its id, with its provider when that is not the chat provider
+    local function named(provider, model)
+        if provider == plugin:getCurrentProvider() then return model end
+        return model .. " \u{00B7} " .. providerName(plugin, provider)
+    end
+    return {
+        {
+            text_func = function()
+                local model = plugin:getCurrentModel()
+                return model and T(_("Chat model (%1)"), model) or _("Chat model")
+            end,
+            radio = true,
+            checked_func = function() return kept(plugin) == nil end,
+            callback = function() ModelSwitch.keepForPictures(plugin, false) end,
+            keep_menu_open = true,
+        },
+        {
+            text_func = function()
+                local own = kept(plugin)
+                return own and T(_("Another model (%1)"), named(own.provider, own.model)) or _("Another model…")
+            end,
+            radio = true,
+            checked_func = function() return kept(plugin) ~= nil end,
+            keep_menu_open = true,
+            opens_dialog = true,
+            callback = function(menu)
+                local own = kept(plugin)
+                ModelSwitch.show(plugin, function()
+                    if menu and menu.updateItems then menu:updateItems() end
+                end, {
+                    title = _("Models that read pictures"),
+                    current = own or false,
+                    start = own,
+                    first = own and { own } or nil,
+                    only = reads,
+                    pick = function(provider, model)
+                        ModelSwitch.keepForPictures(plugin, { provider = provider, model = model })
+                    end,
+                })
+            end,
+        },
+    }
+end
+
 --- The rows a gear menu of a window that sends something starts with (B806):
 --- the model the next message goes to, then Quick Settings.
 --- @param plugin the plugin's instance
@@ -248,6 +431,7 @@ end
 ---              follows = function() -> boolean          it has no model of its own,
 ---              pick = function(provider, model)         this chat's own model,
 ---              follow = function() }                    this chat follows the reader's model
+---   picked   true: the window is about something picked from a page
 ---   language nil = no language row; else the AI response language row's spec
 ---            (LanguageSwitch.row: picked, follows, pick, say), placed under
 ---            the model when Your Languages holds two or more (B893)
@@ -269,69 +453,14 @@ function ModelSwitch.gearRows(plugin, opts)
     end
     local model_row
     if chat then
-        local function dot(on) return on and "\u{25CF} " or "\u{25CB} " end
-        -- The list under one of its two tabs. For this chat: the chat's own
-        -- model, with the way back to following. Global: the reader's model,
-        -- switched for good, which this chat then follows.
-        local function list(tab)
-            local on_chat = tab ~= "global"
-            local provider, model = chat.target()
-            local my_provider, my_model = plugin:getCurrentProvider(), plugin:getCurrentModel()
-            local follows = chat.follows()
-            local spec = {
-                title = _("Model"),
-                tabs = {
-                    { text = dot(on_chat) .. _("For this chat"), active = on_chat,
-                      callback = function() list("chat") end },
-                    { text = dot(not on_chat) .. _("Global"), active = not on_chat,
-                      callback = function() list("global") end },
-                },
-            }
-            if on_chat then
-                spec.lead = { { text = dot(follows) .. T(_("Follow global (%1)"), my_model or "?"), callback = function()
-                    if not follows then
-                        chat.follow()
-                        say(my_model)
-                    end
-                    done()
-                end } }
-                -- following: the Follow row is the one marked
-                spec.current = (not follows) and { provider = provider, model = model } or false
-                spec.start = { provider = provider, model = model }
-                -- the chat's model and the reader's own lead the list when
-                -- they are no favorite and no recent pick
-                spec.first = {
-                    { provider = provider, model = model },
-                    { provider = my_provider, model = my_model },
-                }
-                spec.pick = function(new_provider, new_model)
-                    chat.pick(new_provider, new_model)
-                    say(new_model)
-                end
-            else
-                spec.current = { provider = my_provider, model = my_model }
-                -- the reader's model is listed (and marked) also when it is no
-                -- favorite and no recent pick: the tab says what Global is
-                spec.first = { { provider = my_provider, model = my_model } }
-                spec.pick = function(new_provider, new_model)
-                    -- for good, as the model button switches; the chat follows
-                    plugin:switchModel(new_provider, new_model)
-                    chat.follow()
-                end
-                -- the reader's model tapped as it is: a chat with a model of
-                -- its own goes back to following
-                spec.same = function()
-                    if not follows then
-                        chat.follow()
-                        say(my_model)
-                    end
-                end
-            end
-            ModelSwitch.show(plugin, done, spec)
-        end
         local _provider, model = chat.target()
         model_row = { text = ModelSwitch.chatLabel(features, model, chat.follows()), callback = function()
-            list("chat")
+            layered(plugin, { name = _("For this chat"), target = chat.target, follows = chat.follows,
+                pick = chat.pick, follow = chat.follow, say = say }, false, done)
+        end }
+    elseif opts.picked then
+        model_row = { text = ModelSwitch.labelFor(features, ModelSwitch.forPick(plugin)), callback = function()
+            ModelSwitch.showForPick(plugin, done)
         end }
     else
         model_row = { text = ModelSwitch.label(plugin), callback = function()

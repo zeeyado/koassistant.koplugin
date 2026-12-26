@@ -17,6 +17,8 @@
 --     chat's Spoiler chip value decided that book's protection
 --   an X-Ray entry's chat or wiki beside another open book: the request read
 --     the open book's settings
+--   (B1107, of 2026-12-25) a model picked in the gear of a window about a picture,
+--     then its Send: the message went to the model from before
 -- A fix of this class gets its cell here.
 --
 -- Run: lua tests/unit/test_shared_state.lua  (or lua tests/run_tests.lua --unit)
@@ -1538,6 +1540,58 @@ TestRunner:test("a run on a picture of the page, then one on a selection: no pic
     shared.features._picture_model = { provider = "openai", model = "gpt-5.5" }
     dropAll(shared.features)
     TestRunner:assertEqual(shared.features._picture_model, nil, "gone after a cancelled question")
+end)
+
+-- B1107. The input window about a picture of the page, about words selected in
+-- another window or about an X-Ray entry has a configuration of its own, made when
+-- it opened. A model picked in its gear was shown there, and the message went to the
+-- one from before.
+TestRunner:test("the model or a setting changed from inside a window that has a configuration of its own, then its Send: the window goes by it", function()
+    local main, dialogs = read("main.lua"), read("koassistant/ui/dialogs.lua")
+    local a = assert(main:find("\nlocal function putSettings(into, features)\n", 1, true), "the one merge of the settings")
+    local b = assert(main:find("\nend\n", a, true))
+    local shared = { provider = "anthropic", model = "mine", features = { a_setting = 1, gone = "old", of_the_file = "f" } }
+    local disk = { a_setting = 1, gone = "old", model = "mine" }
+    local AskGPT = {}
+    chunkIn("local AskGPT, configuration, config_file_defaults = ...\n" .. main:sub(a + 1, b + 4)
+        .. methodSource(main, "refreshRunConfig"), "main.lua (cut)", setmetatable({}, { __index = _G }))(
+        AskGPT, shared, { features = { of_the_file = "f" } })
+    local read_again = 0
+    local plugin = setmetatable({
+        settings = { readSetting = function() return disk end },
+        -- (what the real one does for the shared table, in two lines)
+        updateConfigFromSettings = function()
+            read_again = read_again + 1
+            shared.provider, shared.model, shared.features.a_setting = disk.provider or "anthropic", disk.model, disk.a_setting
+            shared.features.gone = disk.gone
+        end,
+    }, { __index = AskGPT })
+    -- A: the window opens on a copy, about a picture; its Web chip is tapped
+    local picture = { label = "Picture: a word on page 3" }
+    local own = { provider = "anthropic", model = "mine", features = { a_setting = 1, gone = "old", of_the_file = "f",
+        _picture = picture, _session_web_search = true, is_book_context = true, book_metadata = { title = "T" } } }
+    -- the reader picks another model in its gear, changes a setting and takes one back
+    disk = { provider = "openai", model = "other", a_setting = 2, _session_web_search = false }
+    plugin:refreshRunConfig(own)
+    -- B: what its Send goes by
+    TestRunner:assertEqual(own.provider .. "/" .. own.model, "openai/other", "the message goes to the model the gear shows")
+    TestRunner:assertEqual(own.features.a_setting, 2)
+    TestRunner:assertEqual(own.features.gone, nil, "a setting that was taken away")
+    TestRunner:assertEqual(own.features.of_the_file, "f", "configuration.lua's own stays")
+    TestRunner:assertTrue(own.features._picture == picture and own.features._session_web_search == true
+        and own.features.is_book_context == true and own.features.book_metadata.title == "T", "what it is about, and its chips, stay")
+    TestRunner:assertEqual(shared.features._picture, nil, "and nothing of it is on the shared table")
+    TestRunner:assertEqual(read_again, 1)
+    -- a window on the shared configuration needs nothing: that one is up to date
+    plugin:refreshRunConfig(shared)
+    plugin:refreshRunConfig(nil)
+    plugin:refreshRunConfig({ provider = "x" })
+    TestRunner:assertEqual(read_again, 1)
+    -- the window is drawn again after every change made from inside it: there
+    local redraw = assert(dialogs:match("\n    refreshInputDialog = function%(%)\n(.-)\n    end\n"), "its redraw")
+    local call = redraw:find("plugin:refreshRunConfig(configuration)", 1, true)
+    TestRunner:assertTrue(call ~= nil and call < redraw:find("showChatGPTDialog(ui_instance, highlighted_text, configuration", 1, true),
+        "before it opens again")
 end)
 
 -- B965. What is attached in a chat window and its Spoiler button go with the

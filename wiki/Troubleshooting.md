@@ -148,7 +148,7 @@ KOReader's own text selection settings decide what a long-press does while no by
 
 A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **Short Selections as a Word** or **Select from Page on Long-Press** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. KOAssistant changes none of KOReader's settings for it. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's Quick Settings tile reads **ON (not running)**.
 
-**In a PDF another menu opens, with a picture of the word on top:** [Select from Page on long-press](Select-from-Page#a-long-press-on-the-page) is on for the book. **Open KOReader's menu** in it leads to KOReader's own, and Book Settings → **Select from Page on long-press** → **Off** turns it off.
+**In a PDF another menu opens, with a picture of the word on top:** [Select from Page on long-press](Select-from-Page#a-long-press-on-the-page) is on for the book. **Open KOReader's menu** in it leads to KOReader's own. To turn it off, hold **Select from Page** in Quick Actions, tap **On long-press** and pick **Off** (or Book Settings → **Select from Page on long-press** → **Off**).
 
 ## I cannot find a setting
 

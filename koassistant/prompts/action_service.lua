@@ -2831,8 +2831,10 @@ end
 --- @param document_path string|nil the book the buttons are about (nil = the open book)
 --- @param as_in_a_book boolean|nil with no book open, what a tap in one would find
 ---   (listIndicatorOpts)
+--- @param model table|nil { provider, model } the buttons run on when it is not the
+---   reader's own (the menu on something picked from a page: Pictures.keptModel)
 --- @return table|nil opts for getActionDisplayText
-function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a_book)
+function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a_book, model)
     if type(features) ~= "table" or features.enable_data_access_indicators ~= true then
         return nil
     end
@@ -2850,6 +2852,7 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a
     probe.features = features
     probe.provider = ConfigHelper.mainProvider(features)
     probe.model = features.model or probe.model
+    if model then probe.provider, probe.model = model.provider, model.model end
     local ds = SafeDocSettings.resolve(document_path, ui)
     local can_search = ConfigHelper:supportsWebSearch(probe) == true
     local web = BookSettings.resolveWebSearch(ds, features, ConfigHelper:getProvider(probe))

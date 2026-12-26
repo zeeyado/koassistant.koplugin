@@ -222,8 +222,9 @@ TestRunner:test("Highlight Settings under two headings, Saved Answers & Anki its
     TestRunner:assertEqual(layout("highlight_settings"), table.concat({
         "[What is sent]", "highlight_context_mode", "highlight_context_direction", "spoiler_context_limit",
         "highlight_context_paragraphs", "highlight_context_chars",
-        "[Selecting text]", "highlight_bypass_enabled", "highlight_bypass_action", "short_selection_words", "page_hold",
+        "[Selecting text]", "highlight_bypass_enabled", "highlight_bypass_action", "short_selection_words", "select_from_page_settings",
     }, " "))
+    TestRunner:assertEqual(layout("select_from_page_settings"), "page_hold picture_model")
     TestRunner:assertEqual(layout("saved_answers_settings"), table.concat({
         "auto_note_actions", "kept_answer_popup",
         "[File for Anki]", "anki_export_actions", "anki_columns", "anki_export_all",

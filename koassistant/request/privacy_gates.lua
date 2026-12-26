@@ -507,7 +507,8 @@ function Gates.needs(action, ctx, opts)
 end
 
 --- The provider a request really goes to, the way the bake applies it: a run
---- option's picked model beats the action's own pin, then a pending one-shot
+--- option's picked model beats the model kept for what is picked from a page
+--- (Pictures.modelFor), that one the action's own pin, then a pending one-shot
 --- model pick, then the Quick preset's model (only for an action that accepts
 --- Quick), then a usable global tier pin for the action's tier hint, then the
 --- base provider. Judging trust against anything earlier let data extracted
@@ -531,6 +532,8 @@ function Gates.dispatchTarget(features, action, base_provider, base_model, quick
     local rv = features._run_variant
     if type(rv) ~= "table" then rv = nil end
     if rv and rv.provider then return rv.provider, rv.model end
+    local kept = require("koassistant.request.pictures").modelFor(features, action)
+    if kept then return kept.provider, kept.model end
     if action and action.provider then
         -- the action's own provider; a tier hint without a model of its own
         -- picks the model inside that provider

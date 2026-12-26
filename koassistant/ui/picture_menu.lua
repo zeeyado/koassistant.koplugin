@@ -126,8 +126,10 @@ end
 --- behind its provider, so the picture can be sent anyway; that is kept for
 --- this exact model until its provider refuses one.
 --- @param spec table { provider, model = where the picture would go,
----   pick = function(provider, model), anyway = function(), on_cancel = function()|nil }
---- @return boolean true when the question is up (one of the three follows)
+---   pick = function(provider, model), anyway = function(), on_cancel = function()|nil,
+---   keep = function(provider, model)|nil (it is about something picked from a page:
+---   the model for all of those from now on) }
+--- @return boolean true when the question is up (one of them follows)
 function PictureMenu.askModel(plugin, spec)
     if not plugin or reads(spec.provider, spec.model) then return false end
     local dialog
@@ -135,27 +137,32 @@ function PictureMenu.askModel(plugin, spec)
         UIManager:close(dialog)
         if fn then fn(...) end
     end
+    local function row(text, pick)
+        return { { text = text, callback = function()
+            -- (the question stays under the list: a tap outside comes back to it)
+            require("koassistant.ui.model_switch").show(plugin, nil, {
+                title = _("Models that read pictures"),
+                current = false,
+                start = { provider = spec.provider, model = spec.model },
+                only = reads,
+                pick = function(provider, model) done(pick, provider, model) end,
+            })
+        end } }
+    end
+    local buttons = {
+        row(spec.keep and _("Choose another model this time…") or _("Choose another model…"), spec.pick),
+        { { text = _("Send it anyway"), callback = function()
+            require("koassistant.request.model_overrides").recordLearned(
+                spec.provider, spec.model, { pictures = true })
+            done(spec.anyway)
+        end },
+          { text = _("Cancel"), id = "close", callback = function() done(spec.on_cancel) end } },
+    }
+    if spec.keep then table.insert(buttons, 1, row(_("Choose a model for Select from Page…"), spec.keep)) end
     dialog = require("ui/widget/buttondialog"):new{
         title = T(_("%1 does not read pictures."), spec.model),
         title_align = "center",
-        buttons = {
-            { { text = _("Choose another model…"), callback = function()
-                -- (the question stays under the list: a tap outside comes back to it)
-                require("koassistant.ui.model_switch").show(plugin, nil, {
-                    title = _("Models that read pictures"),
-                    current = false,
-                    start = { provider = spec.provider, model = spec.model },
-                    only = reads,
-                    pick = function(provider, model) done(spec.pick, provider, model) end,
-                })
-            end } },
-            { { text = _("Send it anyway"), callback = function()
-                require("koassistant.request.model_overrides").recordLearned(
-                    spec.provider, spec.model, { pictures = true })
-                done(spec.anyway)
-            end },
-              { text = _("Cancel"), id = "close", callback = function() done(spec.on_cancel) end } },
-        },
+        buttons = buttons,
         tap_close_callback = spec.on_cancel,
     }
     UIManager:show(dialog)
@@ -295,6 +302,15 @@ function PictureMenu.variant(features, pictures, variant)
     return out
 end
 
+-- That question's answer for all picks from now on: the model is kept, and this run
+-- goes to it as it goes to one picked for it alone
+local function keeping(plugin, pick)
+    return function(provider, model)
+        require("koassistant.ui.model_switch").keepForPictures(plugin, { provider = provider, model = model })
+        pick(provider, model)
+    end
+end
+
 --- The model question of a run, before anything is asked about what it sends.
 --- @param opts table { variant = the run option it goes out with, from_window =
 ---   the window that starts it (PictureMenu.target), ui, on_cancel }
@@ -304,13 +320,14 @@ function PictureMenu.askForRun(plugin, action, config, pictures, opts, go)
     local features = config.features
     if features._picture_model and features._picture_model.anyway then return false end
     local provider, model = PictureMenu.target(action, config, opts.variant, opts.ui, opts.from_window)
+    local function pick(new_provider, new_model)
+        local picked = { provider = new_provider, model = new_model }
+        if pictures.entry then pictures.entry.target = picked else features._picture_model = picked end
+        go()
+    end
     return PictureMenu.askModel(plugin, {
-        provider = provider, model = model, on_cancel = opts.on_cancel,
-        pick = function(new_provider, new_model)
-            local picked = { provider = new_provider, model = new_model }
-            if pictures.entry then pictures.entry.target = picked else features._picture_model = picked end
-            go()
-        end,
+        provider = provider, model = model, on_cancel = opts.on_cancel, pick = pick,
+        keep = pictures.entry and keeping(plugin, pick) or nil,
         anyway = function()
             features._picture_model = { anyway = true }
             go()
@@ -326,19 +343,20 @@ end
 --- @return boolean true when the question is up (a Cancel leaves the window as it is)
 function PictureMenu.askForSend(plugin, config, variant, go)
     local provider, model = PictureMenu.target(nil, config, variant)
+    local function pick(new_provider, new_model)
+        if variant and variant.provider then
+            local out = {}
+            for k, v in pairs(variant) do out[k] = v end
+            out.provider, out.model = new_provider, new_model
+            variant = out
+        else
+            config.features._session_model = { provider = new_provider, model = new_model }
+        end
+        go(variant)
+    end
     return PictureMenu.askModel(plugin, {
-        provider = provider, model = model,
-        pick = function(new_provider, new_model)
-            if variant and variant.provider then
-                local out = {}
-                for k, v in pairs(variant) do out[k] = v end
-                out.provider, out.model = new_provider, new_model
-                variant = out
-            else
-                config.features._session_model = { provider = new_provider, model = new_model }
-            end
-            go(variant)
-        end,
+        provider = provider, model = model, pick = pick,
+        keep = config.features._picture and keeping(plugin, pick) or nil,
         anyway = function() go(variant) end,
     })
 end
@@ -469,7 +487,8 @@ end
 function PictureMenu.run(plugin, action, pick, variant)
     require("ui/network/manager"):runWhenConnected(function()
         local config, label = runConfig(plugin, pick)
-        if plugin:_checkRequirements(action, nil, variant and variant.provider) then return end
+        local kept = Pictures.modelFor(config.features, action)
+        if plugin:_checkRequirements(action, nil, variant and variant.provider or kept and kept.provider) then return end
         require("koassistant.ui.dialogs").executeDirectAction(plugin.ui, action, label, config, plugin,
             variant and { run_variant = variant } or nil)
     end)
@@ -715,7 +734,7 @@ function PictureMenu.show(plugin, pick, picker)
     local record = pick.record
     return menuOn(plugin.ui, pick, picker, function(menu)
         local list = PictureMenu.actions(plugin, record)
-        local buttons = ActionButtons.new(plugin, list, { window = menu.window })
+        local buttons = ActionButtons.new(plugin, list, { window = menu.window, picked = true })
         local flat = {}
         for i, action in ipairs(list) do
             local function run(variant)
