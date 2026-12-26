@@ -1157,7 +1157,32 @@ local function passageOf(rec)
     for _idx, name in ipairs(type(rec.entries) == "table" and rec.entries or {}) do
         if name == text then return nil end
     end
-    return rec.book_file .. "\0" .. text
+    return (rec.book_file or "") .. "\0" .. text
+end
+
+--- What the pictures of one stack have in common (B1083): the passage, or the
+--- reader's own words, they were made from. For a picture that kept none, and
+--- for an X-Ray entry's, the line it was made in: the file name of that line's
+--- first picture (`stack` on the record), which for a picture made from no
+--- other is its own. Pure.
+--- @param name string the picture's file name
+--- @param rec table|nil its record
+function ImageGenerator.stackKey(name, rec)
+    if type(rec) ~= "table" then return name end
+    return passageOf(rec) or type(rec.stack) == "string" and rec.stack or name
+end
+
+--- How many tiles pictures are in the gallery: each stack once.
+--- @param names table file names
+--- @param index table|nil the images index (read when nil)
+function ImageGenerator.stackCount(names, index)
+    index = index or ImageGenerator.readIndex()
+    local seen, count = {}, 0
+    for _idx, name in ipairs(names) do
+        local key = ImageGenerator.stackKey(name, index[name])
+        if not seen[key] then seen[key], count = true, count + 1 end
+    end
+    return count
 end
 
 -- The pictures whose place was asked for this session (placeEarlier)
@@ -1321,12 +1346,13 @@ end
 --- Who and what a book's pictures show (B881: the gallery's People and
 --- things): the entries of its X-Ray that have pictures, and each name on a
 --- picture's record that no entry has (any more), which stands for itself.
---- People first, then the most pictures. Each one's pictures are picturesOf's,
---- so its set here is the one behind its entry's own Pictures (N)….
+--- People first, then the most pictures (count: as the gallery shows them, a
+--- stack once). Each one's pictures are picturesOf's, so its set here is the
+--- one behind its entry's own Pictures (N)….
 --- @param book_file string
 --- @param data table|nil the book's parsed X-Ray
 --- @param index table|nil the images index (read when nil)
---- @return table { { name, person, files = { filename, ... newest first },
+--- @return table { { name, person, files = { filename, ... newest first }, count,
 ---   entry = { book_file, names, others, main, named, title } }, ... }
 ---   (entry = what ImageBrowser.show opens a set with)
 function ImageGenerator.shownIn(book_file, data, index)
@@ -1351,7 +1377,8 @@ function ImageGenerator.shownIn(book_file, data, index)
     -- is, is looked up once), or, where it has none, the entries that what it
     -- was made from names (found once a picture, not once for each entry)
     local records, known = {}, {}
-    for filename, rec in pairs(index or ImageGenerator.readIndex()) do
+    index = index or ImageGenerator.readIndex()
+    for filename, rec in pairs(index) do
         if type(rec) == "table" and rec.book_file == book_file then
             local names = {}
             if type(rec.entries) == "table" then
@@ -1377,11 +1404,12 @@ function ImageGenerator.shownIn(book_file, data, index)
     local out = {}
     for _idx, of in ipairs(rows) do
         of.files = ImageGenerator.picturesOf(book_file, of.entry.names, of.entry.others, of.entry.main, records)
-        if #of.files > 0 then out[#out + 1] = of end
+        of.count = ImageGenerator.stackCount(of.files, index)
+        if of.count > 0 then out[#out + 1] = of end
     end
     table.sort(out, function(a, b)
         if a.person ~= b.person then return a.person end
-        if #a.files ~= #b.files then return #a.files > #b.files end
+        if a.count ~= b.count then return a.count > b.count end
         return a.name:lower() < b.name:lower()
     end)
     return out
@@ -1765,7 +1793,7 @@ function ImageGenerator.booksWithImages()
         return {}
     end
     local index = ImageGenerator.readIndex()
-    local books = {}
+    local books, stacks = {}, {}
     local stale = false
     for filename, entry in pairs(index) do
         local valid = type(entry) == "table"
@@ -1774,9 +1802,11 @@ function ImageGenerator.booksWithImages()
             local b = books[entry.book_file]
             if not b then
                 b = { count = 0, modified = 0 }
-                books[entry.book_file] = b
+                books[entry.book_file], stacks[b] = b, {}
             end
-            b.count = b.count + 1
+            -- (as the gallery shows them: a stack is one)
+            local key = ImageGenerator.stackKey(filename, entry)
+            if not stacks[b][key] then stacks[b][key], b.count = true, b.count + 1 end
             if (entry.created or 0) > b.modified then b.modified = entry.created end
             if type(entry.book_title) == "string" and entry.book_title ~= "" then
                 b.book_title = entry.book_title
@@ -1875,8 +1905,8 @@ function ImageGenerator.saveImage(image_data, description, book_info, full_promp
     return path, bb
 end
 
---- Save the generated image (saveImage) and show it on the whole screen, its
---- book's others behind it (ImageBrowser.showNew). `image_data` is the raw
+--- Save the generated image (saveImage) and show it on the whole screen, among
+--- its versions or its book's others (ImageBrowser.showNew). `image_data` is the raw
 --- PNG/JPEG/WebP binary string.
 --- `book_info` = optional { file, title } → recorded in the images index.
 --- full_prompt (optional): the exact prompt sent to the API (context-framed);

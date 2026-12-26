@@ -86,7 +86,7 @@ A picture you have can be changed. Say what should be different ("without the be
 3. The buttons over the keyboard say who makes the change: at first the provider and the model that drew the picture or, where that model can't change one, another of the same provider's. Tap one to pick another, or set **Detail** where the model has that setting. These picks are for this change alone and leave your settings as they are.
 4. Tap **Change**. It takes 5 to 60 seconds and usually costs one to a few cents, about what a new picture costs. **Background** works as it does for a new picture.
 
-The changed picture opens on the whole screen. The line under its title ends with what you asked for ("changed: at night"), and **Info** lists every change made since the first picture. You can change it again, as often as you like, and go back to any of the pictures before it in the gallery.
+The changed picture opens on the whole screen, with the picture before it a tap to the left. The line under its title says which one you are looking at and what you asked for ("Version 2 of 2 · changed: at night"), and **Info** lists every change made since the first picture. You can change it again, as often as you like. In [the gallery](#the-gallery) they are one thumbnail, and **Versions…** opens them all, so you can go back to any of them.
 
 If you cancel, or the change fails or is refused, the box still has your words when you open it again (until you close KOReader).
 
@@ -104,7 +104,7 @@ Where nobody knows whether a model can change a picture, the box says so: "It ma
 
 ## Drawing a picture again
 
-**Regenerate…** draws a picture's prompt again and saves the new picture beside the old one, which stays until you delete it. It is in the gallery's long press, and under a picture on the whole screen (the round arrow).
+**Regenerate…** draws a picture's prompt again and saves the new picture beside the old one, which stays until you delete it. The two are versions of one picture: one thumbnail in [the gallery](#the-gallery), and the new one opens with those before it a tap to the left. It is in the gallery's long press, and under a picture on the whole screen (the round arrow).
 
 A window shows how the picture was made. Change any of it, or nothing, then tap **Regenerate**, or **Regenerate in background** to read on meanwhile. Nothing you pick there changes a setting.
 
@@ -311,7 +311,9 @@ Open it from the ☰ menu of Chat History, of the notebooks list or of the artif
 
 The images show as thumbnails, newest first or as in the book (**Order** in the ☰ menu, below), nine to a page (eight with the reader held sideways), with the start of the selected text (or of your own words, or the X-Ray entry's name) under each. Turn pages with a swipe, the arrows at the bottom or the page keys; swipe down to close. An image that has no thumbnail yet gets one the first time a page shows it, after a short "Making previews…" note.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-gallery.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-gallery.png" width="300" alt="The gallery: nine thumbnails on a page, the start of each passage under its image"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-image-view.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-image-view.png" width="300" alt="One of them on the whole screen: its passage in the title, 2 of 10, 43%, Woodcut under it, and a row of buttons at the foot"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-people.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-people.png" width="300" alt="People and things: a tile for each person and place in the book's images, with its newest image and how many there are"></a><br>
+Images that belong together are **one thumbnail**: the ones of the same passage, or of the same words of your own, and an image with the ones made from it. The newest is on top, with the edges of the others behind it and their number after the name ("Mara untied the… (4)"). So a passage you tried in four styles takes one place in the gallery, and every count of images counts it once. **Versions…**, under the image on the whole screen, opens them all.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-gallery.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-gallery.png" width="300" alt="The gallery: seven thumbnails, the start of each passage under its image; the first has the edges of others behind it and a 4 after its name"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-image-view.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-image-view.png" width="300" alt="That one on the whole screen: its passage in the title, under it 1 of 7, 38%, Storyboard, Watercolor and Versions: 4, and a row of buttons at the foot"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-image-versions.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-image-versions.png" width="300" alt="Its versions: the same four scenes as a photograph, a woodcut, an ink drawing and a watercolor, numbered in the order they were made"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-people.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/generated-images-people.png" width="300" alt="People and things: a tile for each person and place in the book's images, with its newest image and how many there are"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 - **Tap** an image to see it on the whole screen, with the others of the set before and after it. Its title says what it is of, and the line under the title where you are: "3 of 12 · 43% · Ink drawing" is the third of twelve, from 43% of the book, in that style. An image made before version 0.27.0 takes its place in the book from KOReader's reading statistics (the page you were on when it was made; looked up on the device, nothing is sent), when they have the book.
@@ -321,26 +323,29 @@ The images show as thumbnails, newest first or as in the book (**Order** in the 
   - **Change…** (the brush) asks what should be different in the image ([Changing a picture](#changing-a-picture)). **Regenerate…** (the round arrow) draws its prompt again ([Drawing a picture again](#drawing-a-picture-again)).
   - **Original size** shows the image as large as it was drawn: swipe or drag to move over it, spread two fingers to zoom. **Fit to screen** makes it whole again. **Rotate** turns a wide image on its side, so that it fills an upright screen; you can also turn the reader itself.
   - **Info** opens the window a long press opens (next), and **Delete** deletes the image after a confirmation and goes on with the one after it.
+  - **Versions…** opens the images behind a thumbnail on a page of their own, the first made first, each named by what tells it from the others: what was changed in it, its style, or the model that drew it. Open one, and the others are a tap away ("Version 2 of 4"). The line under the title says how many an image has ("Versions: 4"), and the button is gray at one that has no others. Delete one of them, and the rest stay.
+  - **A new version** opens among the others by itself ("Version 4 of 4"): the one before it is a tap to the left.
   - Close it and the gallery is on the page of the image you saw last.
 
   Pick the buttons and their order under **Settings → Menus & Buttons → Image Window Buttons** ([Window buttons](Actions-and-Menus#window-buttons)).
 - **Hold** an image to read who drew it (the provider and model), the Shape and Detail it was drawn in, who wrote the prompt and from what, then the full prompt that was sent. For a changed one, what you asked for comes first. Under it are these buttons; the image itself stays as it is until you delete it:
   - **Change picture…**: say what should be different in it ([Changing a picture](#changing-a-picture)).
   - **Regenerate…**: its prompt drawn again, as it was or with another style, shape, detail, provider or model ([Drawing a picture again](#drawing-a-picture-again)).
+  - **Versions (4)…**, at an image that has others: the page of its versions (above).
   - **Keep this look for …** (when the picture shows a person of its book's X-Ray) reads how that person looks out of the picture's prompt and opens it as [their look in every picture](#a-persons-look-in-every-picture), kept once you save it.
   - **Edit prompt…**: its prompt in an editor, then the window of Regenerate… with your text in it.
   - **Delete image…** deletes it after a confirmation.
 
-  An image with no recorded prompt (made by a version before the prompt was kept) has **Change picture…** and **Delete image…** alone.
+  An image with no recorded prompt (made by a version before the prompt was kept) has **Change picture…** and **Delete image…** alone, and **Versions…** where it has others.
 - The **☰ menu** in the title bar:
   - **Order: Newest first** says how the images stand. A tap changes it to **As in the book**: by how far into the book their passages are, so you go through the story in pictures (in **All images** one book after the other). An image without a passage, of an X-Ray entry or in your own words, stands at the page you were on when you asked for it. The choice holds for the whole gallery until you tap it again.
   - **People and things…**, for one book's images: a tile for each person, place and other entry of the book's X-Ray that is in them, people first, with its newest image and how many there are. Tap one to see its images, the same ones **Pictures (N)…** shows from the entry's page.
   - **Styles…**: the same for the styles and layouts the images are drawn in. A storyboard in watercolor is under **Storyboard** and under **Watercolor**.
   - **New picture…**: a picture [in your own words](#a-picture-in-your-own-words) that belongs to the book whose images you are looking at (to no book in **All images** and **Without a book**; an X-Ray entry's images have no such row).
-  - **Delete all images…** (**Delete these images…** in one book's set) deletes every image shown, after a confirmation.
+  - **Delete all images…** (**Delete these images…** in one book's set) deletes every image shown and the versions under them, after a confirmation that says how many they are.
   - **Quick Settings**. On the gallery's first page the menu also leads to **Chat History**, **Notebooks** and **Artifacts**.
 
-On a device without a touchscreen the gallery is a list of names with the same tap and hold; with an image on the whole screen the page keys turn to the next one, and **Menu** takes the title and the buttons away.
+On a device without a touchscreen the gallery is a list of names with the same tap and hold, where a tap on an image that has several versions opens the list of them; with an image on the whole screen the page keys turn to the next one, and **Menu** takes the title and the buttons away.
 
 ## Per-book association
 

@@ -14,13 +14,15 @@ turns. A picture alone in its set has no next one: a tap anywhere is the
 middle's, and the page keys zoom as in KOReader.
 
 The view knows nothing of the gallery:
-  read()            the set's pictures as they are now, in the order they are
-                    turned: { { name, path, ... }, ... }
+  read(name)        the set's pictures as they are now, in the order they are
+                    turned: { { name, path, ... }, ... }; name = one that has to
+                    be among them (a stack shows one of its pictures)
   first, image      the name of the picture it opens on, and that picture
                     decoded where the caller has it (nil = its file is read)
   words(item)       what is said of a picture: { title, line, passage, more }
                     (line = without its number in the set; more = what the
                     triangle opens under the whole passage, nil = no triangle)
+  counted(at, n)    its number in the set, in words (nil = "3 of 12")
   buttons(view)     the caller's buttons beside the view's own (ButtonTable
                     entries whose ids are on the row's list,
                     WindowButtons.LISTS.image)
@@ -69,7 +71,7 @@ function ImageView:init()
     self._plugin = self.plugin
     self.configuration = self.plugin and self.plugin.configuration
     if not self.items then
-        self.items = self.read()
+        self.items = self.read(self.first)
         local at, image = self:_placeOf(self.first), self.image
         self.image = nil
         if image and not at then
@@ -220,7 +222,7 @@ function ImageView:_layTitle()
     local said = self.words(self:item())
     local line = said.line
     if #self.items > 1 then
-        local number = T(_("%1 of %2"), self.at, #self.items)
+        local number = self.counted and self.counted(self.at, #self.items) or T(_("%1 of %2"), self.at, #self.items)
         line = line and (number .. " · " .. line) or number
     end
     local open = self.caption_visible and said.more ~= nil
@@ -313,7 +315,7 @@ end
 function ImageView:readAgain(name, bb)
     local shown = self:item().name
     local before = self.items
-    self.items = self.read()
+    self.items = self.read(name or shown)
     if name and not self:_placeOf(name) then
         self.items = before
         return false

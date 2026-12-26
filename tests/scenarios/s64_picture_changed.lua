@@ -233,8 +233,8 @@ local v = view()
 local second = v:item().name
 S.note("the line under its title:", v.title_bar.subtitle)
 S.check(v:item().name ~= first and v.title_bar.title == "The grower among the rows"
-    and v.title_bar.subtitle == "1 of 2 · 40% · Watercolor · changed: at night, with a lantern in the tree",
-    "the changed picture opens first, and its line says what was changed")
+    and v.title_bar.subtitle == "Version 2 of 2 · changed: at night, with a lantern in the tree · 40%",
+    "the changed picture opens beside the one it was made from (B1083), and its line says what was changed")
 S.shot("changed")
 local index = ImageGenerator.readIndex()
 S.check(index[second].from == first and index[second].stack == first and #index[second].changes == 1
@@ -274,8 +274,17 @@ S.tap("Cancel", box())
 v:onClose()
 S.settle()
 UIManager:forceRePaint()
-S.check(S.top() == grid and #grid.items == 2 and grid.items[1].name == second, "the gallery has both, the new one first")
+S.check(S.top() == grid and #grid.items == 1 and grid.items[1].name == second and grid.items[1].count == 2,
+    "the gallery has both as one, the new one on top")
 S.shot("gallery")
+S.check(texts(hold(second)):find("Change picture… | Regenerate… | Versions (2)… | Edit prompt… | Delete image… |", 1, true) == 1,
+    "a long press leads to the pictures behind it: " .. texts())
+S.tap("Versions (2)…")
+local gallery = grid
+grid = S.top()
+S.check(#grid.items == 2 and grid.items[1].name == first and grid.items[2].label == "2. at night, with a lantern in the tree",
+    "each of the two on their page, the changed one with what was changed: " .. grid.items[1].label .. " | " .. grid.items[2].label)
+S.shot("versions")
 
 -- ── 6. Regenerate…: one window, at how the picture was made ──
 hold(first)
@@ -340,17 +349,26 @@ index = ImageGenerator.readIndex()
 local third = v:item().name
 S.check(index[third].from == first and index[third].stack == first and index[third].changes == nil
     and index[third].shape == "square" and index[third].place.share == 0.4, "its record: from which picture, in which shape, at the same place of the book")
-S.check(#grid.items == 3 or #v.items == 3, "three pictures now, none of them overwritten")
+S.check(#v.items == 3 and v.at == 3, "three pictures now, none of them overwritten")
 v:onClose()
 S.settle()
+S.check(S.top() == grid and #grid.items == 3 and grid.items[3].name == third, "and all on their page, the new one last")
 
 -- ── 7. A changed picture whose first one is gone, with a style picked: two lines, and still no scrolling ──
 ImageGenerator.deleteImages({ first })
 grid:onClose()
+gallery:onClose()
 S.settle()
+-- (a picture's versions, from the gallery's tile)
+local function versionsOf(name)
+    hold(name)
+    S.tap({ "^Versions %(" })
+    grid = S.top()
+end
 S.plugin:showImageBrowser()
 S.settle()
 grid = S.top()
+versionsOf(third)
 hold(second)
 S.check(tostring(S.top().text):find("Changed by OpenAI / " .. MODEL .. ".", 1, true) == 1, "a long press on a changed picture: who changed it")
 S.shot("hold_changed")

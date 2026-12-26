@@ -2051,6 +2051,93 @@ local function runAll()
         g = B.groups({ { name = "y.png" } }, { ["y.png"] = { book_file = "/books/three.epub" } })
         TestRunner:assertEquals(g[2].title, "three.epub", "no title recorded: the file name")
     end)
+    TestRunner:test("stacks (B1083): what belongs together is one tile, the newest picture on it", function()
+        local B = loadBrowser()
+        local function passage(more)
+            local rec = { book_file = "/b/one.epub", description = "Mara untied the dinghy." }
+            for k, v in pairs(more or {}) do rec[k] = v end
+            return rec
+        end
+        local function person(more)
+            local rec = { book_file = "/b/one.epub", description = "Mara Voss", entries = { "Mara Voss" } }
+            for k, v in pairs(more or {}) do rec[k] = v end
+            return rec
+        end
+        -- (newest first, as the gallery has them)
+        local index = {
+            a = passage(),                                        -- the passage once more
+            b = person({ stack = "e", from = "e" }),              -- made from e
+            c = passage({ book_file = "/b/two.epub" }),           -- the same words in another book
+            d = passage(),
+            e = person(),
+            f = person(),                                         -- the same person, asked for by itself
+            g = { description = "an owl" },                       -- the reader's own words, twice
+            h = { description = "an owl" },
+            i = person({ stack = "gone.png", from = "gone.png" }), -- the first of its line was deleted
+            j = person({ stack = "gone.png", from = "i" }),
+            l = { prompt = "P" }, m = { prompt = "P" },           -- nothing on record to go by
+            n = passage({ stack = "d", from = "d", changes = { "at night" } }), -- changed: it keeps the passage
+        }
+        local files = {}
+        for i, name in ipairs({ "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n" }) do
+            files[i] = { name = name, mtime = 1000 - i }
+        end
+        local function said(shown, list)
+            local out = {}
+            for i, stack in ipairs(B.stacked(list or files, index, shown)) do
+                local all = {}
+                for j, f in ipairs(stack.all) do all[j] = f.name end
+                out[i] = stack.top.name .. (#all > 1 and " (" .. table.concat(all) .. ")" or "")
+            end
+            return table.concat(out, " ")
+        end
+        TestRunner:assertEquals(said(), "a (nda) b (eb) c f g (hg) i (ji) k l m", "each where its newest stands, the first made first")
+        TestRunner:assertEquals(said("d"), "d (nda) b (eb) c f g (hg) i (ji) k l m", "a picture that has to be on its tile")
+        TestRunner:assertEquals(said("nobody"), said())
+        -- in the book's order a passage's pictures may lie apart by a hair: the newest is on top all the same
+        TestRunner:assertEquals(said(nil, { files[4], files[1] }), "a (da)")
+        TestRunner:assertEquals(ImageGenerator.stackCount({ "a", "d", "n", "b", "c", "k" }, index), 4)
+        TestRunner:assertEquals(ImageGenerator.stackCount({}, index), 0)
+        -- every count is of tiles
+        local g = B.groups(files, index)
+        TestRunner:assertEquals(g[1].count .. " " .. g[2].count .. " " .. g[3].count .. " " .. g[4].count, "9 4 1 4",
+            "all, the first book, the second, without a book")
+        TestRunner:assertEquals(#g[1].files, 14)
+        for _idx, name in ipairs({ "a", "n" }) do index[name].style = "in crayon" end
+        TestRunner:assertEquals(B.styles({ files[1], files[14] }, index)[1].count, 1)
+        -- the line under a picture says that there are more
+        local shown = { label = "x", stack = { all = { 1, 2, 3 } }, entry = { style = "a woodcut print", place = { share = 0.4 } } }
+        TestRunner:assertEquals(B.said(shown).line, "40% · Woodcut · Versions: 3")
+        TestRunner:assertEquals(B.said(shown, nil, true).line, "Woodcut · 40%", "among them: what tells it from the others first")
+        shown.entry.changes = { "at night", "without the\nhat" }
+        TestRunner:assertEquals(B.said(shown).line, "40% · Woodcut · Versions: 3", "what was changed is told among them")
+        TestRunner:assertEquals(B.said(shown, nil, true).line, "changed: without the hat · 40%")
+    end)
+    TestRunner:test("versionNames (B1083): each says what tells it from the others", function()
+        local B = loadBrowser()
+        local BOARD = require("koassistant.images.prompt_writer").LAYOUTS[2].prompt
+        local function said(...)
+            local files, index = {}, {}
+            for i, rec in ipairs({ ... }) do
+                files[i] = { name = tostring(i) }
+                index[tostring(i)] = rec
+            end
+            return table.concat(B.versionNames(files, index), " | ")
+        end
+        TestRunner:assertEquals(said({ style = BOARD .. ", drawn as a woodcut print" }, { style = BOARD .. ", in this style: in crayon" },
+            { style = BOARD }), "1. Woodcut | 2. in crayon | 3. Storyboard", "what they all have is left out")
+        TestRunner:assertEquals(said({ style = BOARD .. ", drawn as a woodcut print" }, { style = "a woodcut print" }, {}),
+            "1. Storyboard, Woodcut | 2. Woodcut | 3. Without a style")
+        TestRunner:assertEquals(said({ style = "a woodcut print", model = "m-one" }, { style = "a woodcut print", model = "maker/m-two" },
+            { style = "a woodcut print" }), "1. m-one | 2. m-two | 3. Woodcut", "one style: the model that drew it")
+        TestRunner:assertEquals(said({ style = "a woodcut print", model = "m-one" }, { style = "a woodcut print", model = "m-one" }),
+            "1. Woodcut | 2. Woodcut", "nothing tells them apart: the style")
+        TestRunner:assertEquals(said({ model = "m-one" }, { model = "m-one", changes = { "at night", "without the hat" } }),
+            "1 | 2. without the hat", "the last change")
+        TestRunner:assertEquals(said({ prompt = "P" }, { model = "m-one" }), "1 | 2. m-one")
+        TestRunner:assertEquals(said({ prompt = "P" }), "1")
+        TestRunner:assertEquals(said(), "")
+    end)
     TestRunner:test("inBookOrder and styles (B881): the gallery's other order, and its page of looks", function()
         local B = loadBrowser()
         local files, index = {}, {
@@ -6365,17 +6452,31 @@ local function runAll()
             screen.scaleBySize = real_scale or function(_self, px) return px end
             local ui
             local ok, err = pcall(withImageIndex, function()
-                for name, entry in pairs(pictures) do
+                -- (made one after the other, by their names)
+                local made = {}
+                for name in pairs(pictures) do made[#made + 1] = name end
+                table.sort(made)
+                for i, name in ipairs(made) do
+                    local entry = pictures[name]
                     touchFile(name)
+                    require("libs/libkoreader-lfs").touch(IMAGES_DIR .. "/" .. name, 1700000000 + i)
                     ImageGenerator.recordImage(name, nil, entry.prompt, entry.provenance, entry)
                 end
                 ui = Recorder.install()
                 require("koassistant.images.image_browser").show({})
                 local gallery = ui:top()
-                -- the hold view of a picture, by its file name
-                function got.hold(name)
+                -- the hold view of a picture, by its file name; version = the
+                -- one with that number among the pictures its row stands for
+                function got.hold(name, version)
+                    local text = name:gsub("%.%w+$", "")
                     for _idx, row in ipairs(gallery.item_table) do
-                        if row.text == name:gsub("%.%w+$", "") then return gallery.onMenuHold(gallery, row) end
+                        if version and row.text:gsub(" %(%d+%)$", "") == text and row.text ~= text then
+                            row.callback()
+                            local list = ui:top()
+                            return list.onMenuHold(list, list.item_table[version])
+                        elseif not version and row.text:gsub(" %(%d+%)$", "") == text then
+                            return gallery.onMenuHold(gallery, row)
+                        end
                     end
                     error("no picture " .. name, 2)
                 end
@@ -6397,7 +6498,8 @@ local function runAll()
                     ["d.jpg"] = {},
                 }, features, function(ui, got)
                     -- how it was made, and the four things to do with it, whoever would draw it now
-                    got.hold("a.jpg")
+                    -- (b.jpg was made from it: the two are one row, b.jpg on top)
+                    got.hold("b.jpg", 1)
                     local view = ui:top()
                     TestRunner:assertEquals(view._widget, "ui/widget/textviewer")
                     TestRunner:assert(view.text:find("^Drawn by OpenAI / gpt%-image%-2%.5%-flare%.\nShape: Portrait · Detail: Standard\n"),
@@ -6415,7 +6517,7 @@ local function runAll()
                     TestRunner:assertEquals(got.runs[1].features.image_gen_provider, "openai", "who drew it")
                     TestRunner:assertEquals(features.image_gen_provider, "gemini", "the setting stays")
 
-                    got.hold("a.jpg")
+                    got.hold("b.jpg", 1)
                     ui:tap("Edit prompt…")
                     TestRunner:assertEquals(ui:top().title, "Edit prompt")
                     ui:type("Mara ran at dusk.")
@@ -6428,7 +6530,7 @@ local function runAll()
                     view = ui:top()
                     TestRunner:assert(view.text:find("at night", 1, true) and view.text:find("without the hat", 1, true), view.text)
                     TestRunner:assertEquals(table.concat(ui:texts(), " | "),
-                        "Change picture… | Regenerate… | Edit prompt… | Delete image…")
+                        "Change picture… | Regenerate… | Versions (2)… | Edit prompt… | Delete image…")
                     ui:tap("Regenerate…")
                     TestRunner:assertEquals(ui:top().title .. ": " .. ui:top():getInputText(), "Change the picture: without the hat")
                     ui.UIManager:close(ui:top())

@@ -3491,7 +3491,7 @@ local SettingsSchema = {
                     end,
                     callback = "showImageWindowButtons",
                     keep_menu_open = true,
-                    help_text = _("The buttons under a generated image on the whole screen: tick the ones you want on the row and move them into your order. As shipped: Change… (say what should be different in the picture), Regenerate… (its prompt drawn again, with the settings you pick), Original size, Rotate, Info (who drew it, and its prompt), Delete, the arrows to the picture before it and the next one, and Close. What is not ticked, or does not fit on the row, is under More… there. A tap in the middle of the picture takes the title and the buttons away, and another brings them back."),
+                    help_text = _("The buttons under a generated image on the whole screen: tick the ones you want on the row and move them into your order. As shipped: Change… (say what should be different in the picture), Regenerate… (its prompt drawn again, with the settings you pick), Original size, Rotate, Info (who drew it, and its prompt), Versions… (the other pictures of the same passage), Delete, the arrows to the picture before it and the next one, and Close. What is not ticked, or does not fit on the row, is under More… there. A tap in the middle of the picture takes the title and the buttons away, and another brings them back."),
                 },
                 {
                     -- The row under an entry of KOReader's dictionary in the

@@ -114,13 +114,13 @@ WindowButtons.LISTS = {
     image = {
         key = "image_window_buttons",
         ids = {
-            "image_change", "image_regenerate", "image_info", "delete_image",
+            "image_change", "image_regenerate", "image_info", "image_versions", "delete_image",
             "", "image_size", "image_rotate",
             "", "prev_image", "next_image",
             "", "close", "more",
         },
         shipped = {
-            "image_change", "image_regenerate", "image_size", "image_rotate", "image_info", "delete_image",
+            "image_change", "image_regenerate", "image_size", "image_rotate", "image_info", "image_versions", "delete_image",
             "prev_image", "next_image", "more", "close",
         },
     },
@@ -327,6 +327,7 @@ function WindowButtons.words(id)
     if id == "image_size" then return _("Original size"), _("or fitted to the screen") end
     if id == "image_rotate" then return _("Rotate"), _("a quarter turn") end
     if id == "image_info" then return _("Info"), _("who drew it, and its prompt") end
+    if id == "image_versions" then return _("Versions…"), _("the other pictures of the same passage, or made from this one") end
     if id == "delete_image" then return _("Delete"), "" end
     if id == "prev_image" then return "\u{E840}", _("the picture before") end
     if id == "next_image" then return "\u{E841}", _("the next picture") end
@@ -394,6 +395,7 @@ WindowButtons.ICONS = {
     more = "\u{E8D7}", close = "\u{E855}",
     image_change = "\u{E7E2}", image_regenerate = "\u{EB4F}",
     image_size = "\u{EDEB}", image_rotate = "\u{EDA8}", image_info = "\u{E9FC}", delete_image = "\u{F014}",
+    image_versions = "\u{E9F8}",
     -- the Minimal Popup's over KOReader's dictionary (its AI action keeps its
     -- name: which one it is, is the reader's)
     wikipedia = "\u{ECAB}", search = "\u{EA48}", translate = Constants.SIGNS.translate, ai_actions = "\u{E767}",
@@ -506,6 +508,7 @@ local MENU_WORDS = {
     info_cache = function() return _("About this result…") end,
     image_change = function() return _("Change picture…") end,
     image_info = function() return _("About this picture…") end,
+    image_versions = function() return _("Versions of this picture…") end,
     prev_image = function() return _("Previous picture") end,
     next_image = function() return _("Next picture") end,
     copy_definition = function() return _("Copy the definition") end,

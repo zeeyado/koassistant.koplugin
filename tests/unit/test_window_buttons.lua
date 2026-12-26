@@ -1381,7 +1381,7 @@ TestRunner:test("Settings: the lists' rows under Menus & Buttons, their keys reg
     local picture = find("image_window_buttons")
     TestRunner:assertEqual(picture.callback, "showImageWindowButtons")
     TestRunner:assertEqual(picture.keep_menu_open, true)
-    TestRunner:assertEqual(label(picture, {}), "Image Window Buttons: 10")
+    TestRunner:assertEqual(label(picture, {}), "Image Window Buttons: 11")
     TestRunner:assertTrue(main:find("function AskGPT:showImageWindowButtons(touchmenu_instance)", 1, true) ~= nil)
     TestRunner:assertTrue(main:find('showWindowButtonsManager("image"', 1, true) ~= nil)
     local registry = source("koassistant/storage/storage_registry.lua")

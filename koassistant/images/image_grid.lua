@@ -7,7 +7,8 @@ swipe down closes. Before a page is built, before_page(items) may make the
 thumbnails it lacks.
 
 items = { { thumb = path|nil (nil = a placeholder), label = string, count =
-number|nil (how many a tile stands for, shown after its label), ... } };
+number|nil (how many a tile stands for, shown after its label), stack = true
+for a pile of pictures (B1083: the edges of two more show behind it), ... } };
 setItems(items) after a change keeps the page where it can.
 ]]
 
@@ -34,9 +35,35 @@ local TitleBar = require("ui/widget/titlebar")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Screen = Device.screen
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
+
+-- A picture on a pile (B1083): the edges of two more behind it, each a step
+-- further to the end of the line and down
+local Pile = WidgetContainer:extend{ step = 0 }
+
+function Pile:getSize()
+    local size = self[1]:getSize()
+    return Geom:new{ w = size.w + 2 * self.step, h = size.h + 2 * self.step }
+end
+
+function Pile:paintTo(bb, x, y)
+    local size, whole = self[1]:getSize(), self:getSize()
+    self.dimen = Geom:new{ x = x, y = y, w = whole.w, h = whole.h }
+    local mirrored = BD.mirroredUILayout()
+    for behind = 2, 0, -1 do
+        local at_x = x + (mirrored and 2 - behind or behind) * self.step
+        local at_y = y + behind * self.step
+        if behind > 0 then
+            bb:paintRect(at_x, at_y, size.w, size.h, Blitbuffer.COLOR_WHITE)
+            bb:paintBorder(at_x, at_y, size.w, size.h, Size.border.thin, Blitbuffer.COLOR_BLACK)
+        else
+            self[1]:paintTo(bb, at_x, at_y)
+        end
+    end
+end
 
 -- One cell: the thumbnail framed (or a placeholder) over a line naming it
 local GridCell = InputContainer:extend{
@@ -65,12 +92,13 @@ function GridCell:init()
         w = inner_w,
         h = math.max(1, self.height - label:getSize().h - 3 * Size.padding.small),
     }
+    local step = self.item.stack and Size.padding.small or 0
     local picture
     -- Decoded here, not through ImageWidget's file cache (8 MiB shared with
     -- the icons), and fitted to the box so the frame hugs the picture
     local bb = self.item.thumb and RenderImage:renderImageFile(self.item.thumb, false)
     if bb then
-        local fit_w, fit_h = box.w - 2 * Size.border.thin, box.h - 2 * Size.border.thin
+        local fit_w, fit_h = box.w - 2 * Size.border.thin - 2 * step, box.h - 2 * Size.border.thin - 2 * step
         local scale = math.min(fit_w / bb:getWidth(), fit_h / bb:getHeight())
         -- scaleBlitBuffer frees the decoded one when it makes a new one
         bb = RenderImage:scaleBlitBuffer(bb, math.max(1, math.floor(bb:getWidth() * scale)),
@@ -87,15 +115,16 @@ function GridCell:init()
             padding = 0,
             margin = 0,
             CenterContainer:new{
-                dimen = Geom:new{ w = box.w - 2 * Size.border.thin, h = box.h - 2 * Size.border.thin },
+                dimen = Geom:new{ w = box.w - 2 * Size.border.thin - 2 * step, h = box.h - 2 * Size.border.thin - 2 * step },
                 TextWidget:new{
                     text = _("No preview"),
                     face = Font:getFace("cfont", 14),
-                    max_width = box.w - 2 * Size.padding.small,
+                    max_width = box.w - 2 * Size.padding.small - 2 * step,
                 },
             },
         }
     end
+    if step > 0 then picture = Pile:new{ step = step, picture } end
     self[1] = CenterContainer:new{
         dimen = Geom:new{ w = self.width, h = self.height },
         VerticalGroup:new{

@@ -12,8 +12,9 @@
 -- stands newest first or as in the book, and shows a book's pictures by who and
 -- what is in them, or by style, each a page of tiles; a picture from before the
 -- place was kept gets it from KOReader's own reading statistics, a real
--- database here. The pictures are planted through the plugin's own save; no
--- provider is asked.
+-- database here. Pictures of one passage, or made from one another, are one
+-- tile, whose other pictures have a page of their own (B1083). The pictures are
+-- planted through the plugin's own save; no provider is asked.
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 S.features({ image_gen_provider = "openai", api_keys = { openai = "sk-scenario-not-a-key" } })
 
@@ -486,7 +487,7 @@ do
         return table.concat(out, " ")
     end
     grid = open(TITLE)
-    S.check(order(grid) == "10 9 8 7 6 5 4 3 2 1", "newest first, as shipped: " .. order(grid))
+    S.check(order(grid) == "10 9 8 7 6 5 4 3 2", "newest first, as shipped, the two of one passage as one: " .. order(grid))
     rows = menuRows(grid)
     S.note("its ☰:", rows)
     S.check(rows == "Order: Newest first | People and things… | Styles… | New picture… | Delete these images… | Quick Settings",
@@ -495,8 +496,8 @@ do
     S.tap("Order: Newest first")
     S.settle()
     UIManager:forceRePaint()
-    S.check(S.top() == grid and grid.page == 1 and order(grid) == "6 7 8 9 3 5 1 4 2 10",
-        "as in the book: the two old ones at 30%, the newer first: " .. order(grid))
+    S.check(S.top() == grid and grid.page == 1 and order(grid) == "6 7 8 9 3 5 4 2 10",
+        "as in the book: the two old ones at 30%: " .. order(grid))
     S.check(ImageGenerator.readIndex()[at[5]].place.share == 0.3, "what the statistics say is kept with the picture")
     rows = menuRows(grid)
     S.check(rows:find("^Order: As in the book | ") ~= nil, "the row says so: " .. rows)
@@ -505,10 +506,9 @@ do
     grid.on_tap(grid.items[6])
     S.settle()
     UIManager:forceRePaint()
-    S.check(shows(at[5]) and line() == "6 of 10 · 30% · Watercolor", "the line of an old picture: " .. line())
+    S.check(shows(at[5]) and line() == "6 of 9 · 30% · Watercolor · Versions: 2", "the line of an old picture: " .. line())
     tapAt(0.9)
-    tapAt(0.9)
-    S.check(shows(at[4]) and line():find("^8 of 10 · 50%%") ~= nil, "turning goes on through the book: " .. line())
+    S.check(shows(at[4]) and line():find("^7 of 9 · 50%%") ~= nil, "turning goes on through the book: " .. line())
     view():onClose()
     S.settle()
     -- a picture made from here stands in its place, and the grid is on its page
@@ -526,10 +526,10 @@ do
     S.settle()
     UIManager:forceRePaint()
     S.plugin.newPicture = newPicture
-    S.check(asked_for == file and shows(at[11]) and line() == "11 of 11 · 99%", "a new picture opens in its place: " .. line())
+    S.check(asked_for == file and shows(at[11]) and line() == "10 of 10 · 99%", "a new picture opens in its place: " .. line())
     view():onClose()
     S.settle()
-    S.check(S.top() == grid and grid.page == 2 and grid.items[11].name == at[11], "and closed, the grid shows its page")
+    S.check(S.top() == grid and grid.page == 2 and grid.items[10].name == at[11], "and closed, the grid shows its page")
 
     -- ── 15. People and things ──
     local function tiles(page)
@@ -544,11 +544,11 @@ do
     UIManager:forceRePaint()
     local people = S.top()
     S.check(people ~= grid and people.title == "People and things (3)"
-        and tiles(people) == "Tobias Hale 3, Wren Haskett 3, The Salt Row 2",
+        and tiles(people) == "Wren Haskett 3, Tobias Hale 2, The Salt Row 2",
         "who and what the pictures show, people first: " .. tiles(people))
-    S.check(people.items[2].name == at[10] and people.items[2].thumb ~= nil, "a tile is that one's newest picture")
+    S.check(people.items[1].name == at[10] and people.items[1].thumb ~= nil, "a tile is that one's newest picture")
     S.shot("people")
-    people.on_tap(people.items[2])
+    people.on_tap(people.items[1])
     S.settle()
     local his = S.top()
     S.check(his.title == "Pictures of Wren Haskett (3)" and order(his) == "3 2 10", "a tap opens that one's pictures, as in the book: "
@@ -569,7 +569,7 @@ do
     his:onClose()
     S.settle()
     UIManager:forceRePaint()
-    S.check(S.top() == people and tiles(people) == "Tobias Hale 3, Wren Haskett 2, The Salt Row 1",
+    S.check(S.top() == people and tiles(people) == "Tobias Hale 2, Wren Haskett 2, The Salt Row 1",
         "one of them deleted: the tiles are counted again: " .. tiles(people))
     rows = menuRows(people)
     S.check(rows == "Quick Settings", "the page's own ☰: " .. rows)
@@ -577,7 +577,7 @@ do
     S.settle()
     people:onClose()
     S.settle()
-    S.check(S.top() == grid and #grid.items == 10, "and so is the book's grid under it")
+    S.check(S.top() == grid and #grid.items == 9, "and so is the book's grid under it")
 
     -- ── 16. Styles ──
     icon(grid).callback()
@@ -586,18 +586,18 @@ do
     S.settle()
     UIManager:forceRePaint()
     local styles = S.top()
-    S.check(styles.title == "Styles (2)" and tiles(styles) == "Watercolor 5, Without a style 5", "the styles, the ones without last: "
+    S.check(styles.title == "Styles (2)" and tiles(styles) == "Watercolor 4, Without a style 5", "the styles, the ones without last: "
         .. styles.title .. ": " .. tiles(styles))
     S.shot("styles")
     styles.on_tap(styles.items[1])
     S.settle()
-    S.check(S.top().title == "Generated Images: Watercolor (5)" and order(S.top()) == "5 1 4 2 10", "a tap opens that style's: "
+    S.check(S.top().title == "Generated Images: Watercolor (4)" and order(S.top()) == "5 4 2 10", "a tap opens that style's: "
         .. S.top().title .. " " .. order(S.top()))
     S.closeAll()
 
     -- ── 17. All images: book after book, and a book of which nothing is known ──
     grid = open("All images")
-    S.check(order(grid) == "6 7 8 9 5 1 4 2 10 11 ? ?", "one book after the other, the one with the newest picture first: " .. order(grid))
+    S.check(order(grid) == "6 7 8 9 5 4 2 10 11 ? ?", "one book after the other, the one with the newest picture first: " .. order(grid))
     icon(grid).callback()
     S.settle()
     S.tap("Styles…")
@@ -606,7 +606,8 @@ do
     S.settle()
     S.top().on_tap(S.top().items[1])
     S.settle()
-    S.check(line():find("^1 of 5 · Mock Series 3 .- · 30%% · Watercolor$") ~= nil, "a style's pictures from all books name the book: " .. line())
+    S.check(line():find("^1 of 4 · Mock Series 3 .- · 30%% · Watercolor · Versions: 2$") ~= nil,
+        "a style's pictures from all books name the book: " .. line())
     S.closeAll()
     S.plugin:showImageBrowser()
     S.settle()
@@ -651,19 +652,182 @@ do
     local touch = Device.isTouchDevice
     Device.isTouchDevice = function() return false end
     local list = open(TITLE)
-    S.check(#list.item_table == 10 and list.items == nil and list.item_table[1].text:find("The last apples", 1, true) ~= nil,
-        "a list of names: " .. tostring(list.item_table[1].text))
+    S.check(#list.item_table == 9 and list.items == nil and list.item_table[1].text:find("The last apples", 1, true) ~= nil
+        and list.item_table[7].text == at[5]:gsub("%.%w+$", "") .. " (2)",
+        "a list of names, a stack with its number: " .. tostring(list.item_table[1].text) .. " | " .. tostring(list.item_table[7].text))
     icon(list).callback()
     S.settle()
     S.tap("People and things…")
     S.settle()
     local names_list = S.top()
     S.check(names_list.title == "People and things (3)" and names_list.item_table[1].text == "Tobias Hale"
-        and names_list.item_table[1].mandatory == "3", "People and things as one too")
+        and names_list.item_table[1].mandatory == "2", "People and things as one too")
     S.tap("Tobias Hale", names_list)
     S.settle()
-    S.check(S.top().title == "Pictures of Tobias Hale (3)", "a tap opens the person's list")
+    S.check(S.top().title == "Pictures of Tobias Hale (2)", "a tap opens the person's list")
+    S.top():onClose()
+    S.top():onClose()
+    S.settle()
+    S.check(S.top() == list, "back at the list of names")
+    list.item_table[7].callback()
+    S.settle()
+    local two_of = S.top()
+    S.check(two_of.title == "Versions (2)" and two_of.item_table[1].text == "1. Watercolor" and two_of.item_table[2].text == "2. Watercolor",
+        "a tap on a stack opens the list of its versions: " .. two_of.title .. ": " .. tostring(two_of.item_table[1].text))
+    two_of.item_table[1].callback()
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(at[1]) and line():find("^Version 1 of 2") ~= nil, "and a tap there the picture: " .. line())
     Device.isTouchDevice = touch
+    S.closeAll()
+end
+
+-- ── 19. Stacks: what belongs together is one tile (B1083) ──
+do
+    ImageGenerator.deleteImages(onRecord())
+    local WATER, INK = "a watercolor painting", "an ink drawing"
+    local GATE = "The gate in the wall stood open."
+    local one = plant(GATE, 200, THIS, { place = { share = 0.4 }, style = WATER })
+    local jars = plant("A row of jars", 180, THIS, { place = { share = 0.1 } })
+    local two = plant(GATE, 160, THIS, { place = { share = 0.4 }, style = INK })
+    local wren = plant("Wren Haskett", 140, THIS, { entries = { "Wren Haskett" }, place = { share = 0.6 } })
+    local three = plant(GATE, 120, THIS, { place = { share = 0.4 } })
+    -- (as a picture made from another one is recorded)
+    local bare = plant("Wren Haskett", 100, THIS, { entries = { "Wren Haskett" }, place = { share = 0.6 },
+        stack = wren, from = wren, changes = { "without the hat" } })
+    local features = S.plugin.settings:readSetting("features")
+    features.image_gallery_order = "newest"
+    S.plugin.settings:saveSetting("features", features)
+
+    S.plugin:showImageBrowser()
+    S.settle()
+    UIManager:forceRePaint()
+    grid = S.top()
+    local function tiles(page)
+        local out = {}
+        for i, item in ipairs(page.items) do out[i] = item.label .. " " .. tostring(item.count) end
+        return table.concat(out, " | ")
+    end
+    S.check(grid.title == "Generated Images (3)" and tiles(grid) == "Wren Haskett 2 | The gate in the wall stood open 3 | A row of jars nil",
+        "three tiles for six pictures: " .. grid.title .. ": " .. tiles(grid))
+    S.check(grid.items[1].name == bare and grid.items[2].name == three, "the newest on top")
+    S.check(ImageBrowser.count() == 3 and ImageGenerator.booksWithImages()[file].count == 3, "the other surfaces count them so too")
+    S.shot("stacks")
+    -- the edges of the pictures under it, on the screen
+    local pile
+    local function find(w)
+        if type(w) ~= "table" or pile then return end
+        if type(w.step) == "number" and w.step > 0 then pile = w return end
+        for _idx, child in ipairs(w) do find(child) end
+    end
+    find(grid)
+    local function gray(x, y) return Screen.bb:getPixel(x, y):getColor8().a end
+    local mid = pile and math.floor(pile.dimen.y + pile.dimen.h / 2)
+    local right = pile and pile.dimen.x + pile.dimen.w - 1
+    S.check(pile and gray(right, mid) == 0 and gray(right - pile.step, mid) == 0 and gray(right - math.floor(pile.step / 2), mid) == 255,
+        "the edges of two more behind the picture")
+
+    grid.on_tap(grid.items[2])
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(three) and line() == "2 of 3 · 40% · Versions: 3", "on the whole screen: how many there are: " .. line())
+    local function button(id) return view().button_table:getButtonById(id) end
+    S.check(button("image_versions") ~= nil and button("image_versions").enabled, "and a button for them")
+    S.shot("stack_view")
+    tapAt(0.9)
+    S.check(shows(jars) and not button("image_versions").enabled, "gray at a picture that is alone")
+    tapAt(0.1)
+    button("image_versions").callback()
+    S.settle()
+    UIManager:forceRePaint()
+    local page = S.top()
+    S.check(page.title == "Versions (3)" and page.items[1].name == one and page.items[3].name == three
+        and tiles(page) == "1. Watercolor nil | 2. Ink drawing nil | 3. Without a style nil",
+        "their page, the first made first, each with what tells it from the others: " .. page.title .. ": " .. tiles(page))
+    S.shot("versions")
+    rows = menuRows(page)
+    S.check(rows == "Delete these images… | Quick Settings", "its ☰: " .. rows)
+    UIManager:close(S.top())
+    S.settle()
+    page.on_tap(page.items[1])
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(one) and line() == "Version 1 of 3 · Watercolor · 40%" and button("image_versions") == nil,
+        "one of them on the whole screen: " .. line())
+    button("delete_image").callback()
+    S.settle()
+    S.check(S.top().text:find("other versions", 1, true) == nil, "deleted there, it is one picture")
+    S.top().ok_callback()
+    UIManager:close(S.top())
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(two) and line():find("^Version 1 of 2") ~= nil, "the next one comes: " .. line())
+    view():onClose()
+    S.settle()
+    S.check(S.top() == page and page.title_bar.title_widget.text == "Versions (2)" and tiles(page) == "1. Ink drawing nil | 2. Without a style nil",
+        "the page counts again: " .. page.title_bar.title_widget.text .. ": " .. tiles(page))
+    page:onClose()
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(S.top() == grid and tiles(grid) == "Wren Haskett 2 | The gate in the wall stood open 2 | A row of jars nil",
+        "closed, the gallery is under it, no picture between: " .. tiles(grid))
+
+    -- another picture of that passage, made from the open view
+    grid.on_tap(grid.items[2])
+    S.settle()
+    local four, made = plant(GATE, 80, THIS, { place = { share = 0.4 } })
+    ImageBrowser.showNew(four, nil, made)
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(four) and line() == "Version 3 of 3 · 40%" and button("image_versions") == nil,
+        "a new one opens among its versions, the newest: " .. line())
+    tapAt(0.1)
+    S.check(shows(three) and line() == "Version 2 of 3 · 40%", "the one before it is a tap to the left: " .. line())
+    view():onClose()
+    S.settle()
+    S.check(S.top() == grid and grid.items[1].name == four and grid.items[1].count == 3, "closed, it is on top of its stack in the gallery")
+    S.closeAll()
+    -- one that waited in the background while a newer one was made
+    ImageBrowser.showNew(two)
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(two) and line() == "Version 1 of 3 · Ink drawing · 40%", "one that is not the newest opens at its place among them: " .. line())
+    -- a new version of another picture, while this one is open
+    local hat, drawn = plant("Wren Haskett", 60, THIS, { entries = { "Wren Haskett" }, place = { share = 0.6 }, stack = wren, from = bare,
+        changes = { "without the hat", "at the window" } })
+    ImageBrowser.showNew(hat, nil, drawn)
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(hat) and line() == "Version 3 of 3 · changed: at the window · 60%", "one of another stack takes the view's place: " .. line())
+    view():onClose()
+    S.settle()
+    S.check(view() == nil, "and closed, no picture is under it")
+    ImageGenerator.deleteImages({ hat })
+    S.closeAll()
+
+    -- a deletion takes the one on top; all of them are counted when all go
+    S.plugin:showImageBrowser()
+    S.settle()
+    grid = S.top()
+    grid.on_tap(grid.items[1])
+    S.settle()
+    button("delete_image").callback()
+    S.settle()
+    S.check(S.top().text:find("Its other versions stay.", 1, true) ~= nil, "the question says that the others stay: " .. S.top().text:gsub("\n", " / "))
+    S.top().ok_callback()
+    UIManager:close(S.top())
+    S.settle()
+    UIManager:forceRePaint()
+    S.check(shows(three) and line() == "2 of 3 · 40% · Versions: 2", "the view goes on with the newest that is left of them: " .. line())
+    view():onClose()
+    S.settle()
+    S.check(tiles(grid) == "Wren Haskett 2 | The gate in the wall stood open 2 | A row of jars nil" and grid.items[2].name == three,
+        "the one before it is on top now, in its own place by age: " .. tiles(grid))
+    icon(grid).callback()
+    S.settle()
+    S.tap("Delete all images…")
+    S.settle()
+    S.check(S.top().text == "Delete all 5 generated images?\n\nOlder versions are among them.", "all are counted: " .. S.top().text:gsub("\n", " / "))
     S.closeAll()
 end
 

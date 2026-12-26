@@ -74,6 +74,40 @@ local function listImages()
     return files
 end
 
+-- How many tiles pictures are (B1083: a stack is one)
+local function tilesOf(files, index)
+    local names = {}
+    for i, f in ipairs(files) do names[i] = f.name end
+    return ImageGenerator.stackCount(names, index)
+end
+
+--- Pictures as the gallery shows them (B1083): the ones that belong together
+--- (ImageGenerator.stackKey: made from one another, or from the same passage)
+--- are one tile, the newest of them on it, where the first of them stands in
+--- `files`. `shown` = a picture that has to be the one on its tile. Pure.
+--- @return table { { key, top = the file on the tile, all = its files, the
+---   first made first }, ... }
+function ImageBrowser.stacked(files, index, shown)
+    local by, out = {}, {}
+    for _idx, f in ipairs(files) do
+        local key = ImageGenerator.stackKey(f.name, index[f.name])
+        if not by[key] then
+            by[key] = { key = key, all = {} }
+            out[#out + 1] = by[key]
+        end
+        table.insert(by[key].all, f)
+        if f.name == shown then by[key].top = f end
+    end
+    for _idx, stack in ipairs(out) do
+        table.sort(stack.all, function(a, b)
+            if a.mtime ~= b.mtime then return a.mtime < b.mtime end
+            return a.name < b.name
+        end)
+        stack.top = stack.top or stack.all[#stack.all]
+    end
+    return out
+end
+
 local function bookOf(index, name)
     local ie = index[name]
     return type(ie) == "table" and type(ie.book_file) == "string" and ie.book_file or nil
@@ -82,7 +116,8 @@ end
 --- The places the pictures come from: All images first, then each book (the
 --- one with the newest picture first), then Without a book. files = newest
 --- first, index = the images index. Pure.
---- @return table { { key = "all" | book_file | "none", title, files }, ... }
+--- @return table { { key = "all" | book_file | "none", title, files, count = how
+---   many tiles they are }, ... }
 function ImageBrowser.groups(files, index)
     local by_book, order, none = {}, {}, {}
     for _idx, f in ipairs(files) do
@@ -110,6 +145,7 @@ function ImageBrowser.groups(files, index)
     if #none > 0 then
         out[#out + 1] = { key = "none", title = _("Without a book"), files = none }
     end
+    for _idx, g in ipairs(out) do g.count = tilesOf(g.files, index) end
     return out
 end
 
@@ -154,7 +190,7 @@ local function looksOf(index, name)
 end
 
 --- The styles pictures are drawn in (B881): { { look = its words, or false for
---- the pictures without one, files }, ... }, the most pictures first, the ones
+--- the pictures without one, files, count }, ... }, the most pictures first, the ones
 --- without a style last. A storyboard in watercolor is among the storyboards
 --- and among the watercolors. files = newest first. Pure.
 function ImageBrowser.styles(files, index)
@@ -168,29 +204,65 @@ function ImageBrowser.styles(files, index)
             table.insert(by[look].files, f)
         end
     end
+    for _idx, style in ipairs(out) do style.count = tilesOf(style.files, index) end
     table.sort(out, function(a, b)
         if not a.look or not b.look then return a.look ~= false and b.look == false end
-        if #a.files ~= #b.files then return #a.files > #b.files end
+        if a.count ~= b.count then return a.count > b.count end
         return a.look < b.look
     end)
     return out
 end
 
+--- The names of a stack's pictures on their own page (B1083): a number, and
+--- what tells each from the others: what was changed in it last (B1082), else
+--- the part of its style that not all of them have, else the model that drew it
+--- where they differ. all = the stack's files, the first made first. Pure.
+function ImageBrowser.versionNames(all, index)
+    local has, models, seen, drawn_by = {}, {}, {}, 0
+    for i, f in ipairs(all) do
+        for _idx, look in ipairs(looksOf(index, f.name)) do has[look] = (has[look] or 0) + 1 end
+        local model = type(index[f.name]) == "table" and index[f.name].model
+        models[i] = type(model) == "string" and model:match("[^/]+$") or false
+        if not seen[models[i]] then seen[models[i]], drawn_by = true, drawn_by + 1 end
+    end
+    local out = {}
+    for i, f in ipairs(all) do
+        local rec = type(index[f.name]) == "table" and index[f.name] or {}
+        local what = type(rec.changes) == "table" and rec.changes[#rec.changes]
+        if not what then
+            local own = {}
+            for _idx, look in ipairs(looksOf(index, f.name)) do
+                if has[look] < #all then own[#own + 1] = look or _("Without a style") end
+            end
+            what = own[2] and T(_("%1, %2"), own[1], own[2]) or own[1]
+                or drawn_by > 1 and models[i]
+                or require("koassistant.images.prompt_writer").recordedLook(rec.style)
+        end
+        out[i] = what and T(_("%1. %2"), i, what) or tostring(i)
+    end
+    return out
+end
+
 --- How many pictures the gallery's All images shows (Browse by type's count).
 function ImageBrowser.count()
-    return #listImages()
+    return tilesOf(listImages(), ImageGenerator.readIndex())
 end
 
 --- The pictures of one place (a groups() key), of one X-Ray entry (B486: a
 --- table key { book, names, others, main, named }, ImageGenerator.picturesOf's),
---- or of one style in a place ({ within = its key, look }, styles()').
+--- of one style in a place ({ within = its key, look }, styles()'), or of one
+--- stack in a set ({ within = the set's key, stack }, stacked()').
 local function filesOf(key, files, index)
     if key == "all" then return files end
     local out = {}
     if type(key) == "table" and key.within then
         for _idx, f in ipairs(filesOf(key.within, files, index)) do
-            for _idx2, look in ipairs(looksOf(index, f.name)) do
-                if look == key.look then out[#out + 1] = f end
+            if key.stack then
+                if ImageGenerator.stackKey(f.name, index[f.name]) == key.stack then out[#out + 1] = f end
+            else
+                for _idx2, look in ipairs(looksOf(index, f.name)) do
+                    if look == key.look then out[#out + 1] = f end
+                end
             end
         end
         return out
@@ -261,11 +333,13 @@ local PROMPT_SHOWN = 400
 --- on one line (the passage as the book has it, the entry's name, the reader's
 --- words; the file's name for a picture with no record), and under it where it
 --- is from and how it is drawn: the book in a set of several books'
---- (`with_book`), how far into the book, the style, what was last changed in
---- it. Behind the triangle the whole passage, then what was changed, who wrote
---- the prompt and the prompt. Pure.
+--- (`with_book`), how far into the book, the style, how many versions there are
+--- of it (item.stack), else what was last changed in it. Among its versions
+--- (`among_versions`) what tells it from them comes first: the line is cut at
+--- its end. Behind the triangle the whole passage, then what was changed, who
+--- wrote the prompt and the prompt. Pure.
 --- @return table { title, line, passage, more }
-function ImageBrowser.said(item, with_book)
+function ImageBrowser.said(item, with_book, among_versions)
     local entry = item.entry or {}
     local utf8Head = require("koassistant.request.scope_resolver").utf8Head
     local passage = type(entry.description) == "string" and entry.description:match("^%s*(.-)%s*$") or ""
@@ -274,17 +348,24 @@ function ImageBrowser.said(item, with_book)
     elseif #entry.description > 296 then
         passage = passage .. "…"  -- (the record holds its first 300 bytes)
     end
-    local parts = {}
-    if with_book and type(entry.book_title) == "string" and entry.book_title ~= "" then
-        parts[#parts + 1] = require("koassistant.books.book_groups").shortName(entry.book_title, 30)
-    end
     local share = type(entry.place) == "table" and tonumber(entry.place.share)
-    if share then parts[#parts + 1] = string.format("%d%%", math.floor(share * 100 + 0.5)) end
-    parts[#parts + 1] = require("koassistant.images.prompt_writer").recordedLook(entry.style)
-    -- (what tells a changed picture from the one it was made from: their titles
-    -- are the same)
+    share = share and string.format("%d%%", math.floor(share * 100 + 0.5)) or nil
+    local look = require("koassistant.images.prompt_writer").recordedLook(entry.style)
     local changed = PictureActions.isChanged(entry)
-    if changed then parts[#parts + 1] = T(_("changed: %1"), (entry.changes[#entry.changes]:gsub("%s+", " "))) end
+        and T(_("changed: %1"), (entry.changes[#entry.changes]:gsub("%s+", " "))) or nil
+    local parts = {}
+    if among_versions then
+        -- (the style on a changed picture's record is the first one's)
+        parts[1] = changed or look
+        parts[#parts + 1] = share
+    else
+        if with_book and type(entry.book_title) == "string" and entry.book_title ~= "" then
+            parts[1] = require("koassistant.books.book_groups").shortName(entry.book_title, 30)
+        end
+        parts[#parts + 1] = share
+        parts[#parts + 1] = look
+        parts[#parts + 1] = item.stack and T(_("Versions: %1"), #item.stack.all) or changed
+    end
     local more
     if changed or PictureActions.hasPrompt(entry) then
         more = promptOf(entry)
@@ -485,24 +566,42 @@ local function showSet(set, on_close, new)
     local touch = Device:isTouchDevice()
     -- a book's own set: its file
     local book = type(set.key) == "string" and set.key ~= "all" and set.key ~= "none" and set.key or nil
+    -- a stack's own page (B1083)
+    local versions = type(set.key) == "table" and set.key.stack ~= nil
 
     local function titleFor(n)
+        if versions then return T(_("Versions (%1)"), n) end
         if type(set.key) == "table" and not set.key.within then return T(_("Pictures of %1 (%2)"), set.title, n) end
         if set.key == "all" then return T(_("Generated Images (%1)"), n) end
         if set.key == "none" then return T(_("Generated Images: without a book (%1)"), n) end
         return T(_("Generated Images: %1 (%2)"), set.title, n)
     end
 
-    local function itemsNow()
+    -- shown = a picture that has to be among them, newest of its stack or not
+    -- (the one the full-screen view is on)
+    local function itemsNow(shown)
         local index = ImageGenerator.readIndex()
         local files = filesOf(set.key, listImages(), index)
         if byBook() then files = ImageBrowser.inBookOrder(files, index) end
+        local stacks = ImageBrowser.stacked(files, index, shown)
+        local names
+        if versions then
+            -- each picture by itself, the first made first
+            local all = stacks[1] and stacks[1].all or {}
+            names = ImageBrowser.versionNames(all, index)
+            stacks = {}
+            for i, f in ipairs(all) do stacks[i] = { top = f, all = { f } } end
+        end
         local out = {}
-        for _idx, f in ipairs(files) do
+        for i, stack in ipairs(stacks) do
+            local f = stack.top
             local entry = index[f.name]
             local display = f.name:gsub("%.%w+$", "")
-            local label = ImageGenerator.subjectFromName(f.name)
+            local label = names and names[i] or ImageGenerator.subjectFromName(f.name)
+            local several = #stack.all > 1
             out[#out + 1] = {
+                stack = several and stack or nil,
+                count = several and #stack.all or nil,
                 name = f.name,
                 path = f.path,
                 size = f.size,
@@ -516,14 +615,20 @@ local function showSet(set, on_close, new)
     end
 
     local reload  -- after a deletion or a new picture (defined below)
+    local showVersions  -- a stack's own page (defined below)
 
     local function confirmDelete(item, close_view)
         UIManager:show(ConfirmBox:new{
-            text = T(_("Delete this image?\n\n%1"), item.display),
+            text = T(_("Delete this image?\n\n%1"), item.display) .. (item.stack and "\n\n" .. _("Its other versions stay.") or ""),
             ok_text = _("Delete"),
             ok_callback = function()
                 ImageGenerator.deleteImages({ item.name })
                 if close_view then close_view() end
+                -- the full-screen view goes on with the newest that is left of
+                -- its stack, wherever that stands now
+                local left = item.stack and item.stack.all or {}
+                left = left[#left] and left[#left].name == item.name and left[#left - 1] or left[#left]
+                if full and left then full:readAgain(left.name) end
                 reload()
             end,
         })
@@ -550,9 +655,14 @@ local function showSet(set, on_close, new)
             shown = nil
         end
         local ctx = runFrom(item, closeShown)
+        -- (the stack's own page, in place of this window)
+        local versions_row = item.stack and { { text = T(_("Versions (%1)…"), #item.stack.all), callback = function()
+            closeShown()
+            showVersions(item.stack)
+        end } }
         local has_prompt = PictureActions.hasPrompt(entry)
         if not (has_prompt or PictureActions.isChanged(entry)) then
-            shown = require("ui/widget/buttondialog"):new{ title = item.display, buttons = {
+            local rows = {
                 { { text = _("Change picture…"), callback = function()
                     closeShown()
                     PictureActions.change(item, ctx)
@@ -561,7 +671,9 @@ local function showSet(set, on_close, new)
                     closeShown()
                     confirmDelete(item)
                 end } },
-            } }
+            }
+            if versions_row then table.insert(rows, #rows, versions_row) end
+            shown = require("ui/widget/buttondialog"):new{ title = item.display, buttons = rows }
             UIManager:show(shown)
             return
         end
@@ -577,6 +689,7 @@ local function showSet(set, on_close, new)
             table.insert(buttons[2], 1,
                 { text = _("Edit prompt…"), callback = function() PictureActions.editPrompt(item, ctx) end })
         end
+        if versions_row then table.insert(buttons, #buttons, versions_row) end
         -- Keep this look… (B883): how a person of the book looks in this
         -- picture, read from its prompt (and what was changed since) by the
         -- prompt writer's model on this tap and shown in the look's box;
@@ -636,6 +749,14 @@ local function showSet(set, on_close, new)
         UIManager:show(shown)
     end
 
+    -- A stack's own page (B1083): all its pictures, the first made first. The
+    -- full-screen view goes first (it holds a whole picture, and one opened
+    -- from that page is another)
+    showVersions = function(stack)
+        if full then full:onClose() end
+        showSet({ key = { within = set.key, stack = stack.key }, several = set.several }, function() reload() end)
+    end
+
     -- The full-screen view, on one picture of the set (B881). closed(name) runs
     -- when it closes, with the picture it showed last
     local function openFull(name, closed, image)
@@ -645,10 +766,12 @@ local function showSet(set, on_close, new)
             read = itemsNow,
             first = name,
             image = image,
-            words = function(item) return ImageBrowser.said(item, set.several) end,
+            words = function(item) return ImageBrowser.said(item, set.several, versions) end,
+            counted = versions and function(at, n) return T(_("Version %1 of %2"), at, n) end or nil,
+            among_versions = versions,  -- (for showNew)
             buttons = function(v)
                 -- (the picture changes under the row: each asks for it at its tap)
-                return {
+                local defs = {
                     { id = "image_change", text = _("Change…"),
                         callback = function() PictureActions.change(v:item(), runFrom(v:item())) end },
                     { id = "image_regenerate", text = _("Regenerate…"),
@@ -662,6 +785,16 @@ local function showSet(set, on_close, new)
                         callback = function() onHold(v:item()) end },
                     { id = "delete_image", text = _("Delete"), callback = function() confirmDelete(v:item()) end },
                 }
+                -- (only in a set that has a stack)
+                for _idx, item in ipairs(v.items) do
+                    if item.stack then
+                        defs[#defs + 1] = { id = "image_versions", text = _("Versions…"),
+                            enabled_func = function() return v:item().stack ~= nil end,
+                            callback = function() showVersions(v:item().stack) end }
+                        break
+                    end
+                end
+                return defs
             end,
             -- a picture made in the background is opened here: it no longer
             -- waits in the list of background tasks
@@ -688,13 +821,16 @@ local function showSet(set, on_close, new)
     end
 
     local function deleteAll(items)
+        local names = {}
+        for _idx, item in ipairs(items) do
+            for _idx2, f in ipairs(item.stack and item.stack.all or { item }) do names[#names + 1] = f.name end
+        end
         UIManager:show(ConfirmBox:new{
-            text = set.key == "all" and T(_("Delete all %1 generated images?"), #items)
-                or T(_("Delete these %1 images?"), #items),
+            text = (set.key == "all" and T(_("Delete all %1 generated images?"), #names)
+                or T(_("Delete these %1 images?"), #names))
+                .. (#names > #items and "\n\n" .. _("Older versions are among them.") or ""),
             ok_text = _("Delete all"),
             ok_callback = function()
-                local names = {}
-                for _idx, item in ipairs(items) do names[#names + 1] = item.name end
                 ImageGenerator.deleteImages(names)
                 reload()
             end,
@@ -732,7 +868,7 @@ local function showSet(set, on_close, new)
             local xray = require("koassistant.artifacts.action_cache").parsedXrayFor(file)
             local out = {}
             for _idx, shown in ipairs(ImageGenerator.shownIn(file, xray and xray.data)) do
-                out[#out + 1] = { label = shown.name, count = #shown.files, name = shown.files[1], open = function(closed)
+                out[#out + 1] = { label = shown.name, count = shown.count, name = shown.files[1], open = function(closed)
                     showSet({ key = entryKey(shown.entry), title = shown.name }, closed)
                 end }
             end
@@ -757,7 +893,7 @@ local function showSet(set, on_close, new)
             local out = {}
             for _idx, style in ipairs(stylesNow()) do
                 local title = style.look and require("koassistant.books.book_groups").shortName(style.look, 40)
-                out[#out + 1] = { label = title or _("Without a style"), count = #style.files,
+                out[#out + 1] = { label = title or _("Without a style"), count = style.count,
                     name = style.files[1].name, open = function(closed)
                         showSet({ key = { within = set.key, look = style.look }, title = title or _("without a style"),
                             several = set.several }, closed)
@@ -775,9 +911,9 @@ local function showSet(set, on_close, new)
         local lists = set.first and IconMenu.places("images", plugin, function() close() end) or {}
         local looks, acts = {}, {}
         if #items > 1 then
-            -- (pictures without a book have no book's order)
+            -- (pictures without a book have no book's order, versions their own)
             local of_none = set.key == "none" or type(set.key) == "table" and set.key.within == "none"
-            if not of_none and (set.only or not set.first) then
+            if not of_none and not versions and (set.only or not set.first) then
                 looks[#looks + 1] = { text = T(_("Order: %1"), byBook() and _("As in the book") or _("Newest first")),
                     callback = function() flipOrder(items) end }
             end
@@ -816,7 +952,9 @@ local function showSet(set, on_close, new)
     -- The place of a picture in the set as it is now, nil when it is not there
     local function placeOf(list, name)
         for i, item in ipairs(list) do
-            if item.name == name then return i end
+            for _idx, f in ipairs(item.stack and item.stack.all or { item }) do
+                if f.name == name then return i end
+            end
         end
         return nil
     end
@@ -859,10 +997,14 @@ local function showSet(set, on_close, new)
         local out = {}
         for _idx, item in ipairs(list) do
             out[#out + 1] = {
-                text = item.display,
+                text = versions and item.label or item.display .. (item.count and " (" .. item.count .. ")" or ""),
                 mandatory = string.format("%d KB", math.floor(item.size / 1024 + 0.5)),
                 mandatory_dim = true,
-                callback = function() onTap(item) end,
+                -- (the row of buttons under a picture is out of reach here)
+                callback = function()
+                    if item.stack then return showVersions(item.stack) end
+                    onTap(item)
+                end,
                 hold_callback = function() onHold(item) end,
             }
         end
@@ -960,7 +1102,7 @@ function ImageBrowser.show(opts)
             local group, row = g, i
             out[#out + 1] = {
                 text = group.title,
-                mandatory = tostring(#group.files),
+                mandatory = tostring(group.count),
                 callback = function()
                     showSet({ key = group.key, title = group.title, several = group.key == "all" }, function()
                         if not menu then return end
@@ -1018,22 +1160,31 @@ function ImageBrowser.show(opts)
     UIManager:show(menu)
 end
 
---- A picture just made, on the whole screen: the newest of its book's, whose
---- others are behind it (of the pictures without a book for one that has none).
---- Asked for from the full-screen view, it comes into that view.
+--- A picture just made, on the whole screen. One that belongs to others (B1083:
+--- made from another picture, or from the same passage) opens among them, the
+--- one before it a turn away; any other at its place among its book's (among
+--- the pictures without a book for one that has none). Asked for from the
+--- full-screen view, it comes into that view, or takes its place.
 --- @param name string its file name
 --- @param on_close function|nil what follows once the reader has closed it
 ---   (it gets the name of the picture shown last)
 --- @param image table|nil the picture as it was decoded for its thumbnail
 ---   (the view frees it)
 function ImageBrowser.showNew(name, on_close, image)
-    if open_view and UIManager:getTopmostVisibleWidget() == open_view and open_view:readAgain(name, image) then
+    local index = ImageGenerator.readIndex()
+    local entry = index[name]
+    local book = type(entry) == "table" and type(entry.book_file) == "string" and entry.book_file or nil
+    local key = { within = book or "none", stack = ImageGenerator.stackKey(name, entry) }
+    local versions = #filesOf(key, listImages(), index) > 1
+    local on_top = open_view and UIManager:getTopmostVisibleWidget() == open_view
+    if on_top and (open_view.among_versions or not versions) and open_view:readAgain(name, image) then
         if on_close then on_close(name) end
         return
     end
-    local entry = ImageGenerator.readIndex()[name]
-    local book = type(entry) == "table" and type(entry.book_file) == "string" and entry.book_file or nil
-    showSet({ key = book or "none", title = book and entry.book_title or "" }, on_close, { name = name, image = image })
+    -- (never two whole pictures at once)
+    if on_top and versions then open_view:onClose() end
+    showSet({ key = versions and key or key.within, title = book and entry.book_title or "" }, on_close,
+        { name = name, image = image })
 end
 
 return ImageBrowser

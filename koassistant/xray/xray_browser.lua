@@ -4472,7 +4472,7 @@ function XrayBrowser:_entryPictures(item, category_key)
     local ImageGenerator = require("koassistant.images.image_generator")
     local names, others, main, named = ImageGenerator.entryNames(self.xray_data, item, category_key)
     return {
-        count = #ImageGenerator.picturesOf(file, names, others, main, nil, named),
+        count = ImageGenerator.stackCount(ImageGenerator.picturesOf(file, names, others, main, nil, named)),
         entry = { book_file = file, names = names, others = others, main = main, named = named,
             title = XrayParser.getItemName(item, category_key) },
     }
