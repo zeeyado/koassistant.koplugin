@@ -10255,7 +10255,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- re-centering (which moves content vertically and reads as a jarring jump).
   local first_frame_h
 
-  -- Returns: (has_any, timestamp, is_section_match, has_full_doc, full_doc_timestamp)
+  -- Returns: (has_any, timestamp, is_section_match, has_full_doc, full_doc_timestamp,
+  -- the saved summary a run would take)
   -- When scope=section (or "chapter" — an auto-filled section pick): checks both section
   -- and full doc summaries independently
   local function getSummaryAvailable()
@@ -10272,16 +10273,16 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       local has_section = match and match.data and match.data.result and match.data.result ~= ""
       local has_full = full_doc and full_doc.result and full_doc.result ~= ""
       if has_section then
-        return true, match.data.timestamp, true, has_full, has_full and full_doc.timestamp
+        return true, match.data.timestamp, true, has_full, has_full and full_doc.timestamp, match.data
       elseif has_full then
-        return true, full_doc.timestamp, false, true, full_doc.timestamp
+        return true, full_doc.timestamp, false, true, full_doc.timestamp, full_doc
       else
         return false, nil, nil, false, nil
       end
     else
       local summary = ActionCache.getSummaryCache(file)
       if summary and summary.result and summary.result ~= "" then
-        return true, summary.timestamp, false
+        return true, summary.timestamp, false, nil, nil, summary
       end
       return false
     end
@@ -10322,11 +10323,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     -- touches a radio row. Cancel returns to the popup unchanged. Declared at
     -- this level because the Run button lives outside the scope-section block.
     local scope_spoiler_free = popup_spoiler
-    local function confirmUnreadScope(covers_unread, proceed)
+    local function confirmUnreadScope(covers_unread, words, proceed)
       if scope_spoiler_free and covers_unread then
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-          text = _("This covers parts you haven't read yet."),
+          text = words,
           ok_text = _("Continue"),
           ok_callback = proceed,
           cancel_callback = function() buildAndShow() end,
@@ -11005,6 +11006,13 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             -- the chapter presets are clamped under protection (chapterPresets).
             local covers_unread
             local explicit_span
+            -- (a summary there is already goes in place of the text; a section
+            -- without one of its own takes the whole document's)
+            local summary, sections_own
+            if state.source == "summary" then
+              local _has, _ts, own, _full, _full_ts, entry = getSummaryAvailable()
+              summary, sections_own = entry, own
+            end
             if state.scope == "full" then
               -- Unless this is a to-position action, whose "full" extraction
               -- already stops at the reading position. Smart retrieval is NOT
@@ -11019,6 +11027,14 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               covers_unread = chapter.current_page and state.section_entry.end_page
                   and state.section_entry.end_page > chapter.current_page
               explicit_span = covers_unread
+            end
+            -- The whole document's summary tells of the parts ahead too, whatever
+            -- section it stands in for: asked about as the whole text is (B594)
+            local unread_words = _("This covers parts you haven't read yet.")
+            if summary and not sections_own and state.scope ~= "full"
+                and reading_progress and reading_progress.decimal < 1 then
+              covers_unread = true
+              unread_words = _("The document summary covers the whole text, including parts you haven't read yet.")
             end
             local function afterConsent()
               if opts.kept then require("koassistant.ui.kept_source").store(opts.kept, state) end
@@ -11060,7 +11076,9 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             -- and later runs passed the gate without a question; 2026-10-19)
             local da_target = runTarget()
             local da_amount
-            if state.scope == "full" and not is_to_position then
+            if summary then
+              da_amount = _("a summary built from this book's text")
+            elseif state.scope == "full" and not is_to_position then
               da_amount = _("the whole text of this book")
             elseif (state.scope == "section" or state.scope == "range" or state.scope == "chapter")
                 and state.section_label then
@@ -11078,8 +11096,10 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               provider = da_target.provider,
               action_name = action.text or action_id,
               source = state.source == "section_summary" and "full_text" or state.source,
+              -- (a saved summary is asked about for the text it was made from)
+              stamps = summary and { summary = summary } or nil,
               amounts = { book_text = da_amount },
-              note = (scope_spoiler_free and covers_unread) and _("This covers parts you haven't read yet.") or nil,
+              note = (scope_spoiler_free and covers_unread) and unread_words or nil,
               -- (the popup is closed by then: the run will not happen)
               on_cancel = opts.on_cancel, on_refused = opts.on_cancel,
             }
@@ -11112,11 +11132,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                   if granted and granted.asked then
                     afterConsent()
                   else
-                    confirmUnreadScope(covers_unread, afterConsent)
+                    confirmUnreadScope(covers_unread, unread_words, afterConsent)
                   end
                 end)
               else
-                confirmUnreadScope(covers_unread, afterConsent)
+                confirmUnreadScope(covers_unread, unread_words, afterConsent)
               end
             end
             askAtRun()
