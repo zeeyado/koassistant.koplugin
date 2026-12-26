@@ -54,8 +54,13 @@ package.loaded["docsettings"] = {
     getSidecarDir = function(_self, _doc_path, _force) return SIDECAR_DIR end,
     isHashLocationEnabled = function() return false end,
 }
+-- (A folder is made once: every save asks for it, and 1,500 processes that made what
+-- was there took most of this file's time, the more the larger the process that starts them.)
+local made = {}
 package.loaded["util"] = {
-    makePath = function(dir) os.execute(string.format("mkdir -p %q", dir)) end,
+    makePath = function(dir)
+        if not made[dir] then made[dir] = os.execute(string.format("mkdir -p %q", dir)) end
+    end,
 }
 package.loaded["luasettings"] = {
     open = function() return { readSetting = function() return nil end, close = function() end } end,

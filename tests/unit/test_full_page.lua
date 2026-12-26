@@ -224,7 +224,9 @@ local function calls(rel, what)
     for l in handle:lines() do lines[#lines + 1] = l end
     handle:close()
     for i, l in ipairs(lines) do
-        local indent, name = l:match("^(%s*).-([%w_]+):new{%s*$")
+        local indent, name
+        -- (the plain words first: the pattern on every line of the tree took seconds)
+        if l:find(":new{", 1, true) then indent, name = l:match("^(%s*).-([%w_]+):new{%s*$") end
         if name == what then
             local own, body = nil, {}
             for j = i + 1, #lines do

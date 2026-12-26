@@ -275,17 +275,31 @@ local function epub(more)
 end
 -- What stands on the page when it is looked at: ink(x, y) = how dark a pixel is
 -- there, on paper that is not white. nil = a page that cannot be looked at
+local read_rows = setmetatable({}, { __mode = "k" })
 local function looksLike(ink)
+    -- (Each row is kept as it is read, with one table for all pixels of a shade: a page is
+    -- looked at again in case after case, and a new table for every pixel took seconds.
+    -- So a page is drawn first and handed over here once it is whole.)
+    local rows, shades = ink and read_rows[ink] or {}, {}
+    if ink then read_rows[ink] = rows end
     Buffer.getPixelP = ink and function(self, _x, y)
         assert(not self.freed and self.kind == BB.TYPE_BB8, "read from a grey picture of ours")
-        return setmetatable({}, { __index = function(_t, x) return { a = 225 - ink(x, y) } end })
+        rows[y] = rows[y] or setmetatable({}, { __index = function(row, x)
+            local shade = 225 - ink(x, y)
+            shades[shade] = shades[shade] or { a = shade }
+            row[x] = shades[shade]
+            return row[x]
+        end })
+        return rows[y]
     end or nil
 end
 -- A page of print, 600 by 800: lines 1 to 4 and 5 to 7 are two paragraphs, 8 is a
 -- word alone, 9 the label under a plot (KOReader's finder of panels gives `plot`),
 -- 10 a line alone
 local plot = { x = 120, y = 440, w = 240, h = 160 }
+local the_print
 local function printed()
+    if the_print then looksLike(the_print.at) return the_print.rows end
     local page = PrintPage.new(600, 800)
     local lines = { { 3, 5, 2, 7, 4, 6, 5, 4 }, { 4, 6, 3, 5, 2, 8, 3, 6, 4 }, { 5, 2, 7, 3, 6, 4, 4, 5, 3 }, { 6, 3, 4 } }
     local rows = page:paragraph(60, 60, lines, { indent = 24 })
@@ -295,6 +309,7 @@ local function printed()
     rows[9] = page:line(200, 612, { 4, 3 })
     rows[10] = page:line(200, 740, { 4, 3 })
     looksLike(page.at)
+    the_print = { at = page.at, rows = rows }
     return rows
 end
 -- The middle of what was drawn there, 0 to 1

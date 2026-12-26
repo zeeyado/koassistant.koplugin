@@ -52,6 +52,8 @@ print("\n  [The words on the screens]")
 -- Every text handed to _( ), with the line it stands on.
 local function screenTexts(src)
     local texts, from = {}, 1
+    -- (counted on from the text before: from the file's start each time took seconds)
+    local line, counted = 1, 0
     while true do
         local s, e, quote = src:find('%f[%w_]_%(%s*(["%[])', from)
         if not s then break end
@@ -69,8 +71,9 @@ local function screenTexts(src)
             local close = src:find("]]", e, true) or e
             text, e = src:sub(e + 2, close - 1), close
         end
-        local _s, line = src:sub(1, s):gsub("\n", "")
-        texts[#texts + 1] = { text = text, line = line + 1 }
+        local _s, breaks = src:sub(counted + 1, s):gsub("\n", "")
+        line, counted = line + breaks, s
+        texts[#texts + 1] = { text = text, line = line }
         from = e + 1
     end
     return texts

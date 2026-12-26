@@ -347,18 +347,35 @@ TestRunner:test("no other file compares a privacy switch or walks trusted_provid
     for line in p:lines() do files[#files + 1] = line end
     p:close()
     TestRunner:assertTrue(#files > 100, "the tree was listed")
-    local hits = {}
+    -- Those of the names a text holds. Asked for a file, then for a line of it, before any
+    -- pattern: five patterns for each of 16 keys on every line of the tree took seconds.
+    local LIST = "trusted_providers"
+    local function namesIn(text, names)
+        local held = {}
+        for _k, name in ipairs(names) do if text:find(name, 1, true) then held[#held + 1] = name end end
+        return held
+    end
+    local all = { LIST }
+    for _k, key in ipairs(keys) do all[#all + 1] = key end
+    local hits, asked = {}, 0
     for _idx, rel in ipairs(files) do
         if rel ~= "koassistant/request/privacy_gates.lua" then
+            local handle = assert(io.open(plugin_dir .. "/" .. rel, "r"))
+            local src = handle:read("*a")
+            handle:close()
+            local here = namesIn(src, all)
             local n = 0
-            for line in io.lines(plugin_dir .. "/" .. rel) do
+            for line in (#here > 0 and src or ""):gmatch("([^\n]*)\n?") do
                 n = n + 1
-                if not line:find("-- raw-gate:", 1, true) and not line:match("^%s*%-%-") then
-                    local bad = line:find("ipairs%([^)]*trusted_providers")
-                    for _k, key in ipairs(keys) do
-                        if line:find(key .. "%s*[=~]=%s*true") or line:find(key .. "%s*[=~]=%s*false")
+                local names = namesIn(line, here)
+                if #names > 0 and not line:find("-- raw-gate:", 1, true) and not line:match("^%s*%-%-") then
+                    asked = asked + 1
+                    local bad = false
+                    for _k, key in ipairs(names) do
+                        if key == LIST and line:find("ipairs%([^)]*" .. LIST)
+                                or key ~= LIST and (line:find(key .. "%s*[=~]=%s*true") or line:find(key .. "%s*[=~]=%s*false")
                                 or line:find(key .. '%s*[=~]=%s*"never"') or line:find(key .. '%s*[=~]=%s*"allow"')
-                                or line:find(key .. '%s*[=~]=%s*"ask"') then
+                                or line:find(key .. '%s*[=~]=%s*"ask"')) then
                             bad = true
                         end
                     end
@@ -367,6 +384,7 @@ TestRunner:test("no other file compares a privacy switch or walks trusted_provid
             end
         end
     end
+    TestRunner:assertTrue(asked > 20, "lines that name a switch were read: " .. asked)
     TestRunner:assertTrue(#hits == 0, "raw gate reads:\n      " .. table.concat(hits, "\n      "))
 end)
 
