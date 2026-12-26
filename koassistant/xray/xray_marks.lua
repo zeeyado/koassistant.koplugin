@@ -31,10 +31,18 @@ WAITED on it, device: "page turns very slow"):
 - Spacing (10/25 unseen pages, first appearance only) reads the per-book name
   index (koassistant_xray_index.lua), found in the background; until it
   holds an entity's names, that entity marks once per page.
-- EPUB page mode only in v1: scroll mode clears (boxes go stale mid-scroll
-  with no per-scroll event granularity worth paying for), PDFs are excluded
-  (the donor rides the native highlight.temp slot there, which the search
-  session also owns — conflict; follow-up).
+- An EPUB is marked in page mode only: scroll mode clears (its boxes are the
+  screen's and go stale mid-scroll, with no per-scroll event granularity
+  worth paying for).
+- A PDF or a DjVu (B956) is marked in every view. The names are found in a
+  page's words the same way (XrayIndex.pagePieces: each word with its place,
+  what is printed over the pages left out), and the marks are kept with their
+  page in the PAGE's measures. The paint and a tap put them where KOReader
+  shows that page at that moment, so a zoom, a pan, a scroll need no event;
+  a page in view that is not known yet asks for its scan by being painted,
+  and one that is known has its marks in its own first paint. A text KOReader
+  lays out anew (its reflow) has the marks of that layout. Nothing stands
+  down for KOReader's search there: its hits are no selection.
 
 Spoiler stance (round 5, per the standing round-7 ruling): the LIVE X-Ray is
 the marking truth in every posture — installed content already reveals
@@ -86,6 +94,9 @@ local SCAN_SETTLE_S = 0.3
 --                      -- contain its own, B266) and `handles` (those forms)
 --   index_rev,         -- bumped when a name-index pass lands (spacing reads it)
 --   page_memo,         -- last few pages' computed marks, keyed by page + state
+--   pages,             -- a PDF or a DjVu instead: [page] = { marks (in the page's own
+--                      -- measures), gen, layout }, of the pages around the reader's
+--   gen,               -- bumped by forgetPages: marks found before it are out of date
 --   page_marks,        -- current page: { {x,y,w,h, name, text}, ... } — FULL word
 --                      -- boxes, the tap targets (round 2, d2)
 --   paint_boxes,       -- same-line-merged union rects the strips paint from
@@ -107,9 +118,12 @@ local st = nil
 -- spoiler gate before tapping.
 -- The painter itself is name_links.lua's: a name on an X-Ray's own pages and
 -- cards has the same line under it.
+local pageStrips  -- below: the strips of a PDF's or a DjVu's pages in view
 local paint_widget = {
-  paintTo = function(_w, bb, _x, _y)
-    local boxes = st and st.paint_boxes
+  paintTo = function(w, bb, _x, _y)
+    if not st then return end
+    local boxes = st.paint_boxes
+    if w.ui and w.ui.paging then boxes = pageStrips(w.ui) end
     if boxes then require("koassistant.xray.name_links").dots(bb, boxes) end
   end,
 }
@@ -153,12 +167,30 @@ local function pickArtifact()
   return live
 end
 
+-- What the marks of a page are found with has changed (the entries, the name
+-- index, a setting): each page is looked at again. A PDF's page in view keeps
+-- its old marks until then.
+local function forgetPages()
+  st.page_memo, st.page_memo_order = nil, nil
+  st.gen = (st.gen or 0) + 1
+end
+
+-- The one scan ahead, SCAN_SETTLE_S after the last thing that asked for it
+local function scanSoon(plugin, pageno)
+  st.scan_token = (st.scan_token or 0) + 1
+  local token = st.scan_token
+  UIManager:scheduleIn(SCAN_SETTLE_S, function()
+    XrayMarks._scanTick(plugin, pageno, token)
+  end)
+end
+
 --- A name-index pass landed: the spacing may read differently now, so the
---- memoized pages go and the current page scans again when it uses spacing.
+--- memoized pages go and the current page scans again when it uses spacing
+--- (a PDF's always: the index knows what is printed over its pages).
 local function onNameIndexReady()
   if not st then return end
   st.index_rev = (st.index_rev or 0) + 1
-  st.page_memo, st.page_memo_order = nil, nil
+  forgetPages()
   -- The spacing may now hide marks already drawn, and what the index learned
   -- may set names to capitals only (B533 S3), at any spacing: repaint the
   -- whole page
@@ -167,9 +199,8 @@ local function onNameIndexReady()
   local ui = plugin and plugin.ui
   local _auto, auto_sig = require("koassistant.artifacts.action_cache").autoCaps(st.file)
   local caps_changed = auto_sig ~= st.auto_sig
-  if ((st.spacing and st.spacing > 1) or caps_changed) and ui and ui.document then
-    local okp, pg = pcall(ui.document.getCurrentPage, ui.document)
-    if okp and pg then XrayMarks.onPageTurn(plugin, pg) end
+  if ui and ui.document and (ui.paging or (st.spacing and st.spacing > 1) or caps_changed) then
+    XrayMarks.onPageTurn(plugin, require("koassistant.request.context_extractor").currentPage(ui))
   end
 end
 
@@ -478,7 +509,7 @@ local function ensureIndex(plugin, pageno)
   -- the automatic capitals these entities were built with (onNameIndexReady)
   local _auto, auto_sig = ActionCache.autoCaps(st.file)
   st.auto_sig = auto_sig
-  st.page_memo, st.page_memo_order = nil, nil
+  forgetPages()
   -- The per-book name index behind the spacing (and Chapter Appearances):
   -- every form of every marked entity, found in the background
   if st.entities and plugin.ui then
@@ -575,38 +606,20 @@ end
 local MARGIN_WORDS = 4
 -- Pages whose computed marks are kept: flipping back costs nothing
 local PAGE_MEMO_SIZE = 6
+-- ... and of a PDF or a DjVu, whose pages can stand several on a screen
+local PAGES_KEPT = 12
 
---- The marks of the visible page(s) [pageno, last]: { {x,y,w,h, name, text,
---- ahead}, ... }. Page-local: the run's text through the one matcher, the
---- word walk only when a name is on it, boxes for the occurrences on the
---- page, spacing from the name index.
-local function computeMarks(state, ui, pageno, last, stamp, dbg)
+--- The marks of a page from its words, in either kind of book: the names in
+--- them (their capitals, a longer name of another entity around one), the
+--- spacing from the name index, one mark an entity where not every
+--- occurrence is marked.
+--- @param pieces table the page's words, `norm` their text as the matcher reads it
+--- @param candidates table indices of the entities to look for
+--- @param layout table|nil the name index of this layout
+--- @param boxesOf function boxesOf(first, last) → the rectangles of those words
+local function marksOf(state, pieces, norm, candidates, pageno, layout, boxesOf, dbg)
   local XrayParser = require("koassistant.xray.xray_parser")
   local XrayIndex = require("koassistant.xray.xray_index")
-  local doc = ui.document
-  local run = XrayIndex.pageRun(doc, pageno, last, MARGIN_WORDS)
-  if not run then return {} end
-  -- Which entities are on the page, and where the last one ends (the walk
-  -- stops a few words after it). The book's last page has no run text:
-  -- every entity is a candidate and the walk decides.
-  local hay = run.text ~= "" and XrayParser.matchNormalize(run.text) or nil
-  local candidates, stop = {}, 0
-  for i, ent in ipairs(state.entities) do
-    if ent.set and (not state.families or state.families[ent.family]) then
-      if hay then
-        local occ = XrayParser.occurrencesIn(hay, ent.set, nil)
-        if #occ > 0 then
-          candidates[#candidates + 1] = i
-          if occ[#occ][2] > stop then stop = occ[#occ][2] end
-        end
-      else
-        candidates[#candidates + 1] = i
-      end
-    end
-  end
-  if #candidates == 0 then return {} end
-  local pieces, norm = XrayIndex.walkRun(doc, run, hay and stop or nil)
-  if not pieces or #pieces == 0 then return {} end
   local ranges = {}
   for k, pc in ipairs(pieces) do ranges[k] = pc.range or false end
   -- The run with its capitals, when a name on it is set to capitals only
@@ -651,8 +664,6 @@ local function computeMarks(state, ui, pageno, last, stamp, dbg)
       final[i] = occ
     end
   end
-  local screen_h = require("device").screen:getHeight()
-  local layout = state.spacing > 1 and XrayIndex.layout(state.file, stamp) or nil
   local marks = {}
   for _k, i in ipairs(candidates) do
     local occ = final[i]
@@ -675,7 +686,7 @@ local function computeMarks(state, ui, pageno, last, stamp, dbg)
       -- book positions so it is deterministic under back-jumps. An entity
       -- the index does not hold yet marks once per page.
       local suppressed = false
-      if layout then
+      if layout and state.spacing > 1 then
         local prev = XrayIndex.prevPage(layout, ent.set, ent.handles, pageno)
         if prev and (pageno - prev) < state.spacing then suppressed = true end
       end
@@ -695,22 +706,15 @@ local function computeMarks(state, ui, pageno, last, stamp, dbg)
           end
           local added = false
           for _r, seg in ipairs(segs) do
-            local we = XrayIndex.wordEnd(doc, pieces[seg[2]])
-            local bok, bxs = pcall(doc.getScreenBoxesFromPositions, doc, pieces[seg[1]].ws, we, true)
-            if bok and bxs then
-              for _b, box in ipairs(bxs) do
-                -- Margin words beyond the page land off the screen
-                if box.y and box.h and box.h > 0 and box.y >= 0 and box.y < screen_h then
-                  -- The matched name or alias as the X-Ray writes it rides
-                  -- with the mark: a tap opens the card on what the reader
-                  -- tapped, never on the entry name (an alias mark printing
-                  -- the entry name revealed the alias link on sight)
-                  marks[#marks + 1] = { x = box.x, y = box.y, w = box.w, h = box.h,
-                    name = ent.name, text = ent.set.source[v.o.form] or ent.name,
-                    ahead = ent.ahead }
-                  added = true
-                end
-              end
+            for _b, box in ipairs(boxesOf(seg[1], seg[2])) do
+              -- The matched name or alias as the X-Ray writes it rides
+              -- with the mark: a tap opens the card on what the reader
+              -- tapped, never on the entry name (an alias mark printing
+              -- the entry name revealed the alias link on sight)
+              marks[#marks + 1] = { x = box.x, y = box.y, w = box.w, h = box.h,
+                name = ent.name, text = ent.set.source[v.o.form] or ent.name,
+                ahead = ent.ahead }
+              added = true
             end
           end
           if added then ent_done = true end
@@ -724,24 +728,282 @@ local function computeMarks(state, ui, pageno, last, stamp, dbg)
   return marks
 end
 
+-- Whether the reader has an entity's kind marked
+local function wanted(state, ent)
+  return ent.set and (not state.families or state.families[ent.family])
+end
+
+-- Where the words of a page stand in the text KOReader has laid out anew.
+-- KOReader moves a line there in pieces (the whole line where it fits, else
+-- some of its words) and answers for a word with its whole piece, whose
+-- underline would run under words that are no name. A word keeps its place
+-- within its piece. The engine's record of the pieces is read once a page:
+-- KOReader's own look-ups walk through all of it for each word (6 ms a word on
+-- a computer, this 0.1 ms a page).
+--- @return function box (page's measures) → box there | nil (left out there)
+local function laidOutAnew(doc, page)
+  local kc = doc.koptinterface:getCachedContext(doc, page)
+  local pieces = {}
+  for i = 0, kc.rectmaps.n - 1 do
+    local r = kc.rectmaps.wrectmap[i]
+    -- how large a pixel of the new page is on the printed one
+    local across, down = kc.dev_dpi * kc.quality / r.srcdpiw / kc.zoom, kc.dev_dpi * kc.quality / r.srcdpih / kc.zoom
+    pieces[i + 1] = { x0 = kc.bbox.x0 + r.coords[0].x * across, y0 = kc.bbox.y0 + r.coords[0].y * down,
+      across = across, down = down, x = r.coords[1].x, y = r.coords[1].y, w = r.coords[2].x, h = r.coords[2].y }
+  end
+  return function(box)
+    local cx, cy = box.x + box.w / 2, box.y + box.h / 2
+    for _i, p in ipairs(pieces) do
+      if cx >= p.x0 and cx <= p.x0 + p.w * p.across and cy >= p.y0 and cy <= p.y0 + p.h * p.down then
+        local left, right = (box.x - p.x0) / p.across, (box.x + box.w - p.x0) / p.across
+        left, right = math.max(left, 0), math.min(right, p.w)
+        return { x = p.x + left, y = p.y + (box.y - p.y0) / p.down, w = right - left, h = box.h / p.down }
+      end
+    end
+  end
+end
+
+-- One page of a PDF or a DjVu, in its own measures (those of its new layout
+-- where KOReader lays its text out anew): a rectangle for each line the words
+-- of a name stand on.
+local function fixedMarks(state, ui, pageno, stamp, dbg)
+  local XrayIndex = require("koassistant.xray.xray_index")
+  local doc = ui.document
+  local layout = XrayIndex.layout(state.file, stamp)
+  local pieces, norm = XrayIndex.pagePieces(doc, pageno, layout)
+  if #pieces == 0 then return {} end
+  local candidates = {}
+  for i, ent in ipairs(state.entities) do
+    if wanted(state, ent) then candidates[#candidates + 1] = i end
+  end
+  for _k, pc in ipairs(pieces) do pc.inside = true end
+  local placed = doc.configurable and doc.configurable.text_wrap == 1 and laidOutAnew(doc, pageno)
+  return marksOf(state, pieces, norm, candidates, pageno, layout, function(first, last)
+    local lines = {}
+    for q = first, last do
+      local w = pieces[q].word
+      local box = { x = w.x0, y = w.y0, w = w.x1 - w.x0, h = w.y1 - w.y0 }
+      if placed then box = placed(box) end
+      local line = lines[#lines]
+      if box and line and math.abs(line.y + line.h / 2 - box.y - box.h / 2) < math.max(line.h, box.h) / 2 then
+        local right, foot = math.max(line.x + line.w, box.x + box.w), math.max(line.y + line.h, box.y + box.h)
+        line.x, line.y = math.min(line.x, box.x), math.min(line.y, box.y)
+        line.w, line.h = right - line.x, foot - line.y
+      elseif box and box.w > 0 and box.h > 0 then
+        lines[#lines + 1] = { x = box.x, y = box.y, w = box.w, h = box.h }
+      end
+    end
+    return lines
+  end, dbg)
+end
+
+--- The marks of the visible page(s) [pageno, last]: { {x,y,w,h, name, text,
+--- ahead}, ... }. Page-local: the run's text through the one matcher, the
+--- word walk only when a name is on it, boxes for the occurrences on the
+--- page. A PDF's or a DjVu's are one page's, in the page's measures.
+local function computeMarks(state, ui, pageno, last, stamp, dbg)
+  if ui.paging then return fixedMarks(state, ui, pageno, stamp, dbg) end
+  local XrayParser = require("koassistant.xray.xray_parser")
+  local XrayIndex = require("koassistant.xray.xray_index")
+  local doc = ui.document
+  local run = XrayIndex.pageRun(doc, pageno, last, MARGIN_WORDS)
+  if not run then return {} end
+  -- Which entities are on the page, and where the last one ends (the walk
+  -- stops a few words after it). The book's last page has no run text:
+  -- every entity is a candidate and the walk decides.
+  local hay = run.text ~= "" and XrayParser.matchNormalize(run.text) or nil
+  local candidates, stop = {}, 0
+  for i, ent in ipairs(state.entities) do
+    if wanted(state, ent) then
+      if hay then
+        local occ = XrayParser.occurrencesIn(hay, ent.set, nil)
+        if #occ > 0 then
+          candidates[#candidates + 1] = i
+          if occ[#occ][2] > stop then stop = occ[#occ][2] end
+        end
+      else
+        candidates[#candidates + 1] = i
+      end
+    end
+  end
+  if #candidates == 0 then return {} end
+  local pieces, norm = XrayIndex.walkRun(doc, run, hay and stop or nil)
+  if not pieces or #pieces == 0 then return {} end
+  local screen_h = require("device").screen:getHeight()
+  local layout = state.spacing > 1 and XrayIndex.layout(state.file, stamp) or nil
+  return marksOf(state, pieces, norm, candidates, pageno, layout, function(first, last_word)
+    local we = XrayIndex.wordEnd(doc, pieces[last_word])
+    local bok, bxs = pcall(doc.getScreenBoxesFromPositions, doc, pieces[first].ws, we, true)
+    local on_page = {}
+    for _b, box in ipairs(bok and bxs or {}) do
+      -- Margin words beyond the page land off the screen
+      if box.y and box.h and box.h > 0 and box.y >= 0 and box.y < screen_h then on_page[#on_page + 1] = box end
+    end
+    return on_page
+  end, dbg)
+end
+
 -- Test seam: the headless probes and unit tests drive the page matcher
 -- with a hand-built state (entities, spacing, families, file)
 XrayMarks._computeMarks = computeMarks
 XrayMarks._containment = containment  -- the hashed pass, checked against the pairwise one in tests
 
--- Test seam: the headless scenarios read the visible page's marks
+-- How KOReader shows a page of a PDF or a DjVu: "" as it is printed, else
+-- KOReader's own name (its cache's) for the text laid out anew, which every
+-- change of its font, margins or the screen changes
+local function layoutOf(doc, page)
+  if not (doc.configurable and doc.configurable.text_wrap == 1) then return "" end
+  local name = {}
+  doc.koptinterface:getContextHash(doc, page, doc:getPageBBox(page), name)
+  return table.concat(name, "|")
+end
+
+-- The marks of a PDF's or a DjVu's pages in view, where they are on the screen
+-- now, and whether a page is still to be looked at.
+local function inViewNow(ui)
+  local SelectionMark = require("koassistant.ui.selection_mark")
+  local view, out, unknown = ui.view, {}, false
+  -- KOReader draws a plugin's marks over the status bar: a line of text the
+  -- foot of the screen cuts has its underline below what is seen of it
+  local foot = view.dimen.h - (view.footer_visible and view.footer:getHeight() or 0)
+  -- The engine's box of a DjVu's word ends at the ink: a line inside it would
+  -- cover the feet of the letters, so it stands under the box
+  local under = ui.document.is_djvu and require("koassistant.xray.name_links").thickness() or 0
+  for _i, page in ipairs(view:getCurrentPageList()) do
+    local known, layout = st.pages[page], layoutOf(ui.document, page)
+    if not (known and known.gen == st.gen and known.layout == layout) then unknown = true end
+    for _m, m in ipairs(known and known.layout == layout and known.marks or {}) do
+      local at = SelectionMark.onScreen(ui, page, m)
+      if at and at.y + at.h + under <= foot then
+        out[#out + 1] = { x = at.x, y = at.y, w = at.w, h = at.h + under, name = m.name, text = m.text, ahead = m.ahead }
+      end
+    end
+  end
+  return out, unknown
+end
+
+-- (asked inside KOReader's own paint, where an error would end the app)
+local function fixedInView(ui)
+  if st.failed then return {}, false end
+  local ok, marks, unknown = pcall(inViewNow, ui)
+  if ok then return marks, unknown end
+  logger.warn("KOAssistant marks: not drawn in this book:", marks)
+  st.failed = true
+  return {}, false
+end
+
+pageStrips = function(ui)
+  local marks, unknown = fixedInView(ui)
+  if unknown then scanSoon(st.plugin) end
+  return mergeLineBoxes(marks)
+end
+
+-- The marks on the screen now: a tap's targets (the headless scenarios read them too)
 function XrayMarks._pageMarks()
+  local ui = st and st.plugin and st.plugin.ui
+  if ui and ui.paging then return (fixedInView(ui)) end
   return st and st.page_marks
+end
+
+-- One partial refresh over the strips; over the whole page after a change
+-- (`whole`), when a mark taken away can lie outside the new ones.
+local function repaint(ui, boxes, whole)
+  if not ui.dialog then return end
+  if whole then
+    UIManager:setDirty(ui.dialog, "ui")
+  elseif boxes and boxes[1] then
+    local Geom = require("ui/geometry")
+    local first = boxes[1]
+    local rx, ry = first.x, first.y
+    local rx2, ry2 = first.x + first.w, first.y + first.h
+    for _b = 2, #boxes do
+      local b = boxes[_b]
+      rx = math.min(rx, b.x)
+      ry = math.min(ry, b.y)
+      rx2 = math.max(rx2, b.x + b.w)
+      ry2 = math.max(ry2, b.y + b.h)
+    end
+    UIManager:setDirty(ui.dialog, "ui", Geom:new{
+      x = math.floor(rx), y = math.floor(ry),
+      w = math.ceil(rx2 - rx), h = math.ceil(ry2 - ry),
+    })
+  end
+end
+
+-- A new layout (font, margins, rotation) renumbers the pages: its own name
+-- index is found in the background, once per layout.
+--- @return string|nil the layout's stamp
+local function followLayout(ui)
+  local XrayIndex = require("koassistant.xray.xray_index")
+  local stamp = XrayIndex.stamp(ui)
+  if stamp and st.index_forms and st.index_stamp ~= stamp then
+    st.index_stamp = stamp
+    XrayIndex.request(ui, st.index_forms, onNameIndexReady)
+  end
+  return stamp
+end
+
+-- The scan of a PDF or a DjVu: the pages in view that are not known yet, or
+-- were found with other names, another index, another layout. A page with no
+-- mark is remembered too, so that being painted asks once. Once their lines
+-- are drawn the page after them is looked at as well (`next_page`): who reads
+-- on finds its lines with the page, as KOReader draws that page ahead.
+local function scanFixed(plugin, ui, token, next_page)
+  local time = require("ui/time")
+  local t0 = time.now()
+  local in_view = ui.view:getCurrentPageList()
+  local pages = next_page and { next_page } or in_view
+  local found, replaced = 0, false
+  local ok, err = pcall(function()
+    ensureIndex(plugin, require("koassistant.request.context_extractor").currentPage(ui))
+    local stamp = followLayout(ui)
+    for _i, page in ipairs(pages) do
+      local old, layout = st.pages[page], layoutOf(ui.document, page)
+      if not (old and old.gen == st.gen and old.layout == layout) then
+        local marks = st.entities and dedupeMarks(computeMarks(st, ui, page, page, stamp)) or {}
+        st.pages[page] = { marks = marks, gen = st.gen, layout = layout }
+        found = found + #marks
+        replaced = replaced or (old ~= nil and #old.marks > 0)
+      end
+    end
+  end)
+  if not ok then
+    logger.warn("KOAssistant marks: scan failed:", err)
+    st.failed = true
+    return
+  end
+  -- What is kept: the pages nearest to the reader's (all those in view, with
+  -- as many before them, are never too many)
+  local kept, here = {}, in_view[1] or 1
+  for page, known in pairs(st.pages) do
+    if known.gen ~= st.gen then st.pages[page] = nil else kept[#kept + 1] = page end
+  end
+  table.sort(kept, function(a, b) return math.abs(a - here) < math.abs(b - here) end)
+  for i = PAGES_KEPT + 2 * #in_view + 1, #kept do st.pages[kept[i]] = nil end
+  if st.debug then
+    logger.dbg("KOAssistant marks dbg: pages=" .. table.concat(pages, ",") .. " ents=" .. tostring(st.entities and #st.entities)
+      .. " new marks=" .. found .. " total=" .. string.format("%.0f", time.to_ms(time.now() - t0)) .. "ms")
+  end
+  if next_page then return end
+  if found > 0 or replaced then repaint(ui, mergeLineBoxes((fixedInView(ui))), replaced) end
+  -- (not where KOReader lays the text out anew: it would have to do so for that page first)
+  local after = (in_view[#in_view] or 0) + 1
+  if st.entities and after <= ui.document.info.number_of_pages and layoutOf(ui.document, after) == ""
+      and not (st.pages[after] and st.pages[after].gen == st.gen) then
+    UIManager:scheduleIn(0.1, function() XrayMarks._scanTick(plugin, after, token, true) end)
+  end
 end
 
 --- One deferred scan step: the visible page's marks (memoized for the last
 --- few pages), then ONE partial refresh sized to the strips — a mark-free
 --- page schedules nothing and refreshes nothing.
-function XrayMarks._scanTick(plugin, pageno, token)
+--- @param ahead boolean|nil a PDF's or a DjVu's page that is not in view yet
+function XrayMarks._scanTick(plugin, pageno, token, ahead)
   if not st or st.scan_token ~= token then return end
   local ui = plugin and plugin.ui
-  if not (ui and ui.document and ui.rolling) then return end
+  if not (ui and ui.document and (ui.rolling or ui.paging)) then return end
   if ui.document.file ~= st.file then return end
+  if ui.paging then return scanFixed(plugin, ui, token, ahead and pageno or nil) end
   if ui.view and ui.view.view_mode == "scroll" then return end
   -- A search session can OPEN between the turn and this tick: every crengine
   -- range read (getTextFromXPointers) re-selects, which clears the
@@ -767,14 +1029,7 @@ function XrayMarks._scanTick(plugin, pageno, token)
     local total = doc.info and doc.info.number_of_pages or pageno
     local okv, visible = pcall(doc.getVisiblePageCount, doc)
     local last = math.min(total, pageno + math.max(1, okv and tonumber(visible) or 1) - 1)
-    local XrayIndex = require("koassistant.xray.xray_index")
-    local stamp = XrayIndex.stamp(ui)
-    -- A new layout (font, margins, rotation) renumbers the pages: its own
-    -- name index is found in the background, once per layout
-    if stamp and st.index_forms and st.index_stamp ~= stamp then
-      st.index_stamp = stamp
-      XrayIndex.request(ui, st.index_forms, onNameIndexReady)
-    end
+    local stamp = followLayout(ui)
     local key = table.concat({ tostring(stamp), tostring(pageno), tostring(last),
       tostring(st.artifact_key), tostring(st.spacing), tostring(st.families_key),
       tostring(st.index_rev or 0) }, "|")
@@ -809,29 +1064,9 @@ function XrayMarks._scanTick(plugin, pageno, token)
         .. " idx=" .. string.format("%.0f", idx_ms)
         .. "ms total=" .. string.format("%.0f", time.to_ms(time.now() - t0)) .. "ms")
     end
-    -- One targeted partial refresh over the union of the strips — except
-    -- after a settings change (sync sets full_refresh), where the whole
-    -- page repaints once so removed marks can't linger outside the region
-    if st.full_refresh and ui.dialog then
-      st.full_refresh = nil
-      UIManager:setDirty(ui.dialog, "ui")
-    elseif st.paint_boxes and ui.dialog then
-      local Geom = require("ui/geometry")
-      local first = st.paint_boxes[1]
-      local rx, ry = first.x, first.y
-      local rx2, ry2 = first.x + first.w, first.y + first.h
-      for _b = 2, #st.paint_boxes do
-        local b = st.paint_boxes[_b]
-        rx = math.min(rx, b.x)
-        ry = math.min(ry, b.y)
-        rx2 = math.max(rx2, b.x + b.w)
-        ry2 = math.max(ry2, b.y + b.h)
-      end
-      UIManager:setDirty(ui.dialog, "ui", Geom:new{
-        x = math.floor(rx), y = math.floor(ry),
-        w = math.ceil(rx2 - rx), h = math.ceil(ry2 - ry),
-      })
-    end
+    -- (sync and the like set full_refresh)
+    repaint(ui, st.paint_boxes, st.full_refresh)
+    st.full_refresh = nil
   end)
   if not ok then
     logger.warn("KOAssistant marks: scan failed:", err)
@@ -850,8 +1085,11 @@ end
 function XrayMarks.onPageTurn(plugin, pageno)
   if not st then return end
   local ui = plugin and plugin.ui
-  if not (ui and ui.document and ui.rolling and pageno) then return end
+  if not (ui and ui.document and (ui.rolling or ui.paging) and pageno) then return end
   if ui.document.file ~= st.file then return end
+  -- A PDF's marks go with their page. The scan is for the reader's new place:
+  -- the upcoming names come from the checkpoint nearest to it
+  if ui.paging then return scanSoon(plugin) end
   st.page_marks = nil
   st.paint_boxes = nil
   if ui.view and ui.view.view_mode == "scroll" then return end
@@ -880,11 +1118,7 @@ function XrayMarks.onPageTurn(plugin, pageno)
     search._koassistant_search_session = nil
   end
 
-  st.scan_token = (st.scan_token or 0) + 1
-  local token = st.scan_token
-  UIManager:scheduleIn(SCAN_SETTLE_S, function()
-    XrayMarks._scanTick(plugin, pageno, token)
-  end)
+  scanSoon(plugin, pageno)
 end
 
 --- d2 tap layer (round 2): entity name under a tap, or nil. The FULL word
@@ -896,7 +1130,7 @@ end
 --- @return table|nil word box {x, y, w, h} (screen coords, fresh copy) —
 ---   anchors the floating-popup card style
 function XrayMarks.tapTarget(plugin, ges)
-  local marks = st and st.page_marks
+  local marks = XrayMarks._pageMarks()
   if not (marks and ges and ges.pos) then return nil end
   local features = plugin and plugin.settings
       and plugin.settings:readSetting("features") or {}
@@ -927,19 +1161,15 @@ end
 --- Appearances may have queued.
 function XrayMarks.refresh(plugin)
   local ui = plugin and plugin.ui
-  if not (st and ui and ui.document and ui.rolling and ui.document.file == st.file) then return end
+  if not (st and ui and ui.document and (ui.rolling or ui.paging) and ui.document.file == st.file) then return end
   st.stamps = nil
   st.artifact_key = nil
-  st.page_memo, st.page_memo_order = nil, nil
+  forgetPages()
   st.full_refresh = true
-  local okp, pageno = pcall(ui.document.getCurrentPage, ui.document)
-  if not (okp and pageno) then return end
+  local pageno = require("koassistant.request.context_extractor").currentPage(ui)
+  if not pageno then return end
   -- (a search session or the scroll view: the tick stands down itself)
-  st.scan_token = (st.scan_token or 0) + 1
-  local token = st.scan_token
-  UIManager:scheduleIn(SCAN_SETTLE_S, function()
-    XrayMarks._scanTick(plugin, pageno, token)
-  end)
+  scanSoon(plugin, pageno)
 end
 
 --- Install/refresh/remove per settings + book state. Call on reader ready,
@@ -955,7 +1185,7 @@ function XrayMarks.sync(plugin)
   local marking = require("koassistant.books.book_settings").resolveXrayMarking(
       ui and ui.doc_settings, features)
   local eligible = marking.enabled
-      and ui and ui.document and ui.rolling and ui.view
+      and ui and ui.document and (ui.rolling or ui.paging) and ui.view
   if not eligible then
     -- the marks stand down (a search, a settings row): the name index's
     -- background pass is the book's and goes on, the Mentions and Chapter
@@ -965,8 +1195,9 @@ function XrayMarks.sync(plugin)
   end
 
   if not (st and st.file == ui.document.file) then
-    st = { file = ui.document.file }
+    st = { file = ui.document.file, pages = {} }
   end
+  st.failed = nil
   st.plugin = plugin
   -- Density → spacing (round 7): "all" marks every occurrence, "first" once
   -- per page, "10"/"25" only after that many pages unseen, "once" only the
@@ -987,7 +1218,7 @@ function XrayMarks.sync(plugin)
   st.full_refresh = true
   local fam = marking.families
   st.families_key = fam or "all"
-  st.page_memo, st.page_memo_order = nil, nil
+  forgetPages()
   if fam == "people" then
     st.families = { people = true }
   elseif fam == "people_places" then
@@ -1005,16 +1236,16 @@ function XrayMarks.sync(plugin)
   if not ui.view.view_modules[MODULE_NAME] then
     ui.view:registerViewModule(MODULE_NAME, paint_widget)
   end
-  local okp, pageno = pcall(ui.document.getCurrentPage, ui.document)
-  XrayMarks.onPageTurn(plugin, okp and pageno or nil)
-  if ui.dialog then
+  XrayMarks.onPageTurn(plugin, require("koassistant.request.context_extractor").currentPage(ui))
+  -- (a PDF keeps its marks until the scan has the new ones)
+  if ui.dialog and ui.rolling then
     UIManager:setDirty(ui.dialog, "ui")
   end
 end
 
 function XrayMarks.teardown(plugin, opts)
   local ui = plugin and plugin.ui
-  local was_painting = st and st.paint_boxes
+  local was_painting = st and (st.paint_boxes or next(st.pages) ~= nil)
   st = nil
   -- The background name-index pass goes with the book (a close), not with
   -- the marks alone (opts.keep_index: sync's stand-down)

@@ -47,19 +47,27 @@ local function inSight(rect)
     return { x = x0, y = y0, w = x1 - x0, h = y1 - y0 }
 end
 
--- Rectangles of a page of a PDF or DjVu file on the screen, as KOReader places
--- its own menu beside a selection there. Where it shows one page at a time it
--- does not ask which page a rectangle is of, and the reader may have turned it.
-local function fromPage(ui, page, rects)
+--- Where a rectangle of a page of a PDF or DjVu file stands on the screen at this
+--- moment, as KOReader places its own menu beside a selection there. Where it
+--- shows one page at a time it does not ask which page a rectangle is of, and the
+--- reader may have turned it.
+-- @return table|nil { x, y, w, h }, whole: it can reach past the screen; nil = not in view
+function SelectionMark.onScreen(ui, page, rect)
     local view = ui.view
     if type(page) ~= "number" or not (view and view.pageToScreenTransform) then return nil end
     -- view-page: a file of fixed pages shown one at a time, whose page the view keeps
     if not view.page_scroll and not (view.state and view.state.page == page) then return nil end
+    local ok, on_screen = pcall(view.pageToScreenTransform, view, page,
+        { x = rect.x, y = rect.y, w = rect.w, h = rect.h })
+    return ok and on_screen or nil
+end
+
+-- Several of one page's rectangles, without what lies outside the screen
+local function fromPage(ui, page, rects)
     local out = {}
     for _idx, rect in ipairs(rects) do
-        local ok, on_screen = pcall(view.pageToScreenTransform, view, page,
-            { x = rect.x, y = rect.y, w = rect.w, h = rect.h })
-        out[#out + 1] = ok and on_screen and inSight(on_screen) or nil
+        local on_screen = SelectionMark.onScreen(ui, page, rect)
+        out[#out + 1] = on_screen and inSight(on_screen) or nil
     end
     return #out > 0 and out or nil
 end

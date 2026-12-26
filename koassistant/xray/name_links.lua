@@ -28,6 +28,11 @@ local function escape(s)
 end
 NameLinks.escape = escape
 
+--- How thick the line under a name is, in pixels.
+function NameLinks.thickness()
+    return math.max(2, require("device").screen:scaleBySize(2))
+end
+
 --- The dotted line under a name, in the book and in our own texts: a gray
 --- strip along the bottom of each box, dashes in place of dots for an entry
 --- that is ahead of the reader.
@@ -36,7 +41,7 @@ NameLinks.escape = escape
 function NameLinks.dots(bb, boxes)
     local Screen = require("device").screen
     local Blitbuffer = require("ffi/blitbuffer")
-    local strip = math.max(2, Screen:scaleBySize(2))
+    local strip = NameLinks.thickness()
     local dot = math.max(3, Screen:scaleBySize(3))
     local dash = math.max(7, Screen:scaleBySize(7))
     local gap = math.max(2, Screen:scaleBySize(2))

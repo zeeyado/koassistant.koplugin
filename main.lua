@@ -22207,8 +22207,8 @@ function AskGPT:syncXrayMarks()
       end
       if name then
         logger.dbg("KOAssistant: X-Ray mark tap - opening card for a name of", #name, "bytes")
-        -- The word box anchors the floating-popup card style
-        self_ref:openXrayCard(name, box and { sboxes = { box } } or nil)
+        -- The word's place on the screen anchors the floating-popup card style
+        self_ref:openXrayCard(name, box and { word_boxes = { box } } or nil)
         return true
       end
       return highlight._koassistant_original_onTap(hl_self, arg, ges)
@@ -22220,7 +22220,8 @@ function AskGPT:syncXrayMarks()
   -- must be set BEFORE the session's initial jump — do_search runs before
   -- UIManager:show(search_dialog), so an isWidgetShown check alone would
   -- miss the first hit. The marks module promotes/clears it from there.
-  local search = self.ui and self.ui.search
+  -- (An EPUB's alone: KOReader draws a PDF's hits from boxes of its own.)
+  local search = self.ui and self.ui.rolling and self.ui.search
   if search and not search._koassistant_original_onShowSearchDialog then
     search._koassistant_original_onShowSearchDialog = search.onShowSearchDialog
     local marks_self = self

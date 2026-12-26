@@ -477,9 +477,15 @@ function S.marks(opts)
     local out = {}
     for _idx, m in ipairs(XrayMarks._pageMarks() or {}) do
         local words
-        local ok, sel = pcall(current_ui.document.getTextFromPositions, current_ui.document,
-            { x = m.x + 1, y = m.y + math.floor(m.h / 2) },
-            { x = m.x + m.w - 1, y = m.y + math.floor(m.h / 2) }, true)
+        -- (a page-based book is asked by the places of its page, as KOReader asks it for a finger's
+        -- selection; in a text it has laid out anew it is some pixels out, so not at the word's very edge)
+        local inside = current_ui.paging and math.floor(m.h / 4) or 1
+        local from = { x = m.x + inside, y = m.y + math.floor(m.h / 2) }
+        local to = { x = m.x + m.w - inside, y = from.y }
+        if current_ui.paging then
+            from, to = current_ui.view:screenToPageTransform(from), current_ui.view:screenToPageTransform(to)
+        end
+        local ok, sel = pcall(current_ui.document.getTextFromPositions, current_ui.document, from, to, true)
         if ok and type(sel) == "table" then words = sel.text end
         out[#out + 1] = { name = m.name, text = m.text, words = words,
             x = m.x, y = m.y, w = m.w, h = m.h }
