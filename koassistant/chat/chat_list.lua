@@ -55,21 +55,54 @@ function ChatList.bookOf(chat, document_path)
     return title
 end
 
---- The models that answered in a chat, in one line, the newest first.
---- @param messages table the chat's messages
---- @param model string|nil the model on the chat's record
---- @param most number|nil name this many and count the rest ("a, b, c +2")
---- @return string|nil nil when nothing is known of any
-function ChatList.models(messages, model, most)
-    local names = MessageHistory.modelNames((MessageHistory.modelsUsed(messages, model)))
-    if #names == 0 then return model end
+-- Names in one line: so many of them, the rest counted ("a, b, c +2")
+local function inOneLine(names, most)
+    if #names == 0 then return nil end
     local shown = math.min(#names, most or #names)
     local line = table.concat(names, ", ", 1, shown)
     return #names > shown and (line .. " +" .. (#names - shown)) or line
 end
 
+--- The models that answered in a chat, in one line, the newest first.
+--- @param messages table the chat's messages
+--- @param model string|nil the model on the chat's record
+--- @param most number|nil name this many and count the rest
+--- @return string|nil nil when nothing is known of any
+function ChatList.models(messages, model, most)
+    return inOneLine(MessageHistory.modelNames((MessageHistory.modelsUsed(messages, model))), most) or model
+end
+
+--- What a list asks of a chat's messages: the names of the models that
+--- answered (the newest answer's first), how many messages its window shows
+--- and how many of them are answers.
+--- @param chat table a saved chat, or a light one, which brings it along
+--- @return table { models = { name, ... }, shown = , answers = }
+function ChatList.summary(chat)
+    if chat.summary then return chat.summary end
+    local shown, answers = MessageHistory.shown(chat.messages), 0
+    for _idx, message in ipairs(shown) do
+        if message.role == MessageHistory.ROLES.ASSISTANT then answers = answers + 1 end
+    end
+    return {
+        models = MessageHistory.modelNames((MessageHistory.modelsUsed(chat.messages, chat.model))),
+        shown = #shown, answers = answers,
+    }
+end
+
+--- A chat without its messages, with all that its row and the filter ask of
+--- it: what a child process that read every chat hands back through its pipe.
+--- Whatever is done with the chat reads the whole one first
+--- (ChatHistoryManager:getChatById); a light one is never saved.
+function ChatList.light(chat)
+    return {
+        id = chat.id, title = chat.title, timestamp = chat.timestamp, starred = chat.starred, tags = chat.tags,
+        prompt_action = chat.prompt_action, launched_from = chat.launched_from, book_title = chat.book_title,
+        model = chat.model, summary = ChatList.summary(chat),
+    }
+end
+
 --- One row. The caller adds what a tap on it does.
---- @param chat table a chat as its store keeps it
+--- @param chat table a chat as its store keeps it, or a light one
 --- @param opts table|nil {
 ---   document_path = names the chat's book on the row (a list across books),
 ---   only_kind = see title,
@@ -80,12 +113,17 @@ function ChatList.row(chat, opts)
     local function date(with_time)
         return chat.timestamp and os.date(with_time and "%Y-%m-%d %H:%M" or "%Y-%m-%d", chat.timestamp) or nil
     end
+    local summary
+    local function of(what)
+        summary = summary or ChatList.summary(chat)
+        return summary[what]
+    end
     return {
         text = (chat.starred and not opts.all_starred and "\u{2605} " or "") .. ChatList.title(chat, opts.only_kind),
         -- Worded when the row is drawn: only the page on the screen is paid for
         list_row = {
             right = function()
-                return opts.words and date() or tostring(MessageHistory.shownCount(chat.messages))
+                return opts.words and date() or tostring(of("shown"))
             end,
             detail = function()
                 local parts = {}
@@ -94,7 +132,7 @@ function ChatList.row(chat, opts)
                     parts[#parts + 1] = require("koassistant.books.book_groups").shortName(
                         ChatList.bookOf(chat, opts.document_path), BOOK_LETTERS)
                 end
-                parts[#parts + 1] = opts.words or ChatList.models(chat.messages, chat.model, MODELS_ON_A_ROW)
+                parts[#parts + 1] = opts.words or inOneLine(of("models"), MODELS_ON_A_ROW) or chat.model
                 return table.concat(parts, " \u{00B7} ")
             end,
         },
@@ -134,15 +172,17 @@ end
 
 --- The page those rows stand on: a full page with a way up.
 --- @param o table what differs from list to list, in the words of KOReader's
----   list (Menu): title, item_table (rows of ChatList.row), onReturn (the way
----   up), title_bar_left_icon with onLeftButtonTap (the ☰, where the list has
----   one), look (list_rows.lua; "roomy" when not said), and closed(menu): the
----   reader closed the page
+---   list (Menu): title, subtitle (a line under it: what a filter shows),
+---   item_table (rows of ChatList.row), onReturn (the way up),
+---   title_bar_left_icon with onLeftButtonTap (the ☰, where the list has one),
+---   look (list_rows.lua; "roomy" when not said), and closed(menu): the reader
+---   closed the page
 --- @return table the list, not shown yet
 function ChatList.page(o)
     local menu
     menu = require("ui/widget/menu"):new{
         title = o.title,
+        subtitle = o.subtitle,
         item_table = o.item_table,
         is_borderless = true,
         is_popout = false,

@@ -23,6 +23,7 @@ chat is read for it.
 @module koassistant.chat.chat_search
 ]]
 
+local ChatList = require("koassistant.chat.chat_list")
 local MessageHistory = require("koassistant.request.message_history")
 local XrayParser = require("koassistant.xray.xray_parser")
 
@@ -149,19 +150,11 @@ function ChatSearch.matcher(typed)
     end
 end
 
---- What a row of the results needs of its chat: they come out of a child
---- process through a pipe, and the chat is read again when its row is tapped.
-function ChatSearch.light(chat)
-    return {
-        id = chat.id, title = chat.title, timestamp = chat.timestamp, starred = chat.starred,
-        launched_from = chat.launched_from, book_title = chat.book_title,
-    }
-end
-
 --- The chats that hold the words, the newest first.
 --- @param typed string
 --- @param walk function(fn): calls fn(chat, document_path) for each chat
---- @return table { { chat = , document_path = , words = the line for the row }, ... }
+--- @return table { { chat = a light one (ChatList.light), document_path = ,
+---   words = the line for the row }, ... }
 function ChatSearch.find(typed, walk)
     local holds = ChatSearch.matcher(typed)
     local found = {}
@@ -169,7 +162,7 @@ function ChatSearch.find(typed, walk)
     walk(function(chat, path)
         local words = holds(chat)
         if words then
-            found[#found + 1] = { document_path = path, words = words, chat = ChatSearch.light(chat) }
+            found[#found + 1] = { document_path = path, words = words, chat = ChatList.light(chat) }
         end
     end)
     table.sort(found, function(a, b) return (a.chat.timestamp or 0) > (b.chat.timestamp or 0) end)

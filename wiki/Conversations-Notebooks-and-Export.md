@@ -8,7 +8,7 @@ By default every chat is saved, except dictionary lookups and translations ([Dic
 
 ## Chat History
 
-**Settings → Chat History**: with a book open that has saved chats, it opens that book's chats, and the bottom-left up-arrow leads to the full list; the Chat History tile in Quick Settings always opens the full list. Its ☰ menu goes to the notebooks, the artifacts and your [generated images](Image-Generation#the-gallery), [searches your chats](#searching-your-chats), groups the chats by domain (**View by Domain**) or by tag (**View by Tag**), and holds **Delete all chats** and **Quick Settings**.
+**Settings → Chat History**: with a book open that has saved chats, it opens that book's chats, and the bottom-left up-arrow leads to the full list; the Chat History tile in Quick Settings always opens the full list. Its ☰ menu goes to the notebooks, the artifacts and your [generated images](Image-Generation#the-gallery), [searches](#searching-your-chats) and [filters](#filtering-your-chats) your chats, groups the chats by domain (**View by Domain**) or by tag (**View by Tag**), and holds **Delete all chats** and **Quick Settings**.
 
 The document view lists, in order: a **Starred** folder with every starred chat across all documents (shown when any chat is starred), General AI Chats, Library Chats (comparisons and analyses across several books), then the books, the one with the newest chat first. With emoji menu icons on, entries carry a type prefix (💬 general, 📚 library, 📖 book); a starred chat carries a ★ in its list either way. Tap a document for its chat list; hold it for Open Book (books only), Delete All Chats, Cancel.
 
@@ -33,6 +33,22 @@ A chat that was started from text selected in a window carries a label before it
 - **To narrow it down**, open **Search chats…** in the ☰ menu of the results: the words you typed are still there, add one.
 
 The search happens on the device and sends nothing. With many long chats it can take a few seconds on an e-reader; a tap on its message cancels it.
+
+### Filtering your chats
+
+**Filter chats…** shows only the chats you pick, by what they are instead of by their words. It stands under **Search chats…** in the same ☰ menus. Its window has a button for each of these:
+
+- **Action**: what the chat was started with, one of your actions or a **Typed question**.
+- **Model**: any model that answered in it.
+- **Date**: when it was last saved, in the last 7 days, 30 days or 12 months, or more than 30 days, 6 months or a year ago.
+- **Length**: one answer, or two or more.
+- **Starred** and **Tag**.
+
+Tap one for what these chats have, each with its number. Pick as many as you like: the button at the bottom says how many chats are left (**Show 12 chats**). A grey button has nothing to choose, all the chats are alike there. To find old chats you may not need any more, pick **More than 6 months ago** and **One answer**, for example.
+
+Under its title the list then says what it shows ("Explain · One answer (2 of 48)"). It stays filtered while you rename, star or delete chats in it. **Show all 48 chats** in its ☰ menu takes the filter off, and so does leaving the list. **Delete all chats for this book** is not in that menu while a filter is on: it would delete the chats you do not see too.
+
+On the first page of Chat History, and in **View by Domain** and **View by Tag**, the filter goes over all your chats. What a search found can be filtered too, and a search started from a filtered list can keep to **These chats**.
 
 ## Export and save to file
 

@@ -29,13 +29,28 @@ local ChatHistoryDialog = {
     current_options_dialog = nil,
 }
 
--- The row that opens the search, the same words in every list's menu
-local SEARCH_ROW = _("Search chats…")
+-- The rows that open the search and the filter, the same words in every menu
+local SEARCH_ROW, FILTER_ROW = _("Search chats…"), _("Filter chats…")
 
 -- Helper to safely close a widget
 local function safeClose(widget)
     if widget then
         UIManager:close(widget)
+    end
+end
+
+-- The entries of a list a child process brought, after something changed in one
+-- place: its chats as they are now (a new name, a star), without the ones that
+-- are gone
+local function refreshEntries(entries, path, chat_history_manager)
+    local now = {}
+    for _idx, chat in ipairs(chat_history_manager:getChatsUnified(nil, path)) do now[chat.id] = chat end
+    for i = #entries, 1, -1 do
+        local entry = entries[i]
+        if entry.document_path == path then
+            local chat = now[entry.chat.id]
+            if chat then entry.chat = ChatList.light(chat) else table.remove(entries, i) end
+        end
     end
 end
 
@@ -50,17 +65,18 @@ function ChatHistoryDialog:closeAllDialogs()
 end
 
 --- The ☰ menu of one book's chats (or the general or the library ones).
---- @param search function opens the search from this list
-function ChatHistoryDialog:showChatListMenuOptions(ui, document, chat_history_manager, config, nav_context, search)
+--- @param find table the rows that find a chat in this list (_showChats)
+--- @param narrowed boolean the list shows only some of them
+function ChatHistoryDialog:showChatListMenuOptions(ui, document, chat_history_manager, config, nav_context, find, narrowed)
     -- Close any existing options dialog first
     safeClose(self.current_options_dialog)
     self.current_options_dialog = nil
 
-    local rows = { { text = SEARCH_ROW, callback = search } }
-    -- (not while the launch tag narrows the list: it takes ALL of the book's chats)
-    if not (nav_context and nav_context.filter_launched_from) then
-        rows[2] = {}
-        rows[3] = { text = _("Delete all chats for this book"), callback = function()
+    local rows = find
+    -- (not while the list shows only some: it takes ALL of the book's chats)
+    if not narrowed then
+        rows[#rows + 1] = {}
+        rows[#rows + 1] = { text = _("Delete all chats for this book"), callback = function()
             UIManager:show(ConfirmBox:new{
                 text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), document.title)
                     .. chat_history_manager:waitingNote({ document.path }),
@@ -86,13 +102,13 @@ function ChatHistoryDialog:showChatListMenuOptions(ui, document, chat_history_ma
 end
 
 --- The ☰ menu of the chats that are not one book's: the rows that lead to the
---- plugin's other lists (IconMenu.places), then the search and chat history's
---- own views.
+--- plugin's other lists (IconMenu.places), then the ones that find a chat and
+--- chat history's own views.
 --- @param here string the view that is open: "all" (the list of places),
 ---   "domain", "tag", or "chats" for a list of chats (the starred ones, one
 ---   domain's, one tag's, what a search found)
---- @param search function opens the search from this view
-function ChatHistoryDialog:_showViewMenu(ui, chat_history_manager, config, here, search)
+--- @param find table the rows that find a chat from here (_showChats, _findInAll)
+function ChatHistoryDialog:_showViewMenu(ui, chat_history_manager, config, here, find)
     -- Close any existing options dialog first
     safeClose(self.current_options_dialog)
     self.current_options_dialog = nil
@@ -111,7 +127,7 @@ function ChatHistoryDialog:_showViewMenu(ui, chat_history_manager, config, here,
         end,
     })
     rows[#rows + 1] = {}
-    rows[#rows + 1] = { text = SEARCH_ROW, callback = search }
+    for _idx, row in ipairs(find) do rows[#rows + 1] = row end
     for _idx, view in ipairs({
         { id = "domain", text = _("View by Domain"),
           open = function() self:showChatsByDomainBrowser(ui, chat_history_manager, config) end },
@@ -231,11 +247,10 @@ function ChatHistoryDialog:showChatsByDomainBrowser(ui, chat_history_manager, co
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
         onLeftButtonTap = function()
-            self_ref:_showViewMenu(ui, chat_history_manager, config, "domain", function()
-                self_ref:showSearch(ui, chat_history_manager, config, nil, {
-                    up = function() self_ref:showChatsByDomainBrowser(ui, chat_history_manager, config) end,
-                })
-            end)
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "domain",
+                self_ref:_findInAll(ui, chat_history_manager, config, nil, function()
+                    self_ref:showChatsByDomainBrowser(ui, chat_history_manager, config)
+                end))
         end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
@@ -282,7 +297,7 @@ function ChatHistoryDialog:showChatsForDomain(ui, domain_key, chats, all_domains
         entries = chats,
         across = true,
         here = _("This domain"),
-        menu = function(search) self:_showViewMenu(ui, chat_history_manager, config, "chats", search) end,
+        menu = function(find) self:_showViewMenu(ui, chat_history_manager, config, "chats", find) end,
         up = function() self:showChatsByDomainBrowser(ui, chat_history_manager, config) end,
         again = function()
             -- (read again: a star, a name or a deleted chat)
@@ -304,11 +319,14 @@ end
 ---     several books, each row names its own (`across`),
 ---   only_kind, all_starred = as ChatList.row takes them,
 ---   first_rows = table|nil rows above the chats (the books a search found),
----   here = the button of the search that keeps to this list's chats,
+---   here = the button of the search that keeps to this list's chats (nil: they
+---     are all there are),
 ---   search = function|nil what opens the search, where the list is one's
 ---     result (else this list is what it searches),
+---   filter = table|nil what the filter shows of it (chat_filter.lua's picks),
 ---   look = as ChatList.page takes it,
----   menu = function(search) what the ☰ opens,
+---   menu = function(find, narrowed) what the ☰ opens: `find` = the rows that
+---     find a chat in this list, `narrowed` = it shows only some of its chats,
 ---   up = function() the arrow at the bottom, once the page is closed,
 ---   again = function(entry) the same list once more, after that chat of it
 ---     changed (nil: none did) }
@@ -316,16 +334,37 @@ end
 --- the rows of its menu delete, or lead to lists that hand nothing over.
 function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_context, spec)
     local select_mode = nav_context and nav_context.select_mode
+    local ChatFilter = require("koassistant.chat.chat_filter")
+    local reopened = self._reopened or {}
+    local filter = reopened.filter or spec.filter or {}
+    local entries = spec.entries
+    if next(filter) then
+        entries = ChatFilter.new(spec.entries):left(filter)
+        -- (the last chat it showed was deleted, or has changed)
+        if #entries == 0 then
+            filter, entries = {}, spec.entries
+            UIManager:show(require("ui/widget/notification"):new{ text = _("The filter shows no chat any more: here are all of them.") })
+        end
+    end
+    local narrowed = #entries < #spec.entries
     local page
     -- The list once more, open where it stands now
     local function again(entry)
-        self._open_at_page = page.page
+        self._reopened = { page = page.page, filter = filter }
         spec.again(entry)
-        self._open_at_page = nil
+        self._reopened = nil
+    end
+    -- The same chats, others of them shown
+    local function show(picks)
+        safeClose(self.current_menu)
+        self.current_menu = nil
+        spec.filter = picks
+        self:_showChats(ui, chat_history_manager, config, nav_context, spec)
     end
     local rows = {}
-    for i, row in ipairs(spec.first_rows or {}) do rows[i] = row end
-    for _idx, entry in ipairs(spec.entries) do
+    -- (a filter is about chats: the books a search found are not among them)
+    for i, row in ipairs(not next(filter) and spec.first_rows or {}) do rows[i] = row end
+    for _idx, entry in ipairs(entries) do
         local chat, path = entry.chat, entry.document_path
         local row = ChatList.row(chat, {
             document_path = spec.across and path or nil,
@@ -340,7 +379,7 @@ function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_cont
                 -- open. The general and the library chats carry no book title
                 local special = path == "__GENERAL_CHATS__" or path == "__LIBRARY_CHATS__"
                 -- (what a search hands over of a chat is no whole one)
-                local whole = entry.words and chat_history_manager:getChatById(path, chat.id) or chat
+                local whole = chat.messages and chat or chat_history_manager:getChatById(path, chat.id) or chat
                 local attachment, err = require("koassistant.request.attachments").makeChat(whole,
                     not special and book.title or nil)
                 if not attachment then
@@ -360,7 +399,7 @@ function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_cont
 
     local search = spec.search or function()
         local ids, places, seen = {}, {}, {}
-        for _idx, entry in ipairs(spec.entries) do
+        for _idx, entry in ipairs(entries) do
             ids[entry.chat.id] = true
             if not seen[entry.document_path] then
                 seen[entry.document_path] = true
@@ -368,15 +407,29 @@ function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_cont
             end
         end
         self:showSearch(ui, chat_history_manager, config, nav_context, {
-            here = spec.here, ids = ids, places = places, document = spec.document, up = again,
+            here = narrowed and _("These chats") or spec.here,
+            ids = ids, places = places, document = spec.document, up = again,
         })
+    end
+    local function openMenu()
+        local find = {
+            { text = SEARCH_ROW, callback = search },
+            { text = FILTER_ROW, enabled = #spec.entries > 1, callback = function()
+                ChatFilter.show(ui.koassistant, ChatFilter.new(spec.entries), filter, show)
+            end },
+        }
+        if next(filter) then
+            find[3] = { text = T(_("Show all %1 chats"), #spec.entries), callback = function() show({}) end }
+        end
+        spec.menu(find, narrowed)
     end
     page = ChatList.page{
         title = spec.title,
+        subtitle = next(filter) and T(_("%1 (%2 of %3)"), ChatFilter.line(filter), #entries, #spec.entries) or nil,
         item_table = rows,
         look = spec.look,
         title_bar_left_icon = select_mode and "appbar.search" or "appbar.menu",
-        onLeftButtonTap = select_mode and search or function() spec.menu(search) end,
+        onLeftButtonTap = select_mode and search or openMenu,
         onReturn = function()
             safeClose(self.current_menu)
             self.current_menu = nil
@@ -388,8 +441,64 @@ function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_cont
     }
     self.current_menu = page
     UIManager:show(page)
-    local at = self._open_at_page
+    local at = reopened.page
     if at and at > 1 then page:onGotoPage(math.min(at, page.page_num)) end
+end
+
+--- The rows that find a chat among all there are, for the menu of a page that
+--- lists places, domains or tags.
+--- @param up function() that page once more, the way back from what was found
+function ChatHistoryDialog:_findInAll(ui, chat_history_manager, config, nav_context, up)
+    return {
+        { text = SEARCH_ROW, callback = function()
+            self:showSearch(ui, chat_history_manager, config, nav_context, { up = up })
+        end },
+        { text = FILTER_ROW, callback = function()
+            self:_filterAll(ui, chat_history_manager, config, nav_context, up)
+        end },
+    }
+end
+
+--- The filter over all saved chats: they are read in a child process, the
+--- filter's window opens over the page, and what it leaves is one more list.
+--- @param up function() the page it was opened from, once more
+function ChatHistoryDialog:_filterAll(ui, chat_history_manager, config, nav_context, up)
+    local ChatFilter = require("koassistant.chat.chat_filter")
+    local places = chat_history_manager:chatPlaces()
+    chat_history_manager:settlePlaces(places)
+    local all
+    local function show(picks)
+        safeClose(self.current_menu)
+        self.current_menu = nil
+        -- (the last of them was just deleted)
+        if #all == 0 then return up() end
+        self:_showChats(ui, chat_history_manager, config, nav_context, {
+            title = T(_("All chats (%1)"), #all),
+            entries = all,
+            across = true,
+            filter = picks,
+            menu = function(find) self:_showViewMenu(ui, chat_history_manager, config, "chats", find) end,
+            up = up,
+            again = function(entry)
+                if entry then refreshEntries(all, entry.document_path, chat_history_manager) end
+                show(picks)
+            end,
+        })
+    end
+    require("ui/trapper"):wrap(function()
+        local completed, read = require("koassistant.ui.waiting").runInSubprocess(
+            _("Reading your chats… (tap to cancel)"),
+            function()
+                local light = {}
+                for i, entry in ipairs(chat_history_manager:findChats(function() return true end, places)) do
+                    light[i] = { chat = ChatList.light(entry.chat), document_path = entry.document_path }
+                end
+                return light
+            end)
+        if not completed then return end
+        all = type(read) == "table" and read or {}
+        ChatFilter.show(ui.koassistant, ChatFilter.new(all), {}, show)
+    end)
 end
 
 --- The search over saved chats (chat_search.lua): the box for the words, over
@@ -494,24 +603,15 @@ function ChatHistoryDialog:_showFound(ui, chat_history_manager, config, nav_cont
             across = not (only_here and from.document),
             look = "two_lines",
             search = search,
-            menu = function() self:_showViewMenu(ui, chat_history_manager, config, "chats", search) end,
+            menu = function(find) self:_showViewMenu(ui, chat_history_manager, config, "chats", find) end,
             up = from.up,
             again = function(entry) again(entry.document_path) end,
         })
     end
 
-    -- The page once more after something changed in one place: its chats as
-    -- they are now (a new name, a star), without the ones that are gone
+    -- The page once more after something changed in one place
     again = function(path)
-        local now = {}
-        for _idx, chat in ipairs(chat_history_manager:getChatsUnified(nil, path)) do now[chat.id] = chat end
-        for i = #found, 1, -1 do
-            local entry = found[i]
-            if entry.document_path == path then
-                local chat = now[entry.chat.id]
-                if chat then entry.chat = ChatSearch.light(chat) else table.remove(found, i) end
-            end
-        end
+        refreshEntries(found, path, chat_history_manager)
         show(bookRows())
     end
 
@@ -686,11 +786,11 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
         })
     end
 
-    local function search()
+    local function find()
         nav_context.documents_page = self_ref.current_menu and self_ref.current_menu.page
-        self_ref:showSearch(ui, chat_history_manager, config, nav_context, {
-            up = function() self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context) end,
-        })
+        return self_ref:_findInAll(ui, chat_history_manager, config, nav_context, function()
+            self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context)
+        end)
     end
     local document_menu = Menu:new{
         -- Select mode (attach_plan.md v1): same browser, tap selects-and-returns.
@@ -708,8 +808,10 @@ function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, cha
         multilines_forced = true,
         items_font_size = 18,
         items_mandatory_font_size = 14,
-        onLeftButtonTap = nav_context.select_mode and search or function()
-            self_ref:_showViewMenu(ui, chat_history_manager, config, "all", search)
+        onLeftButtonTap = function()
+            -- (the first of them is the search)
+            if nav_context.select_mode then return find()[1].callback() end
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "all", find())
         end,
         -- Override onMenuSelect to prevent close_callback from firing on item tap.
         onMenuSelect = function(_self_menu, item)
@@ -753,8 +855,8 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
     -- Launch-tag filter (device round 2026-08-15): the X-Ray browser's
     -- "X-Ray chats" row opens this list narrowed to chats launched from
     -- entity pages; everything else (tap → options → resume, holds) is the
-    -- normal book-chat surface. Its ☰ has the search alone while filtered: the
-    -- row that deletes acts on ALL the book's chats.
+    -- normal book-chat surface. Its ☰ has no row that deletes while filtered:
+    -- that one acts on ALL the book's chats.
     if nav_context.filter_launched_from then
         local filtered = {}
         for _idx, c in ipairs(chats) do
@@ -787,8 +889,9 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
         document = document,
         only_kind = nav_context.filter_launched_from,
         here = (special or nav_context.filter_launched_from) and _("These chats") or _("This book"),
-        menu = function(search)
-            self:showChatListMenuOptions(ui, document, chat_history_manager, config, nav_context, search)
+        menu = function(find, narrowed)
+            self:showChatListMenuOptions(ui, document, chat_history_manager, config, nav_context, find,
+                narrowed or nav_context.filter_launched_from ~= nil)
         end,
         up = function()
             -- Launched from a book-scoped surface (book page round 2026-08-09):
@@ -892,6 +995,12 @@ function ChatHistoryDialog:showChatOptions(ui, document_path, chat, chat_history
     if fresh_chat then
         logger.dbg("ChatHistoryDialog: Reloaded fresh chat data for id: " .. chat.id)
         chat = fresh_chat
+    elseif not chat.messages then
+        -- (deleted meanwhile, and a list that a child process read has no whole
+        -- chat to go on with: its light one must never reach a save)
+        UIManager:show(InfoMessage:new{ text = _("This chat is no longer there."), timeout = 2 })
+        if on_list_changed then on_list_changed() end
+        return
     else
         logger.warn("ChatHistoryDialog: Could not reload chat, using cached version")
     end
@@ -2788,9 +2897,9 @@ function ChatHistoryDialog:showChatsForGroup(ui, group_id, chat_history_manager,
         entries = chats,
         across = true,
         here = _("These chats"),
-        menu = function(search)
+        menu = function(find)
             local plugin = ui and ui.koassistant
-            require("koassistant.ui.icon_menu").show(self.current_menu, { { text = SEARCH_ROW, callback = search } }, plugin)
+            require("koassistant.ui.icon_menu").show(self.current_menu, find, plugin)
         end,
         up = function() end,
         again = function() self:showChatsForGroup(ui, group_id, chat_history_manager, config) end,
@@ -2819,7 +2928,7 @@ function ChatHistoryDialog:showStarredChats(ui, chat_history_manager, config, na
         across = true,
         all_starred = true,
         here = _("Starred"),
-        menu = function(search) self:_showViewMenu(ui, chat_history_manager, config, "chats", search) end,
+        menu = function(find) self:_showViewMenu(ui, chat_history_manager, config, "chats", find) end,
         up = function()
             -- Keep nav_context (select_mode must survive back-navigation)
             self:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context)
@@ -2896,11 +3005,10 @@ function ChatHistoryDialog:showChatsByTagBrowser(ui, chat_history_manager, confi
         is_popout = false,
         onScreenResize = FullPage.onScreenResize,
         onLeftButtonTap = function()
-            self_ref:_showViewMenu(ui, chat_history_manager, config, "tag", function()
-                self_ref:showSearch(ui, chat_history_manager, config, nil, {
-                    up = function() self_ref:showChatsByTagBrowser(ui, chat_history_manager, config) end,
-                })
-            end)
+            self_ref:_showViewMenu(ui, chat_history_manager, config, "tag",
+                self_ref:_findInAll(ui, chat_history_manager, config, nil, function()
+                    self_ref:showChatsByTagBrowser(ui, chat_history_manager, config)
+                end))
         end,
         onMenuSelect = function(_self_menu, item)
             if item and item.callback then item.callback() end
@@ -2948,7 +3056,7 @@ function ChatHistoryDialog:showChatsForTag(ui, tag, chat_history_manager, config
         entries = chats,
         across = true,
         here = _("This tag"),
-        menu = function(search) self:_showViewMenu(ui, chat_history_manager, config, "chats", search) end,
+        menu = function(find) self:_showViewMenu(ui, chat_history_manager, config, "chats", find) end,
         up = function() self:showChatsByTagBrowser(ui, chat_history_manager, config) end,
         again = function() self:showChatsForTag(ui, tag, chat_history_manager, config) end,
     })
