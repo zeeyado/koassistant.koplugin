@@ -1256,23 +1256,31 @@ local function lettersIn(shapes)
 end
 
 -- Letters named for one that is drawn alike when it is joined ("ی" for "ي", "ھ" for "ه"): which of
--- the two is meant tells the page, by the letters only one language has
+-- the two is meant tells the page, by the letters only one language has (a Persian page may name its
+-- "ی" a "ي", so that one alone says little). An Arabic word has no joiner in it either: there a space
+-- drawn under a letter is nothing.
 local function rightTwins(lines)
     local n = setmetatable({}, { __index = function() return 0 end })
     for _i, line in ipairs(lines) do for _k, ch in ipairs(line) do n[ch.c] = n[ch.c] + 1 end end
     local persian = n[0x67e] + n[0x686] + n[0x698] + n[0x6af]
     local urdu = n[0x6c1] + n[0x6d2] + n[0x6ba] + n[0x679] + n[0x688] + n[0x691]
-    local arabic = n[0x64a] + n[0x629]
+    local arabic = n[0x64a] + n[0x629] + n[0x623] + n[0x625]
     local instead = {}
     if urdu == 0 then instead[0x6be] = 0x647 end
-    if arabic > 0 and arabic > 4 * (persian + urdu) then instead[0x6cc], instead[0x6a9] = 0x64a, 0x643 end
+    if arabic > 6 * (persian + urdu) then
+        instead[0x6cc], instead[0x6a9] = 0x64a, 0x643
+        for _i, line in ipairs(lines) do
+            for k = #line, 1, -1 do if line[k].c == JOINER then table.remove(line, k) end end
+        end
+    end
     for _i, line in ipairs(lines) do
         for k, ch in ipairs(line) do
             if instead[ch.c] then
                 local j = k + 1
                 while line[j] and isMark(line[j].c) do j = j + 1 end
-                -- (at a word's end "ی" has a look of its own)
-                if ch.c ~= 0x6cc or line[j] and isRight(line[j].c) then ch.c = instead[ch.c] end
+                -- (at a word's end "ی" has no dots: there it is drawn as "ى" is)
+                local ends = ch.c == 0x6cc and not (line[j] and isRight(line[j].c))
+                ch.c = ends and 0x649 or instead[ch.c]
             end
         end
     end

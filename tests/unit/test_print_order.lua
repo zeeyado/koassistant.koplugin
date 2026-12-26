@@ -314,9 +314,29 @@ TestRunner:test("a letter named for one that is drawn alike: the page's language
     -- a Persian yeh and keheh in an Arabic page (it has ة and ي)
     expect(read({ draw(M("المدينة الكبيرة هي مدينة قديمة")), draw(M("علیکم"), { y = 114 }) }),
         { "> المدينة الكبيرة هي مدينة قديمة", "> عليكم" })
+    -- (in one that names every yeh so: its hamzas say it)
+    expect(read({ draw(M("أول الأدب")), draw(M("علیکم"), { y = 114 }) }), { "> أول الأدب", "> عليكم" })
     -- the same letters in a Persian one
     expect(read({ draw(M("پسر گفت که این چای است")), draw(M("علیکم"), { y = 114 }) }),
         { "> پسر گفت که این چای است", "> علیکم" })
+    -- at a word's end the Persian yeh has no dots: in an Arabic page it is an alef maqsura
+    expect(read({ draw(M("المدينة الكبيرة إلی علی.")) }), { "> المدينة الكبيرة إلى على." })
+end)
+
+TestRunner:test("a space drawn under a letter keeps two letters of a Persian word apart, and is nothing in an Arabic one", function()
+    -- (under the k-th letter from the left)
+    local function under(line, k)
+        local ch = line[k]
+        table.insert(line, k, { c = 0x20, b = 0, x0 = ch.x0, x1 = ch.x0 + 3, y = ch.y, size = ch.size, y0 = ch.y0, y1 = ch.y1 })
+        return line
+    end
+    expect(read({ draw(M("پسر گفت که این چای است")), under(draw(M("میشود"), { y = 114 }), 4) }),
+        { "> پسر گفت که این چای است", "> می\226\128\140شود" })
+    expect(read({ draw(M("المدينة الكبيرة هي مدينة قديمة")), under(draw(M("الصلاة"), { y = 114 }), 4) }),
+        { "> المدينة الكبيرة هي مدينة قديمة", "> الصلاة" })
+    -- (a Persian page may name its "ی" a "ي")
+    expect(read({ draw(M("پسر گفت که اين چاي است")), under(draw(M("ميشود"), { y = 114 }), 4) }),
+        { "> پسر گفت که اين چاي است", "> مي\226\128\140شود" })
 end)
 
 TestRunner:test("a word's box stands where most of it is printed, and a joiner does not end a word", function()
