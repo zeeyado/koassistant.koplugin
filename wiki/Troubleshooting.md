@@ -19,6 +19,7 @@ If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your readi
 | A custom action with `{highlights}` stays empty | Highlights (or Annotation notes) allowed, and **Your highlights** ticked on the action's page |
 | A custom action with `{notebook}` stays empty | Notebook allowed, and **Your notebook** ticked on the action's page |
 | A custom action with `{book_text}` stays empty | Book text allowed, and **The book's text** on Yes on the action's page |
+| A custom action with `{summary_cache}`, `{analyze_cache}` or `{xray_cache}` stays empty | The book has that result, Book text is allowed, and **Saved results** is ticked on the action's page |
 
 **Why:** personal data (highlights, annotation notes, notebook, book text) is not shared with AI providers unasked: each kind is on Ask, the first action that wants it asks, and "Not for this book" in that question sets the book's value to Never. Book text, highlights, annotation notes, the notebook and the text around what you tap can each be set for one book in **Book Settings → Privacy & Data** (and for a whole folder in its [Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and a book's Never wins over the value here, even for a trusted provider. The whole model is on [Privacy and Data](Privacy-and-Data).
 

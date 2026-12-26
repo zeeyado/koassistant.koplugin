@@ -35,11 +35,11 @@ local function bookSettings() return require("koassistant.books.book_settings") 
 
 -- ── What is stored ───────────────────────────────────────────────────────────
 
---- Whether a pick can be kept for an action: one about a passage, with the popup.
+--- Whether a pick can be kept for an action: one about a passage, with the popup
+--- and something to pick there.
 function KeptSource.applies(action)
-    if type(action) ~= "table" or action.source_selection ~= true then return false end
-    local context = action.original_context or action.context
-    return context == "highlight" or context == "both"
+    return require("koassistant.prompts.action_service").picksSource(action)
+        and require("koassistant.core.constants").contextIncludes(action.original_context or action.context, "highlight")
 end
 
 --- The name an action's pick is stored under: its id, or its name where the id is
@@ -169,11 +169,11 @@ local function pickFor(spec, value, ds, session)
             return nil
         end
     elseif source == "full_text" then
-        if not Gates.usable("book_text", gate) then return nil end
+        if not ActionService.textSources(action).text or not Gates.usable("book_text", gate) then return nil end
     elseif ActionService.requiresBookText(action) then
         return nil
     elseif source == "summary" then
-        if action.use_summary_cache ~= true then return nil end
+        if not ActionService.textSources(action).summary then return nil end
         local summary = require("koassistant.artifacts.action_cache").getSummaryCache(file)
         if not (summary and summary.result and summary.result ~= "") then
             return nil, Gates.usable("book_text", gate)
@@ -364,11 +364,11 @@ end
 -- until it is the one in force: `in_use` = the values stored now
 local function optionsFor(action, in_use)
     local ActionService = require("koassistant.prompts.action_service")
-    local values = { KeptSource.ASK }
+    local values, sources = { KeptSource.ASK }, ActionService.textSources(action)
     if ActionService.offersBookSearch(action) then values[#values + 1] = "smart_retrieval" end
-    values[#values + 1] = "full_text"
+    if sources.text then values[#values + 1] = "full_text" end
     if not ActionService.requiresBookText(action) then
-        if action.use_summary_cache == true then values[#values + 1] = "summary" end
+        if sources.summary then values[#values + 1] = "summary" end
         values[#values + 1] = "ai_knowledge"
     end
     for _idx, value in ipairs(in_use) do

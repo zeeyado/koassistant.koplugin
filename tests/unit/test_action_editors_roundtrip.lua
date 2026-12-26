@@ -200,10 +200,10 @@ TestRunner:test("stored values that only repeat the shipped ones go with the nex
     if builtin.reasoning_config ~= nil then stale.reasoning_config = deep(builtin.reasoning_config) end
     local key = one.context .. ":" .. builtin.id
     local w = world({}, { [key] = stale })
-    w:open(builtin.id):act("row:notebook")
-    TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key] or {}), "; "), "use_notebook: nil -> true",
-        builtin.id .. ": the change alone")
-    w:act("row:notebook")
+    w:open(builtin.id):act("row:book_info")
+    TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key] or {}), "; "),
+        "include_book_context: nil -> " .. tostring(not builtin.include_book_context), builtin.id .. ": the change alone")
+    w:act("row:book_info")
     TestRunner:assertTrue(w.data.builtin_action_overrides[key] == nil, "and taken back, the action follows releases again")
 end)
 
@@ -308,10 +308,10 @@ TestRunner:test("a text of the reader's own over a shipped behavior, then their 
     TestRunner:assertEqual(resolvedSource(asRun(w, id)), "override", "the reader's own text decides while it is stored")
     w:open(id)
     TestRunner:assertEqual(w:value("behavior"), "Its own text")
-    w:act("row:notebook")
-    TestRunner:assertEqual(table.concat(diff({ behavior_override = "Answer as a patient tutor.", use_notebook = true },
+    w:act("row:quick")
+    TestRunner:assertEqual(table.concat(diff({ behavior_override = "Answer as a patient tutor.", accept_quick_answer = true },
         w.data.builtin_action_overrides[key]), "; "), "", "another pick keeps the text alone (no stored behavior beside it)")
-    w:go("row:notebook", "row:behavior", "tap:Your setting")
+    w:go("row:quick", "row:behavior", "tap:Your setting")
     TestRunner:assertEqual(table.concat(diff({ behavior_variant = false }, w.data.builtin_action_overrides[key]), "; "), "",
         "the text is gone and the pick is stored")
     TestRunner:assertEqual(resolvedSource(asRun(w, id)), "global", "a request takes the reader's")

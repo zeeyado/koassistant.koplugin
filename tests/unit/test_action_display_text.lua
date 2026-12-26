@@ -188,16 +188,24 @@ end)
 -- menu's line.
 TestRunner:test("offersBookSearch: a passage's action with the popup, flagged, that does not require the text", function()
     local O = ActionService.offersBookSearch
-    TestRunner:eq(O({ context = "highlight", source_selection = true, smart_retrieval = true }), true)
-    TestRunner:eq(O({ context = "both", source_selection = true, smart_retrieval = true }), true)
-    TestRunner:eq(O({ context = "general", original_context = "highlight", source_selection = true,
-        smart_retrieval = true }), true, "the context the action was written for")
-    TestRunner:eq(O({ context = "highlight", source_selection = true }), false, "not flagged")
-    TestRunner:eq(O({ context = "highlight", smart_retrieval = true }), false, "no popup to pick it in")
-    TestRunner:eq(O({ context = "book", source_selection = true, smart_retrieval = true }), false,
-        "a book action's popup has no search row")
-    TestRunner:eq(O({ context = "highlight", source_selection = true, smart_retrieval = true,
-        requires = { "book_text" } }), false, "it requires the whole text")
+    local function searching(fields)
+        local action = { context = "highlight", use_book_text = true, source_selection = true, smart_retrieval = true }
+        for key, value in pairs(fields or {}) do action[key] = value end
+        return action
+    end
+    TestRunner:eq(O(searching()), true)
+    TestRunner:eq(O(searching({ context = "both" })), true)
+    TestRunner:eq(O(searching({ context = "highlight+general" })), true, "for selected text and typed questions")
+    TestRunner:eq(O(searching({ context = "general", original_context = "highlight" })), true,
+        "the context the action was written for")
+    TestRunner:eq(O(searching({ smart_retrieval = false })), false, "not flagged")
+    TestRunner:eq(O(searching({ source_selection = false })), false, "no popup to pick it in")
+    TestRunner:eq(O(searching({ context = "book" })), false, "a book action's popup has no search row")
+    TestRunner:eq(O(searching({ requires = { "book_text" } })), false, "it requires the whole text")
+    TestRunner:eq(O(searching({ use_book_text = false })), false, "the text is switched off on the action")
+    TestRunner:eq(O(searching({ prompt = "Explain {highlighted_text}. {document_context_section}" })), true)
+    TestRunner:eq(O(searching({ prompt = "Explain {highlighted_text}. {book_text_section}" })), false,
+        "a prompt with no place for what a search finds")
     TestRunner:eq(O(nil), false)
     -- the two built-ins that offer it, and the third passage action that does not
     local Actions = require("koassistant.prompts.actions")

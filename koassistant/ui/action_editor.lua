@@ -202,6 +202,11 @@ function ActionEditor.languageText(action)
     return yours()
 end
 
+function ActionEditor.spoilerText(action)
+    if action.skip_spoiler then return _("As the prompt says") end
+    return yours()
+end
+
 -- The windows an answer can open in, and what each is
 local function windows()
     return {
@@ -247,11 +252,14 @@ local FIELDS_OF = {
     domain = { "domain", "skip_domain" },
     background = { "skip_background" },
     language = { "skip_language_instruction" },
+    spoiler = { "skip_spoiler" },
     quick = { "accept_quick_answer" },
     temperature = { "temperature" },
     window = { "translate_view", "dictionary_view", "compact_view", "minimal_buttons" },
     book_info = { "include_book_context" },
-    book_text = { "use_book_text" },
+    around = { "use_surrounding_context" },
+    book_text = { "use_book_text", "source_selection", "smart_retrieval" },
+    saved = { "use_xray_cache", "use_analyze_cache", "use_summary_cache" },
     highlights = { "use_highlights" },
     annotations = { "use_annotations" },
     notebook = { "use_notebook" },
@@ -260,17 +268,47 @@ local FIELDS_OF = {
 }
 
 -- What an action may use of the reader's data, by the setting that says so: the
--- row's name (a function: the words are in the app's language) and the kind of
--- data it is in Privacy & Data
+-- row's name (a function: the words are in the app's language), the kind of
+-- data it is in Privacy & Data, and what a prompt with no place for it is given
 local MAY_USE = {
-    use_book_text = { id = "book_text", kind = "book_text", name = function() return _("The book's text") end },
-    use_highlights = { id = "highlights", kind = "highlights", name = function() return _("Your highlights") end },
-    use_annotations = { id = "annotations", kind = "annotations", name = function() return _("Your notes") end },
-    use_notebook = { id = "notebook", kind = "notebook", name = function() return _("Your notebook") end },
-    use_library = { id = "library", kind = "book_list", name = function() return _("Your library") end },
-    use_advanced_stats = { id = "habits", kind = "habits", name = function() return _("Your reading habits") end },
+    use_book_text = { id = "book_text", kind = "book_text", name = function() return _("The book's text") end,
+        place = "{document_context_section}" },
+    use_highlights = { id = "highlights", kind = "highlights", name = function() return _("Your highlights") end,
+        place = "{highlights_section}" },
+    use_annotations = { id = "annotations", kind = "annotations", name = function() return _("Your notes") end,
+        place = "{annotations_section}" },
+    use_notebook = { id = "notebook", kind = "notebook", name = function() return _("Your notebook") end,
+        place = "{notebook_section}" },
+    use_library = { id = "library", kind = "book_list", name = function() return _("Your library") end,
+        place = "{library_section}" },
+    use_advanced_stats = { id = "habits", kind = "habits", name = function() return _("Your reading habits") end,
+        place = "{deep_reads_section}\n{recently_finished_section}\n{stalled_section}\n{briefly_started_section}" },
 }
 local MAY_USE_ORDER = { "use_book_text", "use_highlights", "use_annotations", "use_notebook", "use_library", "use_advanced_stats" }
+
+-- The saved results a prompt can ask for, by the action that makes each
+local SAVED = {
+    { field = "use_xray_cache", made_by = "xray" },
+    { field = "use_analyze_cache", made_by = "analyze_full_document" },
+    { field = "use_summary_cache", made_by = "summarize_full_document" },
+}
+
+-- The rows of that group a few settings stand in, by name: what a new prompt
+-- has switched on
+local function namesOf(fields)
+    local names, listed = {}, {}
+    for _idx, field in ipairs(fields) do
+        local name = MAY_USE[field] and MAY_USE[field].name()
+            or field == "use_surrounding_context" and _("Text around the selection") or nil
+        for _j, saved in ipairs(SAVED) do
+            if saved.field == field then name = _("Saved results") end
+        end
+        if name and not listed[name] then
+            listed[name], names[#names + 1] = true, name
+        end
+    end
+    return #names > 0 and table.concat(names, ", ") or nil
+end
 
 
 -- ============================================================
@@ -602,6 +640,10 @@ function ActionEditor:_rows()
         setting("background", _("Background note"), self.showBackground, ActionEditor.backgroundText(state))
     end
     setting("language", _("Answer language"), self.showLanguage, ActionEditor.languageText(state))
+    -- (an X-Ray has its own way of keeping to the reader's place)
+    if (of_text or of_book) and not action.cache_as_xray then
+        setting("spoiler", _("Spoiler Protection"), self.showSpoiler, ActionEditor.spoilerText(state))
+    end
     -- Takes the Quick preset (R6, 2026-10-20): never an action that saves a
     -- result, a short answer would break what it saves
     if require("koassistant.request.run_options").isModelOnly(action) then
@@ -673,49 +715,121 @@ function ActionEditor:_addMayUse(add, run, tick)
             end
         end
     end
-    if of_text or #rows > 0 then
-        add({ id = "may_use", name = _("WHAT IT MAY USE"), heading = true, value = _("as Privacy & Data allows"),
-            follows = true, run = function()
-                UIManager:show(InfoMessage:new{
-                    text = _("With a tick the action may ask for it. Whether it is sent is decided in Settings → Privacy & Data: each of these is on Ask, Allow or Never there, for all books or for one."),
-                })
-            end })
-    end
-    if of_text then tick("book_info", _("Title and author"), "include_book_context") end
-    for _idx, row in ipairs(rows) do add(row) end
-end
-
--- The book's text: yes or no, or what a tap takes of it where the action has
--- the scope and source popup (B974, B202: kept_source.lua)
-function ActionEditor:_bookTextRow(note, grey, run)
-    local action, on = self.action, self.state.use_book_text == true
-    local name = MAY_USE.use_book_text.name()
-    if action.source_selection and on then
-        local KeptSource = require("koassistant.ui.kept_source")
-        if KeptSource.applies(action) then
-            return { id = "book_text", name = name, value = KeptSource.labelHere(self.plugin, action), run = function()
-                local ui = self.plugin.ui
-                KeptSource.showPicker({ plugin = self.plugin, ui = ui, action = action,
-                    document_path = ui and ui.document and ui.document.file,
-                    on_pick = function() self:_refresh() end })
-            end }
-        end
-        return { id = "book_text", name = name, value = KeptSource.label(nil), run = function()
+    add({ id = "may_use", name = _("WHAT IT MAY USE"), heading = true, value = _("as Privacy & Data allows"),
+        follows = true, run = function()
             UIManager:show(InfoMessage:new{
-                text = _("Its popup asks each time what of the text it takes, and how."),
+                text = _("With a tick the action may ask for it. Whether it is sent is decided in Settings → Privacy & Data: each of these is on Ask, Allow or Never there, for all books or for one."),
             })
-        end }
+        end })
+    if of_text then
+        tick("book_info", _("Title and author"), "include_book_context")
+        -- (a picture of the page has no words around it)
+        if not action.picture_only then add(self:_aroundRow(privacy.nearby_text.state == "never", run)) end
     end
-    local value = on and _("Yes") or _("No")
-    if on and note then
-        value = note
-    elseif note then
-        value = T(_("No, but %1"), note)
-    end
-    return { id = "book_text", name = name, value = value, follows = on and grey, run = run(self.showBookText) }
+    for _idx, row in ipairs(rows) do add(row) end
+    local saved = self:_savedRow(needs, privacy.book_text.state == "never", run)
+    if saved then add(saved) end
+    if not action.picture_only then add(self:_attachRow()) end
 end
 
--- Notes come with the passages they stand on, the habits with the library
+-- The words around a selection. Two kinds of action have a way of their own for
+-- them, set where their other settings are: a translation, and a word looked up
+-- with the text it stands in. What a request does is
+-- Actions.effectiveSurroundingContextMode's
+function ActionEditor:_aroundRow(never, run)
+    local prompt, value = self:_promptText() or "", self.state.use_surrounding_context
+    local row = { id = "around", name = _("Text around the selection"), run = run(self.showAround) }
+    local screen
+    if self.action.id == "translate" then
+        screen, row.value = "translate_settings", _("as Translate Settings say")
+    elseif value ~= true and (prompt:find("{context}", 1, true) or prompt:find("{context_section}", 1, true)) then
+        screen, row.value = "dictionary_settings", _("as Dictionary Settings say")
+    end
+    if screen then
+        row.follows, row.run = true, function() self.plugin:showFeaturePanel(screen) end
+        return row
+    end
+    local asked = prompt:find("{surrounding_context", 1, true) ~= nil
+    if value == false then
+        row.value = asked and _("Never, but its prompt asks for it") or _("Never")
+    elseif value == nil and not asked then
+        row.value, row.follows = yours()
+    elseif never then
+        row.value, row.follows = _("Never, in Privacy & Data"), true
+    else
+        row.value = _("Always")
+    end
+    return row
+end
+
+-- The book's text: no, yes, or what a tap takes of it where a popup asks (B974,
+-- B202: kept_source.lua)
+function ActionEditor:_bookTextRow(note, grey, run)
+    local action, how = self.action, ActionFields.bookText(self.state)
+    local KeptSource = require("koassistant.ui.kept_source")
+    local row = { id = "book_text", name = MAY_USE.use_book_text.name(), run = run(self.showBookText) }
+    if how == "no" then
+        row.value = note and T(_("No, but %1"), note) or _("No")
+    elseif note then
+        row.value, row.follows = note, grey
+    elseif how == "yes" then
+        row.value = _("Yes")
+    else
+        row.value = KeptSource.applies(action) and KeptSource.labelHere(self.plugin, action) or KeptSource.label(nil)
+    end
+    -- (what is kept for an action of the file is the reader's all the same)
+    if self.fixed and how == "pick" and KeptSource.applies(action) then
+        row.run = function() self:_showSource() end
+    end
+    return row
+end
+
+-- What a tap on a passage's action takes of the text without asking
+function ActionEditor:_showSource()
+    local ui = self.plugin.ui
+    require("koassistant.ui.kept_source").showPicker({ plugin = self.plugin, ui = ui, action = self.action,
+        document_path = ui and ui.document and ui.document.file,
+        on_pick = function() self:_refresh() end })
+end
+
+-- The saved results the prompt has a place for: one tick for them, and which
+function ActionEditor:_savedRow(needs, never, run)
+    local state, fields, names, on = self.state, {}, {}, true
+    for _idx, saved in ipairs(SAVED) do
+        if needs[saved.field] then
+            local maker = self.service:getAction(nil, saved.made_by) or Actions.getById(saved.made_by)
+            fields[#fields + 1], names[#names + 1] = saved.field, maker.text
+            on = on and state[saved.field] == true
+        end
+    end
+    if #fields == 0 then return nil end
+    never = on and never
+    return { id = "saved", name = _("Saved results"), tick = on, follows = never or nil,
+        value = never and _("Never, in Privacy & Data") or table.concat(names, ", "),
+        run = run(function()
+            for _idx, field in ipairs(fields) do state[field] = not on and true or nil end
+            self:_store()
+        end) }
+end
+
+-- What is attached in a chat window: only to read, since what the action is
+-- decides it (Attachments.skippedBy)
+function ActionEditor:_attachRow()
+    local action = self.action
+    local out = require("koassistant.request.attachments").skippedBy(action)
+    local words = _("What you attach in a chat window goes along with this action.")
+    if out then
+        words = (action.dictionary_view or action.compact_view or action.translate_view)
+            and _("Its answer opens in a dictionary or translate window: what you attach in a chat window stays out of it.")
+            or _("Its answer is kept with the book: what you attach in a chat window stays out of it.")
+    end
+    return { id = "attach", name = _("What you attach"), value = out and _("stays out") or _("goes along"),
+        run = function() UIManager:show(InfoMessage:new{ text = words }) end }
+end
+
+-- A tick of that group. Notes come with the passages they stand on, the habits
+-- with the library; and what the prompt has no place for would not be sent, so
+-- one is offered (B577)
 function ActionEditor:_tickMayUse(field)
     local state = self.state
     if field == "use_highlights" and state.use_annotations then
@@ -724,10 +838,45 @@ function ActionEditor:_tickMayUse(field)
         })
         return
     end
+    -- (a built-in may get what it ships with in another way than by its prompt)
+    local has_place = Actions.inferOpenBookFlags(self:_promptText())[field]
+        or (self.base and self.base[field] and not self.changed.prompt)
+    if not state[field] and not has_place then
+        self:_offerPlace(field, function()
+            self:_newPrompt((self:_promptText():gsub("%s+$", "")) .. "\n\n" .. MAY_USE[field].place)
+            self:_store()
+        end)
+        return
+    end
     state[field] = not state[field] and true or nil
     if field == "use_annotations" and state[field] then state.use_highlights = true end
     if field == "use_library" and not state[field] then state.use_advanced_stats = nil end
     self:_store()
+end
+
+-- Nothing is put into a prompt without a word
+--- @param yes function puts it in
+--- @param back function|nil where Cancel leads; nil = the page below
+function ActionEditor:_offerPlace(field, yes, back)
+    local words = _("%1: the prompt has no place for this yet, so it would not be sent.\n\nAdd %2 at its end?")
+    if self.shipped and not self.changed.prompt then
+        words = _("%1: the prompt has no place for this yet, so it would not be sent.\n\nAdd %2 at its end? The prompt is then one of your own.")
+    end
+    UIManager:show(ConfirmBox:new{
+        text = T(words, MAY_USE[field].name(), (MAY_USE[field].place:gsub("\n", ", "))),
+        ok_text = _("Add it"),
+        ok_callback = yes,
+        cancel_callback = back,
+    })
+end
+
+-- A new text for the prompt, and what follows from it: what it asks for by its
+-- placeholders may go along from now on (ActionFields.followPrompt)
+--- @return string|nil the names of the rows this switched on
+function ActionEditor:_newPrompt(text)
+    local before = self:_promptText()
+    self.state.prompt, self.state.prompt_from = text, nil
+    return namesOf(ActionFields.followPrompt(self.state, before, self.shipped))
 end
 
 function ActionEditor:_sayFixed()
@@ -970,6 +1119,51 @@ function ActionEditor:showLanguage()
     })
 end
 
+function ActionEditor:showSpoiler()
+    local on = require("koassistant.books.book_settings").resolveSpoilerFree(self:_bookSettings(), self:_features())
+    self:_choose(T(_("Spoiler Protection for %1\nWhile it is on, a line tells the AI to say nothing of what comes after your place. As the prompt says: that line stays out."), self.action.text), {
+        { text = _("Your setting"), note = on and _("on now") or _("off now"),
+            is = function(s) return not s.skip_spoiler end,
+            set = function(s) s.skip_spoiler = nil end },
+        { text = _("As the prompt says"),
+            is = function(s) return s.skip_spoiler == true end,
+            set = function(s) s.skip_spoiler = true end },
+    })
+end
+
+function ActionEditor:showAround()
+    local BookSettings = require("koassistant.books.book_settings")
+    local features = self:_features()
+    local asked = (self:_promptText() or ""):find("{surrounding_context", 1, true) ~= nil
+    -- (a prompt that asks for it is reason enough: nothing is stored for that)
+    local always = true
+    if asked and not (self.base and self.base.use_surrounding_context) then always = nil end
+    local function is(value)
+        return function(s)
+            local now = s.use_surrounding_context
+            if asked and now == nil then now = true end
+            return now == value
+        end
+    end
+    local function set(value) return function(s) s.use_surrounding_context = value end end
+    local choices = {
+        { text = _("Always"), is = is(true), set = set(always) },
+        { text = _("Never"), is = is(false), set = set(false) },
+    }
+    if not asked then
+        -- What the setting comes to for this action: none where the book's text goes along
+        local mode = BookSettings.resolveHighlightContext(self:_bookSettings(), features)
+        local plain = {}
+        for k, v in pairs(self.action) do plain[k] = v end
+        plain.use_surrounding_context = nil
+        local beside = mode ~= "none" and Actions.effectiveSurroundingContextMode(plain, features, mode) == nil
+        table.insert(choices, 1, { text = _("Your setting"), is = is(nil), set = set(nil),
+            note = beside and _("not beside the book's text") or BookSettings.contextModeLabel(mode) })
+    end
+    self:_choose(T(_("Text around the selection for %1\nYour setting: the button in the window, then this book's, then the one for all books."),
+        self.action.text), choices)
+end
+
 function ActionEditor:showTemperature()
     -- 0.0 to 2.0 in steps of 0.1
     local values = {}
@@ -992,14 +1186,67 @@ function ActionEditor:showTemperature()
 end
 
 function ActionEditor:showBookText()
-    local yes = { text = _("Yes"), is = function(s) return s.use_book_text == true end,
-        set = function(s) s.use_book_text = true end }
-    -- (its popup asks: "yes" is that question; a No is only taken back here)
-    if self.action.source_selection then yes.text = require("koassistant.ui.kept_source").label(nil) end
-    self:_choose(T(_("%1: may it use the book's text?"), self.action.text), {
-        { text = _("No"), is = function(s) return not s.use_book_text end, set = function(s) s.use_book_text = nil end },
-        yes,
-    })
+    local action, shipped = self.action, self.shipped
+    local how = ActionFields.bookText(self.state)
+    if shipped and how ~= "no" and ActionService.requiresBookText(action) then
+        UIManager:show(InfoMessage:new{
+            text = T(_("%1 is made from the book's text and cannot do without it."), action.text),
+        })
+        return
+    end
+    local function choice(value, text)
+        return { text = text, is = function(s) return ActionFields.bookText(s) == value end,
+            run = function() self:_setBookText(value) end }
+    end
+    -- One that saves its answer picks the part of the book in the popup, so it
+    -- has the popup or it has not
+    local saves, has_popup = action.use_response_caching == true, shipped and shipped.source_selection == true
+    local title = T(_("%1: may it use the book's text?"), action.text)
+    local choices = { choice("no", _("No")) }
+    if not (saves and has_popup) then choices[2] = choice("yes", _("Yes")) end
+    if has_popup or not saves then
+        choices[#choices + 1] = choice("pick", _("You pick each time"))
+        title = title .. "\n" .. _("You pick each time: a popup asks what of the text it takes, and how.")
+    end
+    local KeptSource = require("koassistant.ui.kept_source")
+    if how == "pick" and KeptSource.applies(action) then
+        choices[#choices + 1] = {}
+        choices[#choices + 1] = { text = T(_("Source: %1 ▾"), KeptSource.labelHere(self.plugin, action)),
+            run = function() self:_showSource() end }
+    end
+    self:_choose(title, choices)
+end
+
+-- The pick of that window. The text needs a place in the prompt, and the popup
+-- the one that takes whatever is picked in it
+function ActionEditor:_setBookText(how)
+    local shipped, prompt = self.shipped, self:_promptText()
+    local places = Actions.placesForText(prompt)
+    local function set(text)
+        if text then self:_newPrompt(text) end
+        ActionFields.setBookText(self.state, how, shipped or self.action)
+        self:_store()
+    end
+    local function back() self:showBookText() end
+    if how ~= "no" and not places.text then
+        self:_offerPlace("use_book_text", function() set((Actions.withPlaceForText(prompt))) end, back)
+        return
+    end
+    -- (a built-in that ships with the popup says itself what can be picked)
+    if how == "pick" and not (shipped and shipped.source_selection) and not (places.search and places.summary) then
+        local with_place, instead_of = Actions.withPlaceForText(prompt)
+        self:_popup({
+            title = T(_("The popup can also offer a search of the text or a saved summary, once the prompt has %1 in the place of %2."),
+                MAY_USE.use_book_text.place, instead_of),
+            rows = {
+                { text = _("Change the prompt"), run = function() set(with_place) end },
+                { text = _("Leave the prompt as it is"), run = function() set() end },
+            },
+            back = back,
+        })
+        return
+    end
+    set()
 end
 
 --- The menus the action stands in: a tick for each, counted at once.
@@ -1461,7 +1708,7 @@ end
 
 -- The placeholders, each with the contexts that fill it in
 local function placeholderList()
-    local in_a_book = { "highlight", "book" }
+    local in_a_book, of_books = { "highlight", "book" }, { "book", "library" }
     return {
         { "{highlighted_text}", _("Selected Text"), { "highlight" } },
         { "{user_input}", _("Typed Input"), { "highlight", "book", "library", "general" } },
@@ -1478,6 +1725,7 @@ local function placeholderList()
         { "{page_number}", _("Page Number"), in_a_book },
         { "{page_text_section}", _("Current Page Text (with label)"), in_a_book },
         { "{page_text}", _("Current Page Text (raw)"), in_a_book },
+        { "{document_context_section}", _("Book Text as Picked"), in_a_book },
         { "{book_text_section}", _("Book Text (with label)"), in_a_book },
         { "{book_text}", _("Book Text (raw)"), in_a_book },
         { "{highlights_section}", _("Highlights (with label)"), in_a_book },
@@ -1491,13 +1739,20 @@ local function placeholderList()
         { "{notebook}", _("Notebook (raw)"), in_a_book },
         { "{full_document_section}", _("Full Document (with label)"), in_a_book },
         { "{full_document}", _("Full Document (raw)"), in_a_book },
+        -- The reader's books: the list of them, and what KOReader's statistics say
+        { "{library_section}", _("Your Library (with label)"), of_books },
+        { "{library}", _("Your Library (raw)"), of_books },
+        { "{deep_reads_section}", _("Books Read Extensively"), of_books },
+        { "{recently_finished_section}", _("Books Finished Lately"), of_books },
+        { "{stalled_section}", _("Books Not Gone Back To"), of_books },
+        { "{briefly_started_section}", _("Books Opened Briefly"), of_books },
         -- Saved results
-        { "{xray_cache_section}", _("X-Ray Cache (with label)"), { "book" } },
-        { "{xray_cache}", _("X-Ray Cache (raw)"), { "book" } },
-        { "{analyze_cache_section}", _("Analysis Cache (with label)"), { "book" } },
-        { "{analyze_cache}", _("Analysis Cache (raw)"), { "book" } },
-        { "{summary_cache_section}", _("Summary Cache (with label)"), { "book" } },
-        { "{summary_cache}", _("Summary Cache (raw)"), { "book" } },
+        { "{xray_cache_section}", _("X-Ray Cache (with label)"), in_a_book },
+        { "{xray_cache}", _("X-Ray Cache (raw)"), in_a_book },
+        { "{analyze_cache_section}", _("Analysis Cache (with label)"), in_a_book },
+        { "{analyze_cache}", _("Analysis Cache (raw)"), in_a_book },
+        { "{summary_cache_section}", _("Summary Cache (with label)"), in_a_book },
+        { "{summary_cache}", _("Summary Cache (raw)"), in_a_book },
         { "{surrounding_context_section}", _("Surrounding Context (with label)"), { "highlight" } },
         { "{surrounding_context}", _("Surrounding Context (raw)"), { "highlight" } },
         -- This action's own recent answers (action_history_plan.md; it needs saved chats)
@@ -1506,19 +1761,11 @@ local function placeholderList()
     }
 end
 
--- Ticks what a new prompt asks for and the old one did not, and names it: the
--- reader put the placeholder in, so its section is not left empty without a
--- word (B577). What they take off again stays off
--- @return string|nil the names of the rows it ticked
-local function tickNeeds(state, before)
-    local asked, asks, names = Actions.inferOpenBookFlags(before), Actions.inferOpenBookFlags(state.prompt), {}
-    for _idx, f in ipairs(ActionFields.LIST) do
-        if asks[f.id] and not asked[f.id] and not state[f.id] then
-            state[f.id] = true
-            if MAY_USE[f.id] then names[#names + 1] = MAY_USE[f.id].name() end
-        end
+-- (what a prompt that was just written has switched on, by the rows' names)
+local function sayOn(names)
+    if names then
+        UIManager:show(InfoMessage:new{ text = T(_("Switched on, since the prompt asks for it: %1."), names) })
     end
-    return #names > 0 and table.concat(names, ", ") or nil
 end
 
 --- The box a prompt is written in: the whole screen.
@@ -1673,11 +1920,8 @@ function ActionEditor:showPrompt()
             end or nil }, text, nil,
             function(new)
                 if new == text then return end
-                self.state.prompt, self.state.prompt_from = new, nil
-                local ticked = tickNeeds(self.state, text)
-                if self:_store() and ticked then
-                    UIManager:show(InfoMessage:new{ text = T(_("Ticked, since the prompt asks for it: %1."), ticked) })
-                end
+                local names = self:_newPrompt(new)
+                if self:_store() then sayOn(names) end
             end, original)
         return
     end
@@ -1815,13 +2059,11 @@ function ActionEditor:_askPrompt()
         end,
         function(text)
             state.prompt = text
-            local ticked = tickNeeds(state, nil)
+            local names = namesOf(ActionFields.followPrompt(state, nil))
             local id = self.service:addUserAction(ActionFields.merge(nil, state))
             self.manager:refreshMenu()
             ActionEditor.open(self.manager, self.service:getAction(nil, id))
-            if ticked then
-                UIManager:show(InfoMessage:new{ text = T(_("Ticked, since the prompt asks for it: %1."), ticked) })
-            end
+            sayOn(names)
         end)
 end
 

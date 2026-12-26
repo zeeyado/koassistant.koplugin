@@ -3,10 +3,9 @@ Unit Tests for koassistant/prompts/actions.lua
 
 Tests the placeholder gating and flag cascading logic:
 - PLACEHOLDER_TO_FLAG mapping
-- inferOpenBookFlags() cascading for book text
-- inferOpenBookFlags() cascading for annotations
+- inferOpenBookFlags(): what a prompt's placeholders read, and what comes with it
+- placesForText(): what of the book's text a prompt has a place for
 - DOUBLE_GATED_FLAGS definition
-- REQUIRES_BOOK_TEXT and REQUIRES_HIGHLIGHTS cascading
 
 Run: lua tests/run_tests.lua --unit
 ]]
@@ -129,42 +128,91 @@ function TestActions:runAll()
         self:assertEquals(Actions.PLACEHOLDER_TO_FLAG["{summary_cache}"], "use_summary_cache")
     end)
 
-    -- Test REQUIRES_BOOK_TEXT cascading
-    print("\n--- REQUIRES_BOOK_TEXT cascading ---")
-
-    self:test("REQUIRES_BOOK_TEXT includes use_xray_cache", function()
-        self:assertContains(Actions.REQUIRES_BOOK_TEXT, "use_xray_cache")
+    self:test("{document_context_section} reads the book's text", function()
+        self:assertEquals(Actions.PLACEHOLDER_TO_FLAG["{document_context_section}"], "use_book_text")
     end)
 
-    self:test("REQUIRES_BOOK_TEXT includes use_analyze_cache", function()
-        self:assertContains(Actions.REQUIRES_BOOK_TEXT, "use_analyze_cache")
-    end)
+    -- What of the book's text a prompt has a place for (THE rule behind the
+    -- scope and source popup's rows and the action's page)
+    print("\n--- placesForText() ---")
 
-    self:test("REQUIRES_BOOK_TEXT includes use_summary_cache", function()
-        self:assertContains(Actions.REQUIRES_BOOK_TEXT, "use_summary_cache")
-    end)
-
-    -- Test REQUIRES_HIGHLIGHTS cascading
-    print("\n--- REQUIRES_HIGHLIGHTS cascading ---")
-
-    self:test("REQUIRES_HIGHLIGHTS includes use_xray_cache", function()
-        self:assertContains(Actions.REQUIRES_HIGHLIGHTS, "use_xray_cache")
-    end)
-
-    self:test("REQUIRES_HIGHLIGHTS does NOT include use_analyze_cache", function()
-        for _, v in ipairs(Actions.REQUIRES_HIGHLIGHTS) do
-            if v == "use_analyze_cache" then
-                error("use_analyze_cache should NOT be in REQUIRES_HIGHLIGHTS")
-            end
+    self:test("placesForText: the text, a search of it, the saved summary, by the prompt's placeholders", function()
+        for _idx, case in ipairs({
+            { "{document_context_section}", true, true, true },
+            { "{full_document_section}", true, true, false },
+            { "{full_document}", true, true, false },
+            { "{book_text_section}", true, false, false },
+            { "{book_text}", true, false, false },
+            { "{incremental_book_text_section}", true, false, false },
+            { "{summary_cache_section}", false, false, true },
+            { "{surrounding_context_section} {highlighted_text}", false, false, false },
+            { "", false, false, false },
+        }) do
+            local places = Actions.placesForText("Say it. " .. case[1])
+            self:assertEquals(places.text, case[2], case[1] .. ": the text")
+            self:assertEquals(places.search, case[3], case[1] .. ": a search")
+            self:assertEquals(places.summary, case[4], case[1] .. ": the summary")
         end
     end)
 
-    self:test("REQUIRES_HIGHLIGHTS does NOT include use_summary_cache", function()
-        for _, v in ipairs(Actions.REQUIRES_HIGHLIGHTS) do
-            if v == "use_summary_cache" then
-                error("use_summary_cache should NOT be in REQUIRES_HIGHLIGHTS")
+    self:test("placesForText: a prompt nobody can read here (a built-in's own) has a place for each", function()
+        local places = Actions.placesForText(nil)
+        self:assertEquals(places.text, true)
+        self:assertEquals(places.search, true)
+        self:assertEquals(places.summary, true)
+    end)
+
+    self:test("withPlaceForText: in the stead of a place for the text alone, else at the end", function()
+        local function put(prompt)
+            local with, instead_of = Actions.withPlaceForText(prompt)
+            local places = Actions.placesForText(with)
+            self:assert(places.text and places.search and places.summary, "a place for whatever is picked: " .. with)
+            return with, instead_of
+        end
+        local with, instead_of = put("Read {book_text_section} and say more.")
+        self:assertEquals(with, "Read {document_context_section} and say more.")
+        self:assertEquals(instead_of, "{book_text_section}")
+        with, instead_of = put("{full_document}\n\nWhat is it about? {summary_cache_section}")
+        self:assertEquals(with, "{document_context_section}\n\nWhat is it about? {summary_cache_section}")
+        self:assertEquals(instead_of, "{full_document}")
+        with, instead_of = put("Explain {highlighted_text}.\n\n")
+        self:assertEquals(with, "Explain {highlighted_text}.\n\n{document_context_section}")
+        self:assertEquals(instead_of, nil)
+    end)
+
+    self:test("placesForText: every shipped action with the popup has a place for what it may take", function()
+        local ActionService = require("koassistant.prompts.action_service")
+        local seen = 0
+        for _idx, list in ipairs({ Actions.highlight, Actions.book }) do
+            for id, action in pairs(list) do
+                if type(action) == "table" and action.source_selection then
+                    seen = seen + 1
+                    local sources = ActionService.textSources(action)
+                    self:assertEquals(sources.text, true, id .. ": the text")
+                    self:assertEquals(sources.search, action.smart_retrieval == true, id .. ": the search")
+                    self:assertEquals(sources.summary, action.use_summary_cache == true, id .. ": the summary")
+                    self:assertEquals(ActionService.picksSource(action), true, id .. ": something to pick")
+                end
             end
         end
+        self:assert(seen >= 12, "the actions with the popup were walked: " .. seen)
+    end)
+
+    self:test("picksSource: nothing to pick, no popup; one whose answer is saved picks its part there", function()
+        local picks = require("koassistant.prompts.action_service").picksSource
+        self:assertEquals(picks({ source_selection = true, use_book_text = true }), true)
+        self:assertEquals(picks({ source_selection = true }), false, "the text is off")
+        self:assertEquals(picks({ source_selection = true, use_book_text = false }), false, "the reader said No")
+        self:assertEquals(picks({ source_selection = true, use_book_text = true, prompt = "About {title}." }), false,
+            "its prompt has no place for the text")
+        self:assertEquals(picks({ source_selection = true, use_book_text = true,
+            prompt = "About {title}. {document_context_section}" }), true)
+        self:assertEquals(picks({ source_selection = true, use_summary_cache = true,
+            prompt = "{document_context_section}" }), true, "a summary alone is a pick")
+        self:assertEquals(picks({ source_selection = true, use_book_text = false, use_response_caching = true }), true,
+            "the part of the book whose answer is kept")
+        self:assertEquals(picks({ use_book_text = true }), false, "no popup")
+        self:assertEquals(picks(nil), false)
     end)
 
     -- Test DOUBLE_GATED_FLAGS
@@ -229,50 +277,38 @@ function TestActions:runAll()
         self:assertEquals(flags.use_reading_progress, true)
     end)
 
-    -- Test cascading for {xray_cache}
-    print("\n--- inferOpenBookFlags() cascading for {xray_cache} ---")
-
-    self:test("inferOpenBookFlags cascades use_book_text from {xray_cache}", function()
-        local flags = Actions.inferOpenBookFlags("Use {xray_cache_section} here")
-        self:assertEquals(flags.use_xray_cache, true, "Should set use_xray_cache")
-        self:assertEquals(flags.use_book_text, true, "Should cascade to use_book_text")
+    self:test("inferOpenBookFlags detects {document_context_section}", function()
+        local flags = Actions.inferOpenBookFlags("Use {document_context_section} here")
+        self:assertEquals(flags.use_book_text, true)
+        self:assertEquals(flags.use_summary_cache, nil, "a summary is taken only where the action says so")
     end)
 
-    self:test("inferOpenBookFlags cascades use_highlights from {xray_cache}", function()
-        local flags = Actions.inferOpenBookFlags("Use {xray_cache_section} here")
-        self:assertEquals(flags.use_xray_cache, true, "Should set use_xray_cache")
-        self:assertEquals(flags.use_highlights, true, "Should cascade to use_highlights")
-        self:assertEquals(flags.use_annotations, nil, "Should NOT cascade to use_annotations")
+    self:test("inferOpenBookFlags: what KOReader's statistics say of books comes with the list of books", function()
+        local flags = Actions.inferOpenBookFlags("Use {stalled_section} here")
+        self:assertEquals(flags.use_advanced_stats, true)
+        self:assertEquals(flags.use_library, true)
+        self:assertEquals(Actions.inferOpenBookFlags("Use {library_section} here").use_advanced_stats, nil)
     end)
 
-    -- Test cascading for {analyze_cache} (only book text, not annotations)
-    print("\n--- inferOpenBookFlags() cascading for {analyze_cache} ---")
+    -- A saved result goes by its own flag, and by the stamps of what it was made
+    -- of: it brings neither the book's text nor the highlights along
+    print("\n--- inferOpenBookFlags(): saved results ---")
 
-    self:test("inferOpenBookFlags cascades use_book_text from {analyze_cache}", function()
-        local flags = Actions.inferOpenBookFlags("Use {analyze_cache_section} here")
-        self:assertEquals(flags.use_analyze_cache, true, "Should set use_analyze_cache")
-        self:assertEquals(flags.use_book_text, true, "Should cascade to use_book_text")
+    self:test("inferOpenBookFlags: a saved result asks for itself alone", function()
+        for _idx, name in ipairs({ "xray", "analyze", "summary" }) do
+            for _i, form in ipairs({ "{" .. name .. "_cache_section}", "{" .. name .. "_cache}" }) do
+                local flags = Actions.inferOpenBookFlags("Use " .. form .. " here")
+                local count = 0
+                for _flag in pairs(flags) do count = count + 1 end
+                self:assertEquals(flags["use_" .. name .. "_cache"], true, form)
+                self:assertEquals(count, 1, form .. " asks for nothing else")
+            end
+        end
     end)
 
-    self:test("inferOpenBookFlags does NOT cascade use_highlights from {analyze_cache}", function()
-        local flags = Actions.inferOpenBookFlags("Use {analyze_cache_section} here")
-        self:assertEquals(flags.use_highlights, nil, "Should NOT cascade to use_highlights")
-        self:assertEquals(flags.use_annotations, nil, "Should NOT cascade to use_annotations")
-    end)
-
-    -- Test cascading for {summary_cache} (only book text, not annotations)
-    print("\n--- inferOpenBookFlags() cascading for {summary_cache} ---")
-
-    self:test("inferOpenBookFlags cascades use_book_text from {summary_cache}", function()
-        local flags = Actions.inferOpenBookFlags("Use {summary_cache_section} here")
-        self:assertEquals(flags.use_summary_cache, true, "Should set use_summary_cache")
-        self:assertEquals(flags.use_book_text, true, "Should cascade to use_book_text")
-    end)
-
-    self:test("inferOpenBookFlags does NOT cascade use_highlights from {summary_cache}", function()
-        local flags = Actions.inferOpenBookFlags("Use {summary_cache_section} here")
-        self:assertEquals(flags.use_highlights, nil, "Should NOT cascade to use_highlights")
-        self:assertEquals(flags.use_annotations, nil, "Should NOT cascade to use_annotations")
+    self:test("a saved result needs no open book, so such an action stays in the file browser", function()
+        self:assertEquals(Actions.requiresOpenBook({ use_summary_cache = true }), false)
+        self:assertEquals(Actions.requiresOpenBook({ use_book_text = true }), true)
     end)
 
     -- Test multiple placeholders

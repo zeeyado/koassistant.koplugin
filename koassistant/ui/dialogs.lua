@@ -1345,7 +1345,8 @@ end
 --- own decision. Both ask KeptSource.step (koassistant/ui/kept_source.lua),
 --- which asks here first: the popup then opens, or the run takes the pick the
 --- reader keeps for the action.
---- True when the action has the popup (`source_selection`) and the run is a
+--- True when the action has something to pick in the popup
+--- (ActionService.picksSource) and the run is a
 --- passage's of the open book. Words of another book's window, of a general or
 --- a library chat, or a run with no book open have no text to choose from (the
 --- popup reads the open book), and a run on the book itself opens its popup
@@ -1356,7 +1357,7 @@ end
 --- @param ui table|nil
 --- @return boolean
 local function opensSourcePicker(action, features, ui)
-    if type(action) ~= "table" or action.source_selection ~= true then return false end
+    if not ActionServiceModule.picksSource(action) then return false end
     features = features or {}
     if features.is_book_context or features.is_general_context or features.is_library_context then
         return false
@@ -8978,7 +8979,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         local function endWindow()
             cf._session_book_info, cf._session_language = nil, nil
         end
-        if run_variant and run_label and (action.use_response_caching or action.source_selection) then
+        if run_variant and run_label
+                and (action.use_response_caching or ActionServiceModule.picksSource(action)) then
             UIManager:show(require("ui/widget/notification"):new{
                 text = T(_("Runs once with %1"), run_label), timeout = 3,
             })
@@ -9422,15 +9424,17 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             return
         end
 
-        -- Unified action popup for source_selection actions
-        if action.source_selection and plugin and plugin._showUnifiedActionPopup then
-            local is_highlight = action.context == "highlight" or action.context == "both"
+        -- Unified action popup, where there is something to pick (a chat of its
+        -- own and one about the library have no text of a book to choose from)
+        local rf = configuration.features or {}
+        if plugin and plugin._showUnifiedActionPopup and ActionServiceModule.picksSource(action)
+                and not rf.is_general_context and not rf.is_library_context then
             -- A passage's run: ONE function says whether the popup opens
             -- (B974, B202), asked here and by executeDirectAction for every
-            -- other door
-            local rf = configuration.features or {}
-            local passage_run = is_highlight and not (rf.is_book_context
-                or rf.is_general_context or rf.is_library_context)
+            -- other door. An action for both, started in a book's window, is a
+            -- run on the book
+            local passage_run = not rf.is_book_context
+                and Constants.contextIncludes(action.context, "highlight")
             local step, how
             if passage_run then
                 step, how = require("koassistant.ui.kept_source").step({
@@ -9447,7 +9451,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     session = configuration.features._spoiler_free_active,
                 })
             else
-                showSourcePopup(is_highlight, how)
+                showSourcePopup(passage_run, how)
             end
             return
         end
@@ -10144,7 +10148,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 indicator_opts.can_pick_source = SafeDocSettings.samePath(open_file, document_path)
             else
                 indicator_opts.can_pick_source = require("koassistant.ui.dialogs").opensSourcePicker(
-                    { source_selection = true }, cf, ui_instance)
+                    { source_selection = true, use_book_text = true }, cf, ui_instance)
                 -- (an action whose source the reader keeps: on the model and
                 -- the Quick chip as this window has them)
                 indicator_opts.kept_source = function(action)

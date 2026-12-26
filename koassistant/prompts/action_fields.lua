@@ -18,6 +18,9 @@ it was made from: a later release that changes that text can then be told from
 one that does not. On an action as it runs `prompt_from` marks that its text is
 the reader's.
 
+Two things take several fields at once: what an action does about the book's
+text (bookText, setBookText), and what follows from a new prompt (followPrompt).
+
 Pure: no KOReader, no settings, no words for the screen.
 ]]
 
@@ -40,6 +43,7 @@ local FIELDS = {
     { id = "skip_domain", flag = true },
     { id = "skip_background", unset = "domain" },           -- nil = as the domain, true = never, false = always
     { id = "skip_language_instruction", flag = true },
+    { id = "skip_spoiler", flag = true },                   -- the app's line about spoilers stays out
     { id = "include_book_context", flag = true },
     -- Who answers, and how
     { id = "provider" },
@@ -51,12 +55,20 @@ local FIELDS = {
     { id = "thinking_budget" },
     { id = "enable_web_search", unset = "global" },         -- nil = the chat's, the book's, the global one
     { id = "accept_quick_answer", flag = true },
-    -- What of the book and of the reader's data goes along
+    -- What of the book and of the reader's data goes along (`by_prompt`: no row
+    -- of the page is for it, the prompt's placeholders say it: followPrompt)
+    { id = "use_surrounding_context", unset = "global" },   -- nil = as Surrounding Context is set
     { id = "use_book_text", flag = true },
+    { id = "source_selection", flag = true },               -- a tap asks what of the text to take (bookText)
+    { id = "smart_retrieval", flag = true },                -- a search of it can be picked there
+    { id = "use_page_text", flag = true, by_prompt = true },
+    { id = "use_xray_cache", flag = true, by_prompt = true },
+    { id = "use_analyze_cache", flag = true, by_prompt = true },
+    { id = "use_summary_cache", flag = true, by_prompt = true },
     { id = "use_highlights", flag = true },
     { id = "use_annotations", flag = true },
-    { id = "use_reading_progress", flag = true },
-    { id = "use_reading_stats", flag = true },
+    { id = "use_reading_progress", flag = true, by_prompt = true },
+    { id = "use_reading_stats", flag = true, by_prompt = true },
     { id = "use_advanced_stats", flag = true },
     { id = "use_notebook", flag = true },
     { id = "use_library", flag = true },
@@ -66,8 +78,6 @@ local FIELDS = {
     { id = "dictionary_view", flag = true },
     { id = "minimal_buttons", flag = true },
     -- Shown by no editor: they stay in the record, and a copy takes them along
-    { id = "skip_spoiler", hidden = true },
-    { id = "use_surrounding_context", hidden = true },
     { id = "requires", hidden = true },
     { id = "blocked_hint", hidden = true },
     { id = "max_tokens", api = true, hidden = true },
@@ -168,6 +178,88 @@ local function layPrompt(action, text, from)
     if require("koassistant.core.languages").speaksOfMore(text, shipped) then action.skip_language_line = true end
 end
 
+-- ------------------------------------------------------------ the book's text
+
+-- What a prompt's placeholders ask for, each by its flag
+local function askedFor(text)
+    return require("koassistant.prompts.actions").inferOpenBookFlags(text)
+end
+
+--- What an action does about the book's text: "no", "yes" (it goes along), or
+--- "pick" (a tap asks which part of it, and whether to send it or search it).
+function ActionFields.bookText(state)
+    if not state.use_book_text then return "no" end
+    return state.source_selection and "pick" or "yes"
+end
+
+--- Sets it, in place: the switch, the popup, and what the popup offers beside
+--- the text. A built-in that ships with the popup gets its own values back; one
+--- whose result is saved keeps it with "no" too: the part of the book is picked
+--- there.
+--- @param state table a state, or an action
+--- @param how string "no" | "yes" | "pick"
+--- @param action table the action, or the built-in as it ships
+function ActionFields.setBookText(state, how, action)
+    local shipped = action.source_selection and action or nil
+    local pick = how == "pick"
+    state.use_book_text = how ~= "no" or nil
+    state.source_selection = (pick or (how == "no" and shipped and action.use_response_caching)) and true or nil
+    if pick and shipped then
+        state.smart_retrieval, state.use_summary_cache = shipped.smart_retrieval, shipped.use_summary_cache
+        return
+    end
+    -- (the search is a passage's: a run on the book itself has no row for it)
+    state.smart_retrieval = pick and require("koassistant.core.constants")
+        .contextIncludes(state.context or action.context, "highlight") or nil
+    -- (a prompt can also ask for the summary itself)
+    state.use_summary_cache = pick or (askedFor(ActionFields.promptText(state)).use_summary_cache
+        and state.use_summary_cache) or nil
+end
+
+-- ------------------------------------------------- what follows from a new text
+
+-- A built-in's fields as they are with this text in its prompt's place
+local function withText(shipped, text)
+    local action = {}
+    for k, v in pairs(shipped) do action[k] = v end
+    layPrompt(action, text)
+    return ActionFields.read(action)
+end
+
+--- A prompt was written: what it asks for by its placeholders and the text
+--- before it did not may go along from now on (B577), so that its section is not
+--- left empty without a word; what they take off again stays off. What no row of
+--- the page is for goes again with its placeholder, and so does Always for the
+--- text around the selection (it would be put at the prompt's end instead).
+--- @param state table the state, with the new prompt in it
+--- @param before string|nil the text it had
+--- @param shipped table|nil the built-in as it ships; nil = the reader's own action
+--- @return table the ids of the fields that were switched on, in the list's order
+function ActionFields.followPrompt(state, before, shipped)
+    local asked, asks, on = askedFor(before), askedFor(state.prompt), {}
+    for _idx, f in ipairs(FIELDS) do
+        local new = asks[f.id] and not asked[f.id]
+        if new and f.flag and not state[f.id] then
+            state[f.id] = true
+            on[#on + 1] = f.id
+        elseif new and state[f.id] == false then
+            -- (three values: Never gives way, the placeholder does the rest)
+            state[f.id] = nil
+            on[#on + 1] = f.id
+        elseif asked[f.id] and not asks[f.id] and not (shipped and shipped[f.id])
+                and (f.by_prompt or f.unset and state[f.id] == true)
+                and not (f.id == "use_summary_cache" and ActionFields.bookText(state) == "pick") then
+            state[f.id] = nil
+        end
+    end
+    -- (the app's line about spoilers, as layPrompt has it for either text,
+    -- unless the reader set it)
+    if shipped and state.skip_spoiler == withText(shipped, before).skip_spoiler then
+        state.skip_spoiler = withText(shipped, state.prompt).skip_spoiler
+    end
+    return on
+end
+
 --- What an editor opens with.
 --- @param action table an action as the service holds it, or as it ships
 function ActionFields.read(action)
@@ -189,6 +281,21 @@ function ActionFields.read(action)
     return state
 end
 
+-- What an own action cannot do without, of what it still takes: a copy keeps the
+-- built-in's list, and a kind the reader took off is none it would be refused for
+local TAKEN_BY = { book_text = { "use_book_text" }, highlights = { "use_highlights", "use_annotations" },
+    library = { "use_library" } }
+local function stillRequired(requires, state)
+    if type(requires) ~= "table" then return requires end
+    local out = {}
+    for _idx, kind in ipairs(requires) do
+        local taken = TAKEN_BY[kind] == nil
+        for _j, field in ipairs(TAKEN_BY[kind] or {}) do taken = taken or state[field] == true end
+        if taken then out[#out + 1] = kind end
+    end
+    return #out > 0 and out or nil
+end
+
 --- The record an own action is stored as: `stored` (the record as it is saved
 --- now, nil for a new action) with the fields the reader changed in this
 --- editor written over it, so that what no editor knows is kept (B575).
@@ -201,6 +308,7 @@ function ActionFields.merge(stored, state, loaded)
             put(record, f, deep(state[f.id]))
         end
     end
+    record.requires = stillRequired(record.requires, state)
     record.enabled = true
     return record
 end
@@ -211,6 +319,8 @@ end
 --- @param stored table|nil the edits stored now: a key that is not in the list stays
 function ActionFields.edits(state, shipped, stored)
     local base, out = ActionFields.read(shipped), {}
+    -- (what follows from the reader's prompt is no edit of theirs)
+    base.skip_spoiler = withText(shipped, state.prompt).skip_spoiler
     for k, v in pairs(stored or {}) do
         if not EDITS[k] then out[k] = v end
     end
@@ -231,15 +341,23 @@ end
 
 --- Lays a built-in's stored edits over it, in place.
 function ActionFields.applyEdits(action, edits)
+    -- (the text first: what follows from it gives way to what the reader set)
+    layPrompt(action, edits.prompt, edits.prompt_from)
+    local text_off = edits.use_book_text == false and { source_selection = action.source_selection,
+        use_response_caching = action.use_response_caching, context = action.context } or nil
     for id, f in pairs(EDITS) do
         local v = edits[id]
-        if id == "prompt" then
-            layPrompt(action, v, edits.prompt_from)
-        elseif v ~= nil then
+        if id ~= "prompt" and v ~= nil then
             -- (a switch, and a field with a word of its own, may BE false)
             if v == f.unset or (v == false and not f.flag and not f.unset) then v = nil end
             put(action, f, deep(v))
         end
+    end
+    -- (stored by a release that had one box for it: No is all that goes with it.
+    -- An action that cannot do without the text is refused by this very false)
+    if text_off then
+        ActionFields.setBookText(action, "no", text_off)
+        action.use_book_text = false
     end
 end
 

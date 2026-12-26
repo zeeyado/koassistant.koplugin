@@ -911,11 +911,13 @@ end)
 
 TestRunner:test("the input window's source branch asks the one rule and takes the one path", function()
     local src = read("koassistant/ui/dialogs.lua")
-    local branch = src:match("\n        %-%- Unified action popup for source_selection actions\n(.-)\n        runAction%(%)\n    end\n")
+    local branch = src:match("\n        %-%- Unified action popup, where there is something to pick (.-\n)        runAction%(%)\n    end\n")
     TestRunner:assertTrue(branch ~= nil, "the branch")
     -- run on the real decision, as a tap in the window finds it
     local run_branch = assert(load("local action, plugin, configuration, ui_instance, run_variant, from_window, "
-        .. "session_spoiler_free, sourceSpec, showSourcePopup = ...\n" .. branch .. "return 'fell through'"))
+        .. "session_spoiler_free, sourceSpec, showSourcePopup = ...\n"
+        .. "local Constants, ActionServiceModule = require('koassistant.core.constants'), "
+        .. "require('koassistant.prompts.action_service')\n-- " .. branch .. "return 'fell through'"))
     local kept_with, kept_default = Dialogs.runWithSource, Dialogs.runDefaultSource
     local did
     Dialogs.runWithSource = function(spec, pick) did = { "run", spec, pick } end
@@ -946,6 +948,27 @@ TestRunner:test("the input window's source branch asks the one rule and takes th
     -- a run on the book itself opens its popup, with no row for a passage's pick
     d = tapWindow(KEY_ARGUMENTS, { is_book_context = true }, true)
     TestRunner:assertEqual(d[1], "popup"); TestRunner:assertEqual(d[2], false); TestRunner:assertEqual(d[3], nil)
+    -- one of the reader's own, for selected text and for a book: in a book's
+    -- window it is a run on the book
+    local function own(fields)
+        local action = { id = "ui_1", text = "Mine", context = "both", prompt = "{document_context_section}",
+            use_book_text = true, source_selection = true }
+        for key, value in pairs(fields or {}) do action[key] = value end
+        return action
+    end
+    d = tapWindow(own(), { is_book_context = true }, true)
+    TestRunner:assertEqual(d[1], "popup"); TestRunner:assertEqual(d[2], false, "the book's popup")
+    d = tapWindow(own(), nil, true)
+    TestRunner:assertEqual(d[1], "popup"); TestRunner:assertEqual(d[2], true, "a passage's")
+    -- where there is nothing to pick the tap goes on to the plain run
+    local function runsOn(action, features)
+        return run_branch(action, plugin(ui), config(features), ui, nil, { state = {} }, nil,
+            function() return "the spec" end, function() error("no popup here") end) == "fell through"
+    end
+    TestRunner:assertTrue(runsOn(own({ context = "highlight+general" }), { is_general_context = true }), "a chat of its own")
+    TestRunner:assertTrue(runsOn(own({ context = "library" }), { is_library_context = true }), "the library")
+    TestRunner:assertTrue(runsOn(own({ use_book_text = false })), "the text is set to No on the action's page")
+    TestRunner:assertTrue(runsOn(own({ prompt = "About {title}." })), "a prompt with no place for the text")
     Dialogs.runWithSource, Dialogs.runDefaultSource = kept_with, kept_default
     -- and a direct door: one block, one rule, one path
     local door = src:match("\nlocal function executeDirectAction%(ui, action, highlighted_text, configuration, plugin, opts%)(.-)\nend\n")

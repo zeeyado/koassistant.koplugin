@@ -235,6 +235,7 @@ function Walk:reset()
             return (keys and keys[id]) == true or (type(cfg) == "table" and cfg.api_key_required == false)
         end,
         onKOAssistantAISettings = function() self.said[#self.said + 1] = "Quick Settings opens" end,
+        showFeaturePanel = function(_p, screen) self.said[#self.said + 1] = "the panel of " .. screen .. " opens" end,
     }, { __index = self.lists })
     plugin.getCustomProvider = function(_p, id)
         for _idx, cp in ipairs(plugin.getCustomProviders()) do

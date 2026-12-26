@@ -32,11 +32,11 @@ local Constants = require("koassistant.core.constants")
 --                      nil = follow skip_domain (default), true = never send it,
 --                      false = send it even when the domain is skipped (optional)
 --   skip_spoiler     - Spoiler-protection gate (spoiler_posture_plan.md §3), tri-state:
---                      nil = apply the resolved posture (chip > research > book > global)
+--                      nil = apply the resolved posture (chip > Type > book > global)
 --                      to book/highlight-context requests (default), true = never
 --                      (artifact/translate/dictionary families — the scope pick or the
---                      prompt owns spoiler discipline), false = always (explicit opt-in;
---                      mechanically same as nil today, reserved for future exclusions).
+--                      prompt owns spoiler discipline), false = as nil. The row Spoiler
+--                      Protection of the action's page.
 --                      When protected, prompts carrying {spoiler_free_nudge} resolve it
 --                      in place; all others get it as a turn-level message at each send (queryWith)
 --   include_book_context - Include book metadata with highlight context (optional)
@@ -52,7 +52,12 @@ local Constants = require("koassistant.core.constants")
 --                      on the way to another run): Stop in the streaming window cancels it,
 --                      and one through Dialogs.executeActionForResult gets an answer that was
 --                      cut off as an error that says so (optional)
---   source_selection - Open the scope and source popup before the action runs. For an
+--   source_selection - Open the scope and source popup before the action runs, where it has
+--                      something to pick (ActionService.picksSource): the book's text
+--                      (use_book_text, and a prompt with a place for it: placesForText), a
+--                      saved summary (use_summary_cache), or, for an action whose answer is
+--                      saved, the part of the book. "You pick each time" on the action's
+--                      page. For an
 --                      action on a passage it opens at EVERY door the action is tapped from
 --                      (the input window, the highlight menu, a gesture, the dictionary
 --                      popup, a window's selection menu; B974): Dialogs.opensSourcePicker
@@ -63,7 +68,8 @@ local Constants = require("koassistant.core.constants")
 --   smart_retrieval  - Offer "Smart retrieval" as a 4th source in the source popup: the AI
 --                      gathers relevant passages via the local book tools and they replace
 --                      full-text extraction (D3, tools_ux_plan.md §4). Only meaningful with
---                      source_selection; always rendered, grayed with the reason when unavailable (optional)
+--                      source_selection and use_book_text; always rendered, grayed with the
+--                      reason when unavailable (optional)
 --   accept_quick_answer - Opt in to the session Quick Answer posture (⚡ chip): when the
 --                      user has Quick Answer on, this action's dialog launch also gets
 --                      the concise nudge + reasoning/web off (controls_parity_plan.md §10).
@@ -213,8 +219,11 @@ Actions.PLACEHOLDER_TO_FLAG = {
     -- Full document placeholders (same gate as book_text)
     ["{full_document}"] = "use_book_text",
     ["{full_document_section}"] = "use_book_text",
+    -- (the text, or what the scope and source popup's pick puts in its stead)
+    ["{document_context_section}"] = "use_book_text",
 
-    -- Cached content placeholders (double-gated: require use_book_text since content derives from book text)
+    -- Saved results: read by their own flags. What a result was made from
+    -- decides whether it may be sent (its stamps, ContextExtractor)
     ["{xray_cache}"] = "use_xray_cache",
     ["{xray_cache_section}"] = "use_xray_cache",
     ["{analyze_cache}"] = "use_analyze_cache",
@@ -231,22 +240,6 @@ Actions.PLACEHOLDER_TO_FLAG = {
     ["{page_text_section}"] = "use_page_text",
 }
 
--- Flags that require use_book_text to be set (cascading requirement)
--- These flags derive from book text, so accessing them needs text extraction permission
-Actions.REQUIRES_BOOK_TEXT = {
-    "use_xray_cache",
-    "use_analyze_cache",
-    "use_summary_cache",
-}
-
--- Flags that require use_highlights to be set (cascading requirement)
--- LEGACY caches may include highlight data (X-Ray builds consumed highlights
--- until 2026-08-18), so accessing the cache still needs highlight permission;
--- the dynamic used_highlights gate in the extractor covers the per-cache truth.
-Actions.REQUIRES_HIGHLIGHTS = {
-    "use_xray_cache",
-}
-
 -- Flags that are double-gated (require global consent + the action's own tick).
 -- Never inferred from placeholders without a word: where an action is loaded
 -- (custom_actions.lua, the migration of stored ones) they are left out, and its
@@ -260,7 +253,7 @@ Actions.DOUBLE_GATED_FLAGS = {
     "use_notebook",       -- gate: enable_notebook_sharing
     "use_library",        -- gate: enable_library_scanning
     "use_advanced_stats", -- gate: enable_advanced_stats
-    -- Document cache flags inherit from use_book_text
+    -- (a saved result goes by what it was made from)
     "use_xray_cache",
     "use_analyze_cache",
     "use_summary_cache",
@@ -3378,28 +3371,49 @@ function Actions.inferOpenBookFlags(prompt_text)
         end
     end
 
-    -- Cascade: flags that derive from book text also require use_book_text
-    for _idx, flag in ipairs(Actions.REQUIRES_BOOK_TEXT) do
-        if inferred_flags[flag] then
-            inferred_flags["use_book_text"] = true
-            break
-        end
-    end
-
-    -- Cascade: flags that derive from highlights also require use_highlights
-    for _idx, flag in ipairs(Actions.REQUIRES_HIGHLIGHTS) do
-        if inferred_flags[flag] then
-            inferred_flags["use_highlights"] = true
-            break
-        end
-    end
-
     -- Cascade: annotations imply highlights (you can't have notes without highlighted text)
     if inferred_flags["use_annotations"] then
         inferred_flags["use_highlights"] = true
     end
+    -- and the reading habits are read from the library's books
+    if inferred_flags["use_advanced_stats"] then
+        inferred_flags["use_library"] = true
+    end
 
     return inferred_flags
+end
+
+--- What of the book's text a prompt has a place for: the text itself, the
+--- passages a search of it finds, the saved summary in its stead. What an
+--- action may take is its flags' (ActionService.textSources has both).
+--- @param prompt_text string|nil nil = not known: a place for each
+--- @return table { text, search, summary = boolean }
+function Actions.placesForText(prompt_text)
+    if prompt_text == nil then return { text = true, search = true, summary = true } end
+    local function has(name) return prompt_text:find(name, 1, true) ~= nil end
+    local picked = has("{document_context_section}")
+    local whole = picked or has("{full_document")
+    return {
+        text = whole or has("{book_text") or has("{incremental_book_text"),
+        search = whole,
+        summary = picked or has("{summary_cache"),
+    }
+end
+
+--- A prompt with the place that takes whatever is picked of the book's text (the
+--- text, the passages a search finds, a saved summary): in the stead of one for
+--- the text alone, else at its end.
+--- @return string prompt
+--- @return string|nil replaced the placeholder it took the place of
+function Actions.withPlaceForText(prompt_text)
+    for _idx, old in ipairs({ "{full_document_section}", "{full_document}", "{book_text_section}", "{book_text}",
+            "{incremental_book_text_section}", "{incremental_book_text}" }) do
+        local from, to = prompt_text:find(old, 1, true)
+        if from then
+            return prompt_text:sub(1, from - 1) .. "{document_context_section}" .. prompt_text:sub(to + 1), old
+        end
+    end
+    return (prompt_text:gsub("%s+$", "")) .. "\n\n{document_context_section}"
 end
 
 -- Check if an action's requirements are met

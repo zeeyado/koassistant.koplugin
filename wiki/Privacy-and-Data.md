@@ -139,7 +139,7 @@ How the action gets the book:
 
 - 📄 it sends the book's text, or a saved summary, analysis or X-Ray made from it
 - 🔍 it searches the text: the AI looks up the passages it needs instead of getting the whole text (a text short enough is read whole, see [Text Search](Reasoning-Web-Search-and-Text-Search#text-search))
-- 📄🔍 both can be picked, and the action asks you when it starts: Explain in Context and Analyze in Context, in an open book and with a model that can use tools (with one that cannot, 📄 alone). With a source you [kept](Contexts-and-Chat#always-run-like-this) nothing is asked, and the mark is that source's: 🔍 for the search, 📄 for the text or its summary, neither for AI knowledge only
+- 📄🔍 both can be picked, and the action asks you when it starts: Explain in Context, Analyze in Context and any action on selected text you gave their popup, in an open book and with a model that can use tools (with one that cannot, 📄 alone). With a source you [kept](Contexts-and-Chat#always-run-like-this) nothing is asked, and the mark is that source's: 🔍 for the search, 📄 for the text or its summary, neither for AI knowledge only
 
 What it reads of yours:
 
@@ -274,19 +274,19 @@ Which flags each data type needs (relevant when you create custom actions from s
 
 | Data Type | The value (Settings → Privacy & Data) | On the action's page |
 |-----------|----------------|-----------------|
-| Book text | Book text | **The book's text**: Yes |
-| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | The action's `use_xray_cache` field (no row in the app), plus **Your highlights** if the cache was built with highlights |
-| Analyze / Summary caches | Book text if the cache was built with text | The action's `use_analyze_cache` or `use_summary_cache` field (no row in the app; the built-in actions that offer a summary source carry `use_summary_cache`) |
+| Book text | Book text | **The book's text**: Yes, or You pick each time |
+| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | **Saved results** ticked (`use_xray_cache`), plus **Your highlights** if the cache was built with highlights |
+| Analyze / Summary caches | Book text if the cache was built with text | **Saved results** ticked (`use_analyze_cache`, `use_summary_cache`) |
 | Highlights | Highlights (or Annotation notes) | **Your highlights** ticked |
 | Annotations | Annotation notes (degrades to highlights when notes are not allowed but highlights are) | **Your notes** ticked |
 | Notebook | Notebook | **Your notebook** ticked |
 | Library catalog | Library Scan + a folder ticked for the run | **Your library** ticked |
 | Reading habits | Reading habits (they ride the library catalog, so Library Scan too) | **Your reading habits** ticked (with **Your library**) |
-| Text around what you tap* | Text around what you tap (Allow by default) | Field `use_surrounding_context` (no row in the app): unset = follow the global Surrounding Context setting (the default for custom actions), `true` = always on (also set automatically when your prompt contains `{surrounding_context}`), `false` = never |
+| Text around what you tap* | Text around what you tap (Allow by default) | **Text around the selection** (`use_surrounding_context`): Your setting (it follows Surrounding Context; how a new action starts), Always (also what a prompt with `{surrounding_context}` gets) or Never |
 | Per-book values | Book Settings → Privacy & Data (per book; a book's Never beats everything, trusted providers included) | Same as above |
 | Page text* | Text around what you tap | Automatic when the prompt uses a `{page_text}` placeholder |
 
-\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups and actions with their own source selection don't use it. Per action it is a tri-state value in the action's Lua definition (not a row of its page): leave `use_surrounding_context` unset to follow that setting, or set it to `true` or `false` in a custom action to pin it always on or never. **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
+\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups don't use it, nor does an action that takes the book's text through the scope and source popup, unless its page says **Always**. For one action it is the row **Text around the selection** on its page; in `custom_actions.lua` leave `use_surrounding_context` out to follow the setting, or set it to `true` (always) or `false` (never). **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
 > **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) and open the action manager: its lists show each action's flags on its name, with no need to open its settings.
 

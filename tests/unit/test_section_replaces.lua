@@ -314,8 +314,9 @@ TestRunner:test("the scope popup keeps the pick and says it to its Run", functio
     TestRunner:assertEqual(names(), "Chapter 1: The Lamp", "nothing is gone")
     TestRunner:assertEqual(entry.start_page .. "-" .. entry.end_page, "1-14", "its pages")
     -- the popup's own lines: what it keeps, and what its Run hands on
-    TestRunner:assertTrue(main:find("on_confirm = function(label, named)\n                      state.scope = \"section\"\n"
-        .. "                      state.section_entry = named\n", 1, true) ~= nil, "the popup keeps the entry it is handed")
+    TestRunner:assertTrue(main:find("local function picked(label, picked_entry)\n                  state.scope = \"section\"\n"
+        .. "                  state.section_entry = picked_entry\n", 1, true) ~= nil
+        and main:find("\n                    on_confirm = picked,\n", 1, true) ~= nil, "the popup keeps the entry it is handed")
     TestRunner:assertTrue(main:find("return state.section_entry, state.section_label, {\n                  source_mode = ", 1, true) ~= nil,
         "and its Run starts that entry")
     reader:_executeSectionAction(KEYS, "key_arguments", entry, label, {})

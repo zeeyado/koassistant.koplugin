@@ -1068,7 +1068,7 @@ TestRunner:test("Send book info off and a language picked in a chat window, its 
     -- then the window's switch and language end with it
     local src = read("koassistant/ui/dialogs.lua")
     local a = assert(src:find("local from_window = { typed = additional_input, state = {", 1, true), "the tap")
-    local b = assert(src:find("if run_variant and run_label and (action.use_response_caching or action.source_selection) then", a, true))
+    local b = assert(src:find("if run_variant and run_label\n", a, true))
     local tap = chunkIn("local cf, additional_input, session_web_search = ...\n" .. src:sub(a, b - 1)
         .. "\nreturn from_window, endWindow", "the tap", setmetatable({}, { __index = _G }))
     local shared = { _session_book_info = false, _session_language = "German", enable_web_search = false }

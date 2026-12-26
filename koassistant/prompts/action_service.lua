@@ -345,8 +345,10 @@ function ActionService:migrateCustomActionsOpenBookFlags()
             local inferred = self.Actions.inferOpenBookFlags(action.prompt)
             local flags_added = false
             for flag, value in pairs(inferred) do
-                -- Only set non-sensitive flags (e.g., use_reading_progress, use_reading_stats)
-                if value and not double_gated[flag] then
+                -- Only set non-sensitive flags (e.g., use_reading_progress, use_reading_stats).
+                -- The text around the selection needs none (its place in the prompt is
+                -- enough), and what the reader picked for it stays
+                if value and not double_gated[flag] and flag ~= "use_surrounding_context" then
                     action[flag] = true
                     flags_added = true
                 end
@@ -1992,9 +1994,9 @@ end
 
 --- The record of a copy, not stored yet (addUserAction gives it its id): the
 --- action's settings under a name that is free. What makes an action save its
---- answer (use_response_caching, cache_as_*, use_*_cache, update_prompt,
---- storage_key, source_selection) stays behind, and so do its places in the
---- menus: action_fields.lua lists what goes along.
+--- answer (use_response_caching, cache_as_*, update_prompt, storage_key) stays
+--- behind, and so do its places in the menus: action_fields.lua lists what goes
+--- along, the scope and source popup included.
 --- @param action table an action as the service holds it
 function ActionService:createDuplicateAction(action)
     local record = ActionFields.copy(action)
@@ -2224,6 +2226,37 @@ function ActionService.requiresBookText(action)
 end
 local requiresBookText = ActionService.requiresBookText
 
+--- What the scope and source popup can offer an action of the book's text: what
+--- the action may take (its own switches) and its prompt has a place for. A row
+--- that would send nothing is not offered, and a popup with nothing to pick does
+--- not open. Pure.
+--- @param action table
+--- @return table { text = the text itself, search = a search of it, summary = the
+---   saved summary in its stead: boolean }
+function ActionService.textSources(action)
+    local places = require("koassistant.prompts.actions").placesForText(ActionFields.promptText(action))
+    return {
+        text = action.use_book_text == true and places.text,
+        search = action.use_book_text == true and action.smart_retrieval == true and places.search,
+        summary = action.use_summary_cache == true and places.summary,
+    }
+end
+
+--- Whether a tap on an action has something to pick in the scope and source
+--- popup: it has the popup (`source_selection`), and the popup something to
+--- offer. (An action whose result is saved picks the part of the book there, so
+--- it opens for one with the text switched off too.) THE action's half; whether
+--- a run started here can open it is the place's (Dialogs.opensSourcePicker).
+--- Pure.
+--- @param action table|nil
+--- @return boolean
+function ActionService.picksSource(action)
+    if type(action) ~= "table" or action.source_selection ~= true then return false end
+    if action.use_response_caching then return true end
+    local sources = ActionService.textSources(action)
+    return sources.text or sources.search or sources.summary
+end
+
 --- Whether the search of the book is one of this action's sources (B974): an
 --- action of a passage with the scope and source popup (`source_selection`)
 --- that is flagged `smart_retrieval` and does not require the whole text. THE
@@ -2240,9 +2273,8 @@ local requiresBookText = ActionService.requiresBookText
 function ActionService.offersBookSearch(action)
     if type(action) ~= "table" or action.smart_retrieval ~= true then return false end
     if action.source_selection ~= true then return false end
-    local context = action.original_context or action.context
-    if context ~= "highlight" and context ~= "both" then return false end
-    return not requiresBookText(action)
+    if not Constants.contextIncludes(action.original_context or action.context, "highlight") then return false end
+    return not requiresBookText(action) and ActionService.textSources(action).search
 end
 
 --- Whether an action takes the Quick preset: it says so, and it saves no
@@ -2329,7 +2361,7 @@ end
 -- place's state (for a passage's action Dialogs.opensSourcePicker's answer).
 -- kept = the source it takes without asking (opts.kept_source's answer)
 local function asksSource(action, opts, kept)
-    return opts ~= nil and opts.can_pick_source == true and action.source_selection == true and kept == nil
+    return opts ~= nil and opts.can_pick_source == true and kept == nil and ActionService.picksSource(action)
 end
 
 -- The run a tap starts, as far as the web rule reads it (webRule's `run`),
@@ -2343,9 +2375,10 @@ local function runFor(action, opts, no_text, kept)
         builds_xray = builds_xray, xray_type = builds_xray and book.xray_type or nil,
     }) }
     -- The source popup opens with AI knowledge picked where the book's text
-    -- may not go and the action can do without it
+    -- may not go, or is switched off on the action, and it can do without it
     run.source = kept
-    if no_text and asksSource(action, opts, kept) and not requiresBookText(action) then
+    if (no_text or not ActionService.textSources(action).text) and asksSource(action, opts, kept)
+            and not requiresBookText(action) then
         run.source = "ai_knowledge"
     end
     return run

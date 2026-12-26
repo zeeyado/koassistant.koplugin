@@ -177,10 +177,13 @@ end)
 test("which actions, and under which name", function()
     ok(EXPLAIN and THEMATIC, "the built-ins this file is about")
     ok(KeptSource.applies(EXPLAIN)); ok(KeptSource.applies(THEMATIC))
-    ok(KeptSource.applies({ id = "x", context = "both", source_selection = true }))
+    ok(KeptSource.applies({ id = "x", context = "both", source_selection = true, use_book_text = true }))
+    ok(KeptSource.applies({ id = "x", context = "highlight+general", source_selection = true, use_book_text = true }))
+    ok(not KeptSource.applies({ id = "x", context = "highlight", source_selection = true }), "nothing to pick")
     ok(not KeptSource.applies({ id = "x", context = "highlight" }), "no popup, nothing to keep")
-    ok(not KeptSource.applies({ id = "x", context = "book", source_selection = true }))
-    ok(KeptSource.applies({ id = "x", context = "highlight", original_context = "both", source_selection = true }))
+    ok(not KeptSource.applies({ id = "x", context = "book", source_selection = true, use_book_text = true }))
+    ok(KeptSource.applies({ id = "x", context = "highlight", original_context = "both", source_selection = true,
+        use_book_text = true }))
     ok(not KeptSource.applies(nil))
     eq(KeptSource.keyOf(EXPLAIN), EXPLAIN.id)
     eq(KeptSource.keyOf({ id = "config_2", text = "My action" }), "name:My action", "a place in the file is no name")
@@ -458,7 +461,8 @@ test("an action without the search, one that needs the text; a scope kept from t
     KeptSource.showPicker({ plugin = plugin, action = THEMATIC, target_override = "global" })
     ok(not all():find("Search the text", 1, true), all())
     KeptSource.showPicker({ plugin = plugin, target_override = "global", action = { id = "mine", text = "Mine",
-        context = "highlight", source_selection = true, use_summary_cache = true, requires = { "book_text" } } })
+        context = "highlight", source_selection = true, use_book_text = true, use_summary_cache = true,
+        requires = { "book_text" } } })
     eq(all(), "● Ask every time | ○ Send the text | Close")
     settings.features.action_sources = { [EXPLAIN.id] = "smart_retrieval/read_so_far" }
     bookOf():saveSetting(KEY, "full_text/full")
@@ -491,7 +495,8 @@ end)
 test("only actions the popup is there for are on the list, an own one with its name", function()
     fresh()
     settings.custom_actions = {
-        { id = "ui_1", text = "My look at it", context = "highlight", prompt = "p", enabled = true, source_selection = true },
+        { id = "ui_1", text = "My look at it", context = "highlight", prompt = "p {document_context_section}",
+            enabled = true, use_book_text = true, source_selection = true },
         { id = "ui_2", text = "Plain", context = "highlight", prompt = "p", enabled = true },
     }
     local names = {}
@@ -575,7 +580,8 @@ end)
 
 test("an action that is deleted takes its pick for all books along", function()
     fresh()
-    settings.custom_actions = { { id = "ui_1", text = "Mine", context = "highlight", prompt = "p", enabled = true, source_selection = true } }
+    settings.custom_actions = { { id = "ui_1", text = "Mine", context = "highlight",
+        prompt = "p {document_context_section}", enabled = true, use_book_text = true, source_selection = true } }
     settings.features.action_sources = { ui_1 = "summary", [EXPLAIN.id] = "full_text" }
     plugin.action_service:forgetId("ui_1")
     eq(settings.features.action_sources.ui_1, nil)

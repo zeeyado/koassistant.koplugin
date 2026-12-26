@@ -147,10 +147,11 @@ end
 TestRunner:test("a built-in's setting changed and set back leaves nothing stored, whatever was picked between", function()
     local w, tried = world(), 0
     for _idx, id in ipairs({ "explain", "translate", "fact_check", "suggest_from_library", "xray", "read_as_text" }) do
-        for _j, row in ipairs({ "model", "reasoning", "web", "behavior", "domain", "background", "language", "window", "book_text" }) do
+        -- (The book's text asks for a place in the prompt first: below)
+        for _j, row in ipairs({ "model", "reasoning", "web", "behavior", "domain", "background", "language", "spoiler", "window", "around" }) do
             w:reset()
             w:open(id, "hold")
-            if w:row(row) then
+            if w:row(row) and not (row == "around" and id == "translate") then
                 w:act("row:" .. row)
                 local was, others = assert(w:picked(), id .. ", " .. row .. ": one of them is picked"), {}
                 for _k, b in ipairs(Walk.buttons(w:top())) do
@@ -187,29 +188,33 @@ end)
 -- ------------------------------------------------------------------ which rows
 TestRunner:test("the rows go by what an action works on, the same for a built-in and one of the reader's own", function()
     local w = world()
-    local how = " answers model reasoning web behavior domain background language quick"
-    local of_text = " may_use book_info book_text highlights annotations notebook"
+    local how = " answers model reasoning web behavior domain background language spoiler quick"
+    local of_text = " may_use book_info around book_text highlights annotations notebook"
     local function rows(which)
         w:reset()
         return w:open(which, "hold"):ids()
     end
-    same(rows("explain"), "on prompt menus window" .. how .. of_text)
-    same(rows("Plain"), "on name description context prompt menus window" .. how .. of_text)
+    same(rows("explain"), "on prompt menus window" .. how .. of_text .. " attach")
+    same(rows("Plain"), "on name description context prompt menus window" .. how .. of_text .. " attach")
     same(rows("Old Thinking"), rows("Plain"))
     -- a temperature only where the reader gave one; what is ticked shows wherever the action works
-    same(rows("Margin Notes"), "on name description context prompt menus window" .. how .. " temperature length" .. of_text .. " library habits")
+    same(rows("Margin Notes"), "on name description context prompt menus window" .. how .. " temperature length" .. of_text .. " library habits attach")
     -- a book's: its text where the book is open when it runs, or where it may be
-    same(rows("Book Reads"), "on name description context prompt menus" .. how .. " may_use book_text highlights annotations notebook")
-    same(rows("recap"), "on prompt menus" .. how .. " may_use book_text highlights annotations notebook")
-    same(rows("xray"), "on prompt menus" .. how .. " length may_use book_text highlights annotations notebook")
-    same(rows("related_thinkers"), "on prompt menus" .. how .. " may_use highlights annotations notebook")
+    same(rows("Book Reads"), "on name description context prompt menus" .. how .. " may_use book_text highlights annotations notebook attach")
+    same(rows("recap"), "on prompt menus" .. how .. " may_use book_text highlights annotations notebook attach")
+    -- (an X-Ray keeps to the reader's place in a way of its own)
+    same(rows("xray"), "on prompt menus" .. how:gsub(" spoiler", "") .. " length may_use book_text highlights annotations notebook attach")
+    same(rows("related_thinkers"), "on prompt menus" .. how .. " may_use highlights annotations notebook attach")
+    -- one whose prompt has a place for what is saved with the book
+    same(rows("analyze_highlights"), "on prompt menus" .. how .. " may_use highlights annotations notebook saved attach")
+    -- no menu of its own to stand in, no words around it, nothing beside it
+    same(rows("read_as_text"), "on prompt window" .. how .. of_text:gsub(" around", ""))
     -- several books, or none
-    how = how:gsub(" background", "")
-    same(rows("compare_books"), "on prompt menus" .. how .. " may_use library")
-    same(rows("analyze_library"), "on prompt menus" .. how .. " may_use library habits")
-    same(rows("news_update"), "on prompt menus" .. how)
-    -- no menu of its own to stand in; no request of its own to set
-    same(rows("read_as_text"), ("on prompt window" .. how .. of_text):gsub("domain", "domain background", 1))
+    how = how:gsub(" background", ""):gsub(" spoiler", "")
+    same(rows("compare_books"), "on prompt menus" .. how .. " may_use library attach")
+    same(rows("analyze_library"), "on prompt menus" .. how .. " may_use library habits attach")
+    same(rows("news_update"), "on prompt menus" .. how .. " may_use attach")
+    -- no request of its own to set
     same(rows("image_gen"), "on prompt menus")
     same(rows("xray_lookup"), "on menus")
 end)
@@ -229,10 +234,13 @@ TestRunner:test("your habits come with your library: the row shows under it, and
     local w = world()
     w:open("compare_books")
     TestRunner:assertTrue(w:row("library").tick == false and w:row("habits") == nil)
-    w:act("row:library")
+    w:go("row:library", "tap:Add it")
     TestRunner:assertTrue(w:row("library").tick and w:row("habits").tick == false)
-    w:go("row:habits", "row:library")
-    same(table.concat(w:storedDiff(), "; "), "", "both off again: nothing is stored")
+    w:act("row:habits")
+    TestRunner:assertTrue(ui:top().text:find("Add {deep_reads_section}, {recently_finished_section}, {stalled_section}, "
+        .. "{briefly_started_section} at its end?", 1, true) ~= nil, ui:top().text)
+    w:go("tap:Add it", "row:library")
+    TestRunner:assertTrue(not w:row("library").tick and not w:row("habits").tick)
     w:open("analyze_library"):act("row:library")
     local stored = w.data.builtin_action_overrides["library:analyze_library"]
     TestRunner:assertTrue(stored.use_library == false and stored.use_advanced_stats == false, "off where it ships on")
@@ -241,7 +249,7 @@ end)
 
 TestRunner:test("notes come with the passages they are about: that tick is held while the notes are on", function()
     local w = world()
-    w:open("Plain"):act("row:annotations")
+    w:open("Plain"):go("row:annotations", "tap:Add it")
     TestRunner:assertTrue(w:row("highlights").tick and w:row("annotations").tick)
     w:act("row:highlights")
     TestRunner:assertTrue(w:row("highlights").tick, "a tap says why and changes nothing")
@@ -249,7 +257,246 @@ TestRunner:test("notes come with the passages they are about: that tick is held 
     w:act("row:annotations")
     TestRunner:assertTrue(w:row("highlights").tick and not w:row("annotations").tick, "the passages stay by themselves")
     w:act("row:highlights")
-    same(table.concat(w:storedDiff(), "; "), "")
+    same(table.concat(w:storedDiff(), "; "):gsub("^[%d.]*", ""), "prompt: Hm {highlighted_text}. -> Hm {highlighted_text}.\n\n{annotations_section}")
+end)
+
+-- A tick the prompt has no place for sent nothing, behind a grey "not in its
+-- prompt" (B577): the place is offered with the tick
+TestRunner:test("a tick for what the prompt has no place for: the place is offered first, and nothing is done without a yes", function()
+    local w = world()
+    w:open("Plain"):act("row:notebook")
+    same(ui:top().text, "Your notebook: the prompt has no place for this yet, so it would not be sent.\n\nAdd {notebook_section} at its end?")
+    w:act("tap:Cancel")
+    TestRunner:assertTrue(w:atPage() and not w:row("notebook").tick and #w:storedDiff() == 0, "Cancel leaves all as it was")
+    w:go("row:notebook", "tap:Add it")
+    TestRunner:assertTrue(w:row("notebook").tick and w:value("notebook") == nil, "ticked, and nothing more to say")
+    same(w:value("prompt"), "Hm {highlighted_text}. {notebook_section}")
+    -- with its place there the tick is a tick
+    w:go("row:notebook", "row:notebook")
+    TestRunner:assertTrue(w:atPage() and w:row("notebook").tick)
+    -- a built-in's prompt is the reader's from then on, and the question says so
+    w:open("explain"):act("row:highlights")
+    TestRunner:assertTrue(ui:top().text:find("Add {highlights_section} at its end? The prompt is then one of your own.", 1, true) ~= nil, ui:top().text)
+    w:act("tap:Add it")
+    says(w, "prompt", "Yours", "in black")
+    w:act("row:notebook")
+    TestRunner:assertTrue(ui:top().text:find("one of your own", 1, true) == nil, "said once: it is theirs already")
+end)
+
+-- ------------------------------------------------------------------ the book's text
+local function storedOf(w, key)
+    local out = {}
+    for k, v in pairs(w.data.builtin_action_overrides[key] or {}) do
+        if k ~= "prompt" and k ~= "prompt_from" then out[#out + 1] = k .. "=" .. tostring(v) end
+    end
+    table.sort(out)
+    return table.concat(out, " ")
+end
+
+TestRunner:test("the book's text, for an action that ships without it: a place in the prompt first, then yes or a pick each time", function()
+    local w = world()
+    w:open("explain"):act("row:book_text")
+    same(ui:top().title, "Explain: may it use the book's text?\nYou pick each time: a popup asks what of the text it takes, and how.")
+    same(w:rows(), "● No | ○ Yes | ○ You pick each time | Cancel")
+    w:act("tap:Yes")
+    same(ui:top().text, "The book's text: the prompt has no place for this yet, so it would not be sent.\n\n"
+        .. "Add {document_context_section} at its end? The prompt is then one of your own.")
+    w:act("tap:Cancel")
+    same(w:rows(), "● No | ○ Yes | ○ You pick each time | Cancel", "back where it was asked")
+    TestRunner:assertTrue(#w:storedDiff() == 0)
+    w:go("tap:Yes", "tap:Add it")
+    same(w:value("book_text"), "Yes")
+    says(w, "prompt", "Yours", "in black")
+    same(storedOf(w, "highlight:explain"), "use_book_text=true")
+    TestRunner:assertTrue(w.data.builtin_action_overrides["highlight:explain"].prompt:find("\n\n{document_context_section}$") ~= nil)
+    -- the place takes whatever is picked: no more question
+    w:go("row:book_text", "tap:You pick each time")
+    same(w:value("book_text"), "Ask every time")
+    same(storedOf(w, "highlight:explain"), "smart_retrieval=true source_selection=true use_book_text=true use_summary_cache=true")
+    local explain = w:action("explain", "hold")
+    TestRunner:assertTrue(w.Service.picksSource(explain) and w.Service.offersBookSearch(explain), "a tap on it asks, the search among the picks")
+    -- what a tap takes without asking stands under the pick
+    w:act("row:book_text")
+    same(w:rows(), "○ No (as shipped) | ○ Yes | ● You pick each time | Source: Ask every time ▾ | Cancel")
+    w:act("tap:No")
+    same(w:value("book_text"), "No, but its prompt asks for it")
+    same(storedOf(w, "highlight:explain"), "", "the text's switches are gone, the prompt stays theirs")
+end)
+
+TestRunner:test("the book's text, for an action that ships with its popup: no leaves nothing of it, and back is as shipped", function()
+    local w = world()
+    w:open("explain_in_context"):act("row:book_text")
+    same(w:rows(), "○ No | ○ Yes | ● You pick each time | Source: Ask every time ▾ | Cancel")
+    w:act("tap:No")
+    same(w:value("book_text"), "No, but its prompt asks for it")
+    same(storedOf(w, "highlight:explain_in_context"),
+        "smart_retrieval=false source_selection=false use_book_text=false use_summary_cache=false")
+    local action = w:action("explain_in_context", "hold")
+    TestRunner:assertTrue(not w.Service.picksSource(action), "a tap asks nothing: it runs without the text")
+    w:go("row:book_text", "tap:You pick each time (as shipped)")
+    same(#w:storedDiff(), 0, "as shipped again")
+    w:go("row:book_text", "tap:Yes")
+    same(storedOf(w, "highlight:explain_in_context"), "smart_retrieval=false source_selection=false use_summary_cache=false")
+    same(w:value("book_text"), "Yes")
+    -- one whose answer is saved picks the part of the book in the popup: it keeps that
+    w:open("key_arguments"):act("row:book_text")
+    same(w:rows(), "○ No | ● You pick each time | Cancel")
+    w:act("tap:No")
+    same(storedOf(w, "book:key_arguments"), "use_book_text=false use_summary_cache=false")
+    TestRunner:assertTrue(w.Service.picksSource(w:action("key_arguments", "hold")), "the part is still picked there")
+    w:go("row:book_text", "tap:You pick each time")
+    same(#w:storedDiff(), 0)
+end)
+
+TestRunner:test("the book's text, for an action made from it: said, not asked; a copy can do without", function()
+    local w = world()
+    w:open("summarize_full_document"):act("row:book_text")
+    same(w.said[#w.said]:match("text = (.*)$"), "Document Summary is made from the book's text and cannot do without it.")
+    TestRunner:assertTrue(w:atPage() and #w:storedDiff() == 0)
+    w:go("menu", "tap:Duplicate", "row:book_text")
+    local copy = w.data.custom_actions[#w.data.custom_actions]
+    same(copy.requires[1], "book_text", "a copy starts with all of it")
+    w:act("tap:No")
+    same(copy.id, w.data.custom_actions[#w.data.custom_actions].id)
+    same(w.data.custom_actions[#w.data.custom_actions].requires, nil, "and is not refused for what it no longer takes")
+    -- switched off by a release that offered it: it can be given back
+    local off = Walk.new(ui, { overrides = { ["book:summarize_full_document"] = { use_book_text = false } } })
+    off:open("summarize_full_document"):go("row:book_text", "tap:You pick each time")
+    same(off.data.builtin_action_overrides["book:summarize_full_document"], nil)
+end)
+
+TestRunner:test("a pick each time with a place for the text alone: the popup's other picks are offered, the prompt is the reader's to keep", function()
+    local w = world()
+    w:open("Book Reads"):go("row:book_text", "tap:You pick each time")
+    same(ui:top().title, "The popup can also offer a search of the text or a saved summary, once the prompt has "
+        .. "{document_context_section} in the place of {book_text_section}.")
+    w:act("tap:Cancel")
+    same(w:rows(), "○ No | ● Yes | ○ You pick each time | Cancel")
+    w:go("tap:You pick each time", "tap:Leave the prompt as it is")
+    local record = w.data.custom_actions[2]
+    TestRunner:assertTrue(record.source_selection and record.prompt == "About {title}. {book_text_section}")
+    same(w:value("book_text"), "Ask every time")
+    w:go("row:book_text", "tap:Yes", "row:book_text", "tap:You pick each time", "tap:Change the prompt")
+    record = w.data.custom_actions[2]
+    TestRunner:assertTrue(record.source_selection and record.use_summary_cache and record.smart_retrieval == nil,
+        "a run on the book itself has no search")
+    same(record.prompt, "About {title}. {document_context_section}")
+    -- taken out of the prompt later, the row says so
+    w:go("row:prompt", "type:About {title}.", "tap:Save")
+    says(w, "book_text", "not in its prompt", "in grey")
+end)
+
+-- ------------------------------------------------------------------ the rows beside it
+TestRunner:test("Text around the selection: the setting, always or never, and what the setting comes to for this action", function()
+    local w = world()
+    w:open("explain")
+    says(w, "around", "Your setting", "in grey")
+    w:act("row:around")
+    same(ui:top().title, "Text around the selection for Explain\n"
+        .. "Your setting: the button in the window, then this book's, then the one for all books.")
+    same(w:rows(), "● Your setting (Sentence) | ○ Always | ○ Never | Cancel")
+    w:act("tap:Never")
+    says(w, "around", "Never", "in black")
+    same(storedOf(w, "highlight:explain"), "use_surrounding_context=false")
+    same(w.Actions.effectiveSurroundingContextMode(w:action("explain", "hold"), {}, "sentence"), nil, "a request takes none")
+    -- beside the book's text it stays out by itself, unless the reader wants it
+    w:open("explain_in_context"):act("row:around")
+    same(w:rows(), "● Your setting (not beside the book's text) | ○ Always | ○ Never | Cancel")
+    w:act("tap:Always")
+    same(w.Actions.effectiveSurroundingContextMode(w:action("explain_in_context", "hold"), {}, "sentence"), "sentence")
+    -- a prompt that names it is reason enough
+    w:open("Plain"):go("row:prompt", "type:Hm {highlighted_text} in {surrounding_context_section}", "tap:Save")
+    says(w, "around", "Always", "in black")
+    w:act("row:around")
+    same(w:rows(), "● Always | ○ Never | Cancel")
+    w:act("tap:Never")
+    says(w, "around", "Never, but its prompt asks for it", "in black")
+    w:go("row:around", "tap:Always")
+    local function kept() return w.data.custom_actions[#w.data.custom_actions].use_surrounding_context end
+    same(kept(), nil, "nothing is stored for what the prompt says")
+    w:go("row:prompt", "type:Hm {highlighted_text}", "tap:Save")
+    says(w, "around", "Your setting", "in grey")
+    -- (what an earlier version stored for the placeholder goes with it; Always without one stays)
+    w:go("row:around", "tap:Always", "row:prompt", "type:Hm {highlighted_text}!", "tap:Save")
+    same(kept(), true)
+    w:go("row:prompt", "type:Hm {surrounding_context}", "tap:Save", "row:prompt", "type:Hm {highlighted_text}", "tap:Save")
+    same(kept(), nil)
+    -- a Never of theirs gives way to a place they write
+    w:go("row:around", "tap:Never", "row:prompt", "type:Hm {surrounding_context_section}", "tap:Save")
+    says(w, "around", "Always", "in black")
+    TestRunner:assertTrue(w.said[#w.said]:find("Switched on, since the prompt asks for it: Text around the selection.", 1, true) ~= nil, w.said[#w.said])
+end)
+
+TestRunner:test("Text around the selection: a translation and a looked-up word have their own setting, and the row leads there", function()
+    local w = world()
+    for _idx, case in ipairs({ { "translate", "Translate", "translate_settings" }, { "dictionary", "Dictionary", "dictionary_settings" } }) do
+        w:open(case[1], "hold")
+        says(w, "around", "as " .. case[2] .. " Settings say", "in grey")
+        w:act("row:around")
+        same(w.said[#w.said], "the panel of " .. case[3] .. " opens")
+    end
+    -- on Never the text around what is tapped goes nowhere, whatever the action says
+    local never = Walk.new(ui, { features = { enable_nearby_text = "never" },
+        custom = { { text = "Mine", context = "highlight", prompt = "x", use_surrounding_context = true, enabled = true } } })
+    local kinds = require("koassistant.request.privacy_gates").summary({ features = never.data.features })
+    if kinds.nearby_text.state == "never" then
+        never:open("Mine")
+        says(never, "around", "Never, in Privacy & Data", "in grey")
+    end
+end)
+
+TestRunner:test("Spoiler Protection: the setting's line, or what the prompt says", function()
+    local w = world()
+    w:open("explain")
+    says(w, "spoiler", "Your setting", "in grey")
+    w:act("row:spoiler")
+    same(w:rows(), "● Your setting (on now) | ○ As the prompt says | Cancel")
+    w:act("tap:As the prompt says")
+    same(storedOf(w, "highlight:explain"), "skip_spoiler=true")
+    TestRunner:assertTrue(w:action("explain", "hold").skip_spoiler)
+    w:go("row:spoiler", "tap:Your setting")
+    same(#w:storedDiff(), 0)
+    -- what ships with rules of its own for it can be given the setting's line
+    w:open("key_arguments")
+    says(w, "spoiler", "As the prompt says", "in black")
+    w:go("row:spoiler", "tap:Your setting")
+    same(storedOf(w, "book:key_arguments"), "skip_spoiler=false")
+    TestRunner:assertTrue(not w:action("key_arguments", "hold").skip_spoiler)
+end)
+
+TestRunner:test("Saved results: one tick for those the prompt has a place for, by the names of the actions that make them", function()
+    local w = world()
+    w:open("analyze_highlights")
+    TestRunner:assertTrue(w:row("saved").tick)
+    same(w:value("saved"), "Document Summary")
+    w:act("row:saved")
+    same(storedOf(w, "book:analyze_highlights"), "use_summary_cache=false")
+    w:act("row:saved")
+    same(#w:storedDiff(), 0)
+    -- one of the reader's own: written into the prompt it goes along (it stayed empty)
+    w:open("Plain"):go("row:prompt", "type:Who is {highlighted_text}? {xray_cache_section}{analyze_cache_section}", "tap:Save")
+    TestRunner:assertTrue(w.said[#w.said]:find("Switched on, since the prompt asks for it: Saved results.", 1, true) ~= nil, w.said[#w.said])
+    TestRunner:assertTrue(w:row("saved").tick)
+    same(w:value("saved"), "X-Ray, Document Analysis")
+    local record = w.data.custom_actions[#w.data.custom_actions]
+    TestRunner:assertTrue(record.use_xray_cache and record.use_analyze_cache and not record.use_book_text and not record.use_highlights,
+        "and nothing else is switched on for it")
+    w:go("row:prompt", "type:Who is {highlighted_text}?", "tap:Save")
+    record = w.data.custom_actions[#w.data.custom_actions]
+    TestRunner:assertTrue(w:row("saved") == nil and record.use_xray_cache == nil and record.use_analyze_cache == nil, "gone with its place")
+end)
+
+TestRunner:test("What you attach: whether it goes along, and why not", function()
+    local w = world()
+    for _idx, case in ipairs({ { "explain", "goes along", "goes along with this action" },
+            { "recap", "stays out", "kept with the book" }, { "translate", "stays out", "a dictionary or translate window" },
+            { "news_update", "goes along", "goes along with this action" } }) do
+        w:open(case[1], "hold")
+        same(w:value("attach"), case[2], case[1])
+        same(w:value("attach") == "stays out", require("koassistant.request.attachments").skippedBy(w:action(case[1], "hold")), "as a request does")
+        w:act("row:attach")
+        TestRunner:assertTrue(w.said[#w.said]:find(case[3], 1, true) ~= nil, w.said[#w.said])
+    end
 end)
 
 -- ------------------------------------------------------------------ the menus
@@ -422,14 +669,14 @@ TestRunner:test("a placeholder put into the prompt goes in at the cursor and tic
     same(put, "{annotations_section}")
     w:act("tap:Save")
     TestRunner:assertTrue(w:row("annotations").tick and w:row("highlights").tick, "ticked")
-    TestRunner:assertTrue(w.said[#w.said]:find("Ticked, since the prompt asks for it: Your highlights, Your notes.", 1, true) ~= nil, w.said[#w.said])
+    TestRunner:assertTrue(w.said[#w.said]:find("Switched on, since the prompt asks for it: Your highlights, Your notes.", 1, true) ~= nil, w.said[#w.said])
     -- taken off again it stays off, and the row says that the prompt misses it
     w:act("row:annotations")
     same(w:value("annotations"), "its prompt asks for it")
     w:go("row:prompt", "type:Hm {highlighted_text}. {annotations_section} Now.", "tap:Save")
     TestRunner:assertTrue(not w:row("annotations").tick, "a prompt that asked for it before ticks nothing")
-    -- a tick the prompt has no use for says that too
-    w:go("row:notebook")
+    -- a tick whose place is taken out of the prompt says that too
+    w:go("row:notebook", "tap:Add it", "row:prompt", "type:Hm {highlighted_text}.", "tap:Save")
     says(w, "notebook", "not in its prompt", "in grey")
 end)
 
@@ -576,7 +823,7 @@ TestRunner:test("what a prompt of theirs asks for is ticked, and what it has no 
     TestRunner:assertTrue(not w:row("notebook").tick, "Explain takes no notebook")
     w:go("row:prompt", "type:{highlighted_text}: what do my notes say? {notebook_section}", "tap:Save")
     TestRunner:assertTrue(w:row("notebook").tick, "ticked, or the place would stay empty")
-    TestRunner:assertTrue(w.said[#w.said]:find("Ticked, since the prompt asks for it: Your notebook.", 1, true) ~= nil, w.said[#w.said])
+    TestRunner:assertTrue(w.said[#w.said]:find("Switched on, since the prompt asks for it: Your notebook.", 1, true) ~= nil, w.said[#w.said])
     w:open("recap")
     TestRunner:assertTrue(w:row("highlights").tick and w:value("highlights") == nil, "as it ships it has a place for them")
     w:go("row:prompt", "type:Where did I stop in {title}? {book_text_section}", "tap:Save")

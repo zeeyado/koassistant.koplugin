@@ -10091,8 +10091,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- or source_selection actions without sections (grayed scope teaches the concept)
   local show_scope = require("koassistant.request.context_extractor").hasParts(self.ui)
       and (section_prefix or opts.for_highlight or action.source_selection)
-  -- Must be boolean (not nil) — nil won't override CheckButton's default enabled=true
+  -- A section can be picked where its answer has a place of its own, or where no
+  -- answer is saved at all. Must be boolean (not nil) — nil won't override
+  -- CheckButton's default enabled=true
   local scope_sections_enabled = section_prefix ~= nil or opts.for_highlight == true
+      or not action.use_response_caching
   -- Whether a run on the whole work saves its answer with the book (one on a
   -- part of it does where the action has a section prefix): such a run can
   -- start behind the page (B930)
@@ -10125,6 +10128,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     text_extraction_enabled = state ~= "never"
     if state == "never" then text_never_layer = layer end
   end
+  -- What the action itself can take: its own switches, and what its prompt has a
+  -- place for (a text picked for a prompt without one went nowhere). A summary is
+  -- made of the text by its own action, so that one asks the privacy setting alone
+  local takes = require("koassistant.prompts.action_service").textSources(action)
+  takes.off = action.use_book_text ~= true and _("off for this action") or _("not in its prompt")
 
   -- Check if action requires book_text (constrains source to text extraction only)
   local requires_book_text = false
@@ -10260,7 +10268,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
         -- asked Dialogs.defaultSource, the one rule for every door (the Quick
         -- preset leaves the text picked; the row stays selectable)
         or (smart_row_shown and smart_eligible and opts.search_default == true and "smart_retrieval")
-        or (text_extraction_enabled and "full_text" or "ai_knowledge"),
+        or (text_extraction_enabled and takes.text and "full_text" or "ai_knowledge"),
     section_entry = nil,
     section_label = nil,
   }
@@ -10385,12 +10393,31 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       end,
     }
 
+    -- The source where neither a summary nor the search is the pick
+    local function textOrKnowledge()
+      state.source = text_extraction_enabled and takes.text and "full_text" or "ai_knowledge"
+    end
     -- The source after a pick of a part no summary covers: the search stays
     -- when it was the pick (it reads that part alone, B148), else the text
     local function textOrSearch()
-      if state.source ~= "smart_retrieval" then
-        state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+      if state.source ~= "smart_retrieval" then textOrKnowledge() end
+    end
+    -- After a pick of a section: one that has a summary of its own uses it
+    local function sourceForSection()
+      if state.source == "section_summary" then
+        local _has, _ts, is_sec = getSummaryAvailable()
+        if is_sec then state.source = "summary" end
+      elseif state.source == "summary" and not getSummaryAvailable() then
+        textOrKnowledge()
       end
+    end
+    -- A picked section by name: its title, else the page it starts on
+    local function sectionLabel(entry)
+      if entry.title and entry.title ~= "" then return entry.title end
+      local vis_sp = self_ref.ui.document.getPageNumberInFlow
+          and self_ref.ui.document:getPageNumberInFlow(entry.start_page)
+          or entry.start_page
+      return T(_("Page %1"), vis_sp)
     end
 
     -- Helper: section label
@@ -10424,10 +10451,11 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       -- Without a table of contents a section is picked by its pages, which say something to
       -- the AI only with their text. (false, not nil: the callback's `== false` guard)
       local pick_section_enabled = scope_sections_enabled
-          and (toc_available or text_extraction_enabled) and true or false
+          and (toc_available or text_extraction_enabled and (takes.text or takes.search)) and true or false
       local pick_section_text = _("Pick section…")
       if scope_sections_enabled and not pick_section_enabled then
-        pick_section_text = pick_section_text .. "  (" .. _("needs book text, set to Never") .. ")"
+        pick_section_text = pick_section_text .. "  ("
+            .. (text_extraction_enabled and _("needs the book's text") or _("needs book text, set to Never")) .. ")"
       end
       -- With read-so-far or chapter presets present, stack the choices vertically; otherwise
       -- keep the original two-column row (no layout churn for actions without new options).
@@ -10499,13 +10527,13 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             state.section_label = nil
             if state.source == "section_summary" then
               -- "section_summary" not valid for full scope — try "summary" if action supports it
-              if action.use_summary_cache == true and (getSummaryAvailable() or text_extraction_enabled) then
+              if takes.summary and (getSummaryAvailable() or text_extraction_enabled) then
                 state.source = "summary"
               else
-                state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+                textOrKnowledge()
               end
             elseif state.source == "summary" and not getSummaryAvailable() then
-              state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+              textOrKnowledge()
             end
             buildAndShow()
           elseif btn_entry.provider == "read_so_far" then
@@ -10533,13 +10561,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               ends_at = chapter.presets.chapter.ends_at,
             }
             state.section_label = chapter.info.title
-            if state.source == "section_summary" then
-              -- Check if the chapter already has a summary (mirrors the section pick)
-              local _has, _ts, is_sec = getSummaryAvailable()
-              if is_sec then state.source = "summary" end
-            elseif state.source == "summary" and not getSummaryAvailable() then
-              state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
-            end
+            sourceForSection()
             buildAndShow()
           elseif btn_entry.provider == "chapter_so_far" then
             if state.scope == "chapter_so_far" then return end
@@ -10549,7 +10571,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             state.section_label = nil
             -- Extracted text or AI knowledge only (a summary can't be bounded to a mid-chapter
             -- position).
-            state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
+            textOrKnowledge()
             buildAndShow()
           elseif btn_entry.provider == "from_section" then
             UIManager:close(current_dialog)
@@ -10567,15 +10589,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                 else
                   state.scope = "from_section"
                   state.section_entry = entry
-                  local picked_label = entry.title or ""
-                  if picked_label == "" then
-                    -- Untitled TOC entry: mirror the picker's own display fallback
-                    local vis_sp = self_ref.ui.document.getPageNumberInFlow
-                        and self_ref.ui.document:getPageNumberInFlow(entry.start_page)
-                        or entry.start_page
-                    picked_label = T(_("Page %1"), vis_sp)
-                  end
-                  state.section_label = picked_label
+                  state.section_label = sectionLabel(entry)
                   textOrSearch()
                 end
                 buildAndShow()
@@ -10586,16 +10600,6 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             -- section. A span touching unread text gets the C3 consent confirm (the old
             -- policy refused it outright; explicit scope selection is consent now).
             UIManager:close(current_dialog)
-            local function rangeSectionLabel(entry)
-              local lbl = entry.title or ""
-              if lbl == "" then
-                local vis_sp = self_ref.ui.document.getPageNumberInFlow
-                    and self_ref.ui.document:getPageNumberInFlow(entry.start_page)
-                    or entry.start_page
-                lbl = T(_("Page %1"), vis_sp)
-              end
-              return lbl
-            end
             self_ref:_showSectionPicker(action, {
               title = _("Range start: which section?"),
               on_cancel = function() buildAndShow() end,
@@ -10613,7 +10617,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
                       buildAndShow()
                       return
                     end
-                    span.title = rangeSectionLabel(start_entry) .. " – " .. rangeSectionLabel(end_entry)
+                    span.title = sectionLabel(start_entry) .. " – " .. sectionLabel(end_entry)
                     state.scope = "range"
                     state.section_entry = span
                     state.section_label = span.title
@@ -10627,42 +10631,28 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
             })
           elseif btn_entry.provider == "section" then
             UIManager:close(current_dialog)
+            -- A name is asked for where the answer is saved under it
+            local named = section_prefix and not opts.for_highlight
             self_ref:_showSectionPicker(action, {
               title = T(_("Select Section for %1"), action_name),
-              ok_text = opts.for_highlight and _("OK") or nil,
+              ok_text = not named and _("OK") or nil,
               on_cancel = function() buildAndShow() end,
               on_select = function(entry)
-                if opts.for_highlight then
-                  -- Highlight scope: no naming needed, just set the section
+                local function picked(label, picked_entry)
                   state.scope = "section"
-                  state.section_entry = entry
-                  state.section_label = entry.title or ""
-                  if state.source == "section_summary" then
-                    -- Check if new section already has a summary
-                    local _has, _ts, is_sec = getSummaryAvailable()
-                    if is_sec then state.source = "summary" end
-                  elseif state.source == "summary" and not getSummaryAvailable() then
-                    state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
-                  end
+                  state.section_entry = picked_entry
+                  state.section_label = label
+                  sourceForSection()
                   buildAndShow()
-                else
-                  -- Book scope: name the section now (shows in popup before Run)
+                end
+                if named then
+                  -- (named now: the name shows in the popup before Run)
                   self_ref:_showSectionNameInput(action, action_id, entry, {
                     on_cancel = function() buildAndShow() end,
-                    on_confirm = function(label, named)
-                      state.scope = "section"
-                      state.section_entry = named
-                      state.section_label = label
-                      if state.source == "section_summary" then
-                        -- Check if new section already has a summary
-                        local _has, _ts, is_sec = getSummaryAvailable()
-                        if is_sec then state.source = "summary" end
-                      elseif state.source == "summary" and not getSummaryAvailable() then
-                        state.source = text_extraction_enabled and "full_text" or "ai_knowledge"
-                      end
-                      buildAndShow()
-                    end,
+                    on_confirm = picked,
                   })
+                else
+                  picked(opts.for_highlight and (entry.title or "") or sectionLabel(entry), entry)
                 end
               end,
             })
@@ -10716,16 +10706,19 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
     addLabel(_("Source"))
 
     -- Build source radio buttons dynamically (section scope may add extra summary rows)
-    local extract_text = text_extraction_enabled
-        and _("Send the text")
-        or (_("Send the text") .. "  (" .. (text_never_layer == "book"
-            and _("set to Never for this book") or _("set to Never in Settings → Privacy & Data")) .. ")")
-    local supports_summary = action.use_summary_cache == true
+    local extract_text = _("Send the text")
+    if not text_extraction_enabled then
+      extract_text = extract_text .. "  (" .. (text_never_layer == "book"
+          and _("set to Never for this book") or _("set to Never in Settings → Privacy & Data")) .. ")"
+    elseif not takes.text then
+      extract_text = extract_text .. "  (" .. takes.off .. ")"
+    end
     local source_radio_buttons = {}
 
     -- Row 1: Send the text (always present)
     table.insert(source_radio_buttons, {
-      { text = extract_text, provider = "full_text", checked = state.source == "full_text", enabled = text_extraction_enabled },
+      { text = extract_text, provider = "full_text", checked = state.source == "full_text",
+        enabled = text_extraction_enabled and takes.text },
     })
 
     -- Summary row(s): varies by scope and availability. An action that can't use a
@@ -10734,7 +10727,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       table.insert(source_radio_buttons, {
         { text = _("Use summary") .. "  (" .. _("this action needs the text") .. ")", provider = "summary", checked = false, enabled = false },
       })
-    elseif not supports_summary then
+    elseif not takes.summary then
       table.insert(source_radio_buttons, {
         { text = _("Use summary") .. "  (" .. _("not available for this action") .. ")", provider = "summary", checked = false, enabled = false },
       })
@@ -18794,7 +18787,8 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
   -- Run option (B345): rides every run this entry starts right away (Update,
   -- Redo, New, Create); the popups on the way are the usual ones
   local rv_opts = run_variant and { run_variant = run_variant } or nil
-  if run_variant and run_label and (action.use_response_caching or action.source_selection) then
+  local picks_source = require("koassistant.prompts.action_service").picksSource(action)
+  if run_variant and run_label and (action.use_response_caching or picks_source) then
     UIManager:show(Notification:new{ text = T(_("Runs once with %1"), run_label), timeout = 3 })
   end
 
@@ -19036,8 +19030,8 @@ function AskGPT:executeBookLevelAction(action_id, run_variant, run_label, popup)
     return
   end
 
-  -- Unified popup for source_selection actions (scope + source in one dialog)
-  if action.source_selection then
+  -- Unified popup (scope + source in one dialog), where there is something to pick
+  if picks_source then
     local self_ref = self
     self:_showUnifiedActionPopup(action, action_id, {
       run_variant = run_variant,

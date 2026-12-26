@@ -149,10 +149,15 @@ goTo("notebook")
 local at = p.page
 S.check(at > 1, "Your notebook is on page " .. at)
 tapRow("notebook")
-S.check(p.page == at and row("notebook").text == "⚙ ☑ Your notebook" or row("notebook").text == "☑ ⚙ Your notebook",
-    "a tick turns on the page it is on: " .. row("notebook").text)
+S.check(S.top().ok_callback ~= nil, "a tick for what the prompt has no place for asks first: " .. tostring(S.top().text))
+S.shot("no_place")
+UIManager:close(S.top())
+S.settle()
+S.check(row("notebook").text == "☐ Your notebook", "and nothing is ticked without a yes: " .. row("notebook").text)
+tapRow("book_info")
+S.check(p.page == at and row("book_info").text == "☐ ⚙ Title and author", "a tick turns on the page it is on: " .. row("book_info").text)
 S.shot("second")
-tapRow("notebook")
+tapRow("book_info")
 
 -- A turned screen, as KOReader tells it on Android
 local function turn(mode)
@@ -204,6 +209,17 @@ S.shot("own")
 whole("a very long name")
 S.check(row("prompt") ~= nil and row("name") ~= nil and row("context") ~= nil, "with its name, what it works on and its prompt")
 close()
+
+-- Pages with rows the others do not have
+for _idx, id in ipairs({ "explain_in_context", "translate", "dictionary", "analyze_highlights", "analyze_library", "xray" }) do
+    list:onMenuHold(listed(id))
+    S.settle()
+    page():onGotoPage(page().page_num)
+    UIManager:forceRePaint()
+    S.shot("page_" .. id)
+    whole(page().title)
+    close()
+end
 
 -- The buttons have pages too; the pictures' says a lot under its title
 list:onMenuHold(listed("image_gen"))

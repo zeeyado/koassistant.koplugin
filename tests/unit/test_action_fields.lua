@@ -64,7 +64,7 @@ local OTHER = {
     domain = { "philosophy" }, provider = { "openai" }, model = { "gpt-5.5" }, model_tier = { "fastest" },
     temperature = { 0, 1.4 }, reasoning_config = { "off", { anthropic = { effort = "high" } }, { deepseek = false } },
     extended_thinking = { "on", "off" }, thinking_budget = { 8000 },
-    skip_background = { true, false }, enable_web_search = { true, false },
+    skip_background = { true, false }, enable_web_search = { true, false }, use_surrounding_context = { true, false },
 }
 -- The fields an editor can change in a built-in
 local function editable()
@@ -157,15 +157,42 @@ end)
 TestRunner:test("merge: a state that remembers nothing still keeps what no editor knows", function()
     local stored = fullAction()
     stored.id = nil
-    local state = { text = "Margin Notes", prompt = stored.prompt, context = "highlight", temperature = 0.9 }
+    local state = { text = "Margin Notes", prompt = stored.prompt, context = "highlight", temperature = 0.9, use_book_text = true }
     local out = ActionFields.merge(stored, state)
-    TestRunner:assertEqual(out.skip_spoiler, true, "the spoiler setting stays")
-    TestRunner:assertEqual(out.use_surrounding_context, false, "the surrounding-text setting stays, false included")
+    TestRunner:assertEqual(out.blocked_hint, "Needs the book's text", "what a refusal says stays")
     TestRunner:assertEqual(out.requires[1], "book_text", "requires stays")
     TestRunner:assertEqual(out.api_params.max_tokens, 1234, "max_tokens stays beside a new temperature")
     TestRunner:assertEqual(out.api_params.temperature, 0.9, "the temperature is the state's")
     TestRunner:assertEqual(out.domain, nil, "a field the state holds as nil is written as nil (no memory, no guess)")
     TestRunner:assertEqual(stored.api_params.temperature, 0.3, "the stored record's own table is not written to")
+end)
+
+-- A copy keeps the built-in's list of what it cannot do without. With the text
+-- taken off by the reader the copy was refused, or asked for the whole text, for
+-- a kind it no longer took
+TestRunner:test("merge: an own action does not require what the reader took off it", function()
+    local function requires(list, fields)
+        local stored = { text = "Mine", context = "book", prompt = "x", requires = list }
+        for k in pairs(fields) do stored[k] = true end
+        local state, loaded = ActionFields.read(stored), ActionFields.read(stored)
+        return function(change)
+            change(state)
+            local out = ActionFields.merge(stored, state, loaded).requires
+            return out and table.concat(out, " ") or "nothing"
+        end
+    end
+    TestRunner:assertEqual(requires({ "book_text" }, { use_book_text = true })(function(s) s.temperature = 1 end), "book_text",
+        "another change leaves it")
+    TestRunner:assertEqual(requires({ "book_text" }, { use_book_text = true, source_selection = true })(function(s)
+        ActionFields.setBookText(s, "no", {})
+    end), "nothing", "the text is off")
+    local both = { use_highlights = true, use_annotations = true }
+    TestRunner:assertEqual(requires({ "highlights" }, both)(function(s) s.use_annotations = nil end), "highlights", "one of the two is enough")
+    TestRunner:assertEqual(requires({ "highlights", "library" }, both)(function(s)
+        s.use_annotations, s.use_highlights = nil, nil
+    end), "nothing")
+    TestRunner:assertEqual(requires({ "highlights", "library" }, { use_library = true })(function() end), "library")
+    TestRunner:assertEqual(requires({ "a_later_kind" }, {})(function() end), "a_later_kind", "what this version does not know stays")
 end)
 
 TestRunner:test("merge: an equal table is no change, a cleared temperature leaves max_tokens, one change is one change", function()
@@ -214,6 +241,10 @@ TestRunner:test("every setting of every built-in, set to every value and to noth
                 local state = ActionFields.read(shipped)
                 state[f.id] = deep(value)
                 local want = deep(state)
+                -- (the text switched off takes what goes with it along: bookText)
+                if f.id == "use_book_text" and value == nil and shipped.use_book_text then
+                    ActionFields.setBookText(want, "no", shipped)
+                end
                 local edits = ActionFields.edits(state, shipped)
                 local got = ActionFields.read(asLoaded(shipped, edits))
                 -- (a text of the reader's own replaces a shipped behavior: the
@@ -242,6 +273,7 @@ TestRunner:test("nothing over a shipped value is stored as a word of its own, ne
     TestRunner:assertEqual(edits.reasoning_config, "global")
     TestRunner:assertEqual(edits.enable_web_search, "global")
     TestRunner:assertEqual(edits.skip_background, "domain")
+    TestRunner:assertEqual(edits.use_surrounding_context, "global", "false would be Never")
     TestRunner:assertEqual(edits.use_library, false, "a switch the action ships on, turned off")
     TestRunner:assertEqual(edits.api_params, nil, "the edits are flat")
     TestRunner:assertTrue(edits.prompt == nil and edits.prompt_from == nil, "a prompt is never nothing")
@@ -281,6 +313,7 @@ local function withPrompt(id, text, more)
     local shipped = assert(Actions.getById(id), id)
     local state = ActionFields.read(shipped)
     state.prompt = text
+    ActionFields.followPrompt(state, ActionFields.promptText(shipped), shipped)
     for k, v in pairs(more or {}) do state[k] = v end
     return asLoaded(shipped, ActionFields.edits(state, shipped)), shipped
 end
@@ -375,6 +408,110 @@ TestRunner:test("the app's own line about spoilers comes back where the reader's
     end
     -- and a copy is as the action is
     TestRunner:assertEqual(ActionFields.copy(withPrompt("recap", MINE)).skip_spoiler, nil)
+    -- what follows from their text is no edit of theirs, and gives way to one
+    local recap = Actions.getById("recap")
+    local state = ActionFields.read(recap)
+    state.prompt = MINE
+    ActionFields.followPrompt(state, ActionFields.promptText(recap), recap)
+    TestRunner:assertEqual(ActionFields.edits(state, recap).skip_spoiler, nil, "nothing stored for it")
+    TestRunner:assertEqual(withPrompt("recap", MINE, { skip_spoiler = true }).skip_spoiler, true, "their own pick holds")
+    TestRunner:assertEqual(withPrompt("extract_insights", MINE, { skip_spoiler = false }).skip_spoiler, false, "either way")
+    -- and goes with the text it followed from
+    state.prompt = ActionFields.promptText(recap)
+    ActionFields.followPrompt(state, MINE, recap)
+    TestRunner:assertEqual(ActionFields.edits(state, recap), nil, "the original again: no edit at all")
+end)
+
+-- ------------------------------------------------------------------ the book's text
+TestRunner:test("the book's text: No, Yes and You pick, on built-ins and on the reader's own", function()
+    -- one about a passage that has the popup as it ships
+    local with = Actions.getById("explain_in_context")
+    local state = ActionFields.read(with)
+    TestRunner:assertEqual(ActionFields.bookText(state), "pick")
+    ActionFields.setBookText(state, "no", with)
+    TestRunner:assertEqual(ActionFields.bookText(state), "no")
+    TestRunner:assertTrue(not (state.source_selection or state.smart_retrieval or state.use_summary_cache), "nothing left to pick")
+    local now = asLoaded(with, ActionFields.edits(state, with))
+    TestRunner:assertEqual(ActionFields.bookText(ActionFields.read(now)), "no")
+    ActionFields.setBookText(state, "yes", with)
+    TestRunner:assertTrue(state.use_book_text and not state.source_selection and not state.smart_retrieval, "it goes along")
+    ActionFields.setBookText(state, "pick", with)
+    TestRunner:assertEqual(ActionFields.edits(state, with), nil, "back to what it ships with")
+    local connection = Actions.getById("thematic_connection")
+    state = ActionFields.read(connection)
+    ActionFields.setBookText(state, "yes", connection)
+    ActionFields.setBookText(state, "pick", connection)
+    TestRunner:assertEqual(state.smart_retrieval, nil, "one that ships without the search gets none")
+    -- one whose result is saved picks the part of the book in its popup
+    local saved = Actions.getById("key_arguments")
+    state = ActionFields.read(saved)
+    ActionFields.setBookText(state, "no", saved)
+    TestRunner:assertTrue(ActionFields.bookText(state) == "no" and state.source_selection == true and not state.use_summary_cache)
+    -- one without it, and the reader's own
+    for _idx, a in ipairs({ Actions.getById("explain"), { context = "highlight", prompt = "x" }, { context = "both", prompt = "x" },
+            { context = "highlight+general", prompt = "x" } }) do
+        state = ActionFields.read(a)
+        ActionFields.setBookText(state, "pick", a)
+        TestRunner:assertTrue(state.use_book_text and state.source_selection and state.use_summary_cache and state.smart_retrieval,
+            a.context .. ": the popup, with all it can offer")
+        ActionFields.setBookText(state, "no", a)
+        TestRunner:assertEqual(table.concat(diff(ActionFields.read(a), state), "; "), "", a.context .. ": and nothing of it")
+    end
+    local book = { context = "book", prompt = "x" }
+    state = ActionFields.read(book)
+    ActionFields.setBookText(state, "pick", book)
+    TestRunner:assertTrue(state.source_selection and not state.smart_retrieval, "a run on the book itself has no row for the search")
+    -- a summary the prompt itself asks for is not the popup's
+    state = ActionFields.read({ context = "book", prompt = "{summary_cache_section}", use_summary_cache = true })
+    ActionFields.setBookText(state, "no", state)
+    TestRunner:assertEqual(state.use_summary_cache, true)
+end)
+
+TestRunner:test("a No stored by a release with one box for the text is a whole one", function()
+    for _idx, id in ipairs({ "explain_in_context", "analyze_in_context", "thematic_connection" }) do
+        local now = asLoaded(Actions.getById(id), { use_book_text = false })
+        TestRunner:assertTrue(now.use_book_text == false and not now.source_selection and not now.smart_retrieval
+            and not now.use_summary_cache, id .. ": no popup that offers the text and sends none")
+    end
+    -- the X-Ray says why it cannot run by this value
+    TestRunner:assertEqual(asLoaded(Actions.getById("xray"), { use_book_text = false }).use_book_text, false)
+    TestRunner:assertEqual(asLoaded(Actions.getById("key_arguments"), { use_book_text = false }).source_selection, true)
+end)
+
+TestRunner:test("a new prompt: what it asks for may go along, and what nobody else speaks for goes with its placeholder", function()
+    local function follow(state, new, shipped)
+        local before = state.prompt
+        state.prompt = new
+        return table.concat(ActionFields.followPrompt(state, before, shipped), " ")
+    end
+    local own = { context = "book", prompt = "{title}" }
+    TestRunner:assertEqual(follow(own, "{title} {xray_cache_section} {page_text_section} {chapter_title} {reading_progress}"),
+        "use_page_text use_xray_cache use_reading_progress use_reading_stats", "a saved result brings no book text and no highlights along")
+    TestRunner:assertEqual(follow(own, "{title} {annotations_section}"), "use_highlights use_annotations", "notes come with their passages")
+    TestRunner:assertTrue(not (own.use_page_text or own.use_xray_cache or own.use_reading_progress or own.use_reading_stats), "gone again")
+    TestRunner:assertEqual(follow(own, "{title}"), "")
+    TestRunner:assertTrue(own.use_annotations and own.use_highlights, "a tick of the page is the reader's to take off")
+    TestRunner:assertEqual(follow(own, "{title} {document_context_section}"), "use_book_text")
+    own.use_book_text = nil
+    TestRunner:assertEqual(follow(own, "{author} {document_context_section}"), "", "what they took off stays off")
+    TestRunner:assertEqual(follow({ context = "library", prompt = "x" }, "{deep_reads_section}"), "use_advanced_stats use_library",
+        "the habits are read from the library's books")
+    -- the text around the selection has three values: a Never gives way
+    local passage = { context = "highlight", prompt = "x", use_surrounding_context = false }
+    TestRunner:assertEqual(follow(passage, "{surrounding_context_section}"), "use_surrounding_context")
+    TestRunner:assertEqual(passage.use_surrounding_context, nil)
+    TestRunner:assertEqual(follow({ context = "highlight", prompt = "x" }, "{surrounding_context_section}"), "", "nothing to say otherwise")
+    -- the popup keeps its summary whatever the prompt asks for
+    own = { context = "highlight", prompt = "{summary_cache_section} {document_context_section}" }
+    ActionFields.setBookText(own, "pick", own)
+    follow(own, "{document_context_section}")
+    TestRunner:assertEqual(own.use_summary_cache, true)
+    -- what a built-in ships with is more than its placeholder: a Recap knows how far it goes
+    local recap = Actions.getById("recap")
+    local state = ActionFields.read(recap)
+    follow(state, MINE, recap)
+    TestRunner:assertEqual(state.use_reading_progress, true)
+    TestRunner:assertEqual(ActionFields.edits(state, recap).use_reading_progress, nil)
 end)
 
 TestRunner:test("the last line, which names the answer's language, gives way to a text that names one", function()
@@ -427,7 +564,11 @@ TestRunner:test("a copy of any built-in has its settings, and nothing that belon
     TestRunner:assertEqual(copy.requires[1], "book_text")
     copy.requires[1] = "highlights"
     TestRunner:assertEqual(full.requires[1], "book_text", "tables of its own")
-    TestRunner:assertEqual(copy.use_surrounding_context, false, "what no editor shows goes along, false included")
+    TestRunner:assertEqual(copy.use_surrounding_context, false, "Never goes along as Never")
+    -- a copy of an action with the popup has the popup
+    local popup = ActionFields.copy(Actions.getById("explain_in_context"))
+    TestRunner:assertTrue(popup.source_selection and popup.smart_retrieval and popup.use_summary_cache and popup.use_book_text)
+    TestRunner:assertEqual(popup.use_response_caching, nil, "what saves its answer stays behind")
 end)
 
 -- ------------------------------------------------------------------ who takes an action as it ships

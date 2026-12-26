@@ -48,7 +48,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Quick answer default** | Follow global / On / Off | whether the Quick chip starts on for a new chat on this book, and whether actions that take the Quick preset (such as Explain) run quick when started directly; the chip wins once tapped |
 | **Highlight context** | Follow global / None / Sentence / Paragraph(s) / Characters | how much surrounding text goes with highlight chats and actions on this book |
 | **Dictionary context** | Follow global / None / Sentence / Paragraph(s) / Characters | the same for dictionary lookups on this book |
-| **Source for each action** | a list: Explain in Context, Analyze in Context, Thematic Connection, each with Follow global / Ask every time / Search the text / Send the text / Use the summary / AI knowledge only | what a tap on the action takes of this book's text; anything but Ask every time runs at once, with no popup ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)). Thematic Connection has no search |
+| **Source for each action** | a list of the actions on selected text that have the scope and source popup (Explain in Context, Analyze in Context, Thematic Connection, and any you gave it), each with Follow global / Ask every time / Search the text / Send the text / Use the summary / AI knowledge only | what a tap on the action takes of this book's text; anything but Ask every time runs at once, with no popup ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)). Thematic Connection has no search |
 
 ### X-Ray
 
