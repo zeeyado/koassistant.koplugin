@@ -65,7 +65,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 <sub>KOAssistant 0.26.0</sub>
 
 - **Provider and Model:** switch between AI providers and models.
-- **Behavior and Domain:** change the communication style, the knowledge context and Research Mode (the Domain tile opens the Domain & Research picker).
+- **Behavior and Domain:** change the communication style and the knowledge context (the Domain tile opens the Domain & Type picker, where you can also say [what the text is](Types-of-Text)).
 - **Reasoning:** set the reasoning stance (Minimal, Default or Maximum) or override the current model's reasoning. Reasoning is per model: the stance is a global preference each model honors as far as it can. Temperature is no longer a tile; it lives in **Settings → Advanced → Temperature**.
 - **Web Search:** turn AI web search on or off. This sets the global default; per-chat control is the input dialog's Web chip. Marked "N/A" when the active provider can't search.
 - **Text Search:** whether the AI can search the text you are reading and read what it needs (off by default). A tap changes the global default. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
@@ -87,7 +87,7 @@ In the reader, one more tile appears (the others shift to make room): **Quick Ac
 
 While something runs in the background or waits to be opened, a **Background tasks (N)** tile is there too, in the reader and in the file browser: it opens the list of those tasks ([Background tasks](Chat-Windows#background-tasks)).
 
-With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(research mode)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
+With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(Type: Paper)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
 
 The panel's **gear icon** (top-left) opens **Sort Items** (reorder and show or hide the tiles), **Align Buttons** (left-aligned or centered; Quick Settings starts left-aligned) and **How to Use This Panel** (a few sentences on what a tap, a hold and the gear do). The same tile manager is **Settings → Menus & Buttons → Quick Settings Items**, and the alignment is also **Settings → Display Settings → Panel Alignment**.
 
@@ -115,7 +115,7 @@ Where a book can have a value of its own, the window begins with **For this book
 | **Provider** | Your API keys, and a test of the connection |
 | **Model** | The provider, the reasoning, your API keys |
 | **Behavior** | **Manage Behaviors…** |
-| **Domain** | For this book or for all: the domain and Research Mode; for this book also its Background |
+| **Domain** | For this book or for all: the domain and the [Type](Types-of-Text); for this book also its Background |
 | **Reasoning** | Minimal, Default or Maximum for all models, and a row for the model in use |
 | **Web Search** | For this book or for all: On or Off, and the Search Depth |
 | **Text Search** | For this book or for all: On or Off, the Search Depth, and which texts are read whole |
@@ -134,7 +134,7 @@ Where a book can have a value of its own, the window begins with **For this book
 | **Translate Page** | Who translates, and the language |
 | **Select from Page** | Whether a long-press on this book's page picks from it too, and which model gets what you pick ([its settings](Select-from-Page#its-settings)) |
 | **Group Hub** | **Group Settings…** |
-| **Book Settings** | This book's domain, Background, spoiler protection and languages; **All Book Settings…** |
+| **Book Settings** | This book's Type, domain, Background, spoiler protection and languages; **All Book Settings…** |
 
 The other tiles say what they open. An action on Quick Actions has the menu every action button has ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
 
@@ -308,7 +308,7 @@ A **shorter long-press interval** makes text selection easier. Go to KOReader's 
 
 ### Document Metadata
 
-**Good metadata improves AI responses.** Use Calibre, Zotero or similar tools to make sure titles, authors and identifiers are correct; a DOI on an academic paper turns on [Research Mode](Research-Mode), with academic X-Ray categories and web-enriched analysis. The AI uses this metadata for context in book chats and book actions, and in highlight actions when **Title and author** is ticked for the action. A title, author or series edited in KOReader's own **Book information** screen counts as the real one everywhere KOAssistant shows or sends it (artifact and notebook lists, book pickers, groups, the library scan, chat history), and editing it refreshes that book's entry right away.
+**Good metadata improves AI responses.** Use Calibre, Zotero or similar tools to make sure titles, authors and identifiers are correct; a DOI tells KOAssistant that a text is a paper, which actions then treat as research ([Types of Text](Types-of-Text)). The AI uses this metadata for context in book chats and book actions, and in highlight actions when **Title and author** is ticked for the action. A title, author or series edited in KOReader's own **Book information** screen counts as the real one everywhere KOAssistant shows or sends it (artifact and notebook lists, book pickers, groups, the library scan, chat history), and editing it refreshes that book's entry right away.
 
 ## What Next
 
@@ -319,7 +319,7 @@ After the basic setup, these pages show what else KOAssistant can do. For tips o
 - [Using X-Ray](Using-X-Ray): a browsable guide to the book, with section X-Rays, AI Wiki, checkpoints and version history; names are underlined as you read, and a tap opens a short card.
 - [Spoiler Protection](Spoiler-Protection): on by default; replies and X-Ray checkpoint installs stay within your reading position.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recaps, summaries and a comprehension quiz, which can also be offered when you finish a chapter (off by default).
-- [Research Mode](Research-Mode): academic X-Ray categories, web search and research prompts, automatic when a DOI is detected.
+- [Types of Text](Types-of-Text): tell KOAssistant that a text is a paper, an article, a manual or a textbook.
 - [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search and how deep it goes, and Text Search: the AI searches the text you are reading (off by default).
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): one page for everything about a book, and per-book overrides for nearly everything.
 - [Book Groups and Series](Book-Groups-and-Series): a series or a project as a named list of books (a series in reading order) whose X-Rays share what they know.

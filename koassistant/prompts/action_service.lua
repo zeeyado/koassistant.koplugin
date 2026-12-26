@@ -2510,9 +2510,10 @@ end
 --   quick_on            Quick is on for a tap here
 --   quick_web_strip, quick_tools_strip   the Quick preset turns that off
 --                       for an action that takes it
---   research            what the book says about Research Mode (researchOf):
---                       an action that never searches follows the web search
---                       value in it when it says so (webRule)
+--   research            whether the book is handled as research (researchOf:
+--                       its Type is Paper, or it has a DOI): an action that
+--                       never searches follows the web search value then, when
+--                       it says so (webRule)
 --   can_pick_source     the scope and source popup can open for a tap here (the
 --                       buttons are about the open book; asksSource): it offers
 --                       the text and the search, so both have their mark; where
@@ -2595,28 +2596,31 @@ function ActionService.canAnswerNow(action)
         and not require("koassistant.request.run_options").isModelOnly(action)
 end
 
---- Whether a run of an action is in Research Mode. THE rule of the request
---- (Dialogs, handlePredefinedPrompt) and of the marks. In this order: the type
---- set for X-Rays, for a run that builds one (Academic is the research one);
---- the action's own value; the book's. Pure.
+--- Whether a run of an action is handled as research. THE rule of the request
+--- (Dialogs, handlePredefinedPrompt) and of the marks. In this order: for a run
+--- that builds an X-Ray the shape it is given (Academic is the research one);
+--- the action's own value; the book's, which decides no X-Ray's shape: a paper's
+--- X-Ray comes only where somebody set it (the maintainer, 2026-12-25), and a DOI
+--- alone never did. Pure.
 --- @param action table|nil
 --- @param run table { research = BookSettings.resolveResearch's answer for the
----   run's book, false for a run about no book (B420); xray_type = the type set
----   for the book's X-Rays, for a run that builds one alone }
+---   run's book, false for a run about no book (B420); builds_xray = the run
+---   builds an X-Ray; xray_type = the shape set for it (resolveXrayType's), nil =
+---   the AI decides }
 --- @return boolean
 function ActionService.runsInResearch(action, run)
     if run.xray_type then return run.xray_type == "academic" end
     if type(action) == "table" and type(action.research_mode) == "boolean" then
         return action.research_mode
     end
-    return run.research == true
+    return run.research == true and not run.builds_xray
 end
 
 --- What a run of an action does about the web: "always", "follows" (the
 --- reader's web search value) or "never". The action's own flag says it
 --- (enable_web_search), and a "never" becomes "follows" for two kinds of run:
----   research   Research Mode is on for it and the action says so
----              (doi_web_override): a paper gains from the web
+---   research   it is handled as research (runsInResearch) and the action
+---              says so (doi_web_override): a paper gains from the web
 ---   source     it answers from AI knowledge, with none of the book's text to
 ---              hold on to (the source popup's pick)
 --- THE rule of the request (handlePredefinedPrompt) and of the marks. Pure.
@@ -2634,17 +2638,16 @@ function ActionService.webRule(action, run)
     return "never"
 end
 
---- What a book says about Research Mode, for the marks (opts.research).
+--- Whether a book's runs are handled as research, for the marks (opts.research).
 --- @param ds table|nil the book's settings
 --- @param features table
---- @param doi string|nil the book's DOI where it is known: a run on the book
----   itself reads it, a passage's run does not
---- @return table { passage = boolean, book = boolean, xray_type = string|nil }
+--- @param doi string|nil the book's DOI where this place knows it before the
+---   book's settings do (they hold one from the first run on)
+--- @return table { on = boolean, xray_type = string|nil }
 function ActionService.researchOf(ds, features, doi)
     local BookSettings = require("koassistant.books.book_settings")
     return {
-        passage = BookSettings.resolveResearch(ds, features),
-        book = BookSettings.resolveResearch(ds, features, { doi = doi or nil }),
+        on = BookSettings.resolveResearch(ds, features, { doi = doi or nil }),
         xray_type = (BookSettings.resolveXrayType(ds, features)),
     }
 end
@@ -2660,11 +2663,11 @@ end
 -- from the place's state. nil = no state handed in
 local function runFor(action, opts, no_text, kept)
     if not opts then return nil end
-    local on_book = (action.original_context or action.context) == "book"
     local book = opts.research or {}
+    local builds_xray = action.id == "xray" and action.cache_as_xray and true or false
     local run = { research = ActionService.runsInResearch(action, {
-        research = (on_book and book.book) or (not on_book and book.passage) or false,
-        xray_type = action.id == "xray" and action.cache_as_xray and book.xray_type or nil,
+        research = book.on or false,
+        builds_xray = builds_xray, xray_type = builds_xray and book.xray_type or nil,
     }) }
     -- The source popup opens with AI knowledge picked where the book's text
     -- may not go and the action can do without it
@@ -2829,7 +2832,7 @@ end
 ---   book gather  whether a tap there gathers with no question (the same,
 ---                with the book's text on Allow): an action flagged for the
 ---                search that has no popup
----   research     what the book says about Research Mode (a DOI found by an
+---   research     whether the book is handled as research (a DOI found by an
 ---                earlier run included)
 ---   source popup whether the scope and source popup can open there, and the
 ---                source a tap takes without it (the reader's own for an action)
@@ -2904,7 +2907,7 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a
         quick_web_strip = Dialogs.quickPresetForces("web", quick_on, preset),
         quick_tools_strip = Dialogs.quickPresetForces("tools", quick_on, preset),
         book_search = book_search,
-        research = ActionService.researchOf(ds, features, ds and ds:readSetting("koassistant_doi")),
+        research = ActionService.researchOf(ds, features),
         can_pick_source = about_open or in_a_book,
         kept_source = (about_open or in_a_book) and keptSource or nil,
         book_gather = canSearch(),

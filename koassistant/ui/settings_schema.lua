@@ -871,7 +871,7 @@ local SettingsSchema = {
                     -- sites check ~= false; the resolver's "default" branch is
                     -- the single flip point for requests AND X-Ray promotion.
                     default = true,
-                    help_text = _("On by default: the AI is told not to reveal events beyond your current reading position in book and highlight chats, and X-Ray checkpoint updates follow your position instead of installing the newest version. Research mode and a book marked Finished disable protection. Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
+                    help_text = _("On by default: the AI is told not to reveal events beyond your current reading position in book and highlight chats, and X-Ray checkpoint updates follow your position instead of installing the newest version. It is off by itself for a book marked Finished and for a text whose Type has nothing to spoil (academic book, textbook, paper, article, manual). Override per book in Book Settings; per chat via the Spoiler chip (chat input's gear menu → Toolbar Buttons). Custom actions can use the {spoiler_free_nudge} placeholder."),
                     separator = true,
                 },
                 -- Content Format submenu
@@ -1207,14 +1207,6 @@ local SettingsSchema = {
                             callback = "showXrayDefaultDepthPicker",
                             keep_menu_open = true,
                             help_text = _("How much each X-Ray entry carries by default. Light: one line per entry, only recurring figures and turning points, about half the cost. Standard: a few sentences per entry, everything the reader meets. Deep: longer entries, every figure and development, richer connections. Applies when an X-Ray is created or rebuilt; checkpoints and updates keep the depth the X-Ray was started with. Individual books can pick their own depth in Book Settings."),
-                        },
-                        {
-                            id = "xray_default_type_picker",
-                            type = "action",
-                            text = _("Type of New X-Rays"),
-                            callback = "showXrayDefaultTypePicker",
-                            keep_menu_open = true,
-                            help_text = _("Whether a new X-Ray uses the fiction schema (characters, places, story), the nonfiction one (people, concepts, argument) or the academic one (concepts, methods, findings, cited works). Auto, the default, lets the AI decide from the work. Applies when an X-Ray is created or rebuilt; updates keep the X-Ray's own type. Individual books can pick their own type in Book Settings, which is where a book whose X-Ray came out as the wrong type is fixed."),
                         },
                         {
                             id = "xray_carried_entries_picker",
@@ -2714,7 +2706,7 @@ local SettingsSchema = {
                     info_text = _("Manage knowledge domains. The selected domain applies globally or per book."),
                 },
                 {
-                    id = "default_domain_research",
+                    id = "default_domain",
                     type = "action",
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
@@ -2724,11 +2716,25 @@ local SettingsSchema = {
                             local d = DomainLoader.getDomainById(f.selected_domain, f.custom_domains or {})
                             name = d and (d.display_name or d.name) or f.selected_domain
                         end
-                        return T(_("Default Domain & Research (%1)"), name)
+                        return T(_("Default Domain (%1)"), name)
                     end,
                     callback = "showDomainSettingsEntry",
                     keep_menu_open = true,
-                    info_text = _("The default domain and research mode for AI requests. Individual books can override both in Book Settings."),
+                    info_text = _("The default domain for AI requests. A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings."),
+                },
+                {
+                    -- What a text is (B973): the word the AI is told, the shape of a
+                    -- new X-Ray, research, spoiler protection (books/work_type.lua)
+                    id = "default_type",
+                    type = "action",
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        return T(_("Default Type (%1)"), require("koassistant.books.work_type").label(
+                            require("koassistant.books.book_settings").pickedType(nil, f).value))
+                    end,
+                    callback = "showDefaultTypePicker",
+                    keep_menu_open = true,
+                    info_text = _("What your texts are: books, papers, articles, manuals, or a word of your own. The AI is told that word, and it decides what a new X-Ray holds and whether there is anything to spoil. Automatic leaves it to the text. A book can have its own in Book Settings, a group in Group Settings, a folder in Folder Settings."),
                 },
             },
         },

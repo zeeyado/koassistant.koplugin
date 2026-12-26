@@ -6,11 +6,12 @@ Actions are the buttons that ask the AI something: Explain, Translate, X-Ray and
 
 An action is a prompt template with settings of its own: it can have its own model, reasoning, web search, behavior, domain and answer language, whatever yours are. How its prompt joins the rest of the request is explained in [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains). When you start an action from an input dialog, you can add your own input (a question, more context or a specific request), which is combined with the action's prompt: see [Adding extra instructions to an action](#adding-extra-instructions-to-an-action).
 
-**Settings → Actions & Prompts** holds four rows:
+**Settings → Actions & Prompts** holds five rows:
 
 - **Manage Actions**: the Action Manager, below.
 - **Manage Behaviors** (select or create AI behavior styles) and **Manage Domains** (create and manage knowledge domains): see [Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains).
-- **Default Domain & Research**: the default domain and research mode for AI requests. Individual books can override both in Book Settings ([Research Mode](Research-Mode)).
+- **Default Domain**: the domain of every request, unless a book, a group or a folder has its own ([Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains#domains)).
+- **Default Type**: what your texts are, unless one, its group or its folder says otherwise ([Types of Text](Types-of-Text)).
 
 ### The Action Manager
 
@@ -242,7 +243,7 @@ Good to know:
 What the request includes:
 
 - `domain`: force a specific domain by ID (overrides the per-book and global domain). The **Domain** row of an action's page sets it too.
-- `research_mode`: `true` or `false` turns research mode on or off for this action, ahead of the book's setting, DOI detection and the global setting ([Research Mode](Research-Mode)).
+- `research_mode`: `true` or `false` says whether this action treats the text as research, ahead of the text's Type and of a DOI ([Types of Text](Types-of-Text#papers)).
 - `enable_web_search`: `true` forces web search on for this action, `false` off; unset, a run follows the chat's Web chip, then the book's own setting, then the global one.
 - `include_book_context`: send the book's title and author with a highlight action, as far as Settings → Privacy & Data → Book info allows (at None nothing names the book).
 - `skip_language_instruction`: leave the language instruction out of the system message (default off; Translate and Dictionary set it, since the target language is in their prompt).

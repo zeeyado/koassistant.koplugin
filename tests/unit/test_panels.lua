@@ -473,7 +473,7 @@ TestRunner:test("with a book open: its own value beside the one for all, and its
     local resolve = SafeDocSettings.resolve
     SafeDocSettings.resolve = function() return ds end
     local ok, err = pcall(function()
-        local p = plugin{ book = BOOK, ds = ds }
+        local p, store = plugin{ book = BOOK, ds = ds }
         Panels.show(p, QS)
         hold("^Spoiler Protection: On")
         TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / ● On + ○ Off / == / All Settings… + Close")
@@ -483,21 +483,25 @@ TestRunner:test("with a book open: its own value beside the one for all, and its
         button("^Close$").callback()
         button("^Spoiler Protection: Off %(book%)")
         hold("^Domain: ")
-        TestRunner:assertEqual(rowsOf(), "● For this book + ○ Global / Domain: Follow global (None) ▾ / Research Mode: Follow global (Off) ▾"
+        TestRunner:assertEqual(rowsOf(), "● For this book + ○ Global / Domain: Follow global (None) ▾ / Type: Automatic ▾"
             .. " / Background: not set ▾ / == / All Settings… + Close")
         button("^○ Global$").callback()
-        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Research Mode: Off ▾ / == / All Settings… + Close")
-        button("^Research Mode: ").callback()
-        TestRunner:assertEqual(top().title, "Research Mode")
+        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Type: Automatic ▾ / == / All Settings… + Close")
+        button("^Type: ").callback()
+        TestRunner:assertEqual(top().title:match("^[^\n]+"), "Type")
         TestRunner:assertEqual(#shown, 2, "its picker over the panel")
-        button("^○ On$").callback()
-        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Research Mode: On ▾ / == / All Settings… + Close",
+        button("^○ Paper$").callback()
+        TestRunner:assertEqual(store.features.work_type, "paper")
+        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Type: Paper ▾ / == / All Settings… + Close",
             "back on the tab it was opened from")
+        button("^○ For this book$").callback()
+        TestRunner:assertTrue(rowsOf():find("Type: Follow global (Paper) ▾", 1, true) ~= nil, rowsOf())
         shown = {}
         Panels.show(p, QA)
         hold("^Book Settings$")
-        TestRunner:assertEqual(rowsOf(), "Domain: Follow global (None) ▾ / Background: not set ▾ / Spoiler Protection: Off ▾"
-            .. " / This Book's Languages… / == / All Book Settings… + Close", "this book alone, so without the tabs")
+        TestRunner:assertEqual(rowsOf(), "Type: Follow global (Paper) ▾ / Domain: Follow global (None) ▾ / Background: not set ▾"
+            .. " / Spoiler protection: Off ▾ / This Book's Languages… / == / All Book Settings… + Close",
+            "this book alone, so without the tabs")
         button("^All Book Settings…$").callback()
         TestRunner:assertEqual(called(p, "onKOAssistantBookSettings"), 1)
         TestRunner:assertEqual(#shown, 0)

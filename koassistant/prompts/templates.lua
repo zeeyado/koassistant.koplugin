@@ -8,6 +8,7 @@
 --   {title}                - Book title (book, highlight contexts)
 --   {author}               - Book author (book, highlight contexts)
 --   {author_clause}        - " by Author" or "" if no author
+--   {type}                 - What the text is, by the word of its Type ("paper"), or "text" when nothing is known (all contexts)
 --   {count}                - Number of selected books (library context)
 --   {books_list}           - Formatted list of books (library context)
 --   {translation_language} - Target translation language from settings (all contexts)
@@ -146,6 +147,27 @@ Templates.SPOILER_FREE_NUDGE = "The reader is currently at {reading_progress} of
 
 -- Variant without reading progress (file browser with unknown progress, etc.)
 Templates.SPOILER_FREE_NUDGE_NO_PROGRESS = "The reader has not finished this text. If it is a research paper, an article, a manual or a textbook, there is nothing in it to spoil: answer about all of it. For anything else this is IMPORTANT: Do not reveal plot twists, endings, character deaths, or major surprises — including any found in web search results or other retrieved material. Keep discussion focused on what has been established so far."
+
+-- In their place for a text that has nothing to spoil, because its reader says
+-- what it is (BookSettings.typeWithoutSpoilers: a paper, a manual). Protection is
+-- off for one; said all the same, since a request that only names the kind was
+-- answered no better than one that names none (measured, B973:
+-- docs/work_kind_plan.md 7.2; these two lines themselves are not measured yet).
+Templates.NOTHING_TO_SPOIL_NUDGE = "The reader is currently at {reading_progress} of this text. There is nothing in it to spoil: answer about all of it."
+Templates.NOTHING_TO_SPOIL_NUDGE_NO_PROGRESS = "There is nothing in this text to spoil: answer about all of it."
+
+--- The line about spoilers a request carries.
+--- @param protected boolean protection holds (false = nothing to spoil in the text)
+--- @param progress string|nil the reader's place ("42%"); nil where it is not
+---   known, or may not go out
+--- @return string
+function Templates.spoilerLine(protected, progress)
+    if not progress or progress == "" or progress == "0%" then
+        return protected and Templates.SPOILER_FREE_NUDGE_NO_PROGRESS or Templates.NOTHING_TO_SPOIL_NUDGE_NO_PROGRESS
+    end
+    local line = protected and Templates.SPOILER_FREE_NUDGE or Templates.NOTHING_TO_SPOIL_NUDGE
+    return (line:gsub("{reading_progress}", function() return progress end))
+end
 
 -- Surrounding-context label - heads the ambient context block for highlight requests
 -- Used by MessageBuilder for {surrounding_context_section} and the ambient append,

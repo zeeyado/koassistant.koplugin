@@ -133,7 +133,7 @@ function DomainManager:showDomainMenu()
 
     -- Add help text at the top
     table.insert(menu_items, {
-        text = _("Hold for details • Select a domain in the Domain & Research picker"),
+        text = _("Hold for details • Select a domain in the Domain & Type picker"),
         dim = true,
         enabled = false,
     })
@@ -201,7 +201,7 @@ function DomainManager:showDomainMenu()
                 callback = function()
                     -- Show hint about how domains work
                     UIManager:show(InfoMessage:new{
-                        text = _("Select a domain in the Domain & Research picker, globally or per book.\n\nHold to view details or edit."),
+                        text = _("Select a domain in the Domain & Type picker, globally or per book.\n\nHold to view details or edit."),
                         timeout = 2,
                     })
                 end,

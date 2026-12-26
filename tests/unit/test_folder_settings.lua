@@ -344,14 +344,17 @@ test("the words for a book, a group and a folder", function()
     eq(FolderSettings.valueFor("/lib/Papers/a.pdf", SPOILER), nil)
 end)
 
-test("Domain & Research of a book: the folder's rows, and None as a pick of its own", function()
-    fresh({ ["/lib/Papers"] = { [BS.KEY_RESEARCH] = true, [DOMAIN] = "_none" } })
-    features.selected_domain = "history"
-    BS.showDomainResearch({ plugin = plugin, document_path = "/lib/Papers/a.pdf" })
-    local texts = table.concat(ui:texts(), " | ")
-    ok(texts:find("● Follow folder Papers (None)", 1, true), texts)
-    ok(texts:find("● Follow folder Papers (On)", 1, true), texts)
-    ok(texts:find("○ None", 1, true) and not texts:find("● None", 1, true), "the folder's None is not the book's own pick")
+test("Domain & Type of a book: the folder's rows, and None as a pick of its own", function()
+    for _idx, held in ipairs({ { [BS.KEY_TYPE] = "paper" }, { [BS.KEY_RESEARCH] = true } }) do
+        held[DOMAIN] = "_none"
+        fresh({ ["/lib/Papers"] = held })
+        features.selected_domain = "history"
+        BS.showDomainResearch({ plugin = plugin, document_path = "/lib/Papers/a.pdf" })
+        local texts = table.concat(ui:texts(), " | ")
+        ok(texts:find("● Follow folder Papers (None)", 1, true), texts)
+        ok(texts:find("Type: Follow folder Papers (Paper) ▾", 1, true), texts)
+        ok(texts:find("○ None", 1, true) and not texts:find("● None", 1, true), "the folder's None is not the book's own pick")
+    end
 end)
 
 test("the counts: a book's own settings and the group's, not what a folder gives it", function()
@@ -381,14 +384,22 @@ test("the settings object the pickers edit: own, above, taken away, several at o
 end)
 
 test("the screen: what it sets, what a folder above gives, and Clear", function()
-    fresh({ ["/lib"] = { [SPOILER] = false }, ["/lib/Papers"] = { [BS.KEY_RESEARCH] = true, [TEXT] = false } })
+    fresh({ ["/lib"] = { [SPOILER] = false }, ["/lib/Papers"] = { [BS.KEY_TYPE] = "article", [TEXT] = false } })
     local closed = 0
     FolderUI.open("/lib/Papers/", { plugin = plugin, on_close = function() closed = closed + 1 end })
     local w = ui:top()
     ok(w.title:find("Papers: folder settings", 1, true) == 1, w.title)
-    ok(ui:has("Research mode: On", w), table.concat(ui:texts(w), " | "))
+    ok(ui:has("Type: Article", w), table.concat(ui:texts(w), " | "))
+    ok(not ui:has("Research mode", w), "no row of its own any more")
     ok(ui:has("Spoiler protection: Follow folder lib (Off)", w), table.concat(ui:texts(w), " | "))
     ok(ui:has("Domain: not set", w), table.concat(ui:texts(w), " | "))
+    FolderSettings.facade("/lib"):saveSetting(SPOILER, nil)
+    ui:tap("Close")
+    FolderUI.open("/lib/Papers/", { plugin = plugin, on_close = function() closed = closed + 1 end })
+    ok(ui:has("Spoiler protection: not set (off: Type is Article)"), "what its Type does to it: " .. table.concat(ui:texts(), " | "))
+    FolderSettings.facade("/lib"):saveSetting(SPOILER, false)
+    closed = 0
+    w = ui:top()
     ui:tap("Privacy & Data (1 set) ▸", w)
     ok(ui:has("Book text: Never"), table.concat(ui:texts(), " | "))
     ok(ui:top().title:find("Kept on this device", 1, true), ui:top().title)
@@ -576,6 +587,17 @@ test("the spacing picker: the folder's row, a spacing marked only when it is the
     ui:tap("○ Follow folder Saga (every 20%)")
     eq(ds:readRaw(BS.KEY_XRAY_SPACING), nil)
     eq(BS.xraySpacingOverride(ds), 0.2)
+end)
+
+test("a pick that sets several keys at once: the folder's row says all that the folder gives", function()
+    fresh({ ["/lib/Saga"] = { [BS.KEY_XRAY_CATEGORIES] = "people", [BS.KEY_XRAY_STATUS] = "off" } })
+    local ds = bookOf("/lib/Saga/1.epub")
+    BS.showXrayCategoriesPicker({ plugin = plugin, doc_settings = ds, document_path = "/lib/Saga/1.epub" })
+    eq(rowOf("Follow folder"), "● Follow folder Saga (People, no Current State)")
+    ui:tap("Done")
+    BS.showXrayPresetPicker({ plugin = plugin, doc_settings = ds, document_path = "/lib/Saga/1.epub" })
+    eq(rowOf("Follow folder"), "● Follow folder Saga (Characters only)")
+    ui:tap("Close")
 end)
 
 test("Automatic X-Ray turned on and cancelled: the book holds what it held, not a copy of the group's value", function()

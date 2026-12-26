@@ -1,17 +1,10 @@
 --[[--
 Per-book (per-document) settings.
 
-Shared home for settings that can be overridden per book: domain, research mode,
-and (incrementally) spoiler-free, book-info inclusion, AI title/author overrides,
-and per-action settings (quiz, language). Reachable from the input dialog, the
-Quick Settings panel, the Quick Actions panel, and the file browser.
-
-Step 1 extracts the Domain & Research picker that was duplicated between
-koassistant/ui/dialogs.lua (input-dialog closure) and main.lua (Quick Settings popup).
-The button-building logic lives here once; each caller supplies the current state
-and callbacks that perform the actual persistence + UI refresh, so each keeps its
-own integration (in-memory config mutation + refreshInputDialog vs
-saveSetting/flush + updateConfigFromSettings).
+Shared home for settings that can be overridden per book: what the text is (its
+Type), the domain, spoiler protection, book info, the AI's title and author, and
+per-action settings (quiz, language). Reachable from the input dialog, the Quick
+Settings panel, the Quick Actions panel, and the file browser.
 ]]
 
 local _ = require("koassistant.core.gettext")
@@ -24,6 +17,7 @@ local Languages = require("koassistant.core.languages")
 -- entry wraps the DocSettings it is handed (a raw ui.doc_settings from any
 -- caller becomes a BookStore facade; facades pass through unchanged)
 local BookStore = require("koassistant.storage.book_store")
+local WorkType = require("koassistant.books.work_type")
 
 local BookSettings = {}
 
@@ -73,21 +67,21 @@ end
 
 --- THE spoiler-posture resolver (Track 36 / spoiler_posture_plan.md §2): one
 -- rule, two layers. Request layer (prompts, tool reading clamps, scope
--- checks): session chip > research mode > finished book > per-book override
+-- checks): session chip > the text's Type > finished book > per-book override
 -- > global. Mechanical layer (X-Ray installs/promotion): the same MINUS the
 -- session chip — by design a per-chat toggle must never silently reinstall a
 -- different X-Ray version for the book, so opts.session is ignored there.
--- Research mode (book override > global; the 50(g) rule, device-confirmed
--- 2026-08-05) disables spoiler protection OUTRIGHT for the whole book — even
--- over an explicit per-book spoiler override; escape hatch = per-book
--- research OFF, which re-enables the spoiler layers. DOI auto-detected
--- research is deliberately NOT consulted (a request-time signal, not a
--- standing setting).
+-- A Type with nothing in it to spoil (a paper, an article, a manual, a
+-- textbook, an academic book; Research Mode set before it, which reads as
+-- Paper) disables spoiler protection OUTRIGHT for the whole text, even over
+-- an explicit per-book spoiler override. Only one that was PICKED, for the
+-- text, its group, its folder or all: a sign in the file is not asked (a
+-- novel of a university press has a DOI too).
 -- A book marked Finished (KOReader's summary.status == "complete") stands
 -- protection down the same way (maintainer 2026-08-11): there is nothing
 -- left to protect, so a re-reader can flip around without touching their
 -- spoiler settings. The stored settings stay untouched — un-finishing the
--- book restores whatever was set. Like research this beats the per-book
+-- book restores whatever was set. Like the Type this beats the per-book
 -- override (it is a factual signal, not a preference); the session chip
 -- still wins in the request layer (an explicit "No spoilers" tap is
 -- honored even on a finished book).
@@ -98,8 +92,9 @@ end
 --   call site has one }. (The S5 `ignore_finished` opt is gone: since S6,
 --   2026-09-04, Finished counts for the cross-book chain too — main.lua's
 --   chain predicate reads this resolver as is.)
--- @return table { protected = boolean, reason = "session"|"research"|
---   "finished"|"book"|"global"|"default", layer = the resolved layer }.
+-- @return table { protected = boolean, reason = "session"|"type"|
+--   "finished"|"book"|"global"|"default", layer = the resolved layer,
+--   type = the Type that turned it off (reason "type") }.
 --   "default" = nothing set anywhere (the schema default: protection ON
 --   since the §4.3 flip) — kept distinct from an explicit global value so
 --   the flip lives in exactly one branch.
@@ -110,8 +105,9 @@ function BookSettings.resolveSpoilerPosture(doc_settings, features, opts)
     if layer == "request" and opts.session ~= nil then
         return { protected = opts.session == true, reason = "session", layer = layer }
     end
-    if BookSettings.resolveResearch(doc_settings, features) then
-        return { protected = false, reason = "research", layer = layer }
+    local picked = BookSettings.typeWithoutSpoilers(doc_settings, features)
+    if picked then
+        return { protected = false, reason = "type", type = picked, layer = layer }
     end
     local summary = doc_settings and doc_settings:readSetting("summary")
     if summary and summary.status == "complete" then
@@ -128,11 +124,44 @@ function BookSettings.resolveSpoilerPosture(doc_settings, features, opts)
     return { protected = true, reason = "default", layer = layer }
 end
 
+--- The Type of a text that has nothing in it to spoil, when somebody picked such
+--- a one for it (never a sign in its file: a novel can have a DOI).
+--- @return string|nil
+function BookSettings.typeWithoutSpoilers(doc_settings, features)
+    local picked = BookSettings.pickedType(doc_settings, features).value
+    return WorkType.nothingToSpoil(picked) and picked or nil
+end
+
+--- The row "Spoiler protection" of a screen about a book, a group or a folder:
+--- what is stored there, in words, and what turns protection off where that says On.
+function BookSettings.spoilerRow(stored, doc_settings, features)
+    local on = doc_settings:readSetting(BookSettings.KEY_SPOILER_FREE)
+    if on == nil then on = features.spoiler_free_chat ~= false end
+    local posture = on and BookSettings.resolveSpoilerPosture(doc_settings, features) or {}
+    if posture.reason == "type" then
+        return T(_("Spoiler protection: %1 (off: Type is %2)"), stored, WorkType.label(posture.type))
+    elseif posture.reason == "finished" then
+        return T(_("Spoiler protection: %1 (off: book finished)"), stored)
+    end
+    return T(_("Spoiler protection: %1"), stored)
+end
+
+--- That row for a book.
+function BookSettings.spoilerRowText(doc_settings, features)
+    local value = doc_settings:readSetting(BookSettings.KEY_SPOILER_FREE)
+    local label
+    if value == nil then
+        label = T(_("Follow global (%1)"), features.spoiler_free_chat ~= false and _("On") or _("Off"))
+    else
+        label = value and _("On") or _("Off")
+        label = BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_SPOILER_FREE, label) or label
+    end
+    return BookSettings.spoilerRow(label, doc_settings, features)
+end
+
 --- Effective spoiler protection for a book — the REQUEST layer of
 -- resolveSpoilerPosture without a session value (the Spoiler chip stays the
--- caller's concern at sites that carry one). Research mode disables
--- protection here too — the §2 unification consequence: the chat nudge and
--- the tool reading clamp now follow the same rule as X-Ray posture.
+-- caller's concern at sites that carry one).
 -- @return boolean
 function BookSettings.resolveSpoilerFree(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
@@ -145,7 +174,7 @@ end
 -- notes pertaining to later, un sent book text"). THE one decision: the
 -- dispatch's extraction, the question before it and a chat about an X-Ray
 -- entry all ask here. True while spoiler protection holds for the run's book
--- (the request layer: the chat's chip, research mode, a finished book, the
+-- (the request layer: the chat's chip, the text's Type, a finished book, the
 -- book's row, the global setting). An action's `skip_spoiler` is NOT read:
 -- that flag says who words the reminder (Recap and Analyze Notes state the
 -- place in their own prompts), and what such a run sends follows the place
@@ -181,14 +210,15 @@ end
 -- @param features table|nil
 -- @return string posture "track" (promotion follows the reading position) |
 --   "full" (the newest built version installs as soon as it is ready)
--- @return string reason "research" | "finished" | "book" | "global" (the
+-- @return string reason "type" | "finished" | "book" | "global" (the
 --   resolver's "default" collapses into "global" — callers only label
 --   layers, and nothing-set IS the global state)
+-- @return string|nil type the Type that turned protection off (reason "type")
 function BookSettings.resolveXrayPosture(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
     local p = BookSettings.resolveSpoilerPosture(doc_settings, features, { layer = "mechanical" })
     local reason = p.reason == "default" and "global" or p.reason
-    return p.protected and "track" or "full", reason
+    return p.protected and "track" or "full", reason, p.type
 end
 
 --- Effective domain for a book: book override > global selected_domain; the
@@ -211,15 +241,108 @@ function BookSettings.resolveDomain(doc_settings, features)
     return nil, nil
 end
 
---- Effective research mode for a book: book override > per-request DOI
--- auto-detection (opts.doi — only callers holding a request know it; chips,
--- pickers and the spoiler posture deliberately omit it) > global. Pure boolean.
-function BookSettings.resolveResearch(doc_settings, features, opts)
+-- ── What a text is: its Type (B973; what each one means: koassistant/books/work_type.lua) ──
+-- ONE value in place of three switches that did not know each other: the word
+-- the model is told, Research Mode, the type of new X-Rays. A text, the group it
+-- follows, its folder and all of them together hold it like every per-book value
+-- (KEY_TYPE; features.work_type). What a reader set with the two older switches
+-- goes on counting until a Type is picked at that place: Research Mode as a Type
+-- (On = Paper; Off = Automatic, under which a DOI then says nothing), the type of
+-- new X-Rays as that alone (resolveXrayType).
+
+-- A key's value with the place it comes from, in one read (layerOf's answer)
+local function valueAt(doc_settings, key)
+    if not doc_settings then return nil end
+    if type(doc_settings.lookup) == "function" then return doc_settings:lookup(key) end
+    local layer, source = BookSettings.layerOf(doc_settings, key)
+    if not layer then return nil end
+    return doc_settings:readSetting(key), layer, source
+end
+
+-- How near to the text a place is: the text itself, its group, then the folders,
+-- a deeper one (the longer path) before those above it; -1 = no place at all
+local function nearness(layer, source)
+    if layer == "own" then return math.huge end
+    if layer == "group" then return 1e9 end
+    if layer == "folder" then return #source end
+    return layer == "global" and 0 or -1
+end
+
+-- The Type picked as such, without what the older settings stand for
+-- @return string|nil value, string|nil layer, string|nil source
+local function typeAt(doc_settings, features)
+    local value, layer, source = valueAt(doc_settings, BookSettings.KEY_TYPE)
+    value = WorkType.clean(value)
+    if value then return value, layer, source end
+    value = WorkType.clean(features and features.work_type)
+    if value then return value, "global" end
+    return nil
+end
+
+--- The Type somebody set for a text, and where: the nearest place that says
+--- something decides, and in one place a Type stands over Research Mode.
+--- @param doc_settings table|nil a book's, a group's or a folder's settings
+--- @param features table|nil
+--- @return table { value = a value of WorkType (WorkType.AUTO too), nil = nobody
+---   set one; layer = layerOf's, or "global"; source = the group's id, or the
+---   folder; older = it was set as Research Mode }
+function BookSettings.pickedType(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
-    local book = doc_settings and doc_settings:readSetting(BookSettings.KEY_RESEARCH)
-    if book ~= nil then return book == true end
-    if opts and opts.doi then return true end
-    return (features and features.research_mode) == true
+    local value, layer, source = typeAt(doc_settings, features)
+    local research, r_layer, r_source = valueAt(doc_settings, BookSettings.KEY_RESEARCH)
+    if r_layer == nil and features and features.research_mode == true then research, r_layer = true, "global" end
+    if nearness(r_layer, r_source) > nearness(layer, source) then
+        return { value = research == true and "paper" or WorkType.AUTO, layer = r_layer, source = r_source, older = true }
+    end
+    return { value = value, layer = layer, source = source }
+end
+
+-- Whether a text is as long as a book: 100 pages of a PDF, about 30,000 words of
+-- a text that flows (KOReader's page count, by the screen it was opened on)
+local function isLong(doc_settings)
+    local pages = tonumber(doc_settings and doc_settings:readSetting("doc_pages")) or 0
+    if pages < 100 then return false end
+    return pages >= 150 or BookSettings.isPageBased(nil, doc_settings:readSetting("doc_path"))
+end
+
+-- What a sign in a text's file says it is: a DOI, a paper, or an academic book
+-- where the text is long. nil = no sign.
+-- @return string|nil Type, string|nil sign ("doi")
+local function signOf(doc_settings, doi)
+    doi = doi or doc_settings and doc_settings:readSetting("koassistant_doi")
+    if not doi then return nil end
+    return isLong(doc_settings) and "academic_book" or "paper", "doi"
+end
+
+--- What a text is, as far as anybody knows: the Type that was set for it, else
+--- what a sign in its file says. THE one decision, for every request and every
+--- screen.
+--- @param opts table|nil { doi = the DOI a request knows; else the one kept with
+---   the book (DOIResolver) is read }
+--- @return table pickedType's answer with `type` = a listed Type or a word of the
+---   reader's own, nil = nothing is known; `found` = the sign that says so ("doi")
+function BookSettings.resolveType(doc_settings, features, opts)
+    doc_settings = BookStore.wrap(doc_settings)
+    local out = BookSettings.pickedType(doc_settings, features)
+    if out.value and out.value ~= WorkType.AUTO then
+        out.type = out.value
+    elseif not out.older then
+        out.type, out.found = signOf(doc_settings, opts and opts.doi)
+    end
+    return out
+end
+
+--- The word a request uses for a text ("paper"); nil where nothing is known of it.
+function BookSettings.typeWord(doc_settings, features, opts)
+    return WorkType.word(BookSettings.resolveType(doc_settings, features, opts).type)
+end
+
+--- Whether requests about a text are handled as research (the note in the system
+--- text, a paper's own prompt for an action that has one, the web for actions that
+--- otherwise never search): a paper, and any text with a DOI whose Type nobody set.
+function BookSettings.resolveResearch(doc_settings, features, opts)
+    local t = BookSettings.resolveType(doc_settings, features, opts)
+    return t.found == "doi" or WorkType.isResearch(t.type)
 end
 
 -- Per-book Text Search posture ("off" | "manual" | "auto" | nil = follow global).
@@ -284,8 +407,9 @@ BookSettings.KEY_XRAY_CATEGORIES = "koassistant_book_xray_categories"
 -- | "deep" | nil (follow global). An explicit "standard" pins Standard under a
 -- narrowed global, the categories "full" sentinel's role.
 BookSettings.KEY_XRAY_DEPTH = "koassistant_book_xray_depth"
--- Type of NEW X-Rays (B337c): "fiction" | "nonfiction" | "academic" | "auto" |
--- nil (follow global). An explicit "auto" pins Auto under a set global.
+-- The type of new X-Rays as it was set before a text had a Type (B337c):
+-- "fiction" | "nonfiction" | "academic" | "auto" (the AI decides, whatever the
+-- value for all books says). Read by resolveXrayType, never written any more.
 BookSettings.KEY_XRAY_TYPE = "koassistant_book_xray_type"
 -- The status block of NEW X-Rays (B271): "Where things stand" (current state
 -- / current position, or the conclusion of a whole-book build). "on" | "off"
@@ -618,11 +742,22 @@ function BookSettings.resolveBookTools(doc_settings, features)
 end
 
 -- Per-book domain ("<domain id>" | "_none" = explicitly no domain | nil = follow global)
--- and research mode (true | false | nil = follow global). Constants only — resolution
+-- and what the text is (its Type; nil = follow). Constants only — resolution
 -- stays with the callers (the domain chain layers action > book > global and handles
 -- the "_none" sentinel in place).
 BookSettings.KEY_DOMAIN = "koassistant_book_domain"
+
+-- What a text is (WorkType's values; nil = it follows)
+BookSettings.KEY_TYPE = "koassistant_book_type"
+-- Research Mode as it was set before the Type: true | false. Read by pickedType,
+-- never written any more.
 BookSettings.KEY_RESEARCH = "koassistant_book_research_mode"
+-- Another key's value that a pick under this one ends at the same place (a
+-- group's value applied to its books too)
+BookSettings.TAKES_PLACE_OF = {
+    [BookSettings.KEY_TYPE] = { BookSettings.KEY_RESEARCH, BookSettings.KEY_XRAY_TYPE },
+    [BookSettings.KEY_RESEARCH] = { BookSettings.KEY_TYPE },
+}
 
 -- Per-book Background (book_background_plan.md): the reader's standing note about THIS
 -- book — why they're reading it, what stance they bring, what the metadata gets wrong.
@@ -1414,6 +1549,7 @@ BookSettings.SOURCE_PREFIX = "koassistant_book_source_"
 -- storage registry. Keep in sync when adding a per-book setting. (The SOURCE_PREFIX
 -- keys are as many as the reader made: perBookKeys adds the ones a book holds.)
 BookSettings.SIDECAR_KEYS = {
+    BookSettings.KEY_TYPE,
     BookSettings.KEY_DOMAIN,
     BookSettings.KEY_RESEARCH,
     BookSettings.KEY_BACKGROUND,
@@ -1578,7 +1714,7 @@ end
 
 --- Background editor (book_background_plan.md §4) — the reader's standing note about
 -- this book. Module-level because two surfaces open it: the Book Settings screen and
--- the Domain & Research picker (book target only).
+-- the Domain & Type picker (book target only).
 -- The explanation lives in `description` (always visible) rather than `input_hint`
 -- alone: this field reopens POPULATED, and a hint only shows on an empty field.
 -- Saving an empty field clears the setting — no separate "Clear" row needed.
@@ -1659,7 +1795,7 @@ function BookSettings.showBackgroundEditor(opts)
     input:onShowKeyboard()
 end
 
---- Build the Domain & Research picker button rows (pure — no I/O).
+--- Build the Domain & Type picker button rows (pure — no I/O).
 -- The caller supplies the current state and callbacks; each callback fully
 -- performs its write + close/refresh.
 --
@@ -1671,16 +1807,13 @@ end
 --   book_domain     id | "_none" | nil -- the place's OWN pick (nil: it follows)
 --   domain_rows     rows of what it can follow (BookSettings.followRows; book target only)
 --   global_domain   id | nil
---   book_research   true | false | nil -- its own pick
---   research_rows   as domain_rows; the first one's button stands beside On and Off
---   global_research bool
+--   type_label      the Type at the edited layer, in words
 --   background_label string|nil -- preview for the Background row (book target only)
 -- @param cb table (each fully performs write + close/refresh):
 --   set_target(new_target)               "book" | "global"
 --   pick_book_domain(id | "_none" | nil | a marker)
 --   pick_global_domain(id | nil)
---   set_book_research(true | false | nil | a marker)
---   set_global_research(true | nil)
+--   edit_type()                          the Type's own picker, on the same layer
 --   edit_background()                    optional -- omit to hide the Background row
 --   close()
 -- @param opts table|nil: { omit_close = bool }  -- caller appends its own rows + Close
@@ -1737,40 +1870,12 @@ function BookSettings.buildDomainResearchButtons(state, cb, opts)
         end
     end
 
-    -- Research mode section (shares the same book/global target as domain)
+    -- What the text is (B973), a picker of its own: with it goes the handling as
+    -- research, whose sign the button that opened this may carry
     table.insert(buttons, {{
-        text = "─── " .. _("Research Mode") .. " ───",
-        enabled = false,
+        text = T(_("Type: %1 ▾"), state.type_label),
+        callback = function() cb.edit_type() end,
     }})
-
-    if state.is_book_target then
-        -- Book target: Follow global (<value>) / On / Off in one row, what else
-        -- can be followed ("Follow group X (value)", G1) below it
-        table.insert(buttons, {
-            state.research_rows[1][1],
-            {
-                text = dot(state.book_research == true) .. _("On"),
-                callback = function() cb.set_book_research(true) end,
-            },
-            {
-                text = dot(state.book_research == false) .. _("Off"),
-                callback = function() cb.set_book_research(false) end,
-            },
-        })
-        for i = 2, #state.research_rows do table.insert(buttons, state.research_rows[i]) end
-    else
-        -- Global target: Off / On
-        table.insert(buttons, {
-            {
-                text = dot(not state.global_research) .. _("Off"),
-                callback = function() cb.set_global_research(nil) end,
-            },
-            {
-                text = dot(state.global_research == true) .. _("On"),
-                callback = function() cb.set_global_research(true) end,
-            },
-        })
-    end
 
     -- Background (book_background_plan.md §4): book target only — a standing note
     -- about THIS book has no global equivalent. Callers that don't supply
@@ -1804,10 +1909,10 @@ local function domainDisplayName(id, features)
     return id
 end
 
---- Domain & Research quick-picker (scope-aware: For this book / Global toggle).
--- A fast domain/research switch — used by the Quick Settings panel domain chip and the
--- input-dialog domain button. This is NOT the per-book Book Settings screen (see
--- BookSettings.show); it is the place to set the GLOBAL domain/research default.
+--- Domain & Type quick-picker (scope-aware: For this book / Global toggle).
+-- A fast domain switch with the door to the Type — used by the Quick Settings panel
+-- domain chip and the input-dialog domain button. This is NOT the per-book Book
+-- Settings screen (see BookSettings.show); it is the place to set the GLOBAL domain.
 -- @param opts table:
 --   plugin          AskGPT instance (for plugin.settings + updateConfigFromSettings)
 --   ui              KOReader UI (to find the open book's live doc_settings)
@@ -1843,9 +1948,6 @@ function BookSettings.showDomainResearch(opts)
     local function commit()
         closeDialog()
         if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-        -- 50(g): research flips the X-Ray spoiler posture — re-evaluate promotion
-        -- now instead of waiting for a page turn (safe no-op otherwise)
-        if plugin and plugin._scheduleXrayLadderPromotion then plugin:_scheduleXrayLadderPromotion() end
         if on_close then on_close() end
     end
     local function setGlobalFeature(key, value)
@@ -1855,24 +1957,30 @@ function BookSettings.showDomainResearch(opts)
         plugin.settings:flush()
     end
 
+    local on_book = (doc_settings and domain_target == "book") or false
     local state = {
         domains = all_domains,
         has_book = doc_settings ~= nil,
-        is_book_target = (doc_settings and domain_target == "book") or false,
+        is_book_target = on_book,
         scope = opts.scope,
         global_domain = features.selected_domain,
-        global_research = features.research_mode,
+        type_label = on_book and BookSettings.typeLabel(doc_settings, features)
+            or WorkType.label(BookSettings.pickedType(nil, features).value),
         background_label = doc_settings and BookSettings.backgroundRowLabel(doc_settings) or nil,
     }
 
+    -- This picker again, on one of its tabs
+    local function again(target)
+        BookSettings.showDomainResearch({
+            plugin = plugin, ui = ui, document_path = document_path,
+            doc_settings = opts.doc_settings, scope = opts.scope, global_only = opts.global_only,
+            on_close = on_close, target_override = target, note = opts.note,
+        })
+    end
     local cb = {
         set_target = function(new_target)
             closeDialog()
-            BookSettings.showDomainResearch({
-                plugin = plugin, ui = ui, document_path = document_path,
-                doc_settings = opts.doc_settings, scope = opts.scope, global_only = opts.global_only,
-                on_close = on_close, target_override = new_target, note = opts.note,
-            })
+            again(new_target)
         end,
         pick_book_domain = function(val)
             doc_settings:saveSetting(BookSettings.KEY_DOMAIN, val)
@@ -1883,14 +1991,14 @@ function BookSettings.showDomainResearch(opts)
             setGlobalFeature("selected_domain", id)
             commit()
         end,
-        set_book_research = function(val)
-            doc_settings:saveSetting(BookSettings.KEY_RESEARCH, val)
-            doc_settings:flush()
-            commit()
-        end,
-        set_global_research = function(val)
-            setGlobalFeature("research_mode", val)
-            commit()
+        edit_type = function()
+            closeDialog()
+            BookSettings.showTypePicker({
+                plugin = plugin, ui = ui, document_path = document_path,
+                doc_settings = doc_settings, scope = opts.scope, global_only = opts.global_only,
+                target_override = on_book and "book" or "global",
+                on_close = function() again(on_book and "book" or "global") end,
+            })
         end,
         edit_background = function()
             closeDialog()
@@ -1899,13 +2007,7 @@ function BookSettings.showDomainResearch(opts)
                 document_path = document_path,
                 -- Reopen this picker on the same (book) target so the row's
                 -- preview refreshes in place
-                on_close = function()
-                    BookSettings.showDomainResearch({
-                        plugin = plugin, ui = ui, document_path = document_path,
-                        doc_settings = opts.doc_settings, scope = opts.scope,
-                        on_close = on_close, target_override = "book", note = opts.note,
-                    })
-                end,
+                on_close = function() again("book") end,
             })
         end,
         close = function()
@@ -1929,13 +2031,9 @@ function BookSettings.showDomainResearch(opts)
             domainDisplayName(features.selected_domain, features) or features.selected_domain or _("None"),
             function(v) return v == "_none" and _("None") or (domainDisplayName(v, features) or v) end,
             cb.pick_book_domain)
-        state.research_rows, state.book_research = follow(BookSettings.KEY_RESEARCH,
-            features.research_mode and _("On") or _("Off"),
-            function(v) return v and _("On") or _("Off") end,
-            cb.set_book_research)
     end
     dialog = ButtonDialog:new{
-        title = opts.note and _("Domain & Research") .. "\n" .. opts.note or _("Domain & Research"),
+        title = opts.note and _("Domain & Type") .. "\n" .. opts.note or _("Domain & Type"),
         buttons = BookSettings.buildDomainResearchButtons(state, cb),
         -- Tap-outside behaves like Close (plugin tenet, applied across every
         -- picker in this file): the caller's surface must come back
@@ -2174,7 +2272,9 @@ end
 ---   nothing of its own, so that the folder counts
 --- @param dot function(active) the picker's marker glyph
 --- @param from table|nil { layer, source = layerOf's answer, when the caller has it;
----   folder_label = what the folder gives, in words }
+---   for a value that is read another way than by one key: group_value = fn(group
+---   id) -> what the group sets, folder_gives = fn() -> what the folder gives, in
+---   words (nil = nothing), and which folder }
 function BookSettings.groupFollowRows(doc_settings, path, key, value_label, pick, dot, from)
     local rows = {}
     if not doc_settings then return rows end
@@ -2186,7 +2286,12 @@ function BookSettings.groupFollowRows(doc_settings, path, key, value_label, pick
         local BookGroups = require("koassistant.books.book_groups")
         for _idx, g in ipairs(BookGroups.groupsFor(path)) do
             local gid = g.id
-            local gv = BookGroups.getSetting(gid, type(key) == "table" and key[1] or key)
+            local gv
+            if from.group_value then
+                gv = from.group_value(gid)
+            else
+                gv = BookGroups.getSetting(gid, type(key) == "table" and key[1] or key)
+            end
             if gv ~= nil then
                 rows[#rows + 1] = {{
                     text = dot(from.layer == "group" and from.source == gid)
@@ -2197,9 +2302,17 @@ function BookSettings.groupFollowRows(doc_settings, path, key, value_label, pick
         end
     end
     local fv, folder = BookSettings.folderValue(doc_settings, key)
-    if fv ~= nil then
+    local gives
+    if fv ~= nil and from.folder_gives then
+        local which
+        gives, which = from.folder_gives()
+        folder = which or folder
+    elseif fv ~= nil then
+        gives = value_label(fv)
+    end
+    if gives then
         rows[#rows + 1] = {{
-            text = dot(from.layer == "folder") .. layerLabel("folder", folder, from.folder_label or value_label(fv)),
+            text = dot(from.layer == "folder") .. layerLabel("folder", folder, gives),
             callback = function() pick(nil) end,
         }}
     end
@@ -2221,7 +2334,7 @@ end
 --- (groupFollowRows, whose parameters most of these are).
 --- @param o table { ds, path, scope = nil | "group" | "folder", key, value_label,
 ---   pick, dot, global = the value for all books in words, layer_of = layerOf's
----   stand-in for a value that is read another way, folder_label }
+---   stand-in for a value that is read another way, group_value, folder_gives }
 --- @return table rows
 --- @return string|nil layer where the value comes from: only an "own" one is
 ---   marked among the picker's options
@@ -2235,7 +2348,7 @@ function BookSettings.followRows(o)
     local path = nil
     if o.scope ~= "group" and o.scope ~= "folder" then path = o.path end
     for _idx, row in ipairs(BookSettings.groupFollowRows(o.ds, path, o.key, o.value_label, o.pick, o.dot,
-            { layer = layer, source = source, folder_label = o.folder_label })) do
+            { layer = layer, source = source, group_value = o.group_value, folder_gives = o.folder_gives })) do
         rows[#rows + 1] = row
     end
     return rows, layer
@@ -2273,11 +2386,11 @@ function BookSettings.specValue(spec, doc_settings, features, of_place)
 end
 
 -- A setting as a row of a page with tabs ("Name: value ▾"): its own picker,
--- on the tab the page is on
-local function specRow(ctx, name, spec)
+-- on the tab the page is on. text = its words, where the value alone says too little
+local function specRow(ctx, name, spec, text)
     return {{
-        text = T(_("%1: %2"), name,
-            BookSettings.specValue(spec, ctx.doc_settings, ctx.features, ctx.is_book_target)) .. " ▾",
+        text = (text or T(_("%1: %2"), name,
+            BookSettings.specValue(spec, ctx.doc_settings, ctx.features, ctx.is_book_target))) .. " ▾",
         callback = function()
             ctx.closeDialog()
             BookSettings.showLayeredPicker(spec, {
@@ -2348,7 +2461,7 @@ function BookSettings.layeredRows(spec, opts, host)
     local function commit(val)
         if host.leave then host.leave() end
         if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-        if spec.on_commit then spec.on_commit(plugin) end
+        if spec.on_commit then spec.on_commit(plugin, is_book_target) end
         if opts.on_pick then opts.on_pick(val) end
         if host.done then host.done() end
     end
@@ -2385,6 +2498,7 @@ function BookSettings.layeredRows(spec, opts, host)
         document_path = document_path, place = opts.doc_settings, scope = opts.scope,
         on_close = host.on_close, closeDialog = host.close,
         reopen = function() host.setTarget(is_book_target and "book" or "global") end,
+        pick = is_book_target and pickBook or pickGlobal,
     }
 
     local buttons = {}
@@ -2409,24 +2523,32 @@ function BookSettings.layeredRows(spec, opts, host)
         })
     end
 
-    -- The values, one to a row, the picked one marked (or side by side, where
-    -- the window asks for it and there are few).
+    -- The values, one to a row, the picked one marked (or two to a row where the
+    -- spec says so, or side by side, where the window asks for it and there are few).
     -- Optional per-option companion button (spec.option_extra(ctx, value,
     -- selected) -> button|nil), appended to that option's row — the inline
     -- amount dial's seat (round 6, maintainer design: the number sits next to
     -- the picked mode, not on its own row)
     local function valueRows(options, isPicked, pick_fn)
         local beside = host.beside and #options <= 3 and not spec.option_extra and {}
+        local half = nil  -- a row of two with room for one more
         for _idx, o in ipairs(options) do
             local selected = isPicked(o.value)
             local button = {
                 text = dot(selected) .. o.label,
                 callback = function() pick_fn(o.value) end,
+                hold_callback = o.hold and function() o.hold(ctx) end or nil,
             }
+            local pairs_up = spec.columns == 2 and not o.full
             if beside then
                 beside[#beside + 1] = button
+            elseif half and pairs_up then
+                half[2] = button
+                half = nil
             else
-                table.insert(buttons, { button, spec.option_extra and spec.option_extra(ctx, o.value, selected) or nil })
+                local row = { button, spec.option_extra and spec.option_extra(ctx, o.value, selected) or nil }
+                table.insert(buttons, row)
+                half = pairs_up and row or nil
             end
         end
         if beside then table.insert(buttons, beside) end
@@ -2438,8 +2560,8 @@ function BookSettings.layeredRows(spec, opts, host)
         local rows, layer = BookSettings.followRows{
             ds = doc_settings, path = document_path or (ui and ui.document and ui.document.file),
             scope = opts.scope, key = spec.keys or spec.key, layer_of = spec.layer_of,
-            global = valueLabel(global_val), value_label = valueLabel,
-            folder_label = spec.folder_label and spec.folder_label(doc_settings, features),
+            global = valueLabel(global_val), value_label = valueLabel, group_value = spec.group_value,
+            folder_gives = spec.folder_gives and function() return spec.folder_gives(doc_settings, features) end,
             pick = pickBook, dot = dot,
         }
         for _idx, r in ipairs(rows) do table.insert(buttons, r) end
@@ -2469,7 +2591,10 @@ end
 --   key          sidecar key (book layer; picking nil = nothing of its own)
 --   keys         the several keys one pick sets together (the X-Ray presets),
 --                `key` among them
---   options      { { value=..., label=... }, ... } radio rows, in order
+--   options      { { value=..., label=... }, ... } radio rows, in order; hold =
+--                fn(ctx) what a long press on one does, full = true a row of
+--                its own where they stand in columns
+--   columns      2 = two options to a row (short names)
 --   book_options optional radio rows for the book (and group) tab when its
 --                values differ from the global ones (privacy: a book holds
 --                Allow or Never, all books Ask, Allow or Never)
@@ -2482,8 +2607,10 @@ end
 --   layer_of     optional fn(doc_settings) -> layer, source: BookSettings.layerOf
 --                as the spec reads the value, where an older stored value
 --                changed its meaning
---   folder_label optional fn(doc_settings, features) -> what the folder gives, in
---                words (default: value_label of its value)
+--   group_value  optional fn(group id) -> what a group sets (default: its value
+--                for the first key)
+--   folder_gives optional fn(doc_settings, features) -> what the folder gives, in
+--                words, and which folder (default: value_label of its value)
 --   set_book     optional fn(doc_settings, val) custom book write for a pick
 --                that sets several keys (the X-Ray presets); val nil = nothing
 --                of its own, a marker = follow that group, or the value for all
@@ -2495,18 +2622,19 @@ end
 --   bottom_rows  optional fn(ctx) -> button rows between values and Close
 --   option_extra optional fn(ctx, value, selected) -> button|nil appended to
 --                that option's row (inline dials, e.g. the context amount)
---   on_commit    optional fn(plugin) extra hook after any write
+--   on_commit    optional fn(plugin, is_book_target) extra hook after any write
 --   rows         optional fn(ctx) -> button rows: a LIST screen under the same
 --                tabs (several settings at the tab's layer, each row opening
 --                its own picker and coming back through ctx.reopen; the
 --                Privacy & Data screen). key, options, global and the value
 --                rows are not used then.
 --   book_only    true: such a list for the book alone, without the tabs
--- ctx handed to title/note/top_rows/bottom_rows/rows: { doc_settings, features,
--- is_book_target, plugin, ui, document_path, place + scope (a group's or a
--- folder's values: opts.doc_settings, opts.scope), on_close, closeDialog, reopen
--- (the same screen on the same tab) }. A row that opens another setting's
--- picker is specRow(ctx, name, spec).
+-- ctx handed to title/note/top_rows/bottom_rows/rows/hold: { doc_settings,
+-- features, is_book_target, plugin, ui, document_path, place + scope (a group's or
+-- a folder's values: opts.doc_settings, opts.scope), on_close, closeDialog, reopen
+-- (the same screen on the same tab), pick = fn(value) (a value picked on this tab,
+-- as a tap on its option does) }. A row that opens another setting's picker is
+-- specRow(ctx, name, spec).
 -- opts (every wrapper's public contract, unchanged):
 -- { plugin, ui, document_path, on_close, target_override }
 -- on_pick(val) optional: a value was picked here (called before on_close; the
@@ -2993,14 +3121,15 @@ end
 function BookSettings.spoilerSpec()
     return {
         title = _("Spoiler Protection"),
-        -- §5 research labelling, never graying: research mode (and, since
-        -- 2026-08-11, the Finished status) disables protection outright — say
-        -- so while still showing the stored state the rows edit.
+        -- §5, never graying: the Type (and, since 2026-08-11, the Finished
+        -- status) disables protection outright — say so while still showing
+        -- the stored state the rows edit.
         note = function(ctx)
-            local summary = ctx.doc_settings and ctx.doc_settings:readSetting("summary")
-            if BookSettings.resolveResearch(ctx.doc_settings, ctx.features) then
-                return _("Research mode is on: protection is disabled while it stays on.")
-            elseif summary and summary.status == "complete" then
+            local posture = BookSettings.resolveSpoilerPosture(ctx.doc_settings, ctx.features)
+            if posture.reason == "type" then
+                return T(_("Off here, whatever is picked below: the Type is %1, and there is nothing in one to spoil."),
+                    WorkType.label(posture.type))
+            elseif posture.reason == "finished" then
                 return _("This book is marked finished: protection is off while it stays finished.")
             end
         end,
@@ -3027,8 +3156,8 @@ function BookSettings.showSpoilerFree(opts)
     BookSettings.showLayeredPicker(BookSettings.spoilerSpec(), opts)
 end
 
--- The domain a request answers from (Domain & Research has it with Research
--- Mode on one page). A book's "_none" = none, whatever all books have.
+-- The domain a request answers from (Domain & Type has it with the door to the
+-- Type). A book's "_none" = none, whatever all books have.
 local function domainSpec(features)
     local for_all, for_book = { { value = nil, label = _("None") } }, { { value = "_none", label = _("None") } }
     for _idx, domain in ipairs(DomainLoader.getSortedDomains(features.custom_domains or {})) do
@@ -3046,22 +3175,20 @@ local function domainSpec(features)
     }
 end
 
--- Research Mode, for a paper or a manual: never the whole of what it changes here
-local function researchSpec()
-    return {
-        title = _("Research Mode"),
-        key = BookSettings.KEY_RESEARCH,
-        global = function(f) return f.research_mode == true end,
-        -- (off is no value, as Domain & Research writes it)
-        set_global = function(f, on) f.research_mode = on or nil end,
-        options = ON_OFF,
-        on_commit = function(plugin)
-            -- 50(g): it turns spoiler protection off, so the X-Ray may promote
-            if plugin and plugin._scheduleXrayLadderPromotion then
-                plugin:_scheduleXrayLadderPromotion()
-            end
+-- What the text is, as a row
+local function typeRow(ctx)
+    return {{
+        text = T(_("Type: %1"), ctx.is_book_target and BookSettings.typeLabel(ctx.doc_settings, ctx.features)
+            or WorkType.label(BookSettings.pickedType(nil, ctx.features).value)) .. " ▾",
+        callback = function()
+            ctx.closeDialog()
+            BookSettings.showTypePicker({
+                plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
+                doc_settings = ctx.place, scope = ctx.scope, on_close = ctx.on_close,
+                target_override = ctx.is_book_target and "book" or "global",
+            })
         end,
-    }
+    }}
 end
 
 -- A book's Background, as a row
@@ -3078,15 +3205,15 @@ local function backgroundRow(ctx)
     }}
 end
 
---- The domain, Research Mode and a book's Background as one page of rows (the
---- Domain tile's long press).
+--- The domain, the Type and a book's Background as one page of rows (the Domain
+--- tile's long press).
 function BookSettings.domainSpecs()
     return {
         title = _("Domain"),
         rows = function(ctx)
             return {
                 specRow(ctx, _("Domain"), domainSpec(ctx.features)),
-                specRow(ctx, _("Research Mode"), researchSpec()),
+                typeRow(ctx),
                 ctx.is_book_target and backgroundRow(ctx) or nil,
             }
         end,
@@ -3101,9 +3228,11 @@ function BookSettings.bookSpecs()
         book_only = true,
         rows = function(ctx)
             return {
+                typeRow(ctx),
                 specRow(ctx, _("Domain"), domainSpec(ctx.features)),
                 backgroundRow(ctx),
-                specRow(ctx, _("Spoiler Protection"), BookSettings.spoilerSpec()),
+                specRow(ctx, _("Spoiler Protection"), BookSettings.spoilerSpec(),
+                    ctx.doc_settings and BookSettings.spoilerRowText(ctx.doc_settings, ctx.features)),
                 {{ text = _("This Book's Languages…"), callback = function()
                     ctx.closeDialog()
                     BookSettings.showLanguageConfig({
@@ -3673,11 +3802,17 @@ local TRACK_KEYS = { BookSettings.KEY_XRAY_CATEGORIES, BookSettings.KEY_XRAY_STA
 -- A book's settings as its folders alone would have them (for the words of a
 -- "Follow folder" row that stands for several keys)
 local function foldersOnly(doc_settings)
-    return { readSetting = function(_self, key, default)
-        local v = BookSettings.folderValue(doc_settings, key)
-        if v == nil then return default end
-        return v
-    end }
+    return {
+        readSetting = function(_self, key, default)
+            local v = BookSettings.folderValue(doc_settings, key)
+            if v == nil then return default end
+            return v
+        end,
+        lookup = function(_self, key)
+            local v, folder = BookSettings.folderValue(doc_settings, key)
+            if v ~= nil then return v, "folder", folder end
+        end,
+    }
 end
 
 --- The preset a book's (or a group's, a folder's, or the global) dials amount to.
@@ -3716,7 +3851,7 @@ function BookSettings.showXrayPresetPicker(opts)
         end,
         key = BookSettings.KEY_XRAY_CATEGORIES,
         keys = PRESET_KEYS,
-        folder_label = function(ds, f)
+        folder_gives = function(ds, f)
             return BookSettings.xrayPresetLabel((BookSettings.resolveXrayPreset(foldersOnly(ds), f)))
         end,
         options = options,
@@ -3817,30 +3952,42 @@ function BookSettings.showXrayCarriedPicker(opts)
     }, opts)
 end
 
---- Type of NEW X-Rays (B337c): book pick > global default > auto. A stored
---- "auto" pins Auto under a set global and returns nil like the default: the
---- AI tells fiction from nonfiction itself.
+--- The shape of a new X-Ray (B337c): what the text's Type gives. nil = the AI
+--- tells fiction from nonfiction itself; the one for papers comes only where
+--- somebody set it, never from a sign in the file (the maintainer, 2026-12-25).
+--- A type set for new X-Rays before texts had a Type goes on deciding where no
+--- Type was picked as near to the text.
 --- @param doc_settings table|nil
 --- @param features table|nil
---- @return string|nil type ("fiction"/"nonfiction"/"academic"; nil = auto), string|nil layer ("book"/"global")
+--- @return string|nil type ("fiction"/"nonfiction"/"academic"; nil = the AI decides)
+--- @return string|nil layer ("book"/"global"; nil = nobody set anything)
+--- @return boolean older The older setting decides
 function BookSettings.resolveXrayType(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
-    local Actions = require("koassistant.prompts.actions")
-    local raw = doc_settings and doc_settings:readSetting(BookSettings.KEY_XRAY_TYPE)
-    if raw == "auto" then return nil, "book" end
-    local t = Actions.normalizeXrayType(raw)
-    if t then return t, "book" end
-    local g = Actions.normalizeXrayType(features and features.xray_default_type)
-    if g then return g, "global" end
-    return nil, nil
+    local normalize = require("koassistant.prompts.actions").normalizeXrayType
+    local function layerWord(layer) return layer and (layer == "global" and "global" or "book") end
+    local picked = BookSettings.pickedType(doc_settings, features)
+    local older, layer, source = valueAt(doc_settings, BookSettings.KEY_XRAY_TYPE)
+    if older ~= "auto" then older = normalize(older) end
+    if older == nil then
+        older = normalize(features and features.xray_default_type)
+        layer, source = older and "global" or nil, nil
+    end
+    local _value, t_layer, t_source = typeAt(doc_settings, features)
+    if older and nearness(layer, source) > nearness(t_layer, t_source) then
+        -- ("auto" there left the choice to the AI, and to Research Mode)
+        if older == "auto" then older = picked.older and WorkType.xrayShape(picked.value) or nil end
+        return older, layerWord(layer), true
+    end
+    return WorkType.xrayShape(picked.value), layerWord(picked.layer), false
 end
 
---- Label for a type value (nil/"auto" = Auto).
+--- Label for a type value (nil/"auto" = Automatic, the word the Type has for it).
 function BookSettings.xrayTypeLabel(v)
     if v == "fiction" then return _("Fiction")
     elseif v == "nonfiction" then return _("Nonfiction")
     elseif v == "academic" then return _("Academic") end
-    return _("Auto")
+    return WorkType.label(WorkType.AUTO)
 end
 
 --- The type a book's X-Ray was built as: its own JSON names it. nil without an
@@ -3858,7 +4005,7 @@ end
 --- offer the rebuild (a type applies from a new build on; updates keep the
 --- X-Ray's own). Shown on the next tick, above the screen the picker
 --- returns to. Only a pick made for the open book asks: one for another book,
---- for a group or for a folder says nothing about this X-Ray (B442).
+--- for a group, for a folder or for all texts says nothing about this X-Ray (B442).
 --- @param plugin table the plugin instance (its ui is the reader)
 --- @param opts table|nil the picker's own (document_path, scope)
 local function offerXrayTypeRebuild(plugin, opts)
@@ -3890,34 +4037,210 @@ local function offerXrayTypeRebuild(plugin, opts)
     end)
 end
 
---- Type picker for new X-Rays (B337c): the two-layer spec. Book: Follow global
---- (X) / Auto / Fiction / Nonfiction / Academic (KEY_XRAY_TYPE); Global:
---- features.xray_default_type. Fiction and Nonfiction send that schema alone;
---- Academic is the research template.
---- @param opts table: { plugin, ui, document_path, on_close, target_override }
-function BookSettings.showXrayTypePicker(opts)
+-- What a text is, under its key and the two older ones that say it in part
+local TYPE_KEYS = { BookSettings.KEY_TYPE, BookSettings.KEY_RESEARCH, BookSettings.KEY_XRAY_TYPE }
+BookSettings.TYPE_KEYS = TYPE_KEYS
+
+--- The Type the folder of a book gives, whatever the book holds itself.
+--- @return string|nil value, string|nil folder
+function BookSettings.folderType(doc_settings)
+    local at = BookSettings.pickedType(foldersOnly(doc_settings))
+    return at.value, at.source
+end
+
+-- A pick of the Type for a book, a group or a folder: it ends what the two older
+-- settings say there. val as showLayeredPicker's set_book has it.
+local function writeType(doc_settings, val)
+    local key, older = BookSettings.KEY_TYPE, BookSettings.TAKES_PLACE_OF[BookSettings.KEY_TYPE]
+    if val == nil or BookStore.isMarker(val) then
+        -- ("Follow global" passes by a Type the folder gets later too)
+        local passes_folder = BookStore.isGlobalMarker(val) and BookSettings.folderValue(doc_settings, TYPE_KEYS) ~= nil
+        writeFollow(doc_settings, TYPE_KEYS, val)
+        if passes_folder and BookSettings.held(doc_settings, key) == nil then doc_settings:saveSetting(key, val) end
+    elseif type(doc_settings.saveSettings) == "function" then
+        -- (a group: one question, and its books come along; a folder)
+        doc_settings:saveSettings({ [key] = val }, T(_("Type: %1"), WorkType.label(val)), older)
+    else
+        -- A book that followed its group for one of the older two followed it for
+        -- this: the notice that it no longer does names the Type
+        for _idx, k in ipairs(older) do
+            local group_id = BookSettings.followingGroup(doc_settings, k)
+            if group_id and BookSettings.held(doc_settings, key) == nil then
+                BookStore.suppress_marker_hook = true
+                doc_settings:saveSetting(key, BookStore.marker(group_id))
+                BookStore.suppress_marker_hook = false
+            end
+        end
+        doc_settings:saveSetting(key, val)
+        BookStore.suppress_marker_hook = true
+        for _idx, k in ipairs(older) do doc_settings:delSetting(k) end
+        BookStore.suppress_marker_hook = false
+    end
+end
+
+--- The Type of a text for a row of a screen, with who decides: "Article",
+--- "Automatic (Paper)" (a sign in its file), "Follow group X (Article)", "Follow
+--- folder X (Article)", "Follow global (Article)".
+function BookSettings.typeLabel(doc_settings, features)
+    local t = BookSettings.resolveType(doc_settings, features)
+    local label = WorkType.label(t.value)
+    if t.found then label = T(_("Automatic (%1)"), WorkType.label(t.type)) end
+    if t.layer == "global" and t.value ~= WorkType.AUTO then return T(_("Follow global (%1)"), label) end
+    return layerLabel(t.layer, t.source, label) or label
+end
+
+--- The shape of new X-Rays for the row in an X-Ray's settings: the one set there
+--- before texts had a Type, or what the Type gives ("Nonfiction (Type: Article)").
+function BookSettings.xrayTypeRowLabel(doc_settings, features)
+    local shape, layer, older = BookSettings.resolveXrayType(doc_settings, features)
+    local label = BookSettings.xrayTypeLabel(shape)
+    if older then
+        if layer == "global" then return T(_("Follow global (%1)"), label) end
+        return BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_TYPE, label) or label
+    end
+    if not shape then return label end
+    return T(_("%1 (Type: %2)"), label, WorkType.label(BookSettings.pickedType(doc_settings, features).value))
+end
+
+--- The Type for the button of a form that builds an X-Ray: an older setting for
+--- new X-Rays where that decides, else what was picked for the text.
+function BookSettings.xrayFormTypeLabel(doc_settings, features)
+    local shape, _layer, older = BookSettings.resolveXrayType(doc_settings, features)
+    if older then return BookSettings.xrayTypeLabel(shape) end
+    return WorkType.label(BookSettings.pickedType(doc_settings, features).value)
+end
+
+-- A word of the reader's own as the Type: typed once, it stays in the list.
+-- ctx = showLayeredPicker's
+local function askOwnType(ctx)
+    local plugin = ctx.plugin
+    local box
+    box = require("ui/widget/inputdialog"):new{
+        title = _("Type: your own word"),
+        input_hint = _("Sermon, lecture notes, comic…"),
+        description = _("What this text is, in a word or two: the AI is told that word. It stays in the list for other texts; a long press on it there takes it out."),
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function()
+                UIManager:close(box)
+                ctx.reopen()
+            end },
+            { text = _("Save"), is_enter_default = true, callback = function()
+                local value = WorkType.fromWord(box:getInputText())
+                if not value then return end
+                UIManager:close(box)
+                if WorkType.isOwn(value) then
+                    local f = plugin.settings:readSetting("features") or {}
+                    f.own_work_types = WorkType.withOwn(f, value)
+                    plugin.settings:saveSetting("features", f)
+                    plugin.settings:flush()
+                end
+                ctx.pick(value)
+            end },
+        }},
+    }
+    UIManager:show(box)
+    box:onShowKeyboard()
+end
+
+--- What a text is (B973): Automatic, a listed Type, or a word of the reader's own,
+--- for the text itself, its group, its folder or all of them. The two-layer spec;
+--- under the title stands what the value in effect does.
+--- @param opts table: { plugin, ui, document_path, doc_settings, scope, on_close,
+---   target_override, no_rebuild_offer }
+function BookSettings.showTypePicker(opts)
+    opts = opts or {}
+    local plugin = opts.plugin
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    local ds = opts.doc_settings or resolveDocSettings(opts.ui, opts.document_path)
+    local AUTO = WorkType.AUTO
+    local by_sign = ds and signOf(BookStore.wrap(ds))
+
+    -- The options of one tab. A word in use there that is not in the reader's list
+    -- (typed on another device, or taken out since) stands in it all the same.
+    local function options(in_use, sign)
+        local out = { { value = AUTO, label = sign and T(_("Automatic (%1)"), WorkType.label(sign)) or WorkType.label(AUTO), full = true } }
+        for _idx, t in ipairs(WorkType.LIST) do out[#out + 1] = { value = t.id, label = WorkType.label(t.id) } end
+        local own = WorkType.ownValues(features)
+        local listed = false
+        for _idx, value in ipairs(own) do listed = listed or value == in_use end
+        if WorkType.isOwn(in_use) and not listed then table.insert(own, 1, in_use) end
+        for _idx, value in ipairs(own) do
+            out[#out + 1] = { value = value, label = WorkType.label(value), hold = function(ctx)
+                UIManager:show(require("ui/widget/confirmbox"):new{
+                    text = T(_("Take \"%1\" out of the list? A text that has this Type keeps it."), WorkType.label(value)),
+                    ok_text = _("Take out"),
+                    ok_callback = function()
+                        local f = plugin.settings:readSetting("features") or {}
+                        f.own_work_types = WorkType.withOwn(f, value, true)
+                        plugin.settings:saveSetting("features", f)
+                        plugin.settings:flush()
+                        ctx.closeDialog()
+                        local again = {}
+                        for k, v in pairs(opts) do again[k] = v end
+                        again.target_override = ctx.is_book_target and "book" or "global"
+                        BookSettings.showTypePicker(again)
+                    end,
+                })
+            end }
+        end
+        return out
+    end
+    local held_here = ds and BookSettings.pickedType(ds).value
+
     BookSettings.showLayeredPicker({
-        title = _("Type of new X-Rays") .. "\n"
-            .. _("Auto lets the AI tell fiction from nonfiction. Set it when an X-Ray came out as the wrong type. Applies to new builds and rebuilds; updates keep the X-Ray's own type."),
-        key = BookSettings.KEY_XRAY_TYPE,
-        field = "xray_default_type",
-        global = function(f)
-            return require("koassistant.prompts.actions").normalizeXrayType(f.xray_default_type) or "auto"
+        title = function(ctx)
+            local here = ctx.is_book_target and ctx.doc_settings or nil
+            local t = BookSettings.resolveType(here, ctx.features)
+            local lines = { _("Type"), WorkType.about(t.value, t.found and t.type) }
+            if t.older and t.value == AUTO and here and by_sign then
+                lines[2] = _("The file has a DOI, but Research Mode was turned off before, so it says nothing. Pick Automatic to have it count again.")
+            end
+            local shape, _layer, older = BookSettings.resolveXrayType(here, ctx.features)
+            if older then
+                lines[#lines + 1] = T(_("New X-Rays: %1, set before. What you pick here takes its place."),
+                    BookSettings.xrayTypeLabel(shape))
+            end
+            return table.concat(lines, "\n")
         end,
-        read_book = function(ds)
-            local raw = ds:readSetting(BookSettings.KEY_XRAY_TYPE)
-            if raw == "auto" then return "auto" end
-            return require("koassistant.prompts.actions").normalizeXrayType(raw)
+        key = BookSettings.KEY_TYPE,
+        keys = TYPE_KEYS,
+        columns = 2,
+        options = options(WorkType.clean(features.work_type)),
+        book_options = options(held_here, by_sign),
+        global = function(f) return BookSettings.pickedType(nil, f).value or AUTO end,
+        set_global = function(f, val)
+            f.work_type = val
+            -- (a key taken out of the settings stays in the running configuration)
+            if f.research_mode ~= nil then f.research_mode = false end
+            if f.xray_default_type ~= nil then f.xray_default_type = "auto" end
         end,
-        options = {
-            { value = "auto", label = _("Auto (the AI decides from the work)") },
-            { value = "fiction", label = _("Fiction (characters, places, story)") },
-            { value = "nonfiction", label = _("Nonfiction (people, concepts, argument)") },
-            { value = "academic", label = _("Academic (concepts, methods, findings, cited works)") },
-        },
-        value_label = BookSettings.xrayTypeLabel,
-        on_commit = function(plugin)
-            if not (opts and opts.no_rebuild_offer) then offerXrayTypeRebuild(plugin, opts) end
+        read_book = function(book) return BookSettings.pickedType(book).value end,
+        set_book = writeType,
+        layer_of = function(book)
+            local at = BookSettings.pickedType(book)
+            return at.layer, at.source
+        end,
+        group_value = function(group_id)
+            local BookGroups = require("koassistant.books.book_groups")
+            return BookSettings.pickedType({
+                readSetting = function(_self, key) return BookGroups.getSetting(group_id, key) end,
+            }).value
+        end,
+        folder_gives = function(book)
+            local value, folder = BookSettings.folderType(book)
+            return value and WorkType.label(value), folder
+        end,
+        value_label = WorkType.label,
+        bottom_rows = function(ctx)
+            return { {{ text = _("Your own word…"), callback = function()
+                ctx.closeDialog()
+                askOwnType(ctx)
+            end }} }
+        end,
+        on_commit = function(p, for_this_text)
+            -- What there is to spoil may have changed with it, and so which version of an X-Ray shows
+            if p and p._scheduleXrayLadderPromotion then p:_scheduleXrayLadderPromotion() end
+            if for_this_text and not opts.no_rebuild_offer then offerXrayTypeRebuild(p, opts) end
         end,
     }, opts)
 end
@@ -4071,9 +4394,11 @@ function BookSettings.showXrayCategoriesPicker(opts)
             scope = opts.scope, key = TRACK_KEYS,
             global = BookSettings.xrayCategoriesLabel((BookSettings.resolveXrayCategories(nil, features))),
             value_label = function(v) return BookSettings.xrayCategoriesLabel(v ~= "full" and v or nil) end,
-            folder_label = BookSettings.xrayTrackLabel(
-                (BookSettings.resolveXrayCategories(from_folders, features)),
-                (BookSettings.resolveXrayStatus(from_folders, features))),
+            folder_gives = function()
+                return BookSettings.xrayTrackLabel(
+                    (BookSettings.resolveXrayCategories(from_folders, features)),
+                    (BookSettings.resolveXrayStatus(from_folders, features)))
+            end,
             -- "What to track" is one pick: the status block follows the same
             -- way where a group or the folder sets it
             pick = function(val)
@@ -4382,17 +4707,10 @@ function BookSettings.show(opts)
     -- G1: a value the book follows from a group reads "Follow group X (value)"
     domain_label = BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_DOMAIN, domain_label) or domain_label
 
-    local research_label = boolLabel(doc_settings:readSetting(BookSettings.KEY_RESEARCH),
-        features.research_mode == true)
-    research_label = BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_RESEARCH, research_label) or research_label
-    local spoiler_label = boolLabel(doc_settings:readSetting(BookSettings.KEY_SPOILER_FREE),
-        features.spoiler_free_chat ~= false)
-    spoiler_label = BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_SPOILER_FREE, spoiler_label) or spoiler_label
-
     -- Regrouped 2026-08-12 (release prep A7 — the flat screen ran 13 "AI behavior"
     -- rows; consolidation P3 2026-08-16 moved the X-Ray rows into their own
-    -- sub-screen): headline rows carry the identity of the reading (domain, background,
-    -- research, spoiler protection, X-Ray, group); the dial-shaped rows moved to
+    -- sub-screen): headline rows carry the identity of the reading (what the text is,
+    -- domain, background, spoiler protection, X-Ray, group); the dial-shaped rows moved to
     -- the Chat behavior / Privacy / Identity sub-screens below. Setting buttons
     -- stay paired two per row (maintainer 2026-07-12 — the screen got long); an
     -- odd leftover before a group break or full-width row takes the whole row.
@@ -4417,6 +4735,8 @@ function BookSettings.show(opts)
         table.insert(buttons, { btn })
     end
 
+    addButton({ text = T(_("Type: %1"), BookSettings.typeLabel(doc_settings, features)),
+        callback = function() sharedPicker(BookSettings.showTypePicker) end })
     addButton({ text = T(_("Domain: %1"), domain_label),
         callback = function() sharedPicker(BookSettings.showDomainResearch) end })
     -- Background: the reader's standing note about this book (book_background_plan.md)
@@ -4428,26 +4748,11 @@ function BookSettings.show(opts)
                 on_close = function() BookSettings.show(opts) end,
             })
         end })
-    addButton({ text = T(_("Research mode: %1"), research_label),
-        callback = function() sharedPicker(BookSettings.showDomainResearch) end })
-    -- §5 research labelling, never graying: when research mode or the
-    -- Finished status disables protection the row says so but keeps showing
-    -- (and editing) the stored state — graying would hide a value the user set.
-    local research_active = doc_settings:readSetting(BookSettings.KEY_RESEARCH)
-    if research_active == nil then research_active = features.research_mode == true end
-    local book_summary = doc_settings:readSetting("summary")
-    local finished_active = research_active ~= true
-        and book_summary and book_summary.status == "complete" or false
-    local spoiler_row
-    if research_active == true then
-        spoiler_row = T(_("Spoiler protection: %1 (off: research mode)"), spoiler_label)
-    elseif finished_active then
-        spoiler_row = T(_("Spoiler protection: %1 (off: book finished)"), spoiler_label)
-    else
-        spoiler_row = T(_("Spoiler protection: %1"), spoiler_label)
-    end
-    -- The spoiler picker carries the research/finished note lines itself.
-    addButton({ text = spoiler_row,
+    -- §5, never graying: when the Type or the Finished status disables
+    -- protection the row says so but keeps showing (and editing) the stored
+    -- state — graying would hide a value the user set.
+    -- The spoiler picker carries the same note lines itself.
+    addButton({ text = BookSettings.spoilerRowText(doc_settings, features),
         callback = function() sharedPicker(BookSettings.showSpoilerFree) end })
     -- (Automatic X-Ray + X-Ray updates moved to the X-Ray sub-screen —
     -- consolidation P3 / Q1b, 2026-08-16.)
@@ -4953,16 +5258,12 @@ function BookSettings.showXrayConfig(opts)
             })
         end }})
 
-    -- Type of NEW X-Rays (B337c): same shape as depth.
-    local type_val, type_layer = BookSettings.resolveXrayType(doc_settings, features)
+    -- The shape of NEW X-Rays (B337c) follows the text's Type: a second door to it
     table.insert(buttons, {{ text = T(_("New X-Ray type: %1"),
-            type_layer == "book"
-                and (BookSettings.followGroupLabel(doc_settings, BookSettings.KEY_XRAY_TYPE,
-                        BookSettings.xrayTypeLabel(type_val)) or BookSettings.xrayTypeLabel(type_val))
-                or T(_("Follow global (%1)"), BookSettings.xrayTypeLabel(type_val))),
+            BookSettings.xrayTypeRowLabel(doc_settings, features)),
         callback = function()
             closeDialog()
-            BookSettings.showXrayTypePicker({
+            BookSettings.showTypePicker({
                 ui = ui, document_path = opts.document_path, plugin = plugin,
                 target_override = "book",
                 on_close = function()

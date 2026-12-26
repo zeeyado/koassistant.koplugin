@@ -411,8 +411,8 @@ TestRunner:test("where KOReader cannot draw them, no crossed-out mark and no emp
 end)
 
 -- ── "Never searches", as a run really goes (one rule with the request) ──────
--- A run lifts an action's own "never" in Research Mode (an action that says
--- so) and when it answers from AI knowledge: the marks ask the same rule.
+-- A run lifts an action's own "never" where it is handled as research (an action
+-- that says so) and when it answers from AI knowledge: the marks ask the same rule.
 
 TestRunner:test("webRule and runsInResearch: the two rules", function()
     local W, R = ActionService.webRule, ActionService.runsInResearch
@@ -429,7 +429,7 @@ TestRunner:test("webRule and runsInResearch: the two rules", function()
         TestRunner:eq(W({ enable_web_search = false }, { source = source }), "never", source)
     end
     TestRunner:eq(W({ enable_web_search = true }, { research = true, source = "ai_knowledge" }), "always")
-    -- Research Mode: the X-Ray type, then the action's own value, then the book's
+    -- Research: the shape set for an X-Ray, then the action's own value, then the text's
     TestRunner:eq(R({}, { research = true }), true)
     TestRunner:eq(R({}, { research = false }), false)
     TestRunner:eq(R({}, {}), false)
@@ -438,27 +438,28 @@ TestRunner:test("webRule and runsInResearch: the two rules", function()
     TestRunner:eq(R({ research_mode = true }, { research = false }), true)
     TestRunner:eq(R({}, { research = false, xray_type = "academic" }), true)
     TestRunner:eq(R({ research_mode = true }, { research = true, xray_type = "fiction" }), false)
+    -- an X-Ray nobody set the shape of is never a paper's, whatever a sign in the file says
+    TestRunner:eq(R({}, { research = true, builds_xray = true }), false)
+    TestRunner:eq(R({}, { research = true, builds_xray = true, xray_type = "academic" }), true)
 end)
 
-TestRunner:test("Research Mode: an action that searches in it is marked", function()
+TestRunner:test("research: an action that searches there is marked", function()
     local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true,
         use_book_text = true }
-    local on_book = { effective_web_search = true, research = { book = true, passage = false } }
-    TestRunner:eq(DT(paper, IND, on_book), "Key Arguments 📄🌐")
-    TestRunner:eq(DT(paper, IND, { effective_web_search = true, research = { book = false, passage = true } }),
-        "Key Arguments 📄", "a run on the book itself reads the book's answer")
-    TestRunner:eq(DT(paper, IND, { effective_web_search = false, research = { book = true } }),
+    local on_paper = { effective_web_search = true, research = { on = true } }
+    TestRunner:eq(DT(paper, IND, on_paper), "Key Arguments 📄🌐")
+    TestRunner:eq(DT(paper, IND, { effective_web_search = true, research = { on = false } }), "Key Arguments 📄")
+    TestRunner:eq(DT(paper, IND, { effective_web_search = false, research = { on = true } }),
         "Key Arguments 📄", "it follows the reader's value: off")
     local passage = { text = "Theme", context = "highlight", enable_web_search = false, doi_web_override = true }
-    TestRunner:eq(DT(passage, IND, on_book), "Theme", "a DOI found in the book is a book run's alone")
-    TestRunner:eq(DT(passage, IND, { effective_web_search = true, research = { passage = true } }), "Theme 🌐")
-    -- the X-Ray's type decides for the X-Ray, and for it alone
+    TestRunner:eq(DT(passage, IND, on_paper), "Theme 🌐", "a passage of a paper is a paper's too")
+    -- the shape set for the X-Ray decides for the X-Ray, and for it alone
     local xray = { id = "xray", cache_as_xray = true, text = "X-Ray", context = "book", use_book_text = true,
         enable_web_search = false, doi_web_override = true }
-    local typed = function(t, book) return { effective_web_search = true, research = { book = book, xray_type = t } } end
+    local typed = function(t, on) return { effective_web_search = true, research = { on = on, xray_type = t } } end
     TestRunner:eq(DT(xray, IND, typed("academic", false)), "X-Ray 📄🌐")
     TestRunner:eq(DT(xray, IND, typed("fiction", true)), "X-Ray 📄")
-    TestRunner:eq(DT(xray, IND, typed(nil, true)), "X-Ray 📄🌐")
+    TestRunner:eq(DT(xray, IND, typed(nil, true)), "X-Ray 📄", "a DOI alone makes no paper's X-Ray")
     TestRunner:eq(DT(paper, IND, typed("academic", false)), "Key Arguments 📄")
 end)
 
@@ -498,7 +499,7 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
         "\n    })\n", hpp)
     local lift = cut("    if prompt.enable_web_search == false\n", "\n        prompt.enable_web_search = nil\n    end\n", hpp)
     local request = assert((loadstring or load)(
-        "return function(prompt, context, per_book_ds, config, xray_type, source_mode)\n"
+        "return function(prompt, context, per_book_ds, config, xray_dials, xray_type, source_mode)\n"
         .. mode .. lift .. "    return prompt.enable_web_search\nend"))()
     local Actions = require("koassistant.prompts.actions")
     local checked, lifted = 0, 0
@@ -512,15 +513,16 @@ TestRunner:test("every shipped action: the web mark is what the request then doe
                         if text or not needs_text then
                             -- what the source popup opens with (AskGPT:_showUnifiedActionPopup)
                             local source = action.source_selection and (text and "full_text" or "ai_knowledge") or nil
-                            local flag = request(action, action.context, nil, { features = { research_mode = research } },
-                                nil, source)
+                            local flag = request(action, action.context, nil,
+                                { features = { work_type = research and "paper" or nil } },
+                                action.id == "xray" and action.cache_as_xray, nil, source)
                             local searches = flag == true or flag == nil
                             local label = DT(action, IND, { effective_web_search = true,
                                 usable = { book_text = text }, can_pick_source = true,
-                                research = { passage = research, book = research } })
+                                research = { on = research } })
                             local name = tostring(action.id) .. " research=" .. tostring(research) .. " text=" .. tostring(text)
                                 .. ": " .. label
-                            -- (Research Mode is about a book: the request drops it elsewhere, and no such action asks for it)
+                            -- (research is about a book: the request drops it elsewhere, and no such action asks for it)
                             TestRunner:eq(label:find("🌐", 1, true) ~= nil, searches, name)
                             checked = checked + 1
                             if action.enable_web_search == false and searches then lifted = lifted + 1 end
@@ -764,30 +766,35 @@ TestRunner:test("the menus' marks follow Privacy & Data: a kind set to Never is 
     TestRunner:eq(DT(recap, never, OPTS(plugin(OPEN), never)), "Recap")
 end)
 
-TestRunner:test("Research Mode, the X-Ray type and the source popup, as a tap in a menu finds them", function()
+TestRunner:test("research, an X-Ray's shape and the source popup, as a tap in a menu finds them", function()
     local paper = { text = "Key Arguments", context = "book", enable_web_search = false, doi_web_override = true }
     local features = on({ enable_web_search = true })
     BOOKS = { [OPEN] = {} }
     local o = OPTS(plugin(OPEN), features)
-    TestRunner:eq(o.research.book, false)
+    TestRunner:eq(o.research.on, false)
     TestRunner:eq(o.can_pick_source, true, "buttons about the open book")
     TestRunner:eq(DT(paper, features, o), "Key Arguments")
-    BOOKS = { [OPEN] = { koassistant_book_research_mode = true } }
-    o = OPTS(plugin(OPEN), features)
-    TestRunner:eq(o.research.book, true)
-    TestRunner:eq(o.research.passage, true)
-    TestRunner:eq(DT(paper, features, o), "Key Arguments 🌐", "in Research Mode it searches, and says so")
-    -- a DOI an earlier run found: a run on the book itself is in Research Mode, a passage's is not
+    for _idx, book in ipairs({ { koassistant_book_type = "paper" }, { koassistant_book_research_mode = true } }) do
+        BOOKS = { [OPEN] = book }
+        o = OPTS(plugin(OPEN), features)
+        TestRunner:eq(o.research.on, true)
+        TestRunner:eq(o.research.xray_type, "academic", "Research Mode set before texts had a Type is a paper")
+        TestRunner:eq(DT(paper, features, o), "Key Arguments 🌐", "a paper: it searches, and says so")
+    end
+    -- a DOI an earlier run found: research, but no paper's X-Ray
     BOOKS = { [OPEN] = { koassistant_doi = "10.1000/182" } }
     o = OPTS(plugin(OPEN), features)
-    TestRunner:eq(o.research.book, true)
-    TestRunner:eq(o.research.passage, false)
+    TestRunner:eq(o.research.on, true)
+    TestRunner:eq(o.research.xray_type, nil)
     BOOKS = { [OPEN] = { koassistant_doi = false } }
-    TestRunner:eq(OPTS(plugin(OPEN), features).research.book, false, "looked for and not found")
-    BOOKS = { [OPEN] = { koassistant_doi = "10.1000/182", koassistant_book_research_mode = false } }
-    TestRunner:eq(OPTS(plugin(OPEN), features).research.book, false, "the book's own value beats its DOI")
+    TestRunner:eq(OPTS(plugin(OPEN), features).research.on, false, "looked for and not found")
+    for _idx, value in ipairs({ { "koassistant_book_research_mode", false }, { "koassistant_book_type", "book" } }) do
+        BOOKS = { [OPEN] = { koassistant_doi = "10.1000/182", [value[1]] = value[2] } }
+        TestRunner:eq(OPTS(plugin(OPEN), features).research.on, false, "the book's own value beats its DOI: " .. value[1])
+    end
     BOOKS = {}
-    TestRunner:eq(OPTS(plugin(OPEN), on({ research_mode = true })).research.passage, true, "on for all books")
+    TestRunner:eq(OPTS(plugin(OPEN), on({ work_type = "paper" })).research.on, true, "for all books")
+    TestRunner:eq(OPTS(plugin(OPEN), on({ research_mode = true })).research.on, true, "for all books, set before")
     TestRunner:eq(OPTS(plugin(OPEN), on({ xray_default_type = "academic" })).research.xray_type, "academic")
     TestRunner:eq(OPTS(plugin(OPEN), features, OTHER).can_pick_source, false, "another book: no source popup")
     TestRunner:eq(OPTS(plugin(nil), features).can_pick_source, false, "no book open")

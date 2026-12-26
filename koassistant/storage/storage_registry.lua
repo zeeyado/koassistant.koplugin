@@ -104,6 +104,8 @@ Registry.SETTINGS_SUBKEYS = {
     },
     preferences = {
         "selected_behavior", "selected_domain", "trusted_providers",
+        "work_type",                -- what every text is unless it, its group or its folder says otherwise (nil until the reader picks one; koassistant/books/work_type.lua, B973)
+        "own_work_types",           -- the words the reader typed as a Type, newest first (plain words)
         "gesture_actions", "markdown_font_size", "export_custom_path",
         "session_chips", "_dismissed_session_chips",
         "_dismissed_gesture_actions",                        -- top-level (see TOPLEVEL_SUBKEYS): the gesture defaults the reader removed (B581)
@@ -121,7 +123,7 @@ Registry.SETTINGS_SUBKEYS = {
         "ollama_num_ctx",           -- ollama context-window cap (model menu row; nil = automatic sizing)
         "xray_default_categories",  -- global default for new X-Rays' category groups (presets v0.21)
         "xray_default_depth",       -- global default for new X-Rays' depth rung (light/standard/deep; nil = standard)
-        "xray_default_type",        -- global default for new X-Rays' type (auto/fiction/nonfiction/academic; nil = auto, B337c)
+        "xray_default_type",        -- the type of new X-Rays as it was set before texts had a Type (B337c): read until a Type is picked for all books, then "auto"; never written otherwise
         "xray_entry_buttons",       -- the buttons on an X-Ray entry's page, in the reader's order (nil = as shipped; B943)
         "chat_window_buttons",      -- the chat window's row of buttons, in the reader's order (anything but a list = as shipped; B744)
         "result_window_buttons",    -- a saved result's row of buttons, in the reader's order (anything but a list = as shipped; B744)

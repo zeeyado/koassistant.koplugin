@@ -17,11 +17,12 @@ screen with "Re-apply to all". Leaving a group (or deleting it) turns that
 group's markers on the book into follow-global. Joining a group that has
 settings asks once per add (offerJoin).
 
-Wave 1 = domain, research mode, Background, spoiler protection, the image
-style (#132), automatic X-Ray, the categories and depth of new X-Rays, where carried entries are
-listed (#116), the three per-book languages, and the five privacy values a
-book can hold (B316, B395 slice 4: a group's Never keeps that kind of every
-member from every provider, as a book's own does)
+Wave 1 = what the texts are (the Type, B973), domain, Background, spoiler
+protection, the image style (#132), automatic X-Ray, the categories and depth of
+new X-Rays, where carried entries are listed (#116), the three per-book
+languages, and the five privacy values a book can hold (B316, B395 slice 4: a
+group's Never keeps that kind of every member from every provider, as a book's
+own does)
 (the chat dials stay per book for now, Q-E in the plan). Nothing new
 is defined: every row opens the shared BookSettings picker on a GROUP FACADE
 (`GroupSettings.facade`) — an object with the doc_settings surface the
@@ -33,6 +34,12 @@ A FOLDER holds the same settings on the same screen (B108:
 (koassistant/books/folder_settings.lua). Nothing is applied there: its books
 read it by where they lie, after their own values and their group's. A book
 that joins a group by itself keeps what its folder gives it (joinQuietly).
+
+The Type took the place of two older settings (Research Mode, the type of new
+X-Rays), which a group may still hold and its books still follow: for every
+question here (does a book follow, has it a value of its own) the three count as
+one (sameThing), and a Type set at the group brings along the books that followed
+it for one of the older two (takeOver).
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -49,16 +56,19 @@ local function bookSettings() return require("koassistant.books.book_settings") 
 local function displayName(group)
     return require("koassistant.books.book_groups_ui").displayName(group)
 end
+local WorkType = require("koassistant.books.work_type")
 
 -- ---------------------------------------------------------------- keys + labels
 --- Wave-1 keys in screen order.
 function GroupSettings.keys()
     local BS = bookSettings()
     return {
-        BS.KEY_DOMAIN, BS.KEY_RESEARCH, BS.KEY_BACKGROUND, BS.KEY_SPOILER_FREE, BS.KEY_IMAGE_STYLE,
+        BS.KEY_TYPE, BS.KEY_DOMAIN, BS.KEY_BACKGROUND, BS.KEY_SPOILER_FREE, BS.KEY_IMAGE_STYLE,
         BS.KEY_IMAGE_LAYOUT,
-        BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH, BS.KEY_XRAY_TYPE,
+        BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH,
         BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED,
+        -- (set before a text had a Type, and counting until one is picked)
+        BS.KEY_RESEARCH, BS.KEY_XRAY_TYPE,
         BS.KEY_RESPONSE_LANG, BS.KEY_TRANSLATION_LANG, BS.KEY_DICTIONARY_LANG, BS.KEY_TEXT_LANG,
         BS.KEY_TEXT_EXTRACTION, BS.KEY_HIGHLIGHTS_SHARING, BS.KEY_ANNOTATIONS_SHARING,
         BS.KEY_NOTEBOOK_SHARING, BS.KEY_NEARBY_TEXT,
@@ -73,12 +83,13 @@ local PRIVACY_KINDS = { "book_text", "highlights", "annotations", "notebook", "n
 function GroupSettings.keyLabel(key, host)
     local BS = bookSettings()
     local labels = {
+        [BS.KEY_TYPE] = _("Type"),
         [BS.KEY_DOMAIN] = _("Domain"),
         [BS.KEY_BACKGROUND] = _("Background"),
         [BS.KEY_SPOILER_FREE] = _("Spoiler protection"),
         [BS.KEY_IMAGE_STYLE] = _("Image style"),
         [BS.KEY_IMAGE_LAYOUT] = _("Image layout"),
-        [BS.KEY_RESEARCH] = _("Research mode"),
+        [BS.KEY_RESEARCH] = _("Type"),
         [BS.KEY_XRAY_AUTO] = _("Automatic X-Ray"),
         [BS.KEY_XRAY_CATEGORIES] = _("New X-Ray categories"),
         [BS.KEY_XRAY_STATUS] = _("New X-Ray Current State"),
@@ -134,10 +145,11 @@ function GroupSettings.valueLabel(key, v, features, facade)
     if key == BS.KEY_IMAGE_STYLE and facade then v = BS.getImageStyle(facade) end
     if key == BS.KEY_IMAGE_LAYOUT and facade then v = BS.getImageLayout(facade) end
     if v == nil then return _("not set") end
+    if key == BS.KEY_TYPE then return WorkType.label(v) end
+    -- (what it stands for: BookSettings.pickedType)
+    if key == BS.KEY_RESEARCH then return WorkType.label(v and "paper" or WorkType.AUTO) end
     if key == BS.KEY_DOMAIN then return domainName(v, features or {}) end
-    if key == BS.KEY_SPOILER_FREE or key == BS.KEY_RESEARCH then
-        return v and _("On") or _("Off")
-    end
+    if key == BS.KEY_SPOILER_FREE then return v and _("On") or _("Off") end
     if key == BS.KEY_IMAGE_STYLE then return BS.imageStyleLabel(v, features) end
     if key == BS.KEY_IMAGE_LAYOUT then return BS.imageLayoutLabel(v) end
     if key == BS.KEY_XRAY_AUTO then return v == "on" and _("On") or _("Off") end
@@ -175,6 +187,25 @@ local function isOwnMarker(raw, group_id)
     return BookStore.isMarker(raw) and raw[BookStore.MARKER_FIELD] == group_id
 end
 
+-- The keys that speak of the same thing as this one, itself among them
+local function sameThing(key)
+    local type_keys = bookSettings().TYPE_KEYS
+    for _idx, k in ipairs(type_keys) do
+        if k == key then return type_keys end
+    end
+    return { key }
+end
+
+-- Whether a book follows the group for a key, with nothing of its own in its place
+local function follows(st, key, group_id)
+    if not isOwnMarker(st:readRaw(key), group_id) then return false end
+    for _idx, k in ipairs(sameThing(key)) do
+        local raw = st:readRaw(k)
+        if raw ~= nil and not isOwnMarker(raw, group_id) then return false end
+    end
+    return true
+end
+
 --- Number of values the group sets.
 function GroupSettings.setCount(group_id)
     local n = 0
@@ -195,7 +226,7 @@ function GroupSettings.outOfSync(group_id)
         if st then
             local keys = {}
             for key in pairs(settings) do
-                if not isOwnMarker(st:readRaw(key), group_id) then keys[#keys + 1] = key end
+                if not follows(st, key, group_id) then keys[#keys + 1] = key end
             end
             if #keys > 0 then
                 table.sort(keys)
@@ -214,7 +245,7 @@ local function afterApply(host, keys)
     if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
     local BS = bookSettings()
     for _idx, key in ipairs(keys) do
-        if (key == BS.KEY_SPOILER_FREE or key == BS.KEY_RESEARCH)
+        if (key == BS.KEY_SPOILER_FREE or key == BS.KEY_TYPE or key == BS.KEY_RESEARCH)
             and plugin._scheduleXrayLadderPromotion then
             plugin:_scheduleXrayLadderPromotion()
         elseif key == BS.KEY_XRAY_AUTO and plugin._refreshXrayAutoState then
@@ -226,10 +257,12 @@ end
 GroupSettings.afterApply = afterApply
 
 -- The group's marker for `keys` into each of `paths`, a book's file written
--- once. takes(st, path, key): whether this book gets this one (nil = always).
+-- once; what a book holds under a key that one of them takes the place of goes.
+-- takes(st, path, key): whether this book gets this one (nil = always).
 -- @return integer books, integer markers written
 local function writeMarkers(group_id, keys, paths, takes)
     local BookStore = bookStore()
+    local takes_place_of = bookSettings().TAKES_PLACE_OF
     local books, markers = 0, 0
     BookStore.suppress_marker_hook = true
     for _idx, path in ipairs(paths) do
@@ -243,11 +276,37 @@ local function writeMarkers(group_id, keys, paths, takes)
                 end
             end
             if next(values) then st:saveSettings(values) end
+            for key in pairs(values) do
+                for _k, older in ipairs(takes_place_of[key] or {}) do
+                    if values[older] == nil then st:delSetting(older) end
+                end
+            end
             books = books + 1
         end
     end
     BookStore.suppress_marker_hook = false
     return books, markers
+end
+
+-- A key is set at the group in place of older ones: the books that followed the
+-- group for one of these follow it for the new one, and the older values go. A
+-- book's own value under any of them stays (the Apply question is about it).
+local function takeOver(group_id, key, older)
+    local BookStore = bookStore()
+    BookStore.suppress_marker_hook = true
+    for _idx, path in ipairs(members(group_id)) do
+        local st = storeFor(path)
+        local followed = false
+        for _k, k in ipairs(older) do
+            if st and isOwnMarker(st:readRaw(k), group_id) then
+                followed = true
+                st:delSetting(k)
+            end
+        end
+        if followed and st:readRaw(key) == nil then st:saveSetting(key, BookStore.marker(group_id)) end
+    end
+    BookStore.suppress_marker_hook = false
+    for _idx, k in ipairs(older) do groups().setSetting(group_id, k, nil) end
 end
 
 --- Write the group's marker for `keys` into `paths` (nil = every member).
@@ -284,7 +343,9 @@ function GroupSettings.joinQuietly(group_id, paths, host)
     table.sort(keys)
     local auto = bookSettings().KEY_XRAY_AUTO
     local _books, written = writeMarkers(group_id, keys, paths, function(st, path, key)
-        if st:readRaw(key) ~= nil or st:folderValue(key) ~= nil then return false end
+        for _idx, k in ipairs(sameThing(key)) do
+            if st:readRaw(k) ~= nil or st:folderValue(k) ~= nil then return false end
+        end
         return key ~= auto or settings[auto] ~= "on" or not hasXray(path)
     end)
     if written > 0 then
@@ -374,11 +435,19 @@ local function offerApply(group_id, key, host, label)
         local st = storeFor(path)
         local has_own, has_folder = false, false
         for _k, k in ipairs(keys) do
-            local raw = st and st:readRaw(k)
-            if raw ~= nil then
-                has_own = has_own or not isOwnMarker(raw, group_id)
-            else
-                local v = st and st:folderValue(k)
+            local holds = false
+            for _s, same in ipairs(sameThing(k)) do
+                local raw = st and st:readRaw(same)
+                holds = holds or raw ~= nil
+                has_own = has_own or raw ~= nil and not isOwnMarker(raw, group_id)
+            end
+            if not holds then
+                local v
+                if k == bookSettings().KEY_TYPE then
+                    v = st and bookSettings().folderType(st)
+                else
+                    v = st and st:folderValue(k)
+                end
                 has_folder = has_folder or (v ~= nil and v ~= groups().getSetting(group_id, k))
             end
         end
@@ -451,13 +520,15 @@ function GroupSettings.facade(group_id, host)
     --- Several values set together (an X-Ray preset): one apply confirm.
     --- @param values table { key = value }
     --- @param label string what the confirm calls them
-    function f:saveSettings(values, label)
+    --- @param replaced table|nil the older keys the one value takes the place of
+    function f:saveSettings(values, label, replaced)
         local keys = {}
         for key, value in pairs(values) do
             groups().setSetting(group_id, key, value)
             keys[#keys + 1] = key
         end
         table.sort(keys)
+        if replaced then takeOver(group_id, keys[1], replaced) end
         logger.dbg("KOAssistant GroupSettings: set", group_id, #keys, "keys together")
         offerApply(group_id, keys, host, label)
         return self
@@ -597,12 +668,19 @@ function GroupSettings.show(opts)
         o.section = section
         GroupSettings.show(o)
     end
+    -- What the texts are is read over three keys, two of them older (B973)
+    local function typeText(is_set, label)
+        if is_set then return label(facade, {}) end
+        for _idx, key in ipairs(BS.TYPE_KEYS) do
+            if bookStore().isGlobalMarker(facade:readRaw(key)) then return _("Follow global") end
+        end
+        return _("not set")
+    end
     if on_main then
+    row(T(_("Type: %1"), typeText(BS.pickedType(facade).value ~= nil, BS.typeLabel)), picker(BS.showTypePicker))
     row(T(_("Domain: %1"), value(BS.KEY_DOMAIN)), picker(BS.showDomainResearch))
-    -- Research shares the domain picker (its lower section), as in Book Settings
-    row(T(_("Research mode: %1"), value(BS.KEY_RESEARCH)), picker(BS.showDomainResearch))
     row(T(_("Background: %1"), value(BS.KEY_BACKGROUND)), picker(BS.showBackgroundEditor))
-    row(T(_("Spoiler protection: %1"), value(BS.KEY_SPOILER_FREE)), picker(BS.showSpoilerFree))
+    row(BS.spoilerRow(value(BS.KEY_SPOILER_FREE), facade, {}), picker(BS.showSpoilerFree))
     -- #132: one look for the pictures of a series' volumes
     row(T(_("Image style: %1"), value(BS.KEY_IMAGE_STYLE)), picker(BS.showImageStylePicker))
     row(T(_("Image layout: %1"), value(BS.KEY_IMAGE_LAYOUT)), picker(BS.showImageLayoutPicker))
@@ -647,7 +725,9 @@ function GroupSettings.show(opts)
     end
     row(T(_("New X-Ray categories: %1"), group_track), picker(BS.showXrayCategoriesPicker))
     row(T(_("New X-Ray depth: %1"), value(BS.KEY_XRAY_DEPTH)), picker(BS.showXrayDepthPicker))
-    row(T(_("New X-Ray type: %1"), value(BS.KEY_XRAY_TYPE)), picker(BS.showXrayTypePicker))
+    -- The Type decides it: a second door to it
+    local _shape, shape_layer = BS.resolveXrayType(facade, {})
+    row(T(_("New X-Ray type: %1"), typeText(shape_layer ~= nil, BS.xrayTypeRowLabel)), picker(BS.showTypePicker))
     -- B394 slice 5: a series is read with one rhythm. The checkpoint spacing
     -- of the group's books (each book still falls back to its own
     -- recommended spacing while this is not set)

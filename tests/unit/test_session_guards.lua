@@ -2,7 +2,7 @@
 -- checked at the source where no harness drives them, plus the radio rows'
 -- on_change through the real settings renderer:
 --   B585 a Settings radio row calls its on_change (the X-Ray marking rows redraw)
---   B586 the Domain chip opens Book Settings' Domain & Research screen
+--   B586 the Domain chip opens Book Settings' Domain & Type screen
 --   B604 the configuration.lua notice once per session
 --   B605 Compare with KOAssistant runs on the live plugin instance
 --   B606 the duplicate-entities ask and the two reopens check the open book
@@ -90,7 +90,7 @@ TestRunner:test("B585: a radio row's pick calls on_change with the new value, th
     TestRunner:assertTrue(row.sub_item_table[2].checked_func(), "ticked")
 end)
 
-TestRunner:test("B586: the Domain chip opens the shared Domain & Research screen, global alone without a book", function()
+TestRunner:test("B586: the Domain chip opens the shared Domain & Type screen, global alone without a book", function()
     local src = read("koassistant/ui/dialogs.lua")
     TestRunner:assertTrue(src:find("global_only = doc_settings == nil,", 1, true) ~= nil, "the chip passes global_only without a book")
     TestRunner:assertTrue(src:find("_G.domain_selector_dialog", 1, true) == nil, "the chip's own list is gone")
@@ -105,9 +105,11 @@ end)
 -- DIALOG's configuration, which a chat about an X-Ray entry holds as a copy:
 -- a Global pick (written to the settings and to the plugin's shared
 -- configuration) never reached the chat. The hand-off runs here: the real
--- Domain & Research screen through the recorder, and the dialog's own close
--- callback, cut from the source, on a copy of the configuration.
-TestRunner:test("the Domain chip's Global pick reaches a chat that runs on a copy of the configuration", function()
+-- Domain & Type screen through the recorder, and the dialog's own close
+-- callback, cut from the source, on a copy of the configuration. The same for a
+-- Type picked there: the Spoiler button had kept what the window opened with, so
+-- a question about a manual still went out as protected (B973).
+TestRunner:test("the Domain chip's Global pick reaches a chat that runs on a copy of the configuration; a Type picked there, the Spoiler button", function()
     local src = read("koassistant/ui/dialogs.lua")
     local a = src:find("            on_close = function()\n                book_domain_id = getBookDomain(doc_settings)", 1, true)
     TestRunner:assertTrue(a ~= nil, "the chip's close callback is where it was")
@@ -135,22 +137,42 @@ TestRunner:test("the Domain chip's Global pick reaches a chat that runs on a cop
     for k, v in pairs(shared.features) do chat.features[k] = v end
     local book = {}
     local ds = { readSetting = function(_s, k) return book[k] end,
-        saveSetting = function(_s, k, v) book[k] = v end, flush = function() end }
+        saveSetting = function(_s, k, v) book[k] = v end, delSetting = function(_s, k) book[k] = nil end,
+        flush = function() end }
+    local BookSettings = require("koassistant.books.book_settings")
+    local function protected() return BookSettings.resolveSpoilerFree(ds, chat.features) end
     local env = setmetatable({
-        getBookDomain = function() return nil end, getBookResearchMode = function() return nil end,
+        getBookDomain = function() return nil end,
         doc_settings = ds, configuration = chat, plugin = plugin,
         refreshInputDialog = function() end,
+        protected = protected, was_protected = protected(), session_spoiler_free = true,
     }, { __index = _G })
     -- the callback's body as a chunk: what it assigns (selected_domain, the
     -- book's two values) lands in env
     local chunk = assert((loadstring or load)(body, "chip_on_close", "t", env))
     if setfenv then setfenv(chunk, env) end
     local on_close = function() chunk() end
-    local BookSettings = require("koassistant.books.book_settings")
-    BookSettings.showDomainResearch({ plugin = plugin, ui = nil, doc_settings = ds,
-        document_path = "/books/b.epub", global_only = false, on_close = on_close })
+    local function open()
+        env.was_protected = protected()
+        BookSettings.showDomainResearch({ plugin = plugin, ui = nil, doc_settings = ds,
+            document_path = "/books/b.epub", global_only = false, on_close = on_close })
+    end
+    open()
     ui:tap("○ Global")
     ui:tap("○ Philosophy")
+    TestRunner:assertEqual(env.session_spoiler_free, true, "a domain says nothing about spoilers: the button stays as it is")
+    open()
+    ui:tap("Type: Automatic ▾")
+    ui:tap("○ Manual")
+    TestRunner:assertEqual(env.session_spoiler_free, true, "not before that screen is closed")
+    ui:tap("Close")
+    TestRunner:assertEqual(env.session_spoiler_free, nil, "nothing in a manual to spoil: the button starts anew")
+    env.session_spoiler_free = true  -- (tapped on by the reader in this chat)
+    open()
+    ui:tap("Type: Manual ▾")
+    ui:tap("○ Paper")
+    ui:tap("Close")
+    TestRunner:assertEqual(env.session_spoiler_free, true, "nothing changed about spoilers: what the reader tapped stays")
     ui:restore()
     DomainLoader.getSortedDomains = saved_sorted
     TestRunner:assertEqual(stored.selected_domain, "philosophy", "the pick is in the settings")

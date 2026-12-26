@@ -12,8 +12,8 @@ end
 
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose(12)
--- The Domain & Research picker from the Domain chip, on the book: a domain
--- picked and a Background written
+-- The Domain & Type picker from the Domain chip, on the book: a domain picked
+-- and a Background written
 local ds = W.bookDS()
 ds:saveSetting(BookSettings.KEY_DOMAIN, "synthesis")
 ds:saveSetting(BookSettings.KEY_BACKGROUND, "Reading this aloud with my niece: keep explanations light.")
@@ -22,7 +22,7 @@ S.settle()
 -- (the chip carries the domain's name once one is set)
 S.tap({ "^🏛️ Synthesis" })
 S.note("domain picker:", table.concat(S.texts(), " | "))
-S.wiki("domain_research_picker.png")
+S.wiki("domain-type-picker.png")
 S.closeAll()
 
 -- Manage Behaviors with one file in behaviors/

@@ -46,8 +46,8 @@ for name, files in pairs({ Articles = 14, Novels = 31, Papers = 26, ["Travel gui
     for n = 1, files do assert(io.open(shelf .. "/" .. name .. "/" .. n .. ".pdf", "w")):close() end
 end
 local papers = FolderSettings.realOf(shelf .. "/Papers")
-FolderSettings.set(papers, { [BookSettings.KEY_RESEARCH] = true, [BookSettings.KEY_SPOILER_FREE] = false,
-    [BookSettings.KEY_RESPONSE_LANG] = "Deutsch" })
+FolderSettings.set(papers, { [BookSettings.KEY_TYPE] = "paper", [BookSettings.KEY_RESPONSE_LANG] = "Deutsch",
+    [BookSettings.KEY_BACKGROUND] = "For my thesis: compare the methods." })
 local fm = S.fileManager(shelf)
 fm.file_chooser:showFileDialog({ path = papers, is_file = false, text = "Papers/" })
 S.settle()

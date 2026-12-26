@@ -74,7 +74,7 @@ TestRunner:test("a Settings row that opens something keeps its menu; the rows th
         TestRunner:assertTrue(rows[id] ~= nil, "no such row any more: " .. id)
         TestRunner:assertFalse(rows[id].keep_menu_open == true, "this row keeps the menu now: " .. id)
     end
-    for _idx, id in ipairs({ "manage_behaviors", "manage_domains", "default_domain_research", "trusted_providers", "custom_reset" }) do
+    for _idx, id in ipairs({ "manage_behaviors", "manage_domains", "default_domain", "default_type", "trusted_providers", "custom_reset" }) do
         TestRunner:assertTrue(rows[id] ~= nil and rows[id].keep_menu_open == true, id)
     end
 end)
@@ -106,7 +106,7 @@ end
 local AskGPT = assert(load(table.concat({
     "local UIManager, Notification, ButtonDialog, T, _ = ...",
     "local AskGPT = {}",
-    cut("showBehaviorManager"), cut("showDomainManager"), cut("showDomainSettingsEntry"),
+    cut("showBehaviorManager"), cut("showDomainManager"), cut("showDomainSettingsEntry"), cut("showDefaultTypePicker"),
     cut("getProviderDisplayName"), cut("trustedProvidersLabel"), cut("showTrustedProvidersDialog"),
     cut("showCustomResetDialog"), cut("_showCustomResetOptionsDialog"), cut("_performCustomReset"),
     "return AskGPT",
@@ -213,18 +213,31 @@ TestRunner:test("Custom reset: the menu stays until a reset has run", function()
     TestRunner:assertEqual(ui:top().text, "Reset: action edits", "and without a menu nothing is closed")
 end)
 
-TestRunner:test("Default Domain & Research: the picker's close draws the menu's rows again", function()
+TestRunner:test("Default Domain and Default Type: the picker's close draws the menu's rows again", function()
     local p = plugin()
     local menu = touchMenu()
     local handed
     p.showDomainPopup = function(_self, on_close, target) handed = { on_close = on_close, target = target } end
-    p[rows.default_domain_research.callback](p, menu)
+    p[rows.default_domain.callback](p, menu)
     TestRunner:assertEqual(handed.target, "global")
     TestRunner:assertEqual(menu.drawn, 0)
     handed.on_close()
     TestRunner:assertEqual(menu.drawn, 1)
     p:showDomainSettingsEntry()
     TestRunner:assertEqual(handed.on_close, nil, "without a menu there is nothing to draw")
+    -- the Type's row, beside it: the real picker, on the value for all texts
+    local BS = require("koassistant.books.book_settings")
+    local features = { xray_default_type = "nonfiction" }
+    p = plugin(features)
+    TestRunner:assertEqual(rows.default_type.text_func(p), "Default Type (Automatic)")
+    p[rows.default_type.callback](p, menu)
+    TestRunner:assertTrue(ui:top().title:find("New X-Rays: Nonfiction, set before.", 1, true) ~= nil, ui:top().title)
+    ui:tap("○ Article")
+    TestRunner:assertEqual(features.work_type, "article")
+    TestRunner:assertEqual(BS.resolveXrayType(nil, features), "nonfiction", "what an article's X-Ray is")
+    TestRunner:assertEqual(features.xray_default_type, "auto", "and no longer the older setting")
+    TestRunner:assertEqual(menu.drawn, 2)
+    TestRunner:assertEqual(rows.default_type.text_func(p), "Default Type (Article)")
 end)
 
 -- The two managers are full pages (KOReader's Menu): a stand-in that closes as

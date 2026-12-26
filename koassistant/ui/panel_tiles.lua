@@ -256,8 +256,8 @@ local TILES = {
         tap = opens(function(plugin, ctx) openList(ctx, _("AI Behavior"), plugin:buildBehaviorMenu()) end),
     },
     {
-        -- The domain in effect for the open book, and whether Research Mode is on
-        -- (its sign in place of the domain's, or a word where no signs show)
+        -- The domain in effect for the open book, and whether the book is handled as
+        -- research (its sign in place of the domain's, or a word where no signs show)
         id = "domain", name = _("Domain"),
         about = _("The field the AI answers from."),
         layered = function() return BookSettings().domainSpecs() end,
@@ -391,7 +391,7 @@ local TILES = {
     },
     {
         -- Three things of a book's can stand over the value for all books (its own
-        -- choice, Research Mode, a finished book): the tile names which one does
+        -- choice, a Type with nothing to spoil, a finished book): the tile names which
         id = "spoiler", name = _("Spoiler Protection"), emoji = "\u{1F6E1}\u{FE0F}",
         about = _("The AI gives nothing away beyond your page."),
         layered = function() return BookSettings().spoilerSpec() end,
@@ -400,7 +400,9 @@ local TILES = {
             local posture = BookSettings().resolveSpoilerPosture(bookOf(ctx), ctx.features)
             local label = onOff(posture.protected)
             if posture.reason == "book" then return forBook(label) end
-            if posture.reason == "research" then return label .. _(" (research mode)") end
+            if posture.reason == "type" then
+                return T(_("%1 (Type: %2)"), label, require("koassistant.books.work_type").label(posture.type))
+            end
             if posture.reason == "finished" then return label .. _(" (book finished)") end
             return label
         end,
@@ -413,8 +415,10 @@ local TILES = {
             -- open book stands over it, a line says where the tap went (KOReader
             -- cuts it at about sixty letters)
             local ds = bookOf(ctx)
-            local reason = BS.resolveSpoilerPosture(ds, f).reason
-            local said = reason == "research" and _("Changed for all other books. Research Mode is on here.")
+            local posture = BS.resolveSpoilerPosture(ds, f)
+            local reason = posture.reason
+            local said = reason == "type" and T(_("Changed for all other books. Type here: %1."),
+                    require("koassistant.books.work_type").label(posture.type))
                 or reason == "finished" and _("Changed for all other books. This one is finished.")
             if reason == "book" then
                 BS.sayBookKeepsOwn(ds, BS.KEY_SPOILER_FREE)

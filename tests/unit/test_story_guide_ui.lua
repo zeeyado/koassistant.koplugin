@@ -207,8 +207,8 @@ end)
 TestRunner:test("the protection row names the state in effect and its cause", function()
     TestRunner:assertEqual(UI.protectionLabel({ protected = true, reason = "global" }), "Spoiler protection: On ▾", "on")
     TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "book" }), "Spoiler protection: Off ▾", "off")
-    TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "research" }),
-        "Spoiler protection: Off (research mode) ▾", "off because of research mode, whatever the switch says")
+    TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "type", type = "manual" }),
+        "Spoiler protection: Off (Type: Manual) ▾", "off because of what the text is, whatever the switch says")
     TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "finished" }),
         "Spoiler protection: Off (book finished) ▾", "off because the book is finished")
     TestRunner:assertEqual(UI.protectionLabel({ protected = false, reason = "global", hold = true }),

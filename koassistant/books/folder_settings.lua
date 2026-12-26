@@ -348,9 +348,13 @@ function FolderSettings.facade(folder, host)
         written({ key })
         return self
     end
-    --- Several values set together (an X-Ray preset).
-    function f:saveSettings(values)
-        FolderSettings.set(folder, values)
+    --- Several values set together (an X-Ray preset), or one in place of older
+    --- keys (`replaced`: the Type; a group's facade has a use for the label).
+    function f:saveSettings(values, _label, replaced)
+        local all = {}
+        for _idx, key in ipairs(replaced or {}) do all[key] = FolderSettings.UNSET end
+        for key, value in pairs(values) do all[key] = value end
+        FolderSettings.set(folder, all)
         logger.dbg("KOAssistant FolderSettings: set several keys together")
         written(sortedKeys(values))
         return self

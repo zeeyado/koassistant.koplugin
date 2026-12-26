@@ -212,12 +212,6 @@ local function getBookDomain(doc_settings)
     return doc_settings:readSetting(BookSettings.KEY_DOMAIN)
 end
 
--- Helper to read per-book research mode from DocSettings
-local function getBookResearchMode(doc_settings)
-    if not doc_settings then return nil end
-    return doc_settings:readSetting(BookSettings.KEY_RESEARCH)
-end
-
 -- The toolbar's buttons in the reader's order: the session chips
 -- (book_scoped_controls_plan.md §4) and Send, by Constants.resolveSessionChips (the
 -- registry; how a new chip reaches everybody). From the settings as they are now: a
@@ -807,8 +801,8 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         -- Spoiler protection reach into actions (spoiler_posture_plan.md §3 + C1):
         -- the old audit-G6 blanket clear becomes the REQUEST-layer resolution —
         -- session chip (rode in as _spoiler_free_active from the dialog's
-        -- just-in-time set; nil for direct entries, which scrub) > research >
-        -- per-book override > global. skip_spoiler = true (artifact / translate /
+        -- just-in-time set; nil for direct entries, which scrub) > the text's
+        -- Type > per-book override > global. skip_spoiler = true (artifact / translate /
         -- dictionary families, the mechanical merge actions) opts out, and only
         -- book/highlight-context requests resolve — posture is book-scoped. The
         -- resolved boolean is written back so the tool reading clamp and this
@@ -960,8 +954,8 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         user_languages = lang_fields.user_languages,
         primary_language = lang_fields.primary_language,
         skip_language_instruction = action and action.skip_language_instruction,
-        -- Research mode: resolved flag triggers academic nudge in system prompt
-        -- (DOI auto-detection, per-book toggle, global setting, or action override)
+        -- Handled as research: the academic nudge in the system prompt (the text's
+        -- Type, its DOI, or the action's own value: ActionService.runsInResearch)
         research_mode = features._research_mode_active,
         -- Spoiler protection deliberately absent here (C4 revised): the nudge is
         -- turn-level and live, appended per send in BookToolRunner.queryWith — a
@@ -5123,12 +5117,21 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         message_data._book_info_level = require("koassistant.books.book_settings").resolveBookInfoLevel(
             per_book_ds, rf)
         logger.dbg("KOAssistant: book info level", message_data._book_info_level)
+        -- What the text is, by the word of its Type (B973): the naming line, a
+        -- missing title's stand-in and {type} say it. Book info None names nothing,
+        -- the kind included; a request about no text has none
+        if per_book_ds and message_data._book_info_level ~= "none"
+                and context ~= "general" and context ~= "library" then
+            message_data.work_word = BookSettings.typeWord(per_book_ds, rf,
+                { doi = type(rf.book_metadata) == "table" and rf.book_metadata.doi or nil })
+        end
     end
 
-    -- B337(c): a type set for the book's X-Rays picks the create's track.
-    -- Academic is the research template; Fiction and Nonfiction the general
-    -- one with that schema alone (applied after the category assembly). An
-    -- update re-swaps to its lineage's own track in the cache branch.
+    -- B337(c): the shape set for the book's X-Rays (its Type's, or an older
+    -- setting) picks the create's track. Academic is the research template;
+    -- Fiction and Nonfiction the general one with that schema alone (applied
+    -- after the category assembly). An update re-swaps to its lineage's own
+    -- track in the cache branch.
     -- B388: a section X-Ray follows the same X-Ray settings (type, categories,
     -- depth) as a new X-Ray of the book; it used every category at standard
     -- depth whatever they said
@@ -5140,17 +5143,16 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     if xray_dials then
         xray_type = require("koassistant.books.book_settings").resolveXrayType(per_book_ds, config.features)
     end
-    -- Resolve effective research mode
-    -- Priority: a type set for the book's X-Rays (above) > action override > per-book
-    -- setting > DOI auto-detection > global setting (ActionService.runsInResearch,
-    -- which the marks on the buttons ask too)
+    -- Whether this run is handled as research: an X-Ray by the shape set for it
+    -- (above), else the action's own value, else the text's Type or its DOI
+    -- (ActionService.runsInResearch, which the marks on the buttons ask too)
     -- DOI scan always runs independently (for {doi_clause} placeholder) — this only controls behavior
     local research_mode_active = require("koassistant.prompts.action_service").runsInResearch(prompt, {
         research = context ~= "general" and context ~= "library"  -- research is about a book (B420)
             and require("koassistant.books.book_settings").resolveResearch(per_book_ds, config.features,
                 { doi = config.features and config.features.book_metadata
                     and config.features.book_metadata.doi }),
-        xray_type = xray_type,
+        builds_xray = xray_dials and true or false, xray_type = xray_type,
     })
 
     -- Research mode active: swap to academic prompt track (if available)
@@ -5885,13 +5887,17 @@ if prune_book_text then
             local cache_research = cached_entry.used_research_mode
             -- B337(c): a build without research stamps nothing, so a nil stamp
             -- cannot tell a fiction lineage from a legacy one. An X-Ray names
-            -- its track in its own JSON; read it when research is on now (the
-            -- type set to Academic, or research switched on since the build)
-            if cache_research == nil and research_mode_active and prompt.id == "xray" then
+            -- its track in its own JSON; read it where that can matter: this run
+            -- is a paper's (the Type set since the build), or the X-Ray is one
+            -- from before the stamp (until B973 a DOI brought it back to its track)
+            if cache_research == nil and prompt.id == "xray" and (research_mode_active
+                    or tostring(cached_entry.result):find('"type"%s*:%s*"academic"') ~= nil) then
                 local lineage = require("koassistant.xray.xray_parser").parse(cached_entry.result)
                 local lineage_type = type(lineage) == "table" and lineage.type
                 if lineage_type == "fiction" or lineage_type == "nonfiction" then
                     cache_research = false
+                elseif lineage_type == "academic" then
+                    cache_research = true
                 end
             end
             if cache_research ~= nil and cache_research ~= (research_mode_active or false) then
@@ -6224,9 +6230,11 @@ if prune_book_text then
     -- {spoiler_free_nudge} (wiki, custom actions) resolve it in place. Same rule as
     -- the system-side bake in buildUnifiedRequestConfig — session chip (the copy that
     -- rode into temp_config at dispatch; direct/headless entries carry none) >
-    -- research > book > global; skip_spoiler = true opts out; book/highlight
-    -- contexts only. B4: prefer the live position over the (possibly scrubbed)
-    -- metadata table so the nudge keeps its progress-bounded variant.
+    -- the Type > book > global; skip_spoiler = true opts out; book/highlight
+    -- contexts only. A text whose Type leaves nothing to spoil is told as one
+    -- (Templates.spoilerLine). B4: prefer the live position over the (possibly
+    -- scrubbed) metadata table so the nudge keeps its progress-bounded variant,
+    -- where the reader's place may go out at all (as the live line asks).
     -- (A highlight-shaped run of NO book, B829: nothing to protect and no
     -- position. One of another book than the open one: that book's saved
     -- place from the extraction above, never the open book's, B874.)
@@ -6235,9 +6243,13 @@ if prune_book_text then
             and not (context == "highlight" and config.features and config.features._xray_entry_book == false) then
         local sp = BookSettings.resolveSpoilerPosture(per_book_ds, config.features,
             { session = temp_config.features and temp_config.features._spoiler_free_active })
-        if sp.protected then
-            message_data.spoiler_free = true
-            if not message_data.reading_progress then
+        local nothing_to_spoil = not sp.protected
+            and BookSettings.typeWithoutSpoilers(per_book_ds, config.features) ~= nil
+        if sp.protected or nothing_to_spoil then
+            message_data.spoiler_free = sp.protected or nil
+            message_data.nothing_to_spoil = nothing_to_spoil or nil
+            if not message_data.reading_progress and require("koassistant.request.privacy_gates").allows("position",
+                    { features = temp_config.features or {}, provider = effective_provider }) then
                 message_data.reading_progress =
                     (message_data.book_metadata and message_data.book_metadata.reading_progress)
                     or (ui and ui.document and not is_file_browser_target
@@ -8716,13 +8728,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         doc_settings = SafeDocSettings.resolve(document_path, ui_instance)
     end
     local book_domain_id = getBookDomain(doc_settings)
-    local book_research_id = getBookResearchMode(doc_settings)
 
     -- Initialize session spoiler-free from the resolved posture (request layer:
-    -- research mode > per-book override > global — spoiler_posture_plan.md §2, so
-    -- an actively researched book seeds unchecked; tapping the chip back on is the
-    -- session override and wins). Skipped when restored from a refresh (the user's
-    -- session choice is preserved).
+    -- the Type > per-book override > global — spoiler_posture_plan.md §2, so
+    -- a paper seeds unchecked; tapping the chip back on is the session override
+    -- and wins). Skipped when restored from a refresh (the user's session choice
+    -- is preserved).
     if session_spoiler_free == nil then
         session_spoiler_free = require("koassistant.books.book_settings").resolveSpoilerFree(
             doc_settings, configuration and configuration.features)
@@ -8760,31 +8771,39 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         and "book" or "global"
 
     -- The Domain chip (B586): the chip opens Book Settings' own Domain &
-    -- Research screen, one engine for the book's value, its group's (a book
+    -- Type screen, one engine for the book's value, its group's (a book
     -- that follows its group keeps following; the chip's own list wrote a
     -- plain value over the marker) and the global one, as the Web and Tools
     -- chips' holds open the engine. Its close re-reads what the chip shows.
     local function showDomainSelector(note)
+        local function protected()
+            return BookSettings.resolveSpoilerFree(doc_settings, configuration and configuration.features)
+        end
+        local was_protected = protected()
         BookSettings.showDomainResearch({
             plugin = plugin, ui = ui_instance, doc_settings = doc_settings,
             document_path = document_path, global_only = doc_settings == nil,
             note = note,
             on_close = function()
                 book_domain_id = getBookDomain(doc_settings)
-                book_research_id = getBookResearchMode(doc_settings)
                 -- A Global pick is written to the settings and to the plugin's
                 -- shared configuration; this dialog may run on a COPY of it (a
                 -- chat about an X-Ray entry does), which the pick never
                 -- reached: the chip and the Send kept the old domain (audit
-                -- 2026-11-12). The two global values are read from the
-                -- settings and put on this dialog's own configuration.
+                -- 2026-11-12). The global values are read from the settings and
+                -- put on this dialog's own configuration (the Type's with the
+                -- two older ones it takes the place of).
                 local saved = plugin and plugin.settings and plugin.settings:readSetting("features")
                 if type(saved) == "table" and configuration and configuration.features then
-                    configuration.features.selected_domain = saved.selected_domain
-                    configuration.features.research_mode = saved.research_mode
+                    for _idx, key in ipairs({ "selected_domain", "work_type", "research_mode", "xray_default_type" }) do
+                        configuration.features[key] = saved[key]
+                    end
                 end
                 selected_domain = configuration and configuration.features
                     and configuration.features.selected_domain or nil
+                -- A Type picked there can end what there is to spoil, or bring
+                -- it back: the Spoiler button starts anew from it
+                if protected() ~= was_protected then session_spoiler_free = nil end
                 refreshInputDialog()
             end,
         })
@@ -10095,8 +10114,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 (not is_general_context and not is_library_context)
                     and { path = document_path, ui = ui_instance } or nil),
         }
-        -- Research Mode for this window's book, as a run started here reads it
-        -- (a general or a library chat is about no book), and whether a tap
+        -- Whether this window's book is handled as research, as a run started
+        -- here reads it (a general or a library chat is about no book), and whether a tap
         -- here can open the scope and source popup: both can make an action
         -- that never searches follow the Web chip
         if not is_general_context and not is_library_context then
@@ -10139,14 +10158,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- active domain. Emoji mode SWAPS the leading 🏛️ for 🔬 (zero width,
                 -- reads as a mode flip); text mode prefixes "(research)" and lets the
                 -- NAME truncate instead — research-on is the exceptional state, and
-                -- the full name is one tap away. Book > global, matching the freeform
-                -- resolution; per-request DOI auto-detection can't be known at chip
-                -- time. The selector this chip opens is where research is toggled, so
-                -- the marker sits on its own entry point and refreshes with it.
+                -- the full name is one tap away. It follows the text's Type (Paper) or
+                -- its DOI, as a Send from here does; the selector this chip opens has
+                -- the Type's row, so the marker sits on its own entry point and
+                -- refreshes with it.
                 local has_domain = (book_domain_id or selected_domain) and book_domain_id ~= "_none"
-                local research_on = book_research_id == true
-                    or (book_research_id == nil and configuration.features
-                        and configuration.features.research_mode == true)
+                local research_on = doc_settings ~= nil and chips_book_or_highlight
+                    and require("koassistant.books.book_settings").resolveResearch(doc_settings, configuration.features)
                 -- (one the Quick preset leaves out, Skip domain lens, reads as
                 -- none, with the asterisk: B1052)
                 local QuickPreset = require("koassistant.request.quick_preset")
@@ -11052,6 +11070,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         if page and page ~= "" then table.insert(parts, "Page: " .. page) end
                     end
 
+                    -- What the text is, by the word of its Type (B973), for the
+                    -- line that names it
+                    local work_word = doc_settings and not is_general_context and not is_library_context
+                        and require("koassistant.books.book_settings").typeWord(doc_settings, configuration.features,
+                            { doi = configuration.features.book_metadata and configuration.features.book_metadata.doi })
+                        or nil
+
                     -- Add appropriate context
                     if configuration.features.is_library_context then
                         -- For library context, include selected books and/or library scan
@@ -11115,7 +11140,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             table.insert(parts, "[Context]")
                             if ai_book_metadata then
                                 table.insert(parts, require("koassistant.request.message_builder").nameLine(
-                                    ai_book_metadata, book_info_level))
+                                    ai_book_metadata, book_info_level, false, work_word))
                             elseif highlighted_text then
                                 -- Fallback to highlighted_text if it contains formatted book info
                                 table.insert(parts, highlighted_text)
@@ -11146,7 +11171,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         table.insert(parts, "[Context]")
                         if ai_book_metadata and ai_book_metadata.title and book_info_level ~= "none" then
                             table.insert(parts, require("koassistant.request.message_builder").nameLine(
-                                ai_book_metadata, book_info_level, true))
+                                ai_book_metadata, book_info_level, true, work_word))
                             if book_info_level == "full" then appendSendPosition() end
                             table.insert(parts, "")
                         end
@@ -11436,8 +11461,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     configuration.features = configuration.features or {}
                     configuration.features._web_search_active = session_web_search == true
 
-                    -- Resolve research mode for freeform chat (no action override)
-                    -- Priority: per-book setting > DOI auto-detection > global setting.
+                    -- Whether a typed question is handled as research: the text's
+                    -- Type, or its DOI (BookSettings.resolveResearch).
                     -- Research is about a book: general and library chats get none (B420).
                     local freeform_research = false
                     if not is_general_context and not is_library_context then
@@ -15442,7 +15467,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     local document_path = book_metadata and book_metadata.file
     local title = (artifact_type_name or _("Artifact")) .. ": " .. _("Chat")
 
-    -- Resolve research mode for artifact chat (no action override). The same DocSettings
+    -- Whether an artifact chat is handled as research (no action override). The same DocSettings
     -- also carries the per-book AI title/author override, applied to the AI-facing copy of
     -- the identity below (callers pass raw doc_props/cache metadata); book_metadata itself
     -- stays raw for local bookkeeping (chat save metadata).
@@ -15633,7 +15658,9 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     local art_info_level = require("koassistant.books.book_settings").resolveBookInfoLevel(
         artifact_ds, configuration.features)
     if ai_book_metadata and ai_book_metadata.title and art_info_level ~= "none" then
-        table.insert(parts, MessageBuilder.nameLine(ai_book_metadata, art_info_level, true))
+        table.insert(parts, MessageBuilder.nameLine(ai_book_metadata, art_info_level, true,
+            require("koassistant.books.book_settings").typeWord(artifact_ds, configuration.features,
+                { doi = book_metadata and book_metadata.doi })))
         table.insert(parts, "")
     end
 

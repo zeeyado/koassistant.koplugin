@@ -88,7 +88,7 @@ Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…
 
 Gray text under the picks says in two or three sentences what the chosen build gives; when the pick replaces an X-Ray that is there, it ends with what happens to that one (it is kept until the new one is saved). Under either checkpoint row a line of its own says what you will be shown: both rows build the same versions, and the book's [spoiler protection](Spoiler-Protection) decides which one you see. With protection on, each checkpoint appears when you reach it; with protection off for the book, the newest checkpoint is shown as soon as it is built, even ahead of you (unless the book's X-Ray updates are set to follow your position). Tap that line to change the book's spoiler protection from there. A gray line **⚠ Fast model…** appears under it when the model the X-Ray runs on is its provider's fast one and you pick checkpoints or Deep depth: tap it for what that means (see [Which way to build](#checkpoints)). The form starts on the whole book. For a long book (four or more checkpoint steps) it also starts on checkpoints: **In checkpoints, as I read** while spoiler protection is on, **In checkpoints, now** otherwise. Shorter books start on one request.
 
-Below the picks sit the settings for a new X-Ray: a **Preset** button, then four buttons that each name a setting and show its pick, two to a row: **Spacing: every 10% ▾**, **Categories: 4 of 5 ▾**, **Depth: Standard ▾** and **Type: Auto ▾**. Each opens its picker, and a pick made here is saved for this book. Spacing applies to checkpoint builds. Preset, categories, depth and type apply when the pick starts a new X-Ray or rebuilds one; on a plain extend they are grayed and show what the X-Ray was built with, because an extend keeps them. [What an X-Ray tracks](#what-an-x-ray-tracks) explains each one.
+Below the picks sit the settings for a new X-Ray: a **Preset** button, then four buttons that each name a setting and show its pick, two to a row: **Spacing: every 10% ▾**, **Categories: 4 of 5 ▾**, **Depth: Standard ▾** and **Type: Automatic ▾**. Each opens its picker, and a pick made here is saved for this book. Spacing applies to checkpoint builds. Preset, categories, depth and type apply when the pick starts a new X-Ray or rebuilds one; on a plain extend they are grayed and show what the X-Ray was built with, because an extend keeps them. [What an X-Ray tracks](#what-an-x-ray-tracks) explains each one.
 
 Finish with **Create** (it reads **Extend** or **Rebuild** when that is what the pick does). On a small or landscape screen the form scrolls between its title and the **Cancel** / **Create** row, which stay in view.
 
@@ -109,7 +109,7 @@ Both tracks use the same browser, the same structure for the categories they sha
 
 ## What an X-Ray tracks
 
-Four settings shape a new X-Ray: its **categories**, whether it keeps **Current State**, its **depth** and its **type**. **Presets** set the first three in one tap. They apply when an X-Ray or a section X-Ray is created and when an X-Ray is rebuilt; checkpoints, updates and a plain extend keep what the X-Ray was built with.
+Four settings shape a new X-Ray: its **categories**, whether it keeps **Current State**, its **depth** and the text's **type**. **Presets** set the first three in one tap. They apply when an X-Ray or a section X-Ray is created and when an X-Ray is rebuilt; checkpoints, updates and a plain extend keep what the X-Ray was built with.
 
 ### Categories
 
@@ -137,11 +137,13 @@ The picker's last checkbox, **Current State**, is the section that says where th
 
 ### Type
 
-- **Auto** (the default): the AI decides whether the work is fiction or nonfiction. It judges the work itself (a title and author it knows, otherwise the main text), never an editor's or translator's introduction, a chronology, or other front matter by someone other than the author.
-- **Fiction** (characters, places, story) or **Nonfiction** (people, concepts, argument): only that schema is sent, so the request is smaller.
-- **Academic** (concepts, methods, findings, cited works): the research template, which [Research Mode](Research-Mode) also picks when it is active for the book (for example after detecting a DOI). The academic template always tracks its own full set; the categories, the depth and Current State shape fiction and nonfiction X-Rays.
+What an X-Ray holds goes by what the text is, its [Type](Types-of-Text):
 
-New X-Rays also see the table of contents of the text they receive. A very small model can still be misled when the first checkpoint ends inside an introduction: set the book's type and rebuild. Picking a type that the book's X-Ray does not have offers that rebuild (**Rebuild…** or **Not now**). Updates always keep an X-Ray's own type.
+- **Automatic** (as shipped), **Book** and a word of your own: the AI decides whether the work is fiction or nonfiction. It judges the work itself (a title and author it knows, otherwise the main text), never an editor's or translator's introduction, a chronology, or other front matter by someone other than the author.
+- **Fiction**: characters, places, the story. **Nonfiction**, and with it **Academic book**, **Textbook**, **Article** and **Manual**: people, concepts, the argument. Only that schema is sent, so the request is smaller.
+- **Paper**: concepts, methods, findings, cited works. This one comes only when you pick **Paper** (for the text, its group, its folder or everything), never by itself ([The X-Ray for papers](Types-of-Text#the-x-ray-for-papers)). It always has its own full set; the categories, the depth and Current State shape fiction and nonfiction X-Rays.
+
+New X-Rays also see the table of contents of the text they receive. A very small model can still be misled when the first checkpoint ends inside an introduction: set the book's Type to Fiction or Nonfiction and rebuild. Picking a Type that asks for another kind than the book's X-Ray offers that rebuild (**Rebuild…** or **Not now**). Updates always keep the kind an X-Ray has.
 
 ### Presets
 
@@ -160,10 +162,10 @@ A preset is only a shortcut, and nothing remembers which one you picked: change 
 ### Where to set them
 
 - **On the creation form**: the Preset, Categories, Depth and Type buttons. Their pickers open on this book's setting, with a Global tab beside it.
-- **For one book**: Book Settings → X-Ray (**New X-Ray preset**, **New X-Ray categories**, **New X-Ray depth**, **New X-Ray type**).
+- **For one book**: Book Settings → X-Ray (**New X-Ray preset**, **New X-Ray categories**, **New X-Ray depth**, **New X-Ray type**; the last is the **Type** of Book Settings' first page).
 - **For a group's books**: Group Settings → X-Ray; see [Book Groups and Series](Book-Groups-and-Series).
 - **For the books in a folder**: Folder Settings → X-Ray; see [Folder Settings](Book-Settings-and-Book-Hub#folder-settings).
-- **For all books**: Settings → Reading & Library → X-Ray, rows **Preset for New X-Rays**, **Categories for New X-Rays**, **Depth of New X-Rays** and **Type of New X-Rays**.
+- **For all books**: Settings → Reading & Library → X-Ray, rows **Preset for New X-Rays**, **Categories for New X-Rays** and **Depth of New X-Rays**; the Type is Settings → Actions & Prompts → Default Type.
 
 A book follows its group's value only once that value is applied to it (the group's **Apply** confirm when the value is set, the same question when the book joins the group, or a **Follow group** row in a picker); otherwise it follows its folder's value, if the folder sets one, or the global default, until it picks its own. [Book Settings and Book Hub](Book-Settings-and-Book-Hub) explains how.
 
@@ -173,7 +175,7 @@ An X-Ray opens in a browsable category menu, not as a plain document. Each categ
 
 - **Fiction**: Cast, World, Ideas, Lexicon, Story Arc, then Current State (or Conclusion).
 - **Nonfiction**: Key Figures, Locations, Core Concepts, Key Points (what the author holds, and what each point rests on), Terminology, Key Developments, then Current Position (or Conclusion).
-- **Academic** (see [Research Mode](Research-Mode)): Key Concepts, Foundations, Methodology, Findings, Referenced Works, Technical Terms, Figures & Data, then Current Position (or Conclusion).
+- **A paper** (see [The X-Ray for papers](Types-of-Text#the-x-ray-for-papers)): Key Concepts, Foundations, Methodology, Findings, Referenced Works, Technical Terms, Figures & Data, then Current Position (or Conclusion).
 
 Current State and Current Position appear on an X-Ray that stops short of the end, Conclusion on one that covers the whole book, however it was built. An X-Ray that reached 100% before v0.25.0 keeps its Current State or Current Position until it is rebuilt. The menu lists what this X-Ray has: a category it was built without gets no row. Below the categories:
 
@@ -454,7 +456,7 @@ A question names the plan (how many checkpoints, where) and the number of reques
 
 If you built them for the second or third reason and don't want the spoiler gating, **Switch to complete version (100%), instant** installs the finished 100% version as your live X-Ray for free. No merging is needed: each checkpoint already contains everything before it. A notice says the other checkpoints can be safely deleted; keeping them is fine too, and they stay browsable. The switch is not one-way: while the checkpoints are kept, **Switch back to your position (N%), instant** re-installs the version at or below where you are reading, and position-following resumes. Both switches are free. **Install checkpoint to N% (ahead), instant** installs the next built checkpoint ahead of you on purpose. These rows sit in the popup's **Versions (N)…** group and in the browser's ☰ menu. They are useful before a re-read, for book clubs, or to give a book spoiler-safe X-Rays for its whole length up front.
 
-**Spoiler protection decides the installs.** With protection on, checkpoints install as you reach them. With it off for the book (also in research mode, or for a book marked Finished), the newest built checkpoint installs right away; **X-Ray updates** (Newest first or Follow my position; a row of the [X-Ray Settings panel](#the-x-ray-settings-panel) and of Book Settings → X-Ray) keeps position-following without protection, and picking **Follow my reading position** brings an X-Ray that was already installed ahead back to your place (the newer versions are kept; a version you installed yourself stays). Settings → Reading & Library → X-Ray → Spoiler Protection mirrors the global spoiler setting for this reason. See [Spoiler Protection](Spoiler-Protection).
+**Spoiler protection decides the installs.** With protection on, checkpoints install as you reach them. With it off for the book (also by its [Type](Types-of-Text), or for a book marked Finished), the newest built checkpoint installs right away; **X-Ray updates** (Newest first or Follow my position; a row of the [X-Ray Settings panel](#the-x-ray-settings-panel) and of Book Settings → X-Ray) keeps position-following without protection, and picking **Follow my reading position** brings an X-Ray that was already installed ahead back to your place (the newer versions are kept; a version you installed yourself stays). Settings → Reading & Library → X-Ray → Spoiler Protection mirrors the global spoiler setting for this reason. See [Spoiler Protection](Spoiler-Protection).
 
 **A version you install yourself stays.** Install an older version (from **All versions (N)…**) and it is the one you see, also when you have read further than it reaches. The versions you went back from do not come back by themselves: tap **Update to N%, instant** to have one again. The X-Ray moves on when you reach the next checkpoint further on, or when you build a new version (an update, **Resume building checkpoints**, a build from the form): where the newest version installs right away, the one you just built is shown as soon as it is done.
 
@@ -575,7 +577,7 @@ KOAssistant imports a guide file and shows it as the book's X-Ray. No AI provide
 
 **Reading with it.** The X-Ray page is titled **Story guide (N of M chapters)**. What the guide says about a chapter appears once you have finished that chapter: on the page that opens the next one, a few seconds after you turn to it, never a page before. Until the first chapter's end there is nothing to show. The page, Look up in X-Ray, search, Mentions and the [underlines and cards](#marks-and-cards-while-you-read) work as they do for an X-Ray; someone the guide first describes in the chapter you are reading is underlined as [upcoming](#upcoming-entities).
 
-- **Spoiler protection decides.** With [spoiler protection](Spoiler-Protection) on for the book (the default) the guide follows your reading. With it off (or the book marked Finished, or Research mode on) the whole guide is shown at once: the import says so and its button reads **Show the whole guide**, the page is titled **Story guide (everything)**, and **Spoiler protection: … ▾** in the guide's menu changes it on the spot.
+- **Spoiler protection decides.** With [spoiler protection](Spoiler-Protection) on for the book (the default) the guide follows your reading. With it off (or the book marked Finished, or its Type one that has nothing to spoil) the whole guide is shown at once: the import says so and its button reads **Show the whole guide**, the page is titled **Story guide (everything)**, and **Spoiler protection: … ▾** in the guide's menu changes it on the spot.
 - **After a jump** (the table of contents, a position synced from another device) the guide waits, as an X-Ray does: once you have turned five pages in a row at the new place it follows you there, and one line says so. To have it there at once, the X-Ray button offers **Show it up to my page (through …)**.
 - **It only moves forward by itself.** Paging back keeps what you have read; **Show it only up to my page** takes it back.
 
@@ -643,5 +645,5 @@ This works for EPUB and PDF. The hidden content is simply invisible to KOAssista
 - [Spoiler Protection](Spoiler-Protection): how protection decides checkpoint installs and what an imported story guide shows, and what the AI is told.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): every per-book X-Ray row, and the Book Hub.
 - [Artifacts and Caching](Artifacts-and-Caching): View Artifacts, the other saved results, context windows and costs.
-- [Research Mode](Research-Mode): the academic X-Ray and DOI detection.
+- [Types of Text](Types-of-Text): what the text is, and the X-Ray for papers.
 - [Reading Analysis Actions](Reading-Analysis-Actions): Recap and the other actions that read the book.

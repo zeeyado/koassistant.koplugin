@@ -179,14 +179,12 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
     end
     local stored, protected = {}, true
     package.loaded[BS] = {
-        KEY_SPOILER_FREE = "koassistant_book_spoiler_free",
         xrayAutoLabel = function() return "Off" end,
-        resolveSpoilerPosture = function() return { protected = protected, reason = "global" } end,
+        -- (the words of Book Settings' own row: test_work_type.lua)
+        spoilerRowText = function() return "Spoiler protection: Follow global (On)" end,
         xrayUpdatesLabel = function()
             return protected and "Follow my position (protected)" or "Newest first"
         end,
-        -- (nothing comes from a group or a folder here)
-        followGroupLabel = function() return nil end,
         showXrayAutoPicker = door("auto"), showSpoilerFree = door("spoiler"),
         showXrayUpdatesPicker = door("updates"), showXrayConfig = door("book"),
     }

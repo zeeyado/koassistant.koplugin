@@ -18,7 +18,7 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 - [Using X-Ray](Using-X-Ray): the browsable guide to a book, checkpoints, marks in the text, versions.
 - [Book Groups and Series](Book-Groups-and-Series): series and projects, one X-Ray for a whole series, carried entries, linking and AI merges.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recap, summaries, analysis, book info, notes, quizzes.
-- [Research Mode](Research-Mode): papers with a DOI.
+- [Types of Text](Types-of-Text): telling KOAssistant that a text is a paper, an article, a manual or a textbook, and what follows from it.
 - [Spoiler Protection](Spoiler-Protection): keeping the AI behind your reading position.
 - [Dictionary and Translation](Dictionary-and-Translation): the dictionary popup, bypass modes, translate views.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): settings for one book or a whole folder, and the one page per book.

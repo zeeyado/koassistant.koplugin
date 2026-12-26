@@ -1,14 +1,15 @@
 --[[
-The X-Ray type picked for a book: the offer to build its X-Ray again, and who gets it (B442).
+The Type picked for a book: the offer to build its X-Ray again, and who gets it (B442, B973).
 
-A type applies to new builds, so a pick that differs from what the open book's X-Ray was built as
-offers to build it again. The offer read the type at a place where it never was, so nobody ever saw
-it, and the form's greyed Type of an X-Ray that is only extended said "Auto" whatever it was built
-as. Asked for another book (its Book Settings, reached over the group's page) or for a whole group,
-it would have been about the open book, which nothing was picked for. By the taps a reader makes:
+What a text is decides what a NEW X-Ray of it holds, so a pick that asks for another one than the
+open book has offers to build it again. The offer read the type at a place where it never was, so
+nobody ever saw it, and the form's greyed Type of an X-Ray that is only extended said "Auto"
+whatever it was built as. Asked for another book (its Book Settings, reached over the group's page)
+or for a whole group, it would have been about the open book, which nothing was picked for. By the
+taps a reader makes, over the row in the X-Ray's settings:
 
   1. The open book's own Book Settings: the offer names what the X-Ray was built as and what it
-     would become; "Rebuild…" opens the form with that type; a pick of the type it has asks nothing.
+     would become; "Rebuild…" opens the form with that Type; a pick of the one it has asks nothing.
   2. Extending it: the form's greyed Type is the X-Ray's own.
   3. Another volume's Book Settings, over the group's page: the pick is that book's, no offer.
   4. The group's own settings: the pick is the group's, no offer.
@@ -55,7 +56,7 @@ local function pickType(option)
 end
 BookSettings.show({ plugin = S.plugin, ui = S.ui })
 S.settle()
-pickType("Nonfiction %(people")
+pickType("Nonfiction$")
 S.shot("offer")
 S.check(says():find(OFFER .. " Fiction. Rebuild it as Nonfiction?", 1, true) ~= nil,
     "1: the open book's own pick offers its rebuild: " .. says():sub(1, 160))
@@ -64,18 +65,18 @@ if asked() then
     S.settle()
     S.shot("form")
     S.check(S.find("Rebuild") ~= nil and S.find("Type: Nonfiction ▾") ~= nil,
-        "1: and its answer is the form of a rebuild, with that type: " .. list():sub(1, 400))
+        "1: and its answer is the form of a rebuild, with that Type: " .. list():sub(1, 400))
     S.tap("Cancel")
 end
 S.closeAll()
 BookSettings.show({ plugin = S.plugin, ui = S.ui })
 S.settle()
-pickType("Fiction %(characters")
+pickType("Fiction$")
 S.check(not asked(), "1: a pick of the type it was built as asks nothing: " .. says():sub(1, 120))
 S.closeAll()
 
 -- ── 2. Its form when it is extended ─────────────────────────────────────────
-W.bookDS(first):saveSetting(BookSettings.KEY_XRAY_TYPE, nil)
+W.bookDS(first):saveSetting(BookSettings.KEY_TYPE, nil)
 local action = S.plugin.action_service:getAction("book", "xray")
 S.plugin:_showXrayCreationChooser(action, "xray", function() end)
 S.settle()
@@ -93,10 +94,10 @@ S.tap("Open it")   -- (a later volume asks before its page opens)
 S.settle()
 S.note("3: the second volume's page: " .. list())
 S.tap({ "^Book Settings" })
-W.bookDS(first):saveSetting(BookSettings.KEY_XRAY_TYPE, "nonfiction")
-pickType("Academic %(concepts")
+W.bookDS(first):saveSetting(BookSettings.KEY_TYPE, "nonfiction")
+pickType("Paper$")
 S.shot("another_book")
-S.check(W.bookDS(second):readSetting(BookSettings.KEY_XRAY_TYPE) == "academic", "3: the pick is the second volume's")
+S.check(W.bookDS(second):readSetting(BookSettings.KEY_TYPE) == "paper", "3: the pick is the second volume's")
 S.check(not asked(), "3: and nothing is asked about the open book: " .. says():sub(1, 160))
 S.closeAll()
 
@@ -104,18 +105,18 @@ S.closeAll()
 local group = BookGroups.groupsFor(first)[1]
 require("koassistant.books.group_settings").show({ group_id = group.id, plugin = S.plugin, ui = S.ui })
 S.settle()
-pickType("Academic %(concepts")
+pickType("Paper$")
 S.shot("group")
-S.check(BookGroups.byId(group.id).settings[BookSettings.KEY_XRAY_TYPE] == "academic", "4: the pick is the group's")
+S.check(BookGroups.byId(group.id).settings[BookSettings.KEY_TYPE] == "paper", "4: the pick is the group's")
 S.check(not asked(), "4: and nothing is asked about the open book: " .. says():sub(1, 160))
 S.closeAll()
 
 -- ── 5. A story guide ────────────────────────────────────────────────────────
 ActionCache.setXrayCache(first, FICTION, 0.4, { model = "test", producer = ActionCache.STORY_GUIDE })
-W.bookDS(first):saveSetting(BookSettings.KEY_XRAY_TYPE, nil)
+W.bookDS(first):saveSetting(BookSettings.KEY_TYPE, nil)
 BookSettings.show({ plugin = S.plugin, ui = S.ui })
 S.settle()
-pickType("Nonfiction %(people")
+pickType("Nonfiction$")
 S.check(ActionCache.isStoryGuide(ActionCache.getXrayCache(first)) and not asked(),
     "5: an imported story guide is never offered a rebuild: " .. says():sub(1, 120))
 S.finish()

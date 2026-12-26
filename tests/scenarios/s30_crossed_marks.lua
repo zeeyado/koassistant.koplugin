@@ -293,13 +293,13 @@ says("the book's window with web search on: with the book's text to read they do
     ["About"] = MARKS.web, ["Reviews"] = MARKS.web })
 S.shot("book_window_web_on")
 S.closeAll()
-W.features({ research_mode = true })
+W.features({ work_type = "paper" })
 S.plugin:onKOAssistantBookChat()
 S.settle()
-says("and in Research Mode they do", {
+says("and with the Type set to Paper they do", {
     ["Key Arguments"] = MARKS.book_text .. MARKS.web, ["Extract Key Insights"] = MARKS.book_text .. MARKS.web,
     ["Discussion Questions"] = MARKS.book_text })
-S.shot("book_window_research")
+S.shot("book_window_paper")
 S.closeAll()
 
 S.finish()

@@ -405,7 +405,7 @@ end
 -- Resolve the tool reading scope from the spoiler posture (request layer —
 -- spoiler_posture_plan.md §2): the Spoiler chip's per-chat value when present
 -- (true OR false, so unchecking un-clamps even while the global is on), else
--- research mode > per-book override > global. Protected → "current" (clamp to
+-- the text's Type > per-book override > global. Protected → "current" (clamp to
 -- reading position); otherwise → "full" (whole document).
 local function resolveReadingScope(config, ui)
     local features = config and config.features or {}
@@ -425,7 +425,8 @@ end
 -- reply obeys. Gated on features._spoiler_live, set only by
 -- buildUnifiedRequestConfig for book/highlight chats whose action doesn't
 -- skip_spoiler (and restored across resume via control_state) — headless,
--- background and merge traffic never carries it.
+-- background and merge traffic never carries it. For a text that has nothing to
+-- spoil (its Type) the line says so in the reminder's place.
 local function liveSpoilerLine(cfg, ui)
     local features = cfg and cfg.features or {}
     if features._spoiler_live ~= true then return nil end
@@ -461,7 +462,9 @@ local function liveSpoilerLine(cfg, ui)
     end
     local posture = BookSettings.resolveSpoilerPosture(ds, features,
         { session = features._spoiler_free_active })
-    if not posture.protected then return nil end
+    -- (off because of the Type, or off in this chat as well: the chip starts
+    -- where the Type puts it, so what is asked here is the Type itself)
+    if not posture.protected and not BookSettings.typeWithoutSpoilers(ds, features) then return nil end
     -- Privacy gate (2026-08-15 device-round audit): the reader's position is
     -- basic-stats data — with stats sharing off (and the provider untrusted)
     -- this line must NOT disclose it, exactly as extractForAction already
@@ -489,11 +492,7 @@ local function liveSpoilerLine(cfg, ui)
     -- separate our line from the model's own spoiler-awareness.
     require("koassistant.core.logger").dbg("KOAssistant: live spoiler line appended — progress:",
         progress or "none", "book:", book_file or (book_open and "open") or "?")
-    if not progress or progress == "" or progress == "0%" then
-        return Templates.SPOILER_FREE_NUDGE_NO_PROGRESS
-    end
-    return (Templates.SPOILER_FREE_NUDGE:gsub("{reading_progress}",
-        function() return progress end))
+    return Templates.spoilerLine(posture.protected, progress)
 end
 BookToolRunner._liveSpoilerLine = liveSpoilerLine  -- exposed for unit tests (its siblings already are)
 

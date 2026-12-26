@@ -724,7 +724,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
     })
   end
 
-  -- Book Settings (KOA) button — per-book domain, research, AI title/author overrides
+  -- Book Settings (KOA) button — per-book Type, domain, AI title/author overrides
   if features.show_book_settings_in_file_browser ~= false then
     table.insert(buttons, {
       text = Constants.koaLabel(_("Book Settings"), "file_browser", features, Constants.KOA_KEEP),
@@ -7001,29 +7001,8 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
       end,
     } }
   end
-  -- (the row keeps showing the book's stored value when research mode or a
-  -- finished book switches protection off, as Book Settings' row does)
-  local stored = ds:readSetting(BookSettings.KEY_SPOILER_FREE)
-  local value
-  if stored == true then
-    value = _("On")
-  elseif stored == false then
-    value = _("Off")
-  else
-    value = T(_("Follow global (%1)"), features.spoiler_free_chat ~= false and _("On") or _("Off"))
-  end
-  value = BookSettings.followGroupLabel(ds, BookSettings.KEY_SPOILER_FREE, value) or value
-  local reason = BookSettings.resolveSpoilerPosture(ds, features).reason
-  local spoiler_text
-  if reason == "research" then
-    spoiler_text = T(_("Spoiler protection: %1 (off: research mode)"), value)
-  elseif reason == "finished" then
-    spoiler_text = T(_("Spoiler protection: %1 (off: book finished)"), value)
-  else
-    spoiler_text = T(_("Spoiler protection: %1"), value)
-  end
   rows[#rows + 1] = { top = true, {
-    text = spoiler_text,
+    text = BookSettings.spoilerRowText(ds, features),
     callback = function()
       close()
       BookSettings.showSpoilerFree({
@@ -8823,12 +8802,12 @@ function AskGPT:_installGroupSeedingHooks()
   -- The lookup chain (S6, ref #90, maintainer 2026-09-04: "the access
   -- should cascade"): lookups look PAST a book only once it is read
   -- (Finished, or its last page reached) or its own spoiler protection is
-  -- off (global off, book override off, research mode). A later volume's
+  -- off (global off, book override off, a Type with nothing to spoil). A later volume's
   -- entries retell everything before it, so the first volume that still
   -- has unread pages under protection hides every volume behind it,
   -- whatever those volumes' own settings. The open book answers live;
   -- closed books answer from their sidecars, memoized per file on the
-  -- metadata + book-settings file stamps and the two global switches,
+  -- metadata + book-settings file stamps and what holds for all books,
   -- because the marks index and the route check ask on page turns.
   -- Held-back later books stay one confirm away on the lookup lists
   -- (Dialogs.confirmLaterBooksSweep).
@@ -8853,7 +8832,8 @@ function AskGPT:_installGroupSeedingHooks()
         -- with none of its own what its folder holds (B108)
         .. "|" .. stampOf(BookGroups.filePath())
         .. "|" .. stampOf(require("koassistant.books.folder_settings").filePath())
-        .. "|" .. tostring(features.spoiler_free_chat) .. "/" .. tostring(features.research_mode)
+        .. "|" .. tostring(features.spoiler_free_chat)
+        .. "/" .. tostring(features.work_type) .. "/" .. tostring(features.research_mode)
       local hit = chain_memo[file]
       if hit and hit.key == key then return hit.clears end
     end
@@ -9614,7 +9594,7 @@ function AskGPT:_confirmClosedBookSpoilerRun(action, file, run_fn)
   local BookSettings = require("koassistant.books.book_settings")
   local sp_ds = SafeDocSettings.resolve(file, self.ui)
   local sp_feats = self.settings:readSetting("features") or {}
-  -- resolveSpoilerFree already stands down for research mode and books marked
+  -- resolveSpoilerFree already stands down for a text with nothing to spoil and books marked
   -- finished; the progress check below covers read-to-the-end-but-unmarked
   if not BookSettings.resolveSpoilerFree(sp_ds, sp_feats) then return run_fn() end
   local pf = sp_ds and tonumber(sp_ds:readSetting("percent_finished")) or 0
@@ -10265,7 +10245,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
   -- implies an open book, so doc_settings is resolvable here.)
   -- Spoiler protection for this popup's default scope and its unread-text
   -- confirm: the chat's Spoiler chip when the dialog passes one (R5, ruled
-  -- 2026-10-20, for that one run), else the standing rule (research, a
+  -- 2026-10-20, for that one run), else the standing rule (the text's Type, a
   -- finished book, the book's and the global value)
   local popup_spoiler = require("koassistant.books.book_settings").resolveSpoilerPosture(
       self.ui.doc_settings, features, { session = opts.session_spoiler }).protected
@@ -12648,7 +12628,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
 
   -- Round 22 (§25(f)): the checkpoint default for substantial plans.
   -- Build-shapes 2026-08-14: the default DELIVERY is posture-routed —
-  -- protection OFF (spoiler off / research / finished) keeps build-all-now
+  -- protection OFF (spoiler off / nothing to spoil / finished) keeps build-all-now
   -- (the quality path: short steps, bounded context), protection ON prefers
   -- build-as-you-read when the follow pick can actually start. The steps
   -- gate doubles as the length threshold: short docs stay on one request.
@@ -13125,7 +13105,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       self.settings and self.settings:readSetting("features"))
     local depth_value = BookSettings.resolveXrayDepth(self.ui.doc_settings,
       self.settings and self.settings:readSetting("features"))
-    local type_value = BookSettings.resolveXrayType(self.ui.doc_settings,
+    local type_label = BookSettings.xrayFormTypeLabel(self.ui.doc_settings,
       self.settings and self.settings:readSetting("features"))
     -- The status block (B271): "off", or nil = on
     local status_value = BookSettings.resolveXrayStatus(self.ui.doc_settings,
@@ -13140,7 +13120,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       depth_value = PA.normalizeXrayDepth(base_entry.xray_depth)
       status_value = PA.normalizeXrayStatus(base_entry.xray_status)
       -- The type is the X-Ray's own (its JSON names it, B337c)
-      type_value = BookSettings.builtXrayType(self.ui.document.file)
+      type_label = BookSettings.xrayTypeLabel(BookSettings.builtXrayType(self.ui.document.file))
     end
     local ButtonTableO = require("ui/widget/buttontable")
     -- Every dial button names its setting and shows the pick ("Depth:
@@ -13211,13 +13191,13 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       end,
     }
     option_buttons[#option_buttons + 1] = {
-      text = T(_("Type: %1 ▾"), BookSettings.xrayTypeLabel(type_value)),
+      text = T(_("Type: %1 ▾"), type_label),
       font_size = 16, font_bold = false,
       enabled = categories_on,
       callback = function()
         UIManager:close(current_dialog)
         -- The form is the rebuild already: no offer after the pick
-        BookSettings.showXrayTypePicker({
+        BookSettings.showTypePicker({
           ui = self_ref.ui, plugin = self_ref, target_override = "book",
           no_rebuild_offer = true,
           on_close = function() buildAndShow() end,
@@ -14715,7 +14695,7 @@ function AskGPT:_showXrayCheckpointList(opts)
   -- 50(f): version surfaces name the posture when it changes behavior — under
   -- FULL the newest checkpoint installs without waiting for the reader
   if #ladder > 0 and self.ui and self.ui.document and self.ui.document.file == file then
-    local posture, p_reason = self:_xrayPosture()
+    local posture, p_reason, p_type = self:_xrayPosture()
     if posture == "full" then
       -- Device round 5: the hold is the reader's deliberate override: name it,
       -- and what it comes from
@@ -14725,8 +14705,9 @@ function AskGPT:_showXrayCheckpointList(opts)
           and _("You installed an older version, so the X-Ray follows your reading position, until you build a new version or install the newest one.")
           or _("X-Ray follows your reading position (your choice). Installing the newest checkpoint switches back to newest-first."))
       else
-        title = title .. "\n" .. (p_reason == "research"
-          and _("Research mode: the newest checkpoint installs as soon as it is built.")
+        title = title .. "\n" .. (p_reason == "type"
+          and T(_("Nothing to spoil (Type: %1): the newest checkpoint installs as soon as it is built."),
+            require("koassistant.books.work_type").label(p_type))
           or p_reason == "finished"
           and _("Book finished: the newest checkpoint installs as soon as it is built.")
           or _("Spoiler protection is off: the newest checkpoint installs as soon as it is built."))
@@ -16486,8 +16467,9 @@ end
 --- BookSettings.resolveXrayPosture over the live doc settings. "track" =
 --- promotion follows the reading position (spoiler protection on); "full" =
 --- the newest built version installs as soon as it is ready (protection off,
---- or research mode). No open book → "track" (the position-gated paths bail
---- without a position anyway).
+--- whatever turned it off: the second value, and the Type as the third where
+--- that did). No open book → "track" (the position-gated paths bail without a
+--- position anyway).
 function AskGPT:_xrayPosture()
   if not (self.ui and self.ui.doc_settings) then return "track", "global" end
   return require("koassistant.books.book_settings").resolveXrayPosture(
@@ -16589,9 +16571,9 @@ function AskGPT:_fireXrayLadderPromotion(opts)
       if not XrayAuto.passedOver(r, live) then candidates[#candidates + 1] = r end
     end
   end
-  -- 50(f)+(g): spoiler posture decides the pick rule. FULL (protection off /
-  -- research) installs the newest built rung regardless of position; the
-  -- max-gap peek cap compares reader-vs-live positions and is meaningless there.
+  -- 50(f)+(g): spoiler posture decides the pick rule. FULL (protection off)
+  -- installs the newest built rung regardless of position; the max-gap peek
+  -- cap compares reader-vs-live positions and is meaningless there.
   local posture = self:_xrayPosture()
   -- Device round 5: the promotion hold pins FULL-posture books back to
   -- position-following (a deliberate below-newest install said "by position")
@@ -16701,8 +16683,8 @@ end
 --- Per-book promotion hold (device round 5): under the FULL posture a
 --- deliberate below-newest install pins mechanical promotion to
 --- position-following ("I want X-Rays by position, not spoiler protection");
---- a deliberate newest/complete install releases it. Spoiler/research prompts
---- and build cadence are untouched — this only changes which rung promotion
+--- a deliberate newest/complete install releases it. Prompts and build
+--- cadence are untouched — this only changes which rung promotion
 --- picks. Persisted on the book's sidecar so it survives restarts.
 --- @param hold string|boolean "position" = the reader asks to follow the
 ---   place; "installed" = an older version installed by hand, which never
@@ -20205,7 +20187,7 @@ function AskGPT:onKOAssistantChangeDomain()
   return true
 end
 
---- Book Settings — per-book settings (domain, research, AI title/author). Quick Actions
+--- Book Settings — per-book settings (Type, domain, AI title/author). Quick Actions
 --- panel utility; reader-only (a book is open).
 function AskGPT:onKOAssistantBookSettings()
   local BookSettings = require("koassistant.books.book_settings")
@@ -20213,9 +20195,9 @@ function AskGPT:onKOAssistantBookSettings()
   return true
 end
 
---- Show the Domain & Research picker from the Quick Settings domain chip.
+--- Show the Domain & Type picker from the Quick Settings domain chip.
 --- Thin wrapper over the shared BookSettings.showDomainResearch entry point — this
---- surface stays the domain/research control (it opens with no book too), NOT Book Settings.
+--- surface stays the domain's (it opens with no book too), NOT Book Settings.
 --- @param on_close_callback function|nil: Called after popup closes (e.g., reopen quick settings)
 --- @param target_override string|nil: "book" | "global" — forces the editing layer
 function AskGPT:showDomainPopup(on_close_callback, target_override)
@@ -20228,11 +20210,20 @@ function AskGPT:showDomainPopup(on_close_callback, target_override)
   })
 end
 
---- "Default Domain & Research" settings entry (Actions & Prompts submenu) — the shared
+--- "Default Domain" settings entry (Actions & Prompts submenu) — the shared
 -- scope-aware picker, opened targeting the GLOBAL default (a book target stays one tap
 -- away when a book is open). The menu's rows are drawn again when it closes.
 function AskGPT:showDomainSettingsEntry(touchmenu_instance)
   self:showDomainPopup(touchmenu_instance and function() touchmenu_instance:updateItems() end, "global")
+end
+
+--- "Default Type" beside it (B973): what every text is unless it, its group or
+--- its folder says otherwise.
+function AskGPT:showDefaultTypePicker(touchmenu_instance)
+  require("koassistant.books.book_settings").showTypePicker({
+    plugin = self, ui = self.ui, target_override = "global",
+    on_close = touchmenu_instance and function() touchmenu_instance:updateItems() end,
+  })
 end
 
 -- Dictionary Popup Manager gesture handler
@@ -23247,7 +23238,7 @@ function AskGPT:showSetupWizardDev()
   require("koassistant.ui.setup_wizard").showDevMenu(self)
 end
 
--- Settings ▸ Reading & Library ▸ X-Ray: the five global default rows (B584,
+-- Settings ▸ Reading & Library ▸ X-Ray: the global default rows (B584,
 -- #123). The schema names these methods; they left this file in the Setup
 -- Wizard commit (b7f657e6) and the rows tapped to nothing in v0.24.0 and
 -- v0.24.1, since the settings manager only logs a missing callback.
@@ -23271,14 +23262,6 @@ end
 function AskGPT:showXrayDefaultDepthPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayDepthPicker({ plugin = self, ui = self.ui, target_override = "global" })
-end
-
---- "Type of New X-Rays" (B337c); no rebuild offer: a global default is not
---- a pick for the open book's X-Ray
-function AskGPT:showXrayDefaultTypePicker()
-  local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showXrayTypePicker({ plugin = self, ui = self.ui, target_override = "global",
-    no_rebuild_offer = true })
 end
 
 --- "Carried Entries" (#116, B393): where carried entries are listed by default

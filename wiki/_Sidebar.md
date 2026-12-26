@@ -11,7 +11,7 @@
 - [Using X-Ray](Using-X-Ray)
 - [Book Groups and Series](Book-Groups-and-Series)
 - [Reading Analysis Actions](Reading-Analysis-Actions)
-- [Research Mode](Research-Mode)
+- [Types of Text](Types-of-Text)
 - [Spoiler Protection](Spoiler-Protection)
 - [Dictionary and Translation](Dictionary-and-Translation)
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub)

@@ -892,13 +892,14 @@ TestRunner:test("resolveToolWholeText: per-book override > global > Medium; Off 
     TestRunner:assertEqual(BookSettings.wholeTextLabel("large"), "Large", "label Large")
 end)
 
-TestRunner:test("KEY_WEB_SEARCH and KEY_DOMAIN/KEY_RESEARCH are in SIDECAR_KEYS", function()
+TestRunner:test("KEY_WEB_SEARCH, KEY_DOMAIN, KEY_TYPE and KEY_RESEARCH are in SIDECAR_KEYS", function()
     local found = {}
     for _i, key in ipairs(BookSettings.SIDECAR_KEYS) do found[key] = true end
     TestRunner:assertEqual(found[BookSettings.KEY_WEB_SEARCH] == true, true,
         "koassistant_book_web_search missing from SIDECAR_KEYS")
     TestRunner:assertEqual(found["koassistant_book_domain"] == true, true,
         "KEY_DOMAIN constant must keep the original key string")
+    TestRunner:assertEqual(found["koassistant_book_type"] == true, true, "KEY_TYPE")
     TestRunner:assertEqual(found["koassistant_book_research_mode"] == true, true,
         "KEY_RESEARCH constant must keep the original key string")
     TestRunner:assertEqual(found[BookSettings.KEY_HIGHLIGHT_CONTEXT] == true, true,
@@ -919,7 +920,7 @@ TestRunner:test("KEY_WEB_SEARCH and KEY_DOMAIN/KEY_RESEARCH are in SIDECAR_KEYS"
         "koassistant_book_background missing from SIDECAR_KEYS (book_background_plan.md)")
     TestRunner:assertEqual(found[BookSettings.KEY_XRAY_SPACING] == true, true,
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 47, "47 per-book keys expected (Select from Page on Long-Press, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 48, "48 per-book keys expected (what the text is, B973, 2026-12-26; Select from Page on Long-Press, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -1643,11 +1644,16 @@ TestRunner:test("resolveXrayPosture: per-book spoiler override wins both ways", 
     TestRunner:assertEqual(posture, "full", "book false -> full over global-on")
 end)
 
-TestRunner:test("resolveXrayPosture: research disables spoiler gating (book > global research)", function()
-    local posture, reason = BookSettings.resolveXrayPosture(
+TestRunner:test("resolveXrayPosture: a text with nothing to spoil has no spoiler gating (Research Mode set before, too)", function()
+    local posture, reason, work_type = BookSettings.resolveXrayPosture(
+        fakeDocSettings({ koassistant_book_type = "manual" }), { spoiler_free_chat = true })
+    TestRunner:assertEqual(posture, "full", "a manual")
+    TestRunner:assertEqual(reason, "type", "the Type named for labels")
+    TestRunner:assertEqual(work_type, "manual", "and which")
+    posture, reason, work_type = BookSettings.resolveXrayPosture(
         fakeDocSettings({ koassistant_book_research_mode = true }), { spoiler_free_chat = true })
     TestRunner:assertEqual(posture, "full", "book research beats global spoiler protection")
-    TestRunner:assertEqual(reason, "research", "research layer named for labels")
+    TestRunner:assertEqual(reason, "type"); TestRunner:assertEqual(work_type, "paper", "it reads as Paper")
     posture = BookSettings.resolveXrayPosture(
         fakeDocSettings({}), { research_mode = true, spoiler_free_chat = true })
     TestRunner:assertEqual(posture, "full", "global research beats global spoiler protection")
@@ -1657,14 +1663,14 @@ TestRunner:test("resolveXrayPosture: research disables spoiler gating (book > gl
     TestRunner:assertEqual(posture, "track", "book research OFF re-enables the global spoiler layer")
 end)
 
-TestRunner:test("resolveXrayPosture: research beats even an explicit per-book spoiler (50(g) rule)", function()
+TestRunner:test("resolveXrayPosture: a paper beats even an explicit per-book spoiler (50(g) rule)", function()
     local ds = fakeDocSettings({
         koassistant_book_spoiler_free = true,
         koassistant_book_research_mode = true,
     })
     local posture, reason = BookSettings.resolveXrayPosture(ds, {})
     TestRunner:assertEqual(posture, "full", "active research disables spoiler gating outright")
-    TestRunner:assertEqual(reason, "research", "research layer")
+    TestRunner:assertEqual(reason, "type", "the Type's layer")
     -- The escape hatch: book research OFF re-enables the spoiler layers
     posture = BookSettings.resolveXrayPosture(fakeDocSettings({
         koassistant_book_spoiler_free = true,
@@ -1699,13 +1705,13 @@ TestRunner:test("mechanical layer ignores the session chip by design", function(
     TestRunner:assertEqual(p.layer, "mechanical")
 end)
 
-TestRunner:test("research > book > global; book research OFF is the escape hatch", function()
+TestRunner:test("the Type > book > global; book research OFF is the escape hatch", function()
     local p = BookSettings.resolveSpoilerPosture(fakeDocSettings({
         koassistant_book_spoiler_free = true,
         koassistant_book_research_mode = true,
     }), {})
     TestRunner:assertEqual(p.protected, false, "research disables outright, even over book spoiler on")
-    TestRunner:assertEqual(p.reason, "research")
+    TestRunner:assertEqual(p.reason, "type"); TestRunner:assertEqual(p.type, "paper")
     p = BookSettings.resolveSpoilerPosture(
         fakeDocSettings({ koassistant_book_spoiler_free = false }), { spoiler_free_chat = true })
     TestRunner:assertEqual(p.protected, false, "book off beats global on")
@@ -1730,12 +1736,12 @@ TestRunner:test("finished book stands protection down (2026-08-11)", function()
         fakeDocSettings({ summary = { status = "complete" } }), {}, { session = true })
     TestRunner:assertEqual(p.protected, true, "chip on protects over finished")
     TestRunner:assertEqual(p.reason, "session")
-    -- Research sits above finished in the chain (both stand down; label order)
+    -- The Type sits above finished in the chain (both stand down; label order)
     p = BookSettings.resolveSpoilerPosture(fakeDocSettings({
         summary = { status = "complete" },
         koassistant_book_research_mode = true,
     }), {})
-    TestRunner:assertEqual(p.reason, "research")
+    TestRunner:assertEqual(p.reason, "type")
     -- Un-finishing restores whatever was stored
     p = BookSettings.resolveSpoilerPosture(
         fakeDocSettings({ summary = { status = "reading" } }), {})
@@ -2222,7 +2228,8 @@ TestRunner:test("the categories picker is one checkbox per category plus the sta
     TestRunner:assertEqual(ds._data[BookSettings.KEY_XRAY_STATUS], "off", "the status block is its own key")
 end)
 
-TestRunner:suite("resolveXrayType (B337c: book > global default > auto)")
+-- (what the text's Type gives, and how it stands to these: test_work_type.lua)
+TestRunner:suite("resolveXrayType, as it was set before texts had a Type (B337c: book > global default > auto)")
 TestRunner:test("nothing set = auto, no layer; global and book picks; explicit book auto pins auto", function()
     local t, layer = BookSettings.resolveXrayType(makeDocSettings({}), {})
     TestRunner:assertEqual(t, nil, "auto"); TestRunner:assertEqual(layer, nil, "layer")
@@ -2236,7 +2243,7 @@ TestRunner:test("nothing set = auto, no layer; global and book picks; explicit b
     TestRunner:assertEqual(t, nil, "pinned auto"); TestRunner:assertEqual(layer, "book", "layer")
     t = BookSettings.resolveXrayType(makeDocSettings({ [BookSettings.KEY_XRAY_TYPE] = "poetry" }), { xray_default_type = "bogus" })
     TestRunner:assertEqual(t, nil, "junk falls through to auto")
-    TestRunner:assertEqual(BookSettings.xrayTypeLabel(nil), "Auto", "label")
+    TestRunner:assertEqual(BookSettings.xrayTypeLabel(nil), "Automatic", "label")
     TestRunner:assertEqual(BookSettings.xrayTypeLabel("academic"), "Academic", "label")
 end)
 
@@ -2341,27 +2348,28 @@ end)
 
 print("")
 print(string.rep("-", 50))
-TestRunner:test("Domain & Research reads the book's explicit Off (the sweep of 2026-11-06)", function()
+TestRunner:test("Domain & Type names the Type with who decides, a stored Off of Research Mode too (the sweep of 2026-11-06)", function()
     local BD = package.loaded["ui/widget/buttondialog"]
     local orig_new, captured = BD.new, nil
     BD.new = function(_self, o) captured = o; return o end
-    -- the marked buttons under the Research Mode heading
-    local function marked(held)
-        BookSettings.showDomainResearch({ plugin = presetPlugin({ research_mode = true }),
-            doc_settings = presetDs({ [BookSettings.KEY_RESEARCH] = held }), document_path = "/b/x.epub" })
-        local out, below = {}, false
-        for _idx, row in ipairs(captured.buttons) do
-            if row[1].text:find("Research Mode", 1, true) then below = true end
-            for _j, b in ipairs(below and row or {}) do
-                if b.text:find("● ", 1, true) == 1 then out[#out + 1] = b.text end
-            end
+    -- the row that opens the Type's own picker
+    local function row(held, target)
+        BookSettings.showDomainResearch({ plugin = presetPlugin({ research_mode = true }), target_override = target,
+            doc_settings = presetDs(held), document_path = "/b/x.epub" })
+        TestRunner:assertEqual(captured.title, "Domain & Type")
+        local out = {}
+        for _idx, r in ipairs(captured.buttons) do
+            if r[1].text:find("Type: ", 1, true) == 1 then out[#out + 1] = r[1].text end
         end
         return table.concat(out, " / ")
     end
     local ok, err = pcall(function()
-        TestRunner:assertEqual(marked(false), "● Off", "a stored false is the book's own pick, not nothing")
-        TestRunner:assertEqual(marked(true), "● On")
-        TestRunner:assertEqual(marked(nil), "● Follow global (On)")
+        TestRunner:assertEqual(row({ [BookSettings.KEY_RESEARCH] = false }), "Type: Automatic ▾",
+            "a stored false is the book's own pick, not nothing")
+        TestRunner:assertEqual(row({ [BookSettings.KEY_RESEARCH] = true }), "Type: Paper ▾")
+        TestRunner:assertEqual(row({}), "Type: Follow global (Paper) ▾")
+        TestRunner:assertEqual(row({ [BookSettings.KEY_TYPE] = "article" }), "Type: Article ▾")
+        TestRunner:assertEqual(row({ [BookSettings.KEY_TYPE] = "article" }, "global"), "Type: Paper ▾", "the global tab")
     end)
     BD.new = orig_new
     if not ok then error(err, 0) end

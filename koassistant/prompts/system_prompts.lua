@@ -393,7 +393,7 @@ function SystemPrompts.buildUnifiedSystem(config)
         end
     end
 
-    -- Append research nudge when research mode is active (DOI, per-book, or global)
+    -- Append research nudge when the run is handled as research (ActionService.runsInResearch)
     -- The nudge text is self-conditional ("if web search is available")
     local research_nudge = nil
     if config.research_mode

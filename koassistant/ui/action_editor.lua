@@ -1453,6 +1453,7 @@ local function placeholderList()
         { "{title}", _("Book Title"), in_a_book },
         { "{author}", _("Author Name"), in_a_book },
         { "{author_clause}", _("Author Clause"), in_a_book },
+        { "{type}", _("What the Text Is (book, paper…)"), in_a_book },
         { "{count}", _("Book Count"), { "library" } },
         { "{books_list}", _("Books List"), { "library" } },
         { "{translation_language}", _("Translation Language"), { "highlight", "book", "library", "general" } },

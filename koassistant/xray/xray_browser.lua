@@ -8229,7 +8229,7 @@ function XrayBrowser:_mentionSearchText(mention)
 end
 
 --- THE text-matching spoiler gate (F2, slice 4): routed through the posture
---- resolver, so research mode, a finished book, and the global/book spoiler
+--- resolver, so the text's Type, a finished book, and the global/book spoiler
 --- settings all govern it — protection off means NO gating anywhere in the
 --- distribution/mention surfaces. Under protection the gate is
 --- max(INSTALLED X-Ray coverage, reading position) — the installed

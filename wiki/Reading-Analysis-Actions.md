@@ -94,7 +94,7 @@ An overview of the work from the AI's own knowledge: what it is about (the premi
 - It uses web search when web search is on, for current information.
 - It runs with reasoning off, and the result is saved as an artifact.
 
-For a paper in research mode, About writes a research overview instead: see [Research Mode](Research-Mode). About is not the per-book **Book info** setting, which decides how much of the book's identity rides along with every request ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)). The two do meet: with Book info set to None (**Settings → Privacy & Data → Book info**, or the book's own value in Book Settings → Privacy & Data), About cannot run, because it answers only from what the AI knows about the book, and it says it cannot run without the title. X-Ray (Simple) and the other AI-knowledge actions, such as Find Similar, About Author, Historical Context and Reviews, do the same; the actions that read the book's text, your highlights or a saved summary still run.
+For a paper, About writes a research overview instead: see [Types of Text](Types-of-Text#papers). About is not the per-book **Book info** setting, which decides how much of the book's identity rides along with every request ([Book Settings and Book Hub](Book-Settings-and-Book-Hub)). The two do meet: with Book info set to None (**Settings → Privacy & Data → Book info**, or the book's own value in Book Settings → Privacy & Data), About cannot run, because it answers only from what the AI knows about the book, and it says it cannot run without the title. X-Ray (Simple) and the other AI-knowledge actions, such as Find Similar, About Author, Historical Context and Reviews, do the same; the actions that read the book's text, your highlights or a saved summary still run.
 
 ## Analyze Notes
 
@@ -248,5 +248,5 @@ Custom actions using `{book_text}`, `{full_document}` or `{page_text}` need read
 - [Artifacts and Caching](Artifacts-and-Caching): saved results, the View / Update / Redo popup, incremental updates, the summary as a source.
 - [Contexts and Chat](Contexts-and-Chat): the scope and source popup, the input dialog, library mode.
 - [Privacy and Data](Privacy-and-Data): what each sharing setting sends.
-- [Research Mode](Research-Mode): how these actions change for academic papers.
+- [Types of Text](Types-of-Text): how these actions change for papers.
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): the per-book quiz settings beside every other per-book setting.

@@ -417,7 +417,7 @@ local function workLine(ui, features)
         title = titled and props.title or props.display_title,
         author = (props.authors or ""):gsub("\n", ", "),
         title_from_filename = not titled or nil,
-    }, ui.doc_settings), level)
+    }, ui.doc_settings), level, false, BookSettings.typeWord(ui.doc_settings, features))
 end
 
 --- Attach's "Book text…" in a window that has no Scope button for it: a reply,

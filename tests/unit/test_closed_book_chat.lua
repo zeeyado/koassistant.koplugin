@@ -73,7 +73,7 @@ end)
 print("\n  [the Send's position line]")
 
 local position_body = cut(dialogs_src,
-    "local function appendSendPosition%(%)\n(.-)\n%s*end\n\n%s*%-%- Add appropriate context",
+    "local function appendSendPosition%(%)\n(.-)\n%s*end\n\n%s*%-%- What the text is",
     "appendSendPosition")
 local appendSendPosition = assert(load(
     "local configuration, book_metadata, ui_instance, document_path, parts = ...\n" .. position_body,

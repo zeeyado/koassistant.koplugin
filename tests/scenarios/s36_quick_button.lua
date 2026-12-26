@@ -213,8 +213,8 @@ do
     S.closeAll()
     ds:saveSetting(BookSettings.KEY_SPOILER_FREE, nil)
     for _i, why in ipairs({
-        { mark = "research mode", says = "Changed for all other books. Research Mode is on here.",
-          set = function(on) ds:saveSetting(BookSettings.KEY_RESEARCH, on or nil) end },
+        { mark = "Type: Paper", says = "Changed for all other books. Type here: Paper.",
+          set = function(on) ds:saveSetting(BookSettings.KEY_TYPE, on and "paper" or nil) end },
         { mark = "book finished", says = "Changed for all other books. This one is finished.",
           set = function(on)
               local summary = S.ui.doc_settings:readSetting("summary") or {}

@@ -178,14 +178,15 @@ end
 --- The row of a guide's menu that says whether spoiler protection holds for the book, which is
 --- what decides between following the reader and showing everything. The state in effect, with
 --- its cause where the stored switch is not the cause.
---- @param state table { protected, reason ("research" | "finished" | "book" | "global"),
----   hold (protection off, the book's X-Ray kept at the reader's position all the same) }
+--- @param state table { protected, reason ("type" | "finished" | "book" | "global"), type = the
+---   text's Type where that is the cause, hold (protection off, the book's X-Ray kept at the
+---   reader's position all the same) }
 function UI.protectionLabel(state)
     local value
     if state.protected then
         value = _("On")
-    elseif state.reason == "research" then
-        value = _("Off (research mode)")
+    elseif state.reason == "type" then
+        value = T(_("Off (Type: %1)"), require("koassistant.books.work_type").label(state.type))
     elseif state.reason == "finished" then
         value = _("Off (book finished)")
     elseif state.hold then
@@ -272,10 +273,10 @@ end
 -- of the book follows (nil with no open book)
 local function protectionState(plugin)
     if not (plugin and plugin._xrayPosture and plugin.ui and plugin.ui.document) then return nil end
-    local posture, reason = plugin:_xrayPosture()
+    local posture, reason, work_type = plugin:_xrayPosture()
     local protected = posture ~= "full"
     return {
-        protected = protected, reason = reason,
+        protected = protected, reason = reason, type = work_type,
         hold = not protected and not Import.showsWhole(plugin),
     }
 end

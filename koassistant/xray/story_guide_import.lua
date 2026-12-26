@@ -651,7 +651,7 @@ function Import.onPage(plugin, pageno, arrived)
     end
     if open.by_settings and Import.showsWhole(plugin) ~= open.whole then
         -- spoiler protection was turned on or off for this book (or the book marked finished,
-        -- or research mode changed) since the view was made: no chapter's end has to be passed
+        -- or the text's Type changed) since the view was made: no chapter's end has to be passed
         schedule(plugin, { capped = true }, OPEN_DELAY_S)
         return
     end

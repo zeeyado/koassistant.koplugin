@@ -137,12 +137,14 @@ local function appendPositionLines(parts, data)
 end
 
 -- What stands for a title that is held back or missing, in an action's own
--- words: 'About "{title}"' reads 'About this text'. Never "this book": told so
--- of a paper or a manual, a model answers that it knows no such book (B973).
+-- words: 'About "{title}"' reads 'About this text', or 'About this paper' where
+-- the text's Type is known (`word`). Never "this book" by itself: told so of a
+-- paper or a manual, a model answers that it knows no such book (B973).
 -- The quoted form first.
-local function unnamed(text)
-    text = replace_placeholder(text, '"{title}"', "this text")
-    return replace_placeholder(text, "{title}", "this text")
+local function unnamed(text, word)
+    local this = "this " .. (word or "text")
+    text = replace_placeholder(text, '"{title}"', this, true)
+    return replace_placeholder(text, "{title}", this, true)
 end
 
 -- Book info None means none (B500): nothing in the prompt names the book
@@ -156,26 +158,35 @@ end
 
 --- THE line that names the work in a request's [Context]: every request's that
 --- names one (an action's, a typed question's, a saved result's chat). It says
---- "Title", whatever is open: under "Book" a model answered about a paper, an
---- article or a manual that this is no book, or that it knows none of that name
---- (measured, B973: docs/work_kind_plan.md 7). A work without a title in its
---- metadata is named by its file name, AS a file name: told the file name was
---- the title, the model answered about whatever the name resembled.
---- Read back by koassistant/chat/notebook.lua (saveChat) and
---- koassistant/request/message_history.lua (createResultText), in this form and
---- the one before ("Book: ...").
+--- what the text is by the word of its Type ('Paper: "..."'), and "Title" where
+--- nobody knows: under "Book" a model answered about a paper, an article or a
+--- manual that this is no book, or that it knows none of that name (measured,
+--- B973: docs/work_kind_plan.md 7). THE one place that says the word, besides
+--- "this paper" for a missing title and the reader's own {type}. A work without a
+--- title in its metadata is named by its file name, AS a file name: told the file
+--- name was the title, the model answered about whatever the name resembled.
+--- (koassistant/chat/notebook.lua and koassistant/request/message_history.lua
+--- read another line back, main.lua's bookContextString, never this one.)
 --- @param work table { title, author, title_from_filename }
 --- @param level string the Book info level: "title" leaves the author out (at
 ---   "none" the caller writes no line)
 --- @param about_passage boolean|nil a passage of the work stands below the line
+--- @param word string|nil what the text is (BookSettings.typeWord)
 --- @return string
-function MessageBuilder.nameLine(work, level, about_passage)
+function MessageBuilder.nameLine(work, level, about_passage, word)
     local line
-    if work.title_from_filename then
-        line = string.format(about_passage and 'From a text with no title in its metadata (file name "%s")'
-            or 'Title: none in its metadata (file name "%s", not the title)', work.title or "")
+    local name = '"' .. (work.title or (work.title_from_filename and "" or "Unknown")) .. '"'
+    local heading = word and require("koassistant.books.work_type").heading(word)
+    if not work.title_from_filename then
+        if about_passage then
+            line = word and "From the " .. word .. " " .. name or "From " .. name
+        else
+            line = (heading or "Title") .. ": " .. name
+        end
+    elseif about_passage then
+        line = "From " .. (word and "the " .. word or "a text") .. " with no title in its metadata (file name " .. name .. ")"
     else
-        line = string.format(about_passage and 'From "%s"' or 'Title: "%s"', work.title or "Unknown")
+        line = (heading and heading .. ": no title" or "Title: none") .. " in its metadata (file name " .. name .. ", not the title)"
     end
     if level ~= "title" and work.author and work.author ~= "" then
         line = line .. " by " .. work.author
@@ -261,6 +272,10 @@ function MessageBuilder.build(params)
     else
         user_prompt = replace_placeholder(user_prompt, "{quiz_instructions}", "")
     end
+
+    -- {type}: what the text is, by the word of its Type ("paper"); "text" where
+    -- nothing is known of it, for a request about no text, and with Book info on None
+    user_prompt = replace_placeholder(user_prompt, "{type}", data.work_word or "text", true)
 
     -- Substitute language placeholders early (applies to all contexts)
     -- Using replace_placeholder (find+sub) to avoid gsub escaping issues
@@ -428,16 +443,12 @@ function MessageBuilder.build(params)
     end
     user_prompt = replace_placeholder(user_prompt, "{highlight_analysis_nudge}", highlight_analysis_nudge)
 
-    -- {spoiler_free_nudge} - conditional: resolves when spoiler-free mode is active
+    -- {spoiler_free_nudge} - conditional: the reminder while spoiler protection
+    -- holds, a short line for a text that has nothing to spoil, else nothing.
     -- Available for custom action prompts; freeform chat injects via system prompt instead
     local spoiler_free_nudge = ""
-    if data.spoiler_free and Templates then
-        if data.reading_progress and data.reading_progress ~= "" and data.reading_progress ~= "0%" then
-            spoiler_free_nudge = Templates.SPOILER_FREE_NUDGE or ""
-            spoiler_free_nudge = replace_placeholder(spoiler_free_nudge, "{reading_progress}", data.reading_progress, true)
-        else
-            spoiler_free_nudge = Templates.SPOILER_FREE_NUDGE_NO_PROGRESS or ""
-        end
+    if (data.spoiler_free or data.nothing_to_spoil) and Templates then
+        spoiler_free_nudge = Templates.spoilerLine(data.spoiler_free, data.reading_progress)
     end
     user_prompt = replace_placeholder(user_prompt, "{spoiler_free_nudge}", spoiler_free_nudge)
 
@@ -707,7 +718,7 @@ function MessageBuilder.build(params)
             if book_info_level ~= "none" then
                 -- Add book context so AI knows which book we're discussing
                 table.insert(parts, "[Context]")
-                table.insert(parts, MessageBuilder.nameLine(metadata, book_info_level))
+                table.insert(parts, MessageBuilder.nameLine(metadata, book_info_level, false, data.work_word))
                 if book_info_level == "full" then appendPositionLines(parts, data) end
                 table.insert(parts, "")
             end
@@ -716,9 +727,9 @@ function MessageBuilder.build(params)
                 logger.dbg("MessageBuilder: BOOK CONTEXT - substituting {title}, book info level", book_info_level)
             end
             if book_info_level == "none" then user_prompt = neutralBookPlaceholders(user_prompt) end
-            -- A file name standing in for the title reads "this text" in the
-            -- action's own words (the context line above names the file)
-            if metadata.title_from_filename then user_prompt = unnamed(user_prompt) end
+            -- A file name standing in for the title reads "this text" (or "this
+            -- paper") in the action's own words (the context line above names the file)
+            if metadata.title_from_filename then user_prompt = unnamed(user_prompt, data.work_word) end
             -- Title only (B500): the author stays out of the prompt as it stays
             -- out of the context line above (the sweep of 2026-11-06)
             local author = book_info_level ~= "title" and metadata.author or ""
@@ -771,7 +782,7 @@ function MessageBuilder.build(params)
                 table.insert(parts, MessageBuilder.nameLine({
                     title = data.book_title, author = data.book_author,
                     title_from_filename = data.book_title_from_filename,
-                }, data._book_info_level or "basic", true))
+                }, data._book_info_level or "basic", true, data.work_word))
                 if (data._book_info_level or "basic") == "full" then appendPositionLines(parts, data) end
             end
 
@@ -804,7 +815,7 @@ function MessageBuilder.build(params)
         if (data._book_info_level or "basic") == "none" then
             user_prompt = neutralBookPlaceholders(user_prompt)
         end
-        if data.book_title_from_filename then user_prompt = unnamed(user_prompt) end
+        if data.book_title_from_filename then user_prompt = unnamed(user_prompt, data.work_word) end
         -- Title only: no author (the context line above has none either)
         local hl_author = (data._book_info_level or "basic") ~= "title" and data.book_author or nil
         user_prompt = replace_placeholder(user_prompt, "{title}", data.book_title or "", true)
@@ -856,6 +867,7 @@ function MessageBuilder.substituteVariables(prompt_text, data)
     end
 
     -- Common substitutions
+    result = replace_placeholder(result, "{type}", data.work_word or "text")
     if data.translation_language then
         result = replace_placeholder(result, "{translation_language}", data.translation_language)
     end
