@@ -6492,8 +6492,9 @@ local function runAll()
             withApikeys(KEYS, function()
                 local features = today()
                 withGallery({
-                    ["a.jpg"] = recorded(),
-                    ["b.jpg"] = recorded({ from = "a.jpg", stack = "a.jpg", changes = { "at night", "without the hat" } }),
+                    ["a.jpg"] = recorded({ description = "Mara ran\nto the gate." }),
+                    ["b.jpg"] = recorded({ description = "Mara ran\nto the gate.", from = "a.jpg", stack = "a.jpg",
+                        changes = { "at night", "without the hat" } }),
                     ["c.jpg"] = { from = "gone.jpg", stack = "gone.jpg", changes = { "at night" }, provider = "openai", model = "m" },
                     ["d.jpg"] = {},
                 }, features, function(ui, got)
@@ -6502,8 +6503,12 @@ local function runAll()
                     got.hold("b.jpg", 1)
                     local view = ui:top()
                     TestRunner:assertEquals(view._widget, "ui/widget/textviewer")
-                    TestRunner:assert(view.text:find("^Drawn by OpenAI / gpt%-image%-2%.5%-flare%.\nShape: Portrait · Detail: Standard\n"),
-                        view.text)
+                    TestRunner:assert(view.text:find("^Drawn by OpenAI / gpt%-image%-2%.5%-flare%.\n"
+                        .. "Style: Ink drawing · Shape: Portrait · Detail: Standard\n"), view.text)
+                    TestRunner:assertEquals(view.title, "Mara ran to the gate.", "what it is of, not what its file is called")
+                    TestRunner:assertEquals(view.text:match("[^\n]*$"), "File: a.jpg", "which ends the text")
+                    -- (words selected here go with no word of the passage)
+                    TestRunner:assertEquals(view._koassistant_window.title, "Generated Images")
                     TestRunner:assertEquals(table.concat(ui:texts(), " | "),
                         "Change picture… | Regenerate… | Edit prompt… | Delete image…")
                     ui:tap("Regenerate…")
@@ -6529,6 +6534,7 @@ local function runAll()
                     got.hold("b.jpg")
                     view = ui:top()
                     TestRunner:assert(view.text:find("at night", 1, true) and view.text:find("without the hat", 1, true), view.text)
+                    TestRunner:assert(not view.text:find("Style: Ink drawing", 1, true), "the first picture's style is not said of it: " .. view.text)
                     TestRunner:assertEquals(table.concat(ui:texts(), " | "),
                         "Change picture… | Regenerate… | Versions (2)… | Edit prompt… | Delete image…")
                     ui:tap("Regenerate…")
@@ -6543,6 +6549,7 @@ local function runAll()
                     -- nothing on record at all: the two that need no record
                     got.hold("d.jpg")
                     TestRunner:assertEquals(ui:top()._widget, "ui/widget/buttondialog")
+                    TestRunner:assertEquals(ui:top().title, "d", "all there is to say of it: what its file is named after")
                     TestRunner:assertEquals(table.concat(ui:texts(), " | "), "Change picture… | Delete image…")
                     ui:tap("Change picture…")
                     TestRunner:assertEquals(ui:top().title, "Change the picture")
@@ -6550,7 +6557,7 @@ local function runAll()
                 end)
             end)
         end)
-        TestRunner:test("holdText: the Shape and the Detail on record, in the Settings rows' words", function()
+        TestRunner:test("holdText: the Style, the Shape and the Detail on record, in the Settings rows' words", function()
             local B = loadBrowser()
             TestRunner:assertEquals(B.holdText({ prompt = "P", provider = "openai", model = "m1", shape = "fit", detail = "draft" }),
                 "Drawn by OpenAI / m1.\nShape: Fit my screen · Detail: Draft\nP")
@@ -6558,6 +6565,8 @@ local function runAll()
                 "Drawn by xAI (Grok) / m2.\nShape: Square\nP", "a model with one quality kept no Detail")
             TestRunner:assertEquals(B.holdText({ prompt = "P", provider = "openai", model = "m1", shape = "panorama" }),
                 "Drawn by OpenAI / m1.\nP", "a value nobody lists is not shown")
+            TestRunner:assertEquals(B.holdText({ prompt = "P", provider = "openai", model = "m1", style = "an ink drawing", shape = "fit" }),
+                "Drawn by OpenAI / m1.\nStyle: Ink drawing · Shape: Fit my screen\nP")
         end)
 
         -- A picture drawn again puts its own sentence before its source's whole

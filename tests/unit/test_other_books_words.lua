@@ -965,7 +965,8 @@ TestRunner:test("text of two books, or of a picture whose book need not be this 
     end
     TestRunner:assertEqual(n, 5, "the text viewers there are in these files")
     has(source("koassistant/xray/xray_browser.lua"), "_koassistant_window = { kind = \"viewer\", title = title },", "a carried entry beside another")
-    has(source("koassistant/images/image_browser.lua"), "_koassistant_window = { kind = \"viewer\", title = item.display },", "a picture's prompt")
+    has(source("koassistant/images/image_browser.lua"), "_koassistant_window = { kind = \"viewer\", title = _(\"Generated Images\") },",
+        "a picture's prompt, and under a title that says nothing of the passage")
     -- such a window's request says where the words were selected, and no more
     local prefix = takesAlong({ kind = "viewer", title = "A ↔ B" }, {})
     has(prefix, "A ↔ B")

@@ -178,6 +178,7 @@ local tv = hold(first)
 S.check(texts(tv):find("Change picture… | Regenerate… | Edit prompt… | Delete image… |", 1, true) == 1,
     "a long press: what can be done with it: " .. texts(tv))
 S.check(tostring(tv.text):find("Drawn by OpenAI / " .. MODEL .. ".", 1, true) == 1, "over how it was made")
+S.check(tv.title == "The grower among the rows", "its title is what the picture is of: " .. tostring(tv.title))
 S.shot("hold")
 
 -- ── 2. The box ──

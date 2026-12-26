@@ -305,9 +305,10 @@ local function promptOf(entry)
 end
 
 --- What the hold view shows for an index entry: who drew the picture (who
---- changed it, for one that was) when the index knows, the Shape and Detail it
---- was drawn in where the picture keeps them (B880: what Regenerate… starts
---- at), then how it was made. Pure.
+--- changed it, for one that was) when the index knows, the Style, Shape and
+--- Detail it was drawn in where the picture keeps them (B880: what Regenerate…
+--- starts at; not a changed one's Style, which is the first picture's), then
+--- how it was made. Pure.
 function ImageBrowser.holdText(entry)
     local shown = promptOf(entry)
     if type(entry.provider) ~= "string" then return shown end
@@ -317,6 +318,8 @@ function ImageBrowser.holdText(entry)
     if type(entry.model) == "string" and entry.model ~= "" then who = who .. " / " .. entry.model end
     local lines = { T(PictureActions.isChanged(entry) and _("Changed by %1.") or _("Drawn by %1."), who) }
     local look = {}
+    local style = not PictureActions.isChanged(entry) and require("koassistant.images.prompt_writer").recordedLook(entry.style)
+    if style then look[1] = T(_("Style: %1"), style) end
     local shape = optionLabel("image_gen_shape", entry.shape)
     if shape then look[#look + 1] = T(_("Shape: %1"), shape) end
     local detail = optionLabel("image_gen_detail", entry.detail)
@@ -617,9 +620,15 @@ local function showSet(set, on_close, new)
     local reload  -- after a deletion or a new picture (defined below)
     local showVersions  -- a stack's own page (defined below)
 
+    -- A picture in a window's title or a question: what it is of, as over the
+    -- picture itself
+    local function nameOf(item)
+        return require("koassistant.books.book_groups").shortName(ImageBrowser.said(item).title, 60)
+    end
+
     local function confirmDelete(item, close_view)
         UIManager:show(ConfirmBox:new{
-            text = T(_("Delete this image?\n\n%1"), item.display) .. (item.stack and "\n\n" .. _("Its other versions stay.") or ""),
+            text = T(_("Delete this image?\n\n%1"), nameOf(item)) .. (item.stack and "\n\n" .. _("Its other versions stay.") or ""),
             ok_text = _("Delete"),
             ok_callback = function()
                 ImageGenerator.deleteImages({ item.name })
@@ -673,7 +682,7 @@ local function showSet(set, on_close, new)
                 end } },
             }
             if versions_row then table.insert(rows, #rows, versions_row) end
-            shown = require("ui/widget/buttondialog"):new{ title = item.display, buttons = rows }
+            shown = require("ui/widget/buttondialog"):new{ title = nameOf(item), buttons = rows }
             UIManager:show(shown)
             return
         end
@@ -738,11 +747,14 @@ local function showSet(set, on_close, new)
             } })
         end
         shown = TextViewer:new{
-            title = item.display,
+            title = nameOf(item),
             title_multilines = true,
-            text = ImageBrowser.holdText(entry),
-            -- (the prompt can hold words of a book that is not the open one)
-            _koassistant_window = { kind = "viewer", title = item.display },
+            -- (the name of its file finds it on a computer)
+            text = ImageBrowser.holdText(entry) .. "\n\n" .. T(_("File: %1"), item.name),
+            -- (the prompt can hold words of a book that is not the open one: a
+            -- run about words selected here is told that they are from this
+            -- gallery, and nothing of what the picture is of)
+            _koassistant_window = { kind = "viewer", title = _("Generated Images") },
             add_default_buttons = true,
             buttons_table = buttons,
         }

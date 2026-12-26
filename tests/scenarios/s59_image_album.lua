@@ -261,13 +261,16 @@ v.button_table:getButtonById("image_info").callback()
 S.settle()
 local info = S.top()
 S.check(info ~= v and tostring(info.text):find("Drawn by OpenAI / scenario.", 1, true) ~= nil, "Info: who drew it, and its prompt")
+S.check(info.title == v.title_bar.title and tostring(info.text):match("[^\n]*$") == "File: " .. v:item().name,
+    "under the picture's own title, with its file's name at the end: " .. tostring(info.title) .. " / " .. tostring(info.text):match("[^\n]*$"))
 UIManager:close(info)
 S.settle()
 
 -- ── 7. Delete goes on with what is left ──
 v.button_table:getButtonById("delete_image").callback()
 S.settle()
-S.check(tostring(S.top().text):find("Delete this image?", 1, true) ~= nil, "Delete asks first")
+S.check(tostring(S.top().text) == "Delete this image?\n\n" .. v.title_bar.title, "Delete asks first, and says which: "
+    .. tostring(S.top().text):gsub("\n", " / "))
 S.top().ok_callback()
 UIManager:close(S.top())
 S.settle()

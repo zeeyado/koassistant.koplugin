@@ -331,7 +331,7 @@ Images that belong together are **one thumbnail**: the ones of the same passage,
   - Close it and the gallery is on the page of the image you saw last.
 
   Pick the buttons and their order under **Settings → Menus & Buttons → Image Window Buttons** ([Window buttons](Actions-and-Menus#window-buttons)).
-- **Hold** an image to read who drew it (the provider and model), the Shape and Detail it was drawn in, who wrote the prompt and from what, then the full prompt that was sent. For a changed one, what you asked for comes first. Under it are these buttons; the image itself stays as it is until you delete it:
+- **Hold** an image to read who drew it (the provider and model), the Style, Shape and Detail it was drawn in, who wrote the prompt and from what, then the full prompt that was sent. The last line is the name of its file, to find it in [the images' folder](#where-images-are-stored). For a changed one, what you asked for comes first. Under it are these buttons; the image itself stays as it is until you delete it:
   - **Change picture…**: say what should be different in it ([Changing a picture](#changing-a-picture)).
   - **Regenerate…**: its prompt drawn again, as it was or with another style, shape, detail, provider or model ([Drawing a picture again](#drawing-a-picture-again)).
   - **Versions (4)…**, at an image that has others: the page of its versions (above).
