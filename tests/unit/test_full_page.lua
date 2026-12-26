@@ -311,7 +311,7 @@ TestRunner:test("every full page of the plugin answers a turned screen and hands
         end
     end
     TestRunner:assertEqual(table.concat(bad, "; "), "")
-    TestRunner:assertTrue(pages >= 34, "the pages were found: " .. pages)
+    TestRunner:assertTrue(pages >= 32, "the pages were found: " .. pages)
 end)
 
 TestRunner:test("every text page over the whole screen answers it too", function()

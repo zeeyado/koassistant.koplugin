@@ -1090,7 +1090,7 @@ TestRunner:test("a hold moves a button of the row, More… too; one that is not 
     local menu = pm.window_buttons_menu
     menu.onMenuHold(menu, listRow(pm, "more"))
     TestRunner:assertTrue(listRow(pm, "more").bold == true, "the held row is marked")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓ | To the Top | To the End")
     ui:tap("↑")
     TestRunner:assertEqual(table.concat(data.features.chat_window_buttons, " "),
         "ask_another_question copy_chat save_to_note save_to_notebook top more bottom close")
@@ -1260,7 +1260,7 @@ TestRunner:test("the ☰ of a window's buttons, the toolbar's and the X-Ray entr
     noWindowYet()
     local pm = world()
     local EVERY = "Manage Actions → / = / Highlight Menu → / Dictionary Popup → / Selection Menu → / = / Input Dialog Actions →"
-        .. " / Toolbar Buttons → / Window Buttons → / = / QA Panel Actions → / QA Panel Utilities → / QS Panel Items → / ="
+        .. " / Toolbar Buttons → / Window Buttons → / = / Panels → / ="
         .. " / File Browser Items → / = / Reset to defaults"
     pm:showWindowButtonsManager("chat")
     pm.window_buttons_menu.onLeftButtonTap()

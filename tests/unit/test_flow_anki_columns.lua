@@ -318,10 +318,10 @@ TestRunner:test("a hold moves a button of the page; one that is not on the page 
     local menu = pm.entry_buttons_menu
     menu.onMenuHold(menu, buttonRow(pm, "chat"))
     TestRunner:assertTrue(buttonRow(pm, "chat").bold == true, "the held row is marked")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓ | To the Top | To the End")
     ui:tap("↑")
     TestRunner:assertEqual(table.concat(data.features.xray_entry_buttons, " "), "connections appearances chat history")
-    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓", "the arrows again, for the same button")
+    TestRunner:assertEqual(table.concat(ui:texts(), " | "), "↑ | ↓ | To the Top | To the End", "the arrows again, for the same button")
     ui:tapOutside()
     TestRunner:assertTrue(buttonRow(pm, "chat").bold ~= true, "a tap outside takes the mark off")
     local shown = #ui.shown

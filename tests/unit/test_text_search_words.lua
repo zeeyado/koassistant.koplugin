@@ -246,13 +246,38 @@ TestRunner:test("Web Search's picker has the same door", function()
     if not ran then error(why, 0) end
 end)
 
-TestRunner:test("the screens those doors name are screens the Settings window can open", function()
+TestRunner:test("the screens those doors name are screens the Settings window can open, as deep as one lies", function()
     for _idx, id in ipairs({ "text_search_submenu", "web_search_submenu" }) do
         local screen = screenOf(id)
         TestRunner:assertTrue(screen ~= nil and screen.type == "submenu", id)
     end
+    -- main.lua's own way to a screen (the rows it taps, the outermost first), run on the menu
     local opener = assert(source("main.lua"):match("function AskGPT:onKOAssistantSettings%(open_id, on_close%).-\nend\n"))
-    TestRunner:assertTrue(opener:find("child.id == open_id", 1, true) ~= nil, "a screen inside another one")
+    local steps = assert(opener:match("  local function wayTo%(screen%)\n.-\n  end\n"), "the way to a screen")
+    local function wayTo(id)
+        return assert((loadstring or load)("local open_id, SettingsSchema = ...\n" .. steps .. "return wayTo(SettingsSchema)"))(id, Schema)
+    end
+    local deepest, seen = 0, 0
+    local function walk(page, way)
+        for _idx, item in ipairs(page.items) do
+            if item.items then
+                way[#way + 1] = item
+                if item.id then
+                    local found = wayTo(item.id)
+                    TestRunner:assertEqual(found and #found, #way, item.id)
+                    for i, row in ipairs(way) do TestRunner:assertTrue(found[i] == row, item.id .. ", step " .. i) end
+                    seen, deepest = seen + 1, math.max(deepest, #way)
+                end
+                walk(item, way)
+                way[#way] = nil
+            end
+        end
+    end
+    walk(Schema, {})
+    TestRunner:assertTrue(seen >= 25 and deepest >= 2, seen .. " screens, " .. deepest .. " deep")
+    TestRunner:assertTrue(wayTo("no_such_screen") == nil and wayTo(nil) == nil, "anything else opens the first page")
+    TestRunner:assertTrue(opener:find("open_item = way[step] and SettingsManager:createMenuItem(self, way[step], SettingsSchema)", 1, true) ~= nil,
+        "every row of the way is tapped")
     TestRunner:assertTrue(opener:find('UIManager:close(menu_container)\n    if type(on_close) == "function" then on_close() end', 1, true) ~= nil,
         "the caller is told after the window is gone")
 end)

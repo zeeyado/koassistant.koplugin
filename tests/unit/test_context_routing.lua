@@ -310,7 +310,9 @@ TestRunner:test("Simplify and Main Points: where they stand as shipped, and what
     local book = service:getInputActions("book")
     TestRunner:assertEqual(placeIn(book, "main_points") + 1, placeIn(book, "key_arguments"))
     -- the Quick Actions panel: right after Document Summary; every other tile in its old order
-    TestRunner:assertEqual(table.concat(service:getQuickActions(), " "),
+    local PanelStore, tiles = require("koassistant.ui.panel_store"), {}
+    for _i, tile_id in ipairs(PanelStore.shipped("quick_actions")) do tiles[#tiles + 1] = PanelStore.actionOf(tile_id) end
+    TestRunner:assertEqual(table.concat(tiles, " "),
         "xray recap book_info summarize_full_document main_points analyze_highlights extract_insights key_arguments discussion_questions quiz suggest_from_library")
     -- not where no book is open: it reads the text
     TestRunner:assertEqual(placeIn(service:getInputActions("book_filebrowser"), "main_points"), nil)

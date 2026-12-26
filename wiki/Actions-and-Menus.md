@@ -79,7 +79,7 @@ An action from `custom_actions.lua` has the same page, but its settings are chan
 ### The footer and the menu button
 
 - **Restore Defaults**, at the bottom, resets everything about actions ([Resetting actions and menus](#resetting-actions-and-menus)). **Import** and **Export** are not available yet.
-- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, QA Panel Actions, QA Panel Utilities, QS Panel Items, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list.
+- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, Panels, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list (for a panel, in its **Sort Tiles…**).
 
 ### Input dialog actions
 
@@ -328,7 +328,7 @@ See `custom_actions.lua.sample` for more examples.
 | Dictionary popup | Actions on selected text | **In menus → Dictionary popup**, or a long-press in the popup | Settings → Menus & Buttons → Dictionary Popup Actions |
 | Selection menu (text selected inside a window) | Actions on selected text that need nothing typed | **In menus → Selection menu**, or a long-press in the menu to remove one | Settings → Menus & Buttons → Selection Menu Actions |
 | Input dialogs | Each context its own list | **In menus → Chat/Action**, **X-Ray Chat**, **Book Chat/Action** (also for a book that is not open), **Library Chat/Action** or **General Chat/Action**; a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Input Dialog Actions |
-| Quick Actions panel | Book actions | **In menus → Quick Actions**, or a long-press on the panel | Settings → Menus & Buttons → Panel Actions, or the panel's gear |
+| Quick Settings and Quick Actions panels | Book and general actions | **In menus → Quick Settings** or **Quick Actions**, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Sort Tiles…** |
 | File browser long-press menu | Book actions that need no open book | **In menus → File browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser Items |
 | Gestures | Book and general actions | **In menus → Gestures**, then restart KOReader | bind it in Settings → Gestures |
 
@@ -446,9 +446,9 @@ Listed in the order the buttons appear in the long-press popup. The nine switche
 - **(KOA) Mark** (Only names KOReader has too): the same choice for this menu. Under it, the buttons whose name alone reads like one of KOReader's own keep the mark as well: **About**, **Book Hub** and **Book Settings** on a book, **Folder Settings** and **New group from folder…** (or **Group Hub**) on a folder.
 - **File Browser Items**: the same buttons as one list of toggles, then the actions pinned to the menu (About is the only default).
 
-### Quick panels
+### Panels
 
-**Panel Actions**, **Panel Utilities** and **Quick Settings Items** choose and order the actions and utility buttons of the Quick Actions panel and the tiles of the Quick Settings panel; each is also reachable from its panel's gear icon. To add an action to the panel, tick **Quick Actions** under **In menus** on its page. The panels and their contents are described in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#quick-panels).
+**All Panels…** opens the page with Quick Settings and Quick Actions: tap a panel to open it, hold it to add tiles, to sort them or to align them. Settings, actions and pages can stand on either: [Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel).
 
 ### Gestures
 
@@ -503,11 +503,11 @@ Your typed text is combined with the action's prompt template; a prompt can also
 
 ## Resetting actions and menus
 
-- **Restore Defaults** (the footer of Manage Actions) deletes the actions you created in the app, reverts every change to built-in actions (prompts you wrote for them included), turns all actions back on, and resets every action list, the Quick Actions utilities and the Quick Settings tiles. Actions in `custom_actions.lua` stay, since they live in the file.
+- **Restore Defaults** (the footer of Manage Actions) deletes the actions you created in the app, reverts every change to built-in actions (prompts you wrote for them included), turns all actions back on, and resets every action list and the tiles of both panels. Actions in `custom_actions.lua` stay, since they live in the file.
 - The **☰** menu of Manage Actions resets one part at a time:
   - **Reset custom actions** deletes the actions you created; built-in actions and their edits stay.
   - **Reset action edits** reverts your changes to built-in actions, prompts included, and turns disabled actions back on; your own actions stay.
-  - **Reset action menus…** offers Reset Highlight Menu, Reset Dictionary Popup, Reset Selection Menu, Reset Quick Actions, Reset File Browser Actions, Reset QA Utilities, Reset QS Panel Items, Reset Input Dialog Actions (every input dialog but the general one) and Reset All Menus. Your actions stay.
+  - **Reset action menus…** offers Reset Highlight Menu, Reset Dictionary Popup, Reset Selection Menu, Reset File Browser Actions, Reset Quick Settings, Reset Quick Actions, Reset Input Dialog Actions (every input dialog but the general one) and Reset All Menus. Your actions stay.
 - Every action list's ☰ menu has **Reset to defaults** for that list alone.
 - **Settings → Backup & Reset → Reset Settings... → Quick: Actions only** resets the same as Restore Defaults and keeps everything else: your settings, API keys, custom behaviors and domains, custom providers and models, gesture registrations and chat history ([Backups and Updates](Backups-and-Updates)).
 

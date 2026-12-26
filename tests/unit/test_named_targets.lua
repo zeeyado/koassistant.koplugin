@@ -74,14 +74,20 @@ TestRunner:test("every Settings row callback names a method of the plugin", func
     assert(missing == "", "Settings rows naming no method: " .. missing)
 end)
 
-TestRunner:test("every Quick Actions utility names a method of the plugin", function()
-    local names = {}
-    for _idx, u in ipairs(require("koassistant.core.constants").QUICK_ACTION_UTILITIES) do
-        names[#names + 1] = { name = u.callback, where = "QA utility " .. tostring(u.id) }
+TestRunner:test("every tile of the panels calls methods the plugin has", function()
+    local tiles, names, seen = source("koassistant/ui/panel_tiles.lua"), {}, {}
+    local function add(name)
+        if not seen[name] then
+            seen[name] = true
+            names[#names + 1] = { name = name, where = "a panel's tile" }
+        end
     end
-    assert(#names >= 5, "utilities walked: " .. #names)
+    for name in tiles:gmatch("plugin:([%w_]+)%(") do add(name) end
+    -- (the bypasses name theirs)
+    for name in tiles:gmatch('sync = "([%w_]+)"') do add(name) end
+    assert(#names >= 40, "methods walked: " .. #names)
     local missing = missingOf(names)
-    assert(missing == "", "utilities naming no method: " .. missing)
+    assert(missing == "", "tiles naming no method: " .. missing)
 end)
 
 TestRunner:test("the Setup Wizard's privacy answers are presets the plugin knows, applied by a method it has", function()

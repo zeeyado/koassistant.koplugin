@@ -3105,16 +3105,21 @@ function BookSettings.sayBookKeepsOwn(doc_settings, key)
     })
 end
 
---- The Quick Answer switch as a button, one way for the Quick Settings tile and
--- the highlight menu's button (B1051): its words, the value in effect with
--- "(book)" where the open book has one of its own. The ⚡ before them is the
--- caller's (the two surfaces have their own emoji switches).
+--- The Quick Answer switch as a button, one way for the panels' tile and the
+-- highlight menu's button (B1051): the value in effect, with "(book)" where the
+-- open book has one of its own.
 -- @param doc_settings table|nil the open book's settings
 -- @return string
-function BookSettings.quickAnswerLabel(doc_settings, features)
+function BookSettings.quickAnswerValue(doc_settings, features)
     local value = BookSettings.resolveQuickAnswerDefault(doc_settings, features) and _("On") or _("Off")
     if BookSettings.hasOwn(doc_settings, BookSettings.KEY_QUICK_ANSWER) then value = value .. _(" (book)") end
-    return T(_("Quick Answer: %1"), value)
+    return value
+end
+
+--- The button's words. The ⚡ before them is the caller's (the panels and the
+-- highlight menu have their own emoji switches).
+function BookSettings.quickAnswerLabel(doc_settings, features)
+    return T(_("Quick Answer: %1"), BookSettings.quickAnswerValue(doc_settings, features))
 end
 
 --- A tap on it: the value for all books turns over, as every on/off tile of

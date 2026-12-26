@@ -1,11 +1,14 @@
 --[[--
 The panels: Quick Settings and Quick Actions, one kind of thing drawn one
 way. A panel is a list of tiles (koassistant/ui/panel_tiles.lua has every
-tile) two to a row, under a title bar whose gear arranges it.
+tile, koassistant/ui/panel_store.lua what stands on which panel) two to a row,
+lines between them where the reader put some, under a title bar whose gear
+arranges it (koassistant/ui/panel_editor.lua).
 
 `Panels.show(plugin, id, on_close)` is the one way to a panel. The plugin's
 own functions of the old names (onKOAssistantAISettings,
-onKOAssistantQuickActions) are doors to it.
+onKOAssistantQuickActions) are doors to it. With no book open it shows the
+tiles that need none.
 
 A tap that turns something over draws the panel again with the value as it
 is by then; a tap that opens something closes the panel first, and a picker
@@ -27,6 +30,7 @@ local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local MovableContainer = require("ui/widget/container/movablecontainer")
+local PanelStore = require("koassistant.ui.panel_store")
 local PanelTiles = require("koassistant.ui.panel_tiles")
 local Size = require("ui/size")
 local TitleBar = require("ui/widget/titlebar")
@@ -80,8 +84,9 @@ function PanelWindow:init()
         width = buttontable_width,
         title = self.title or "",
         title_face = Font:getFace("infofont"),
-        left_icon = self.left_icon or "appbar.settings",
-        left_icon_tap_callback = self.left_icon_tap_callback or function() end,
+        -- (its gear, where it has one)
+        left_icon = self.left_icon_tap_callback and "appbar.settings" or nil,
+        left_icon_tap_callback = self.left_icon_tap_callback,
         close_callback = function() self:onClose() end,
         with_bottom_line = true,
         bottom_line_color = Blitbuffer.COLOR_GRAY,
@@ -173,159 +178,59 @@ function PanelWindow:paintTo(...)
     self.dimen = self.movable.dimen
 end
 
--- ── The two panels ──────────────────────────────────────────────────────────
-
--- What one list calls by another panel's name: "Chat History" is every book's
--- chats in Quick Settings and the open book's in Quick Actions
-local ACTIONS_NAMES = { chat_history = "book_chats" }
-
-local PANELS = {
-    quick_settings = {
-        title = _("Quick Settings"),
-        align = "qs_left_align",
-        isLeft = function(features) return features.qs_left_align ~= false end,
-        -- the reader's order, without the tiles they took off
-        tiles = function(plugin, features)
-            local ids = {}
-            for _idx, id in ipairs(plugin.action_service:getQsItemsOrder()) do
-                local shown = features["qs_show_" .. id]
-                if shown == nil or shown then ids[#ids + 1] = id end
-            end
-            return ids
-        end,
-        gear = function(plugin, reopen)
-            local PromptsManager = require("koassistant.ui.prompts_manager")
-            return { { text = _("Sort Items"), leaves = true, callback = function()
-                PromptsManager:new(plugin):showQsItemsManager(nil, reopen)
-            end } }
-        end,
-        help = "settings",
-    },
-    quick_actions = {
-        title = _("Quick Actions"),
-        needs_book = _("Quick Actions is only available while reading a book."),
-        align = "qa_left_align",
-        isLeft = function(features) return features.qa_left_align == true end,
-        -- the actions in the reader's order, then the other tiles in theirs
-        tiles = function(plugin, features)
-            local ids = {}
-            for _idx, id in ipairs(plugin.action_service:getQuickActions()) do
-                ids[#ids + 1] = PanelTiles.actionId(id)
-            end
-            for _idx, id in ipairs(plugin.action_service:getQaUtilitiesOrder()) do
-                local shown = features["qa_show_" .. id]
-                if shown == nil or shown then ids[#ids + 1] = ACTIONS_NAMES[id] or id end
-            end
-            return ids
-        end,
-        gear = function(plugin, reopen)
-            local PromptsManager = require("koassistant.ui.prompts_manager")
-            return {
-                { text = _("Panel Actions"), leaves = true, callback = function()
-                    PromptsManager:new(plugin):showQuickActionsManager(reopen)
-                end },
-                { text = _("Panel Utilities"), leaves = true, callback = function()
-                    PromptsManager:new(plugin):showQaUtilitiesManager(nil, reopen)
-                end },
-            }
-        end,
-        help = "actions",
-    },
-}
-
---- The ids of a panel's tiles, in its order, whether they show now or not.
-function Panels.tiles(plugin, id)
-    return PANELS[id].tiles(plugin, plugin.settings:readSetting("features") or {})
-end
-
 -- ── Showing one ─────────────────────────────────────────────────────────────
 
--- The tiles that show, two to a row; a last one that is alone stands in the
--- middle of a panel whose words are at the left
-local function buttonRows(tiles, ctx, left)
+-- The tiles two to a row, each made into its button by `button`. A line ends its
+-- row; none stands at the top, at the end or under another. A tile that has a row
+-- to itself stands in the middle of it, also where the words are at the left
+local function buttonRows(tiles, left, button)
     local rows, row = {}, {}
+    local function endRow()
+        if #row == 0 then return end
+        if #row == 1 and left then row[1].align = "center" end
+        rows[#rows + 1] = row
+        row = {}
+    end
     for _idx, tile in ipairs(tiles) do
-        local this = tile
-        row[#row + 1] = {
-            text = PanelTiles.words(this, ctx),
-            align = left and "left" or nil,
-            font_bold = false,
-            allow_hold_when_disabled = true,
-            callback = function() this.tap(ctx) end,
-            hold_callback = function() PanelTiles.hold(this, ctx) end,
-        }
-        if #row == 2 then
-            rows[#rows + 1] = row
-            row = {}
+        if tile.kind == "line" then
+            endRow()
+            if #rows > 0 and #rows[#rows] > 0 then rows[#rows + 1] = {} end
+        else
+            row[#row + 1] = button(tile)
+            if #row == 2 then endRow() end
         end
     end
-    if #row == 1 then
-        if left then row[1].align = "center" end
-        rows[#rows + 1] = row
-    end
+    endRow()
+    if #rows > 0 and #rows[#rows] == 0 then rows[#rows] = nil end
     return rows
 end
 
--- The gear's menu, hanging from the gear
-local function showGear(plugin, panel, ctx)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local menu
-    local function closeMenu() UIManager:close(menu) end
-    local rows = {}
-    for _idx, entry in ipairs(panel.gear(plugin, ctx.reopen)) do
-        rows[#rows + 1] = {{ text = entry.text, callback = function()
-            closeMenu()
-            -- (a page over the whole screen: the panel would lie under it)
-            if entry.leaves then ctx.close() end
-            entry.callback()
-        end }}
+-- The tiles of a panel that show now, in its order
+local function shownTiles(plugin, id, ctx)
+    local tiles = {}
+    for _idx, entry in ipairs(PanelStore.tiles(ctx.features, id)) do
+        local tile = PanelTiles.get(plugin, entry)
+        if tile and PanelTiles.isShown(tile, ctx) then tiles[#tiles + 1] = tile end
     end
-    local left = panel.isLeft(ctx.features)
-    rows[#rows + 1] = {{ text = left and _("Align Buttons ✓") or _("Align Buttons"), callback = function()
-        closeMenu()
-        local f = plugin.settings:readSetting("features") or {}
-        f[panel.align] = not left
-        plugin.settings:saveSetting("features", f)
-        plugin.settings:flush()
-        plugin:updateConfigFromSettings()
-        ctx.redraw()
-    end }}
-    rows[#rows + 1] = require("koassistant.ui.quick_panel").helpRow(panel.help, closeMenu)
-    menu = ButtonDialog:new{
-        shrink_unneeded_width = true,
-        anchor = function()
-            return ctx.dialog().title_bar.left_button.image.dimen, true
-        end,
-        buttons = rows,
-    }
-    UIManager:show(menu)
+    return tiles
 end
+
+-- (loaded when the reader arranges a panel: opening one does not wait for it)
+local function editor() return require("koassistant.ui.panel_editor") end
 
 --- Show a panel.
 -- @param plugin the plugin's instance
--- @param id string "quick_settings" | "quick_actions"
+-- @param id string the panel's id (koassistant/ui/panel_store.lua)
 -- @param on_close function|nil runs when the reader closes the panel
+-- @param placing string|table|nil a tile that gets a new place: the panel then
+--   asks for it. A tap on a tile puts it there, X leaves everything as it was
 -- @return true
-function Panels.show(plugin, id, on_close)
-    local panel = PANELS[id]
-    local open_book = plugin.ui and plugin.ui.document and plugin.ui or nil
-    if panel.needs_book and not open_book then
-        UIManager:show(require("ui/widget/infomessage"):new{
-            icon = "notice-warning",
-            text = panel.needs_book,
-        })
-        return true
-    end
+function Panels.show(plugin, id, on_close, placing)
     plugin:ensureInitialized()
-    local features = plugin.settings:readSetting("features") or {}
-
+    local ctx = PanelTiles.context(plugin, id)
     local dialog
     local left_by_a_tile = false
-    local ctx = {
-        plugin = plugin, features = features, ui = open_book,
-        emoji = features.enable_emoji_panel_icons == true,
-        dialog = function() return dialog end,
-    }
+    function ctx.dialog() return dialog end
     function ctx.close()
         left_by_a_tile = true
         UIManager:close(dialog)
@@ -335,18 +240,52 @@ function Panels.show(plugin, id, on_close)
         ctx.close()
         ctx.reopen()
     end
+    function ctx.move(entry) Panels.show(plugin, id, on_close, entry) end
 
-    local tiles = {}
-    for _idx, tile_id in ipairs(Panels.tiles(plugin, id)) do
-        local tile = PanelTiles.get(plugin, tile_id)
-        if tile and PanelTiles.isShown(tile, ctx) then tiles[#tiles + 1] = tile end
+    local moved = placing and PanelStore.idOf(placing)
+    -- The place was picked: in front of the tapped tile or behind it, or at the end
+    local function place(target_id)
+        PanelStore.change(plugin.settings, function(f) PanelStore.moveTo(f, id, placing, target_id) end)
+        ctx.redraw()
     end
+    local left = PanelStore.isLeft(ctx.features, id)
+    local rows = buttonRows(shownTiles(plugin, id, ctx), left, function(tile)
+        local button = {
+            text = PanelTiles.words(tile, ctx),
+            align = left and "left" or nil,
+            font_bold = false,
+        }
+        if tile.id == moved then
+            button.enabled = false
+            button.background = Blitbuffer.COLOR_LIGHT_GRAY
+        elseif moved then
+            button.callback = function() place(tile.id) end
+        else
+            button.enabled = PanelTiles.isUsable(tile, ctx)
+            button.allow_hold_when_disabled = true
+            button.callback = function() tile.tap(ctx) end
+            button.hold_callback = function() PanelTiles.hold(tile, ctx) end
+        end
+        return button
+    end)
+    if moved and not PanelStore.isLine(moved) then
+        rows[#rows + 1] = { { text = _("(at the end)"), font_bold = false, callback = function() place(nil) end } }
+    elseif #rows == 0 then
+        -- Nothing on it, or nothing that could open now
+        rows[1] = { #PanelStore.tiles(ctx.features, id) == 0
+            and { text = _("Add a Tile…"), callback = function() editor().pickKind(plugin, id, editor().over(ctx)) end }
+            or { text = _("These tiles need an open book."), enabled = false } }
+    end
+
     dialog = PanelWindow:new{
-        title = panel.title,
-        buttons = buttonRows(tiles, ctx, panel.isLeft(features)),
-        left_icon_tap_callback = function() showGear(plugin, panel, ctx) end,
+        title = not moved and PanelStore.name(id)
+            or PanelStore.isLine(moved) and _("Tap the first tile under the line") or _("Tap its new place"),
+        buttons = rows,
+        left_icon_tap_callback = not moved and function() editor().showGear(plugin, id, editor().over(ctx)) end or nil,
         close_callback = function()
-            if not left_by_a_tile and on_close then on_close() end
+            if left_by_a_tile then return end
+            -- (X while a place is asked for: the panel again, as it was)
+            if moved then ctx.reopen() elseif on_close then on_close() end
         end,
     }
     UIManager:show(dialog)

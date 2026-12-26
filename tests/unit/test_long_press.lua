@@ -565,12 +565,12 @@ TestRunner:test("the panels' two bypass tiles say when they are on and not runni
         }
         local reopened = 0
         local ctx = { plugin = fake, features = stored.features, close = function() end, reopen = function() reopened = reopened + 1 end }
-        TestRunner:assertEqual(PanelTiles.words(def, ctx), def.name .. ": OFF")
+        TestRunner:assertEqual(PanelTiles.words(def, ctx), def.name .. ": Off")
         def.tap(ctx)
         TestRunner:assertEqual(stored.features[tile[3]], true, tile[1] .. ": turned on")
         TestRunner:assertEqual(warned, tile[2], tile[1] .. ": the tap asks")
         TestRunner:assertEqual(reopened, 1, tile[1] .. ": the panel is shown again after the answer")
-        TestRunner:assertEqual(PanelTiles.words(def, ctx), def.name .. ": ON (not running)")
+        TestRunner:assertEqual(PanelTiles.words(def, ctx), def.name .. ": On (not running)")
         TestRunner:assertEqual(asked, tile[2], tile[1] .. ": the label")
     end
 end)

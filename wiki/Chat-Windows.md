@@ -475,7 +475,6 @@ Formats, file names and folders are explained on [Conversations, Notebooks and E
   - **Emoji Panel Icons**: icons on the Quick Settings and Quick Actions panel buttons (🔗 Provider, 🎭 Behavior, 📜 Chat History and so on).
   - **Emoji Action Indicators**: marks after action names showing what a tap on the action will use (📄 the book's text, 🔍 a search of the text, 🌐 web search and the rest), crossed out where the action needs something it cannot have now; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses). Independent of Emoji Menu Icons: you can enable either or both.
   - All three need an emoji font, which KOReader does not ship. If icons appear as question marks or blank squares, your device has no compatible emoji font; see [Troubleshooting](Troubleshooting).
-- **Panel Alignment**: **Align Quick Settings** (on) and **Align Quick Actions** (off) left-align the button text in those panels instead of centering it; each panel's gear menu has the same switch. See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
 - **Plugin UI Language**: the language of the plugin's menus and dialogs, not of AI responses: Match KOReader (default), English, or one of 26 translations. Requires a restart. See [Languages](Languages).
 
 Every row with its default is listed on [Settings Reference](Settings-Reference).

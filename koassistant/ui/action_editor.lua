@@ -496,11 +496,20 @@ function ActionEditor:_places()
     if Constants.contextIncludes(action.context, "general") then
         list("general", _("General Chat/Action"), "isInGeneralMenu", "toggleGeneralMenuAction")
     end
-    if Constants.contextIncludes(action.context, "book") then
-        list("quick_actions", _("Quick Actions"), "isInQuickActions", "toggleQuickAction")
-        if not Actions.requiresOpenBook(action) then
-            list("file_browser", _("File browser"), "isInFileBrowser", "toggleFileBrowserAction")
+    local of_book = Constants.contextIncludes(action.context, "book")
+    if of_book or Constants.contextIncludes(action.context, "general") then
+        local PanelStore = require("koassistant.ui.panel_store")
+        local PanelTiles = require("koassistant.ui.panel_tiles")
+        -- (one for a book and for no book alike is one tile, the book's)
+        local tile = { id = PanelStore.actionId(id, not of_book), name = action.text }
+        for _idx, panel in ipairs(PanelStore.all()) do
+            place("panel_" .. panel.id, panel.name,
+                function() return PanelTiles.on(self.plugin, panel.id)[tile.id] ~= nil end,
+                function() PanelTiles.toggle(self.plugin, panel.id, tile) end)
         end
+    end
+    if of_book and not Actions.requiresOpenBook(action) then
+        list("file_browser", _("File browser"), "isInFileBrowser", "toggleFileBrowserAction")
     end
     if manager:isGestureCompatibleContext(action.context) then
         place("gestures", _("Gestures"), function() return manager:isGestureEnabled(action) end,

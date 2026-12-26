@@ -8,7 +8,7 @@ A book must be in scope, so from the reader or the file browser:
 
 | Entry point | Where |
 |---|---|
-| **Quick Actions** | the **Book Settings** utility (reading mode); reorderable and hideable like any panel item |
+| **Quick Actions** | the **Book Settings** tile, while you read; it can stand on Quick Settings too, or be taken off ([Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel)) |
 | **File browser** | long-press a book → **Book Settings (KOA)** |
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |

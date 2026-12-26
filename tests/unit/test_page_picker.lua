@@ -2250,9 +2250,8 @@ TestRunner:test("the page is drawn with the frame over it, faded outside but not
 end)
 
 TestRunner:test("one name at every door: the highlight menu's button and the panel's are called as the tool is", function()
-    local Constants = require("koassistant.core.constants")
     TestRunner:assertEqual(require("koassistant.prompts.actions").getById("page_select").text, PagePicker.NAME)
-    TestRunner:assertEqual(Constants.getQuickActionUtilityText("select_from_page", function(text) return text end), PagePicker.NAME)
+    TestRunner:assertEqual(require("koassistant.ui.panel_tiles").get({}, "select_from_page").name, PagePicker.NAME)
 end)
 
 --------------------------------------------------------------------------------

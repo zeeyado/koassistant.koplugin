@@ -87,32 +87,39 @@ local function shown(text, max)
     return head
 end
 
---- A dial's words, pure but for the row's own reads: "Name: On" for a switch,
---- "Name: value ▾" for a list or a number, the row's own label for a row that
---- runs something.
+--- A row's name and the value it shows, pure but for the row's own reads: On or
+--- Off for a switch, the choice for a list, the number for a number.
 -- @param item the schema's row
 -- @param menu_item that row as the Settings menu shows it (createMenuItem)
-function QuickPanel.dialText(item, menu_item)
+-- @return string name, string|nil value (nil: a row that runs something)
+function QuickPanel.words(item, menu_item)
     local label = labelOf(menu_item)
     if item.type == "toggle" then
         -- (a switch's shorter name for a panel: KOReader draws a row wider
         -- than the panel in a smaller font)
-        return T(_("%1: %2"), item.quick_text or label, menu_item.checked_func() and _("On") or _("Off"))
-    end
-    if item.type == "radio" and not item.text_func then
-        -- a radio row names itself alone: its value is the checked choice
-        local value = checkedText(menu_item.sub_item_table)
-        if value then return T(_("%1: %2"), label, shown(value, QuickPanel.VALUE_MAX)) .. " ▾" end
-        return label .. " ▾"
+        return item.quick_text or label, menu_item.checked_func() and _("On") or _("Off")
     end
     if item.type == "action" then return label end
-    -- a list, a number, a row that builds its list when asked: the label
-    -- already holds the value ("Name: value")
-    local name, value = label:match("^(.-): (.+)$")
-    if name and #value > QuickPanel.VALUE_MAX then
-        label = name .. ": " .. shown(value, QuickPanel.VALUE_MAX)
+    local name, value = label, nil
+    if item.type == "radio" and not item.text_func then
+        -- a radio row names itself alone: its value is the checked choice
+        value = checkedText(menu_item.sub_item_table)
+    else
+        -- a list, a number, a row that builds its list when asked: the label
+        -- already holds the value ("Name: value")
+        local before, after = label:match("^(.-): (.+)$")
+        if before then name, value = before, after end
     end
-    return label .. " ▾"
+    return name, value and shown(value, QuickPanel.VALUE_MAX)
+end
+
+--- A dial's words: "Name: On" for a switch, "Name: value ▾" for a list or a
+--- number, the row's own label for a row that runs something.
+function QuickPanel.dialText(item, menu_item)
+    local name, value = QuickPanel.words(item, menu_item)
+    local text = value and T(_("%1: %2"), name, value) or name
+    if item.type == "toggle" or item.type == "action" then return text end
+    return text .. " ▾"
 end
 
 --- A row's choices for showing side by side, or nil for a row that is a
@@ -249,6 +256,26 @@ local function helpOf(menu_item)
     end
 end
 
+--- A tap on a Settings row that stands elsewhere: a switch turns over, a list
+--- opens, a number opens its spinner, any other row runs its own code.
+-- @param entry { item, menu_item } (QuickPanel.entry, a row of QuickPanel.groups)
+-- @param redraw function() shows what the row stands on again, with the values as
+--   they are by then: after a switch, at every exit of a list, after a number was
+--   set (its spinner stands over it: closed with nothing set, it tells nobody)
+function QuickPanel.run(plugin, entry, redraw)
+    local item, menu_item = entry.item, entry.menu_item
+    if item.type == "toggle" then
+        menu_item.callback(nil)
+        redraw()
+    elseif menu_item.sub_item_table or menu_item.sub_item_table_func then
+        openList(plugin, item, menu_item, redraw)
+    elseif menu_item.callback then
+        -- a number's spinner, a row that runs or opens something: the row's own
+        -- code, which redraws "its menu" when it is done
+        menu_item.callback(standIn(redraw))
+    end
+end
+
 --- One Settings row as a panel's row of buttons: its choices side by side
 --- where it has them (QuickPanel.choices), else one button (dialText). A
 --- held button says what the Settings row's help says.
@@ -277,18 +304,7 @@ function QuickPanel.buttons(plugin, entry, redraw)
     return { {
         text = QuickPanel.dialText(item, menu_item),
         enabled = not menu_item.enabled_func or menu_item.enabled_func() ~= false,
-        callback = function()
-            if item.type == "toggle" then
-                menu_item.callback(nil)
-                redraw()
-            elseif menu_item.sub_item_table or menu_item.sub_item_table_func then
-                openList(plugin, item, menu_item, redraw)
-            elseif menu_item.callback then
-                -- a number's spinner, a row that runs or opens something: the
-                -- row's own code, which redraws "its menu" when it is done
-                menu_item.callback(standIn(redraw))
-            end
-        end,
+        callback = function() QuickPanel.run(plugin, entry, redraw) end,
         hold_callback = help,
     } }
 end
@@ -389,30 +405,6 @@ function QuickPanel.show(plugin, screen_id, opts)
         leave = opts.on_settings,
         on_close = opts.on_close and function() opts.on_close() end,
     }
-end
-
---- How a panel is used, in a few sentences (B808): the row "How to Use This
---- Panel" of the gear menu of Quick Settings and of Quick Actions. Pure.
--- @param which "settings" | "actions"
-function QuickPanel.helpText(which)
-    if which == "actions" then
-        return _("Tap an action to run it on the open book.")
-            .. "\n\n" .. _("Hold an action to run it once another way (another model, without reasoning, with or without web search), or to edit it, move it or take it off this panel. Hold any other tile to read what it does and to change what goes with it.")
-            .. "\n\n" .. _("The gear chooses which actions and utilities are here, and their order.")
-    end
-    return _("Tap a tile to change it, or to open what it names.")
-        .. "\n\n" .. _("Hold a tile to read what it does and to change more of it: its value for this book or for all books, what goes with it, and the way to its page in Settings.")
-        .. "\n\n" .. _("The gear puts the tiles in your order and hides the ones you do not use.")
-end
-
---- The gear menu's row that shows it
--- @param close function that closes the gear menu first
--- @return table a ButtonDialog row
-function QuickPanel.helpRow(which, close)
-    return {{ text = _("How to Use This Panel"), callback = function()
-        if close then close() end
-        UIManager:show(require("ui/widget/infomessage"):new{ text = QuickPanel.helpText(which) })
-    end }}
 end
 
 return QuickPanel

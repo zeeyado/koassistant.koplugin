@@ -1693,6 +1693,12 @@ function BackupManager:restoreBackup(backup_path, options)
                 local current_features = current_settings:readSetting("features") or {}
                 local backup_features = backup_settings:readSetting("features") or {}
 
+                -- A backup from before each panel had one list (B501): made into
+                -- that here, since this device moved its own old lists long ago
+                if not backup_features._panels_migrated then
+                    require("koassistant.ui.panel_store").adoptOldLists(backup_settings, backup_features)
+                end
+
                 -- Merge API keys and subscription OAuth credentials if requested
                 if options.restore_api_keys and manifest.contents.api_keys then
                     if backup_features.api_keys then

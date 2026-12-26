@@ -97,6 +97,7 @@ Registry.SETTINGS_SUBKEYS = {
         "global_tier_models",                               -- global tier pins (tier GUI phase 2)
         "ollama_endpoints",                                 -- Ollama server list + active pick (model menu server manager)
         "ollama_live_models",                               -- cached /api/tags list for the active server (safe to lose; refetched)
+        "panels",                                           -- what stands on which panel: { { id, tiles, seen, left }, ... }, one for each panel the reader has arranged (B501, koassistant/ui/panel_store.lua)
     },
     languages = {
         "translation_language", "dictionary_language",
@@ -162,6 +163,7 @@ Registry.SETTINGS_SUBKEYS = {
         "_minimal_popup_prev_mode",  -- QS tile ON/OFF toggle: which on-state to restore (main.lua)
         "_image_gen_action_v1",  -- old Show-Generate-Image toggle → action dismissal seed (main.lua initSettings)
         "_highlight_buttons_in_list_v1",  -- the switches of Chat/Action and Add to Notebook moved into the highlight menu's list (B1037, main.lua initSettings)
+        "_panels_migrated",  -- the lists of what stands on Quick Settings and Quick Actions became one list for each panel (B501, main.lua initSettings)
         "_kimi_region_migrated", -- pre-split kimi keys stamped kimi_region="china" (main.lua initSettings, 2026-08-14)
         "setup_wizard_completed",                            -- top-level (see TOPLEVEL_SUBKEYS)
         -- Setup Wizard v2 (koassistant/ui/setup_wizard.lua, 2026-08-11; inert
@@ -630,7 +632,7 @@ end
 --- The settings' lists of things the reader made, each item with an `id`: a
 --- restore in Merge mode joins them by id (an item both hold takes the
 --- backup's version, an item only the device holds stays).
-Registry.MERGE_BY_ID = { "custom_domains", "custom_behaviors", "custom_providers" }
+Registry.MERGE_BY_ID = { "custom_domains", "custom_behaviors", "custom_providers", "panels" }
 
 --- The settings' id counters. No restore, in either mode, lowers one: an id
 --- handed out once is never handed out again (a book's own setting or an

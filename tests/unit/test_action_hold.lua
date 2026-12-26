@@ -36,7 +36,7 @@ TestRunner:test("plan: built-in on a surface it is on", function()
 end)
 
 TestRunner:test("plan: built-in with an override gains Reset; not on the surface = Add", function()
-    local rows = ActionHold.plan({ id = "explain", source = "builtin", has_override = true }, "quick_actions", false)
+    local rows = ActionHold.plan({ id = "explain", source = "builtin", has_override = true }, "file_browser", false)
     TestRunner:assertEqual(ids(rows), "membership,edit,duplicate,reset", "rows")
     TestRunner:assertEqual(rows[1].on, false, "add offered")
 end)
@@ -80,8 +80,10 @@ end)
 TestRunner:test("labels: Add/Remove name the surface", function()
     TestRunner:assertEqual(ActionHold.rowLabel({ id = "membership", on = true }, "highlight"),
         "Remove from the highlight menu", "remove")
-    TestRunner:assertEqual(ActionHold.rowLabel({ id = "membership", on = false }, "quick_actions"),
-        "Add to Quick Actions", "add")
+    TestRunner:assertEqual(ActionHold.rowLabel({ id = "membership", on = false }, "file_browser"),
+        "Add to the file browser menu", "add")
+    TestRunner:assertEqual(ActionHold.rowLabel({ id = "membership", on = true }, "panel"),
+        "Remove from Panel", "a panel: short, beside Move")
     TestRunner:assertEqual(ActionHold.rowLabel({ id = "membership", on = false }, "input"),
         "Add to this input dialog", "input")
 end)
@@ -89,15 +91,13 @@ end)
 -- A fake action_service with the real method names: every surface's pair is
 -- looked up by name, so a rename in action_service fails here, not on device.
 local function fakeService()
-    local svc = { sets = { highlight = {}, dictionary = {}, quick = {}, fb = {}, general = {}, input = {} } }
+    local svc = { sets = { highlight = {}, dictionary = {}, fb = {}, general = {}, input = {} } }
     local function has(set, id) return svc.sets[set][id] == true end
     local function flip(set, id) svc.sets[set][id] = not svc.sets[set][id] end
     function svc:isInHighlightMenu(id) return has("highlight", id) end
     function svc:toggleHighlightMenuAction(id) flip("highlight", id) end
     function svc:isInDictionaryPopup(id) return has("dictionary", id) end
     function svc:toggleDictionaryPopupAction(id) flip("dictionary", id) end
-    function svc:isInQuickActions(id) return has("quick", id) end
-    function svc:toggleQuickAction(id) flip("quick", id) end
     function svc:isInFileBrowser(id) return has("fb", id) end
     function svc:toggleFileBrowserAction(id) flip("fb", id) end
     function svc:isInGeneralMenu(id) return has("general", id) end
@@ -109,7 +109,7 @@ end
 
 TestRunner:test("membership: every surface toggles through its own pair", function()
     local svc = fakeService()
-    for _idx, surface in ipairs({ "highlight", "dictionary", "quick_actions", "file_browser" }) do
+    for _idx, surface in ipairs({ "highlight", "dictionary", "file_browser" }) do
         TestRunner:assertEqual(ActionHold.isOn(svc, surface, nil, "explain"), false, surface .. " off")
         TestRunner:assertEqual(ActionHold.toggle(svc, surface, nil, "explain"), true, surface .. " on after toggle")
         TestRunner:assertEqual(ActionHold.toggle(svc, surface, nil, "explain"), false, surface .. " off again")
@@ -121,6 +121,22 @@ TestRunner:test("membership: every surface toggles through its own pair", functi
     TestRunner:assertEqual(ActionHold.isOn(svc, "input", nil, "explain"), nil, "input without a context = no membership")
     TestRunner:assertEqual(ActionHold.isOn(svc, "nowhere", nil, "explain"), nil, "unknown surface")
     TestRunner:assertEqual(ActionHold.toggle(svc, "nowhere", nil, "explain"), nil, "unknown surface toggles nothing")
+end)
+
+TestRunner:test("membership of a panel: the tile the action has there, on that panel alone", function()
+    local PanelStore = require("koassistant.ui.panel_store")
+    local features = {}
+    local svc = { settings = {
+        readSetting = function() return features end, saveSetting = function() end, flush = function() end,
+    } }
+    local qa = { panel = "quick_actions", tile = "action:recap" }
+    TestRunner:assertEqual(ActionHold.surfaceLabel("panel", qa), "Quick Actions", "the line that says where it went")
+    TestRunner:assertEqual(ActionHold.isOn(svc, "panel", qa, "recap"), true, "as shipped")
+    TestRunner:assertEqual(ActionHold.isOn(svc, "panel", { panel = "quick_settings", tile = "action:recap" }, "recap"), false)
+    TestRunner:assertEqual(ActionHold.toggle(svc, "panel", qa, "recap"), false, "off it")
+    TestRunner:assertEqual(PanelStore.holds(features, "quick_actions", "action:recap"), false)
+    TestRunner:assertEqual(PanelStore.isArranged(features, "quick_settings"), false, "the other panel is not touched")
+    TestRunner:assertEqual(ActionHold.toggle(svc, "panel", qa, "recap"), true, "and on it again")
 end)
 
 -- Which of the toolbar chips (and of the settings they stand for) an action

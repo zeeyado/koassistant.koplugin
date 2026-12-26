@@ -272,11 +272,11 @@ TestRunner:test("In menus: a tick counts at once, in the menu's own list; the ro
         w:open(which, "hold"):act("row:menus")
         return w:names()
     end
-    same(menus("recap"), "Book Chat/Action | Quick Actions | Gestures (after a restart of KOReader) | Close", "its text needs the open book")
-    same(menus("book_info"), "Book Chat/Action | Book Chat/Action, book not open | Quick Actions | File browser | "
+    same(menus("recap"), "Book Chat/Action | Quick Settings | Quick Actions | Gestures (after a restart of KOReader) | Close", "its text needs the open book")
+    same(menus("book_info"), "Book Chat/Action | Book Chat/Action, book not open | Quick Settings | Quick Actions | File browser | "
         .. "Gestures (after a restart of KOReader) | Close")
     same(menus("compare_books"), "Library Chat/Action | Close")
-    same(menus("news_update"), "General Chat/Action | Gestures (after a restart of KOReader) | Close")
+    same(menus("news_update"), "General Chat/Action | Quick Settings | Quick Actions | Gestures (after a restart of KOReader) | Close")
     same(menus("explain_in_context"), "Highlight menu | Dictionary popup | Selection menu | Chat/Action | Close", "no X-Ray entry has a text to search")
     same(menus("xray_lookup"), "Highlight menu | Dictionary popup | Chat/Action | X-Ray Chat | Close", "no request, so none of the selection menu")
 end)
@@ -763,8 +763,8 @@ TestRunner:test("an action of two places: one row, off and on in both, the same 
     same(w:page().subtitle, "Your own, for a book or a general chat")
     -- it can stand in the menus of both, and "Insert…" offers what both of them fill in
     w:act("row:menus")
-    same(w:names(), "Book Chat/Action | Book Chat/Action, book not open | General Chat/Action | Quick Actions | File browser | "
-        .. "Gestures (after a restart of KOReader) | Close")
+    same(w:names(), "Book Chat/Action | Book Chat/Action, book not open | General Chat/Action | Quick Settings | Quick Actions | "
+        .. "File browser | Gestures (after a restart of KOReader) | Close")
     w:go("tap:Close", "row:prompt", "tap:Insert...")
     local offered = w:rows()
     TestRunner:assertTrue(offered:find("{title}", 1, true) ~= nil and offered:find("{previous_results}", 1, true) ~= nil, offered)

@@ -11,6 +11,7 @@ From top to bottom:
     [For this book | Global], where a book can have a value of its own
     what can be changed there, a setting to a row
     ============================================  (a double line)
+    [Move | Remove from Panel], where the button is a panel's tile
     [All Settings… | Close]
 
 A part nobody gave is not there. It stands in the middle of the screen, over
@@ -48,6 +49,8 @@ end
 --             and its values, the first rows
 --   rows      function(win)|nil -> a list of button rows, built anew at every
 --             drawing; an empty one ({}) is a double line
+--   place     function(win)|nil -> a row of buttons about where the button
+--             itself stands, right above the foot
 --   settings  string|nil: the id of its page in the Settings menu (the foot's
 --             All Settings…)
 --   page      { text, open }|nil: that button, where its page is no page of
@@ -114,6 +117,7 @@ function HoldWindow.show(spec)
         end
         for _idx, row in ipairs(spec.rows and spec.rows(win) or {}) do rows[#rows + 1] = row end
         if #rows > 0 then rows[#rows + 1] = {} end
+        if spec.place then rows[#rows + 1] = spec.place(win) end
         local foot = {}
         local page = spec.page or spec.settings and {
             text = _("All Settings…"),

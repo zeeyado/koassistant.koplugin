@@ -411,7 +411,7 @@ TestRunner:test("the resets know this menu: its own row among the menus' resets,
     pm.refreshMenu = function() end
     pm:showResetMenusDialog()
     local texts = table.concat(ui:texts(), " | ")
-    TestRunner:assertTrue(texts:find("Reset Dictionary Popup | Reset Selection Menu | Reset Quick Actions", 1, true) ~= nil, texts)
+    TestRunner:assertTrue(texts:find("Reset Dictionary Popup | Reset Selection Menu | Reset File Browser Actions | Reset Quick Settings | Reset Quick Actions | ", 1, true) ~= nil, texts)
     ui:tap("Reset Selection Menu")
     TestRunner:assertEqual(ui:top()._widget, "ui/widget/confirmbox")
     TestRunner:assertTrue(ui:top().text:find("follows the Minimal Popup's actions again", 1, true) ~= nil)

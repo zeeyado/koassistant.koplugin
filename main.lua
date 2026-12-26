@@ -1662,6 +1662,15 @@ function AskGPT:initSettings()
       needs_save = true
     end
 
+    -- The lists of what stands on Quick Settings and Quick Actions became one
+    -- list for each panel (B501): here, and not among a fresh install's stamps,
+    -- for the same two reasons.
+    if not features._panels_migrated then
+      features._panels_migrated = true
+      require("koassistant.ui.panel_store").adoptOldLists(self.settings, features)
+      needs_save = true
+    end
+
     -- Kimi regional split (2026-08-14): the schema default is "international",
     -- but every PRE-SPLIT kimi key was minted on the China platform our docs
     -- pointed at, and Moonshot keys are region-locked. One-time here, not in
@@ -8561,7 +8570,7 @@ function AskGPT:viewCache(parent_dialog)
       text = display,
       callback = function()
         -- The shared opener (B490): the open book's identity, and the popup
-        -- and its parent (e.g., QA panel) close only when the reader picks
+        -- and its parent (e.g., a panel) close only when the reader picks
         -- an artifact (a group's popup stacks until a pick)
         local props = self_ref.ui and self_ref.ui.doc_props
         local selector = self_ref._cache_selector
@@ -8700,10 +8709,8 @@ function AskGPT:_inBookGroup(file)
   return file ~= nil and #require("koassistant.books.book_groups").groupsFor(file) > 0
 end
 
---- Book Hub entry for registry-driven surfaces (QA panel utility
---- "book_overview" — internal id unchanged by the A4 rename; also the
---- main-menu row and the Dispatcher gesture action; reader mode, so the
---- open book is the target)
+--- Book Hub, for the panels' tile (book_overview), the main menu's row and the
+--- gesture: reader mode, so the open book is the target
 function AskGPT:onKOAssistantBookOverview()
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return true end
@@ -8723,7 +8730,7 @@ end
 
 --- Book-scoped group entry (G0 round 2, docs/group_hub_plan.md — ONE
 --- landing for every "Group" button a book carries: the Book Hub's Group
---- row, Book Settings' Group row, the QA panel utility + gesture, the
+--- row, Book Settings' Group row, the panels' tile + gesture, the
 --- artifact viewers' "→ Group" buttons, the jump popup's "Group hub…" row):
 --- the book's Group Hub when it is in one group, a chooser when in several,
 --- the memberships popup (join / create) when in none — never a dead end.
@@ -8754,9 +8761,8 @@ function AskGPT:openGroupHubFor(file, opts)
   end
 end
 
---- Group entry for registry-driven surfaces (QA panel utility "book_group",
---- gestures). The book's hub when it is in a group, the Groups list
---- otherwise — so the entry is never a dead end.
+--- The open book's group, for the gesture: its hub when it is in one, the
+--- Groups list otherwise — so the entry is never a dead end.
 function AskGPT:onKOAssistantBookGroup()
   local file = self.ui and self.ui.document and self.ui.document.file
   if file and self:_inBookGroup(file) then
@@ -19292,7 +19298,8 @@ end
 
 --- Execute a general context action (no book required)
 --- @param action_id string: The action ID
-function AskGPT:executeGeneralAction(action_id)
+--- @param run_variant table|nil: A run option from the hold menu (B345)
+function AskGPT:executeGeneralAction(action_id, run_variant)
   -- Get the action from ActionService instance
   local action = self.action_service:getAction("general", action_id)
   if not action then
@@ -19334,7 +19341,8 @@ function AskGPT:executeGeneralAction(action_id)
       action,
       nil,  -- No highlighted text for general actions
       config_copy,
-      self
+      self,
+      run_variant and { run_variant = run_variant } or nil
     )
   end)
 end
@@ -19365,9 +19373,9 @@ end
 
 --- Open KOAssistant settings via menu traversal
 --- Opens the main menu at the Tools tab and selects KOAssistant
--- @param open_id string|nil a top-level screen's id in the schema
---   ("translate_settings"): the window opens on that screen (a quick panel's
---   All Settings… row, B807). Anything else (a gesture's event passes nothing)
+-- @param open_id string|nil a screen's id in the schema ("translate_settings"),
+--   at whatever depth: the window opens on that screen (a quick panel's All
+--   Settings… row, B807). Anything else (a gesture's event passes nothing)
 --   opens it at the top.
 -- @param on_close function|nil runs once the window is closed (a picker's All
 --   Settings… row: what stands under it shows the values as they are then)
@@ -19379,23 +19387,25 @@ function AskGPT:onKOAssistantSettings(open_id, on_close)
   self:ensureInitialized()
   local TouchMenu = require("ui/widget/touchmenu")
   local CenterContainer = require("ui/widget/container/centercontainer")
-  -- (generateMenuFromSchema's own loop, with the screen to open kept)
-  local items, open_item, open_child = {}, nil, nil
+  -- the rows to tap on the way to the screen that is asked for, the outermost first
+  local function wayTo(screen)
+    for _idx, item in ipairs(type(open_id) == "string" and screen.items or {}) do
+      if item.id == open_id then return { item } end
+      local way = type(item.items) == "table" and wayTo(item)
+      if way then
+        table.insert(way, 1, item)
+        return way
+      end
+    end
+  end
+  local way = wayTo(SettingsSchema) or {}
+  -- (generateMenuFromSchema's own loop, with the first of them kept)
+  local items, open_item = {}, nil
   for _idx, item in ipairs(SettingsSchema.items) do
     local menu_item = SettingsManager:createMenuItem(self, item, SettingsSchema)
     if menu_item then
       table.insert(items, menu_item)
-      if type(open_id) == "string" and item.id == open_id then
-        open_item = menu_item
-      elseif type(open_id) == "string" and not open_item and type(item.items) == "table" then
-        -- a screen inside this one (the X-Ray's, under Reading & Library)
-        for _idx2, child in ipairs(item.items) do
-          if child.id == open_id then
-            open_item = menu_item
-            open_child = SettingsManager:createMenuItem(self, child, SettingsSchema)
-          end
-        end
-      end
+      if item == way[1] then open_item = menu_item end
     end
   end
   items.icon = "appbar.settings"  -- TouchMenu builds its icon bar from each tab's .icon
@@ -19415,11 +19425,15 @@ function AskGPT:onKOAssistantSettings(open_id, on_close)
   end
   menu_container[1] = main_menu
   UIManager:show(menu_container)
-  -- on the asked screen: the row tapped as a reader taps it
-  if open_item and main_menu.onMenuSelect then
-    main_menu:onMenuSelect(open_item)
-    -- and the screen inside it, as a tap on its row there opens it
-    if open_child then main_menu:onMenuSelect(open_child) end
+  -- on the asked screen: the row tapped as a reader taps it, and the ones
+  -- inside its screen the same way
+  if main_menu.onMenuSelect then
+    local step = 1
+    while open_item do
+      main_menu:onMenuSelect(open_item)
+      step = step + 1
+      open_item = way[step] and SettingsManager:createMenuItem(self, way[step], SettingsSchema)
+    end
   end
   return true
 end
@@ -20346,7 +20360,7 @@ function AskGPT:onKOAssistantEditNotebook()
   return true
 end
 
---- Notebook button for QA panel: View/Edit popup, or create if none exists
+--- The panels' Notebook tile: View/Edit popup, or create if none exists
 function AskGPT:onKOAssistantNotebook()
   local ReaderUI = require("apps/reader/readerui")
   local reader_ui = ReaderUI.instance
@@ -20861,19 +20875,10 @@ function AskGPT:showSelectionMenuManager()
   prompts_manager:showSelectionMenuManager()
 end
 
-function AskGPT:showQuickActionsManager()
-  local prompts_manager = PromptsManager:new(self)
-  prompts_manager:showQuickActionsManager()
-end
-
-function AskGPT:showQaUtilitiesManager()
-  local prompts_manager = PromptsManager:new(self)
-  prompts_manager:showQaUtilitiesManager()
-end
-
-function AskGPT:showQsItemsManager()
-  local prompts_manager = PromptsManager:new(self)
-  prompts_manager:showQsItemsManager()
+-- The page with all panels: what stands on each, and in which order (Menus &
+-- Buttons: All Panels…; B501)
+function AskGPT:showPanels()
+  require("koassistant.ui.panel_editor").showPanels(self)
 end
 
 function AskGPT:showFileBrowserActionsManager()
@@ -22766,8 +22771,6 @@ function AskGPT:restoreDefaultPrompts()
   self:resetCustomActions(true)
   self:resetActionEdits(true)
   self:resetActionMenus(true)
-  self:resetQaUtilities()
-  self:resetQsItems()
   -- Legacy cleanup
   self.settings:delSetting("disabled_prompts")
   self.settings:flush()
@@ -22977,8 +22980,6 @@ function AskGPT:resetAllCustomizations()
   self:resetCustomActions(true)
   self:resetActionEdits(true)
   self:resetActionMenus(true)
-  self:resetQaUtilities()
-  self:resetQsItems()
   -- Legacy cleanup
   self.settings:delSetting("disabled_prompts")
 
@@ -23030,7 +23031,7 @@ function AskGPT:resetActionEdits(silent)
   end
 end
 
--- Reset action menus only (highlight/dictionary/quick actions menu configs)
+-- Reset action menus only (highlight/dictionary/panels/... menu configs)
 function AskGPT:resetActionMenus(silent)
   -- Highlight menu actions
   self.settings:delSetting("highlight_menu_actions")
@@ -23041,9 +23042,13 @@ function AskGPT:resetActionMenus(silent)
   self.settings:delSetting("_dictionary_popup_actions")
   self.settings:delSetting("_dismissed_dictionary_actions")
   self.settings:delSetting("_dismissed_dictionary_popup_actions")
-  -- Quick actions
+  -- Quick Settings and Quick Actions, with the lists they had before v0.27
+  local PanelStore = require("koassistant.ui.panel_store")
+  PanelStore.change(self.settings, PanelStore.resetShipped)
   self.settings:delSetting("quick_actions_list")
   self.settings:delSetting("_dismissed_quick_actions")
+  self.settings:delSetting("qa_utilities_order")
+  self.settings:delSetting("qs_items_order")
   -- General menu actions
   self.settings:delSetting("general_menu_actions")
   self.settings:delSetting("_dismissed_general_menu_actions")
@@ -23120,16 +23125,14 @@ function AskGPT:resetFileBrowserActions(touchmenu_instance)
   if touchmenu_instance then touchmenu_instance:updateItems() end
 end
 
--- Reset quick actions only
-function AskGPT:resetQuickActions(touchmenu_instance)
-  self.settings:delSetting("quick_actions_list")
-  self.settings:delSetting("_dismissed_quick_actions")
-  self.settings:flush()
+-- Reset one panel only: the tiles it ships with, in their order
+function AskGPT:resetPanel(id)
+  local PanelStore = require("koassistant.ui.panel_store")
+  PanelStore.change(self.settings, function(features) PanelStore.reset(features, id) end)
   UIManager:show(Notification:new{
-    text = _("Quick actions reset"),
+    text = T(_("%1 reset"), PanelStore.name(id)),
     timeout = 2,
   })
-  if touchmenu_instance then touchmenu_instance:updateItems() end
 end
 
 -- Reset input dialog actions (all contexts — keys derived from ActionService)
@@ -23142,29 +23145,6 @@ function AskGPT:resetInputDialogActions()
     text = _("Input dialog actions reset"),
     timeout = 2,
   })
-end
-
--- Reset QA panel utilities order and visibility
-function AskGPT:resetQaUtilities()
-  self.settings:delSetting("qa_utilities_order")
-  local features = self.settings:readSetting("features") or {}
-  for _i, u in ipairs(Constants.QUICK_ACTION_UTILITIES) do
-    features["qa_show_" .. u.id] = nil
-  end
-  self.settings:saveSetting("features", features)
-  self.settings:flush()
-end
-
--- Reset QS panel items order and visibility
-function AskGPT:resetQsItems()
-  self.settings:delSetting("qs_items_order")
-  local features = self.settings:readSetting("features") or {}
-  for _i, id in ipairs(Constants.QS_ITEMS_DEFAULT_ORDER) do
-    features["qs_show_" .. id] = nil
-  end
-  features.qs_show_new_book_chat = nil  -- retired tile (2026-08-17), clear residue
-  self.settings:saveSetting("features", features)
-  self.settings:flush()
 end
 
 -- Reset custom providers and models only
@@ -23296,8 +23276,6 @@ function AskGPT:quickResetActions()
   self:resetCustomActions(true)
   self:resetActionEdits(true)
   self:resetActionMenus(true)
-  self:resetQaUtilities()
-  self:resetQsItems()
   UIManager:show(Notification:new{
     text = _("All action settings reset"),
     timeout = 2,
@@ -23319,9 +23297,7 @@ function AskGPT:quickResetFreshStart()
   -- Top-level keys (applyDefaults only rebuilds the features table):
   self:resetCustomActions(true)   -- custom_actions / custom_prompts
   self:resetActionEdits(true)     -- builtin_action_overrides, disabled_actions
-  self:resetActionMenus(true)     -- highlight/dict/quick/general/file-browser/input menus
-  self.settings:delSetting("qa_utilities_order")
-  self.settings:delSetting("qs_items_order")
+  self:resetActionMenus(true)     -- highlight/dict/general/file-browser/input menus, the panels
   -- Fresh start: clear the completion flag and offer the welcome chain below
   -- (B519: with a key kept, the next start shows no face by itself)
   self.settings:delSetting("setup_wizard_completed")

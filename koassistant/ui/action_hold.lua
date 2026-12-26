@@ -28,21 +28,23 @@ local ActionHold = {}
 
 -- Surface id -> the membership pair on action_service + the words used in rows
 -- and toasts. "input" is per context (ctx): isInInput/toggleInputAction, and the
--- general dialog's own pair.
+-- general dialog's own pair. "panel" is one of the panels: its lists are
+-- koassistant/ui/panel_store.lua's, and ctx is { panel = its id, tile = the
+-- action's tile there }.
 ActionHold.SURFACES = {
     highlight     = { is_in = "isInHighlightMenu",   toggle = "toggleHighlightMenuAction" },
     dictionary    = { is_in = "isInDictionaryPopup", toggle = "toggleDictionaryPopupAction" },
-    quick_actions = { is_in = "isInQuickActions",    toggle = "toggleQuickAction" },
     file_browser  = { is_in = "isInFileBrowser",     toggle = "toggleFileBrowserAction" },
     -- the menu a text selection gets inside a window (B824)
     selection     = { is_in = "isInSelectionMenu",   toggle = "toggleSelectionMenuAction" },
     input         = {},
+    panel         = {},
 }
 
-function ActionHold.surfaceLabel(surface)
+function ActionHold.surfaceLabel(surface, ctx)
     if surface == "highlight" then return _("the highlight menu")
     elseif surface == "dictionary" then return _("the dictionary popup")
-    elseif surface == "quick_actions" then return _("Quick Actions")
+    elseif surface == "panel" then return require("koassistant.ui.panel_store").name(ctx.panel)
     elseif surface == "file_browser" then return _("the file browser menu")
     elseif surface == "input" then return _("this input dialog")
     elseif surface == "selection" then return _("the selection menu")
@@ -58,6 +60,10 @@ function ActionHold.isOn(action_service, surface, ctx, action_id)
         if ctx == "general" then return action_service:isInGeneralMenu(action_id) and true or false end
         if not ctx then return nil end
         return action_service:isInInput(ctx, action_id) and true or false
+    end
+    if surface == "panel" then
+        return require("koassistant.ui.panel_store").holds(
+            action_service.settings:readSetting("features") or {}, ctx.panel, ctx.tile)
     end
     local spec = ActionHold.SURFACES[surface]
     if not spec or not spec.is_in then return nil end
@@ -75,6 +81,11 @@ function ActionHold.toggle(action_service, surface, ctx, action_id)
         else
             action_service:toggleInputAction(ctx, action_id)
         end
+    elseif surface == "panel" then
+        local PanelStore = require("koassistant.ui.panel_store")
+        PanelStore.change(action_service.settings, function(features)
+            PanelStore[before and "take" or "put"](features, ctx.panel, ctx.tile)
+        end)
     else
         local spec = ActionHold.SURFACES[surface]
         action_service[spec.toggle](action_service, action_id)
@@ -104,6 +115,8 @@ end
 
 function ActionHold.rowLabel(row, surface)
     if row.id == "membership" then
+        -- (short: it shares its row with Move)
+        if surface == "panel" then return _("Remove from Panel") end
         local where = ActionHold.surfaceLabel(surface) or _("this menu")
         return row.on and T(_("Remove from %1"), where) or T(_("Add to %1"), where)
     elseif row.id == "edit" then return _("Edit…")
@@ -122,7 +135,7 @@ function ActionHold.run(plugin, action, row, opts)
     local svc = plugin.action_service
     if row.id == "membership" then
         local now_on = ActionHold.toggle(svc, opts.surface, opts.ctx, action.id)
-        local where = ActionHold.surfaceLabel(opts.surface) or _("this menu")
+        local where = ActionHold.surfaceLabel(opts.surface, opts.ctx) or _("this menu")
         toast(now_on and T(_("Added to %1"), where) or T(_("Removed from %1"), where))
         if opts.on_change then opts.on_change(now_on) end
         return
@@ -386,6 +399,7 @@ end
 ---   run = function(variant, label, popup)|nil (the surface runs the action once with a run option;
 ---   popup = true, with no option: the X-Ray's popup, where a tap opens the X-Ray itself),
 ---   rows = { { text, callback }, ... }|nil (rows of a button's own, above the double line),
+---   move = function()|nil (Move, beside the row that takes the action off this menu),
 ---   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row),
 ---   picture = true on the menu of a picture of the page (B085) }
 function ActionHold.show(plugin, action, opts)
@@ -483,10 +497,14 @@ function ActionHold.show(plugin, action, opts)
         -- long-press dialog): what runs now above, what changes the action below
         table.insert(buttons, {})
     end
-    -- The membership row reads longest, so it stands alone; the rest pair up
+    -- The membership row reads longest, so it stands alone, or with Move before
+    -- it; the rest pair up
     local i = 1
     if primary[1] and primary[1].id == "membership" then
-        table.insert(buttons, { manage[1] })
+        table.insert(buttons, opts.move and { { text = _("Move"), callback = function()
+            UIManager:close(dialog)
+            opts.move()
+        end }, manage[1] } or { manage[1] })
         i = 2
     end
     if source then

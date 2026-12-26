@@ -2287,21 +2287,15 @@ TestRunner:test("one Background button: the waiting windows and the popups take 
     TestRunner:assertEqual(table.concat(own, ", "), "", "a window that builds the button itself")
 end)
 
-TestRunner:test("the panels show the row only while the list holds something, by the module's own name", function()
-    local Constants = require("koassistant.core.constants")
-    local in_qa, in_qs = false, false
-    for _idx, u in ipairs(Constants.QUICK_ACTION_UTILITIES) do
-        if u.id == "background_tasks" then in_qa = u.callback == "showBackgroundTasks" end
+TestRunner:test("the panels show the tile only while the list holds something, by the module's own name", function()
+    local PanelStore = require("koassistant.ui.panel_store")
+    for _idx, panel in ipairs({ "quick_actions", "quick_settings" }) do
+        TestRunner:assertTrue(PanelStore.holds({}, panel, "background_tasks"), panel .. " ships with it")
     end
-    for _idx, id in ipairs(Constants.QS_ITEMS_DEFAULT_ORDER) do
-        if id == "background_tasks" then in_qs = true end
-    end
-    TestRunner:assertTrue(in_qa, "a Quick Actions utility that opens the list")
-    TestRunner:assertTrue(in_qs and Constants.QS_DYNAMIC_ITEMS.background_tasks == true, "a dynamic Quick Settings item")
-    TestRunner:assertEqual(Constants.getQuickActionUtilityText("background_tasks", function(s) return s end),
-        "Background tasks", "its name in Panel Utilities")
-    TestRunner:assertEqual(Constants.getQsItemText("background_tasks", function(s) return s end),
-        "Background tasks", "and in the Quick Settings manager")
+    local PanelTiles = require("koassistant.ui.panel_tiles")
+    local own = PanelTiles.get({}, "background_tasks")
+    TestRunner:assertEqual(own.name, "Background tasks", "its name in the lists")
+    TestRunner:assertEqual(PanelTiles.kindOf(own), "comes and goes")
     -- (one tile for both panels: koassistant/ui/panel_tiles.lua)
     local tiles = source("koassistant/ui/panel_tiles.lua")
     local tile = tiles:match('id = "background_tasks".-\n    },')
@@ -2320,6 +2314,7 @@ package.loaded["koassistant.ui.background_tasks"] = nil
 package.loaded["koassistant.ui.settings_schema"] = nil
 package.loaded["koassistant.ui.settings_manager"] = nil
 package.loaded["koassistant.ui.quick_panel"] = nil
+package.loaded["koassistant.ui.panel_tiles"] = nil
 -- and what the action runner's lines loaded here goes back to what it was
 for _idx, k in ipairs(RUNNER_MODULES) do package.loaded[k] = runner_saved[k] end
 

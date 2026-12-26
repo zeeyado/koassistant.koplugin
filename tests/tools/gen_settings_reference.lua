@@ -33,6 +33,7 @@ Gen.OWNERS = {
     -- top rows
     quick_settings_panel = "Setup-Gestures-and-Panels",
     quick_actions_panel = "Setup-Gestures-and-Panels",
+    all_panels = "Setup-Gestures-and-Panels",
     chat_about_book = "Contexts-and-Chat",
     book_hub = "Book-Settings-and-Book-Hub",
     new_general_chat = "Contexts-and-Chat",

@@ -921,6 +921,58 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- A backup from before each panel had one list (B501): this device moved its own
+-- old lists long ago and never looks at them again, so a Merge makes them into
+-- panels itself, or what the backup's panels held would be lost without a word
+-- ---------------------------------------------------------------------------
+do
+    wipeTmp()
+    local bm9 = freshManager()
+    seed()
+    local PanelStore = require("koassistant.ui.panel_store")
+    local SETTINGS = TMP .. "/settings/koassistant_settings.lua"
+    local function writeSettings(features, top)
+        local data = { features = features, provider = "anthropic" }
+        for key, value in pairs(top or {}) do data[key] = value end
+        writeFile(SETTINGS, "return " .. serialize(data) .. "\n")
+    end
+    local function at(list, id)
+        for _i, panel in ipairs(list or {}) do if panel.id == id then return panel end end
+    end
+    local function ids(panel)
+        local out = {}
+        for _i, tile in ipairs(panel and panel.tiles or {}) do out[#out + 1] = PanelStore.idOf(tile) end
+        return " " .. table.concat(out, " ") .. " "
+    end
+
+    -- the old device: Reasoning taken off Quick Settings, Web Search first, and
+    -- a Quick Actions panel nobody had touched
+    writeSettings({ qs_show_extended_thinking = false }, { qs_items_order = { "web_search", "extended_thinking", "provider", "model" } })
+    local made = bm9:createBackup(BACKUP_OPTS)
+
+    -- this device: both panels arranged after its update
+    writeSettings({ _panels_migrated = true, panels = {
+        { id = "quick_settings", tiles = { "domain" } },
+        { id = "quick_actions", tiles = { "general_chat" }, left = true },
+    } })
+    local merged = bm9:restoreBackup(made.backup_path, { restore_settings = true, restore_configs = true,
+        restore_content = true, restore_api_keys = true, skip_restore_point = true, merge_mode = true })
+    TestRunner:suite("a backup from before each panel had one list (B501)")
+    TestRunner:test("Merge: the backup's arranged panel comes back, the one it left as shipped stays this device's", function()
+        TestRunner:assertTrue(merged and merged.success == true, tostring(merged and merged.error))
+        local f = LuaSettingsStub:open(SETTINGS):readSetting("features")
+        local settings = ids(at(f.panels, "quick_settings"))
+        TestRunner:assertTrue(settings:find("^ web_search ") ~= nil and settings:find(" provider model ", 1, true) ~= nil,
+            "the backup's order: " .. settings)
+        TestRunner:assertTrue(settings:find(" extended_thinking ", 1, true) == nil, "what was taken off stays off: " .. settings)
+        TestRunner:assertTrue(settings:find(" domain ", 1, true) ~= nil, "and the rest of its tiles: " .. settings)
+        local actions = at(f.panels, "quick_actions")
+        TestRunner:assertTrue(ids(actions) == " general_chat " and actions.left == true, "this device's: " .. ids(actions))
+        TestRunner:assertTrue(f._panels_migrated == true, "and nothing is moved a second time at the next start")
+    end)
+end
+
+-- ---------------------------------------------------------------------------
 -- The reader's own actions in a backup keep the ids its lists name them by (B576)
 -- ---------------------------------------------------------------------------
 TestRunner:suite("a restored list of the reader's own actions (B576)")

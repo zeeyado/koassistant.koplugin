@@ -421,7 +421,8 @@ function RunOptions.stateFor(plugin, action, opts)
     else
         -- Book entries follow the book's override; highlight and dictionary
         -- requests carry no book identity to the bake, so they follow the global
-        local book_scoped = opts.surface == "quick_actions" or opts.surface == "file_browser"
+        local book_scoped = opts.surface == "file_browser"
+            or opts.surface == "panel" and action.context ~= "general"
         web_on = BookSettings.resolveWebSearch(book_scoped and ds or nil, features, base.provider)
     end
     -- The Quick preset strips web, unless the dialog's Web chip was touched

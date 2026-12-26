@@ -310,9 +310,9 @@ TestRunner:test("stateFor: Without book info is offered for a one-request result
     TestRunner:assertTrue(summary ~= nil and xray ~= nil, "both built-ins exist")
     TestRunner:assertFalse(RunOptions.spansRequests(summary), "a summary is one request")
     TestRunner:assertTrue(RunOptions.spansRequests(xray), "an X-Ray is many")
-    local st = RunOptions.stateFor(plugin, summary, { surface = "quick_actions" })
+    local st = RunOptions.stateFor(plugin, summary, { surface = "panel" })
     TestRunner:assertTrue(st.book_info.applies, "the summary's hold menu offers the choice")
-    st = RunOptions.stateFor(plugin, xray, { surface = "quick_actions" })
+    st = RunOptions.stateFor(plugin, xray, { surface = "panel" })
     TestRunner:assertFalse(st.book_info.applies, "the X-Ray's does not")
     local b = RunOptions.buttons(RunOptions.list({}), xray, st)
     for _idx, x in ipairs(b) do

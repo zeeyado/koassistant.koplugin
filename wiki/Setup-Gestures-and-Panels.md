@@ -49,15 +49,17 @@ After the wizard, complete these steps for the best experience:
 
 ## Quick Panels
 
-KOAssistant has two quick-access panels for different purposes: **Quick Settings** (available everywhere) and **Quick Actions** (reader only). Both include most of what you need, plus buttons to open Settings and other features, and in the reader each panel has a button to switch to the other.
+KOAssistant has two quick-access panels: **Quick Settings**, for what you change, and **Quick Actions**, for what you do with the book you are reading. Each is a set of tiles, two to a row, and you decide what stands on it: a setting can stand on Quick Actions and an action on Quick Settings ([Arranging a panel](#arranging-a-panel)). While a book is open, each has a tile that switches to the other.
 
-A tap on a tile changes it or opens what it names. A long press on any tile says what it does and lets you change more of it: [A long press on a tile](#a-long-press-on-a-tile).
+A tap on a tile changes it, opens what it names or runs the action. A long press on any tile says what it does, lets you change more of it, and moves it or takes it off: [A long press on a tile](#a-long-press-on-a-tile).
+
+A tile that needs an open book shows only while one is open.
 
 Give each a gesture for one-tap access ([Gestures](#gestures)), or add them to a KOReader QuickMenu alongside other actions ([Build a KOReader QuickMenu](#build-a-koreader-quickmenu)). Without a gesture, both are the first rows of the KOAssistant menu (Tools → KOAssistant): Quick Settings, and Quick Actions while reading.
 
 ### Quick Settings
 
-Assign **KOAssistant: Quick Settings** to a gesture for one-tap access to a two-column panel of commonly used settings.
+Assign **KOAssistant: Quick Settings** to a gesture for one-tap access to the settings you change most.
 
 A gesture works on the reading screen and in the file browser. A full page of KOAssistant's covers both (the Book Hub, a Group Hub and the Groups list, the X-Ray browser, Chat History, the notebooks list, the artifact browser, the picture gallery), so each such page's ☰ menu ends with a **Quick Settings** row that opens the panel over the page.
 
@@ -72,7 +74,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
 - **Spoiler Protection:** turn it on or off globally.
 - **Minimal Popup:** turn the small popup beside your text on or off ([Minimal Popup](Chat-Windows#minimal-popup)).
-- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off. A bypass runs whatever KOReader's own long-press action is set to, so the tile is all you flip. Only under KOReader's **Do nothing** a tile reads **ON (not running)**, and turning it on then shows a notice that offers to change that setting ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
+- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off. A bypass runs whatever KOReader's own long-press action is set to, so the tile is all you flip. Only under KOReader's **Do nothing** a tile reads **On (not running)**, and turning it on then shows a notice that offers to change that setting ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
 - **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. The **Language** list starts with the switch **Answer in the Book's Language** ([Languages](Languages#the-ais-languages)).
 - **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). It opens on the open book's tab, or on the values for all books when no book is open. See [Privacy and Data](Privacy-and-Data#per-book-values).
 - **Chat History, Browse Notebooks and Browse Artifacts:** quick access to saved chats (all books), notebooks and cached artifacts.
@@ -83,30 +85,47 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Manage Actions:** edit and configure your actions.
 - **More Settings...:** open the full settings menu.
 
-In the reader, one more tile appears (the others shift to make room): **Quick Actions...** switches to the Quick Actions panel. Book Chat/Action lives there as a utility; it is no longer a Quick Settings tile.
+While a book is open there is one more tile: **Quick Actions...** switches to the Quick Actions panel.
 
 While something runs in the background or waits to be opened, a **Background tasks (N)** tile is there too, in the reader and in the file browser: it opens the list of those tasks ([Background tasks](Chat-Windows#background-tasks)).
 
 With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(Type: Paper)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
 
-The panel's **gear icon** (top-left) opens **Sort Items** (reorder and show or hide the tiles), **Align Buttons** (left-aligned or centered; Quick Settings starts left-aligned) and **How to Use This Panel** (a few sentences on what a tap, a hold and the gear do). The same tile manager is **Settings → Menus & Buttons → Quick Settings Items**, and the alignment is also **Settings → Display Settings → Panel Alignment**.
+The panel's gear icon adds tiles and sorts them: [Arranging a panel](#arranging-a-panel).
 
 ### Quick Actions
 
-Assign **KOAssistant: Quick Actions** to a gesture for fast access to reading-related actions. It works only while a book or document is open.
+Assign **KOAssistant: Quick Actions** to a gesture for fast access to what you do with a book or document while you read it.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-actions-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-actions-panel.png" width="360" alt="Quick Actions while reading a book of a group"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
-- **Utilities:** Translate Page, [Select from Page](Select-from-Page), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
+- **Pages and chats:** Translate Page, [Select from Page](Select-from-Page), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
-You can add any book action to Quick Actions from Manage Actions (hold the action, then **In menus → Quick Actions**). The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
+### Arranging a panel
+
+Tap a panel's **gear icon**, at the top left:
+
+- **Add a Tile…** asks what the tile should be, then opens a list. A tap puts a tile on the panel, as its last one, and ticks it; another tap takes it off again. The list stays open, so you can pick several.
+  - **A Setting…**: the settings people change most. The last row, **Any Other Setting…**, leads through the pages of the Settings menu: every switch, list and number there can be a tile. On the panel, a tap flips a switch and opens a list or a number.
+  - **An Action…**: every action that is turned on and works on the open book or without a book, your own included. Actions on selected text stand in the [highlight menu](Actions-and-Menus#highlight-menu-actions), those on several books behind **Library Chat/Action**.
+  - **A Page or a Chat…**: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page and the others.
+  - **Another Panel…**: a tile that opens it.
+  - **A Line Between Tiles**: a double line that sets groups of tiles apart. Tap the first tile that should stand under it.
+- **Sort Tiles…** lists the panel's tiles. Tap one to take it out, tap it again to put it back; hold one for the arrows, **To the Top** and **To the End**. The list's ☰ menu has **Reset to defaults**: the tiles the panel came with, in their order.
+- **Align Left** puts the words at the left of the tiles, or back in the middle. Quick Settings starts at the left, Quick Actions in the middle.
+- **All Panels…** is the page with every panel: tap one to open it, hold it for the rows above. **Settings → Menus & Buttons → All Panels…** opens the same page.
+- **How to Use This Panel** says all this in a few sentences.
+
+You can also move a tile right on the panel: hold it, tap **Move**, then tap the tile whose place it should take, or **(at the end)**. **Remove from Panel**, beside it, takes it off.
+
+An action's own page has the panels too: hold the action in Manage Actions, then **In menus → Quick Settings** or **Quick Actions** ([An action's page](Actions-and-Menus#an-actions-page)).
 
 ### A long press on a tile
 
-Hold a tile, on either panel, and a window opens over the panel: the tile's name, one sentence that says what it does, what you can change there, and **All Settings…**, the way to its page in Settings. **Close** goes back to the panel, which shows what you changed.
+Hold a tile, on either panel, and a window opens over the panel: the tile's name, one sentence that says what it does, what you can change there, **Move** and **Remove from Panel** ([above](#arranging-a-panel)), and **All Settings…**, the way to its page in Settings. **Close** goes back to the panel, which shows what you changed.
 
 Where a book can have a value of its own, the window begins with **For this book** and **Global** (while a book is open). What you pick under For this book counts for this book alone, and **Follow global** goes back to the value for all books. A tap on the tile itself always changes the value for all books.
 
@@ -135,8 +154,9 @@ Where a book can have a value of its own, the window begins with **For this book
 | **Select from Page** | Whether a long-press on this book's page picks from it too, and which model gets what you pick ([its settings](Select-from-Page#its-settings)) |
 | **Group Hub** | **Group Settings…** |
 | **Book Settings** | This book's Type, domain, Background, spoiler protection and languages; **All Book Settings…** |
+| Any other setting | On or Off, or its value |
 
-The other tiles say what they open. An action on Quick Actions has the menu every action button has ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
+The other tiles say what they open. An action has the menu every action button has, with **Move** and **Remove from Panel** in it ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
 
 A row that ends with ▾ opens a list; hold a row to read more about that setting. The windows of Minimal Popup, Translate and Dictionary also open from the [Minimal Popup](Chat-Windows#minimal-popup) itself: long-press its **+**, or tap the menu sign that sits there when there is nothing to keep, then **Minimal Popup Settings…**, **Translate Settings…** or **Dictionary Settings…**.
 

@@ -38,9 +38,8 @@ local BookPage = {}
 
 --- The page's user-facing name, in ONE place (renamed "Book Overview" →
 --- "Book Hub", A4 2026-08-11) — entry points must call these rather than
---- hardcode. One string can't reach here (would cycle the require graph) and
---- is renamed alongside: Constants.getQuickActionUtilityText's
---- book_overview entry, and nothing else.
+--- hardcode. One string is renamed alongside: the name of the panels' tile
+--- (book_overview, koassistant/ui/panel_tiles.lua), and nothing else.
 function BookPage.pageName()
     return _("Book Hub")
 end

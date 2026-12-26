@@ -2,15 +2,14 @@
 -- the maintainer, 2026-12-01: "long press more qs tiles for more settings,
 -- incl translate and dict ... quick access in a nice and organized unified ux
 -- way to these settings"; and of the first panels, which showed every row of
--- their screen: "too many options and they are a bit mixed"), and the panels'
--- own help (B808: "add help/info button to gear in QS/QA panel").
+-- their screen: "too many options and they are a bit mixed").
 --
 -- The panel's rows ARE the Settings rows, the ones the schema marks. Here:
 -- which rows each panel holds and in which groups (run on the real schema), how
 -- a row looks (choices side by side, a switch, a list), what a tap on each does
 -- (a stand-in for the dialog and the list popup), the caller's rows, the foot,
--- the help texts and their length, and the wiring in main.lua. The window they
--- stand in: test_hold_window.lua; the tiles' own: test_panels.lua.
+-- and the wiring in main.lua. The window they stand in: test_hold_window.lua;
+-- the tiles' own: test_panels.lua; how a panel is used: test_flow_panel_editor.lua.
 --
 -- Run: lua tests/unit/test_quick_panel.lua  (or lua tests/run_tests.lua --unit)
 
@@ -340,8 +339,11 @@ TestRunner:test("a feature's tile and its other doors show the same panel: the s
         local other = QuickPanel.show(p, tile.panel, { about = PanelTiles.aboutScreen(tile.panel), rows = p.featurePanelRows() })
         TestRunner:assertEqual(held.text, tile.about, id)
         TestRunner:assertEqual(other.text, tile.about, id)
-        TestRunner:assertEqual(table.concat(rowTexts(held), " / "), table.concat(rowTexts(other), " / "), id)
-        TestRunner:assertEqual(rowTexts(held)[1], "Its own row", id)
+        -- (what only a tile has: its place on the panel, right above the foot)
+        local rows = rowTexts(held)
+        TestRunner:assertEqual(table.remove(rows, #rows - 1), "Move + Remove from Panel", id)
+        TestRunner:assertEqual(table.concat(rows, " / "), table.concat(rowTexts(other), " / "), id)
+        TestRunner:assertEqual(rows[1], "Its own row", id)
         panels = panels + 1
     end
     TestRunner:assertEqual(panels, 4)
@@ -676,25 +678,7 @@ TestRunner:test("the switch a tile stands for: On and Off side by side, the one 
     TestRunner:assertEqual(shown[1].text, Schema:getItemById("highlight_bypass_enabled").help_text)
 end)
 
-TestRunner:test("how a panel is used: a few sentences each, and a row of the gear that shows them", function()
-    for _i, which in ipairs({ "settings", "actions" }) do
-        local text = QuickPanel.helpText(which)
-        TestRunner:assertTrue(#text > 80 and #text < 420, which .. ": short (" .. #text .. " bytes)")
-        TestRunner:assertTrue(text:find("Tap", 1, true) ~= nil and text:find("Hold", 1, true) ~= nil and text:find("gear", 1, true) ~= nil,
-            which .. ": a tap, a hold and the gear")
-        TestRunner:assertTrue(text:find("\226\128\148", 1, true) == nil, which .. ": no em dash")
-    end
-    TestRunner:assertTrue(QuickPanel.helpText("settings") ~= QuickPanel.helpText("actions"))
-    reset()
-    local closed_menu = 0
-    local row = QuickPanel.helpRow("settings", function() closed_menu = closed_menu + 1 end)
-    TestRunner:assertEqual(row[1].text, "How to Use This Panel")
-    row[1].callback()
-    TestRunner:assertEqual(closed_menu, 1, "the gear menu closes first")
-    TestRunner:assertEqual(shown[1].text, QuickPanel.helpText("settings"))
-end)
-
-TestRunner:test("the wiring: one way to a feature's panel, the gears' help rows, the Settings window on a screen", function()
+TestRunner:test("the wiring: one way to a feature's panel, and the Settings window on a screen", function()
     local main = read("main.lua")
     -- one opener for a feature's panel, for every door that is no tile (the dictionary popup's menu, ...)
     local opener = main:match("function AskGPT:showFeaturePanel%(screen_id, opts%)(.-)\nend\n")
@@ -742,8 +726,6 @@ TestRunner:test("the wiring: one way to a feature's panel, the gears' help rows,
         and list:find('getPictureActions()', 1, true) ~= nil and list:find('key = "picture_popup_actions"', 1, true) ~= nil)
     local _q, shows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.show%(', "")
     TestRunner:assertEqual(shows, 1, "a panel is shown from one place in main.lua")
-    local _s, help_rows = read("koassistant/ui/panels.lua"):gsub('require%("koassistant%.ui%.quick_panel"%)%.helpRow%(', "")
-    TestRunner:assertEqual(help_rows, 1, "every panel's gear, built in one place")
     TestRunner:assertTrue(main:find("function AskGPT:onKOAssistantSettings(open_id, on_close)", 1, true) ~= nil
         and main:find("main_menu:onMenuSelect(open_item)", 1, true) ~= nil, "the Settings window opens on a named screen")
     -- the three screens are top-level rows of the schema, which is what that opening needs

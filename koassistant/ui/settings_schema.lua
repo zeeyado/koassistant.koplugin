@@ -24,6 +24,7 @@ local TRUSTED_VALUE_OPTIONS = {
     { value = "ask", label = _("Ask") },
     { value = "never", label = _("Never") },
 }
+local TRUSTED_VALUE_HELP = _("For requests that go to a provider you trust: sent, asked about first, or never sent.")
 
 local function imageModelOptions(provider)
     local opts = {
@@ -457,33 +458,6 @@ local SettingsSchema = {
                     },
                 },
                 {
-                    id = "panel_alignment_settings",
-                    type = "submenu",
-                    text = _("Panel Alignment"),
-                    items = {
-                        {
-                            id = "qs_left_align",
-                            type = "toggle",
-                            text = _("Align Quick Settings"),
-                            path = "features.qs_left_align",
-                            default = true,
-                            help_text = _("Left-align button text in the Quick Settings panel instead of centering. Also available from the panel's gear menu."),
-                        },
-                        {
-                            id = "qa_left_align",
-                            type = "toggle",
-                            text = _("Align Quick Actions"),
-                            path = "features.qa_left_align",
-                            -- Deliberately false while qs_left_align is true (maintainer
-                            -- 2026-07-25): the QA panel has always rendered centered by
-                            -- default; the old default=true here only made the toggle
-                            -- DISPLAY on while code behaved off (defaults sweep M8).
-                            default = false,
-                            help_text = _("Left-align button text in the Quick Actions panel instead of centering. Also available from the panel's gear menu."),
-                        },
-                    },
-                },
-                {
                     id = "highlight_display_settings",
                     type = "submenu",
                     text = _("Highlights"),
@@ -494,6 +468,7 @@ local SettingsSchema = {
                             text = _("Hide Highlighted Text"),
                             path = "features.hide_highlighted_text",
                             default = false,
+                            help_text = _("The passage a chat is about is left out above the answer. Show Quote in the chat's gear menu brings it back there."),
                         },
                         {
                             id = "hide_long_highlights",
@@ -501,6 +476,7 @@ local SettingsSchema = {
                             text = _("Hide Long Highlights"),
                             path = "features.hide_long_highlights",
                             default = true,
+                            help_text = _("A long passage is left out above the answer, a short one is shown."),
                             depends_on = { id = "hide_highlighted_text", value = false },
                         },
                         {
@@ -509,6 +485,7 @@ local SettingsSchema = {
                             text = _("Long Highlight Threshold"),
                             path = "features.long_highlight_threshold",
                             default = 280,
+                            help_text = _("How many characters a passage has before it counts as long."),
                             min = 50,
                             max = 1000,
                             step = 10,
@@ -597,6 +574,7 @@ local SettingsSchema = {
             id = "chat_settings",
             type = "submenu",
             text = _("Chat & Export Settings"),
+            quick_text = _("Chats"),
             emoji = "💬",
             items = {
                 {
@@ -605,6 +583,7 @@ local SettingsSchema = {
                     text = _("Auto-save All Chats"),
                     path = "features.auto_save_all_chats",
                     default = true,
+                    help_text = _("Every new chat is saved to Chat History by itself, and its replies with it."),
                 },
                 {
                     id = "auto_save_chats",
@@ -612,6 +591,7 @@ local SettingsSchema = {
                     text = _("Auto-save Continued Chats"),
                     path = "features.auto_save_chats",
                     default = true,
+                    help_text = _("The new replies of a chat that is already saved are saved by themselves."),
                     depends_on = { id = "auto_save_all_chats", value = false },
                     separator = true,
                 },
@@ -627,6 +607,7 @@ local SettingsSchema = {
                             text = _("Enable Streaming"),
                             path = "features.enable_streaming",
                             default = true,
+                            help_text = _("The answer appears while the AI writes it. Off: it arrives in one piece."),
                         },
                         {
                             id = "stream_auto_scroll",
@@ -674,6 +655,7 @@ local SettingsSchema = {
                             text = _("Large Stream Dialog"),
                             path = "features.large_stream_dialog",
                             default = true,
+                            help_text = _("While an answer arrives, its window is as large as a chat window. Off: a smaller window that you can move."),
                             depends_on = { id = "enable_streaming", value = true },
                         },
                         {
@@ -800,6 +782,7 @@ local SettingsSchema = {
                             text = _("Turn Web Search Off"),
                             path = "features.quick_preset_web_off",
                             default = true,
+                            help_text = _("Quick Answer turns the web search off."),
                         },
                         {
                             id = "quick_preset_tools_off",
@@ -807,6 +790,7 @@ local SettingsSchema = {
                             text = _("Turn Text Search Off"),
                             path = "features.quick_preset_tools_off",
                             default = true,
+                            help_text = _("Quick Answer turns Text Search off."),
                         },
                         {
                             id = "quick_preset_skip_domain",
@@ -879,6 +863,7 @@ local SettingsSchema = {
                     id = "content_format",
                     type = "submenu",
                     text = _("Content Format"),
+                    quick_text = _("Chats"),
                     items = {
                         {
                             id = "export_style",
@@ -1101,6 +1086,7 @@ local SettingsSchema = {
                             text = _("Include Multiple Choice"),
                             path = "features.quiz_mc_enabled",
                             default = true,
+                            help_text = _("A quiz has questions with answers to pick from, and grades them for you."),
                         },
                         {
                             id = "quiz_short_answer_enabled",
@@ -1108,6 +1094,7 @@ local SettingsSchema = {
                             text = _("Include Short Answer"),
                             path = "features.quiz_short_answer_enabled",
                             default = true,
+                            help_text = _("A quiz has questions with a short answer: you see the model answer and grade yourself."),
                         },
                         {
                             id = "quiz_essay_enabled",
@@ -1115,6 +1102,7 @@ local SettingsSchema = {
                             text = _("Include Discussion"),
                             path = "features.quiz_essay_enabled",
                             default = true,
+                            help_text = _("A quiz has open questions: you see what a good answer covers and grade yourself."),
                         },
                     },
                 },
@@ -1767,6 +1755,7 @@ local SettingsSchema = {
             id = "dictionary_settings",
             type = "submenu",
             text = _("Dictionary Settings"),
+            quick_text = _("Dictionary"),
             emoji = "📔",
             items = {
                 -- Grouped under headers (B785): the language row leads without
@@ -2101,6 +2090,7 @@ local SettingsSchema = {
             id = "translate_settings",
             type = "submenu",
             text = _("Translate Settings"),
+            quick_text = _("Translate"),
             emoji = Constants.SIGNS.translate,
             items = {
                 -- Who translates (B785): the AI model, or KOReader's translator
@@ -2207,6 +2197,7 @@ local SettingsSchema = {
                     end,
                     path = "features.translate_hide_highlight_mode",
                     default = "hide_long",
+                    help_text = _("Whether the text you translated is shown above the translation."),
                     options = {
                         { value = "follow_global", text = _("Follow Global (Display Settings)") },
                         { value = "always_hide", text = _("Always Hide") },
@@ -2417,6 +2408,7 @@ local SettingsSchema = {
             id = "highlight_settings",
             type = "submenu",
             text = _("Highlight Settings"),
+            quick_text = _("Highlight"),
             emoji = "✏️",
             items = {
                 -- Under two headings (B796): what goes along with a selection,
@@ -2744,6 +2736,7 @@ local SettingsSchema = {
             id = "notebooks",
             type = "submenu",
             text = _("Notebook Settings"),
+            quick_text = _("Notebook"),
             emoji = "📓",
             items = {
                 {
@@ -2856,24 +2849,25 @@ local SettingsSchema = {
                     id = "trusted_column",
                     type = "submenu",
                     text = _("What trusted providers may use"),
+                    quick_text = _("Trusted Providers"),
                     help_text = _("The value of each kind of data for requests that go to a trusted provider. Allow by default: nothing is asked. Ask or Never here applies to trusted providers only; every other provider follows the rows below."),
                     items = {
                         { id = "trusted_book_text", type = "dropdown", text = _("Book text"), path = "features.trusted_book_text",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_highlights", type = "dropdown", text = _("Highlights"), path = "features.trusted_highlights",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_annotations", type = "dropdown", text = _("Annotation notes"), path = "features.trusted_annotations",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_notebook", type = "dropdown", text = _("Notebook"), path = "features.trusted_notebook",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_position", type = "toggle", text = _("Reading position"), path = "features.trusted_position",
                           default = true, help_text = _("Your reading progress, the current chapter and the time since you last read. Sent or not; never asked.") },
                         { id = "trusted_habits", type = "dropdown", text = _("Reading habits"), path = "features.trusted_habits",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_book_list", type = "dropdown", text = _("Library Scan"), path = "features.trusted_book_list",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                         { id = "trusted_nearby_text", type = "dropdown", text = _("Text around what you tap"), path = "features.trusted_nearby_text",
-                          default = "allow", options = TRUSTED_VALUE_OPTIONS },
+                          default = "allow", options = TRUSTED_VALUE_OPTIONS, help_text = TRUSTED_VALUE_HELP },
                     },
                     separator = true,
                 },
@@ -3346,35 +3340,19 @@ local SettingsSchema = {
                     help_text = _("Choose which buttons and actions appear in the file browser long-press menu."),
                     separator = true,
                 },
-                -- Quick panels
+                -- Panels
                 {
                     id = "panels_header",
                     type = "header",
-                    text = _("Quick panels"),
+                    text = _("Panels"),
                 },
                 {
-                    id = "panel_actions",
+                    id = "all_panels",
                     type = "action",
-                    text = _("Panel Actions"),
-                    callback = "showQuickActionsManager",
+                    text = _("All Panels…"),
+                    callback = "showPanels",
                     keep_menu_open = true,
-                    help_text = _("Choose which actions appear on the Quick Actions panel."),
-                },
-                {
-                    id = "panel_utilities",
-                    type = "action",
-                    text = _("Panel Utilities"),
-                    callback = "showQaUtilitiesManager",
-                    keep_menu_open = true,
-                    help_text = _("Choose and order the utility buttons on the Quick Actions panel."),
-                },
-                {
-                    id = "quick_settings_items",
-                    type = "action",
-                    text = _("Quick Settings Items"),
-                    callback = "showQsItemsManager",
-                    keep_menu_open = true,
-                    help_text = _("Choose and order the tiles on the Quick Settings panel."),
+                    help_text = _("Quick Settings and Quick Actions: what is on each of them (settings, actions, pages and chats), in which order, and whether the words stand at the left. Each panel's own gear has the same."),
                     separator = true,
                 },
                 -- Gestures
@@ -3650,9 +3628,9 @@ local SettingsSchema = {
                             id = "quick_reset_settings",
                             type = "action",
                             text = _("Quick: Settings only"),
-                            help_text = _("Resets ALL settings in this menu to defaults:\n• Provider, model, temperature\n• Streaming, display, export settings\n• Dictionary & translation settings\n• Reasoning & debug settings\n\nKeeps: API keys, your languages and selections (behavior, domain, trusted providers, X-Ray defaults, favorite models, toolbar buttons, export folder), all actions, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            help_text = _("Resets ALL settings in this menu to defaults:\n• Provider, model, temperature\n• Streaming, display, export settings\n• Dictionary & translation settings\n• Reasoning & debug settings\n\nKeeps: API keys, your languages and selections (behavior, domain, trusted providers, X-Ray defaults, favorite models, toolbar buttons, export folder), what is on the panels, all actions, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             confirm = true,
-                            confirm_text = _("Reset all settings to defaults?\n\nResets ALL settings in Settings menu:\n• Provider, model, temperature\n• Streaming, display, export settings\n• Dictionary & translation settings\n• Reasoning & debug settings\n\nKeeps: API keys, your languages and selections (behavior, domain, trusted providers, X-Ray defaults, favorite models, toolbar buttons, export folder), all actions, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            confirm_text = _("Reset all settings to defaults?\n\nResets ALL settings in Settings menu:\n• Provider, model, temperature\n• Streaming, display, export settings\n• Dictionary & translation settings\n• Reasoning & debug settings\n\nKeeps: API keys, your languages and selections (behavior, domain, trusted providers, X-Ray defaults, favorite models, toolbar buttons, export folder), what is on the panels, all actions, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             callback = "quickResetSettings",
                         },
                         -- Quick: Actions only
@@ -3660,9 +3638,9 @@ local SettingsSchema = {
                             id = "quick_reset_actions",
                             type = "action",
                             text = _("Quick: Actions only"),
-                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             confirm = true,
-                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, input dialogs, general, file browser)\n• What is on Quick Settings and Quick Actions\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             callback = "quickResetActions",
                         },
                         -- Quick: Fresh start
@@ -3670,9 +3648,9 @@ local SettingsSchema = {
                             id = "quick_reset_fresh_start",
                             type = "action",
                             text = _("Quick: Fresh start"),
-                            help_text = _("Resets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups. Offers the Setup Wizard when it is done."),
+                            help_text = _("Resets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups. Offers the Setup Wizard when it is done."),
                             confirm = true,
-                            confirm_text = _("Fresh start?\n\nResets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups.\n\nThe Setup Wizard is offered when it is done."),
+                            confirm_text = _("Fresh start?\n\nResets:\n• All settings (provider, model, temperature, all toggles)\n• All actions (custom, edits, menus, the + Gesture Menu list)\n• What is on Quick Settings and Quick Actions\n• Custom behaviors & domains\n• Custom providers & models\n\nKeeps: API keys and subscription sign-in, your languages, gesture registrations, chats, notebooks, saved results, and what you set for single books, folders and groups.\n\nThe Setup Wizard is offered when it is done."),
                             callback = "quickResetFreshStart",
                             separator = true,
                         },
@@ -4409,6 +4387,7 @@ local SettingsSchema = {
                     end,
                     path = "features.debug_display_level",
                     default = "names",
+                    help_text = _("How much of each request Show Debug in Chat shows."),
                     depends_on = { id = "show_debug_in_chat", value = true },
                     separator = true,
                     options = {
@@ -4472,6 +4451,7 @@ local SettingsSchema = {
             text = _("Auto-check for updates on startup"),
             path = "features.auto_check_updates",
             default = true,
+            help_text = _("KOAssistant looks for a new version when KOReader starts."),
         },
         {
             id = "check_updates",

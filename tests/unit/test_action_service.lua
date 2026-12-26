@@ -1242,17 +1242,25 @@ local function runCustomActionsFileTests()
             highlight_menu_actions = { "config_1", "no_such_action" },
             dictionary_popup_actions = { "config_1" },
             general_menu_actions = { "config_2" },
-            quick_actions_list = { "config_1" },
+            features = { panels = { { id = "quick_actions", seen = {},
+                tiles = { "action:recap", { id = "action:config_1", name = "Grammar Check" } } } } },
             file_browser_actions = { { id = "config_1", text = "Grammar Check" } },
             input_highlight_actions = { "config_1" },
         }
+        -- (an action on a panel: its tile is there while the file gives it, and its place is kept)
+        local PanelStore, PanelTiles = require("koassistant.ui.panel_store"), require("koassistant.ui.panel_tiles")
+        local function onPanel(service)
+            for _idx, entry in ipairs(PanelStore.tiles(data.features, "quick_actions")) do
+                if PanelStore.idOf(entry) == "action:config_1" then return PanelTiles.get({ action_service = service }, entry) or "kept" end
+            end
+        end
         writeFile(BROKEN)
         local service = serviceOn(data)
         TestRunner:assertTrue(has(service:getHighlightMenuActions(), "config_1"), "highlight menu kept")
         TestRunner:assertTrue(not has(service:getHighlightMenuActions(), "no_such_action"), "a stale id still goes")
         TestRunner:assertTrue(has(service:getDictionaryPopupActions(), "config_1"), "dictionary popup kept")
         TestRunner:assertTrue(has(service:getGeneralMenuActions(), "config_2"), "general menu kept")
-        TestRunner:assertTrue(has(service:getQuickActions(), "config_1"), "quick actions kept")
+        TestRunner:assertEqual(onPanel(service), "kept", "Quick Actions keeps it, and shows no tile for it")
         TestRunner:assertTrue(has(service:getFileBrowserActions(), "config_1"), "file browser kept")
         TestRunner:assertTrue(has(service:getInputActions("highlight"), "config_1"), "input list kept")
         TestRunner:assertTrue(has(data.highlight_menu_actions, "config_1"), "the stored list too (the readers save what they return)")
@@ -1264,6 +1272,7 @@ local function runCustomActionsFileTests()
         TestRunner:assertTrue(has(service:getGeneralMenuActions(), "config_2"), "general menu back")
         TestRunner:assertTrue(has(service:getFileBrowserActions(), "config_1"), "file browser back")
         TestRunner:assertNotNil(service:getAction("highlight", "config_1"), "and the action is real again")
+        TestRunner:assertEqual(onPanel(service).name, "Grammar Check", "its tile too")
     end)
 
     TestRunner:test("a file that loads with fewer entries still prunes the id that is gone (the file is the truth)", function()

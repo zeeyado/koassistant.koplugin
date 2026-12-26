@@ -350,6 +350,15 @@ end
 function PromptsManager:showResetMenusDialog()
     local self_ref = self
     local dialog
+    local function panelRow(id, text)
+        return {{ text = text, callback = function()
+            UIManager:close(dialog)
+            UIManager:show(ConfirmBox:new{
+                text = require("koassistant.ui.panel_editor").resetText(id),
+                ok_callback = function() self_ref.plugin:resetPanel(id) end,
+            })
+        end }}
+    end
     dialog = ButtonDialog:new{
         title = _("Reset Action Menus"),
         buttons = {
@@ -383,16 +392,6 @@ function PromptsManager:showResetMenusDialog()
                     end,
                 })
             end }},
-            {{ text = _("Reset Quick Actions"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset Quick Actions panel to defaults?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetQuickActions()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
             {{ text = _("Reset File Browser Actions"), callback = function()
                 UIManager:close(dialog)
                 UIManager:show(ConfirmBox:new{
@@ -403,26 +402,8 @@ function PromptsManager:showResetMenusDialog()
                     end,
                 })
             end }},
-            {{ text = _("Reset QA Utilities"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset QA panel utilities to defaults?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetQaUtilities()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
-            {{ text = _("Reset QS Panel Items"), callback = function()
-                UIManager:close(dialog)
-                UIManager:show(ConfirmBox:new{
-                    text = _("Reset QS panel items to defaults?"),
-                    ok_callback = function()
-                        self_ref.plugin:resetQsItems()
-                        self_ref:refreshMenu()
-                    end,
-                })
-            end }},
+            panelRow("quick_settings", _("Reset Quick Settings")),
+            panelRow("quick_actions", _("Reset Quick Actions")),
             {{ text = _("Reset Input Dialog Actions"), callback = function()
                 UIManager:close(dialog)
                 UIManager:show(ConfirmBox:new{
@@ -439,8 +420,6 @@ function PromptsManager:showResetMenusDialog()
                     text = _("Reset ALL action menu configurations?\n\nThis resets ordering and selection in all menus back to defaults.\n\nYour actions (custom and built-in) are preserved."),
                     ok_callback = function()
                         self_ref.plugin:resetActionMenus()
-                        self_ref.plugin:resetQaUtilities()
-                        self_ref.plugin:resetQsItems()
                         self_ref:refreshMenu()
                     end,
                 })
@@ -607,18 +586,16 @@ function PromptsManager:_makeNavButton(text, from_field, show_fn, hands_on)
 end
 
 -- Full nav loop for the ordering managers' hamburgers (A7b): every manager
--- lists ALL the others, skipping itself via from_field — the QS/QA panel
--- managers used to be islands that only linked each other. Input Dialog
--- Actions joined the carousel in the A9 follow-up 2026-08-17 (maintainer:
--- it was gear-only): the row opens a small context chooser since the
--- managers themselves need a context argument.
+-- lists ALL the others, skipping itself via from_field. The row Input Dialog
+-- Actions opens a small context chooser since the managers themselves need a
+-- context argument.
 function PromptsManager:_managerNavButtons(from)
     local self_ref = self
     -- Grouped by surface family (maintainer picks 2026-08-13): the action
     -- library | reader popups | our own windows (what the input window offers,
-    -- its toolbar, the buttons under an answer) | the panels (QA Panel Actions
-    -- IS the QA panel's action list, so it sits beside its utilities) | file
-    -- browser. The empty {} rows render as ButtonTable's double-rule group
+    -- its toolbar, the buttons under an answer) | the page with all panels
+    -- (koassistant/ui/panel_editor.lua, whose sorting list is one of these too)
+    -- | file browser. The empty {} rows render as ButtonTable's double-rule group
     -- breaks; " →" marks navigate-away rows. The CURRENT manager stays in its
     -- place, greyed and without the arrow — every hamburger shows the
     -- identical carousel, so row positions are memorizable. A trailing {}
@@ -633,9 +610,7 @@ function PromptsManager:_managerNavButtons(from)
         { group = 3, field = "toolbar_buttons_menu", label = _("Toolbar Buttons"), hands_on = true,
           show = function(leave) self_ref:showToolbarButtonsManager(leave) end },
         { group = 3, label = _("Window Buttons"), choose = function() self_ref:showWindowButtonsChooser({ anchor_field = from }) end },
-        { group = 4, field = "quick_actions_menu", label = _("QA Panel Actions"), show = function() self_ref:showQuickActionsManager() end },
-        { group = 4, field = "qa_utilities_menu", label = _("QA Panel Utilities"), show = function() self_ref:showQaUtilitiesManager() end },
-        { group = 4, field = "qs_items_menu", label = _("QS Panel Items"), show = function() self_ref:showQsItemsManager() end },
+        { group = 4, field = "panels_page", label = _("Panels"), show = function() self_ref.plugin:showPanels() end },
         { group = 5, field = "file_browser_menu", label = _("File Browser Items"), show = function() self_ref:showFileBrowserActionsManager() end },
     }
     local buttons = {}
@@ -1021,382 +996,12 @@ function PromptsManager:showSelectionMenuManager()
     UIManager:show(self.selection_menu_manager)
 end
 
--- ============================================================
--- Quick Actions Panel Manager
--- ============================================================
-
-function PromptsManager:_buildQuickActionsItems(bold_id)
-    local features = self.plugin.settings:readSetting("features") or {}
-    local marks = ActionService.listIndicatorOpts(self.plugin, features)
-    local all_actions = self.plugin.action_service:getAllBookActionsWithQuickActionsState()
-    local quick_count = 0
-    local menu_items = {}
-
-    table.insert(menu_items, {
-        text = _("✓ = in panel | Tap = toggle | Hold = move | ☰ = navigate"),
-        dim = true,
-        callback = function() end,
-    })
-
-    for _idx, item in ipairs(all_actions) do
-        local action = item.action
-        if item.in_quick_actions then quick_count = quick_count + 1 end
-        local prefix = item.in_quick_actions and "✓ " or "  "
-        local position = item.in_quick_actions and string.format("[%d] ", item.quick_actions_position) or ""
-        local source_indicator = ""
-        if action.source == "ui" then source_indicator = " ★"
-        elseif action.source == "config" then source_indicator = " ◆" end
-
-        table.insert(menu_items, {
-            text = prefix .. position .. ActionService.getActionDisplayText(action, features, marks) .. source_indicator .. dynamicSuffix(action),
-            action = action,
-            in_quick_actions = item.in_quick_actions,
-            quick_actions_position = item.quick_actions_position,
-            bold = (item.in_quick_actions and action.id == bold_id),
-            callback = function()
-                self.plugin.action_service:toggleQuickAction(action.id)
-                UIManager:nextTick(function() self:_refreshQuickActionsMenu() end)
-            end,
-        })
-    end
-    return menu_items, quick_count
-end
-
-function PromptsManager:_refreshQuickActionsMenu(bold_id)
-    if not self.quick_actions_menu then return end
-    local menu_items, quick_count = self:_buildQuickActionsItems(bold_id)
-    self.quick_actions_menu:switchItemTable(
-        T(_("QA Panel Actions (%1 enabled)"), quick_count), menu_items, -1)
-end
-
-function PromptsManager:showQuickActionsManager(on_close_callback)
-    if not self.plugin.action_service then
-        UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
-        return
-    end
-
-    local all_actions = self.plugin.action_service:getAllBookActionsWithQuickActionsState()
-    if #all_actions == 0 then
-        UIManager:show(InfoMessage:new{ text = _("No book actions available.") })
-        return
-    end
-
-    local menu_items, quick_count = self:_buildQuickActionsItems()
-    local self_ref = self
-    self.quick_actions_menu = Menu:new{
-        title = T(_("QA Panel Actions (%1 enabled)"), quick_count),
-        title_bar_left_icon = "appbar.menu",
-        onLeftButtonTap = function()
-            local from = "quick_actions_menu"
-            local buttons = self_ref:_managerNavButtons(from)
-            table.insert(buttons,
-                {{ text = _("Reset to defaults"), align = "left", callback = function()
-                    self_ref:_confirmAndReset(
-                        _("Reset Quick Actions panel?\n\nThis restores the default actions shown in the Quick Actions menu.\n\nYour actions (custom and built-in) are preserved."),
-                        function() self_ref.plugin:resetQuickActions() end,
-                        from, function() self_ref:showQuickActionsManager(on_close_callback) end)
-                end }})
-            self_ref:_showAnchoredMenu(self_ref.quick_actions_menu, buttons)
-        end,
-        item_table = menu_items,
-        onScreenResize = FullPage.onScreenResize,
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        onMenuHold = function(_menu_widget, menu_item)
-            if menu_item and menu_item.action then
-                if menu_item.in_quick_actions then
-                    self_ref:_refreshQuickActionsMenu(menu_item.action.id)
-                    local move_fn = function(id, dir) self_ref.plugin.action_service:moveQuickAction(id, dir) end
-                    local function find_pos(target_id)
-                        local all = self_ref.plugin.action_service:getAllBookActionsWithQuickActionsState()
-                        local total, pos = 0, nil
-                        for _i, a in ipairs(all) do
-                            if a.in_quick_actions then
-                                total = total + 1
-                                if a.action.id == target_id then pos = a.quick_actions_position end
-                            end
-                        end
-                        return pos, total
-                    end
-                    local function reshow(moved_id)
-                        self_ref:_refreshQuickActionsMenu(moved_id)
-                        local pos, total = find_pos(moved_id)
-                        if pos then
-                            self_ref:showOrderItemOptions(moved_id, pos, total,
-                                move_fn, reshow, function() self_ref:_refreshQuickActionsMenu() end)
-                        end
-                    end
-                    local pos, total = find_pos(menu_item.action.id)
-                    if pos then
-                        self_ref:showOrderItemOptions(menu_item.action.id, pos, total,
-                            move_fn, reshow, function() self_ref:_refreshQuickActionsMenu() end)
-                    end
-                else
-                    UIManager:show(InfoMessage:new{
-                        text = string.format("%s\n\nSource: %s\n\nTap to add to Quick Actions panel.",
-                            menu_item.action.text or menu_item.action.id,
-                            menu_item.action.source or "builtin"),
-                        timeout = 3,
-                    })
-                end
-            end
-        end,
-        close_callback = on_close_callback,
-    }
-    self.quick_actions_menu.onMenuSelect = _sortingMenuOnSelect
-    UIManager:show(self.quick_actions_menu)
-end
-
--- ============================================================
--- QA Utilities Manager
--- ============================================================
-
-function PromptsManager:_buildQaUtilitiesItems(bold_id)
-    local features = self.plugin.settings:readSetting("features") or {}
-    local order = self.plugin.action_service:getQaUtilitiesOrder()
-    local enabled_count = 0
-    local menu_items = {}
-
-    table.insert(menu_items, {
-        text = _("✓ = visible | Tap = toggle | Hold = move | ☰ = navigate"),
-        dim = true,
-        callback = function() end,
-    })
-
-    for pos, util_id in ipairs(order) do
-        local enabled = features["qa_show_" .. util_id]
-        if enabled == nil then
-            for _i, u in ipairs(Constants.QUICK_ACTION_UTILITIES) do
-                if u.id == util_id then enabled = u.default; break end
-            end
-        end
-        if enabled then enabled_count = enabled_count + 1 end
-
-        local prefix = enabled and "✓ " or "  "
-        local position = string.format("[%d] ", pos)
-        local display_text = Constants.getQuickActionUtilityText(util_id, _) or util_id
-
-        table.insert(menu_items, {
-            text = prefix .. position .. display_text,
-            util_id = util_id,
-            position = pos,
-            enabled = enabled,
-            bold = (util_id == bold_id),
-            callback = function()
-                local f = self.plugin.settings:readSetting("features") or {}
-                f["qa_show_" .. util_id] = not enabled
-                self.plugin.settings:saveSetting("features", f)
-                self.plugin.settings:flush()
-                UIManager:nextTick(function() self:_refreshQaUtilitiesMenu() end)
-            end,
-        })
-    end
-    return menu_items, enabled_count
-end
-
-function PromptsManager:_refreshQaUtilitiesMenu(bold_id)
-    if not self.qa_utilities_menu then return end
-    local menu_items, enabled_count = self:_buildQaUtilitiesItems(bold_id)
-    self.qa_utilities_menu:switchItemTable(
-        T(_("QA Panel Utilities (%1 visible)"), enabled_count), menu_items, -1)
-end
-
-function PromptsManager:showQaUtilitiesManager(restore_page, on_close_callback)
-    if not self.plugin.action_service then
-        UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
-        return
-    end
-
-    local menu_items, enabled_count = self:_buildQaUtilitiesItems()
-    local self_ref = self
-    self.qa_utilities_menu = Menu:new{
-        title = T(_("QA Panel Utilities (%1 visible)"), enabled_count),
-        title_bar_left_icon = "appbar.menu",
-        onLeftButtonTap = function()
-            local from = "qa_utilities_menu"
-            local buttons = self_ref:_managerNavButtons(from)
-            table.insert(buttons,
-                {{ text = _("Reset to defaults"), align = "left", callback = function()
-                    self_ref:_confirmAndReset(
-                        _("Reset QA panel utilities to defaults?\n\nThis restores the default order and visibility of utility buttons."),
-                        function() self_ref.plugin:resetQaUtilities() end,
-                        from, function() self_ref:showQaUtilitiesManager(nil, on_close_callback) end)
-                end }})
-            self_ref:_showAnchoredMenu(self_ref.qa_utilities_menu, buttons)
-        end,
-        item_table = menu_items,
-        onScreenResize = FullPage.onScreenResize,
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        onMenuHold = function(_menu_widget, menu_item)
-            if menu_item and menu_item.util_id then
-                self_ref:_refreshQaUtilitiesMenu(menu_item.util_id)
-                local move_fn = function(id, dir) self_ref.plugin.action_service:moveQaUtility(id, dir) end
-                local function reshow(moved_id)
-                    self_ref:_refreshQaUtilitiesMenu(moved_id)
-                    local new_order = self_ref.plugin.action_service:getQaUtilitiesOrder()
-                    for i, id in ipairs(new_order) do
-                        if id == moved_id then
-                            self_ref:showOrderItemOptions(moved_id, i, #new_order,
-                                move_fn, reshow, function() self_ref:_refreshQaUtilitiesMenu() end)
-                            break
-                        end
-                    end
-                end
-                local cur_order = self_ref.plugin.action_service:getQaUtilitiesOrder()
-                self_ref:showOrderItemOptions(
-                    menu_item.util_id, menu_item.position, #cur_order,
-                    move_fn, reshow, function() self_ref:_refreshQaUtilitiesMenu() end)
-            end
-        end,
-        close_callback = on_close_callback,
-    }
-    self.qa_utilities_menu.onMenuSelect = _sortingMenuOnSelect
-    UIManager:show(self.qa_utilities_menu)
-    if restore_page and restore_page > 1 then
-        self.qa_utilities_menu:onGotoPage(restore_page)
-    end
-end
-
--- ============================================================
--- QS Items Manager
--- ============================================================
-
--- Build the item table for QS Items Manager.
--- bold_id: optional item_id to render bold (currently being moved).
-function PromptsManager:_buildQsMenuItems(bold_id)
-    local features = self.plugin.settings:readSetting("features") or {}
-    local order = self.plugin.action_service:getQsItemsOrder()
-
-    local enabled_count = 0
-    local menu_items = {}
-
-    -- Help text item
-    table.insert(menu_items, {
-        text = _("✓ = visible | Tap = toggle | Hold = move | ☰ = navigate"),
-        dim = true,
-        callback = function() end,
-    })
-
-    for pos, item_id in ipairs(order) do
-        local enabled = features["qs_show_" .. item_id]
-        if enabled == nil then enabled = true end
-        if enabled then enabled_count = enabled_count + 1 end
-
-        local prefix = enabled and "✓ " or "  "
-        local position = string.format("[%d] ", pos)
-        local display_text = Constants.getQsItemText(item_id, _)
-        local dynamic = Constants.QS_DYNAMIC_ITEMS[item_id]
-        if dynamic then
-            display_text = display_text .. " " .. _("(dynamic)")
-        end
-
-        table.insert(menu_items, {
-            text = prefix .. position .. display_text,
-            item_id = item_id,
-            position = pos,
-            enabled = enabled,
-            bold = (item_id == bold_id),
-            callback = function()
-                -- Toggle visibility
-                local f = self.plugin.settings:readSetting("features") or {}
-                f["qs_show_" .. item_id] = not enabled
-                self.plugin.settings:saveSetting("features", f)
-                self.plugin.settings:flush()
-                -- Defer: switchItemTable from within a MenuItem tap handler
-                -- destroys the MenuItem while it's still processing the event.
-                UIManager:nextTick(function()
-                    self:_refreshQsItemsMenu()
-                end)
-            end,
-        })
-    end
-
-    return menu_items, enabled_count
-end
-
--- Refresh the QS Items menu in-place (no close/reopen).
--- bold_id: optional item_id to render bold.
-function PromptsManager:_refreshQsItemsMenu(bold_id)
-    if not self.qs_items_menu then return end
-    local menu_items, enabled_count = self:_buildQsMenuItems(bold_id)
-    -- itemnumber=-1 preserves current page (bypasses page-setting logic)
-    self.qs_items_menu:switchItemTable(
-        T(_("QS Panel Items (%1 visible)"), enabled_count),
-        menu_items, -1)
-end
-
-function PromptsManager:showQsItemsManager(restore_page, on_close_callback)
-    if not self.plugin.action_service then
-        UIManager:show(InfoMessage:new{
-            text = _("Action service not available."),
-        })
-        return
-    end
-
-    local menu_items, enabled_count = self:_buildQsMenuItems()
-
-    local self_ref = self
-    self.qs_items_menu = Menu:new{
-        title = T(_("QS Panel Items (%1 visible)"), enabled_count),
-        title_bar_left_icon = "appbar.menu",
-        onLeftButtonTap = function()
-            local from = "qs_items_menu"
-            local buttons = self_ref:_managerNavButtons(from)
-            table.insert(buttons,
-                {{ text = _("Reset to defaults"), align = "left", callback = function()
-                    self_ref:_confirmAndReset(
-                        _("Reset QS panel items to defaults?\n\nThis restores the default order and visibility of Quick Settings items."),
-                        function() self_ref.plugin:resetQsItems() end,
-                        from, function() self_ref:showQsItemsManager(nil, on_close_callback) end)
-                end }})
-            self_ref:_showAnchoredMenu(self_ref.qs_items_menu, buttons)
-        end,
-        item_table = menu_items,
-        onScreenResize = FullPage.onScreenResize,
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        onMenuHold = function(_menu_widget, menu_item)
-            if menu_item and menu_item.item_id then
-                -- Bold the held item immediately
-                self_ref:_refreshQsItemsMenu(menu_item.item_id)
-                local current_order = self_ref.plugin.action_service:getQsItemsOrder()
-                local move_fn = function(id, direction) self_ref.plugin.action_service:moveQsItem(id, direction) end
-                local function reshow(moved_id)
-                    self_ref:_refreshQsItemsMenu(moved_id)
-                    local new_order = self_ref.plugin.action_service:getQsItemsOrder()
-                    for i, id in ipairs(new_order) do
-                        if id == moved_id then
-                            self_ref:showOrderItemOptions(moved_id, i, #new_order,
-                                move_fn, reshow, function() self_ref:_refreshQsItemsMenu() end)
-                            break
-                        end
-                    end
-                end
-                local dismiss_fn = function() self_ref:_refreshQsItemsMenu() end
-                self_ref:showOrderItemOptions(
-                    menu_item.item_id, menu_item.position, #current_order,
-                    move_fn, reshow, dismiss_fn)
-            end
-        end,
-        close_callback = on_close_callback,
-    }
-    self.qs_items_menu.onMenuSelect = _sortingMenuOnSelect
-    UIManager:show(self.qs_items_menu)
-    if restore_page and restore_page > 1 then
-        self.qs_items_menu:onGotoPage(restore_page)
-    end
-end
-
 -- Shared hold options for ordered items — persistent ↑/↓ arrows.
 -- No title, shrinks to fit. Tap outside to dismiss (calls dismiss_fn).
 -- reshow_fn(item_id): refreshes parent menu in-place and re-shows this dialog.
 -- dismiss_fn: called when user taps outside to close (e.g. unbold item).
--- extra: a manager's own rows under the arrows ({ { text, callback } }; a
--- tap closes this dialog, then runs the row), e.g. the Anki columns' Rename.
+-- extra: a manager's own rows under the arrows ({ { text, callback, enabled } };
+-- a tap closes this dialog, then runs the row), e.g. the Anki columns' Rename.
 function PromptsManager:showOrderItemOptions(item_id, index, total, move_fn, reshow_fn, dismiss_fn, extra)
     if total <= 1 then return end
 
@@ -1425,6 +1030,7 @@ function PromptsManager:showOrderItemOptions(item_id, index, total, move_fn, res
     for _idx, row in ipairs(extra or {}) do
         buttons[#buttons + 1] = { {
             text = row.text,
+            enabled = row.enabled,
             callback = function()
                 UIManager:close(self.order_options_dialog)
                 row.callback()
@@ -1637,7 +1243,9 @@ end
 --   field        where the open list is kept on this manager (self[field])
 --   title(n)     the list's title with n buttons ticked
 --   help, foot   the grey first and last line (a string, or a function for
---                words that follow one of the list's own dials)
+--                words that follow one of the list's own dials); a list can go
+--                without the last one
+--   top          { { text, callback }, ... }: rows of its own above the buttons
 --   all()        every id the list can hold: the order of the unticked ones
 --   ids()        the ticked ids in their order
 --   save(ids)    stores them
@@ -1646,7 +1254,7 @@ end
 --   tail         { [id] = true }: the buttons that close the list as shipped
 --                (More…, Close); a newly ticked button goes before them
 --   reset_text   the question before Reset to defaults
---   reset()      stores the list as shipped
+--   reset()      stores the list as shipped (nil: it has no such row)
 --   dials()      the list's own settings, as rows under the buttons:
 --                { { text = ..., hint = ..., callback = function() end } };
 --                a tap runs the callback, then the list is drawn again
@@ -1672,9 +1280,20 @@ local function buttonListToggled(ids, id, tail)
     return out
 end
 
--- Those ids with one moved a place up or down
-local function buttonListMoved(ids, id, direction)
+-- Those ids with one moved a place up or down, to the top, or to the end (its
+-- last, or the last before the buttons that close the list)
+local function buttonListMoved(ids, id, direction, tail)
     local out = {}
+    if direction == "top" then
+        out[1] = id
+        for _idx, v in ipairs(ids) do
+            if v ~= id then out[#out + 1] = v end
+        end
+        return out
+    end
+    if direction == "end" and ids[#ids] ~= id then
+        return buttonListToggled(buttonListToggled(ids, id), id, tail)
+    end
     for i, v in ipairs(ids) do out[i] = v end
     for i, v in ipairs(out) do
         if v == id then
@@ -1701,6 +1320,9 @@ function PromptsManager:_buildButtonListItems(spec, bold_id)
         dim = true,
         callback = function() end,
     } }
+    for _idx, row in ipairs(spec.top or {}) do
+        table.insert(menu_items, { text = row.text, bold = true, callback = row.callback })
+    end
     local function line(id)
         local name, holds = spec.words(id)
         table.insert(menu_items, {
@@ -1738,18 +1360,25 @@ function PromptsManager:_buildButtonListItems(spec, bold_id)
             end,
         })
     end
-    table.insert(menu_items, {
-        text = buttonListWords(spec.foot),
-        dim = true,
-        callback = function() end,
-    })
+    if spec.foot then
+        table.insert(menu_items, {
+            text = buttonListWords(spec.foot),
+            dim = true,
+            callback = function() end,
+        })
+    end
     return menu_items, #ids
 end
 
+-- The list again, on the page it is on, or on the one of the row that moves
 function PromptsManager:_refreshButtonList(spec, bold_id)
     if not self[spec.field] then return end
     local menu_items, ticked = self:_buildButtonListItems(spec, bold_id)
-    self[spec.field]:switchItemTable(spec.title(ticked), menu_items, -1)
+    local at = -1
+    for i, item in ipairs(menu_items) do
+        if bold_id and item.button_id == bold_id then at = i end
+    end
+    self[spec.field]:switchItemTable(spec.title(ticked), menu_items, at)
 end
 
 function PromptsManager:showButtonListManager(spec, on_close_callback)
@@ -1760,10 +1389,14 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local rows = spec.carousel and self_ref:_managerNavButtons(spec.field) or {}
-            table.insert(rows, {{ text = _("Reset to defaults"), align = "left", callback = function()
-                self_ref:_confirmAndReset(spec.reset_text, spec.reset, spec.field,
-                    function() self_ref:showButtonListManager(spec, on_close_callback) end)
-            end }})
+            if spec.reset then
+                table.insert(rows, {{ text = _("Reset to defaults"), align = "left", callback = function()
+                    self_ref:_confirmAndReset(spec.reset_text, spec.reset, spec.field,
+                        function() self_ref:showButtonListManager(spec, on_close_callback) end)
+                end }})
+            elseif rows[#rows] and #rows[#rows] == 0 then
+                rows[#rows] = nil
+            end
             self_ref:_showAnchoredMenu(self_ref[spec.field], rows)
         end,
         item_table = menu_items,
@@ -1778,12 +1411,25 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
                 local ids = spec.ids()
                 for i, v in ipairs(ids) do
                     if v == id then
-                        self_ref:showOrderItemOptions(id, i, #ids, function(moved, direction)
-                            spec.save(buttonListMoved(spec.ids(), moved, direction))
-                        end, function(moved_id)
+                        local function move(moved, direction)
+                            spec.save(buttonListMoved(spec.ids(), moved, direction, spec.tail))
+                        end
+                        local function again(moved_id)
                             self_ref:_refreshButtonList(spec, moved_id)
                             options(moved_id)
-                        end, function() self_ref:_refreshButtonList(spec) end)
+                        end
+                        local function jump(text, direction, enabled)
+                            return { text = text, enabled = enabled, callback = function()
+                                move(id, direction)
+                                again(id)
+                            end }
+                        end
+                        self_ref:showOrderItemOptions(id, i, #ids, move, again,
+                            function() self_ref:_refreshButtonList(spec) end, {
+                                jump(_("To the Top"), "top", i > 1),
+                                jump(_("To the End"), "end",
+                                    buttonListMoved(ids, id, "end", spec.tail)[i] ~= id),
+                            })
                         break
                     end
                 end

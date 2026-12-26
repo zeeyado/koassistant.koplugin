@@ -211,7 +211,9 @@ RunOptions.list = function() return {} end
 local ROW = "Open the X-Ray popup…"
 local function hold(p, action, opts)
     ui.stack = {}
-    p.action_service = { isInQuickActions = function() return true end, getAction = function() return ACTION end }
+    p.action_service = { settings = p.settings, getAction = function() return ACTION end }
+    -- (the action's tile on a panel)
+    opts.surface, opts.ctx = "panel", { panel = "quick_actions", tile = "action:" .. action.id }
     ActionHold.show(p, action, opts)
     return ui:top()
 end
@@ -221,7 +223,7 @@ TestRunner:test("where a tap opens the X-Ray, the long press has the popup, abov
     local ran = {}
     local function run(variant, label, popup) ran[#ran + 1] = { variant = variant, label = label, popup = popup } end
     local p = plugin({ xray_button_opens = "xray" })
-    local menu = hold(p, ACTION, { surface = "quick_actions", run = run })
+    local menu = hold(p, ACTION, { run = run })
     TestRunner:assertTrue(ui:has(ROW, menu), table.concat(ui:texts(menu), " | "))
     local at, line
     for i, row in ipairs(menu.buttons) do
@@ -239,12 +241,12 @@ end)
 TestRunner:test("no such row where a tap has the popup already, nor on another action or a surface that runs nothing", function()
     local function run() end
     entry = xray()
-    TestRunner:assertTrue(not ui:has(ROW, hold(plugin({ xray_button_opens = "popup" }), ACTION, { surface = "quick_actions", run = run })))
+    TestRunner:assertTrue(not ui:has(ROW, hold(plugin({ xray_button_opens = "popup" }), ACTION, { run = run })))
     local p = plugin({ xray_button_opens = "xray" })
-    TestRunner:assertTrue(not ui:has(ROW, hold(p, ACTION, { surface = "quick_actions" })))
-    TestRunner:assertTrue(not ui:has(ROW, hold(p, { id = "recap", text = "Recap" }, { surface = "quick_actions", run = run })))
+    TestRunner:assertTrue(not ui:has(ROW, hold(p, ACTION, {})))
+    TestRunner:assertTrue(not ui:has(ROW, hold(p, { id = "recap", text = "Recap" }, { run = run })))
     entry = nil
-    TestRunner:assertTrue(not ui:has(ROW, hold(p, ACTION, { surface = "quick_actions", run = run })),
+    TestRunner:assertTrue(not ui:has(ROW, hold(p, ACTION, { run = run })),
         "a book with no X-Ray: a tap opens the popup")
 end)
 
@@ -254,7 +256,7 @@ TestRunner:test("the long press leads to the X-Ray's settings, and they come bac
         local p = plugin(features)
         local asked
         p.showFeaturePanel = function(_self, screen, opts) asked = { screen = screen, opts = opts } end
-        local menu = hold(p, ACTION, { surface = "quick_actions", run = function() end })
+        local menu = hold(p, ACTION, { run = function() end })
         TestRunner:assertTrue(ui:has("X-Ray Settings…", menu), table.concat(ui:texts(menu), " | "))
         local at, line
         for i, row in ipairs(menu.buttons) do
@@ -271,7 +273,7 @@ TestRunner:test("the long press leads to the X-Ray's settings, and they come bac
     -- no other action's
     local p = plugin()
     p.showFeaturePanel = function() end
-    TestRunner:assertTrue(not ui:has("X-Ray Settings…", hold(p, { id = "recap", text = "Recap" }, { surface = "quick_actions" })))
+    TestRunner:assertTrue(not ui:has("X-Ray Settings…", hold(p, { id = "recap", text = "Recap" }, {})))
 end)
 
 -- ---------------------------------------------------------------- the doors
@@ -285,7 +287,7 @@ TestRunner:test("the two surfaces that run X-Ray hand the long press's popup on 
     local t = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/panel_tiles.lua", "r"))
     local tiles = t:read("*a")
     t:close()
-    TestRunner:assertTrue(tiles:find("plugin:executeBookLevelAction(action_id, variant, label, popup)", 1, true) ~= nil,
+    TestRunner:assertTrue(tiles:find("plugin:executeBookLevelAction(action.id, variant, label, popup)", 1, true) ~= nil,
         "an action's tile on a panel")
     TestRunner:assertTrue(main_src:find("popup and { popup = true, run_variant = run_variant } or rv_opts)", 1, true) ~= nil)
 end)
