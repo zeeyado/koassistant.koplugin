@@ -124,14 +124,16 @@ function T:runAll()
             "clear should empty the staging list")
     end)
 
-    self:test("skippedBy: artifact writers and the dictionary and translate family take none (D12)", function()
+    self:test("skippedBy: artifact writers, a dictionary action and the translate family take none (D12)", function()
         for _idx, flag in ipairs({ "use_response_caching", "cache_as_xray", "cache_as_analyze",
-                "cache_as_summary", "dictionary_view", "translate_view", "compact_view" }) do
+                "cache_as_summary", "dictionary_action", "translate_view" }) do
             self:assert(Attachments.skippedBy({ [flag] = true }), flag)
         end
         -- (a part of the book saved under a name of its own: B1003)
         self:assert(Attachments.skippedBy({ id = "counterarguments", _section_scope = { cache_key = "k" } }), "a saved part")
         self:assert(not Attachments.skippedBy({ id = "explain" }), "a plain action takes them")
+        self:assert(not Attachments.skippedBy({ id = "explain", compact_view = true, minimal_buttons = true }),
+            "in whatever window its answer opens (B687)")
         self:assert(not Attachments.skippedBy(nil), "no action (a freeform Send) takes them")
     end)
 

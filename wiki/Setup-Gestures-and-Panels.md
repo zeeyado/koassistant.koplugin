@@ -215,10 +215,10 @@ Now the same tap gives you Quick Settings in the file browser and Quick Actions 
 
 - **Panels:** Quick Settings, Quick Actions and the ones you made.
 - **Chats and Pages** and **Settings:** the ones that are always in KOReader's own list ([Available Gesture Actions](#available-gesture-actions)), and every other tile you gave a gesture.
-- **Actions:** those ticked for **Gestures** on their page, and those that have a gesture.
+- **Actions:** those that have a gesture, and those ticked for **KOReader's gesture list** on their page (**In menus**).
 - **No Longer There:** a gesture whose panel or action is gone, shown as "Something that no longer exists". Deleting an action or a panel of yours takes its gestures with it, so this is for the rest: after a reset, for instance.
 
-Tap a row for its window: a **Remove** row for each gesture it has, and **Add a gesture (reader)…** and **Add a gesture (file browser)…** for the places it works in, which open the gesture picker. **Gesture…** in a panel's gear and in the long press of a tile opens the same window. Changes apply at once while KOReader's gesture plugin is loaded; otherwise they take effect after a restart, and the page says so. The page's ☰ leads to **All Panels…**.
+Tap a row for its window: a **Remove** row for each gesture it has, and **Add a gesture (reader)…** and **Add a gesture (file browser)…** for the places it works in, which open the gesture picker. **Gesture…** in a panel's gear and in the long press of a tile, and **Gesture** on an action's page, open the same window. Changes apply at once while KOReader's gesture plugin is loaded; otherwise they take effect after a restart, and the page says so. The page's ☰ leads to **All Panels…**.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/shortcuts-screen.png" width="360" alt="The Gestures screen: the panels with their gestures, then the chats and pages"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -274,22 +274,18 @@ You can also give single things their own gestures for instant one-tap access (h
 
 **Any other tile** of a panel is in the list once it has a gesture ([A gesture for a tile](#a-gesture-for-a-tile)).
 
-**Actions:** any book or general action can be added ([Gestures for actions](#gestures-for-actions)). Book actions are reader only; general actions are available in both contexts. That includes artifact actions (X-Ray, Recap, Document Summary and others), utility actions and your own custom actions. **News Update** is in the gesture menu by default.
+**Actions:** any book or general action can be added ([Gestures for actions](#gestures-for-actions)). Book actions are reader only; general actions are available in both contexts. That includes artifact actions (X-Ray, Recap, Document Summary and others), utility actions and your own custom actions. **News Update** is in the list by default.
 
 ### Gestures for actions
 
 Any **book** or **general** action can have a gesture, built in or your own.
 
-**One that stands on a panel:** hold its tile, tap **Gesture…** and pick one. It works at once.
+- **On its page:** hold the action in **Settings → Actions & Prompts → Manage Actions**, or long-press its button and tap **Edit…**. Tap **Gesture**, then **Add a gesture (reader)…** or **Add a gesture (file browser)…**, and pick one ([The gesture picker](#the-gesture-picker)). The row then names the gesture; a tap on it takes the gesture away again or adds another.
+- **On a panel:** hold its tile and tap **Gesture…**, for the same window.
 
-**Any other:**
+A gesture works at once.
 
-1. Go to **Settings → Actions & Prompts → Manage Actions**.
-2. Hold a book or general action to open its page.
-3. Tap **In menus** and tick **Gestures**.
-4. Give it a gesture in **Settings → Gestures**, under **Actions** ([The Gestures screen](#the-gestures-screen)). It works at once.
-
-After a restart of KOReader a ticked action is in KOReader's own list too (KOReader's gear menu → Taps and gestures → Gesture manager), for a QuickMenu, a profile or a key.
+**In KOReader's own list:** a QuickMenu, a profile or a key picks from KOReader's list of what a gesture can do (KOReader's gear menu → Taps and gestures → Gesture manager). An action that has a gesture is in that list. For any other, tap **In menus** on its page, tick **KOReader's gesture list** and restart KOReader.
 
 Actions in KOReader's list show a `[gesture]` indicator in the Manage Actions list.
 
@@ -300,7 +296,7 @@ Actions in KOReader's list show a `[gesture]` indicator in the Manage Actions li
 
 **Why only book and general actions?** Highlight actions need selected text, so a gesture cannot start them.
 
-**Note:** a tick on an action's page needs a restart because KOReader's list is filled when it starts. To keep the ticked actions out of that list, turn off **Settings → Menus & Buttons → Register gesture actions** (also needs a restart). An action that has a gesture stays in it, or its gesture would do nothing. The panels, chats and pages listed above are not affected by this switch.
+**Note:** the tick needs a restart because KOReader's list is filled when it starts. To keep the ticked actions out of that list, turn off **Settings → Menus & Buttons → Register gesture actions** (also needs a restart). An action that has a gesture stays in it, or its gesture would do nothing. The panels, chats and pages listed above are not affected by this switch.
 
 ## Bypass Modes
 

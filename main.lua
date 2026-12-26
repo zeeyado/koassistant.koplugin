@@ -1526,6 +1526,15 @@ function AskGPT:initSettings()
       needs_save = true
     end
 
+    -- A dictionary action got a mark of its own (B687), where the window its
+    -- answer opens in had been one: here, since the two lists it is kept in
+    -- are out of that module's reach.
+    if not features._dictionary_action_migrated then
+      features._dictionary_action_migrated = true
+      ActionService.adoptDictionaryActions(self.settings)
+      needs_save = true
+    end
+
     -- Kimi regional split (2026-08-14): the schema default is "international",
     -- but every PRE-SPLIT kimi key was minted on the China platform our docs
     -- pointed at, and Moonshot keys are region-locked. One-time here, not in
@@ -7301,11 +7310,6 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
       -- Store selection_data for "Save to Note" feature (word position only)
       dict_config.features.selection_data = selection_data
 
-      -- Skip auto-save for dictionary if setting is enabled (default: true)
-      if features.dictionary_disable_auto_save ~= false then
-        dict_config.features.storage_key = "__SKIP__"
-      end
-
       -- Apply view mode from action definition (respects user overrides)
       if action.compact_view then
         dict_config.features.compact_view = true
@@ -7316,11 +7320,6 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
         dict_config.features.dictionary_view = true
         dict_config.features.hide_highlighted_text = true
         dict_config.features.minimal_buttons = action.minimal_buttons ~= false
-      end
-
-      -- Check dictionary streaming setting
-      if features.dictionary_enable_streaming == false then
-        dict_config.features.enable_streaming = false
       end
 
       -- In popup mode, KOReader's dictionary already triggered WordLookedUp
@@ -21507,11 +21506,6 @@ function AskGPT:syncDictionaryBypass()
           -- A word selected in a window (set-or-clear): the popup's place
           dict_config.features._window_selection = lookup_place
 
-          -- Skip auto-save for dictionary if setting is enabled (default: true)
-          if features.dictionary_disable_auto_save ~= false then
-            dict_config.features.storage_key = "__SKIP__"
-          end
-
           -- Apply view mode from action definition (respects user overrides)
           if bypass_action.compact_view then
             dict_config.features.compact_view = true
@@ -21522,11 +21516,6 @@ function AskGPT:syncDictionaryBypass()
             dict_config.features.dictionary_view = true
             dict_config.features.hide_highlighted_text = true
             dict_config.features.minimal_buttons = bypass_action.minimal_buttons ~= false
-          end
-
-          -- Check dictionary streaming setting
-          if features.dictionary_enable_streaming == false then
-            dict_config.features.enable_streaming = false
           end
 
           -- (the word went to the Vocabulary builder above, while the

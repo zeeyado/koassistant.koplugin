@@ -194,11 +194,14 @@ TestRunner:test("the rows go by what an action works on, the same for a built-in
         w:reset()
         return w:open(which, "hold"):ids()
     end
-    same(rows("explain"), "on prompt menus window" .. how .. of_text .. " attach")
-    same(rows("Plain"), "on name description context prompt menus window" .. how .. of_text .. " attach")
+    same(rows("explain"), "on prompt menus window dictionary" .. how .. of_text .. " attach")
+    same(rows("Plain"), "on name description context prompt menus window dictionary" .. how .. of_text .. " attach")
     same(rows("Old Thinking"), rows("Plain"))
     -- a temperature only where the reader gave one; what is ticked shows wherever the action works
-    same(rows("Margin Notes"), "on name description context prompt menus window" .. how .. " temperature length" .. of_text .. " library habits attach")
+    same(rows("Margin Notes"), "on name description context prompt menus window dictionary" .. how .. " temperature length" .. of_text
+        .. " library habits attach")
+    -- (a translation is no word looked up: it has settings of its own)
+    same(rows("translate"), "on prompt menus window" .. how .. of_text .. " attach")
     -- a book's: its text where the book is open when it runs, or where it may be
     same(rows("Book Reads"), "on name description context prompt menus" .. how .. " may_use book_text highlights annotations notebook attach")
     same(rows("recap"), "on prompt menus" .. how .. " may_use book_text highlights annotations notebook attach")
@@ -489,14 +492,104 @@ end)
 TestRunner:test("What you attach: whether it goes along, and why not", function()
     local w = world()
     for _idx, case in ipairs({ { "explain", "goes along", "goes along with this action" },
-            { "recap", "stays out", "kept with the book" }, { "translate", "stays out", "a dictionary or translate window" },
-            { "news_update", "goes along", "goes along with this action" } }) do
+            { "recap", "stays out", "kept with the book" }, { "translate", "stays out", "opens in the translate window" },
+            { "dictionary", "stays out", "It is about one word" }, { "news_update", "goes along", "goes along with this action" } }) do
         w:open(case[1], "hold")
         same(w:value("attach"), case[2], case[1])
         same(w:value("attach") == "stays out", require("koassistant.request.attachments").skippedBy(w:action(case[1], "hold")), "as a request does")
         w:act("row:attach")
         TestRunner:assertTrue(w.said[#w.said]:find(case[3], 1, true) ~= nil, w.said[#w.said])
     end
+    -- (not the window: Explain in the small dictionary window takes what is attached)
+    w:open("explain"):go("row:window", "tap:Small dictionary window")
+    same(w:value("attach"), "goes along")
+end)
+
+-- ------------------------------------------------------------------ an action about a word (B687)
+TestRunner:test("Dictionary action: a tick that says once what follows, whatever window the answer opens in", function()
+    local w = world()
+    w:open("explain")
+    TestRunner:assertTrue(w:row("dictionary").tick == false, "Explain ships without it")
+    w:act("row:dictionary")
+    TestRunner:assertTrue(w:row("dictionary").tick)
+    same(storedOf(w, "highlight:explain"), "dictionary_action=true")
+    TestRunner:assertTrue(w.said[#w.said]:find("about one word", 1, true) ~= nil and w.said[#w.said]:find("Dictionary Settings", 1, true) ~= nil,
+        w.said[#w.said])
+    TestRunner:assertTrue(w.said[#w.said]:find("its answers are not saved as chats", 1, true) ~= nil, "as Dictionary Settings ship")
+    -- what follows shows on the page, and the window is as it was
+    same(w:value("window"), "Chat window")
+    says(w, "around", "as Dictionary Settings say", "in grey")
+    same(w:value("attach"), "stays out")
+    w:go("row:window", "tap:Dictionary window")
+    TestRunner:assertTrue(w:row("dictionary").tick, "another window changes nothing of it")
+    w:go("row:window", "tap:Chat window")
+    -- taken away again it leaves nothing, and nothing is said
+    local said = #w.said
+    w:act("row:dictionary")
+    same(table.concat(w:storedDiff(), "; ") .. " / " .. (#w.said - said), " / 0")
+    says(w, "around", "Your setting", "in grey")
+    -- one that ships with it can be without, and with it again
+    w:open("quick_define", "hold")
+    TestRunner:assertTrue(w:row("dictionary").tick)
+    w:act("row:dictionary")
+    same(storedOf(w, "highlight:quick_define"), "dictionary_action=false")
+    TestRunner:assertTrue(not w:action("quick_define", "hold").dictionary_action)
+    w:act("row:dictionary")
+    same(#w:storedDiff(), 0)
+    -- the reader's own, and the sentence about saving only where it is true
+    w.data.features.dictionary_disable_auto_save = false
+    w:open("Plain"):act("row:dictionary")
+    same(w.data.custom_actions[#w.data.custom_actions].dictionary_action, true)
+    TestRunner:assertTrue(w.said[#w.said]:find("saved as chats.", 1, true) ~= nil and w.said[#w.said]:find("not saved", 1, true) == nil, w.said[#w.said])
+end)
+
+TestRunner:test("a dictionary action's own words around it: Dictionary Settings', or always, or never", function()
+    local w = world()
+    w:open("explain"):go("row:dictionary", "row:around")
+    same(ui:top().title, "Text around the selection for Explain\n"
+        .. "Dictionary Settings: as much as Context Mode says there, with the word marked in it.")
+    same(w:rows(), "● As Dictionary Settings say (Sentence) | ○ Always | ○ Never | Dictionary Settings… | Cancel")
+    w:act("tap:Dictionary Settings…")
+    same(w.said[#w.said], "the panel of dictionary_settings opens")
+    same(#ui.stack, 1, "and the list is gone")
+    w:go("row:around", "tap:Never")
+    says(w, "around", "Never", "in black")
+    TestRunner:assertTrue(not w.Actions.takesWordContext(w:action("explain", "hold")), "no sentence of the word's in a request")
+    w:go("row:around", "tap:Always")
+    says(w, "around", "Always", "in black")
+    TestRunner:assertTrue(not w.Actions.takesWordContext(w:action("explain", "hold")), "the text around it, and not twice")
+    same(w.Actions.effectiveSurroundingContextMode(w:action("explain", "hold"), {}, "none"), "sentence")
+    w:go("row:around", "tap:As Dictionary Settings say")
+    same(storedOf(w, "highlight:explain"), "dictionary_action=true", "back to what the tick alone says")
+end)
+
+-- ------------------------------------------------------------------ its gesture (B501)
+TestRunner:test("Gesture: the one window for it, from the page; no row for what no gesture can run, or without a touch screen", function()
+    local w = world()
+    TestRunner:assertTrue(w:open("recap"):row("gesture") == nil, "(this machine has no touch screen)")
+    local GestureTargets = require("koassistant.ui.gesture_targets")
+    local shown, words = {}, nil
+    Walk.replace(GestureTargets, "offered", function() return true end)
+    Walk.replace(GestureTargets, "words", function() return words end)
+    Walk.replace(GestureTargets, "show", function(_plugin, target, back)
+        shown[#shown + 1] = target.id
+        words = "Swipe up (while reading)"
+        back()
+    end)
+    w:open("recap")
+    says(w, "gesture", "None", "in black")
+    w:act("row:gesture")
+    says(w, "gesture", "Swipe up (while reading)", "in black", "and the row says what it has now")
+    same(shown[1], "koassistant_action_book_recap", "under the name KOReader's list has it by")
+    w:open("news_update"):act("row:gesture")
+    same(shown[2], "koassistant_action_general_news_update")
+    -- a selected passage, or books that are picked first
+    for _idx, which in ipairs({ "explain", "compare_books", "Plain" }) do
+        TestRunner:assertTrue(w:open(which):row("gesture") == nil, which)
+    end
+    -- (one of two places has one where it can run)
+    TestRunner:assertTrue(w:open("Book Or Not"):row("gesture") ~= nil)
+    GestureTargets.offered = function() return false end
 end)
 
 -- ------------------------------------------------------------------ the menus
@@ -519,11 +612,11 @@ TestRunner:test("In menus: a tick counts at once, in the menu's own list; the ro
         w:open(which, "hold"):act("row:menus")
         return w:names()
     end
-    same(menus("recap"), "Book Chat/Action | Quick Settings | Quick Actions | Gestures (after a restart of KOReader) | Close", "its text needs the open book")
+    same(menus("recap"), "Book Chat/Action | Quick Settings | Quick Actions | KOReader's gesture list (after a restart) | Close", "its text needs the open book")
     same(menus("book_info"), "Book Chat/Action | Book Chat/Action, book not open | Quick Settings | Quick Actions | File browser | "
-        .. "Gestures (after a restart of KOReader) | Close")
+        .. "KOReader's gesture list (after a restart) | Close")
     same(menus("compare_books"), "Library Chat/Action | Close")
-    same(menus("news_update"), "General Chat/Action | Quick Settings | Quick Actions | Gestures (after a restart of KOReader) | Close")
+    same(menus("news_update"), "General Chat/Action | Quick Settings | Quick Actions | KOReader's gesture list (after a restart) | Close")
     same(menus("explain_in_context"), "Highlight menu | Dictionary popup | Selection menu | Chat/Action | Close", "no X-Ray entry has a text to search")
     same(menus("xray_lookup"), "Highlight menu | Dictionary popup | Chat/Action | X-Ray Chat | Close", "no request, so none of the selection menu")
 end)
@@ -683,7 +776,7 @@ end)
 TestRunner:test("a new place takes along whether the action is on, and its gesture", function()
     local w = world()
     local id = w:action("Book Reads").id
-    w:open("Book Reads"):go("row:menus", "tap:Gestures (after a restart of KOReader)", "tap:Close", "row:on", "row:context")
+    w:open("Book Reads"):go("row:menus", "tap:KOReader's gesture list (after a restart)", "tap:Close", "row:on", "row:context")
     same(w:picked(), "A book")
     w:act("tap:General chat")
     same(w:value("context"), "General chat")
@@ -693,7 +786,7 @@ TestRunner:test("a new place takes along whether the action is on, and its gestu
     for key, on in pairs(w.data.features.gesture_actions) do if on then gestures[#gestures + 1] = key end end
     same(table.concat(gestures, " "), "general:" .. id)
     w:act("row:on")
-    same(w:value("menus"), "Gestures", "and no other menu by itself")
+    same(w:value("menus"), "KOReader's gesture list", "and no other menu by itself")
     -- the places an action has already stand on the list, two of them as one row
     w:open("Two Worlds"):act("row:context")
     same(w:picked(), "Selected text or a general chat")
@@ -871,6 +964,70 @@ TestRunner:test("a new action: its name and what it works on in one box, its pro
     TestRunner:assertTrue(#ui.stack == 0 and #w.data.custom_actions == 6)
 end)
 
+TestRunner:test("New Action… from a menu's own list: it works on what that menu is for, and stands there at once", function()
+    local w = world()
+    local closed
+    local function make(place, ...)
+        w:reset()
+        closed = nil
+        ActionEditor.create(w.pm, { place = place, on_close = function() closed = true end })
+        w:go("type:Fresh", ...)
+        w:go("tap:Prompt →", "type:Say {highlighted_text}{title}.", "tap:Create")
+        same(w:page().title, "Fresh", place)
+        return w.data.custom_actions[#w.data.custom_actions]
+    end
+    for _idx, case in ipairs({
+        { "highlight", "highlight", "Highlight menu" }, { "selection", "highlight", "Selection menu" },
+        { "dictionary", "highlight", "Dictionary popup" }, { "input_highlight", "highlight", "Chat/Action" },
+        { "input_xray_chat", "highlight", "X-Ray Chat" }, { "input_book", "book", "Book Chat/Action" },
+        { "input_book_filebrowser", "book", "Book Chat/Action, book not open" }, { "file_browser", "book", "File browser" },
+        { "input_library", "library", "Library Chat/Action" }, { "general", "general", "General Chat/Action" },
+    }) do
+        local record = make(case[1])
+        same(record.context .. " / " .. w:value("menus"), case[2] .. " / " .. case[3], case[1])
+        same(record.dictionary_action, case[1] == "dictionary" or nil, case[1] .. ": about a word only from the dictionary popup's list")
+        same(closed, nil)
+        w:act("close")
+        same(closed, true, "the list it was made from is drawn again")
+    end
+    -- given something else to work on, it stands where that can stand, and is about no word
+    local record = make("dictionary", "tap:Works on: Selected text ▾", "tap:A book")
+    same(record.context .. " / " .. w:value("menus") .. " / " .. tostring(record.dictionary_action), "book / None / nil")
+end)
+
+TestRunner:test("New Action… stands in the ☰ of every list of actions, and the list shows the new one once its page is closed", function()
+    local w = world()
+    for _idx, case in ipairs({
+        { "highlight_menu_manager", function() w.pm:showHighlightMenuManager() end, "Highlight menu" },
+        { "selection_menu_manager", function() w.pm:showSelectionMenuManager() end, "Selection menu" },
+        { "dictionary_popup_menu", function() w.pm:showDictionaryPopupManager() end, "Dictionary popup" },
+        { "file_browser_menu", function() w.pm:showFileBrowserActionsManager() end, "File browser" },
+        { "input_actions_menu", function() w.pm:showInputActionsManager("highlight") end, "Chat/Action" },
+        { "input_actions_menu", function() w.pm:showInputActionsManager("xray_chat") end, "X-Ray Chat" },
+        { "input_actions_menu", function() w.pm:showInputActionsManager("book") end, "Book Chat/Action" },
+        { "input_actions_menu", function() w.pm:showInputActionsManager("book_filebrowser") end, "Book Chat/Action, book not open" },
+        { "input_actions_menu", function() w.pm:showInputActionsManager("library") end, "Library Chat/Action" },
+        { "input_actions_menu", function() w.pm:showInputActionsManager("general") end, "General Chat/Action" },
+    }) do
+        w:reset()
+        case[2]()
+        local list = w.pm[case[1]]
+        local function shows()
+            for _i, item in ipairs(list.item_table) do
+                if tostring(item.text):find("^✓ .*Fresh") then return true end
+            end
+            return false
+        end
+        list.onLeftButtonTap()
+        w:go("tap:New Action…", "type:Fresh", "tap:Prompt →", "type:Say {highlighted_text}{title}.", "tap:Create")
+        same(w:page().title .. " / " .. w:value("menus"), "Fresh / " .. case[3])
+        TestRunner:assertTrue(not shows(), case[3] .. ": (the list is under the page)")
+        w:act("close")
+        TestRunner:assertTrue(shows(), case[3] .. ": the list shows it")
+        TestRunner:assertTrue(ui:top() == list, case[3] .. ": and is on top again")
+    end
+end)
+
 -- ------------------------------------------------------------------ the page's own menu
 TestRunner:test("☰: Duplicate opens the copy's page in this one's place", function()
     local w = world()
@@ -940,21 +1097,20 @@ end)
 -- ------------------------------------------------------------------ one from custom_actions.lua
 TestRunner:test("an action from custom_actions.lua: its page shows it, changes what is not the file's, and offers a copy", function()
     local w = world()
-    local file = { { text = "From File", context = "highlight", prompt = "Say {highlighted_text}.", provider = "openai", id = "from_file" } }
-    local had_file = package.loaded["custom_actions"]
-    package.loaded["custom_actions"] = file
+    -- (a file of this test's own, never the reader's)
+    local path = os.tmpname()
+    local f = assert(io.open(path, "w"))
+    f:write('return { { text = "From File", context = "highlight", prompt = "Say {highlighted_text}.", provider = "openai", id = "from_file" } }')
+    f:close()
     local ok, err = pcall(function()
-        w:reset()
+        w.service.getCustomActionsPath = function() return path end
         w.service:loadActions()
-        local found
-        for _idx, a in ipairs(w.service:getAllPrompts("highlight", true)) do
-            if a.source == "config" then found = a end
-        end
-        if not found then return end  -- (this file is read from the plugin's folder alone)
+        local found = w.service:getAction("highlight", "config_from_file")
+        same((found or {}).source, "config", "the file is read")
         ActionEditor.open(w.pm, found)
         same(w:page().subtitle, "From custom_actions.lua, for selected text")
         same(w:value("model"), "<openai>: its default model")
-        for _idx, id in ipairs({ "model", "web", "quick", "highlights", "book_text" }) do
+        for _idx, id in ipairs({ "model", "web", "quick", "highlights", "book_text", "dictionary", "around" }) do
             w:act("row:" .. id)
             TestRunner:assertTrue(ui:top().text:find("is changed there. A copy of it can be changed here", 1, true) ~= nil, id)
             w:act("tap:Cancel")
@@ -965,7 +1121,7 @@ TestRunner:test("an action from custom_actions.lua: its page shows it, changes w
         w:go("tap:Minimal Popup first", "tap:Close", "row:web", "tap:Duplicate")
         same(w:page().subtitle, "Your own, for selected text")
     end)
-    package.loaded["custom_actions"] = had_file
+    os.remove(path)
     if not ok then error(err, 0) end
 end)
 
@@ -1011,7 +1167,7 @@ TestRunner:test("an action of two places: one row, off and on in both, the same 
     -- it can stand in the menus of both, and "Insert…" offers what both of them fill in
     w:act("row:menus")
     same(w:names(), "Book Chat/Action | Book Chat/Action, book not open | General Chat/Action | Quick Settings | Quick Actions | "
-        .. "File browser | Gestures (after a restart of KOReader) | Close")
+        .. "File browser | KOReader's gesture list (after a restart) | Close")
     w:go("tap:Close", "row:prompt", "tap:Insert...")
     local offered = w:rows()
     TestRunner:assertTrue(offered:find("{title}", 1, true) ~= nil and offered:find("{previous_results}", 1, true) ~= nil, offered)

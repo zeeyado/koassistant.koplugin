@@ -344,6 +344,38 @@ TestRunner:test("nil flag: ambient with structural skips", function()
         "local actions never build an AI request")
 end)
 
+-- A looked-up word's own channel (B687): the place in the prompt, or the mark of
+-- a dictionary action, whose prompt need not name it
+TestRunner:test("the text a word stands in: by the prompt's place or the action's mark, and a pick of the reader's above the mark", function()
+    local function takes(action)
+        action.id = "a"
+        local yes, after = Actions.takesWordContext(action)
+        local ambient = Actions.effectiveSurroundingContextMode(action, {}, "sentence")
+        return (yes and (after and "after the prompt" or "in its place") or "no") .. ", " .. (ambient or "none")
+    end
+    -- (the second word: what it gets of the text around the selection, never both)
+    TestRunner:assertEqual(takes({ prompt = "Define {highlighted_text}" }), "no, sentence")
+    TestRunner:assertEqual(takes({ prompt = "Define {highlighted_text}", dictionary_action = true }), "after the prompt, none")
+    TestRunner:assertEqual(takes({ prompt = "Define {highlighted_text}. {context_section}" }), "in its place, none")
+    TestRunner:assertEqual(takes({ prompt = "Define {highlighted_text}: {context}", dictionary_action = true }), "in its place, none")
+    TestRunner:assertEqual(takes({ prompt = "x", dictionary_action = true, use_surrounding_context = true }), "no, sentence", "Always")
+    TestRunner:assertEqual(takes({ prompt = "x", dictionary_action = true, use_surrounding_context = false }), "no, none", "Never")
+    TestRunner:assertEqual(takes({ prompt = "x {surrounding_context_section}", dictionary_action = true }), "no, sentence", "its prompt names the other")
+    -- neither window has a say in it
+    TestRunner:assertEqual(takes({ prompt = "x", dictionary_view = true }), "no, sentence")
+    TestRunner:assertEqual(takes({ prompt = "x", compact_view = true, minimal_buttons = true }), "no, sentence")
+    TestRunner:assertEqual(tostring(Actions.takesWordContext(nil)), "false")
+    -- the three that ship with it have the place in their prompts
+    for _idx, id in ipairs({ "quick_define", "dictionary", "dictionary_deep" }) do
+        local action = Actions.special[id]
+        TestRunner:assertEqual(action.dictionary_action, true, id)
+        TestRunner:assertEqual(select("#", Actions.takesWordContext(action)) == 1 and Actions.takesWordContext(action), true, id)
+    end
+    for id, action in pairs(Actions.highlight) do
+        TestRunner:assertNil(action.dictionary_action, id .. " is about no word")
+    end
+end)
+
 TestRunner:test("translate: gated on translate_use_context, never for full-page", function()
     local translate = { id = "translate", prompt = "Translate this to X: {highlighted_text}" }
     TestRunner:assertNil(Actions.effectiveSurroundingContextMode(translate, {}, "sentence"),
@@ -396,6 +428,28 @@ TestRunner:test("no placeholder (ambient): labeled section appended once", funct
     TestRunner:assertEqual(countOccurrences(result, "before >>>X<<< after"), 1, "context appears exactly once")
     TestRunner:assertEqual(result:find("Explain: X", 1, true) < result:find("before >>>X<<<", 1, true),
         true, "appended after the request")
+end)
+
+TestRunner:test("a dictionary action whose prompt names no text: the word's sentence after the prompt, by Dictionary Settings", function()
+    local function build(prompt, data)
+        data.highlighted_text = "derelict"
+        return MessageBuilder.build({ prompt = prompt, context = "highlight", data = data })
+    end
+    local own = { prompt = "What is {highlighted_text}?", dictionary_action = true }
+    local LABEL = "Word appears in this context: "
+    local result = build(own, { context = "the >>>derelict<<< ship", dictionary_context_mode = "sentence" })
+    TestRunner:assertContains(result, "What is derelict?\n\n" .. LABEL .. "the >>>derelict<<< ship")
+    TestRunner:assertEqual(countOccurrences(result, LABEL), 1, "once")
+    TestRunner:assertNotContains(result, Templates.SURROUNDING_CONTEXT_LABEL, "and not as text around a selection")
+    TestRunner:assertNotContains(build(own, { context = "the >>>derelict<<< ship", dictionary_context_mode = "none" }), LABEL, "Context Mode: none")
+    TestRunner:assertNotContains(build(own, { context = "" }), LABEL, "a word with no text around it")
+    -- in its place where the prompt has one, never both
+    result = build({ prompt = "{context_section}\n\nDefine {highlighted_text}.", dictionary_action = true },
+        { context = "the >>>derelict<<< ship" })
+    TestRunner:assertEqual(countOccurrences(result, LABEL), 1)
+    TestRunner:assertEqual(result:find(LABEL, 1, true) < result:find("Define derelict", 1, true), true, "where the prompt has it")
+    -- without the mark nothing of it goes, whatever is at hand
+    TestRunner:assertNotContains(build({ prompt = "What is {highlighted_text}?" }, { context = "the >>>derelict<<< ship" }), "the >>>derelict<<< ship")
 end)
 
 TestRunner:test("no surrounding_context data: placeholder resolves empty, nothing appended", function()

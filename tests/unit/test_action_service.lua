@@ -1656,6 +1656,132 @@ local function runGestureDismissTests()
     end)
 end
 
+-- What made an action a dictionary action was its window until v0.27; the once-only
+-- step gives it its mark, so that nothing of the reader's works differently (B687)
+local function runDictionaryActionTests()
+    print("\n--- The mark of a dictionary action, for what is there already (B687) ---")
+
+    -- what counted before the step, the reader's edits laid over the shipped action
+    local function was(edit, shipped)
+        local function flag(name)
+            if edit[name] ~= nil then return edit[name] end
+            return shipped[name]
+        end
+        return (flag("compact_view") or flag("dictionary_view")) and true or false
+    end
+
+    TestRunner:test("the reader's own actions: one that opens in a dictionary window gets it, any other does not", function()
+        local data = { custom_actions = {
+            { text = "Small", prompt = "a", compact_view = true, minimal_buttons = true },
+            { text = "Large", prompt = "a", dictionary_view = true },
+            { text = "Chat", prompt = "a" },
+            { text = "Translate", prompt = "a", translate_view = true },
+            { text = "Said so", prompt = "a", compact_view = true, dictionary_action = false },
+        } }
+        ActionService.adoptDictionaryActions(createMockSettings(data))
+        local out = {}
+        for i, action in ipairs(data.custom_actions) do out[i] = action.text .. "=" .. tostring(action.dictionary_action) end
+        TestRunner:assertEqual(table.concat(out, " "), "Small=true Large=true Chat=nil Translate=nil Said so=false")
+        local before = data.custom_actions
+        ActionService.adoptDictionaryActions(createMockSettings(data))
+        TestRunner:assertEqual(data.custom_actions, before, "a second time changes nothing")
+    end)
+
+    TestRunner:test("a built-in in a window the reader gave it: a dictionary action where it counted as one, none where it did not", function()
+        local ids, windows, tried = { "explain", "quick_define", "dictionary", "dictionary_deep", "eli5" }, {
+            { compact_view = true, minimal_buttons = true, dictionary_view = false },
+            { dictionary_view = true, compact_view = false },
+            { compact_view = false, dictionary_view = false },
+            { compact_view = false, dictionary_view = false, translate_view = true },
+            { compact_view = false },
+            { dictionary_view = true },
+        }, 0
+        for _i, id in ipairs(ids) do
+            local shipped = Actions.getById(id)
+            for w, window in ipairs(windows) do
+                local edit = { temperature = 0.4 }
+                for k, v in pairs(window) do edit[k] = v end
+                local data = { builtin_action_overrides = { ["highlight:" .. id] = edit } }
+                ActionService.adoptDictionaryActions(createMockSettings(data))
+                local now = edit.dictionary_action
+                if now == nil then now = shipped.dictionary_action == true end
+                TestRunner:assertEqual(now, was(window, shipped), id .. ", window " .. w)
+                TestRunner:assertTrue(edit.dictionary_action == nil or edit.dictionary_action ~= (shipped.dictionary_action == true),
+                    id .. ", window " .. w .. ": nothing is stored that only repeats what ships")
+                -- and the service answers the same
+                local action = createService(data):getAction("highlight", id)
+                TestRunner:assertEqual(action.dictionary_action == true, was(window, shipped), id .. " from the service")
+                tried = tried + 1
+            end
+        end
+        TestRunner:assertEqual(tried, 30)
+    end)
+
+    TestRunner:test("an edit that names no window is left alone, and so is an install without any", function()
+        local data = { builtin_action_overrides = { ["highlight:quick_define"] = { temperature = 0.2 }, ["highlight:gone"] = { compact_view = true } } }
+        ActionService.adoptDictionaryActions(createMockSettings(data))
+        TestRunner:assertNil(data.builtin_action_overrides["highlight:quick_define"].dictionary_action)
+        TestRunner:assertNil(data.custom_actions, "no list is made where there was none")
+        data = {}
+        ActionService.adoptDictionaryActions(createMockSettings(data))
+        TestRunner:assertNil(next(data), "nothing is written")
+    end)
+
+    TestRunner:test("custom_actions.lua is never written: an action of it in a dictionary window counts as one unless it says otherwise", function()
+        local path = os.tmpname()
+        local f = assert(io.open(path, "w"))
+        f:write('return {\n'
+            .. '  { text = "Old one", context = "highlight", prompt = "a", compact_view = true },\n'
+            .. '  { text = "Says no", context = "highlight", prompt = "a", dictionary_view = true, dictionary_action = false },\n'
+            .. '  { text = "Says yes", context = "highlight", prompt = "a", dictionary_action = true },\n'
+            .. '  { text = "Plain", context = "highlight", prompt = "a" },\n'
+            .. '}\n')
+        f:close()
+        local service, out = createService({}), {}
+        service.getCustomActionsPath = function() return path end
+        for i = 1, 4 do out[i] = tostring((service:getAction("highlight", "config_" .. i) or {}).dictionary_action) end
+        os.remove(path)
+        TestRunner:assertEqual(table.concat(out, " "), "true false true nil")
+        -- (an action of the reader's own kept in the settings says it itself after the step)
+        local data = { custom_actions = { { text = "Now in a small window", context = "highlight", prompt = "a", id = "ui_1", compact_view = true } } }
+        TestRunner:assertNil(createService(data):getAction("highlight", "ui_1").dictionary_action,
+            "after the step a window is a window: no tick, no dictionary action")
+    end)
+
+    TestRunner:test("on a picture of the page: of a few words only, by the mark and not the window", function()
+        local Pictures = require("koassistant.request.pictures")
+        local few = Pictures.isFewWords
+        local answer = false
+        Pictures.isFewWords = function() return answer end
+        local explain, small = { id = "explain", context = "highlight", prompt = "a {highlighted_text}" }, nil
+        small = { id = "mine", context = "highlight", prompt = "a {highlighted_text}", compact_view = true }
+        local word = { id = "word", context = "highlight", prompt = "a {highlighted_text}", dictionary_action = true }
+        local ok, err = pcall(function()
+            TestRunner:assertEqual(ActionService.takesPicture(explain, {}), true)
+            TestRunner:assertEqual(ActionService.takesPicture(small, {}), true, "the small window alone")
+            TestRunner:assertEqual(ActionService.takesPicture(word, {}), false, "a whole chart is no word")
+            answer = true
+            TestRunner:assertEqual(ActionService.takesPicture(word, {}), true, "a few words are")
+        end)
+        Pictures.isFewWords = few
+        if not ok then error(err, 0) end
+    end)
+
+    TestRunner:test("what an action does is never read off the window its answer opens in", function()
+        -- (what goes along, what is asked for, what is saved, what a note takes, whether it is a chat)
+        for _i, file in ipairs({ "request/attachments", "request/message_builder", "request/privacy_gates", "request/run_options",
+                "ui/data_access", "ui/action_hold", "ui/window_chat", "ui/kept_source", "chat/highlight_note",
+                "chat/chat_history_manager", "chat/background_chat" }) do
+            local f = assert(io.open(PLUGIN_DIR_FOR_SCHEMA .. "/koassistant/" .. file .. ".lua", "r"))
+            local source = f:read("*a")
+            f:close()
+            for _w, flag in ipairs({ "compact_view", "dictionary_view" }) do
+                TestRunner:assertNil(source:find(flag, 1, true), file .. ".lua reads " .. flag .. " (an action says it by dictionary_action)")
+            end
+        end
+    end)
+end
+
 local function runBypassLabelTests()
     print("\n--- The bypass rows name the reader's own actions (B610) ---")
 
@@ -1695,6 +1821,7 @@ local function runAll()
     runDeleteGesturesTests()
     runStableIdTests()
     runGestureDismissTests()
+    runDictionaryActionTests()
     runBypassLabelTests()
 
     print(string.format("\n=== Results: %d passed, %d failed ===\n", TestRunner.passed, TestRunner.failed))

@@ -884,26 +884,16 @@ function WindowChat.amounts(wc)
 end
 
 --- Whether an action's run takes the note at all: a translation and a
---- dictionary-shaped answer are about the words alone (their prompts have a
---- place of their own for context, and a note before the text is one more
---- thing to translate). What such an action takes of the window's text goes
---- after its request (sectionContext) or into the dictionary's own place
+--- dictionary action are about the words alone (they have a place of their
+--- own for context, and a note before the text is one more thing to
+--- translate). What such an action takes of the window's text goes after its
+--- request (sectionContext) or where a lookup's sentence goes
 --- (dictionaryContext).
 function WindowChat.takesNote(action)
     if type(action) ~= "table" then return false end
     if action.id == "translate" or action.translate_view then return false end
-    if action.compact_view or action.dictionary_view then return false end
-    if action.local_handler then return false end
+    if action.dictionary_action or action.local_handler then return false end
     return true
-end
-
---- Whether an action's prompt has the dictionary's own place for context
---- (the dispatch's rule for the whole dictionary family and for a reader's
---- own dictionary-style action)
-function WindowChat.hasDictChannel(action)
-    local prompt = type(action) == "table" and action.prompt or ""
-    if type(prompt) ~= "string" then return false end
-    return prompt:find("{context_section}", 1, true) ~= nil or prompt:find("{context}", 1, true) ~= nil
 end
 
 --- How much of the window's text ONE action's run takes along (B846): what
@@ -987,7 +977,7 @@ end
 --- What a request from this configuration would send of the reader's data
 --- beyond the selected words: the kinds the window's text was made from,
 --- where the run takes some of that text (a typed message and an action that
---- answers about the words by the mode, a dictionary-style action by the
+--- answers about the words by the mode, one that gets a word's sentence by the
 --- dictionary's own setting). Optional, as the text around a selection on a
 --- page is: the request goes on without it. It is asked for where it is sent
 --- (the input window's Send, an action's run), as the text around a selection
@@ -1003,7 +993,7 @@ function WindowChat.neededKinds(features, action, provider)
     if type(wc) ~= "table" then return nil end
     if WindowChat.knownTo(wc, provider) then return nil end
     local sends = WindowChat.contextText(wc, WindowChat.actionMode(action, features, wc.mode)) ~= ""
-    if not sends and action and WindowChat.hasDictChannel(action) then
+    if not sends and require("koassistant.prompts.actions").takesWordContext(action) then
         sends = WindowChat.dictionaryContext(wc, runDictMode(features, wc),
             features.dictionary_context_chars) ~= ""
     end
@@ -1066,8 +1056,8 @@ end
 --- The window's text where it travels AFTER the request, in the labelled
 --- section the book's text around a selection has (B877): for an action that
 --- takes that text and no note. A translation with its own context switch on
---- is the built-in case; a reader's own action shown as a translation or a
---- compact answer that follows the setting is the other. As much as
+--- is the built-in case; a reader's own action shown as a translation, or a
+--- dictionary action set to take the text around a selection, is the other. As much as
 --- `actionMode` says, the selected words marked. Whether it may go to the
 --- provider is the dispatch's to judge, by what the window's text was made
 --- from (contextAllowed), as it judges the note's text.
@@ -1133,9 +1123,9 @@ function WindowChat.attachToRun(cfg, window, text, action, book_path, ui)
     return wc
 end
 
---- Whether the window has text around the words for a dictionary-style
---- answer: what that answer's own context switch turns on and off (a window
---- that holds the words and nothing else has none)
+--- Whether the window has text around the words for an action that gets a
+--- word's sentence: what its answer's own context switch turns on and off (a
+--- window that holds the words and nothing else has none)
 function WindowChat.hasDictionaryContext(wc, chars)
     if type(wc) ~= "table" then return false end
     local mode = (wc.dict_mode and wc.dict_mode ~= "none") and wc.dict_mode or "sentence"

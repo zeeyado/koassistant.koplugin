@@ -2230,7 +2230,7 @@ end)
 -- should basically both of those be there in both windows or?"; B983)
 TestRunner:test("every menu ends with the settings of what the popup shows, then the popup's own", function()
     local features, panels = {}, {}
-    -- a new answer: its window says what it is (ChatGPTViewer:noteKind, the real one, by the view the action uses)
+    -- a new answer: its window says what it is (ChatGPTViewer:noteKind, the real one)
     local function answer(window, flags)
         local menu
         withWidgets(function()
@@ -2248,9 +2248,13 @@ TestRunner:test("every menu ends with the settings of what the popup shows, then
     end
     local ONCE = "Save to Note… | Edit before saving… | == | "
     local SWITCHES = SHAPE_BOX .. " | " .. SIZE_ROW .. " | == | "
-    local dictionary = answer({ compact_view = true }, { minimal_buttons = true, compact_view = true })
+    local dictionary = answer({ compact_view = true }, { _dictionary_action = true, minimal_buttons = true, compact_view = true })
     TestRunner:assertEqual(said(dictionary), ONCE .. SWITCHES .. "Dictionary Settings… | Minimal Popup Settings…",
         "Quick Define, Dictionary")
+    TestRunner:assertEqual(said(answer({}, { _dictionary_action = true })), said(dictionary),
+        "a dictionary action whose own window is another one (B687)")
+    TestRunner:assertEqual(said(answer({ compact_view = true }, { minimal_buttons = true, compact_view = true })),
+        ONCE .. SWITCHES .. "Minimal Popup Settings…", "and another action that opens in the small dictionary window is none")
     local translation = answer({ translate_view = true }, { translate_view = true })
     TestRunner:assertEqual(said(translation), ONCE .. SWITCHES .. "Translate Settings… | Minimal Popup Settings…", "a translation")
     local chat = answer()

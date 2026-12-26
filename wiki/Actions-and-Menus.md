@@ -18,7 +18,7 @@ An action is a prompt template with settings of its own: it can have its own mod
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/actionmanager.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/actionmanager.png" width="360" alt="Manage Actions, page 4: a ★ custom action, the ⚙ edited X-Ray, the data marks after each name"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-**Settings → Actions & Prompts → Manage Actions** lists every action under its context heading: Highlight Context, Book Context, Library Context, General Context, and Highlight & Book for an action in both. An action of another pair, such as Generate Image for a book and the general chat, stands under the first of the two. Under a one-line legend at the top, **+ Add Action** makes a new one ([Creating actions](#creating-actions)). Manage Actions is also a tile of the Quick Settings panel.
+**Settings → Actions & Prompts → Manage Actions** lists every action under its context heading: Highlight Context, Book Context, Library Context, General Context, and Highlight & Book for an action in both. An action of another pair, such as Generate Image for a book and the general chat, stands under the first of the two. Under a one-line legend at the top, **+ Add Action** makes a new one ([Creating actions](#creating-actions)). It can have a tile of its own on a panel as well ([Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel)).
 
 - **Tap** an action to turn it on or off (☑ / ☐). Turning off the built-in actions you don't use gives cleaner action menus.
 - **Hold** an action for [its page](#an-actions-page): everything about it, and where you change it.
@@ -28,7 +28,7 @@ The names carry markers:
 - **★** your own action, editable; **★ … (file)** an action from `custom_actions.lua` ([File-based actions](#file-based-actions))
 - **⚙** a built-in action with modified settings
 - **[reading]** needs an open book, so the file browser doesn't offer it
-- **[gesture]** is in KOReader's gesture menu
+- **[gesture]** is in KOReader's own list of what a gesture can do ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions))
 - **Action indicators**, when Settings → Display Settings → Emoji → Emoji Action Indicators is on: marks after the name for what a tap on the action will use, with your settings as they are (📄 the book's text, 🔍 a search of the text, 🔖 highlights, 📝 notes, 🌐 web search, ⚡ the Quick preset and the rest). An action that asks you whether to send the text or search it shows both, 📄🔍; one that starts at once shows the one it takes. A kind of data set to Never is not marked. A mark crossed out says that the action needs this and cannot have it now: the book's text set to Never, or web search when your model has none. An action has the same marks here as in the menus. The legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses).
 
 The lists that place actions in a menu (Highlight Menu Actions and the others) mark their entries their own way: **✓** and a position number for the entries in that menu, **★** your own action, **◆** an action from `custom_actions.lua`, and **(dynamic)** for an entry that shows only when it applies (Look up in X-Ray when the book has an X-Ray, the file browser's Chat History and View Artifacts buttons for books that have some).
@@ -51,7 +51,9 @@ Hold an action in Manage Actions, or tap **Edit…** in the long-press menu of i
 | **Name**, **Description**, **Works on** | Your own actions only: what the button says, a line about it for yourself, and what the action is about: **Selected text**, **A book**, **Library (several books)** or **General chat**. |
 | **Prompt** | What the AI is asked. A tap opens the text to change it; the one a built-in ships with stays a tap away ([Changing a built-in's prompt](#changing-a-built-ins-prompt)). |
 | **In menus** | Which menus have its button, with a tick for each one that can ([Where actions appear](#where-actions-appear)). |
+| **Gesture** | For an action about a book and for a general one: the gestures that start it. A tap gives it one or takes one away, at once ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)). |
 | **Answer opens in** | For selected text: **Chat window**, **Dictionary window** (with the dictionary's buttons), **Small dictionary window**, or **Translate window** (the language and the original text one tap away). With **Minimal Popup first** the answer opens in the small popup at your selection, and that window comes where more is wanted. It is the same tick as in Settings → Minimal Popup → Actions Using Minimal Popup ([Chat Windows](Chat-Windows#minimal-popup)). |
+| **Dictionary action** | For selected text: a tick for an action that is about one word. [Dictionary Settings](Dictionary-and-Translation#dictionary-actions) then say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats. This tick decides that, not the window its answer opens in. Quick Define, Dictionary and Deep Analysis come with it. |
 
 **HOW IT ANSWERS**
 
@@ -76,12 +78,12 @@ What the action may ask for. That is the action's half: whether it is sent is de
 | Row | What you decide there |
 |---|---|
 | **Title and author** | For selected text: whether the work is named. An action about a book names it by itself. |
-| **Text around the selection** | For selected text: **Your setting** (the Ctx chip of the window it is started from, then this book's setting, then the one for all books), **Always** or **Never**. Under your setting it stays out where the prompt takes the book's text through the scope and source popup (`{document_context_section}`). Translate and the dictionary actions go by their own settings, and the row opens those. |
+| **Text around the selection** | For selected text: **Your setting** (the Ctx chip of the window it is started from, then this book's setting, then the one for all books), **Always** or **Never**. Under your setting it stays out where the prompt takes the book's text through the scope and source popup (`{document_context_section}`). Translate goes by its own settings, and the row opens those. A dictionary action sends the sentence of the word as Dictionary Settings say, until you pick **Always** or **Never** for it here. |
 | **The book's text** | **No**. **Yes**: a tap on the action sends it at once. **You pick each time**: a tap opens the [scope and source popup](Contexts-and-Chat#source-selection), where you say which part, and whether to send it, search it or take a saved summary. For selected text you can keep a pick there ([Always run like this](Contexts-and-Chat#always-run-like-this)); the row then says what a tap takes, and **Source** in its window changes it. |
 | **Your highlights**, **Your notes**, **Your notebook** | A tick for each. Your notes bring the highlights along. |
 | **Your library**, **Your reading habits** | For actions about your library. |
 | **Saved results** | Shows when the prompt names one: the book's saved summary, analysis or X-Ray. |
-| **What you attach** | Tells you whether what you put in with the **Attach** chip goes along; there is nothing to pick. It stays out of an answer that is saved with the book, and of the dictionary and translate windows. |
+| **What you attach** | Tells you whether what you put in with the **Attach** chip goes along; there is nothing to pick. It stays out of an answer that is saved with the book, of a dictionary action and of a translation. |
 
 **What is ticked needs a place in the prompt,** or it would not be sent. So the page asks before it ticks something the prompt does not name: **Add it** puts the place for it at the prompt's end, **Cancel** leaves all as it was. It works the other way round too: a placeholder you put into the prompt switches its row on, and a line says so. Gray words at a row say why nothing goes along: **not in its prompt**, or **Never, in Privacy & Data**.
 
@@ -92,7 +94,7 @@ An action from `custom_actions.lua` has the same page, but its settings are chan
 ### The footer and the menu button
 
 - **Restore Defaults**, at the bottom, resets everything about actions ([Resetting actions and menus](#resetting-actions-and-menus)). **Import** and **Export** are not available yet.
-- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, Panels, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list (for a panel, in its **Sort Tiles…**).
+- The **☰** button at the top left jumps to the other lists of what stands where (Highlight Menu, Dictionary Popup, Selection Menu, Input Dialog Actions, Toolbar Buttons, Window Buttons, Panels, File Browser Items) and holds the resets. Every one of those lists has the same ☰ menu, with the list you are in greyed out and **Reset to defaults** for that list (for a panel, in its **Sort Tiles…**). Where the list is one of actions it also has **New Action…**: the action you make there stands on that list at once ([Creating actions](#creating-actions)).
 
 ### Input dialog actions
 
@@ -138,7 +140,7 @@ The chips of an input dialog (your domain, Web, Text, Quick, Ctx, Attach, Spoile
 - **Always:** what the action does whatever the chip says (Fact Check always searches the web).
 - **Never:** what it leaves out whatever the chip says. Text Search is for a typed message, so it is among them for every action but those that can search the text themselves. Those (Explain in Context, Analyze in Context, and an action on selected text whose page says **You pick each time**) ask you when they start, or take the source you kept for them, whatever the chip says, so their line leaves it out. An action that saves a result (X-Ray, Summary and the like) never takes Quick.
 - **Its own domain: …** an action with a domain of its own (the **Domain** row of its page) uses that one whatever yours is, and "your domain" is under Never.
-- **Follows none of the toolbar chips:** Translate sends the selected words and nothing else. Quick Define and Dictionary add **Its context: Dictionary Settings**: the sentence around the word goes by Dictionary Settings → Context Mode, not by Ctx.
+- **Follows none of the toolbar chips:** Translate sends the selected words and nothing else. A [dictionary action](Dictionary-and-Translation#dictionary-actions), Quick Define for one, adds **Its context: Dictionary Settings**: the sentence around the word goes by Dictionary Settings → Context Mode, not by Ctx.
 
 Change what an action follows on its page (**Edit…**): **Domain**, **Web search**, **Takes Quick Answer** and what it may use.
 
@@ -151,7 +153,7 @@ A long-press on **Send** (in an input dialog, the reply window, or a chat about 
 Don't like how a built-in action behaves? Change its settings or its prompt, or make a copy and leave the original as it is.
 
 - **Its page** (hold it in Manage Actions, or **Edit…** in a long-press menu) changes the action itself: its [prompt](#changing-a-built-ins-prompt), its model, reasoning, web search, behavior, domain, the window its answer opens in, what it may use. The action is then marked ⚙ in Manage Actions, and **☰ → Reset to shipped…** takes your changes back, a prompt you wrote included; its menus stay as they are. What you did not change keeps following new releases.
-- **Duplicate** (☰ on its page, or its long-press menu) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt, behavior, domain, model settings, Takes Quick Answer, the spoiler and surrounding-text settings, the window and what it may use, the [scope and source popup](Contexts-and-Chat#source-selection) included. Its places in the menus and saving the result as an artifact stay with the original: a copy answers in a chat. A copy that should start at once instead of asking: set **The book's text** on its page to **Yes**. X-Ray and KOAssistant's own buttons have no Duplicate.
+- **Duplicate** (☰ on its page, or its long-press menu) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt, behavior, domain, model settings, Takes Quick Answer, the spoiler and surrounding-text settings, the window, the tick **Dictionary action** and what it may use, the [scope and source popup](Contexts-and-Chat#source-selection) included. Its places in the menus and saving the result as an artifact stay with the original: a copy answers in a chat. A copy that should start at once instead of asking: set **The book's text** on its page to **Yes**. X-Ray and KOAssistant's own buttons have no Duplicate.
 
 **Common tweaks:**
 
@@ -190,13 +192,13 @@ Two prompts are special. The quiz asks its questions one by one, so its prompt h
 
 ## Creating actions
 
-Tap **+ Add Action** at the top of Manage Actions.
+Tap **+ Add Action** at the top of Manage Actions. Or start from the menu it is for: **New Action…** is behind the **☰** of every list of actions (Highlight Menu Actions, Dictionary Popup Actions, an input dialog's list and the others, under **Settings → Menus & Buttons**).
 
 1. **Its name and what it works on.** The name is what its button says. **Works on** decides where the action can appear and what it receives by itself: **Selected text** (the selection, with the book's title and author unless you untick them later), **A book** (the title and author), **Library (several books)** (the list of the selected books and their number) or **General chat** (nothing by itself).
 2. **Its prompt**, on the whole screen. **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables) lists them all). A placeholder that needs something of the book or of yours, such as `{highlights_section}`, switches that on under **WHAT IT MAY USE**, and a line says so.
-3. **Create** saves the action, turned on and marked ★, and opens [its page](#an-actions-page). It is in no menu yet: tick the ones you want under **In menus**. Everything else on the page is ready to use as it is.
+3. **Create** saves the action, turned on and marked ★, and opens [its page](#an-actions-page). It is in no menu yet: tick the ones you want under **In menus**. One you made with **New Action…** is in that menu already, and one made from the dictionary popup's list is a [dictionary action](Dictionary-and-Translation#dictionary-actions) as well. Everything else on the page is ready to use as it is.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif" width="360" alt="Manage Actions, + Add Action, a name and a prompt typed, the new action's page and Highlight menu ticked under In menus; then a passage is selected, the new button tapped, and its answer arrives"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif" width="360" alt="KOAssistant's settings, Actions &amp; Prompts, Manage Actions, + Add Action, a name and a prompt typed, the new action's page and Highlight menu ticked under In menus; then a passage is selected, the new button tapped, and its answer arrives"></a><br>
 <sub>An action made, put in the highlight menu and used. KOAssistant 0.27.0</sub>
 
 **Changing it later:** hold it in Manage Actions, or long-press its button and tap **Edit…**. A change on the page writes that one setting and leaves the others as they were, ones no row shows included (a requirement set in a file, for instance). **Cancel** in the prompt's window asks first when you have changed the text.
@@ -216,7 +218,7 @@ Every placeholder you can use, with the privacy setting behind it, is listed in 
   - **Supplement:** add a cache as bonus context beside other data, for example `{xray_cache_section}` in a custom action, so the AI has the character and concept reference when one exists. The placeholder vanishes when there is no cache, so there is no downside.
 
   The **Attach** chip in the input dialog also attaches the open book's text or a part of it, a notebook, entries of the book's X-Ray, a saved artifact, a chat, a file, a note or a picture from the page to a chat on the fly, so you can pull one book's cached artifact into a chat about another (comparing an X-Ray across the volumes of a series, for example): see [Contexts and Chat](Contexts-and-Chat#session-controls-chips).
-- **Surrounding context:** an action on selected text gets the text around the passage by itself, as your setting says; **Text around the selection** on its page makes that **Always** or **Never**. Put `{surrounding_context_section}` into the prompt to say where in it that text stands. It is read from the page each time, at most 2000 characters. Quick Define, Dictionary and Deep Analysis take the words around the looked-up word in another way (`{context_section}`), by Settings → Dictionary Settings, and so do copies of them. The mode (sentence, paragraph or a character count) comes from Settings → Highlight Settings → Surrounding Context, together with its direction and amount. A book can have its own mode (Book Settings), and the Ctx chip changes the mode, amount and direction for one chat. Dictionary lookups use their own context setting, under Dictionary Settings.
+- **Surrounding context:** an action on selected text gets the text around the passage by itself, as your setting says; **Text around the selection** on its page makes that **Always** or **Never**. Put `{surrounding_context_section}` into the prompt to say where in it that text stands. It is read from the page each time, at most 2000 characters. The mode (sentence, paragraph or a character count) comes from Settings → Highlight Settings → Surrounding Context, together with its direction and amount. A book can have its own mode (Book Settings), and the Ctx chip changes the mode, amount and direction for one chat. A [dictionary action](Dictionary-and-Translation#dictionary-actions) takes the sentence of the looked-up word instead, by Settings → Dictionary Settings: where `{context_section}` stands in the prompt, else at the prompt's end.
 
 ## File-based actions
 
@@ -291,7 +293,7 @@ Data the action may use. The sensitive flags are double-gated: they need the glo
 - `use_summary_cache` / `use_xray_cache` / `use_analyze_cache`: let the matching document cache placeholder resolve (double-gated; see [Document caches](#tips-for-custom-actions) above). On an action's page: **Saved results**.
 - `use_reading_progress`: include the reading position (`{reading_progress}`, `{progress_decimal}`, `{time_since_last_read}`). Needs Reading position on.
 - `use_reading_stats`: chapter information (`{chapter_title}`, `{chapters_read}`, `{page_number}`). Needs Reading position on; inferred from those placeholders.
-- `use_surrounding_context`: include the text around a highlight; inferred from the `{surrounding_context}` placeholder. `false` never includes it, `true` always does, unset follows the Surrounding Context setting (**Text around the selection** on an action's page).
+- `use_surrounding_context`: include the text around a highlight; inferred from the `{surrounding_context}` placeholder. `false` never includes it, `true` always does, unset follows the Surrounding Context setting, or Dictionary Settings for a dictionary action (**Text around the selection** on an action's page).
 - `use_page_text`: include the text of the visible page (`{page_text_section}`). A single page, so no text-extraction gate; inferred from the placeholder.
 
 Blocking:
@@ -307,6 +309,7 @@ Results and display:
 - `cache_as_xray`, `cache_as_analyze`, `cache_as_summary`: save the result to the X-Ray, document analysis or document summary cache, for other actions to reference.
 - `storage_key`: `"__SKIP__"` keeps this action's chats from being saved (the artifact actions use it).
 - `compact_view` / `dictionary_view` / `translate_view` / `minimal_buttons`: the view of the response window.
+- `dictionary_action`: `true` for an action that is about one word (**Dictionary action** on an action's page): Dictionary Settings say how much of the text around the word goes along, what a note or a copy takes of the answer, and whether its answers are saved as chats ([Dictionary actions](Dictionary-and-Translation#dictionary-actions)). An action with `compact_view` or `dictionary_view` counts as one unless it says `dictionary_action = false`.
 
 Choices at run time:
 
@@ -344,10 +347,11 @@ See `custom_actions.lua.sample` for more examples.
 | Input dialogs | Each context its own list | **In menus → Chat/Action**, **X-Ray Chat**, **Book Chat/Action** (also for a book that is not open), **Library Chat/Action** or **General Chat/Action**; a long-press in the dialog, or its gear → **Choose and Sort Actions…** | Settings → Menus & Buttons → Input Dialog Actions |
 | Panels: Quick Settings, Quick Actions, [your own](Setup-Gestures-and-Panels#a-panel-of-your-own) | Book and general actions | **In menus** and the panel's name, the panel's gear → **Add a Tile…**, or a long-press on the panel to remove one | **Move** in a long-press on the panel, or its gear → **Sort Tiles…** |
 | File browser long-press menu | Book actions that need no open book | **In menus → File browser**, or a long-press in that menu | Settings → Menus & Buttons → File Browser Items |
-| Gestures | Book and general actions | **Gesture…** in a long-press on a panel; or **In menus → Gestures**, then Settings → Gestures | |
+| Gestures | Book and general actions | **Gesture** on the action's page, **Gesture…** in a long-press on a panel, or Settings → Gestures | |
 
 - **In menus** is a row of the action's [page](#an-actions-page). It lists the menus that can have this action, and says "none while it is off" for an action that is turned off.
 - An action whose prompt needs typed input (`{user_input}`) can't go in the highlight menu or the dictionary popup.
+- To make a new action for one of these lists, open the list and tap **☰ → New Action…** ([Creating actions](#creating-actions)).
 - Changes to the highlight menu, the dictionary popup and the file browser show the next time that menu opens. Action gestures are covered in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures-for-actions).
 
 ## Highlight menu actions
@@ -466,9 +470,9 @@ Listed in the order the buttons appear in the long-press popup. The nine switche
 
 ### Gestures
 
-- **Register gesture actions** (on): puts the actions you ticked for **Gestures** (**In menus** on an action's page) into KOReader's own list of what a gesture can do (needs a restart). An action that has a gesture is there either way, and so are the panels, the chats and pages, and the two bypasses.
+- **Register gesture actions** (on): puts the actions you ticked for **KOReader's gesture list** (**In menus** on an action's page) into that list, from which KOReader's gestures, profiles and QuickMenus pick (needs a restart). An action that has a gesture is there either way, and so are the panels, the chats and pages, and the two bypasses.
 
-To give a tile of a panel a gesture, hold it and tap **Gesture…**; to give the panel one, tap its gear and **Gesture…**. **Settings → Gestures** has them all: it lists everything of KOAssistant's that can have one, with the gestures it has now, and offers any KOReader gesture, showing what holds a gesture that is already in use. More in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures).
+To give an action a gesture, tap **Gesture** on [its page](#an-actions-page); a tile of a panel, hold it and tap **Gesture…**; the panel itself, tap its gear and **Gesture…**. **Settings → Gestures** has them all: it lists everything of KOAssistant's that can have one, with the gestures it has now, and offers any KOReader gesture, showing what holds a gesture that is already in use. More in [Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures).
 
 ### Text selection in viewers
 
@@ -486,7 +490,7 @@ To give a tile of a panel a gesture, hold it and tap **Gesture…**; to give the
 - **Button Rows** (One): one row with every other button under More…, or two rows, in the chat window, in artifact windows and in the translate window. A generated image and the Minimal Popup always have one row.
 - **Button Icons** (on): icons in place of words on the buttons of all these windows, the Minimal Popup's row included. The window an answer arrives in has words either way. They are KOReader's own icons, so nothing has to be installed.
 
-**Restarts:** ticking **Gestures** for an action and **Register gesture actions** need a KOReader restart, since KOReader's list is filled when it starts. Giving something a gesture (**Gesture…**, or **Settings → Gestures**) does not, while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
+**Restarts:** ticking **KOReader's gesture list** for an action and **Register gesture actions** need a KOReader restart, since that list is filled when KOReader starts. Giving something a gesture (**Gesture** on an action's page, **Gesture…**, or **Settings → Gestures**) does not, while KOReader's gesture plugin is loaded. File browser, highlight menu and dictionary popup changes take effect the next time the menu opens.
 
 ## The first rows of the KOAssistant menu
 

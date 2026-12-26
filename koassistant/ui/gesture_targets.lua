@@ -8,7 +8,7 @@ where it works:
     fixed     our chats and pages, Quick Settings and Quick Actions, the two
               bypasses: always in that list
     panel     every panel of the reader's own: always there too
-    action    those ticked on an action's page (In menus, Gestures) or by
+    action    those ticked on an action's page (In menus) or by
               `in_gesture_menu`, and every one that has a gesture
     tile      whatever else can stand on a panel, while it has a gesture (all of
               them would fill KOReader's list)

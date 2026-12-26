@@ -31,6 +31,11 @@
 --   api_params      - Optional API overrides: { temperature, max_tokens }
 --   include_book_context - Include book title/author with highlight (default false)
 --   domain          - Lock to specific domain (optional)
+--   dictionary_action - true for an action about one word: Dictionary Settings then say
+--                     how much of the text around the word goes along, what a note or a copy
+--                     takes of the answer, and whether its answers are saved as chats. An
+--                     action with compact_view or dictionary_view counts as one unless it
+--                     says dictionary_action = false
 --   (note: an `enabled` field here is IGNORED -- the loader takes enabled/disabled
 --    from the Action Manager's own state on every load. Disable actions there.)
 

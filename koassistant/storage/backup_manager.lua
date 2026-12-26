@@ -1698,6 +1698,10 @@ function BackupManager:restoreBackup(backup_path, options)
                 if not backup_features._panels_migrated then
                     require("koassistant.ui.panel_store").adoptOldLists(backup_settings, backup_features)
                 end
+                -- And one from before a dictionary action had a mark of its own (B687)
+                if not backup_features._dictionary_action_migrated then
+                    require("koassistant.prompts.action_service").adoptDictionaryActions(backup_settings)
+                end
 
                 -- Merge API keys and subscription OAuth credentials if requested
                 if options.restore_api_keys and manifest.contents.api_keys then

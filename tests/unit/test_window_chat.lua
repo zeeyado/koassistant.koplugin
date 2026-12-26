@@ -224,7 +224,7 @@ end)
 TestRunner:test("a run on words of a window is told what the window is, the same way from every door", function()
     local window = { kind = "footnote", kinds = { "nearby_text" },
         text = "A lantern hung by the door. Nobody slept that night." }
-    local define = { id = "quick_define", compact_view = true, prompt = "Define {highlighted_text}. {context_section}" }
+    local define = { id = "quick_define", dictionary_action = true, prompt = "Define {highlighted_text}. {context_section}" }
     local explain = { id = "quick_explain", prompt = "Explain {highlighted_text}" }
     local cfg = { features = { window_selection_context = "paragraph", dictionary_context_mode = "sentence" } }
     local wc = WindowChat.attachToRun(cfg, window, "lantern", define, nil, nil)
@@ -553,8 +553,9 @@ TestRunner:test("which runs take the note, and the reader's default", function()
     TestRunner:assertTrue(WindowChat.takesNote({ id = "explain" }))
     TestRunner:assertFalse(WindowChat.takesNote({ id = "translate", translate_view = true }), "a translation is about the words alone")
     TestRunner:assertFalse(WindowChat.takesNote({ id = "my_translate", translate_view = true }))
-    TestRunner:assertFalse(WindowChat.takesNote({ id = "quick_define", compact_view = true }))
-    TestRunner:assertFalse(WindowChat.takesNote({ id = "dictionary", dictionary_view = true }))
+    TestRunner:assertFalse(WindowChat.takesNote({ id = "quick_define", dictionary_action = true }))
+    TestRunner:assertTrue(WindowChat.takesNote({ id = "mine", compact_view = true, minimal_buttons = true }),
+        "the window an answer opens in says nothing about it (B687)")
     TestRunner:assertFalse(WindowChat.takesNote({ id = "xray_lookup", local_handler = "xray_lookup" }))
     TestRunner:assertFalse(WindowChat.takesNote(nil))
     TestRunner:assertEqual(WindowChat.defaultMode({}), "auto")
@@ -626,13 +627,8 @@ TestRunner:test("what ONE action takes of the window's text is what it takes of 
     TestRunner:assertEqual(WindowChat.actionMode(wiki, f, "auto"), "auto")
     TestRunner:assertEqual(WindowChat.actionMode(wiki, f, "none"), "sentence")
     TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Do", use_surrounding_context = true, context_mode = "paragraph" }, f, "none"), "paragraph")
-    -- the dictionary's own place for context
-    TestRunner:assertTrue(WindowChat.hasDictChannel(Actions.getById("quick_define")))
-    TestRunner:assertTrue(WindowChat.hasDictChannel(Actions.getById("dictionary")))
-    TestRunner:assertTrue(WindowChat.hasDictChannel({ prompt = "Define {highlighted_text} in {context}" }))
-    TestRunner:assertFalse(WindowChat.hasDictChannel(explain))
-    TestRunner:assertFalse(WindowChat.hasDictChannel(Actions.getById("translate")))
-    TestRunner:assertFalse(WindowChat.hasDictChannel(nil))
+    -- one of the reader's own that is a dictionary action: the word's sentence, and nothing beside it
+    TestRunner:assertEqual(WindowChat.actionMode({ id = "mine", prompt = "Roots of {highlighted_text}", dictionary_action = true }, f, "whole"), "none")
 end)
 
 TestRunner:test("a dictionary action gets the words' sentence from the window, by the dictionary's own setting (B846)", function()
@@ -677,6 +673,9 @@ TestRunner:test("a dictionary action gets the words' sentence from the window, b
     features._dictionary_context_explicit, features.dictionary_context_mode = true, "none"
     TestRunner:assertEqual(WindowChat.neededKinds(features, define), nil, "Ctx: OFF in the answer's window")
     features._dictionary_context_explicit, features.dictionary_context_mode = nil, nil
+    -- one of the reader's own with no place for it in its prompt: a dictionary action all the same (B687)
+    TestRunner:assertEqual(WindowChat.neededKinds(features, { id = "mine", prompt = "Roots of {highlighted_text}",
+        dictionary_action = true })[1].kind, "nearby_text")
     -- a translation: never
     TestRunner:assertEqual(WindowChat.neededKinds(features, Actions.getById("translate")), nil)
     -- an action that answers about the words: by the chat's mode, through the note
@@ -699,7 +698,7 @@ TestRunner:test("a dictionary action gets the words' sentence from the window, b
 
     -- the dispatch: the dictionary's place is filled from the window, and gated by what the window's text was made from
     local dialogs = read("koassistant/ui/dialogs.lua")
-    local a = assert(dialogs:find("if has_dict_channel and window_chat\n", 1, true))
+    local a = assert(dialogs:find("if takes_word_context and window_chat\n", 1, true))
     local fill = dialogs:sub(a, a + 420)
     TestRunner:assertTrue(fill:find('message_data.context = require("koassistant.ui.window_chat").dictionaryContext(window_chat,\n'
         .. "                message_data.dictionary_context_mode, config.features.dictionary_context_chars or 100)", 1, true) ~= nil,

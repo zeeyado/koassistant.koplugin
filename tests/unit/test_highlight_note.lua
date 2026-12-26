@@ -1299,11 +1299,19 @@ local function lastNotice(rec)
     end
 end
 
-TestRunner:test("noteKind: the dictionary and compact windows, the translate window, a chat", function()
-    eq(setmetatable({ configuration = { features = { minimal_buttons = true } } }, { __index = ChatGPTViewer }):noteKind(), "dictionary")
-    eq(setmetatable({ translate_view = true, configuration = { features = {} } }, { __index = ChatGPTViewer }):noteKind(), "translate")
-    eq(setmetatable({ configuration = { features = {} } }, { __index = ChatGPTViewer }):noteKind(), "chat")
-    eq(setmetatable({}, { __index = ChatGPTViewer }):noteKind(), "chat")
+TestRunner:test("noteKind: a dictionary action's answer whatever window it is in, the translate window, a chat (B687)", function()
+    local function kind(fields) return setmetatable(fields, { __index = ChatGPTViewer }):noteKind() end
+    local function answers(n) return { getAssistantTurnCount = function() return n end } end
+    eq(kind({ configuration = { features = { _dictionary_action = true } } }), "dictionary", "in the chat window too")
+    eq(kind({ configuration = { features = { compact_view = true, minimal_buttons = true } } }), "chat",
+        "another action's answer in the small dictionary window")
+    eq(kind({ translate_view = true, configuration = { features = {} } }), "translate")
+    eq(kind({ translate_view = true, configuration = { features = { _dictionary_action = true } } }), "dictionary")
+    eq(kind({ configuration = { features = {} } }), "chat")
+    eq(kind({}), "chat")
+    -- a definition until the chat goes on
+    eq(kind({ configuration = { features = { _dictionary_action = true } }, _message_history = answers(1) }), "dictionary")
+    eq(kind({ configuration = { features = { _dictionary_action = true } }, _message_history = answers(2) }), "chat")
 end)
 
 TestRunner:test("the translate window: a tap saves the translation at once and the window closes", function()
@@ -1343,10 +1351,10 @@ TestRunner:test("the chat window: question and response by default, and the wind
     eq(parts[1].lead, nil, "questions and answers: no one answer to point at")
 end)
 
-TestRunner:test("a dictionary window: the definition only, on the word alone", function()
+TestRunner:test("a dictionary action's answer: the definition only, on the word alone", function()
     local rec = Recorder.install()
     local r = newReader({ extend = function() error("a word is not extended") end })
-    local v = window(r, { configuration = { features = { minimal_buttons = true } },
+    local v = window(r, { configuration = { features = { _dictionary_action = true } },
         selection_data = selection("/body/p[1].4", "/body/p[1].11", "lantern") })
     v:saveToNote()
     rec:restore()
@@ -1366,7 +1374,7 @@ TestRunner:test("the content settings are read per kind, Follow global setting i
         configuration = { features = { translate_note_content = "global", note_content = "full" } } }):saveToNote()
     eq(asked_content[1], "full")
     r = newReader()
-    window(r, { configuration = { features = { minimal_buttons = true, dictionary_note_content = "full" } } }):saveToNote()
+    window(r, { configuration = { features = { _dictionary_action = true, dictionary_note_content = "full" } } }):saveToNote()
     eq(asked_content[1], "full")
     rec:restore()
 end)
@@ -1614,7 +1622,7 @@ end)
 TestRunner:test("a dictionary answer's own first word is the picked word: no request for it", function()
     local r = newReader({ paging = true })
     local v, asked = pickedWindow(r, "quick_define", { unit = "word", words = 1 }, { "**horn,** noun: a thing" },
-        { features = { minimal_buttons = true } })
+        { features = { _dictionary_action = true } })
     local held = v.selection_data
     v:keepAsNote()
     eq(r.list[1].text, "horn"); eq(#asked, 0)
@@ -1622,11 +1630,11 @@ TestRunner:test("a dictionary answer's own first word is the picked word: no req
     -- and where it begins otherwise it is read like any other
     r = newReader({ paging = true })
     v, asked = pickedWindow(r, "quick_define", { unit = "word", words = 1 }, { "A thing on a head." },
-        { features = { minimal_buttons = true } })
+        { features = { _dictionary_action = true } })
     v:keepAsNote()
     eq(r.list[1].text, "Word on page 14"); eq(#asked, 1)
     -- a passage that was selected is what it was
-    v = window(newReader(), { configuration = { features = { minimal_buttons = true } } })
+    v = window(newReader(), { configuration = { features = { _dictionary_action = true } } })
     eq(v:notePassage(), v.selection_data)
 end)
 

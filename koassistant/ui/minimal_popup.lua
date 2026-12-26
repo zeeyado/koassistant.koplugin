@@ -1902,7 +1902,7 @@ end
 --- entry or an answer of the dictionary family, a translation; none for any
 --- other answer), then the popup's own. An X-Ray card has the X-Ray's alone:
 --- the popup's are about answers. What it shows is said by the window
---- behind it (ChatGPTViewer:noteKind, from the view the action uses), or by an
+--- behind it (ChatGPTViewer:noteKind), or by an
 --- opener whose window does not know (`kind`: a kept note's, "xray").
 -- @return table rows { { text, callback } }, empty where settingsRow gives none
 function MinimalPopup:settingsRows()

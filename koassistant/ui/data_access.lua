@@ -1513,10 +1513,10 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
             or require("koassistant.books.book_settings").resolveHighlightContext(ok_ds and sc_ds or nil, cf)
         nearby = require("koassistant.prompts.actions").effectiveSurroundingContextMode(action, cf, ambient) ~= nil
     end
-    -- the dictionary's context channel ({context}), when the book's mode sends any
+    -- the text a word stands in, where the action gets it and the book's mode sends any
     -- (a picture has no words around it to send)
     if not nearby and live and not cf._non_document_selection and not (pictures and pictures.passage)
-            and (prompt_text:find("{context}", 1, true) or prompt_text:find("{context_section}", 1, true)) then
+            and require("koassistant.prompts.actions").takesWordContext(action) then
         local ok_ds, ds = pcall(function() return require("koassistant.storage.doc_settings").resolve(path, ui) end)
         local mode = require("koassistant.books.book_settings").resolveDictionaryContext(ok_ds and ds or nil, cf)
         nearby = mode ~= nil and mode ~= "none"

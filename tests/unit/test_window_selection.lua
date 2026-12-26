@@ -454,9 +454,9 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
         -- (the row "Chat/Action" has a test of its own below: off here)
         local features = { selection_menu_chat = false }
         local all = {
-            { id = "dictionary", text = "Dictionary", context = "highlight", dictionary_view = true },
+            { id = "dictionary", text = "Dictionary", context = "highlight", dictionary_view = true, dictionary_action = true },
             { id = "explain", text = "Explain", context = "highlight" },
-            { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true },
+            { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true, dictionary_action = true },
             { id = "quick_explain", text = "Quick Explain", context = "highlight" },
             { id = "simplify", text = "Simplify", context = "highlight" },
             { id = "translate", text = "Translate", context = "highlight", translate_view = true },
@@ -856,7 +856,7 @@ TestRunner:test("Chat/Action is a row of the menu; a quick row's run says where 
     local ok, err = pcall(function()
         local features = {}
         local all = {
-            { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true },
+            { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true, dictionary_action = true },
             { id = "quick_explain", text = "Quick Explain", context = "highlight" },
             { id = "translate", text = "Translate", context = "highlight", translate_view = true },
         }

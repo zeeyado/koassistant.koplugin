@@ -2514,7 +2514,9 @@ function ChatGPTViewer:init()
   -- Row 2: Context toggle button (re-run with context ON/OFF)
   -- Disable entirely for non-reader lookups (ChatGPT viewer, nested dictionary)
   -- where book page context would be irrelevant
+  -- (nor is there anything to switch for an action that gets none)
   local no_context_available = rerun_features and rerun_features._no_context_available
+    or has_rerun and not require("koassistant.prompts.actions").takesWordContext(has_rerun)
   local has_context = not no_context_available and rerun_features and
     rerun_features.dictionary_context_mode ~= "none" and
     rerun_features.dictionary_context and
@@ -4578,6 +4580,8 @@ function ChatGPTViewer:expandToFullView()
       expanded_config.features.compact_view = false
       expanded_config.features.dictionary_view = false
       expanded_config.features.minimal_buttons = false
+      -- (from here on it is a chat, whatever answer it began with)
+      expanded_config.features._dictionary_action = nil
       expanded_config.features.translate_view = false
       expanded_config.features.simple_view = false
       expanded_config.features.translate_hide_quote = false
@@ -5769,18 +5773,18 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     -- answer are about the words alone). The action takes of the window's
     -- text what it takes of the text around a selection in the book (B846):
     -- the note carries as much of it as the reader's setting for windows
-    -- says, a dictionary-style action gets the words' sentence in its own
-    -- place for context, a translation nothing. The dispatch asks for that
+    -- says, an action about one word gets the words' sentence as a lookup
+    -- does, a translation nothing. The dispatch asks for that
     -- text where it needs the reader's yes and leaves it out where it may
     -- not go (WindowChat.neededKinds, requestPrefix, the dispatch's gate).
     local WindowChat = require("koassistant.ui.window_chat")
     local wc = WindowChat.attachToRun(cfg, opts.window, text, action, book_path, run_ui)
-    -- A dictionary-type answer about window text never has a sentence of the
-    -- open book around it (as a lookup made in a window has none,
-    -- executeDictAction): the window's own sentence is put there at the
-    -- dispatch, and where the window has none for these words the window
-    -- that shows the answer has no context to switch on
-    if action.compact_view or action.dictionary_view then
+    -- Words of a window never have a sentence of the open book around them
+    -- (as a lookup made in a window has none, executeDictAction): the
+    -- window's own sentence is put there at the dispatch, and where the
+    -- window has none for these words the window that shows the answer has no
+    -- context to switch on
+    if require("koassistant.prompts.actions").takesWordContext(action) then
       cfg.features.dictionary_context = ""
       if not WindowChat.hasDictionaryContext(wc, cfg.features.dictionary_context_chars) then
         cfg.features._original_context = ""
@@ -6101,12 +6105,17 @@ local COPY_KINDS = {
 -- The Settings screen the choices of a kind of window belong to
 local KIND_SCREENS = { dictionary = "dictionary_settings", translate = "translate_settings", chat = "chat_settings" }
 
---- The kind of answer this window shows, for its note. THE one place that
---- reads a window's flags for it: "dictionary" (the dictionary and compact
---- windows), "translate" (the translate window), "chat".
+--- The kind of answer this window shows, for its note and for Copy. THE one
+--- place that says it: "dictionary" (a definition: the answer of a dictionary
+--- action, in whatever window, until the chat goes on), "translate" (the
+--- translate window), "chat".
 function ChatGPTViewer:noteKind()
   local features = self.configuration and self.configuration.features or {}
-  if features.minimal_buttons then return "dictionary" end
+  if features._dictionary_action then
+    local history = self._message_history or self.original_history
+    local answers = history and history.getAssistantTurnCount and history:getAssistantTurnCount() or 0
+    if answers < 2 then return "dictionary" end
+  end
   if self.translate_view then return "translate" end
   return "chat"
 end
@@ -7293,9 +7302,10 @@ function ChatGPTViewer:showToolTextViewer(title, text, export_basename, render_m
     sub_config.features.render_markdown = true
   end
   -- This window is a saved result's, whatever window it was opened from: a
-  -- dictionary or translate window's flags gave it that window's rows
+  -- dictionary or translate window's flags gave it that window's rows, and an
+  -- answer's own mark what is kept of a definition
   for _idx, flag in ipairs({ "compact_view", "dictionary_view", "minimal_buttons",
-      "translate_view", "translate_hide_quote" }) do
+      "translate_view", "translate_hide_quote", "_dictionary_action" }) do
     sub_config.features[flag] = nil
   end
 

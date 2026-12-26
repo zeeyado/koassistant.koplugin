@@ -2733,6 +2733,15 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         document_path = document_path, plugin = plugin, book_metadata = book_metadata,
         launch_context = launch_context, ui = ui_instance,
     }
+    -- An answer that is not saved by itself, in a window to chat in: Save keeps
+    -- it, and so does a reply, as in one opened with → Chat
+    -- (ChatHistoryManager:autoSave)
+    do
+        local f = temp_config and temp_config.features
+        if f and f.storage_key == "__SKIP__" and not (f.compact_view or f.dictionary_view or f.translate_view) then
+            f.storage_key, f.expanded_from_skip = nil, true
+        end
+    end
     -- The chat's first request is answered: what kept it from searching the text (the bake,
     -- performSend), or from being answered in part, does not hold for the replies
     if temp_config then
@@ -4308,9 +4317,12 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             -- The action a note of this request's answer comes from: set below
             -- for a highlight action, never inherited from the request before
             tf._note_action = nil
-            if tf._minimal_popup_eligible then
+            -- Nor how the chat before was saved: that is for the action to say, below
+            tf.storage_key, tf.expanded_from_skip, tf.chat_saved = nil, nil, nil
+            if tf._minimal_popup_eligible or tf._dictionary_action then
                 tf._minimal_popup_eligible = nil
-                -- Streaming was forced off by the popup dispatch, not chosen by the
+                -- Streaming was forced off by the popup dispatch (or by Dictionary
+                -- Settings, for the action before), not chosen by the
                 -- user. Restore the GLOBAL setting rather than nil'ing: nil reads as
                 -- "on" everywhere (`enable_streaming ~= false`), so it would switch
                 -- streaming back on for someone who keeps it off. The per-view
@@ -4486,7 +4498,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
     end
 
-    -- Apply dictionary view settings (shared between compact and dictionary views)
+    -- The two dictionary windows
     if prompt.compact_view or prompt.dictionary_view then
         temp_config.features = temp_config.features or {}
         if prompt.compact_view then
@@ -4497,19 +4509,18 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             temp_config.features.dictionary_view = true
         end
         temp_config.features.hide_highlighted_text = true  -- Hide quote by default in dictionary modes
+    end
 
-        -- Apply dictionary-specific settings from user preferences
+    -- A dictionary action (B687), whatever window its answer opens in and
+    -- whatever it was started from: its answer is kept as a definition
+    -- (ChatGPTViewer:noteKind reads the mark), and Dictionary Settings say
+    -- whether it is a chat by itself and whether it streams
+    temp_config.features = temp_config.features or {}
+    temp_config.features._dictionary_action = prompt.dictionary_action == true or nil
+    if prompt.dictionary_action then
         local f = config.features or {}
-
-        -- Disable auto-save by default
-        if f.dictionary_disable_auto_save ~= false then
-            temp_config.features.storage_key = "__SKIP__"
-        end
-
-        -- Streaming setting (defaults to enabled)
-        if f.dictionary_enable_streaming == false then
-            temp_config.features.enable_streaming = false
-        end
+        if f.dictionary_disable_auto_save ~= false then temp_config.features.storage_key = "__SKIP__" end
+        if f.dictionary_enable_streaming == false then temp_config.features.enable_streaming = false end
     end
 
     -- Minimal popup routing (Minimal Popup settings), dispatch side: actions
@@ -4898,20 +4909,14 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             message_data.doi_clause = doi and ("\nDOI: " .. doi) or nil
         end
 
-        -- Extract surrounding context for dictionary action if not already provided
         -- Check both string ID and action object ID
         local action_id = type(prompt_type_or_action) == "table" and prompt_type_or_action.id or prompt_type_or_action
+        -- The text the word stands in, for an action that gets it, where whoever
+        -- started the run has not brought it.
         -- non_document_selection guard: a dictionary lookup launched from a viewer/popup
         -- already had its context deliberately cleared — don't re-extract from the open
         -- book's live selection (B3).
-        -- Whole dictionary family (and custom dict-style actions): any action
-        -- whose prompt carries the {context}/{context_section} channel. The old
-        -- literal-id "dictionary" scoping left quick_define/dictionary_deep
-        -- permanently context-less off the dict-popup path (audit #37b) — with
-        -- the rerun row now live there, that read as a stuck "Ctx: OFF".
-        local dc_prompt_text = (prompt and prompt.prompt) or ""
-        local has_dict_channel = dc_prompt_text:find("{context_section}", 1, true) ~= nil
-            or dc_prompt_text:find("{context}", 1, true) ~= nil
+        local takes_word_context = require("koassistant.prompts.actions").takesWordContext(prompt)
         -- P5 (2026-08-16): after-side limiting for context windows — the global
         -- "before only" direction pick, and the configurable spoiler clamp while
         -- protection resolves on for this request (contextAfterLimit). Covers
@@ -4933,7 +4938,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         local ctx_after_limit = contextAfterLimit(config.features, ctx_spoiler_on)
         -- (a picture has no words around it: whatever KOReader still holds
         -- selected is another passage)
-        if has_dict_channel and not non_document_selection and not message_data.picture
+        if takes_word_context and not non_document_selection and not message_data.picture
                 and (not message_data.context or message_data.context == "") then
             -- Resolved per-book > global mode; "none" extracts nothing
             local context_chars = config.features.dictionary_context_chars or 100
@@ -4961,7 +4966,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         -- page for a word of the book ("the action should behave the same as
         -- it does in the book", the maintainer 2026-12-06). What that text
         -- was made from is judged below, for the provider the request goes to.
-        if has_dict_channel and window_chat
+        if takes_word_context and window_chat
                 and (not message_data.context or message_data.context == "") then
             message_data.context = require("koassistant.ui.window_chat").dictionaryContext(window_chat,
                 message_data.dictionary_context_mode, config.features.dictionary_context_chars or 100)

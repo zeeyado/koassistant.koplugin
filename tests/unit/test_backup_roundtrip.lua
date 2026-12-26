@@ -970,6 +970,27 @@ do
         TestRunner:assertTrue(ids(actions) == " general_chat " and actions.left == true, "this device's: " .. ids(actions))
         TestRunner:assertTrue(f._panels_migrated == true, "and nothing is moved a second time at the next start")
     end)
+
+    -- a device from before a dictionary action had a mark of its own: an action of
+    -- the reader's in the small dictionary window, and a built-in moved out of it
+    writeSettings({ _panels_migrated = true }, {
+        custom_actions = { { text = "Word", prompt = "a", context = "highlight", id = "ui_7", compact_view = true } },
+        builtin_action_overrides = { ["highlight:quick_define"] = { compact_view = false } },
+    })
+    made = bm9:createBackup(BACKUP_OPTS)
+    writeSettings({ _panels_migrated = true, _dictionary_action_migrated = true })
+    merged = bm9:restoreBackup(made.backup_path, { restore_settings = true, restore_configs = true,
+        restore_content = true, restore_api_keys = true, skip_restore_point = true, merge_mode = true })
+    TestRunner:suite("a backup from before a dictionary action had a mark (B687)")
+    TestRunner:test("Merge: its actions get the mark on the way in, since this device's own step is done", function()
+        TestRunner:assertTrue(merged and merged.success == true, tostring(merged and merged.error))
+        local settings = LuaSettingsStub:open(SETTINGS)
+        local own = settings:readSetting("custom_actions")[1]
+        TestRunner:assertTrue(own.text == "Word" and own.dictionary_action == true, tostring(own.dictionary_action))
+        TestRunner:assertTrue(settings:readSetting("builtin_action_overrides")["highlight:quick_define"].dictionary_action == false,
+            "the built-in counted as none there, and still does")
+        TestRunner:assertTrue(settings:readSetting("features")._dictionary_action_migrated == true)
+    end)
 end
 
 -- ---------------------------------------------------------------------------

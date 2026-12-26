@@ -72,6 +72,8 @@ local FIELDS = {
     { id = "use_advanced_stats", flag = true },
     { id = "use_notebook", flag = true },
     { id = "use_library", flag = true },
+    -- An action about one word: what goes along and how its answer is kept
+    { id = "dictionary_action", flag = true },
     -- How the answer is shown
     { id = "translate_view", flag = true },
     { id = "compact_view", flag = true },

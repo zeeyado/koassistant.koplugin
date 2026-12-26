@@ -109,11 +109,11 @@ local function pluginWith(features)
     return p
 end
 
--- A window: `kind` as its flags make it; `own` = its copy of the settings
+-- A window: `kind` as its answer's action makes it; `own` = its copy of the settings
 local function window(kind, plugin, own, fields)
     local features = {}
     for k, v in pairs(own or {}) do features[k] = v end
-    if kind == "dictionary" then features.minimal_buttons = true end
+    if kind == "dictionary" then features._dictionary_action = true end
     local v = {
         _plugin = plugin,
         translate_view = kind == "translate" or nil,
@@ -188,7 +188,7 @@ TestRunner:test("Copy held: what to copy this time, then what a tap copies and t
         window("dictionary", pluginWith()):copyChat(true)
         eq(said(rec:top()), contentRows("Definition only (Recommended)", "Definition only (Recommended)")
             .. " | == | Always: Definition only (Recommended) ▾ | Dictionary Settings… | Cancel",
-            "a dictionary window: a choice has its setting's name in both places")
+            "a dictionary action's answer: a choice has its setting's name in both places")
     end)
 end)
 

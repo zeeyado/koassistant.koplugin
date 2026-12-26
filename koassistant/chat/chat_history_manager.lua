@@ -356,7 +356,8 @@ end
 --- The save nobody taps for, after an answer: THE one rule whether it happens
 --- and where the chat goes. An action can name a store for its chats, or say
 --- that they are not kept (`storage_key`, "__SKIP__": a translation, a word
---- looked up).
+--- looked up). Such an answer in a chat's window (`expanded_from_skip`) is kept
+--- with the first reply, or by the window's Save.
 --- @param chat table what a chat's window is built from: { history, config,
 ---   document_path, book_metadata, launch_context, text = the passage, ui }
 --- @param is_reply boolean
@@ -366,8 +367,8 @@ function ChatHistoryManager:autoSave(chat, is_reply)
     local features = config.features
     if not ChatHistoryManager.savesByItself(features, is_reply) then return nil end
     local path = features.storage_key
-    if path == "__SKIP__" then
-        logger.dbg("KOAssistant: Chat not saved (storage_key = __SKIP__)")
+    if path == "__SKIP__" or (features.expanded_from_skip and not is_reply) then
+        logger.dbg("KOAssistant: Chat not saved by itself (its action's answers are not)")
         return nil
     end
     path = path or chat.document_path

@@ -213,11 +213,11 @@ TestRunner:test("which answers are saved unasked, and where: one rule for every 
     TestRunner:assertEqual(by({ auto_save_all_chats = false, chat_saved = true }, true), true, "one in a saved chat is saved (Continued Chats)")
     TestRunner:assertEqual(by({ auto_save_all_chats = false, auto_save_chats = false, chat_saved = true }, true), false)
     TestRunner:assertEqual(by({ auto_save_all_chats = false, chat_saved = true }, false), false)
-    local function saved(features, chat)
+    local function saved(features, chat, is_reply)
         fresh()
         chat = chat or {}
         chat.history, chat.config = xrayChat(), { provider = "one", features = features }
-        local id = manager:autoSave(chat, false)
+        local id = manager:autoSave(chat, is_reply == true)
         for _idx, path in ipairs({ BOOK, "__GENERAL_CHATS__", "__LIBRARY_CHATS__" }) do
             if next(store[path]) then return path, id, features end
         end
@@ -235,6 +235,11 @@ TestRunner:test("which answers are saved unasked, and where: one rule for every 
     TestRunner:assertEqual(id, nil)
     TestRunner:assertEqual(features.chat_saved, nil)
     TestRunner:assertEqual(saved({ auto_save_all_chats = false }, { document_path = BOOK }), nil)
+    -- the same answer in a window to chat in: kept with the first reply, not before (B687)
+    TestRunner:assertEqual(saved({ expanded_from_skip = true }, { document_path = BOOK }), nil)
+    TestRunner:assertEqual(saved({ expanded_from_skip = true }, { document_path = BOOK }, true), BOOK)
+    TestRunner:assertEqual(saved({ expanded_from_skip = true, auto_save_all_chats = false }, { document_path = BOOK }, true), nil,
+        "with Auto-save All Chats off a chat nobody saved stays unsaved")
 end)
 
 TestRunner:test("a chat deleted while its answer was on the way in the background is not written back by itself", function()

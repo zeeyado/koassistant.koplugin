@@ -254,6 +254,41 @@ function ActionService:copyAction(action)
     return copy
 end
 
+-- Whether an answer opens in one of the two dictionary windows
+local function inDictionaryWindow(action)
+    return (action.compact_view or action.dictionary_view) and true or false
+end
+
+--- What made an action a dictionary action was the window its answer opened in,
+--- until v0.27. Its one move to a mark of its own (B687): what counted as one for
+--- this reader still does and what did not does not, an action of their own as
+--- well as a built-in whose window they had changed, so that nothing of theirs
+--- works differently. Main.lua's initSettings runs it once, and a Merge restore
+--- on a backup from before it.
+--- @param settings table  the plugin's settings (both lists are keys of their own there)
+function ActionService.adoptDictionaryActions(settings)
+    local own, edits = settings:readSetting("custom_actions"), settings:readSetting("builtin_action_overrides")
+    for _idx, action in pairs(own or {}) do
+        if type(action) == "table" and action.dictionary_action == nil and inDictionaryWindow(action) then
+            action.dictionary_action = true
+        end
+    end
+    for key, edit in pairs(edits or {}) do
+        if type(edit) == "table" and edit.dictionary_action == nil
+                and (edit.compact_view ~= nil or edit.dictionary_view ~= nil) then
+            local shipped = require("koassistant.prompts.actions").getById(tostring(key):match(":(.+)$")) or {}
+            local function now(flag)
+                if edit[flag] ~= nil then return edit[flag] end
+                return shipped[flag]
+            end
+            local was = inDictionaryWindow({ compact_view = now("compact_view"), dictionary_view = now("dictionary_view") })
+            if was ~= (shipped.dictionary_action == true) then edit.dictionary_action = was end
+        end
+    end
+    if own then settings:saveSetting("custom_actions", own) end
+    if edits then settings:saveSetting("builtin_action_overrides", edits) end
+end
+
 -- Add a custom action to the cache
 function ActionService:addCustomAction(id, action, source, disabled_actions)
     -- No context field (B522): expandContexts(nil) yields nothing, so the loop
@@ -278,6 +313,10 @@ function ActionService:addCustomAction(id, action, source, disabled_actions)
             action_data.enabled = not disabled_actions[key]
             action_data.source = source
             action_data.builtin = false
+            -- (nobody writes into the reader's file: one from before the mark, B687)
+            if source == "config" and action_data.dictionary_action == nil and inDictionaryWindow(action_data) then
+                action_data.dictionary_action = true
+            end
             -- Preserve original context for compound contexts (both)
             action_data.original_context = action.context
             table.insert(self.actions_cache[context], action_data)
@@ -1230,12 +1269,12 @@ function ActionService.fitsSelectionMenu(action)
 end
 
 --- Whether an action of the highlight menu can run on a picture of the page
---- (B085) as it runs on a selection. The dictionary family and the AI Wiki are
+--- (B085) as it runs on a selection. A dictionary action and the AI Wiki are
 --- about a word or a term: on a picture of just that.
 --- @param record table|nil  the picture's (pictures.lua)
 function ActionService.takesPicture(action, record)
     if not ActionService.fitsSelectionMenu(action) then return false end
-    if not (action.compact_view or action.dictionary_view or action.id == "wiki") then return true end
+    if not (action.dictionary_action or action.id == "wiki") then return true end
     return require("koassistant.request.pictures").isFewWords(record)
 end
 

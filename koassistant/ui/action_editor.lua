@@ -4,7 +4,7 @@ list as the Book Hub is, the name of a thing at the left and its value at the
 right.
 
     ActionEditor.open(manager, action, { on_close = function(changed) end })
-    ActionEditor.create(manager)              a new action: its name, its prompt, then its page
+    ActionEditor.create(manager, { place, on_close })   a new action: its name, its prompt, then its page
     ActionEditor.openCopy(manager, action)    a copy of one as the reader's own, its page open
 
 A grey value follows the reader's settings, a black one is the action's own, and
@@ -256,6 +256,7 @@ local FIELDS_OF = {
     quick = { "accept_quick_answer" },
     temperature = { "temperature" },
     window = { "translate_view", "dictionary_view", "compact_view", "minimal_buttons" },
+    dictionary = { "dictionary_action" },
     book_info = { "include_book_context" },
     around = { "use_surrounding_context" },
     book_text = { "use_book_text", "source_selection", "smart_retrieval" },
@@ -550,9 +551,9 @@ function ActionEditor:_places()
         list("file_browser", _("File browser"), "isInFileBrowser", "toggleFileBrowserAction")
     end
     if manager:isGestureCompatibleContext(action.context) then
-        place("gestures", _("Gestures"), function() return manager:isGestureEnabled(action) end,
+        place("gestures", _("KOReader's gesture list"), function() return manager:isGestureEnabled(action) end,
             function() manager:setGestureEnabled(action, not manager:isGestureEnabled(action)) end,
-            _("after a restart of KOReader"))
+            _("after a restart"))
     end
     return out
 end
@@ -621,6 +622,14 @@ function ActionEditor:_rows()
         add({ id = "menus", name = _("In menus"), run = function() self:showMenus() end, follows = off,
             value = off and _("none while it is off") or #stands_in > 0 and table.concat(stands_in, ", ") or _("None") })
     end
+    -- (the one window for it, wherever it is opened from; what needs a selected
+    -- passage or picked books has no gesture)
+    local GestureTargets = require("koassistant.ui.gesture_targets")
+    local target = GestureTargets.offered() and GestureTargets.forAction(self.plugin, action)
+    if target then
+        add({ id = "gesture", name = _("Gesture"), value = GestureTargets.words(self.plugin, target) or _("None"),
+            run = function() GestureTargets.show(self.plugin, target, function() self:_refresh() end) end })
+    end
     if action.local_handler then return rows end
 
     local of_text = Constants.contextIncludes(action.context, "highlight")
@@ -628,6 +637,13 @@ function ActionEditor:_rows()
     if of_text then
         add({ id = "window", name = _("Answer opens in"), run = function() self:showWindows() end,
             value = Constants.answersInPopup(features, action.id) and _("Minimal Popup") or ActionEditor.windowText(state) })
+    end
+    -- What the action is about, whatever window its answer opens in (B687). A
+    -- translation has settings of its own, a picture is no word; one that has the
+    -- tick shows it wherever the action works
+    if state.dictionary_action or of_text and action.id ~= "translate" and not action.picture_only then
+        add({ id = "dictionary", name = _("Dictionary action"), tick = state.dictionary_action == true,
+            run = run(self._tickDictionary) })
     end
 
     add({ id = "answers", name = _("HOW IT ANSWERS"), heading = true })
@@ -735,18 +751,21 @@ end
 -- The words around a selection. Two kinds of action have a way of their own for
 -- them, set where their other settings are: a translation, and a word looked up
 -- with the text it stands in. What a request does is
--- Actions.effectiveSurroundingContextMode's
+-- Actions.effectiveSurroundingContextMode's and Actions.takesWordContext's
 function ActionEditor:_aroundRow(never, run)
     local prompt, value = self:_promptText() or "", self.state.use_surrounding_context
     local row = { id = "around", name = _("Text around the selection"), run = run(self.showAround) }
+    local as_word, after_prompt = Actions.takesWordContext(self.action)
     local screen
     if self.action.id == "translate" then
         screen, row.value = "translate_settings", _("as Translate Settings say")
-    elseif value ~= true and (prompt:find("{context}", 1, true) or prompt:find("{context_section}", 1, true)) then
+    elseif value ~= true and as_word then
         screen, row.value = "dictionary_settings", _("as Dictionary Settings say")
     end
     if screen then
-        row.follows, row.run = true, function() self.plugin:showFeaturePanel(screen) end
+        row.follows = true
+        -- (Always and Never are to pick where the prompt has no place for the word's sentence)
+        if not after_prompt then row.run = function() self.plugin:showFeaturePanel(screen) end end
         return row
     end
     local asked = prompt:find("{surrounding_context", 1, true) ~= nil
@@ -819,12 +838,24 @@ function ActionEditor:_attachRow()
     local out = require("koassistant.request.attachments").skippedBy(action)
     local words = _("What you attach in a chat window goes along with this action.")
     if out then
-        words = (action.dictionary_view or action.compact_view or action.translate_view)
-            and _("Its answer opens in a dictionary or translate window: what you attach in a chat window stays out of it.")
+        words = action.dictionary_action and _("It is about one word: what you attach in a chat window stays out of it.")
+            or action.translate_view and _("Its answer opens in the translate window: what you attach in a chat window stays out of it.")
             or _("Its answer is kept with the book: what you attach in a chat window stays out of it.")
     end
     return { id = "attach", name = _("What you attach"), value = out and _("stays out") or _("goes along"),
         run = function() UIManager:show(InfoMessage:new{ text = words }) end }
+end
+
+-- An action about one word, or not: what follows from it is in Dictionary
+-- Settings, and is said once, when the tick is set
+function ActionEditor:_tickDictionary()
+    self.state.dictionary_action = not self.state.dictionary_action and true or nil
+    if not (self:_store() and self.state.dictionary_action) then return end
+    local words = _("A dictionary action is about one word. Dictionary Settings say for it how much of the text around the word goes along, what a note or a copy takes of its answer, and whether its answers are saved as chats.")
+    if self:_features().dictionary_disable_auto_save ~= false then
+        words = words .. "\n\n" .. _("As they are set now, its answers are not saved as chats.")
+    end
+    UIManager:show(InfoMessage:new{ text = words })
 end
 
 -- A tick of that group. Notes come with the passages they stand on, the habits
@@ -1150,18 +1181,28 @@ function ActionEditor:showAround()
         { text = _("Always"), is = is(true), set = set(always) },
         { text = _("Never"), is = is(false), set = set(false) },
     }
+    local title = _("Text around the selection for %1\nYour setting: the button in the window, then this book's, then the one for all books.")
     if not asked then
         -- What the setting comes to for this action: none where the book's text goes along
-        local mode = BookSettings.resolveHighlightContext(self:_bookSettings(), features)
         local plain = {}
         for k, v in pairs(self.action) do plain[k] = v end
         plain.use_surrounding_context = nil
-        local beside = mode ~= "none" and Actions.effectiveSurroundingContextMode(plain, features, mode) == nil
-        table.insert(choices, 1, { text = _("Your setting"), is = is(nil), set = set(nil),
-            note = beside and _("not beside the book's text") or BookSettings.contextModeLabel(mode) })
+        if Actions.takesWordContext(plain) then
+            title = _("Text around the selection for %1\nDictionary Settings: as much as Context Mode says there, with the word marked in it.")
+            table.insert(choices, 1, { text = _("As Dictionary Settings say"), is = is(nil), set = set(nil),
+                note = BookSettings.contextModeLabel(BookSettings.resolveDictionaryContext(self:_bookSettings(), features)) })
+            choices[#choices + 1] = {}
+            choices[#choices + 1] = { text = _("Dictionary Settings…"), run = function()
+                self.plugin:showFeaturePanel("dictionary_settings")
+            end }
+        else
+            local mode = BookSettings.resolveHighlightContext(self:_bookSettings(), features)
+            local beside = mode ~= "none" and Actions.effectiveSurroundingContextMode(plain, features, mode) == nil
+            table.insert(choices, 1, { text = _("Your setting"), is = is(nil), set = set(nil),
+                note = beside and _("not beside the book's text") or BookSettings.contextModeLabel(mode) })
+        end
     end
-    self:_choose(T(_("Text around the selection for %1\nYour setting: the button in the window, then this book's, then the one for all books."),
-        self.action.text), choices)
+    self:_choose(T(title, self.action.text), choices)
 end
 
 function ActionEditor:showTemperature()
@@ -1995,14 +2036,26 @@ end
 -- A new action
 -- ============================================================
 
+-- What a new action works on that is made from a menu's own list: what that
+-- menu is for (selected text in the ones that are not here)
+local WORKS_ON_IN = { input_book = "book", input_book_filebrowser = "book", file_browser = "book",
+    input_library = "library", general = "general" }
+
 --- Its name and what it works on, then its prompt; then it is there, and its
 --- page opens. It stands in no menu by itself: the page's In menus puts it there.
-function ActionEditor.create(manager)
+--- @param opts table|nil { place = the menu whose own list it is made from (an id
+---   of _places): it stands in that one at once, and from the dictionary popup's
+---   it is a dictionary action; on_close = as for `open` }
+function ActionEditor.create(manager, opts)
+    local place = opts and opts.place
     local self = setmetatable({
         manager = manager,
         plugin = manager.plugin,
         service = manager.plugin.action_service,
-        state = { text = "", prompt = "", context = "highlight", include_book_context = true },
+        place = place,
+        on_close = opts and opts.on_close,
+        state = { text = "", prompt = "", context = WORKS_ON_IN[place] or "highlight", include_book_context = true,
+            dictionary_action = place == "dictionary" or nil },
     }, ActionEditor)
     self:_askName()
     return self
@@ -2059,10 +2112,15 @@ function ActionEditor:_askPrompt()
         end,
         function(text)
             state.prompt = text
+            -- (it may have been given something else to work on than that menu's)
+            if not Constants.contextIncludes(state.context, "highlight") then state.dictionary_action = nil end
             local names = namesOf(ActionFields.followPrompt(state, nil))
-            local id = self.service:addUserAction(ActionFields.merge(nil, state))
+            self.action = self.service:getAction(nil, self.service:addUserAction(ActionFields.merge(nil, state)))
+            for _idx, place in ipairs(self:_places()) do
+                if place.id == self.place and not place.is() then place.toggle() end
+            end
             self.manager:refreshMenu()
-            ActionEditor.open(self.manager, self.service:getAction(nil, id))
+            ActionEditor.open(self.manager, self.action, { on_close = self.on_close })
             sayOn(names)
         end)
 end

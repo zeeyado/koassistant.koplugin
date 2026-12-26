@@ -192,10 +192,10 @@ local MOST, SENTENCE, LINE = 8, 2, 50
 -- @return number|nil below  nil: nothing that stands after it
 local function linesFor(action, features, path, ui, few)
     local BookSettings = require("koassistant.books.book_settings")
+    local Actions = require("koassistant.prompts.actions")
     local ds = path and require("koassistant.storage.doc_settings").resolve(path, ui) or nil
-    local prompt = action and action.prompt or ""
     local mode, characters
-    if prompt:find("{context_section}", 1, true) or prompt:find("{context}", 1, true) then
+    if Actions.takesWordContext(action) then
         -- (a dictionary's: the setting of its own, or its window's Ctx button)
         mode = features._dictionary_context_explicit and features.dictionary_context_mode
             or BookSettings.resolveDictionaryContext(ds, features)
@@ -203,7 +203,7 @@ local function linesFor(action, features, path, ui, few)
     else
         local around = features._highlight_context_active or not action and features._session_highlight_context
             or BookSettings.resolveHighlightContext(ds, features)
-        mode = require("koassistant.prompts.actions").effectiveSurroundingContextMode(action, features, around)
+        mode = Actions.effectiveSurroundingContextMode(action, features, around)
         characters = action and action.context_chars or features._session_ctx_chars or features.highlight_context_chars
         if not mode and few and around and around ~= "none" then mode = "sentence" end
     end

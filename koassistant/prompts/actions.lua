@@ -121,6 +121,13 @@ local Constants = require("koassistant.core.constants")
 --                      actions: what is added later goes before it, and of two the one
 --                      with the higher number is last (add_to_notebook 1,
 --                      selection_chat 2). Show quick actions off leaves it in the menu
+--   dictionary_action - An action about one word ("Dictionary action" on its page, B687).
+--                      It alone decides that the word's sentence goes along as Dictionary
+--                      Settings say (Actions.takesWordContext), that its answer is kept as
+--                      a definition (ChatGPTViewer:noteKind) and is no chat by itself while
+--                      they say so, that they are its settings, and that nothing attached
+--                      goes with it. Never the window it opens in, nor the popup's list it
+--                      stands on (optional)
 --   section_subject  - The prompt's first "{title}"{author_clause} is what the action works
 --                      on: a run on one section names the section there instead of the
 --                      whole work (Actions.scopedPrompt; the built-ins that can run on a
@@ -267,9 +274,9 @@ Actions.DOUBLE_GATED_FLAGS = {
 --     (explicit-true actions like AI Wiki need disambiguation context even when the
 --     ambient mode is off);
 --   flag nil   → follow the ambient mode, with structural skips: local (no-AI)
---     actions, source_selection actions (they provide their own scope), and prompts
---     that already carry a context channel ({surrounding_context*}, {context},
---     {context_section}, {document_context_section}).
+--     actions, source_selection actions (they provide their own scope), actions that
+--     get the word's sentence (takesWordContext), and prompts that already carry a
+--     context channel ({surrounding_context*}, {document_context_section}).
 -- Translate is special-cased on the translate_use_context setting (opt-in; its
 -- action deliberately opts out of everything else) and never applies to full-page
 -- translation (the input IS the page).
@@ -305,12 +312,27 @@ function Actions.effectiveSurroundingContextMode(action, features, ambient_mode)
     -- ambient path with structural skips
     if not ambient then return nil end
     if action.source_selection then return nil end
-    if prompt_text:find("{context}", 1, true)
-        or prompt_text:find("{context_section}", 1, true)
-        or prompt_text:find("{document_context_section}", 1, true) then
-        return nil
-    end
+    if Actions.takesWordContext(action) or prompt_text:find("{document_context_section}", 1, true) then return nil end
     return ambient
+end
+
+--- Whether an action gets the text a word stands in, as a lookup does: as much of
+--- it as Dictionary Settings say (Context Mode), with the word marked in it. Its
+--- prompt has the place for it, or it is a dictionary action whose prompt names no
+--- text around the word at all: then it goes after the prompt (MessageBuilder). A
+--- pick of the reader's own for the text around the selection stands above that.
+--- THE one rule: the request, the question before it, the marks and the page ask here.
+--- @return boolean
+--- @return boolean|nil true where it goes after the prompt
+function Actions.takesWordContext(action)
+    if type(action) ~= "table" then return false end
+    local prompt = type(action.prompt) == "string" and action.prompt or ""
+    if prompt:find("{context}", 1, true) or prompt:find("{context_section}", 1, true) then return true end
+    if action.dictionary_action == true and action.use_surrounding_context == nil
+            and not prompt:find("{surrounding_context", 1, true) then
+        return true, true
+    end
+    return false
 end
 
 -- Built-in actions for highlight context
@@ -3023,6 +3045,7 @@ Name only what can be seen in it. Be direct and concise.]],
     },
     quick_define = {
         id = "quick_define",
+        dictionary_action = true,
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Quick Define"),
@@ -3056,6 +3079,7 @@ One line only. No etymology, no synonyms. No headers.]],
     },
     dictionary = {
         id = "dictionary",
+        dictionary_action = true,
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Dictionary"),
@@ -3091,6 +3115,7 @@ All labels and explanations in {dictionary_language}. Inline bold labels, no hea
     },
     dictionary_deep = {
         id = "dictionary_deep",
+        dictionary_action = true,
         skip_spoiler = true,
         text = _("Deep Analysis"),
         description = _("Deep linguistic analysis covering morphology, word family, etymology, cognates, and cross-language borrowings. Adapts to the word's language family (Semitic roots, Indo-European stems, etc.)."),

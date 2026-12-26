@@ -112,12 +112,15 @@ Walk.windowText = windowText
 
 -- ------------------------------------------------------------------ what it stands in for
 local replaced = {}
+local stood_in  -- KOReader's list has its stand-ins
 local function replace(module, field, new)
     replaced[#replaced + 1] = { module, field, rawget(module, field) }
     module[field] = new
 end
+--- A stand-in for a function of a module, for this file of tests: `Walk.done`
+--- puts back what was there.
+Walk.replace = replace
 
---- Puts back what the walk stood in for.
 -- What this file of tests found: one Lua process runs them all
 local found
 
@@ -145,7 +148,7 @@ function Walk.done()
         local r = replaced[i]
         r[1][r[2]] = r[3]
     end
-    replaced = {}
+    replaced, stood_in = {}, nil
     found.ui:restore()
     for name in pairs(package.loaded) do
         if name:find("^koassistant%.") then package.loaded[name] = nil end
@@ -156,7 +159,8 @@ end
 
 -- KOReader's list and the paragraph over it need a screen: they keep what they are told
 local function standIns()
-    if #replaced > 0 then return end
+    if stood_in then return end
+    stood_in = true
     replace(package.loaded[PAGE], "switchItemTable", function(menu, title, items, _number, _match, subtitle)
         menu.title, menu.item_table, menu.subtitle = title, items, subtitle
     end)

@@ -645,6 +645,17 @@ function PromptsManager:_managerNavButtons(from)
     return buttons
 end
 
+-- The row of a list's corner menu that makes an action for the menu this list is
+-- about: once it is written it stands on the list, and its page opens over it
+--- @param place string  the menu, as ActionEditor.create knows it
+--- @param refresh function  draws the list again once that page is closed
+function PromptsManager:_newActionRow(place, refresh)
+    return { { text = _("New Action…"), align = "left", callback = function()
+        if self._anchored_menu then UIManager:close(self._anchored_menu) end
+        actionEditor().create(self, { place = place, on_close = refresh })
+    end } }
+end
+
 -- Confirm and execute a reset action, then reopen the manager via nextTick
 function PromptsManager:_confirmAndReset(confirm_text, reset_fn, menu_field, reshow_fn)
     if self._anchored_menu then UIManager:close(self._anchored_menu) end
@@ -731,6 +742,7 @@ function PromptsManager:showHighlightMenuManager(on_close)
         onLeftButtonTap = function()
             local from = "highlight_menu_manager"
             local buttons = self_ref:_managerNavButtons(from)
+            table.insert(buttons, self_ref:_newActionRow("highlight", function() self_ref:_refreshHighlightMenu() end))
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_confirmAndReset(
@@ -924,6 +936,7 @@ function PromptsManager:showSelectionMenuManager()
         onLeftButtonTap = function()
             local from = "selection_menu_manager"
             local buttons = self_ref:_managerNavButtons(from)
+            table.insert(buttons, self_ref:_newActionRow("selection", function() self_ref:_refreshSelectionMenu() end))
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_followPopupForSelectionMenu()
@@ -1805,6 +1818,7 @@ function PromptsManager:showFileBrowserActionsManager()
         onLeftButtonTap = function()
             local from = "file_browser_menu"
             local buttons = self_ref:_managerNavButtons(from)
+            table.insert(buttons, self_ref:_newActionRow("file_browser", function() self_ref:_refreshFileBrowserMenu() end))
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_confirmAndReset(
@@ -1930,6 +1944,7 @@ function PromptsManager:showDictionaryPopupManager()
         onLeftButtonTap = function()
             local from = "dictionary_popup_menu"
             local buttons = self_ref:_managerNavButtons(from)
+            table.insert(buttons, self_ref:_newActionRow("dictionary", function() self_ref:_refreshDictionaryPopupMenu() end))
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     self_ref:_confirmAndReset(
@@ -2169,6 +2184,8 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
         title_bar_left_icon = "appbar.menu",
         onLeftButtonTap = function()
             local buttons = self_ref:_managerNavButtons("input_actions_menu")
+            table.insert(buttons, self_ref:_newActionRow(is_general and "general" or "input_" .. ctx_name,
+                function() self_ref:_refreshInputActionsMenu(ctx_name) end))
             table.insert(buttons,
                 {{ text = _("Reset to defaults"), align = "left", callback = function()
                     if self_ref._anchored_menu then UIManager:close(self_ref._anchored_menu) end

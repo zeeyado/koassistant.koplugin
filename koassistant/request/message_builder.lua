@@ -454,14 +454,19 @@ function MessageBuilder.build(params)
     end
     user_prompt = replace_placeholder(user_prompt, "{spoiler_free_nudge}", spoiler_free_nudge)
 
-    -- {context_section} - includes label (for dictionary actions)
-    -- Resolves to labeled context when present, empty string when not
-    -- Each action's prompt structure determines how context is used
+    -- {context_section} - the text a word stands in, with its label (dictionary
+    -- actions): in the prompt's own place, or after the prompt of one that names
+    -- none (Actions.takesWordContext). Nothing where there is none, or where it
+    -- is switched off.
     local context_section = ""
     if data.context and data.context ~= "" and data.dictionary_context_mode ~= "none" then
         context_section = "Word appears in this context: " .. data.context
     end
     user_prompt = replace_placeholder(user_prompt, "{context_section}", context_section, true)
+    local _takes, after_prompt = require("koassistant.prompts.actions").takesWordContext(prompt)
+    if after_prompt and context_section ~= "" then
+        user_prompt = user_prompt .. "\n\n" .. context_section
+    end
 
     -- {surrounding_context_section} - text around highlight, for any highlight action
     -- Placeholder present → resolve in place; absent (ambient inclusion) → the labeled

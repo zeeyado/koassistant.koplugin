@@ -46,6 +46,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 
 - **Settings → Menus & Buttons → Dictionary Popup Actions** lists every highlight action, built-in and custom, with a ✓ on those in the popup: tap to add or remove, hold to move, and the ☰ menu for the other managers and **Reset to defaults**. Entries that appear only sometimes are marked "(dynamic)".
 - Or from **Settings → Actions & Prompts → Manage Actions**: hold an action, then tick **Dictionary popup** under **In menus**.
+- **☰ → New Action…** in that list makes an action of your own that is in the popup at once ([Custom dictionary actions](#custom-dictionary-actions)).
 - The manager only adds, removes and orders. The action the bypass runs is chosen separately, under **Settings → Dictionary Settings → Bypass Action** (Quick Define by default).
 - **Long-press** a KOAssistant button in the popup for the action's long-press menu: run it once another way (another model, no reasoning), remove it from the popup, edit or duplicate it. The popup stays open. See [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
 - A button that could be taken for one of KOReader's own carries a "(KOA)" mark that tells them apart: **Dictionary (KOA)**, and **Chat (KOA)**, which stands among KOReader's own buttons. **Settings → Menus & Buttons → (KOA) Mark** (the row under Dictionary popup) keeps it only on those (as shipped), on every button, or on none (from the next lookup).
@@ -53,7 +54,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 
 ## Dictionary settings
 
-**Settings → Dictionary Settings** controls how lookups behave: the language first, then four groups, Starting a lookup, What is sent, The answer, Keeping. Which buttons the popup shows is set under **Settings → Menus & Buttons** (above). Every row with its default is on [Settings Reference](Settings-Reference#dictionary-settings).
+**Settings → Dictionary Settings** controls how lookups behave: the language first, then four groups, Starting a lookup, What is sent, The answer, Keeping. Which buttons the popup shows is set under **Settings → Menus & Buttons** (above). Every row with its default is on [Settings Reference](Settings-Reference#dictionary-settings). Context Mode, Enable Streaming, Note Content, Copy Content and Disable Auto-save hold for every [dictionary action](#dictionary-actions), your own included, in whatever window it answers.
 
 - **Dictionary Language** (**Settings → Dictionary Settings → Dictionary Language**): the language definitions are written in. By default it follows your translation language (the row reads "Dictionary Language: Follow Translation (English)", with the language in use); it can follow your primary language instead, be one of your languages, or a language you type (**Custom...**). A book can have its own: Book Settings → Languages → Dictionary language. See [Languages](Languages#translation-and-dictionary-languages).
 - **Context Mode** and **Context Characters:** how much text around the word goes with a lookup ([Context mode](#context-mode)).
@@ -62,13 +63,26 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 - **Show KOReader's Dictionary in the Minimal Popup** (off): the definitions of your KOReader dictionaries in the small popup beside the word, in place of KOReader's dictionary window. **Headword in the Popup** (Always) says when the dictionary's headword is written above a definition there, **Dictionary Name in the Popup** (With several entries) when the dictionary's name stands at the bottom of the popup ([below](#koreaders-dictionary-in-the-minimal-popup)). **Buttons in the Popup** (off) puts a row of buttons under the definition, and **Minimal Popup Buttons** picks which ones ([A row of buttons](#a-row-of-buttons)).
 - **Auto-save Answers as Notes:** tick Quick Define or Dictionary and every such answer for a word you long-press is saved as a note on that word, with no tap. It is the same list as under **Settings → Saved Answers & Anki** ([saving answers automatically](Contexts-and-Chat#saving-answers-automatically)).
 - **Show +Note**, **Selecting Part of a Definition Saves It** and **Headword in the Note:** keeping a definition from KOReader's own dictionary ([Keeping a definition](#keeping-a-definition-from-koreaders-dictionary)).
-- **Disable Auto-save for Dictionary** (on): lookups stay out of your chat history unless you save them ([Saving lookups and translations](#saving-lookups-and-translations)).
-- **Copy Content** and **Note Content:** what the window's **Copy** and **+Note** take. **Definition only** by default; the other choices are Follow global setting, Ask every time, Whole chat + metadata, Whole chat and Everything (debug). A definition saved as a note is shown with its formatting when you tap the highlighted word later ([Save to Note](Contexts-and-Chat#tapping-a-highlight-that-has-a-saved-answer)).
+- **Disable Auto-save for Dictionary** (on): lookups stay out of your chat history unless you save them or write a reply ([Saving lookups and translations](#saving-lookups-and-translations)).
+- **Copy Content** and **Note Content:** what **Copy** and **+Note** (**Save to Note** in the chat window) take of the answer. **Definition only** by default; the other choices are Follow global setting, Ask every time, Whole chat + metadata, Whole chat and Everything (debug). A definition saved as a note is shown with its formatting when you tap the highlighted word later ([Save to Note](Contexts-and-Chat#tapping-a-highlight-that-has-a-saved-answer)).
 - **Enable Streaming** (on): shows the answer as it is written. A lookup whose action is one of the [Minimal Popup](Chat-Windows#minimal-popup)'s (Quick Define is, by default) arrives whole while the popup is on, whatever this row says.
 - **Bypass KOReader Dictionary** and **Bypass Action:** the [dictionary bypass](#dictionary-bypass). **Short Selections as a Word** (the same row as in Highlight Settings) decides how many selected words still count as a word ([Dictionary bypass](#dictionary-bypass)).
 - **Bypass: Follow Vocab Builder Auto-add** (on, under Keeping): how the bypass treats the [Vocabulary builder](#vocabulary-builder).
 
 > **Tip:** try dictionary actions and context modes in the [request inspector](Advanced-Configuration-and-Development#the-request-inspector) on a computer to find what works best for your reading, and consider [custom dictionary actions](#custom-dictionary-actions) for your language pair.
+
+### Dictionary actions
+
+A dictionary action is one that is about a single word. Quick Define, Dictionary and Deep Analysis are, and so is any action of yours with the tick **Dictionary action** on [its page](Actions-and-Menus#an-actions-page). Dictionary Settings are its settings:
+
+- **The word's sentence goes along,** as much as [Context Mode](#context-mode) says, with the word marked in it. It stands where the prompt has `{context_section}`, else at the prompt's end.
+- **The answer is kept as a definition.** A note takes what **Note Content** says and a copy what **Copy Content** says (the definition alone, as shipped), and the [Anki file](Conversations-Notebooks-and-Export#export-saved-answers-for-anki) counts it among the definitions. The highlight stays on the word.
+- **It stays out of your chat history** while **Disable Auto-save for Dictionary** is on, until you save it or write a reply ([Saving lookups and translations](#saving-lookups-and-translations)).
+- **What you attached** in an input window stays out of it.
+
+The tick decides this, not the window the answer opens in and not the place you started it from. A dictionary action can answer in the chat window. An action without the tick stays an ordinary one in a dictionary window too, and under the buttons of KOReader's dictionary: Explain, tapped there, is a chat saved like any other.
+
+An action you make with **New Action…** from the list of the dictionary popup's actions has the tick from the start. An action you made before v0.27 whose answer opens in a dictionary window got it with the update.
 
 ## Context mode
 
@@ -116,7 +130,7 @@ Something held that has no letter in it (a number, a verse or footnote mark, a l
 
 **KOReader's dictionary stays one step away.** From an AI answer, **Open KOReader's dictionary** opens KOReader's own dictionary window for the same word, with the bypass still on and nothing sent to the AI. The row is in three places: the menu of the [Minimal Popup](Chat-Windows#minimal-popup) (long-press its **+** or tick, or tap its menu sign), the menu of a saved answer you tapped on the page ([the note's menu](Contexts-and-Chat#tapping-a-highlight-that-has-a-saved-answer)), and the list behind the action's name in a dictionary window. The answer you came from stays open underneath. Or go there straight from the page: keep your finger on the word a few seconds longer (KOReader's very long press), KOReader's highlight menu opens, and its own **Dictionary** row opens KOReader's dictionary for that word. **Dictionary (KOA)** in the same menu is KOAssistant's action. A word you tap in the Vocabulary builder's review list also opens in KOReader's dictionary, where the builder's **Forgot** and **Got it** buttons are.
 
-Any highlight action, built-in or custom, can be the bypass action. Quick Define is the default because it is fast; switch to the full **Dictionary** action when you want etymology and synonyms, or point the bypass at a lightweight action of your own. The AI button under KOReader's own dictionary in the small popup runs this action too, with the bypass on or off ([A row of buttons](#a-row-of-buttons)).
+Any highlight action, built-in or custom, can be the bypass action. One that is no [dictionary action](#dictionary-actions), Explain for example, answers as it does anywhere else and is saved as a chat. Quick Define is the default because it is fast; switch to the full **Dictionary** action when you want etymology and synonyms, or point the bypass at a lightweight action of your own. The AI button under KOReader's own dictionary in the small popup runs this action too, with the bypass on or off ([A row of buttons](#a-row-of-buttons)).
 
 > **Tip:** set the bypass action to **Look up in X-Ray**. A tapped word the X-Ray knows then opens its entry (or a list of entries when it matches only part of their names), and any other word, like every word in a book without an X-Ray, falls through to KOReader's normal dictionary.
 
@@ -130,7 +144,7 @@ The highlight bypass does the same for text selections, running an action (Trans
 
 ## Dictionary windows
 
-Dictionary actions open in one of these windows, set per action on its page (**Answer opens in**, for actions on selected text; see [Actions and Menus](Actions-and-Menus#an-actions-page)):
+An action's answer opens in one of these windows, set on its page (**Answer opens in**, for actions on selected text; see [Actions and Menus](Actions-and-Menus#an-actions-page)). The window is how the answer looks; what makes an action a [dictionary action](#dictionary-actions) is its tick:
 
 - **Small dictionary window** (the default for Dictionary and Quick Define): a small window for quick lookups. It opens at 60% of the screen height and grows to fit a longer answer, up to 80%, so there is always room to tap outside and close it. Tap **→ Chat** to continue in the full chat window.
 - **Dictionary window** (the default for Deep Analysis): a full-size window with the same buttons, and more room for detailed content such as morphology and etymology. **→ Chat** opens the full chat window.
@@ -319,7 +333,9 @@ For the best results, fit them to your own use. You can [change a built-in's pro
 5. Make it the bypass action for one-tap lookups: **Settings → Dictionary Settings → Bypass Action**.
 6. For the fastest answers, leave the bypass on Quick Define, or point it at your own lightweight action.
 
-A duplicate keeps the original's window and its model and reasoning settings. Your prompt receives the word's context through `{context_section}` (or `{context}`) and the dictionary language through `{dictionary_language}` ([Template Variables](Template-Variables)). An action you create from scratch goes into the popup the same way ([Actions and Menus](Actions-and-Menus#creating-actions)).
+A duplicate keeps the original's window, its model and reasoning settings and the tick **Dictionary action**. Put the dictionary language into your prompt with `{dictionary_language}`, and say with `{context_section}` (or `{context}`) where the word's sentence stands; without it the sentence comes at the end ([Template Variables](Template-Variables)).
+
+**From scratch:** open **Settings → Menus & Buttons → Dictionary Popup Actions** and tap **☰ → New Action…**. Give it a name and a prompt, and it is in the popup and a [dictionary action](#dictionary-actions) from the start ([Creating actions](Actions-and-Menus#creating-actions)).
 
 **Examples:**
 
@@ -409,9 +425,9 @@ With the row on, the menu of the **+** holds the popup's switches and settings a
 
 ## Saving lookups and translations
 
-Dictionary lookups are **not auto-saved** by default (**Disable Auto-save for Dictionary** is on), so single-word lookups do not clutter your chat history.
+The answers of [dictionary actions](#dictionary-actions) are **not auto-saved** by default (**Disable Auto-save for Dictionary** is on), so single-word lookups do not clutter your chat history. An ordinary action you run on a word, Explain for example, is saved as a chat, from KOReader's dictionary window too.
 
-- **Auto-save off** (the default): to keep a lookup, or to ask more about it, tap **→ Chat** in the dictionary window (compact or full-size). The full chat window opens. **Save**, under its **More…**, keeps the chat with the current document, and you can ask follow-up questions there, for example about etymology or usage patterns.
+- **Auto-save off** (the default): to keep a lookup, or to ask more about it, tap **→ Chat** in the dictionary window (compact or full-size). The full chat window opens. **Save**, under its **More…**, keeps the chat with the current document. You can ask follow-up questions there, for example about etymology or usage patterns, and while **Auto-save All Chats** is on the first of them saves the chat.
 - **Auto-save on** (turn the row off): dictionary chats follow your general chat saving settings, **Auto-save All Chats** or **Auto-save Continued Chats** ([Conversations, Notebooks and Export](Conversations-Notebooks-and-Export#auto-save)).
 
 Translations work the same way with **Settings → Translate Settings → Disable Auto-Save for Translate** (on by default): save one through **→ Chat**.

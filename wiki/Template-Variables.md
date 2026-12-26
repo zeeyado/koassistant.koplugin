@@ -30,7 +30,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 | `{dictionary_language}` | Any | The dictionary response language from the settings | |
 | `{response_language}` | Any | The primary response language in effect for this request, a per-book override and [Answer in the Book's Language](Languages#the-ais-languages) included (with no languages set, KOReader's interface language, else English); a language picked for the chat in its gear ([A chat's own language](Languages#a-chats-own-language)) wins, except in a result the book keeps, such as an X-Ray | |
 | `{context}` | Highlight | The text around the selection, as much as Settings → Dictionary Settings → Context Mode sends (a sentence by default; a book's own setting first). With no context, every prompt line holding it or the words "In context" is dropped | |
-| `{context_section}` | Highlight | The context with the label "Word appears in this context:" | |
+| `{context_section}` | Highlight | The context with the label "Word appears in this context:". A [dictionary action](Dictionary-and-Translation#dictionary-actions) whose prompt has neither of the two gets it at the prompt's end | |
 | `{reading_progress}` | Book, Highlight | The current position, as "42%" | Reading position |
 | `{progress_decimal}` | Book, Highlight | The position as an unrounded decimal fraction, "0.4215…" | Reading position |
 | `{chapter_title}` | Book, Highlight (reading) | The current chapter's name | Reading position |

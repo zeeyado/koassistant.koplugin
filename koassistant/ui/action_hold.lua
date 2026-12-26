@@ -338,9 +338,7 @@ function ActionHold.chipFacts(action, features, picture)
         else
             state.ctx = "never"
         end
-        local prompt = type(action.prompt) == "string" and action.prompt or ""
-        facts.dict_context = (prompt:find("{context_section}", 1, true) ~= nil
-            or prompt:find("{context}", 1, true) ~= nil) or nil
+        facts.dict_context = Actions.takesWordContext(action) or nil
     end
     state.attach = require("koassistant.request.attachments").skippedBy(action) and "never" or "follows"
     if context == "highlight" or context == "both" or context == "book" then

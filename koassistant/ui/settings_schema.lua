@@ -1865,7 +1865,7 @@ local SettingsSchema = {
                         return T(_("Context Mode: %1"), labels[mode] or mode)
                     end,
                     callback = "buildDictionaryContextModeMenu",
-                    help_text = _("How much text around the looked-up word is sent with dictionary actions. The Ctx button on the dictionary popup toggles it per lookup; Book Settings can override it per book."),
+                    help_text = _("How much text around the word goes along with a dictionary action: Quick Define, Dictionary, Deep Analysis, and any of yours that has the tick Dictionary action on its page. The Ctx button in the dictionary window turns it on or off for one lookup; Book Settings can hold a book's own."),
                 },
                 {
                     id = "dictionary_context_chars",
@@ -2046,7 +2046,7 @@ local SettingsSchema = {
                         { value = "response", label = _("Definition only (Recommended)") },
                         { value = "everything", label = _("Everything (debug)") },
                     },
-                    help_text = _("What to include when saving dictionary results to a note."),
+                    help_text = _("What a note takes when you save a dictionary action's answer."),
                 },
                 {
                     id = "dictionary_copy_content",
@@ -2062,7 +2062,7 @@ local SettingsSchema = {
                         { value = "response", label = _("Definition only (Recommended)") },
                         { value = "everything", label = _("Everything (debug)") },
                     },
-                    help_text = _("What to include when copying in dictionary view."),
+                    help_text = _("What Copy takes of a dictionary action's answer."),
                 },
                 {
                     id = "dictionary_disable_auto_save",
@@ -2070,7 +2070,7 @@ local SettingsSchema = {
                     text = _("Disable Auto-save for Dictionary"),
                     path = "features.dictionary_disable_auto_save",
                     default = true,
-                    help_text = _("When enabled, dictionary lookups are not auto-saved. When disabled, dictionary chats follow your general chat saving settings. You can always save manually from an expanded view."),
+                    help_text = _("On: the answers of dictionary actions (the tick on an action's page) are not saved as chats by themselves. Save one from the chat window, or write a reply, and it is a chat like any other. Off: they follow your general chat saving settings."),
                 },
                 {
                     -- Under Keeping (B796): whether a looked-up word is kept
@@ -3367,7 +3367,7 @@ local SettingsSchema = {
                     text = _("Register gesture actions"),
                     path = "features.show_in_gesture_menu",
                     default = true,
-                    help_text = _("The actions ticked for gestures (on an action's page, In menus) stand in KOReader's own list, where its gestures and profiles pick from. One that has a gesture stands there anyway. A change counts after a restart of KOReader."),
+                    help_text = _("The actions ticked for KOReader's gesture list (on an action's page, In menus) stand there, where its gestures and profiles pick from. One that has a gesture stands there anyway. A change counts after a restart of KOReader."),
                     on_change = function()
                         local InfoMessage = require("ui/widget/infomessage")
                         local UIManager = require("ui/uimanager")

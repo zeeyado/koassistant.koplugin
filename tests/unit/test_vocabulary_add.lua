@@ -64,7 +64,7 @@ local function reader(o)
 end
 -- The chat window, as far as these functions know it
 local function window(fields)
-    local w = { configuration = { features = { minimal_buttons = true } }, original_highlighted_text = "lantern," }
+    local w = { configuration = { features = { _dictionary_action = true } }, original_highlighted_text = "lantern," }
     for k, v in pairs(fields or {}) do w[k] = v end
     return setmetatable(w, { __index = Viewer })
 end
@@ -157,7 +157,7 @@ TestRunner:test("the row of the minimal popup's mark: a dictionary answer about 
         TestRunner:assertEqual(window({ configuration = { features = {} }, translate_view = true }):vocabularyRow(), nil, "a translation")
         TestRunner:assertEqual(window({ original_highlighted_text = "a whole passage of several words" }):vocabularyRow(), nil,
             "a passage is no word")
-        TestRunner:assertEqual(window({ configuration = { features = { minimal_buttons = true, vocab_word_auto_added = true } } }):vocabularyRow(),
+        TestRunner:assertEqual(window({ configuration = { features = { _dictionary_action = true, vocab_word_auto_added = true } } }):vocabularyRow(),
             nil, "the builder's own Auto add already took it")
     end)
     ui = reader({ builder = false })
@@ -175,7 +175,7 @@ TestRunner:test("a word picked as a picture is the one the answer begins with", 
         local function picked(answer, words)
             local messages = { { role = "user", content = "the request" }, answer and { role = "assistant", content = answer } or nil }
             return window({ original_highlighted_text = label,
-                configuration = { features = { minimal_buttons = true,
+                configuration = { features = { _dictionary_action = true,
                     _picture = { label = label, record = { id = "x", unit = "word", words = words or 1 } } } },
                 original_history = { getMessages = function() return messages end } })
         end

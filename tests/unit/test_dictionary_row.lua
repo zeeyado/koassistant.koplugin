@@ -536,7 +536,7 @@ TestRunner:test("a word selected in a window brings its place: the bypass's run 
     plugin, ui = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "quick_define",
         dictionary_context_mode = "sentence" })
     plugin.action_service = { getAction = function(_s, _ctx, id)
-        return { id = id, compact_view = true, prompt = "Define {highlighted_text}. {context_section}" }
+        return { id = id, compact_view = true, dictionary_action = true, prompt = "Define {highlighted_text}. {context_section}" }
     end }
     plugin:syncDictionaryBypass()
     local note = "A lantern hung by the door. Nobody slept that night. The second lantern stood on the table."

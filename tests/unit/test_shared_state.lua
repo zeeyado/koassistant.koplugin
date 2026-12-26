@@ -1648,5 +1648,68 @@ TestRunner:test("Generate Image from a window with something attached and Spoile
     Attachments.clear()
 end)
 
+-- B687. A run started from a window copies that window's configuration: what made
+-- a word's answer no chat and kept it from streaming is that action's, not the next
+-- one's. Until then every action started from KOReader's dictionary window was taken
+-- for a word's: it was never saved, not even after a reply.
+TestRunner:test("a word looked up, then Explain from its window: the second is an ordinary chat, saved and streamed as the settings say", function()
+    local dialogs = read("koassistant/ui/dialogs.lua")
+    local function cut(first, last)
+        local a = assert(dialogs:find(first, 1, true), "dialogs.lua has: " .. first)
+        local _start, b = dialogs:find(last, a, true)
+        return dialogs:sub(a, assert(b, "its end"))
+    end
+    -- the dispatch's own lines: what it takes off the copy, then what the action says
+    local consume = cut("        local tf = temp_config.features\n        if tf then\n            -- Per-request by nature", "\n        end\n    end\n")
+    local says = cut("    temp_config.features._dictionary_action = prompt.dictionary_action == true or nil\n", "\n    end\n")
+    local dispatch = chunkIn("local temp_config, config, prompt, plugin = ...\ndo\n" .. consume .. says .. "return temp_config.features\n",
+        "the dispatch (cut)", setmetatable({}, { __index = _G }))
+    -- the window's: an answer that is not saved by itself, in a window to chat in
+    local window = chunkIn("local temp_config = ...\n" .. cut("        local f = temp_config and temp_config.features\n        if f and f.storage_key == \"__SKIP__\"",
+        "\n        end\n") .. "return temp_config.features\n", "the window (cut)", setmetatable({}, { __index = _G }))
+    local Actions = require("koassistant.prompts.actions")
+    local WORD, EXPLAIN = Actions.special.quick_define, Actions.highlight.explain
+    local stored = {}
+    local plugin = { settings = { readSetting = function() return stored end } }
+    local function run(prompt, from)
+        local features = {}
+        for k, v in pairs(from) do features[k] = v end
+        return dispatch({ features = features }, { features = from }, prompt, plugin)
+    end
+    local function says_of(f)
+        return string.format("%s, %s, %s", f.storage_key == "__SKIP__" and "not saved" or "saved",
+            f.enable_streaming == false and "not streamed" or "streamed", f._dictionary_action and "a definition" or "an answer")
+    end
+    -- A: a word, with Dictionary Settings as shipped, then with streaming off there
+    local settings = {}
+    TestRunner:assertEqual(says_of(run(WORD, settings)), "not saved, streamed, a definition")
+    settings = { dictionary_enable_streaming = false }
+    local word = run(WORD, settings)
+    TestRunner:assertEqual(says_of(word), "not saved, not streamed, a definition")
+    -- B: Explain, on a copy of that window's configuration
+    TestRunner:assertEqual(says_of(run(EXPLAIN, word)), "saved, streamed, an answer")
+    stored.enable_streaming = false
+    TestRunner:assertEqual(says_of(run(EXPLAIN, word)), "saved, not streamed, an answer", "off for everything: off")
+    stored.enable_streaming = nil
+    -- and a word again from there, with Disable Auto-save for Dictionary off
+    settings = { dictionary_disable_auto_save = false }
+    TestRunner:assertEqual(says_of(run(WORD, settings)), "saved, streamed, a definition")
+    -- a chat that was saved does not make the next one a saved chat
+    local first = { chat_saved = true, expanded_from_skip = true }
+    local next_one = run(EXPLAIN, first)
+    TestRunner:assertEqual(tostring(next_one.chat_saved) .. " " .. tostring(next_one.expanded_from_skip), "nil nil")
+
+    -- the word's answer in a window: a small one keeps it out for good, in one to
+    -- chat in Save and a reply keep it
+    local f = window({ features = { storage_key = "__SKIP__" } })
+    TestRunner:assertEqual(tostring(f.storage_key) .. " " .. tostring(f.expanded_from_skip), "nil true")
+    for _idx, view in ipairs({ "compact_view", "dictionary_view", "translate_view" }) do
+        f = window({ features = { storage_key = "__SKIP__", [view] = true } })
+        TestRunner:assertEqual(tostring(f.storage_key) .. " " .. tostring(f.expanded_from_skip), "__SKIP__ nil", view)
+    end
+    f = window({ features = { storage_key = "__GENERAL_CHATS__" } })
+    TestRunner:assertEqual(f.storage_key, "__GENERAL_CHATS__", "a store the action names stays")
+end)
+
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0
