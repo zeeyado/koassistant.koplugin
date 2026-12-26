@@ -134,7 +134,8 @@ local HELD = 1000 -- the whole book would hold the app up for 2.4 s
 -- the window on top, if it is the message, by its first line
 local function message()
     local w = S.top()
-    return type(w) == "table" and type(w.text) == "string" and w.text:match("^(Reading pages [^\n]*)") or nil
+    return type(w) == "table" and type(w.text) == "string"
+        and (w.text:match("^(Reading pages [^\n]*)") or w.text:match("^(Finding the X%-Ray names [^\n]*)")) or nil
 end
 local function onTop()
     local w = S.top()
@@ -331,13 +332,14 @@ XrayBrowser:show(XrayParser.parse(xray("The Keeper")), { title = "Harbour Log", 
     configuration = S.plugin.configuration, enable_emoji = false }, S.ui)
 S.settle()
 begin(function() XrayBrowser:showMentions("all") S.settle() end)
-S.check(message() == MESSAGE, "the Mentions of a whole book: " .. onTop())
+S.check(message() == "Finding the X-Ray names in the book… (tap to cancel)", "the Mentions of a whole book: " .. onTop())
 tapMessage()
 S.check(S.top() == XrayBrowser.menu and not XrayBrowser.current_title:find("Mentions", 1, true),
     "a tap goes back to the X-Ray: " .. tostring(XrayBrowser.current_title))
 begin(function() XrayBrowser:showMentions("all") S.settle() end)
 S.check(loopUntil(function() return tostring(XrayBrowser.current_title):find("Mentions", 1, true) ~= nil end, 20),
     "read to the end, the list is there: " .. onTop())
-S.check(longest < HELD, string.format("the app was never held up for long: %.0f ms at most", longest))
+S.check(longest < HELD and read_by_app == 0,
+    string.format("the app was never held up for long: %.0f ms at most, %d pages read by it", longest, read_by_app))
 S.closeAll()
 S.finish()

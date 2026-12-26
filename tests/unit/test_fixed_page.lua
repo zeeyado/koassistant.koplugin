@@ -576,10 +576,10 @@ end)
 TestRunner:test("every child process that reads the open book opens it anew", function()
     -- who starts one, and whether it reads the book the app has open
     local reads_book = { ["koassistant/request/fixed_page.lua"] = true, ["koassistant/tools/book_tools.lua"] = true,
-        ["koassistant/xray/xray_browser.lua"] = true }
+        ["koassistant/xray/xray_browser.lua"] = true, ["koassistant/xray/xray_index.lua"] = true }
     local others = { "api/base", "api/openai_codex_oauth", "images/image_generator", "request/gpt_query",
-        "request/stream_handler", "storage/update_checker", "ui/waiting", "xray/story_guide_ui",
-        "xray/xray_index" } -- (the last two: of an EPUB alone)
+        "request/stream_handler", "storage/update_checker", "ui/waiting",
+        "xray/story_guide_ui" } -- (of an EPUB alone)
     for _i, name in ipairs(others) do reads_book["koassistant/" .. name .. ".lua"] = false end
     local list = assert(io.popen("ls '" .. PLUGIN_DIR .. "'/*.lua '" .. PLUGIN_DIR .. "'/koassistant/*/*.lua"))
     for path in list:lines() do
@@ -591,7 +591,7 @@ TestRunner:test("every child process that reads the open book opens it anew", fu
         if starts then
             TestRunner:assertTrue(reads_book[name] ~= nil, name .. " starts a child process: does it read the open book?")
             if reads_book[name] then
-                TestRunner:assertTrue(text:find("ownFile%([%w%.]*document%)") ~= nil, name .. " reads the app's file")
+                TestRunner:assertTrue(text:find("ownFile%([%w%.]*doc%w*%)") ~= nil, name .. " reads the app's file")
             end
         end
     end
@@ -606,6 +606,92 @@ TestRunner:test("a DOI in a DjVu, and one that runs over a line's end", function
     TestRunner:assertEqual(DOIResolver.extractDOIFromPage(pdf(1, function()
         return page({ "10.1007/978-3-" }, { "030-12345-6_7", "Springer" })
     end)), "10.1007/978-3-030-12345-6_7")
+end)
+
+TestRunner:test("a page word by word: put together the pieces are its text, each with its printed word", function()
+    local lines = page({ "“", 0, "Don’", 0, "t", "go,”", "she", "said", "exam-" }, { "ple", "of", "林", 0, "冲", 0, "。" })
+    local doc = pdf(1, function() return lines end)
+    local pieces, text = FixedPage.pieces(doc, 1), {}
+    for i, piece in ipairs(pieces) do text[i] = piece.text end
+    TestRunner:assertEqual(table.concat(text, "|"), "“|Don’|t |go,” |she |said |exam|ple |of |林|冲|。")
+    TestRunner:assertEqual(table.concat(text), FixedPage.text(doc, 1))
+    TestRunner:assertTrue(pieces[7].word == lines[1][7] and pieces[8].word == lines[2][1],
+        "a word the print broke is two of them, each where it is printed")
+    TestRunner:assertEqual(#FixedPage.pieces(pdf(1, function() return page({ NONE:rep(4), "a" }) end), 1), 0, "letters missing: none")
+    TestRunner:assertEqual(#FixedPage.pieces(pdf(1, function() return nil end), 1), 0, "a picture: none")
+end)
+
+-- Pages of eight printed lines: `outer(p)` = the first and the last of them, the rest is the page's own
+local function headed(total, outer, broken)
+    return pdf(total, function(p)
+        if p == broken then error("cannot open page #" .. p) end
+        local first, last = outer(p)
+        local n = tostring(p)
+        return page(first, { "A", n }, { "B", n }, { "he", "said", "nothing" }, { "C", n }, { "D", n }, { "E", n }, last)
+    end)
+end
+local function bodies(doc, first, last)
+    local out, left = {}, {}
+    FixedPage.eachBody(doc, first, last, function(p, text, left_out)
+        out[#out + 1] = p .. ": " .. text
+        left[#left + 1] = p .. ":" .. (left_out and table.concat(left_out, ".") or "")
+        local ok, again = pcall(FixedPage.text, doc, p, left_out)
+        TestRunner:assertEqual(text, ok and again or "", "read again it is the same text")
+    end)
+    return out, table.concat(left, " ")
+end
+
+TestRunner:test("the line a book prints again on its left pages, and the one on its right pages, are no part of what is read there", function()
+    local doc = headed(12, function(p)
+        if p % 2 == 0 then return { tostring(p), "The", "Long", "Road" }, { "Printed", "in", "Ulm" } end
+        return { "THE", "FERRY", tostring(p) }, { tostring(p) }
+    end)
+    local out, left = bodies(doc, 1, 12)
+    TestRunner:assertEqual(left, "1:1 2:1.8 3:1 4:1.8 5:1 6:1.8 7:1 8:1.8 9:1 10:1.8 11:1 12:1.8")
+    TestRunner:assertEqual(out[6], "6: A 6 B 6 he said nothing C 6 D 6 E 6")
+    TestRunner:assertEqual(out[7], "7: A 7 B 7 he said nothing C 7 D 7 E 7 7", "a number alone names nobody, and what is said on every page inside it stays")
+    TestRunner:assertTrue(FixedPage.text(doc, 6):find("^6 The Long Road A 6") ~= nil, "the page's whole text has them")
+    -- a few pages in the middle of the book, and its last ones
+    TestRunner:assertEqual(select(2, bodies(doc, 6, 7)), "6:1.8 7:1")
+    TestRunner:assertEqual(select(2, bodies(doc, 12, 12)), "12:1.8")
+end)
+
+TestRunner:test("a chapter's own running head goes with its chapter; its title, set lower or once, stays", function()
+    local doc = headed(16, function(p)
+        return { p <= 8 and "Ferry" or "Storm", p <= 8 and "Night" or "Morning" }, { tostring(p) }
+    end)
+    TestRunner:assertEqual(select(2, bodies(doc, 7, 10)), "7:1 8:1 9:1 10:1")
+    -- the same words once
+    doc = headed(16, function(p) return { p == 8 and "Ferry" or "Line" .. string.char(96 + p), "Night" }, { tostring(p) } end)
+    TestRunner:assertEqual(select(2, bodies(doc, 6, 10)), "6: 7: 8: 9: 10:")
+    -- and at another height on every page
+    doc = headed(16, function() return { "Ferry", "Night" }, { "x" } end)
+    local lines_of = doc.getPageText
+    function doc:getPageText(p)
+        local lines = lines_of(self, p)
+        for _i, w in ipairs(lines[1]) do w.y0, w.y1 = w.y0 - p % 4 * 15, w.y1 - p % 4 * 15 end
+        return lines
+    end
+    TestRunner:assertEqual(select(2, bodies(doc, 6, 10)), "6:1 7:1 8:1 9:1 10:1", "(every fourth page has it at one height)")
+    function doc:getPageText(p)
+        local lines = lines_of(self, p)
+        for _i, w in ipairs(lines[1]) do w.y0, w.y1 = w.y0 - p * 15, w.y1 - p * 15 end
+        return lines
+    end
+    TestRunner:assertEqual(select(2, bodies(doc, 6, 10)), "6: 7: 8: 9: 10:")
+end)
+
+TestRunner:test("a short document has no running head to tell, and a page that cannot be read costs its own text", function()
+    local function same() return { "The", "Long", "Road" }, { "end" } end
+    TestRunner:assertEqual(select(2, bodies(headed(4, same), 1, 4)), "1: 2: 3: 4:")
+    local doc, out, left = headed(12, same, 6), nil, nil
+    local said = warnings(function() out, left = bodies(doc, 5, 8) end)
+    TestRunner:assertEqual(left, "5:1.8 6: 7:1.8 8:1.8", "8 has two of its side left: 4 and 10")
+    TestRunner:assertEqual(out[2]:sub(1, 3), "6: ")
+    TestRunner:assertTrue(#said == 1 and said[1]:find("cannot open page #6", 1, true) ~= nil, "one line in the log")
+    -- a document that answers with a text instead of lines, a picture, a blank page
+    local odd = pdf(9, function(p) return p % 3 == 0 and "plain text" or p % 3 == 1 and {} or nil end)
+    TestRunner:assertEqual(table.concat(bodies(odd, 1, 3), "/"), "1: /2: /3: plain text")
 end)
 
 TestRunner:test("whether KOReader finds text on a page, by its own test", function()

@@ -7,8 +7,8 @@
 --   * what counts as a name of their own: not the shared one, not a part of a
 --     longer name, not a word in small letters where the reader set capitals
 --   * what is read for it: the book's name index, or the last pages alone while
---     the index lacks the names; nothing for a PDF, another book, one thing
---     listed twice
+--     the index lacks the names (in a PDF nothing: its pages take long to
+--     read); nothing for another book, one thing listed twice
 -- On a real page: tests/scenarios/s41_xray_shared_name.lua.
 --
 -- Run: lua tests/unit/test_xray_who.lua  (or lua tests/run_tests.lua --unit)
@@ -160,8 +160,19 @@ TestRunner:test("somebody carried from an earlier book stands where the page has
     eq((at(9, { [6] = "Tobias Venn rows.", [8] = "Vex barks." }, { data = xray(TOBIAS), rows = rows })), "Vex Venn / 1 to 9")
 end)
 
-TestRunner:test("as they came, and nothing read: a PDF, a book that is not the open one, no book open, one thing listed twice, one alone", function()
-    for what, o in pairs({ pdf = { pdf = true }, other = { file = "/books/other.epub" }, closed = { no_reader = true },
+TestRunner:test("a PDF: by its index, and as they came until it is there", function()
+    local forms = { "tobias venn", "venn", "ilse marrow" }
+    ContextExtractor.documentEndXPointer = function() return "end" end
+    local layout = { forms = XrayIndex.scan(book(TEXT), forms, 1, 40) }
+    ContextExtractor.documentEndXPointer = saved[4]
+    eq((at(21, TEXT, { pdf = true, layout = layout })), "Marrow Venn Keeper / nothing")
+    local told, same = at(21, TEXT, { pdf = true })
+    eq(told, "Venn Marrow Keeper / nothing")
+    TestRunner:assertTrue(same, "the rows as they were handed over")
+end)
+
+TestRunner:test("as they came, and nothing read: a book that is not the open one, no book open, one thing listed twice, one alone", function()
+    for what, o in pairs({ other = { file = "/books/other.epub" }, closed = { no_reader = true },
         thing = { rows = { { item = { name = "Salt Road" }, category_key = "locations" }, { item = { name = "Salt Road" }, category_key = "lexicon" } } },
         alone = { rows = { { item = TOBIAS, category_key = "characters" } } } }) do
         local told, same = at(23, TEXT, o)

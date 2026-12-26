@@ -95,10 +95,11 @@ function XrayWho.oneThing(rows)
 end
 
 --- The holders of one name, the one the page likelier means first. As they
---- came where the text says nothing: a book that is not open, one with fixed
---- pages (it has no name index), one thing listed twice.
+--- came where the text says nothing: a book that is not open, one thing listed
+--- twice.
 --- What the text says comes from the book's name index, or from the last pages
---- themselves while the index does not have these names.
+--- themselves while the index does not have these names (not in a PDF: its
+--- pages take too long to read under a tap).
 --- @param ui table|nil the reader's
 --- @param file string the book the name stands in
 --- @param data table the parsed X-Ray the holders are from
@@ -138,6 +139,7 @@ function XrayWho.sorted(ui, file, data, rows)
     if #forms == 0 then return rows end
     local layout = XrayIndex.layout(file, XrayIndex.stamp(ui))
     if not layout or #XrayIndex.missing(layout, forms) > 0 then
+        if XrayWho.NEAR >= XrayIndex.pagesInProcess(doc) then return rows end
         layout = { forms = XrayIndex.scan(doc, forms, page - XrayWho.NEAR, page) }
     end
     local last, out = {}, {}

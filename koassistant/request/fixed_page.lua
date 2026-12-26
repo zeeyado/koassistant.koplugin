@@ -17,6 +17,10 @@ letters its signs are. They count as pages without text (lettersMissing).
 A part of the book that begins or ends at a heading is cut on the heading's page at the line it is
 printed on (FixedPage.between).
 
+The line a book prints again at the head or the foot of its pages (the chapter's title, the author's
+name) is part of the page's text and not of what is read there: where a name is looked for, such
+lines are left out (FixedPage.eachBody).
+
 A long run of pages is read by a child process while the screen goes on (rangeText), where the code
 that asks can wait for it.
 
@@ -154,26 +158,36 @@ function FixedPage.lineText(line)
     return table.concat(out)
 end
 
+-- The words of a page's printed lines in turn, as running text has them: fn(the word as it is kept,
+-- what stands between it and the next one, the printed word)
+local function eachRunning(lines, fn)
+    local last, line_of_last
+    for i, line in ipairs(lines) do
+        eachWord(line, function(w)
+            if last then
+                local kept, between = last.word, ""
+                if line_of_last == i or sameRow(last, w) then
+                    if spaceBetween(last, w) then between = " " end
+                else
+                    kept, between = acrossLines(last.word, w.word)
+                end
+                fn(kept, between, last)
+            end
+            last, line_of_last = w, i
+        end)
+    end
+    if last then fn(last.word, "", last) end
+end
+
 --- A page's printed lines as running text.
 --- @param lines table array of lines (see lineText)
 --- @return string
 function FixedPage.join(lines)
-    local out, last, line_of_last = {}, nil, nil
-    for i, line in ipairs(lines) do
-        eachWord(line, function(w)
-            if last then
-                if line_of_last == i or sameRow(last, w) then
-                    if spaceBetween(last, w) then out[#out + 1] = " " end
-                else
-                    local kept, between = acrossLines(last.word, w.word)
-                    out[#out] = kept
-                    out[#out + 1] = between
-                end
-            end
-            out[#out + 1] = w.word
-            last, line_of_last = w, i
-        end)
-    end
+    local out = {}
+    eachRunning(lines, function(kept, between)
+        out[#out + 1] = kept
+        if between ~= "" then out[#out + 1] = between end
+    end)
     return table.concat(out)
 end
 
@@ -313,6 +327,70 @@ function FixedPage.between(lines, from, upto)
     return kept, first ~= nil, last ~= nil
 end
 
+-- A running head or foot ----------------------------------------------------------------------
+-- What a book prints again on page after page is known by its place: the same letters at the same
+-- height, among the outermost lines, on at least two of the four nearest pages of the same side of
+-- the sheet (left and right pages have their own). Measured on 22 PDFs and DjVus with text: 13 have
+-- one on most of their pages, and next to nothing else answers to this.
+
+-- Lines from either end of a page that can be one
+local OUTER = 3
+local SAME_SIDE = { -4, -2, 2, 4 }
+local AROUND = 4
+
+local function outerLines(lines)
+    local rows, outer = {}, {}
+    for i, line in ipairs(lines) do
+        local box = lineBox(line)
+        if box then rows[#rows + 1] = { line = i, y = (box.y0 + box.y1) / 2, height = box.y1 - box.y0 } end
+    end
+    table.sort(rows, function(a, b)
+        if a.y ~= b.y then return a.y < b.y end
+        return a.line < b.line
+    end)
+    for i, row in ipairs(rows) do
+        if i <= OUTER or i > #rows - OUTER then
+            -- (without its digits: the page's number is another one each time)
+            row.letters = capitals(bare(FixedPage.lineText(lines[row.line]))):gsub("%d", "")
+            if #row.letters >= 3 then outer[#outer + 1] = row end
+        end
+    end
+    return outer
+end
+
+-- The numbers of a page's lines that are its running head and foot, ascending; nil without any
+local function runningLines(outer, page)
+    local found
+    for _i, row in ipairs(outer[page]) do
+        local times = 0
+        for _j, off in ipairs(SAME_SIDE) do
+            for _k, other in ipairs(outer[page + off] or {}) do
+                if other.letters == row.letters
+                        and math.abs(other.y - row.y) <= math.max(other.height, row.height) then
+                    times = times + 1
+                    break
+                end
+            end
+        end
+        if times >= 2 then
+            found = found or {}
+            found[#found + 1] = row.line
+        end
+    end
+    if found then table.sort(found) end
+    return found
+end
+
+local function without(lines, left_out)
+    if not left_out or type(lines) ~= "table" then return lines end
+    local out, kept_lines = {}, {}
+    for _i, n in ipairs(left_out) do out[n] = true end
+    for i, line in ipairs(lines) do
+        if not out[i] then kept_lines[#kept_lines + 1] = line end
+    end
+    return kept_lines
+end
+
 -- What stands where a letter should: the sign for "no letter known" (KOReader's PDF engine puts it
 -- for every letter of a font that comes without its table of letters), the ranges a font may use
 -- as it likes, and codes that are no signs at all
@@ -346,10 +424,55 @@ end
 --- The text of one page. Raises an error where the page cannot be read.
 --- @param document table KOReader's document
 --- @param page number raw page
+--- @param left_out table|nil the numbers of the lines that are not to be in it (eachBody)
 --- @return string "" for a page without text (a scan, a picture, a blank page, one whose letters
 ---   are missing)
-function FixedPage.text(document, page)
-    return asText(pageLines(document, page))
+function FixedPage.text(document, page, left_out)
+    return asText(without(pageLines(document, page), left_out))
+end
+
+--- That text word by word, each with the place it is printed at: put together, the pieces are the
+--- text.
+--- @return table { { text = the word as it is kept and what stands after it, word = the printed
+---   word: { word, x0, y0, x1, y1 } on the page }, ... }; a word the print broke is two of them
+function FixedPage.pieces(document, page, left_out)
+    local lines, pieces = without(pageLines(document, page), left_out), {}
+    if type(lines) ~= "table" or FixedPage.lettersMissing(FixedPage.join(lines)) then return pieces end
+    eachRunning(lines, function(kept, between, word)
+        pieces[#pieces + 1] = { text = kept .. between, word = word }
+    end)
+    return pieces
+end
+
+--- Every page of a run in turn: its text without its running head and foot, for whoever looks for
+--- names in it. A page that cannot be read has no text. It reads a few pages around the run too.
+--- @param document table KOReader's document
+--- @param first number
+--- @param last number
+--- @param fn function fn(page, text, left_out): the numbers of the lines left out, nil for none
+function FixedPage.eachBody(document, first, last, fn)
+    local total = document.info and document.info.number_of_pages or last
+    local lines, outer, unread, why = {}, {}, 0, nil
+    for page = first, last do
+        for near = math.max(1, page - AROUND), math.min(total, page + AROUND) do
+            if not outer[near] then
+                local ok, got = pcall(pageLines, document, near)
+                local inside = near >= first and near <= last
+                if not ok then
+                    if inside then unread, why = unread + 1, got end
+                    got = nil
+                end
+                outer[near] = type(got) == "table" and outerLines(got) or {}
+                if inside then lines[near] = got or {} end
+            end
+        end
+        local left_out = runningLines(outer, page)
+        fn(page, asText(without(lines[page], left_out)), left_out)
+        lines[page], outer[page - AROUND] = nil, nil
+    end
+    if unread > 0 then
+        logger.warn("FixedPage: pages that could not be read:", unread, "of", last - first + 1, why)
+    end
 end
 
 --- Whether KOReader finds text on a page: its own test for what a long press there selects from

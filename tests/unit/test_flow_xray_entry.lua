@@ -39,6 +39,7 @@
 --     words, the window that walks them, the question before the first step
 --     past the reader's place)
 --   * B1090: that window opens on what each checkpoint added to the entry
+--   * B956: what KOReader's search is given for a mention tapped in a PDF
 --
 -- Run: lua tests/unit/test_flow_xray_entry.lua  (or lua tests/run_tests.lua --unit)
 
@@ -1576,20 +1577,24 @@ TestRunner:test("an AI merge lands on the kept entry; one the AI declines or tha
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("a PDF hit counts when the term is the matched words as a whole (B600)", function()
-    local whole = XrayBrowser._pdfWholeWord
-    TestRunner:assertTrue(whole("Christian", "Christ") == false, "Christ inside Christian")
-    TestRunner:assertTrue(whole("Hannah", "Ann") == false, "Ann inside Hannah")
-    TestRunner:assertTrue(whole("Christ,", "Christ") == true, "a trailing comma is no letter")
-    TestRunner:assertTrue(whole("Ann", "Ann") == true)
-    TestRunner:assertTrue(whole("Ann Lee", "Ann Lee") == true, "a two-word term")
-    TestRunner:assertTrue(whole("\226\128\156Christ\226\128\157", "Christ") == true, "quotes around it")
-    TestRunner:assertTrue(whole(nil, "Christ") == true, "no matched text: nothing to judge, kept")
-    TestRunner:assertTrue(whole("Christian", "") == true, "no term: kept")
-    -- audit 2026-11-12: the PDF engine hands each character of a script
-    -- written without spaces back as a word of its own, joined by spaces
-    TestRunner:assertTrue(whole("\230\158\151 \233\187\155 \231\142\137", "\230\158\151\233\187\155\231\142\137") == true,
-        "a Chinese name whose characters arrive spaced apart keeps its mention")
+TestRunner:test("a mention tapped in a PDF: the words KOReader's own search finds that very place by (B956)", function()
+    local pdf = require("mock_pdf").new({ { "Hannah told Ann. Then Albert", "Einstein came; Einstein left.", "Kubrick’|s film: Ku-", "brick’|s end.", "李|白|写|了" } })
+    local function given(item, k, document)
+        return XrayBrowser._mentionSearchText({ ui = { document = document or pdf } },
+            { page = 1, k = k or 1, set = require("koassistant.xray.xray_parser").matchTermSet(item) })
+    end
+    TestRunner:assertEqual(given({ name = "Ann" }), " Ann ", "whole words, or KOReader stops at Hannah")
+    local einstein = { name = "Albert Einstein", aliases = { "Einstein" } }
+    TestRunner:assertEqual(given(einstein), "Albert Einstein", "over a line's end")
+    TestRunner:assertEqual(given(einstein, 2), " Einstein ", "the name it is called by there")
+    TestRunner:assertEqual(given({ name = "Kubrick" }), " Kubrick ")
+    TestRunner:assertEqual(given({ name = "Kubrick" }, 2), "Ku- brick’", "broken by the print: as it stands there")
+    TestRunner:assertEqual(given({ name = "李白" }), " 李白 ")
+    TestRunner:assertEqual(given({ name = "Ann" }, 2), nil, "no such mention on that page")
+    -- a KOReader that has no search of one page
+    local old = require("mock_pdf").new({ { "Hannah told Ann." } })
+    old.koptinterface = nil
+    TestRunner:assertEqual(given({ name = "Ann" }, 1, old), "Ann.")
 end)
 
 print("")

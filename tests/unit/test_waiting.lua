@@ -515,7 +515,7 @@ TestRunner:test("every tap-to-cancel wait runs through Waiting.runInSubprocess",
             end
         end
     end
-    TestRunner:assertTrue(sites >= 5, "the whole-book searches and the guide's check were found: " .. sites)
+    TestRunner:assertTrue(sites >= 3, "the name index's pass, a list of mentions and the guide's check were found: " .. sites)
     TestRunner:assertEqual(table.concat(own, ", "), "",
         "a wait that calls KOReader's helper itself: its message stands still, and stays up where no child starts")
 end)

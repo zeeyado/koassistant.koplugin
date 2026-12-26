@@ -14,8 +14,6 @@ this runtime before its fix):
   lowercase fold;
 - Armenian and Ethiopic names before their script's own comma or full stop
   no longer matched: those marks counted as letters;
-- a Chinese name in a PDF lost every mention: the engine hands each
-  character back as its own word, joined by spaces;
 - "Look up in X-Ray" on a name with a typeset apostrophe said "No results".
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
@@ -39,14 +37,13 @@ for _i, text in ipairs({ BAD, HALF, "\192\175", "caf\195", "\237\160\189\237\180
     XrayParser.normalizeHandle(text)
     XrayParser.searchAll(data, text, { skip_description = true })
     XrayParser.searchAll(data, text, { exact = true })
-    XrayParser.hitInsideHandle("said " .. text, "Vale", "went", { "anna vale" })
     XrayParser.alignedKeepCase(text .. " and Anna", XrayParser.matchNormalize(text .. " and Anna"))
     local set = {}
     XrayParser.foldExactHandles(data, set)
     XrayParser.matchExactHandle(set, text)
     survived = survived + 1
 end
-S.check(survived == 5, "invalid bytes pass through every fold site without ending the app (5 texts, 11 calls each)")
+S.check(survived == 5, "invalid bytes pass through every fold site without ending the app (5 texts, 10 calls each)")
 S.check(ScopeResolver.utf8Mask(BAD) == "Ann?a" and #ScopeResolver.utf8Mask(HALF) == #HALF,
     "they are masked one byte for one byte, so positions hold")
 S.check(ScopeResolver.utf8Mask("caf\195\169 \228\184\173") == "caf\195\169 \228\184\173", "valid text is left as it is")
@@ -91,14 +88,6 @@ local ETH = "\225\138\160\225\137\160\225\137\160"                              
 S.check(hits(ETH .. "\225\141\163 " .. ETH .. "\225\141\162 " .. ETH, ETH) == 3,
     "an Ethiopic name before its comma and its full stop matches (3 of 3)")
 S.check(hits(ARM .. "\213\171\214\129", ARM) == 0, "a longer Armenian word still does not count as the name")
-
--- ── A Chinese name in a PDF ─────────────────────────────────────────────────
-local XrayBrowser = require("koassistant.xray.xray_browser")
-local pdfWholeWord = XrayBrowser._pdfWholeWord
-S.check(pdfWholeWord("\230\158\151 \233\187\155 \231\142\137", "\230\158\151\233\187\155\231\142\137") == true,
-    "a Chinese name whose characters the PDF engine spaced apart keeps its mention")
-S.check(pdfWholeWord("Hannah", "Ann") == false and pdfWholeWord("Anna Vale", "Anna Vale") == true,
-    "a Latin name is still held to whole words")
 
 -- ── A typeset apostrophe in a lookup ────────────────────────────────────────
 local typeset = { characters = { { name = "O'Brannagh", description = "A pilot." } } }

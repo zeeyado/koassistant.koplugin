@@ -308,150 +308,6 @@ local function buildSearchPattern(terms)
     return pattern
 end
 
---- Gather every exact-text hit for an entity across the WHOLE document —
---- the one native pass that powers the distribution counts AND the mention
---- lists (slice 4, ref #78): findAllText per term (Arabic regex on EPUB),
---- position-dedup, doc-order sort, PTF bold-match snippet per hit. Spoiler
---- gating is applied at DISPLAY time by the consumers (data in memory is
---- not data shown). Cap: 5000 hits per term (very common terms clip there).
---- Context: 10 words per side (round 9 — the 3-line snippet rows can afford
---- more than the search dialog's default).
---- exclude = XrayParser.containingHandles output (B266): a hit whose context
---- spells another entity's longer handle around it is that entity's mention
---- and is dropped here, so counts, tree and lists agree by construction.
---- KOReader's PDF search matches a single word inside a longer one
---- (koptinterface's word:find: "Christ" in "Christian", "Ann" in "Hannah"),
---- and hands back the whole words it matched: a hit counts only when the
---- term is those words as a whole (B600). The EPUB engine and the name
---- index match whole words already.
-local function pdfWholeWord(matched_text, term_text)
-    local needle = (XrayParser.matchNormalize(term_text or ""):match("^%s*(.-)%s*$")) or ""
-    if needle == "" or type(matched_text) ~= "string" then return true end
-    -- A script written without spaces (Chinese, Japanese, Thai): the PDF
-    -- engine hands each character back as a word box of its own and KOReader
-    -- joins the boxes with spaces ("林 黛 玉" for 林黛玉), so the whole-word
-    -- test never held and every mention of such a name was dropped (audit
-    -- 2026-11-12). There is no word boundary to check there, as in a
-    -- reflowable book.
-    if XrayParser._skipBoundaryCheck(needle) then return true end
-    return #XrayParser._collectMatchSpans(XrayParser.matchNormalize(matched_text), needle) > 0
-end
-XrayBrowser._pdfWholeWord = pdfWholeWord
-
---- @return table hits Array of {page?, xp?, display_page, row_text, term, order}
-local function gatherMentionHits(ui, terms, exclude)
-    local TextBoxWidget = require("ui/widget/textboxwidget")
-    local is_pages = ui.document.info and ui.document.info.has_pages
-    local hits, seen = {}, {}
-    for _idx, term in ipairs(terms) do
-        local res
-        if term.regex and not is_pages then
-            -- Arabic terms: diacritics-tolerant regex (EPUB engine only;
-            -- 0x0001 = MATCH_ACROSS_TEXT_NODES, stock's regex-type flags)
-            res = ui.document:findAllText(term.regex, true, 10, 5000, true, 0x0001)
-        else
-            -- 0x00FF = stock's default-search flag set — without it crengine
-            -- matches nothing across DOM node boundaries and folds no
-            -- NBSP/soft-hyphen (the marks round-4 styled-name miss; the
-            -- same latent gap sat here under counts + mention lists). The
-            -- PDF engine takes 5 args and ignores the extra.
-            res = ui.document:findAllText(term.text, true, 10, 5000, false, 0x00FF)
-        end
-        if res then
-            for _idx2, r in ipairs(res) do
-                local page, key
-                if is_pages then
-                    -- Paginated: r.start IS the page number
-                    page = r.start
-                    local b = r.boxes and r.boxes[1]
-                    key = tostring(page) .. "|" .. tostring(b and b.x) .. "|" .. tostring(b and b.y)
-                    -- the term inside a longer word is no mention (B600)
-                    if not pdfWholeWord(r.matched_text, term.text) then page = nil end
-                else
-                    page = ui.document:getPageFromXPointer(r.start)
-                    key = tostring(r.start)
-                end
-                -- A name set to capitals only counts a hit with its
-                -- capitals (B533 S2); another term may still claim the spot
-                if term.caps and not XrayParser.textCapsOk(r.matched_text or term.text,
-                        term.caps, term.words) then
-                    page = nil
-                end
-                if page and not seen[key] and exclude
-                    and XrayParser.hitInsideHandle(r.prev_text,
-                        (r.matched_word_prefix or "") .. (r.matched_text or term.text)
-                            .. (r.matched_word_suffix or ""),
-                        r.next_text, exclude) then
-                    seen[key] = true -- inside a longer entity's name: not this entity
-                elseif page and not seen[key] then
-                    seen[key] = true
-                    -- Bold-match snippet (readersearch.lua idiom);
-                    -- ellipsized both ends — rows are mid-text fragments
-                    local text = { TextBoxWidget.PTF_HEADER, "… " }
-                    if r.prev_text then
-                        table.insert(text, r.prev_text)
-                        if not r.prev_text:find("%s$") then
-                            table.insert(text, " ")
-                        end
-                    end
-                    table.insert(text, TextBoxWidget.PTF_BOLD_START)
-                    table.insert(text, r.matched_word_prefix or "")
-                    table.insert(text, r.matched_text or term.text)
-                    table.insert(text, r.matched_word_suffix or "")
-                    table.insert(text, TextBoxWidget.PTF_BOLD_END)
-                    if r.next_text then
-                        if not r.next_text:find("^[%s%p]") then
-                            table.insert(text, " ")
-                        end
-                        table.insert(text, r.next_text)
-                    end
-                    table.insert(text, " …")
-                    table.insert(hits, {
-                        page = is_pages and page or nil,
-                        xp = (not is_pages) and r.start or nil,
-                        display_page = page,
-                        row_text = table.concat(text),
-                        term = term,
-                        order = #hits + 1,
-                    })
-                end
-            end
-        end
-    end
-    -- Document order: by page, insertion order breaking ties (table.sort
-    -- is not stable; same-page hits from different terms must not shuffle)
-    table.sort(hits, function(a, b)
-        if a.display_page ~= b.display_page then
-            return a.display_page < b.display_page
-        end
-        return a.order < b.order
-    end)
-    return hits
-end
-
---- gatherMentionHits off the UI thread, the way KOReader runs its own
---- full-text search (ReaderSearch:findAllText): Trapper forks, the child
---- searches its copy of the document, the UI loop keeps running, and a tap
---- on the message kills the child. One whole-book search takes tens of
---- seconds on an e-reader for a very large book; run in process it froze the
---- reader until Android killed it (docs/xray_marks_freeze_plan.md). Must run
---- inside Trapper:wrap (outside one, Trapper falls back to a blocking run).
---- @return table|nil hits, nil when the reader cancelled
-local function gatherMentionHitsInSubprocess(ui, terms, exclude)
-    local completed, hits = require("koassistant.ui.waiting").runInSubprocess(
-        _("Searching the book… (tap to cancel)"),
-        function()
-            require("koassistant.request.fixed_page").ownFile(ui.document)
-            return gatherMentionHits(ui, terms, exclude)
-        end)
-    if not completed then return nil end
-    if type(hits) ~= "table" then
-        require("koassistant.core.logger").warn("KOAssistant XrayBrowser: mention search process returned no result")
-        return {}
-    end
-    return hits
-end
-
 --- Open KOReader's native search session for the term at the CURRENT
 --- position, then float the "Back to X-Ray" button. The built-in search owns
 --- highlighting and prev/next — no custom overlay (maintainer 2026-08-13).
@@ -7424,15 +7280,20 @@ function XrayBrowser:showMentions(chapter)
         -- Appearances, whole book or section read once and stored (the
         -- whole-book text used to be cut at 5 MB, a quarter of a very large
         -- book). A single chapter uses it when it is ready and reads its own
-        -- text otherwise (a chapter is quick either way).
+        -- text otherwise (a chapter is quick either way); a PDF's by the
+        -- index's own rules, which leave its running heads out.
         local found, carried_found
         if by_index and range then
             local layout
-            if is_all then
+            if not is_all then
+                layout = XrayIndex.ready(self_ref.ui, self_ref:_indexForms())
+                if not layout and self_ref.ui.document.info.has_pages then
+                    span = { first = range.start_page, last = range.end_page }
+                end
+            end
+            if not layout and (is_all or span) then
                 layout = self_ref:_nameLayout(span)
                 if not layout then return end
-            else
-                layout = XrayIndex.ready(self_ref.ui, self_ref:_indexForms())
             end
             if layout then
                 found = self_ref:_mentionsFromIndex(layout, range.start_page, range.end_page)
@@ -7827,12 +7688,12 @@ end
 --- idiom via the shared menu's onMenuSelect wrap), no arrows on terminal
 --- nodes, top level collapsed on entry with the reader's current chain
 --- auto-expanded, the current node BOLD — with a mention count + histogram
---- bar at the end of every row, powered by the one gatherMentionHits pass
---- (counts and mention lists consistent by construction). Stock-TOC row
+--- bar at the end of every row, from the name index the mention lists read
+--- too (counts and lists consistent by construction). Stock-TOC row
 --- styling: single truncated lines, dotted leaders to the histogram, no
 --- divider lines (round 9). Bars normalize GLOBALLY (monotone: a bigger
 --- count is never a shorter bar; parents are roll-ups so theirs dominate).
---- Spoiler gating is DISPLAY-only: all hits are in memory; concealed rows
+--- Spoiler gating is DISPLAY-only: all counts are in memory; concealed rows
 --- show "···" until revealed (instant flip, one-time confirm; revealing a
 --- parent reveals its subtree), a node whose span crosses the gate shows
 --- its count clipped at the gate.
@@ -7895,7 +7756,7 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
             mandatory_dim = true,
             callback = function()
                 self_ref:_showChapterMentions(item, category_key, item_title, nil,
-                    { hits = data.hits, dist = data.layout and data or nil, no_clip = fully or nil })
+                    { dist = data, no_clip = fully or nil })
             end,
         })
     end
@@ -8120,8 +7981,7 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
                         -- Mention list scoped to this node's span; a node the
                         -- user revealed opens unclipped
                         self_ref:_showChapterMentions(item, category_key, item_title, n,
-                            { hits = data.hits, dist = data.layout and data or nil,
-                              no_clip = data.revealed[captured_i] or nil })
+                            { dist = data, no_clip = data.revealed[captured_i] or nil })
                     else
                         UIManager:show(Notification:new{
                             text = T(_("No X-Ray items in \"%1\"."),
@@ -8202,8 +8062,7 @@ function XrayBrowser:_buildDistributionView(item, category_key, item_title, data
             end
             if pm then
                 self:_showChapterMentions(item, category_key, item_title, target_chapter,
-                    { hits = data.hits, dist = data.layout and data or nil,
-                      no_clip = pm.no_clip or nil })
+                    { dist = data, no_clip = pm.no_clip or nil })
             end
         end
     end
@@ -8339,12 +8198,13 @@ end
 --- pages with a bold-match snippet (the PTF shape KOReader's own search list
 --- renders), the page, and its place on the page (the jump walks to it).
 --- Pure against the document, so a long list builds in a subprocess.
-local function indexMentionRows(document, pages, set, handles)
+--- @param layout table the index's layout the pages are from
+local function indexMentionRows(document, pages, set, handles, layout)
     local TextBoxWidget = require("ui/widget/textboxwidget")
-    local ContextExtractor = require("koassistant.request.context_extractor")
+    local XrayIndex = require("koassistant.xray.xray_index")
     local rows = {}
     for _idx, p in ipairs(pages) do
-        local text = ContextExtractor.rangeText(document, p, p)
+        local text = XrayIndex.pageText(document, p, layout)
         if text ~= "" then
             local pieces = XrayParser.textPieces(text)
             local norm, ranges = XrayParser.normalizePieces(pieces)
@@ -8373,15 +8233,12 @@ end
 -- (tap to cancel); fewer build in place
 local MENTION_ROWS_IN_PROCESS_PAGES = 20
 
---- Where the k-th occurrence of a mention row sits: the page's words walked
---- for their xpointers, the same matcher as the row. nil when it cannot be
---- found (the page then opens at its top).
-function XrayBrowser:_mentionXPointer(mention)
-    local XrayIndex = require("koassistant.xray.xray_index")
-    local doc = self.ui and self.ui.document
-    if not (doc and mention.set) then return nil end
-    local ok, pieces, norm = pcall(XrayIndex.pageWords, doc, mention.page, mention.page, 0)
-    if not ok or not pieces then return nil end
+-- The words of a mention row's page that the row's occurrence is written in,
+-- by the same matcher as the row
+--- @param pieces table the page's words (XrayIndex.pageWords, pagePieces)
+--- @param norm string
+--- @return number|nil, number the first and the last of them
+local function mentionPieces(mention, pieces, norm)
     local ranges = {}
     for i, pc in ipairs(pieces) do ranges[i] = pc.range or false end
     -- Counted as the row was (capitals only, B533 S2)
@@ -8396,15 +8253,61 @@ function XrayBrowser:_mentionXPointer(mention)
         local f, l = XrayParser.piecesForSpan(ranges, o[1], o[2])
         if f then
             for q = f, l do
-                if pieces[q].inside then
+                if pieces[q].inside ~= false then
                     n = n + 1
-                    if n == mention.k then return pieces[f].ws end
+                    if n == mention.k then return f, l end
                     break
                 end
             end
         end
     end
     return nil
+end
+
+--- Where the k-th occurrence of a mention row sits: the page's words walked
+--- for their xpointers. nil when it cannot be found (the page then opens at
+--- its top).
+function XrayBrowser:_mentionXPointer(mention)
+    local XrayIndex = require("koassistant.xray.xray_index")
+    local doc = self.ui and self.ui.document
+    if not (doc and mention.set) then return nil end
+    local ok, pieces, norm = pcall(XrayIndex.pageWords, doc, mention.page, mention.page, 0)
+    if not ok or not pieces then return nil end
+    local f = mentionPieces(mention, pieces, norm)
+    return f and pieces[f].ws or nil
+end
+
+--- What KOReader's own search is given to find a mention in a PDF or a DjVu.
+--- It compares word for word with what is printed, a name of one word inside
+--- longer words too unless a space stands on both sides of it. So: the name
+--- as the X-Ray writes it where that search finds this very mention by it,
+--- else the words as they are printed there (a name the end of a line breaks,
+--- or one the file cuts at its apostrophe).
+--- @return string|nil nil when the mention is not found on its page
+function XrayBrowser:_mentionSearchText(mention)
+    local XrayIndex = require("koassistant.xray.xray_index")
+    local doc = self.ui.document
+    local pieces, norm = XrayIndex.pagePieces(doc, mention.page, mention.layout)
+    local f, l = mentionPieces(mention, pieces, norm)
+    if not f then return nil end
+    local printed, first = {}, pieces[f].word
+    for q = f, l do printed[#printed + 1] = pieces[q].word.word end
+    local function finds(text)
+        local ok, boxes = pcall(function() return doc.koptinterface:findAllMatches(doc, text, true, mention.page) end)
+        for _idx, box in ipairs(ok and type(boxes) == "table" and boxes or {}) do
+            if box.x == first.x0 and box.y == first.y0 then return true end
+        end
+        return false
+    end
+    local a, b = pieces[f].range[1], pieces[l].range[2]
+    for _idx, o in ipairs(XrayParser.occurrencesIn(norm, mention.set, mention.handles)) do
+        local name = o[1] >= a and o[2] <= b and mention.set.source[o.form]
+        if name then
+            if not name:find("%s") and finds(" " .. name .. " ") then return " " .. name .. " " end
+            if finds(name) then return name end
+        end
+    end
+    return table.concat(printed, " ")
 end
 
 --- THE text-matching spoiler gate (F2, slice 4): routed through the posture
@@ -8453,36 +8356,31 @@ end
 --- maintainer verdict). chapter = nil → whole book. Spans are clipped by
 --- the posture-routed spoiler gate (_spoilerGate) unless opts.no_clip (the
 --- user revealed this span, or protection is off). opts.dist = the
---- distribution's name-index data (EPUB: rows read from the pages it points
---- at, the same matcher as its counts); opts.hits = its gathered hit list
---- (PDF); neither → gather here (PDF).
+--- distribution's name-index data: the rows are read from the pages it points
+--- at, with the same matcher as its counts.
 function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapter, opts)
     local self_ref = self
     local ui = self.ui
     if not (ui and ui.document) then return end
-    local dist = opts and opts.dist
+    local dist = opts.dist
     local terms = collectSearchTerms(item, item_title)
-    if dist and dist.set then
-        -- The index path also matches a name's bracketed and alef-optional
-        -- forms: the search session a tap opens looks for the name or alias
-        -- each came from too, or it would jump away from the tapped hit
-        local seen, extra = {}, {}
-        for _idx, t in ipairs(terms) do seen[t.text:lower()] = true end
-        for _form, src in pairs(dist.set.source) do
-            if not seen[src:lower()] then
-                seen[src:lower()] = true
-                extra[#extra + 1] = src
-            end
-        end
-        table.sort(extra)
-        for _idx, src in ipairs(extra) do
-            terms[#terms + 1] = { text = src, regex = XrayParser.buildArabicSearchRegex(src) }
+    -- The index also matches a name's bracketed and alef-optional forms: the
+    -- search session a tap opens looks for the name or alias each came from
+    -- too, or it would jump away from the tapped hit
+    local seen, extra = {}, {}
+    for _idx, t in ipairs(terms) do seen[t.text:lower()] = true end
+    for _form, src in pairs(dist.set.source) do
+        if not seen[src:lower()] then
+            seen[src:lower()] = true
+            extra[#extra + 1] = src
         end
     end
+    table.sort(extra)
+    for _idx, src in ipairs(extra) do
+        terms[#terms + 1] = { text = src, regex = XrayParser.buildArabicSearchRegex(src) }
+    end
     if #terms == 0 then return end
-    local pre_hits = opts and opts.hits
-    if not dist and not pre_hits and not ui.document.findAllText then return end
-    local no_clip = opts and opts.no_clip
+    local no_clip = opts.no_clip
 
     -- Span bounds: the chapter's page range, or the whole book — either
     -- way clipped at the spoiler gate unless no_clip
@@ -8559,51 +8457,35 @@ function XrayBrowser:_showChapterMentions(item, category_key, item_title, chapte
         })
     end
 
-    local function inSpan(all_hits)
-        local mentions = {}
-        for _idx, m in ipairs(all_hits) do
-            if m.display_page and m.display_page >= first_page
-                and m.display_page <= last_page then
-                table.insert(mentions, m)
-            end
-        end
-        return mentions
+    -- The pages the name index points at, read and matched here: a long
+    -- list builds in a subprocess (tap to cancel)
+    local pages = {}
+    for p, c in pairs(dist.page_counts or {}) do
+        if c > 0 and p >= first_page and p <= last_page then pages[#pages + 1] = p end
     end
-
-    if dist then
-        -- The pages the name index points at, read and matched here: a long
-        -- list builds in a subprocess (tap to cancel)
-        local pages = {}
-        for p, c in pairs(dist.page_counts or {}) do
-            if c > 0 and p >= first_page and p <= last_page then pages[#pages + 1] = p end
+    table.sort(pages)
+    local doc = ui.document
+    local function show(rows)
+        for _idx, r in ipairs(rows) do
+            r.set = dist.set
+            r.handles = dist.handles
+            r.layout = dist.layout
         end
-        table.sort(pages)
-        local doc = ui.document
-        local function show(rows)
-            for _idx, r in ipairs(rows) do
-                r.set = dist.set
-                r.handles = dist.handles
-            end
-            render(rows)
-        end
-        if #pages <= MENTION_ROWS_IN_PROCESS_PAGES then
-            show(indexMentionRows(doc, pages, dist.set, dist.handles))
-        else
-            require("ui/trapper"):wrap(function()
-                local completed, rows = require("koassistant.ui.waiting").runInSubprocess(
-                    _("Collecting the mentions… (tap to cancel)"),
-                    function() return indexMentionRows(doc, pages, dist.set, dist.handles) end)
-                if not completed then return end
-                show(type(rows) == "table" and rows or {})
-            end)
-        end
-    elseif pre_hits then
-        render(inSpan(pre_hits))
+        render(rows)
+    end
+    local in_process = require("koassistant.xray.xray_index").pagesInProcess(doc)
+    if #pages <= math.min(in_process, MENTION_ROWS_IN_PROCESS_PAGES) then
+        show(indexMentionRows(doc, pages, dist.set, dist.handles, dist.layout))
     else
         require("ui/trapper"):wrap(function()
-            local hits = gatherMentionHitsInSubprocess(ui, terms,
-                XrayParser.containingHandles(self_ref.xray_data, item))
-            if hits then render(inSpan(hits)) end
+            local completed, rows = require("koassistant.ui.waiting").runInSubprocess(
+                _("Collecting the mentions… (tap to cancel)"),
+                function()
+                    require("koassistant.request.fixed_page").ownFile(doc)
+                    return indexMentionRows(doc, pages, dist.set, dist.handles, dist.layout)
+                end)
+            if not completed then return end
+            show(type(rows) == "table" and rows or {})
         end)
     end
 end
@@ -8617,17 +8499,24 @@ end
 function XrayBrowser:_gotoMentionAndSearch(category_key, item_title, mention, terms, mentions_state)
     local ui = self.ui
     if not (ui and ui.document and ui.search) then return end
+    local has_pages = ui.document.info and ui.document.info.has_pages
     -- Origin BEFORE anything moves: the return button jumps back here
     local origin = {}
-    if not (ui.document.info and ui.document.info.has_pages) then
+    if not has_pages then
         origin.xp = (ui.rolling and ui.rolling.getLastProgress
             and ui.rolling:getLastProgress()) or ui.document:getXPointer()
     end
     -- (a page with nothing on it has no position to come back to, B878)
     if not origin.xp or origin.xp == "" then origin = { page = getCurrentPage(ui) } end
-    -- A name-index row knows its page and its place there: walk the page
-    -- for that occurrence's xpointer before anything moves
-    local target_xp = (not mention.xp and mention.k) and self:_mentionXPointer(mention) or nil
+    -- A row knows its page and its place there: walk the page for that
+    -- occurrence's xpointer before anything moves (a PDF: for what KOReader's
+    -- search finds it by)
+    local target_xp, search_text
+    if has_pages then
+        search_text = self:_mentionSearchText(mention)
+    else
+        target_xp = self:_mentionXPointer(mention)
+    end
     -- Reveal the page: covering widgets, then the browser
     if self._cleanup_widgets then
         for _cw, widget in ipairs(self._cleanup_widgets) do
@@ -8638,19 +8527,17 @@ function XrayBrowser:_gotoMentionAndSearch(category_key, item_title, mention, te
     if ui.link and ui.link.addCurrentLocationToStack then
         ui.link:addCurrentLocationToStack()
     end
-    if mention.xp then
-        ui:handleEvent(Event:new("GotoXPointer", mention.xp, mention.xp))
-    elseif target_xp then
+    if target_xp then
         ui:handleEvent(Event:new("GotoXPointer", target_xp, target_xp))
-    elseif mention.page then
+    else
         ui:handleEvent(Event:new("GotoPage", mention.page))
     end
     local return_info = self:_mentionReturnInfo(category_key, item_title)
     return_info.origin = origin
     return_info.mentions_state = mentions_state
-    if ui.document.info and ui.document.info.has_pages then
-        -- PDF: no regex support — search the term that produced this hit
-        launchSearchSession(ui, mention.term.text, false, return_info)
+    if has_pages then
+        -- PDF: no regex support, one name at a time
+        launchSearchSession(ui, search_text or terms[1].text, false, return_info)
     else
         -- EPUB: regex-OR of every term so prev/next walks aliases too
         local pattern, cased = buildSearchPattern(terms)
@@ -8663,13 +8550,12 @@ function XrayBrowser:_gotoMentionAndSearch(category_key, item_title, mention, te
 end
 
 --- Show where a single entity appears across the book (Chapter Appearances,
---- slice 4 shape): the full TOC hierarchy with a count at EVERY level. On
---- EPUB the counts come from the per-book name index (koassistant_xray_index:
---- stored, or one pass now with a tap-to-cancel message; a section browser
---- reads its own span first and completes the rest on the first reveal
---- beyond it) and the mention lists read the pages it points at; PDFs keep
---- ONE gatherMentionHits pass. Either way counts and lists agree. Spoiler
---- gating is display-only (see _buildDistributionView).
+--- slice 4 shape): the full TOC hierarchy with a count at EVERY level. The
+--- counts come from the per-book name index (koassistant_xray_index: stored,
+--- or one pass now with a tap-to-cancel message; a section browser reads its
+--- own span first and completes the rest on the first reveal beyond it) and
+--- the mention lists read the pages it points at, so counts and lists agree.
+--- Spoiler gating is display-only (see _buildDistributionView).
 --- Entry point: "Chapter Appearances" button in item detail view
 --- @param item table The X-Ray item
 --- @param category_key string Category key
@@ -8692,21 +8578,15 @@ function XrayBrowser:showItemDistribution(item, category_key, item_title, detail
         return
     end
 
-    local by_index = require("koassistant.xray.xray_index").supported(self.ui.document)
-    if not by_index and not self.ui.document.findAllText then
+    if not require("koassistant.xray.xray_index").supported(self.ui.document) then
         UIManager:show(InfoMessage:new{
             text = _("Text search is not supported for this document."),
             timeout = 3,
         })
         return
     end
-    local terms, set
-    if by_index then
-        set = XrayParser.matchTermSet(item, item_title)
-    else
-        terms = collectSearchTerms(item, item_title)
-    end
-    if (by_index and not set) or (not by_index and #terms == 0) then
+    local set = XrayParser.matchTermSet(item, item_title)
+    if not set then
         UIManager:show(InfoMessage:new{
             text = T(_("No searchable name for \"%1\"."), item_title),
             timeout = 3,
@@ -8749,49 +8629,14 @@ function XrayBrowser:showItemDistribution(item, category_key, item_title, detail
             gate = gate,
             revealed = {},
             spoiler_warned = false,
+            set = set,
+            handles = XrayParser.containingMatchHandles(self_ref.xray_data, item),
         }
-        if by_index then
-            data.set = set
-            data.handles = XrayParser.containingMatchHandles(self_ref.xray_data, item)
-            local span = self_ref.scope
-                and { first = self_ref.scope_start, last = self_ref.scope_end } or nil
-            local layout = self_ref:_nameLayout(span)
-            if not layout then return end
-            self_ref:_fillDistributionCounts(data, layout)
-        else
-            -- ONE native pass: every hit, whole book (display gating comes later)
-            local hits = gatherMentionHitsInSubprocess(ui, terms,
-                XrayParser.containingHandles(self_ref.xray_data, item))
-            if not hits then return end
-            -- Per-page prefix sums → a node's count is one subtraction, at any depth
-            local total_pages = ui.document.info.number_of_pages or 0
-            local page_counts = {}
-            for _idx, h in ipairs(hits) do
-                local p = h.display_page
-                if p and p >= 1 and p <= total_pages then
-                    page_counts[p] = (page_counts[p] or 0) + 1
-                end
-            end
-            local prefix = { [0] = 0 }
-            for p = 1, total_pages do
-                prefix[p] = prefix[p - 1] + (page_counts[p] or 0)
-            end
-            local function spanCount(a, b)
-                if b > total_pages then b = total_pages end
-                if a < 1 then a = 1 end
-                if b < a then return 0 end
-                return prefix[b] - prefix[a - 1]
-            end
-            for _idx, n in ipairs(nodes) do
-                n.count = spanCount(n.start_page, n.end_page)
-                -- Clipped count for spans the gate cuts through (nil elsewhere)
-                n.gated_count = (gate and n.start_page <= gate)
-                    and spanCount(n.start_page, math.min(n.end_page, gate)) or nil
-            end
-            data.hits = hits
-            data.total_full = total_pages > 0 and prefix[total_pages] or #hits
-            data.total_gated = gate and spanCount(1, gate) or nil
-        end
+        local span = self_ref.scope
+            and { first = self_ref.scope_start, last = self_ref.scope_end } or nil
+        local layout = self_ref:_nameLayout(span)
+        if not layout then return end
+        self_ref:_fillDistributionCounts(data, layout)
 
         -- Nothing anywhere (a section's span-only view still opens: the rest
         -- of the book is one reveal away)

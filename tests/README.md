@@ -638,6 +638,7 @@ tests/
 │   ├── mock_koreader.lua      # KOReader module mocks
 │   ├── ui_recorder.lua        # Flow tests: records shown dialogs, taps their buttons
 │   ├── koamock.lua            # The mock_series fixture as parsed test data
+│   ├── mock_pdf.lua           # A PDF KOReader has open: printed lines of words with their boxes, and KOReader's search of a page
 │   ├── paged_text_doc.lua     # A reflowable document made of one text and the places its pages start (blank pages too)
 │   ├── markdown_samples.lua   # Markdown of every shape an answer takes (the stream view's piece-by-piece conversion)
 │   ├── log_tap.lua            # What a step writes into the log: every line of the logger and every print

@@ -13,11 +13,13 @@ not read; new forms are found by one pass for all of them together; a
 layout change (font, size, margins, spacing, rotation) renumbers the pages,
 so that layout gets its own entry, found again in the background. Four
 layouts are kept (portrait and landscape readers flip between them, and a
-book read on two devices brings the other device's layouts by sync, B505).
+book read on two devices brings the other device's layouts by sync, B505). A
+PDF or a DjVu has one: its pages stay as they are.
 
 File <sidecar>/koassistant_xray_index.lua:
   { version = VERSION, layouts = { { stamp = "<rendering hash>:<pages>:<size>",
-    forms = { [form] = "<page delta>:<offset>.<offset>m<caps>us,..." } }, ... } }
+    forms = { [form] = "<page delta>:<offset>.<offset>m<caps>us,..." },
+    heads = "<page delta>:<line>.<line>,..." }, ... } }
 Offsets are byte starts in that page's normalized text, so an entity's
 occurrences (union of its forms, minus containment) are exact at query time,
 the same rule as XrayParser.occurrencesIn. "m<caps>" after an offset is that
@@ -26,12 +28,16 @@ written only when not every word does, so a name set to capitals only
 (B533 S2) is counted at query time without a new pass; "u" marks an
 occurrence written in capitals and "s" one that starts a sentence, so the
 automatic capitals (S3: autoCaps) read how the book writes a name with no
-new pass either.
+new pass either. "heads" is of a PDF or a DjVu alone: the printed lines of
+each page that are its running head and foot (FixedPage.eachBody). They are
+no part of the text the offsets count in, so whoever reads such a page again
+leaves them out too (pageText, pagePieces).
 ]]
 
 local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
 local lfs = require("libs/libkoreader-lfs")
+local FixedPage = require("koassistant.request.fixed_page")
 local XrayParser = require("koassistant.xray.xray_parser")
 local _ = require("koassistant.core.gettext")
 
@@ -51,8 +57,10 @@ local MAX_LAYOUTS = 4
 local START_DELAY_S = 5
 local POLL_S = 1
 -- A section's own span is read in process up to this many pages (a fraction
--- of a second on an e-reader); longer ranges go through a subprocess
+-- of a second on an e-reader); longer ranges go through a subprocess. A page
+-- of a PDF takes some ten times as long
 XrayIndex.IN_PROCESS_PAGES = 120
+XrayIndex.IN_PROCESS_FIXED_PAGES = 10
 
 -- path -> { data = table|false, stamp } (false = no file). Only this module
 -- writes the file on this device, so the memo answers reads once loaded; a
@@ -75,11 +83,21 @@ local running = nil
 -- starts meanwhile
 local foreground = nil
 
---- crengine documents only: page-mode EPUB/FB2/HTML… (PDFs and DjVu keep the
---- engine search, page-bound anyway).
+-- A document whose pages are the file's own: a PDF, a DjVu
+local function isFixed(document)
+    return document.info ~= nil and document.info.has_pages == true
+end
+
+--- Whether the words of a document's pages can be read: a book KOReader lays
+--- out, a PDF, a DjVu.
 function XrayIndex.supported(document)
-    return type(document) == "table" and document.getPageXPointer ~= nil
-        and not (document.info and document.info.has_pages)
+    return type(document) == "table" and (isFixed(document) or document.getPageXPointer ~= nil)
+end
+
+--- How many pages of a document are read in the app itself, before a process
+--- of its own reads them.
+function XrayIndex.pagesInProcess(document)
+    return isFixed(document) and XrayIndex.IN_PROCESS_FIXED_PAGES or XrayIndex.IN_PROCESS_PAGES
 end
 
 --- The layout this index entry belongs to, or nil while the layout is still
@@ -88,13 +106,20 @@ end
 function XrayIndex.stamp(ui)
     local doc = ui and ui.document
     if not XrayIndex.supported(doc) then return nil end
-    if ui.rolling and ui.rolling.rendering_state ~= nil then return nil end
-    if doc.isRerenderingDelayed then
-        local ok, delayed = pcall(doc.isRerenderingDelayed, doc)
-        if ok and delayed then return nil end
+    local hash
+    if isFixed(doc) then
+        -- (a text without pages that KOReader's PDF engine lays out has them by its font size)
+        hash = "fixed" .. tostring(doc.is_reflowable and doc.reflowable_font_size or "")
+    else
+        if ui.rolling and ui.rolling.rendering_state ~= nil then return nil end
+        if doc.isRerenderingDelayed then
+            local ok, delayed = pcall(doc.isRerenderingDelayed, doc)
+            if ok and delayed then return nil end
+        end
+        local ok, got = pcall(doc.getDocumentRenderingHash, doc, true)
+        if not ok or not got or got == 0 then return nil end
+        hash = got
     end
-    local ok, hash = pcall(doc.getDocumentRenderingHash, doc, true)
-    if not ok or not hash or hash == 0 then return nil end
     local pages = doc.info and doc.info.number_of_pages
     if not pages or pages < 1 then return nil end
     local size = doc.file and lfs.attributes(doc.file, "size") or 0
@@ -205,7 +230,9 @@ end
 local function serialize(data)
     local out = { "return {\n  version = ", tostring(data.version), ",\n  layouts = {\n" }
     for _i, l in ipairs(data.layouts) do
-        out[#out + 1] = "    {\n      stamp = " .. string.format("%q", l.stamp) .. ",\n      forms = {\n"
+        out[#out + 1] = "    {\n      stamp = " .. string.format("%q", l.stamp) .. ",\n"
+        if l.heads then out[#out + 1] = "      heads = " .. string.format("%q", l.heads) .. ",\n" end
+        out[#out + 1] = "      forms = {\n"
         local keys = {}
         for k in pairs(l.forms) do keys[#keys + 1] = k end
         table.sort(keys)
@@ -221,8 +248,10 @@ end
 
 --- Merge a pass's results into the stored layout for `stamp` (created when
 --- new, moved to the front; the oldest beyond MAX_LAYOUTS drops) and write.
+--- @param results table scan's forms
+--- @param heads string|nil scan's running heads
 --- @return table|nil the stored layout
-function XrayIndex.store(file, stamp, results)
+function XrayIndex.store(file, stamp, results, heads)
     local path = XrayIndex.path(file)
     if not (path and stamp and type(results) == "table") then return nil end
     -- Changed on disk since it was read (another device's layouts arrived by
@@ -241,7 +270,8 @@ function XrayIndex.store(file, stamp, results)
     for form, enc in pairs(results) do
         if type(form) == "string" and type(enc) == "string" then target.forms[form] = enc end
     end
-    target._decoded = nil
+    target.heads = heads or target.heads
+    target._decoded, target._heads = nil, nil
     table.insert(data.layouts, 1, target)
     while #data.layouts > MAX_LAYOUTS do table.remove(data.layouts) end
     local dir = path:match("(.*)/")
@@ -316,10 +346,28 @@ function XrayIndex.paragraphStarts(text, norm_len)
     return starts
 end
 
+-- Every page of [first, last] in turn: fn(page, its text, the printed lines
+-- that are no part of it)
+local function eachPage(document, first, last, fn)
+    if isFixed(document) then return FixedPage.eachBody(document, first, last, fn) end
+    local total = document.info and document.info.number_of_pages or 0
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    local xp = ContextExtractor.pageXPointer(document, first)
+    for p = first, last do
+        local nxp = ContextExtractor.pageXPointer(document, p + 1)
+        -- (none after the last page, and none for a page with nothing on it, B878:
+        -- this page then reads on to the next start there is, or to the book's end)
+        local to = xp and (nxp or ContextExtractor.rangeEndXPointer(document, p, total))
+        fn(p, to and to ~= xp and document:getTextFromXPointers(xp, to) or "")
+        xp = nxp
+    end
+end
+
 --- One pass over pages [first, last]: each page's text, normalized once,
 --- every form's occurrences recorded. Pure against the document (runs in the
 --- background child, in a Trapper subprocess, or in process for a span).
 --- @return table { [form] = encoded } for every requested form ("" = none)
+--- @return string|nil of a PDF or a DjVu, the running heads and feet
 function XrayIndex.scan(document, forms, first, last)
     local total = document.info and document.info.number_of_pages or 0
     first = math.max(1, first or 1)
@@ -379,39 +427,78 @@ function XrayIndex.scan(document, forms, first, last)
         list[#list + 1] = (p - (lastp[f] or 0)) .. ":" .. table.concat(offs, ".")
         lastp[f] = p
     end
-    local ContextExtractor = require("koassistant.request.context_extractor")
-    local xp = ContextExtractor.pageXPointer(document, first)
-    for p = first, last do
-        local nxp = ContextExtractor.pageXPointer(document, p + 1)
-        -- (none after the last page, and none for a page with nothing on it, B878:
-        -- this page then reads on to the next start there is, or to the book's end)
-        local to = xp and (nxp or ContextExtractor.rangeEndXPointer(document, p, total))
-        text = to and to ~= xp and document:getTextFromXPointers(xp, to) or ""
-        keep, starts = nil, nil
-        xp = nxp
-        if text ~= "" then
-            norm = XrayParser.matchNormalize(text)
-            if #keyed > 0 then
-                local words = {}
-                for w in norm:gmatch("%w+") do words[w] = true end
-                for _i, kf in ipairs(keyed) do
-                    if words[kf[2]] then
-                        local spans = XrayParser._collectMatchSpans(norm, kf[1])
-                        if #spans > 0 then record(kf[1], p, spans) end
-                    end
+    local heads, last_head = {}, 0
+    eachPage(document, first, last, function(p, page_text, left_out)
+        if left_out then
+            heads[#heads + 1] = (p - last_head) .. ":" .. table.concat(left_out, ".")
+            last_head = p
+        end
+        if page_text == "" then return end
+        text, keep, starts = page_text, nil, nil
+        norm = XrayParser.matchNormalize(text)
+        if #keyed > 0 then
+            local words = {}
+            for w in norm:gmatch("%w+") do words[w] = true end
+            for _i, kf in ipairs(keyed) do
+                if words[kf[2]] then
+                    local spans = XrayParser._collectMatchSpans(norm, kf[1])
+                    if #spans > 0 then record(kf[1], p, spans) end
                 end
             end
-            for _i, f in ipairs(unkeyed) do
-                local spans = XrayParser._collectMatchSpans(norm, f)
-                if #spans > 0 then record(f, p, spans) end
-            end
         end
-    end
+        for _i, f in ipairs(unkeyed) do
+            local spans = XrayParser._collectMatchSpans(norm, f)
+            if #spans > 0 then record(f, p, spans) end
+        end
+    end)
     local out = {}
     for _i, f in ipairs(forms) do
         out[f] = enc[f] and table.concat(enc[f], ",") or ""
     end
-    return out
+    return out, isFixed(document) and table.concat(heads, ",") or nil
+end
+
+-- ── A page read again ────────────────────────────────────────────────────
+
+-- The printed lines of a page the index left out (nil: none, or a book
+-- KOReader lays out)
+local function leftOut(layout, page)
+    if not (layout and layout.heads) then return nil end
+    local memo = layout._heads
+    if not memo then
+        memo = {}
+        local p = 0
+        for d, list in layout.heads:gmatch("(%d+):([%d%.]+)") do
+            p = p + tonumber(d)
+            memo[p] = {}
+            for n in list:gmatch("%d+") do table.insert(memo[p], tonumber(n)) end
+        end
+        layout._heads = memo
+    end
+    return memo[page]
+end
+
+--- One page's text, the very text the index counts its offsets in.
+--- @param layout table|nil the layout that holds the page
+--- @return string
+function XrayIndex.pageText(document, page, layout)
+    if isFixed(document) then
+        local ok, text = pcall(FixedPage.text, document, page, leftOut(layout, page))
+        return ok and text or ""
+    end
+    return require("koassistant.request.context_extractor").rangeText(document, page, page)
+end
+
+--- The words of a page of a PDF or a DjVu with their places: pageWords for
+--- such a document.
+--- @return table pieces { text, word, range } (FixedPage.pieces; range as walkRun sets it)
+--- @return string norm the page's text as the matcher reads it
+function XrayIndex.pagePieces(document, page, layout)
+    local ok, pieces = pcall(FixedPage.pieces, document, page, leftOut(layout, page))
+    pieces = ok and pieces or {}
+    local norm, ranges = XrayParser.normalizePieces(pieces)
+    for i, piece in ipairs(pieces) do piece.range = ranges[i] end
+    return pieces, norm
 end
 
 -- ── Queries ──────────────────────────────────────────────────────────────
@@ -844,8 +931,13 @@ startPass = function()
     local total = doc.info.number_of_pages
     local child = function(pid, fd)
         if not pid or not fd then return end
-        local ok, res = pcall(XrayIndex.scan, doc, missing, 1, total)
-        local payload = ok and { ok = true, forms = res } or { ok = false, err = tostring(res) }
+        -- (a file that cannot be opened anew is not read while the reader turns
+        -- pages, B1069: Chapter Appearances and Mentions read it when they are asked for)
+        local own = FixedPage.ownFile(doc)
+        local ok, res, heads
+        if own then ok, res, heads = pcall(XrayIndex.scan, doc, missing, 1, total) end
+        local payload = ok and { ok = true, forms = res, heads = heads }
+            or { ok = false, shared = not own, err = tostring(res) }
         local enc_ok, encoded = pcall(buffer.encode, payload)
         if enc_ok then writeAll(fd, encoded) end
         ffi.C.close(fd)
@@ -873,8 +965,12 @@ startPass = function()
         if running == run then running = nil end
         local ok_dec, payload = pcall(buffer.decode, table.concat(parts))
         if not ok_dec or type(payload) ~= "table" or not payload.ok or type(payload.forms) ~= "table" then
-            logger.warn("KOAssistant XrayIndex: background pass failed:",
-                type(payload) == "table" and payload.err or "no result")
+            if ok_dec and type(payload) == "table" and payload.shared then
+                logger.dbg("KOAssistant XrayIndex: this file is not read in the background")
+            else
+                logger.warn("KOAssistant XrayIndex: background pass failed:",
+                    type(payload) == "table" and payload.err or "no result")
+            end
             return
         end
         -- Only while the book and its layout are still the ones read (a
@@ -885,7 +981,7 @@ startPass = function()
             scheduleStart()
             return
         end
-        XrayIndex.store(run.file, run.stamp, payload.forms)
+        XrayIndex.store(run.file, run.stamp, payload.forms, payload.heads)
         logger.dbg("KOAssistant XrayIndex: background pass stored", #missing, "forms in",
             os.time() - run.started, "s")
         notify(pending)
@@ -970,7 +1066,7 @@ end
 --- Find these forms now (Chapter Appearances, Mentions and their mention
 --- lists when the stored index is not ready). A span (a section's own
 --- pages) is read on its own and NOT stored (`layout.span` says which
---- pages it covers): in process up to IN_PROCESS_PAGES, else in a
+--- pages it covers): in process up to pagesInProcess, else in a
 --- subprocess with a tap-to-cancel message; the whole book keeps coming in
 --- the background. Without a span the whole book is read in a subprocess
 --- with a tap-to-cancel message and stored; a background pass for this
@@ -988,24 +1084,31 @@ function XrayIndex.buildNow(ui, forms, opts)
     local stored = XrayIndex.layout(file, stamp)
     local span = opts and opts.first and opts.last
         and { math.max(1, opts.first), math.min(total, opts.last) } or nil
+    local function beside(message, want, first, last)
+        return require("koassistant.ui.waiting").runInSubprocess(message, function()
+            FixedPage.ownFile(doc)
+            local found, heads = XrayIndex.scan(doc, want, first, last)
+            return { forms = found, heads = heads }
+        end)
+    end
     if span then
         -- A section's own pages only (the whole book follows in the
         -- background): in process when short, else a subprocess (tap to cancel)
         if #XrayIndex.missing(stored, forms) == 0 then return stored end
-        if span[2] - span[1] + 1 <= XrayIndex.IN_PROCESS_PAGES then
-            return { stamp = stamp, forms = XrayIndex.scan(doc, forms, span[1], span[2]), span = span }
+        if span[2] - span[1] + 1 <= XrayIndex.pagesInProcess(doc) then
+            local found, heads = XrayIndex.scan(doc, forms, span[1], span[2])
+            return { stamp = stamp, forms = found, heads = heads, span = span }
         end
         UIManager:unschedule(startPass)
         foreground = file
-        local completed, res = require("koassistant.ui.waiting").runInSubprocess(
-            _("Finding the X-Ray names in this section… (tap to cancel)"),
-            function() return XrayIndex.scan(doc, forms, span[1], span[2]) end)
+        local completed, res = beside(_("Finding the X-Ray names in this section… (tap to cancel)"),
+            forms, span[1], span[2])
         foreground = nil
         -- The whole book keeps coming in the background
         if pending and pending.file == file then scheduleStart() end
         if not completed then return nil end
-        if type(res) ~= "table" then return nil end
-        return { stamp = stamp, forms = res, span = span }
+        if type(res) ~= "table" or type(res.forms) ~= "table" then return nil end
+        return { stamp = stamp, forms = res.forms, heads = res.heads, span = span }
     end
     local want = {}
     for _i, f in ipairs(forms) do want[f] = true end
@@ -1018,20 +1121,18 @@ function XrayIndex.buildNow(ui, forms, opts)
     UIManager:unschedule(startPass)
     local started = os.time()
     foreground = file
-    local completed, res = require("koassistant.ui.waiting").runInSubprocess(
-        _("Finding the X-Ray names in the book… (tap to cancel)"),
-        function() return XrayIndex.scan(doc, missing, 1, total) end)
+    local completed, res = beside(_("Finding the X-Ray names in the book… (tap to cancel)"), missing, 1, total)
     foreground = nil
     if not completed then
         -- Cancelled, or nothing ran: the background pass picks the forms up again later
         if pending and pending.file == file then scheduleStart(START_DELAY_S * 6) end
         return nil
     end
-    if type(res) ~= "table" then
+    if type(res) ~= "table" or type(res.forms) ~= "table" then
         logger.warn("KOAssistant XrayIndex: name search process returned no result")
         return nil
     end
-    local layout = XrayIndex.store(file, stamp, res)
+    local layout = XrayIndex.store(file, stamp, res.forms, res.heads)
     logger.dbg("KOAssistant XrayIndex: foreground pass stored", #missing, "forms in",
         os.time() - started, "s")
     if pending and pending.file == file then notify(pending) end

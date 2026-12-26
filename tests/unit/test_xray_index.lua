@@ -1,6 +1,7 @@
 -- Unit tests for the one text matcher (koassistant/xray/xray_parser.lua), the
 -- per-book name index (koassistant/xray/xray_index.lua) and the page-local marks
--- (koassistant/xray/xray_marks.lua) against a mock crengine document.
+-- (koassistant/xray/xray_marks.lua) against a mock crengine document, and a PDF's
+-- pages (tests/lib/mock_pdf.lua).
 -- docs/xray_marks_freeze_plan.md round 4.
 
 local function setupPaths()
@@ -549,6 +550,156 @@ TestRunner:test("page words: the page before a blank one is walked, a blank page
 end)
 
 -- ── Page words ─────────────────────────────────────────────────────────
+-- ── A PDF's or a DjVu's pages (B956) ───────────────────────────────────
+TestRunner:suite("a PDF's pages")
+local MockPdf = require("mock_pdf")
+local FixedPage = require("koassistant.request.fixed_page")
+-- Fourteen pages of eight lines. The left ones print a name over their text, the right ones a place;
+-- page 7 is blank, page 8 cannot be loaded.
+local ON_PDF = {
+    [3] = { "then it was Albert", "Einstein came home" }, -- over a line's end
+    [4] = { "Hannah saw Kubrick’|s film" },               -- cut after the typeset apostrophe
+    [5] = { "李|白|写|了 静|夜|思|。" },                      -- each character a word of its own
+    [6] = { "filmed by Vivian Ku-", "brick alone" },      -- broken by the print
+    [9] = { "Einstein met Einstein" },
+    [10] = { "the kubrick of small letters" },
+}
+local function pdfPages()
+    local pages = {}
+    for p = 1, 14 do
+        local own = string.rep(string.char(96 + p), 3)
+        pages[p] = { p % 2 == 0 and p .. " Albert Einstein" or "The Town of Ulm " .. p, "first " .. own, "second " .. own,
+            ON_PDF[p] and ON_PDF[p][1] or "third " .. own, ON_PDF[p] and ON_PDF[p][2] or "fourth " .. own,
+            "fifth " .. own, "sixth " .. own, "last " .. own }
+    end
+    pages[7], pages[8] = {}, false
+    return pages
+end
+local pdf = MockPdf.new(pdfPages())
+local PDF_FORMS, PDF_HEADS, PDF_LAYOUT
+-- (its unreadable page says so in the log: one line a pass)
+local log = require("koassistant.core.logger")
+local function silently(fn)
+    local warn, n = log.warn, 0
+    log.warn = function() n = n + 1 end
+    local res = table.pack(pcall(fn))
+    log.warn = warn
+    if not res[1] then error(res[2], 0) end
+    return n, table.unpack(res, 2, res.n)
+end
+silently(function() PDF_FORMS, PDF_HEADS = XrayIndex.scan(pdf, FORMS, 1, 14) end)
+PDF_LAYOUT = { stamp = "P1", forms = PDF_FORMS, heads = PDF_HEADS }
+local function onPages(name_i, handles)
+    local item = DATA.characters[name_i] or DATA.locations[1]
+    local counts = XrayIndex.entityPages(PDF_LAYOUT, XrayParser.matchTermSet(item),
+        handles and XrayParser.containingMatchHandles(DATA, item) or nil)
+    local out = {}
+    for p = 1, 14 do if counts[p] then out[#out + 1] = p .. ":" .. counts[p] end end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("it is supported, and one layout is all it has: its pages, its file's size", function()
+    TestRunner:ok(XrayIndex.supported(pdf) and XrayIndex.supported(doc))
+    TestRunner:ok(not XrayIndex.supported({ info = {} }) and not XrayIndex.supported(nil))
+    TestRunner:ok(XrayIndex.stamp({ document = pdf }):find("^fixed:14:%d+$"), XrayIndex.stamp({ document = pdf }))
+    -- a text without pages that the PDF engine lays out (a plain text file): its pages go by its font size
+    local laid_out = MockPdf.new({ {}, {} }, { is_reflowable = true, reflowable_font_size = 22 })
+    TestRunner:ok(XrayIndex.stamp({ document = laid_out }):find("^fixed22:2:%d+$"))
+    TestRunner:eq(XrayIndex.pagesInProcess(pdf), 10, "a page takes long to read")
+    TestRunner:eq(XrayIndex.pagesInProcess(doc), 120)
+end)
+TestRunner:test("scan: names over a line's end, cut at an apostrophe, in single characters; none of the running heads", function()
+    TestRunner:eq(onPages(1), "3:1 9:2", "Einstein, whom every left page prints above its text")
+    TestRunner:eq(onPages(2, true), "4:1 10:1", "Kubrick: the one inside Vivian Kubrick is hers")
+    TestRunner:eq(onPages(3), "6:1", "Vivian Kubrick, broken by the print")
+    TestRunner:eq(onPages(4), "5:1", "李白")
+    TestRunner:eq(onPages("Ulm"), "", "Ulm, over every right page")
+    local said, small = silently(function() return XrayIndex.scan(pdf, { "anna" }, 4, 4) end)
+    TestRunner:eq(small.anna, "", "not inside Hannah")
+    TestRunner:eq(said, 0, "a page around it that cannot be read is nobody's loss")
+    TestRunner:eq(select(1, silently(function() return XrayIndex.scan(pdf, { "ulm" }, 1, 14) end)), 1, "one line in the log for the page that cannot be read")
+    TestRunner:eq(select(2, XrayIndex.scan(doc, { "einstein" }, 1, 6)), nil, "a book KOReader lays out has no such lines")
+end)
+TestRunner:test("a page read again is the text the places count in, whatever stood above it", function()
+    local seen = 0
+    for _i, f in ipairs(FORMS) do
+        local d = XrayIndex.decode(PDF_LAYOUT, f)
+        for _j, p in ipairs(d.pages) do
+            local norm = XrayParser.matchNormalize(XrayIndex.pageText(pdf, p, PDF_LAYOUT))
+            local pieces, from_pieces = XrayIndex.pagePieces(pdf, p, PDF_LAYOUT)
+            TestRunner:eq(from_pieces, norm, "word by word the same text (page " .. p .. ")")
+            for _k, o in ipairs(d.offs[p]) do
+                seen = seen + 1
+                TestRunner:eq(norm:sub(o, o + #f - 1), f, "page " .. p)
+                TestRunner:ok(pieces[1].range and pieces[1].word.y0 == 24, "its words begin under the running head")
+            end
+        end
+    end
+    TestRunner:ok(seen >= 8, "the fixture has names on several pages (" .. seen .. ")")
+    TestRunner:ok(XrayIndex.pageText(pdf, 4):find("^4 Albert Einstein"), "without a layout nothing is known of its head")
+    TestRunner:eq(XrayIndex.pageText(pdf, 7, PDF_LAYOUT), "")
+    TestRunner:eq(XrayIndex.pageText(pdf, 8, PDF_LAYOUT), "", "a page that cannot be read")
+    TestRunner:eq(#XrayIndex.pagePieces(pdf, 8, PDF_LAYOUT), 0)
+    TestRunner:eq(XrayIndex.pageText(doc, 2, LAYOUT):sub(1, 6), "Later,", "a page KOReader laid out")
+end)
+TestRunner:test("scan: a few pages know their running heads too", function()
+    local forms, heads
+    silently(function() forms, heads = XrayIndex.scan(pdf, { "einstein" }, 9, 12) end)
+    local part = { forms = forms, heads = heads }
+    TestRunner:eq(table.concat(XrayIndex.decode(part, "einstein").pages, ","), "9")
+    TestRunner:ok(XrayIndex.pageText(pdf, 12, part):find("^first lll"), "page 12 by the pages around it")
+end)
+TestRunner:test("the capitals and the sentence starts are read as in any book", function()
+    local d = XrayIndex.decode(PDF_LAYOUT, "kubrick")
+    TestRunner:eq(d.caps[10][1], 0, "written small on page 10")
+    TestRunner:eq(d.caps[4], nil)
+end)
+TestRunner:test("store/load: the running heads are kept with the layout, and by a pass that brings none", function()
+    XrayIndex.store(pdf.file, "P1", PDF_FORMS, PDF_HEADS)
+    XrayIndex.stop(true) -- drop the loaded memo
+    local l = XrayIndex.layout(pdf.file, "P1")
+    TestRunner:ok(PDF_HEADS ~= "" and l.heads == PDF_HEADS, "read back from the file")
+    TestRunner:ok(XrayIndex.pageText(pdf, 2, l):find("^first bbb"))
+    XrayIndex.store(pdf.file, "P1", { mileva = "" })
+    TestRunner:eq(XrayIndex.layout(pdf.file, "P1").heads, PDF_HEADS)
+    local f = io.open(XrayIndex.path(pdf.file), "rb")
+    local src = f:read("*a")
+    f:close()
+    TestRunner:ok(not src:find("_heads") and not src:find("_decoded"), "the memos are never written")
+end)
+TestRunner:test("buildNow: ten pages in the app itself, more in a process of their own that opens the file anew", function()
+    local asked, own = {}, {}
+    local waiting_before, own_before = package.loaded["koassistant.ui.waiting"], FixedPage.ownFile
+    package.loaded["koassistant.ui.waiting"] = { runInSubprocess = function(message, fn)
+        asked[#asked + 1] = message
+        return true, fn()
+    end }
+    FixedPage.ownFile = function(document) own[#own + 1] = document return true end
+    os.remove(XrayIndex.path(pdf.file))
+    XrayIndex.stop(true)
+    local ok, err = pcall(silently, function()
+        local ui = { document = pdf }
+        local short = XrayIndex.buildNow(ui, { "einstein" }, { first = 3, last = 12 })
+        TestRunner:eq(#asked, 0)
+        TestRunner:eq(short.span[1] .. "-" .. short.span[2], "3-12")
+        TestRunner:ok(XrayIndex.pageText(pdf, 4, short):find("^first ddd"), "with its running heads")
+        local long = XrayIndex.buildNow(ui, { "einstein" }, { first = 2, last = 12 })
+        TestRunner:eq(#asked, 1)
+        TestRunner:ok(own[1] == pdf and #own == 1)
+        TestRunner:eq(table.concat(XrayIndex.decode(long, "einstein").pages, ","), "3,9")
+        TestRunner:ok(long.heads ~= nil)
+        TestRunner:eq(XrayIndex.load(pdf.file), nil, "a part of the book is not kept")
+        local whole = XrayIndex.buildNow(ui, { "einstein" })
+        TestRunner:eq(#asked, 2)
+        TestRunner:ok(whole.heads == PDF_HEADS and XrayIndex.layout(pdf.file, XrayIndex.stamp(ui)) == whole, "the whole book is")
+        TestRunner:ok(XrayIndex.buildNow(ui, { "einstein" }) == whole and #asked == 2, "found once")
+    end)
+    package.loaded["koassistant.ui.waiting"], FixedPage.ownFile = waiting_before, own_before
+    os.remove(XrayIndex.path(pdf.file))
+    XrayIndex.stop(true)
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:suite("page words: the walk")
 TestRunner:test("Latin page: every word, the book's separators, inside flags", function()
     local pieces, norm = XrayIndex.pageWords(doc, 1, 1, 2)
@@ -801,7 +952,7 @@ TestRunner:test("a selection routes to the entry only with its capitals; a typed
     XrayParser.foldExactHandles({ characters = { { name = "the drowned" } } }, route)
     TestRunner:ok(XrayParser.matchExactHandle(route, "the drowned"))
 end)
-TestRunner:test("the PDF hits and KOReader's search: the same capitals", function()
+TestRunner:test("a typed name and KOReader's search: the same capitals", function()
     local _set, data = drownedSet(true)
     local terms = XrayParser.collectSearchTerms(data.characters[1])
     TestRunner:eq(terms[1].caps, 2)
