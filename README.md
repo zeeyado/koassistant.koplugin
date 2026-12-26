@@ -260,7 +260,7 @@ Tap a line to see it in action.
 - **[Select from Page](wiki/Select-from-Page.md)**: pick a chart, a table, a formula or a word on a scanned page, to look up, translate or ask about. For AI models that read pictures.
 - **[Dictionary and translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)**: an AI dictionary that takes the sentence into account, KOReader's own dictionaries in the same small popup, translation by an AI model or by Google Translate (no key needed), and lookups that open directly, without a menu.
 - **[Spoiler protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)**: on by default. Answers stay within the pages read so far; adjustable for all books, for one book or for one chat.
-- **[Image generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)**: an image of a passage, of a character or from a description, with a gallery on the device.
+- **[Image generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)**: an image of a passage, of a character or from a description, which can then be changed by saying what should be different, with a gallery on the device.
 
 **Books and series**
 

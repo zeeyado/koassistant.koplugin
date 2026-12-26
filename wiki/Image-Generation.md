@@ -77,6 +77,51 @@ What you attach in a chat window goes with the picture you start there, in your 
 
 If the prompt writer fails, nothing is drawn, since the picture would lack what you attached. **Try again**, or **Draw without it**.
 
+## Changing a picture
+
+A picture you have can be changed. Say what should be different ("without the beard", "at night, with a lamp in the window", "as a pencil sketch"): the image model gets your words and the picture itself, so the rest of it stays as it is. The picture you have is kept, and the changed one is saved beside it.
+
+1. Long-press the picture in [the gallery](#the-gallery) and tap **Change picture…**, or tap **Change…** (the brush) under a picture on the whole screen.
+2. Type what should be different.
+3. The buttons over the keyboard say who makes the change: at first the provider and the model that drew the picture or, where that model can't change one, another of the same provider's. Tap one to pick another, or set **Detail** where the model has that setting. These picks are for this change alone and leave your settings as they are.
+4. Tap **Change**. It takes 5 to 60 seconds and usually costs one to a few cents, about what a new picture costs. **Background** works as it does for a new picture.
+
+The changed picture opens on the whole screen. The line under its title ends with what you asked for ("changed: at night"), and **Info** lists every change made since the first picture. You can change it again, as often as you like, and go back to any of the pictures before it in the gallery.
+
+If you cancel, or the change fails or is refused, the box still has your words when you open it again (until you close KOReader).
+
+**Which models can do it:**
+
+- **OpenAI** and **Gemini**: all of the listed models.
+- **xAI**: `grok-imagine-image-2.0`, by xAI's own documentation; no change was tried there while this was built.
+- **OpenRouter**: all of the listed models but Recraft, and a model you picked under **More models…** if OpenRouter's list says it takes a picture.
+- **Replicate**: all of the listed models but FLUX Schnell and Z-Image Turbo. A picture drawn by one of those two starts with FLUX 3.1 Image, unless another model is your **Replicate model**. A model you type yourself can't be asked.
+- **NanoGPT, your own server and other providers**: a model whose ID you type (**Model**, then **Enter a model ID…**), which is kept for your next change there. NanoGPT starts with `qwen-image-2.1/edit`. Many of its other models take the picture without an error and draw a new one.
+
+Where nobody knows whether a model can change a picture, the box says so: "It may draw a new one instead."
+
+**What is sent:** your words and the picture. It goes as it is saved; one over 3 MB, or one that is neither JPEG nor PNG, goes as a JPEG of at most 2048 pixels on its longer side (your file is left alone). A picture whose prompt was made from the book's text, your notes or an X-Ray's descriptions shows something of them, so the [privacy question](Privacy-and-Data) comes first when the change goes to a provider that has not had this picture yet, and a Never refuses it.
+
+## Drawing a picture again
+
+**Regenerate…** draws a picture's prompt again and saves the new picture beside the old one, which stays until you delete it. It is in the gallery's long press, and under a picture on the whole screen (the round arrow).
+
+A window shows how the picture was made. Change any of it, or nothing, then tap **Regenerate**, or **Regenerate in background** to read on meanwhile. Nothing you pick there changes a setting.
+
+- **Style**, **Layout**, **Shape**, **Detail**, **Provider** and **Model** start with what the picture was made with, whatever your settings are now. **Fit my screen** fits the screen the picture was made for, so one made with the reader held upright comes out upright again.
+- **Prompt** says what becomes of the prompt. It is **As it is** until you pick another style or layout, and then depends on who wrote it:
+  - **Rewritten by AI**, for a prompt AI wrote: the old look is worked into its sentences, so the prompt writer's model rewrites them for the new one first (one text request more). Tap **Prompt** and pick **As it is** if you don't want that; the picture then keeps its old look, and a grey line says so. With **Write the prompt with AI** off it is the other way round: the prompt stays as it is until you pick this. If the rewrite fails, nothing is drawn, and you can **Try again** or go **Back to the settings…**.
+  - **With the new style**, for any other prompt: only its line about the style changes, without AI.
+  - **Edit it…** opens the prompt in an editor. Your text is drawn as you wrote it and saved with the new picture. **The prompt as it was** takes your edit back.
+
+**Edit prompt…** in the gallery's long press is the same window with the editor first.
+
+A picture you [changed](#changing-a-picture) is made again from the picture before it: **Regenerate…** opens the box with the words you used, for another try with the same words or with better ones. If the picture before it is deleted, the first picture's prompt is drawn again instead, without your changes, and a grey line says so.
+
+When the provider that drew a picture has no key any more, or is a server of yours that is no longer your **Provider**, the window starts with the provider your settings draw with. A picture from before version 0.26.0 has no Shape and Detail on record, so those two start as your settings have them.
+
+A prompt drawn again goes to the provider that draws it this time, with what it carries, and to the prompt writer's provider as well when it is rewritten. A prompt made from the text around the passage or from X-Ray descriptions therefore asks the same privacy question a new image does when that data is on Ask, naming both providers when there are two, and is refused when it is set to Never. It has no **Continue without**, since what a written prompt took from them cannot be taken out ([Privacy and Data](Privacy-and-Data)).
+
 ## Providers and models
 
 Five providers offer image generation, each with its own models (the first is the default):
@@ -180,7 +225,7 @@ When a provider's safety check refuses a picture, the message offers what can be
 
 - **Try a plainer description** (when the prompt was written by AI) has the prompt writer write the prompt again for the same moment, with the people in it described more plainly: their age, build, hair and plain clothing stay, and what makes a famous character recognizable goes (the name, a distinctive emblem or piece of jewellery, an unusual eye colour, a particular pair of weapons). The picture is then drawn from that prompt. It costs one more text request and one more picture, and the picture's caption says the prompt was written again.
 - **Try with Gemini**, and a button like it for each other image provider you have a key for (OpenAI, xAI, Gemini, OpenRouter, Replicate), sends the same prompt to that provider, for this picture only: your Provider setting stays as it is. When the prompt carries something that is on Ask (the text around the passage, X-Ray descriptions), you are asked first, for that provider, as when a picture is drawn again. It costs one more picture, and the picture's caption says which provider refused it before.
-- **Change the words…** (for a picture [in your own words](#a-picture-in-your-own-words)) opens the popup again with your words in it.
+- **Change the words…** (for a picture [in your own words](#a-picture-in-your-own-words)) opens the popup again with your words in it. For [a change](#changing-a-picture) it opens the box again with what you asked for, and **Try with** names the providers that can change a picture.
 - **Close** leaves it there.
 
 The plainer description is offered once for a picture, and each provider once; when nothing is left to try, a refusal is a plain message. The check does not decide the same way every time, so tapping Generate Image again can also pass. There is no plainer description with **Write the prompt with AI** off (the passage itself went to the image model), nor for your own words sent as you typed them, nor for a prompt drawn again from the gallery, where **Edit prompt…** lets you change the words yourself; the other providers are offered there too. When the provider says it refused the prompt itself and not the picture (OpenAI's check of what it is asked to draw, or a prompt Gemini blocks), a plainer person does not change what the passage says, so there is no plainer description: the message says that another provider may draw the same prompt and has the **Try with** buttons alone. With a key for no other image provider it is a plain message.
@@ -197,7 +242,7 @@ Open the person's entry in the book's X-Ray (Cast, or Key Figures in a nonfictio
 
 - **Type it**: face, hair, build, age, and what the person always has about them (glasses, a beard, a scar). Clothes are better left to the scene: a coat you keep is worn in every picture, whatever the weather.
 - **Draft from the book**: the prompt writer's model writes a look from the entry as it stands at your place in the book (one text request). The draft takes the box's text, for you to change. Where the entry says nothing of how the person looks, the model chooses looks that fit their age, their role and their time and place, so read it as a proposal.
-- **Keep this look for …** on a picture you like: in [the gallery](#the-gallery), hold the picture. The row is there when the picture shows a person of the book's X-Ray (with several, it asks whose look). The prompt writer's model reads that person's looks out of the picture's prompt (one text request) and the box opens with them; when the prompt says nothing of how they look, a message says so.
+- **Keep this look for …** on a picture you like: in [the gallery](#the-gallery), hold the picture. The row is there when the picture shows a person of the book's X-Ray (with several, it asks whose look). The prompt writer's model reads that person's looks out of the picture's prompt, and out of what you had [changed](#changing-a-picture) in it, (one text request) and the box opens with them; when the prompt says nothing of how they look, a message says so.
 
 Nothing is kept until you tap **Save**. **Remove** takes a kept look away, and so does saving the box empty.
 
@@ -244,13 +289,13 @@ Set it from the picture popup or in [Book Settings](Book-Settings-and-Book-Hub) 
 - **For this book**: **Follow global** (the default, which names the Style setting's value), each style of the list, and **Custom…** for your own words (the first 200 characters are sent). A book that belongs to a [group](Book-Groups-and-Series) with a style also has **Follow group …**, and one in a [folder](Book-Settings-and-Book-Hub#folder-settings) with a style **Follow folder …**.
 - **Global**: the Style setting itself, as in Settings.
 
-From the popup the list opens on **Global** until the book has a style of its own, so a pick there changes the setting as it always did; tap **For this book** to give the book its own. The popup's **Style** button then shows the book's style, marked "(book)". This is the same in Generate Image, in Illustrate… and in a gallery picture's Image settings…. A gallery picture whose book is no longer on the device (deleted, or moved outside KOReader) has the Style setting's list alone, and drawn again with the settings now it is drawn in that setting.
+From the popup the list opens on **Global** until the book has a style of its own, so a pick there changes the setting as it always did; tap **For this book** to give the book its own. The popup's **Style** button then shows the book's style, marked "(book)". This is the same in Generate Image and in Illustrate…. When a picture is [drawn again](#drawing-a-picture-again), its window starts with the style and the layout it was made in, and what you pick there is for that picture alone.
 
 A group can hold a style too (Group Settings → **Image style**), so the volumes of a series share one look without setting it book by book, and so can a folder (Folder Settings → **Image style**).
 
 A layout is kept the same way, apart from the style: Book Settings → **Image layout** or the popup's **Layout** button for a book (the same two tabs, without Custom…), Group Settings → **Image layout** for a group, and the same row for a folder. So a book can be drawn as storyboards in the style of all your books, or keep a style of its own and follow the Layout setting.
 
-The book's style and layout go where the settings go: the prompt writer works them into the prompt, and with the writer off they are the prompt's first line; a book's Storyboard brings its panels as it does under the Layout setting. Like a typed Style and your note, your own words are sent to the provider that writes the prompt and to the one that draws, and have no privacy switch. A picture drawn before the book had its style or its layout, or before you changed one, keeps its own look when it is drawn again as it was made, and is restyled when it is drawn again with the settings now, as after a change of the Style or the Layout setting ([the gallery](#the-gallery)). For one picture in another look, say so in **Add a note…**: the prompt writer follows the note first.
+The book's style and layout go where the settings go: the prompt writer works them into the prompt, and with the writer off they are the prompt's first line; a book's Storyboard brings its panels as it does under the Layout setting. Like a typed Style and your note, your own words are sent to the provider that writes the prompt and to the one that draws, and have no privacy switch. A picture drawn before the book had its style or its layout, or before you changed one, keeps its own look when it is drawn again, until you pick another one in that window. For one picture in another look, say so in **Add a note…**: the prompt writer follows the note first.
 
 The style and the layout are kept with the book, so they move with it, and Book Settings' reset removes them.
 
@@ -273,26 +318,20 @@ The images show as thumbnails, newest first or as in the book (**Order** in the 
   - **To the next image, or the one before:** tap the right or the left third of the screen, swipe, press the page keys, or tap the arrows at the foot.
   - **The image alone:** tap the middle of the screen. The title and the buttons go away, and stay away while you turn; another tap there brings them back.
   - **The triangle** in the title opens the whole passage, who wrote the prompt, and the prompt.
+  - **Change…** (the brush) asks what should be different in the image ([Changing a picture](#changing-a-picture)). **Regenerate…** (the round arrow) draws its prompt again ([Drawing a picture again](#drawing-a-picture-again)).
   - **Original size** shows the image as large as it was drawn: swipe or drag to move over it, spread two fingers to zoom. **Fit to screen** makes it whole again. **Rotate** turns a wide image on its side, so that it fills an upright screen; you can also turn the reader itself.
   - **Info** opens the window a long press opens (next), and **Delete** deletes the image after a confirmation and goes on with the one after it.
   - Close it and the gallery is on the page of the image you saw last.
 
   Pick the buttons and their order under **Settings → Menus & Buttons → Image Window Buttons** ([Window buttons](Actions-and-Menus#window-buttons)).
-- **Hold** an image to read who drew it (the provider and model), the Shape and Detail it was drawn in, who wrote the prompt and from what, then the full prompt that was sent, with these buttons:
-  - **Draw: …** says how the picture will be drawn again. Tap it to pick another way; the pick is for this picture, while its window is open, and changes no setting:
-    - **As it was made, by OpenAI** (what it says at first, with the provider that drew the picture): the same prompt to the same provider and model, in the Shape and Detail the picture was drawn in, whatever your settings are now. Fit my screen fits the screen the picture was made for, so one made with the reader held upright comes out upright again. A model the provider has replaced since is drawn by the one that took its place.
-    - **As it was made, but by Gemini**, and a row like it for each other image provider you have a key for (OpenAI, xAI, Gemini, OpenRouter, Replicate): the same prompt, Shape and Detail, drawn by that provider's own model. Your Provider setting stays as it is.
-    - **With the settings now, by Gemini**: the image provider, model, Shape, Detail, Style and Layout now in effect. In the same style and layout, or with **Style** on **None**, the prompt goes as it stands. In another it is restyled first: a prompt made without the writer gets its style line changed, and one the prompt writer wrote is rewritten by it for the new look (one quick text request to the prompt writer's model, which then receives the prompt too); with **Write the prompt with AI** off, the style is added as a line.
-  - **Regenerate** draws the prompt again the way **Draw** says. The new image is saved beside the old one, which stays until you delete it.
-  - **Regenerate and replace** does the same and deletes the old image once the new one is saved.
-  - **Edit prompt…** opens the prompt in an editor, which says once more how it will be drawn; **Regenerate** there draws your edited text as you wrote it, beside the old image.
-  - **Image settings…** opens the settings part of Generate Image's popup (Style, Layout, Shape, Detail, the provider and the model), with **Regenerate** and **Regenerate and replace**. Those two draw with the settings shown there, whatever **Draw** says; closing it comes back here.
+- **Hold** an image to read who drew it (the provider and model), the Shape and Detail it was drawn in, who wrote the prompt and from what, then the full prompt that was sent. For a changed one, what you asked for comes first. Under it are these buttons; the image itself stays as it is until you delete it:
+  - **Change picture…**: say what should be different in it ([Changing a picture](#changing-a-picture)).
+  - **Regenerate…**: its prompt drawn again, as it was or with another style, shape, detail, provider or model ([Drawing a picture again](#drawing-a-picture-again)).
   - **Keep this look for …** (when the picture shows a person of its book's X-Ray) reads how that person looks out of the picture's prompt and opens it as [their look in every picture](#a-persons-look-in-every-picture), kept once you save it.
+  - **Edit prompt…**: its prompt in an editor, then the window of Regenerate… with your text in it.
   - **Delete image…** deletes it after a confirmation.
 
-  Pictures keep their Shape and Detail from version 0.26.0 on. An older picture shows neither, and drawn as it was made it takes those two from your settings (the provider, the model and the look are its own). **As it was made** is not offered when the provider that drew the picture has no key any more, nor for a picture drawn by a server of yours (a custom provider, or one picked under **Another provider…**) that is no longer your **Provider**: **Draw** then starts on **With the settings now**.
-
-  An image with no recorded prompt (made by a version before the prompt was kept) goes straight to the delete confirmation.
+  An image with no recorded prompt (made by a version before the prompt was kept) has **Change picture…** and **Delete image…** alone.
 - The **☰ menu** in the title bar:
   - **Order: Newest first** says how the images stand. A tap changes it to **As in the book**: by how far into the book their passages are, so you go through the story in pictures (in **All images** one book after the other). An image without a passage, of an X-Ray entry or in your own words, stands at the page you were on when you asked for it. The choice holds for the whole gallery until you tap it again.
   - **People and things…**, for one book's images: a tile for each person, place and other entry of the book's X-Ray that is in them, people first, with its newest image and how many there are. Tap one to see its images, the same ones **Pictures (N)…** shows from the entry's page.
@@ -301,7 +340,7 @@ The images show as thumbnails, newest first or as in the book (**Order** in the 
   - **Delete all images…** (**Delete these images…** in one book's set) deletes every image shown, after a confirmation.
   - **Quick Settings**. On the gallery's first page the menu also leads to **Chat History**, **Notebooks** and **Artifacts**.
 
-A prompt drawn again goes to the provider that draws it this time (the one **Draw** names) with what it carries (and to the prompt writer's provider as well when it restyles the prompt): a prompt made from the text around the passage or from X-Ray descriptions asks the same privacy question a new image does when that data is on Ask, naming both providers when there are two, and is refused when it is set to Never. It has no **Continue without**, since what a written prompt took from them cannot be taken out ([Privacy and Data](Privacy-and-Data)). On a device without a touchscreen the gallery is a list of names with the same tap and hold; with an image on the whole screen the page keys turn to the next one, and **Menu** takes the title and the buttons away.
+On a device without a touchscreen the gallery is a list of names with the same tap and hold; with an image on the whole screen the page keys turn to the next one, and **Menu** takes the title and the buttons away.
 
 ## Per-book association
 
