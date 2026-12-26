@@ -121,6 +121,8 @@ TestRunner:test("non-streaming query uses collected SSE transport with Codex hea
     TestRunner:assertEqual(captured.opts.headers["Accept"], "text/event-stream", "SSE requested")
     TestRunner:assertEqual(json.decode(captured.opts.body).stream, true, "backend always receives stream=true")
     TestRunner:assertEqual(json.decode(written).status, "completed", "SSE collected before pipe write")
+    -- A model can think for minutes without a word: this path gave up after three (B616)
+    TestRunner:assertEqual(captured.opts.timeout, BaseHandler.SUBPROCESS_READ_TIMEOUT, "it waits as long as every other request")
 end)
 
 TestRunner:test("collected function calls pass through the Responses parser", function()

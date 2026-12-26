@@ -40,7 +40,9 @@ local function makeCollectedRequest(url, headers, body, response_transform)
                 headers = headers or {},
                 body = body or "",
                 resolved_ip = resolved_ip,
-                timeout = 180,
+                -- (the wait every other request has: a model can think for minutes
+                -- without a word, B616)
+                timeout = BaseHandler.SUBPROCESS_READ_TIMEOUT,
             })
             if status_code ~= 200 then
                 local message = status_code
