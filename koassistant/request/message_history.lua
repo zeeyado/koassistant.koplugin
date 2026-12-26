@@ -152,16 +152,23 @@ function MessageHistory.shortModelName(model)
     return model and (model:gsub("%-20%d%d%d%d%d%d$", "")) or nil
 end
 
---- How many messages a chat's window shows: what was typed and what was
---- answered, without the messages that carry the context (createResultText).
---- @param messages table
+--- The messages a chat's window shows: what was typed and what was answered,
+--- without the ones that carry the context (createResultText).
+--- @param messages table|nil
+--- @return table
+function MessageHistory.shown(messages)
+    local shown = {}
+    for i = 2, #(messages or {}) do
+        if not messages[i].is_context then shown[#shown + 1] = messages[i] end
+    end
+    return shown
+end
+
+--- How many they are.
+--- @param messages table|nil
 --- @return number
 function MessageHistory.shownCount(messages)
-    local count = 0
-    for i = 2, #(messages or {}) do
-        if not messages[i].is_context then count = count + 1 end
-    end
-    return count
+    return #MessageHistory.shown(messages)
 end
 
 function MessageHistory:addAssistantMessage(content, model, reasoning, debug_info, web_search_used)

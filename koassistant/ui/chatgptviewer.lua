@@ -7666,6 +7666,19 @@ function ChatGPTViewer:capturePlace()
   return { ratio = (top - 1) / #lines, words = words }
 end
 
+--- The place of some words of a text, as capturePlace describes one, for a
+--- window that is to open there (`_initial_place`): a chat a search found.
+--- @param line string the words, as a row showed them ("… rung by hand when")
+--- @param text string the window's text
+--- @return table|nil nil when the text does not hold them, or they are too few to find again
+function ChatGPTViewer.placeOf(line, text)
+  local words = Place.anchor((line:gsub("^… ", "")))
+  local at = words and Place.find(text, words)
+  -- (anywhere: how far through the text is not how far through its pages where
+  -- a long table or code stands before the words)
+  return at and { ratio = (at - 1) / #text, words = words, anywhere = true } or nil
+end
+
 --- Show the place a capture describes (capturePlace): the copy of its words
 --- nearest as far through this layout, else as far through. The Markdown view
 --- shows the page the words start on; the plain-text view tops their line.
@@ -7681,11 +7694,13 @@ function ChatGPTViewer:restorePlace(place)
     local expected = math.min(count, 1 + math.floor(ratio * count))
     local target = expected
     if place.words and box.document then
-      local pages = {}
-      for n = math.max(1, expected - PLACE_PAGES), math.min(count, expected + PLACE_PAGES) do
-        pages[#pages + 1] = { number = n, text = Place.pageText(box, n) }
+      local function among(from, to)
+        local pages = {}
+        for n = from, to do pages[#pages + 1] = { number = n, text = Place.pageText(box, n) } end
+        return Place.findPage(pages, place.words, expected)
       end
-      target = Place.findPage(pages, place.words, expected) or expected
+      target = among(math.max(1, expected - PLACE_PAGES), math.min(count, expected + PLACE_PAGES))
+        or place.anywhere and among(1, count) or expected
     end
     logger.dbg("KOAssistant: restorePlace md — page", target, "of", count, "expected", expected)
     if target ~= box.page_number then

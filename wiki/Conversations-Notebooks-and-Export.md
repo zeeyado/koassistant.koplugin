@@ -8,7 +8,7 @@ By default every chat is saved, except dictionary lookups and translations ([Dic
 
 ## Chat History
 
-**Settings → Chat History**: with a book open that has saved chats, it opens that book's chats, and the bottom-left up-arrow leads to the full list; the Chat History tile in Quick Settings always opens the full list. Its ☰ menu goes to the notebooks, the artifacts and your [generated images](Image-Generation#the-gallery), groups the chats by domain (**View by Domain**) or by tag (**View by Tag**), and holds **Delete all chats** and **Quick Settings**.
+**Settings → Chat History**: with a book open that has saved chats, it opens that book's chats, and the bottom-left up-arrow leads to the full list; the Chat History tile in Quick Settings always opens the full list. Its ☰ menu goes to the notebooks, the artifacts and your [generated images](Image-Generation#the-gallery), [searches your chats](#searching-your-chats), groups the chats by domain (**View by Domain**) or by tag (**View by Tag**), and holds **Delete all chats** and **Quick Settings**.
 
 The document view lists, in order: a **Starred** folder with every starred chat across all documents (shown when any chat is starred), General AI Chats, Library Chats (comparisons and analyses across several books), then the books, the one with the newest chat first. With emoji menu icons on, entries carry a type prefix (💬 general, 📚 library, 📖 book); a starred chat carries a ★ in its list either way. Tap a document for its chat list; hold it for Open Book (books only), Delete All Chats, Cancel.
 
@@ -21,6 +21,18 @@ The document view lists, in order: a **Starred** folder with every starred chat 
 **Continue Chat** opens the chat at once and asks nothing: opening a chat sends nothing. What the chat was given is checked when its stored context is about to go out again, at your **first reply**: a kind set to Never for the book since then stops it, with **Continue without the stored context** (your turns stay; the context saved with the chat is left out of the replies); a reply toward another provider than the one that answered asks once for the kinds still on Ask, and **Cancel** keeps what you typed. When the chat belongs to another book than the one on screen, the question says which book its answers are for. Chats saved before v0.24.0 carry no record and are not asked about.
 
 A chat that was started from text selected in a window carries a label before its title in the lists: **Footnote**, **Lookup** (KOReader's dictionary window, whatever its source holds), **Wikipedia**, **Chat**, **Saved result** or **Text window** ([Chat/Action on selected words](Chat-Windows#chataction-on-selected-words)); a chat about an X-Ray entry is labelled **X-Ray**.
+
+### Searching your chats
+
+**Search chats…** finds a chat by any words you remember of it. It is in the ☰ menu of Chat History and of every list of chats: a book's, the starred ones, a domain's, a tag's, a [group's](Book-Groups-and-Series#the-group-hub). From such a list you choose where to look: in that list alone (**This book**, **Starred**, **This tag** and so on) or in **All chats**.
+
+- **What is searched:** the title, the tags, the passage a chat is about, and everything you asked and were answered. What went along unseen (the book's text, the instructions) is not.
+- **Every word has to be in the chat**, in any order and wherever it stands. A part of a word counts ("harb" finds "harbour"), and quotation marks keep words together ("harbour bell").
+- **A book's name helps, but does not find its chats by itself:** with a book called *The Lantern Road*, "lantern bell" finds the chats about it that speak of a bell. A book whose title or author has your words stands first in the results, and opens its own list of chats.
+- **A result** shows the words around the place, after the name of the chat's book, and the chat's date. The newest chat comes first. **Continue Chat** opens it at that place.
+- **To narrow it down**, open **Search chats…** in the ☰ menu of the results: the words you typed are still there, add one.
+
+The search happens on the device and sends nothing. With many long chats it can take a few seconds on an e-reader; a tap on its message cancels it.
 
 ## Export and save to file
 

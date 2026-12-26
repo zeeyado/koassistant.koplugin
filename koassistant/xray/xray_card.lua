@@ -245,12 +245,14 @@ end
 --- @param lines number|nil The lines the row shows (default 1): in more than
 ---   one the text runs on past the sentence, and a match that far in is
 ---   still in view from the sentence's start
+--- @param before number|nil How many letters the row shows ahead of the line
+---   (the book a saved chat is about): the match comes that much closer
 --- @return string ("" when the entry has no text)
-function XrayCard.matchLine(item, name, holds, lines)
+function XrayCard.matchLine(item, name, holds, lines, before)
     local text = itemText(item)
     if type(holds) ~= "function" or text == "" then return XrayCard.listLine(item, name, lines) end
     local more = type(lines) == "number" and lines > 1
-    local in_view = MATCH_IN_VIEW + (more and MATCH_PER_LINE * (lines - 1) or 0)
+    local in_view = MATCH_IN_VIEW + (more and MATCH_PER_LINE * (lines - 1) or 0) - (before or 0)
     local s = ((text:match("^%s*(.-)%s*$") or ""):gsub("\194\160", " "))
     local pos, first = 1, true
     while pos <= #s do

@@ -168,6 +168,15 @@ TestRunner:test("the open book stands in when no book led to the hub", function(
     TestRunner:assertEqual(rowFor(menu, "1. v1").mandatory, "open", "and its own row says open")
 end)
 
+TestRunner:test("the row of the group's chats opens them (B724)", function()
+    local asked
+    plugin.openLibraryDialogForGroup = function() end
+    plugin.showChatHistoryForGroup = function(_plugin, id) asked = id end
+    rowFor(hub({}), "Chat History").callback()
+    TestRunner:assertEqual(asked, g.id)
+    plugin.openLibraryDialogForGroup, plugin.showChatHistoryForGroup = nil, nil
+end)
+
 TestRunner:test("the words and the confirm are one copy with the → Group popup", function()
     TestRunner:assertEqual(GroupsUI.laterLabel("v3"), "v3 (later in the series)")
     ui.stack = {}
@@ -181,7 +190,7 @@ end)
 print("")
 print("  [the hub's own rows: the group's X-Ray first (B1056), no AI merge row (B768)]")
 
-TestRunner:test("a series and a project: the X-Ray, the Chat/Action row, Group Settings, no paid merge among them", function()
+TestRunner:test("a series and a project: the X-Ray, the Chat/Action row, its chats, Group Settings, no paid merge among them", function()
     -- a plugin that can start every merge and the group's chat: the row was
     -- there for any group that shares knowledge and has two books
     local saved_plugin = plugin
@@ -199,7 +208,8 @@ TestRunner:test("a series and a project: the X-Ray, the Chat/Action row, Group S
         TestRunner:assertEqual(all:find("X-Ray…", 1, true) ~= nil, case[2] ~= nil, "a plain list shares nothing: " .. all)
         if case[2] then TestRunner:assertEqual(table.remove(texts, 1), case[2], "the first row") end
         TestRunner:assertTrue(texts[1]:find(case[3], 1, true) ~= nil, "then: " .. texts[1])
-        TestRunner:assertTrue(texts[2]:find("Group Settings", 1, true) ~= nil, "then: " .. texts[2])
+        TestRunner:assertEqual(texts[2], "Chat History…")
+        TestRunner:assertTrue(texts[3]:find("Group Settings", 1, true) ~= nil, "then: " .. texts[3])
     end
     BookGroups.setKind(g.id, BookGroups.KIND_SERIES)
     plugin = saved_plugin

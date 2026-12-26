@@ -290,7 +290,7 @@ TestRunner:test("both recreate paths hand the state's place to the new window", 
     end
     TestRunner:assertTrue(read("koassistant/ui/dialogs.lua"):find("_initial_place = state.place", 1, true) ~= nil,
         "a chat window")
-    TestRunner:assertTrue(read("koassistant/chat/chat_history_dialog.lua"):find("_initial_place = state and state.place", 1, true) ~= nil,
+    TestRunner:assertTrue(read("koassistant/chat/chat_history_dialog.lua"):find("_initial_place = at or state and state.place", 1, true) ~= nil,
         "a chat continued from Chat History")
     local src = read("koassistant/ui/chatgptviewer.lua")
     TestRunner:assertTrue(src:find("self._initial_place", 1, true) ~= nil, "and the viewer reads it")

@@ -278,34 +278,7 @@ end)
 
 -- ── The four lists ──────────────────────────────────────────────────────────
 
--- The history's module on stand-ins; the page is what ChatList.page was handed
-local function withLists(fn)
-    local searchers = package.searchers or package.loaders -- luacheck: ignore
-    local served = {}
-    local function inert(name)
-        if not (name:match("^ui/") or name:match("^apps/") or name == "dispatcher") then return nil end
-        return function()
-            served[#served + 1] = name
-            local stub
-            stub = setmetatable({}, { __index = function() return function() return stub end end,
-                __call = function() return stub end })
-            return stub
-        end
-    end
-    local NAME = "koassistant.chat.chat_history_dialog"
-    local had, page = package.loaded[NAME], ChatList.page
-    package.loaded[NAME] = nil
-    local shown_pages = {}
-    ChatList.page = function(o) shown_pages[#shown_pages + 1] = o return o end
-    table.insert(searchers, inert)
-    local ok, err = pcall(function()
-        fn(require(NAME), shown_pages)
-    end)
-    for i = #searchers, 1, -1 do if searchers[i] == inert then table.remove(searchers, i) end end
-    for _idx, name in ipairs(served) do package.loaded[name] = nil end
-    package.loaded[NAME], ChatList.page = had, page
-    if not ok then error(err, 0) end
-end
+local withLists = require("chat_lists").with
 
 local function manager(left)
     return {
@@ -336,10 +309,9 @@ TestRunner:test("the book's, the starred, a tag's and a domain's chats: one row 
         eq(first(3), "\u{2605} Explain: the bell | 2026-12-23 \u{00B7} The Lantern Road \u{00B7} terra, opus")
         eq(pages[4].title, "History (1)")
         eq(first(4), first(3))
-        -- the menu: a book's list and the starred ones have it, as before
-        for i, icon in ipairs({ "appbar.menu", "appbar.menu", "none", "none" }) do
-            eq(pages[i].title_bar_left_icon or "none", icon, "page " .. i)
-            eq(type(pages[i].onLeftButtonTap), icon == "none" and "nil" or "function")
+        for i = 1, 4 do
+            eq(pages[i].title_bar_left_icon, "appbar.menu", "page " .. i)
+            eq(type(pages[i].onLeftButtonTap), "function")
         end
     end)
 end)
@@ -373,7 +345,7 @@ TestRunner:test("a tap opens the chat's menu on the list, and a change shows the
     end)
 end)
 
-TestRunner:test("while a chat is picked to attach, a tap hands it over and the page has no menu", function()
+TestRunner:test("while a chat is picked to attach, a tap hands it over and the search stands in the menu's place", function()
     local entry = { chat = saved({ book_title = "The Lantern Road" }), document_path = "/books/lantern.epub" }
     local general = { chat = saved(), document_path = "__GENERAL_CHATS__" }
     local m = manager({ book = { entry.chat }, starred = { entry, general } })
@@ -383,17 +355,17 @@ TestRunner:test("while a chat is picked to attach, a tap hands it over and the p
         CHD.showChatOptions = function() error("no menu here") end
         CHD:showChatsForDocument(nil, { path = "/books/lantern.epub", title = "The Lantern Road" }, m, {}, nav)
         eq(pages[1].title, "Select chat to attach: The Lantern Road")
-        eq(pages[1].title_bar_left_icon, nil)
+        eq(pages[1].title_bar_left_icon, "appbar.search")
         pages[1].item_table[1].callback()
         eq(got.type .. "|" .. got.title .. "|" .. got.book_title, "chat|Explain: the bell|The Lantern Road")
         CHD:showStarredChats(nil, m, {}, nav)
-        eq(pages[2].title_bar_left_icon, nil)
+        eq(pages[2].title_bar_left_icon, "appbar.search")
         pages[2].item_table[2].callback()
         eq(got.book_title, nil, "a general chat is no book's")
     end)
 end)
 
-TestRunner:test("the X-Ray browser's own list: its chats alone, without their label, and no menu", function()
+TestRunner:test("the X-Ray browser's own list: its chats alone, without their label", function()
     local m = manager({ book = { saved({ launched_from = "xray_chat" }), saved({ id = "c2", title = "Another" }) } })
     withLists(function(CHD, pages)
         CHD:showChatsForDocument(nil, { path = "/books/lantern.epub", title = "The Lantern Road" }, m, {},
@@ -401,7 +373,6 @@ TestRunner:test("the X-Ray browser's own list: its chats alone, without their la
         eq(#pages[1].item_table, 1)
         eq(pages[1].item_table[1].text, "Explain: the bell")
         eq(pages[1].title, "X-Ray chats")
-        eq(pages[1].title_bar_left_icon, nil)
         CHD.showChatHistoryBrowser = function() error("the page it was opened from is under it") end
         pages[1].onReturn()
     end)

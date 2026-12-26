@@ -797,6 +797,17 @@ TestRunner:test("the starred, a tag's, a domain's chats and the newest one are t
     TestRunner:assertEqual(chat.id .. "@" .. path, "a2@" .. ONE)
 end)
 
+TestRunner:test("before a child process walks over the chats, a book whose chats lie elsewhere is read here: that writes", function()
+    local mgr = shelf()
+    local BookStore = require("koassistant.storage.book_store")
+    local has, read, came = BookStore.hasChatsFile, BookStore.readChats, {}
+    BookStore.hasChatsFile = function(path) return path == ONE end
+    BookStore.readChats = function(path) came[#came + 1] = path return {} end
+    mgr:settlePlaces({ ONE, TWO })
+    BookStore.hasChatsFile, BookStore.readChats = has, read
+    TestRunner:assertEqual(table.concat(came, " "), TWO)
+end)
+
 TestRunner:test("with no chat at all: empty lists, no newest one", function()
     local mgr = ChatHistoryManager:new()
     TestRunner:assertEqual(#mgr:chatPlaces(), 2)

@@ -114,8 +114,8 @@ G_reader_settings:readSetting("koassistant_artifact_index")[V1] = { modified = 1
 hub(SERIES.id)
 local rows = GroupPage._menu.item_table
 S.check(rows[1].text == "Series X-Ray…", "the hub's first row: " .. rows[1].text)
-S.check(rows[2].text == "Series Chat/Action…" and rows[3].text:find("Group Settings", 1, true),
-    "then the chat and the settings: " .. rows[2].text .. " | " .. rows[3].text)
+S.check(rows[2].text == "Series Chat/Action…" and rows[3].text == "Chat History…" and rows[4].text:find("Group Settings", 1, true),
+    "then the chat, the saved chats and the settings: " .. rows[2].text .. " | " .. rows[3].text .. " | " .. rows[4].text)
 S.check(endOf(GroupPage._menu, "1. ") == "X-Ray", "a whole book's X-Ray, learned a moment later: "
     .. tostring(endOf(GroupPage._menu, "1. ")))
 S.check(endOf(GroupPage._menu, "2. ") == "X-Ray", "and of a book whose results the index did not know: "

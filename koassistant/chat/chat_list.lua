@@ -10,7 +10,9 @@ was last saved and which models answered in it, the newest first:
     2026-12-23 22:47 · gpt-6.1-terra, claude-opus-5-6
 
 A list that holds the chats of several books names the book between the two.
-The number at the row's end is how many messages the chat's window shows.
+The number at the row's end is how many messages the chat's window shows. A
+chat a search found shows the words around the place instead, and its date at
+the row's end.
 
 @module koassistant.chat.chat_list
 ]]
@@ -71,24 +73,28 @@ end
 --- @param opts table|nil {
 ---   document_path = names the chat's book on the row (a list across books),
 ---   only_kind = see title,
----   all_starred = the list of the starred chats: no star on each }
+---   all_starred = the list of the starred chats: no star on each,
+---   words = what a search shows of the chat it found (chat_search.lua) }
 function ChatList.row(chat, opts)
     opts = opts or {}
+    local function date(with_time)
+        return chat.timestamp and os.date(with_time and "%Y-%m-%d %H:%M" or "%Y-%m-%d", chat.timestamp) or nil
+    end
     return {
         text = (chat.starred and not opts.all_starred and "\u{2605} " or "") .. ChatList.title(chat, opts.only_kind),
         -- Worded when the row is drawn: only the page on the screen is paid for
         list_row = {
-            right = function() return tostring(MessageHistory.shownCount(chat.messages)) end,
+            right = function()
+                return opts.words and date() or tostring(MessageHistory.shownCount(chat.messages))
+            end,
             detail = function()
                 local parts = {}
-                if chat.timestamp then
-                    parts[1] = os.date(opts.document_path and "%Y-%m-%d" or "%Y-%m-%d %H:%M", chat.timestamp)
-                end
+                if not opts.words then parts[1] = date(not opts.document_path) end
                 if opts.document_path then
                     parts[#parts + 1] = require("koassistant.books.book_groups").shortName(
                         ChatList.bookOf(chat, opts.document_path), BOOK_LETTERS)
                 end
-                parts[#parts + 1] = ChatList.models(chat.messages, chat.model, MODELS_ON_A_ROW)
+                parts[#parts + 1] = opts.words or ChatList.models(chat.messages, chat.model, MODELS_ON_A_ROW)
                 return table.concat(parts, " \u{00B7} ")
             end,
         },
@@ -130,7 +136,8 @@ end
 --- @param o table what differs from list to list, in the words of KOReader's
 ---   list (Menu): title, item_table (rows of ChatList.row), onReturn (the way
 ---   up), title_bar_left_icon with onLeftButtonTap (the ☰, where the list has
----   one), and closed(menu): the reader closed the page
+---   one), look (list_rows.lua; "roomy" when not said), and closed(menu): the
+---   reader closed the page
 --- @return table the list, not shown yet
 function ChatList.page(o)
     local menu
@@ -159,7 +166,7 @@ function ChatList.page(o)
     }
     -- The arrow at the bottom is alive while there is a level above
     menu.paths = { true }
-    require("koassistant.ui.list_rows").fit(menu, "roomy")
+    require("koassistant.ui.list_rows").fit(menu, o.look or "roomy")
     return menu
 end
 

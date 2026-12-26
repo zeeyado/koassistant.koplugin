@@ -215,7 +215,7 @@ TestRunner:test("where a chat opens is ONE rule: a new chat, a saved one, a repl
         .. "            later and later.reply),", 1, true) ~= nil, "the first answer, and a chat opened from Background tasks at its new reply")
     TestRunner:assertTrue(dialogs:find("local to_last_question = ChatGPTViewer.startsOnReply(history, nil, true)", 1, true) ~= nil,
         "a reply in a new chat")
-    TestRunner:assertTrue(saved:find("scroll_to_last_question = state == nil and ChatGPTViewer.startsOnReply(history,\n"
+    TestRunner:assertTrue(saved:find("scroll_to_last_question = state == nil and not at and ChatGPTViewer.startsOnReply(history,\n"
         .. "                config and config.features, content_text ~= nil),", 1, true) ~= nil, "a saved chat, and a reply in it")
     TestRunner:assertEqual(saved:find("scroll_to_bottom", 1, true), nil, "a saved chat never opens at its end")
 end)

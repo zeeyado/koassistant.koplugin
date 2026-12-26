@@ -265,6 +265,11 @@ local function hubBuild(ctx)
             or _("Group Chat/Action…")
         row(E("\u{1F4AC}", chat_label, em),
             function() ctx.plugin:openLibraryDialogForGroup(ctx.group_id) end)
+        -- The chats of all its books and the ones started here, with their
+        -- search (B724). No number: the ones about several books would have to
+        -- be read for it.
+        row(E("\u{1F4DC}", _("Chat History…"), em),
+            function() ctx.plugin:showChatHistoryForGroup(ctx.group_id) end)
     end
     -- G1: the settings the group sets for its members (docs/group_hub_plan.md §2.1)
     row(E("\u{2699}\u{FE0F}", require("koassistant.books.group_settings").rowLabel(ctx.group_id) .. "\u{2026}", em),

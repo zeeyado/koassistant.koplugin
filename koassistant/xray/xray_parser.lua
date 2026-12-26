@@ -2366,27 +2366,35 @@ end
 --- Arabic forms folded on both sides (and, for an Arabic query, without its
 --- article too: "النار" finds "نار"). searchAll's substring branch asks it
 --- for every name, alias and description; a list of results asks it again to
---- find the sentence that holds the match (XrayCard.matchLine).
---- @param query string
+--- find the sentence that holds the match (XrayCard.matchLine), and the search
+--- over saved chats compares its words by it too.
+--- @param query string|table A list = a text holds every one of them, wherever each stands
 --- @return function holds(text) -> boolean
 function XrayParser.searchMatcher(query)
-    -- A pasted "_" spelling finds the dotted entry (#90)
-    -- Typeset apostrophes and hyphens fold like the plain ones on both sides
-    -- (B596 did it for the exact lookups and the marks; this substring path
-    -- still said "No results" for a word the page underlines, audit 2026-11-12)
-    local query_lower = XrayParser.normalizeArabic(XrayParser.foldCase(
-        XrayParser.foldPunctuation(repairSeparators(query))))
-    -- Arabic: also try ال-stripped query so "النار" finds "نار" and vice versa
-    local query_stripped = nil
-    if XrayParser.containsArabic(query_lower) then
-        local s = stripArabicArticle(query_lower)
-        if s ~= query_lower and #s > 4 then query_stripped = s end
+    local wanted = {}
+    for i, q in ipairs(type(query) == "table" and query or { query }) do
+        -- A pasted "_" spelling finds the dotted entry (#90)
+        -- Typeset apostrophes and hyphens fold like the plain ones on both sides
+        -- (B596 did it for the exact lookups and the marks; this substring path
+        -- still said "No results" for a word the page underlines, audit 2026-11-12)
+        local lower = XrayParser.normalizeArabic(XrayParser.foldCase(
+            XrayParser.foldPunctuation(repairSeparators(q))))
+        wanted[i] = { lower = lower }
+        -- Arabic: also try ال-stripped query so "النار" finds "نار" and vice versa
+        if XrayParser.containsArabic(lower) then
+            local s = stripArabicArticle(lower)
+            if s ~= lower and #s > 4 then wanted[i].stripped = s end
+        end
     end
     return function(text)
         if type(text) ~= "string" or text == "" then return false end
         local t = XrayParser.normalizeArabic(XrayParser.foldPunctuation(XrayParser.foldCase(text)))
-        if t:find(query_lower, 1, true) then return true end
-        return (query_stripped ~= nil and t:find(query_stripped, 1, true) ~= nil)
+        for _idx, w in ipairs(wanted) do
+            if not t:find(w.lower, 1, true) and not (w.stripped and t:find(w.stripped, 1, true)) then
+                return false
+            end
+        end
+        return true
     end
 end
 

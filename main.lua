@@ -26359,6 +26359,12 @@ function AskGPT:showChatHistoryForFile(file_path, nav_context)
   ChatHistoryDialog:showChatHistoryBrowser(self.ui, file_path, chat_history_manager, configuration, nav_context)
 end
 
+--- The chats of a group's books, and the ones started from the group (Group Hub)
+function AskGPT:showChatHistoryForGroup(group_id)
+  require("koassistant.chat.chat_history_dialog"):showChatsForGroup(self.ui, group_id,
+    require("koassistant.chat.chat_history_manager"):new(), configuration)
+end
+
 --- Open notebook for viewing or editing
 --- @param file_path string The document file path
 --- @param edit_mode boolean|nil If true, open in TextEditor (edit mode); otherwise open in reader (view mode)

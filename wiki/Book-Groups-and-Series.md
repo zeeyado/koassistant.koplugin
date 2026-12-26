@@ -109,6 +109,7 @@ A full-screen page per group: the title is the group's name, the subtitle its au
 
 - **Series X-Ray…** or **Project X-Ray…**: everybody and everything the X-Rays of its books hold, in one list (see [The X-Ray of the whole group](#the-x-ray-of-the-whole-group)). A plain group has no such row.
 - **Series Chat/Action…**, **Project Chat/Action…** or **Group Chat/Action…**: the library chat with every book of the group already selected, for questions and comparisons across them (see [Contexts and Chat](Contexts-and-Chat)).
+- **Chat History…**: the saved chats about its books and the ones you started from this page, in one list, which [can be searched](Conversations-Notebooks-and-Export#searching-your-chats).
 - **Group Settings…**, with how many values the group sets and how many books do not follow them (see [Group settings](#group-settings)).
 - **In sync with the folder "*name*"…** or **the collection "*name*"…**, on a group that [keeps in sync](#keeping-a-group-in-sync) with one.
 - **X-Rays go by the order of "*name*"…**, on a series whose books are also in another series that stands higher in the Groups list ([A book in several groups](#a-book-in-several-groups)).

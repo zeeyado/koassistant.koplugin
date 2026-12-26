@@ -577,7 +577,7 @@ TestRunner:test("every child process that reads the open book opens it anew", fu
     -- who starts one, and whether it reads the book the app has open
     local reads_book = { ["koassistant/request/fixed_page.lua"] = true, ["koassistant/tools/book_tools.lua"] = true,
         ["koassistant/xray/xray_browser.lua"] = true, ["koassistant/xray/xray_index.lua"] = true }
-    local others = { "api/base", "api/openai_codex_oauth", "images/image_generator", "request/gpt_query",
+    local others = { "api/base", "api/openai_codex_oauth", "chat/chat_history_dialog", "images/image_generator", "request/gpt_query",
         "request/stream_handler", "storage/update_checker", "ui/waiting",
         "xray/story_guide_ui" } -- (of an EPUB alone)
     for _i, name in ipairs(others) do reads_book["koassistant/" .. name .. ".lua"] = false end

@@ -429,6 +429,16 @@ function ChatHistoryManager:chatPlaces()
     return places
 end
 
+--- Ready for a walk in a child process: a book whose chats still lie where an
+--- older version or another storage setting put them is brought over here. That
+--- writes, and a tap that cancels ends the child wherever it is.
+--- @param places table as eachChat takes them
+function ChatHistoryManager:settlePlaces(places)
+    for _idx, path in ipairs(places) do
+        if not BookStore.hasChatsFile(path) then BookStore.readChats(path) end
+    end
+end
+
 --- THE walk over the saved chats of every place. What looks for chats beyond
 --- one book asks here (the starred ones, a domain's, a tag's, a search), so
 --- that how they are stored stays this file's own. A chat without a message is
