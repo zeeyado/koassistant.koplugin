@@ -1,7 +1,7 @@
 -- A default changed by the long press on a chat's own button reaches the chat
 -- the reader is in (B964).
 --
--- Web, Text, Quick and Spoiler, in the input window and in the Reply box: a
+-- Web, Text, Quick, Spoiler and Scope, in the input window and in the Reply box: a
 -- long press opens the picker of the button's default. In the Reply box a pick
 -- there changed new chats alone, and the button of the open chat stood as it
 -- was; in the input window every close, a mere look included, threw away what
@@ -95,7 +95,7 @@ end
 print("\n  [a look, a pick]")
 
 TestRunner:test("a look changes nothing, whichever way it ends", function()
-    for _idx, kind in ipairs({ "web", "text", "quick", "spoiler" }) do
+    for _idx, kind in ipairs({ "web", "text", "quick", "spoiler", "scope" }) do
         TestRunner:assertEqual(visit(kind, {}, function(ui) ui:tap("Close") end), "nothing", kind .. ": Close")
         TestRunner:assertEqual(visit(kind, {}, function(ui) ui:tapOutside() end), "nothing", kind .. ": a tap outside")
         TestRunner:assertEqual(visit(kind, { book = {} }, function(ui)
@@ -168,6 +168,32 @@ TestRunner:test("a default for all books is not this chat's while its book has i
     -- the book told to follow again: what it follows is this chat's
     TestRunner:assertEqual(visit("text", state, function(ui) ui:tap("○ Follow global (Off)") end), false)
     TestRunner:assertEqual(state.book[BookSettings.KEY_TOOLS], nil)
+end)
+
+-- Scope's default is a part of the text, not an On or Off (Send with Every Request, B1072)
+TestRunner:test("Scope: a part picked is this chat's from now on, for this book and for all of them", function()
+    local state = {}
+    TestRunner:assertEqual(visit("scope", state, function(ui) ui:tap("○ Up to current position") end), "to_position")
+    TestRunner:assertEqual(state.features.text_along, "to_position")
+    state = {}
+    TestRunner:assertEqual(visit("scope", state, function(ui)
+        ui:tap("○ For this book")
+        ui:tap("○ Full document")
+    end), "full")
+    TestRunner:assertEqual(state.book[BookSettings.KEY_TEXT_ALONG], "full")
+    TestRunner:assertEqual(state.features.text_along, nil)
+    -- the row that is marked already, tapped: the chat's own pick goes, the setting's comes
+    TestRunner:assertEqual(visit("scope", { features = { text_along = "chapter" } },
+        function(ui) ui:tap("● Current chapter") end), "chapter")
+    -- for all books while this one has its own: not this chat's
+    state = { features = { text_along = "full" }, book = { [BookSettings.KEY_TEXT_ALONG] = "chapter" } }
+    TestRunner:assertEqual(visit("scope", state, function(ui)
+        ui:tap("○ Global")
+        ui:tap("○ Nothing")
+    end), "nothing")
+    TestRunner:assertEqual(state.features.text_along, "none")
+    TestRunner:assertEqual(visit("scope", state, function(ui) ui:tap("○ Follow global (Nothing)") end), "none",
+        "the book told to follow again")
 end)
 
 TestRunner:test("a general chat has no book: the one default there is", function()
@@ -298,7 +324,7 @@ TestRunner:test("the input window and the Reply box open these pickers through i
         return src
     end
     local input, reply = source("koassistant/ui/dialogs.lua"), source("koassistant/ui/chatgptviewer.lua")
-    for _idx, kind in ipairs({ "web", "text", "quick", "spoiler" }) do
+    for _idx, kind in ipairs({ "web", "text", "quick", "spoiler", "scope" }) do
         TestRunner:assertTrue(input:find('showChatDefault("' .. kind .. '"', 1, true) ~= nil, "the input window: " .. kind)
     end
     for _idx, kind in ipairs({ "web", "text", "quick" }) do

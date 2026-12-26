@@ -920,7 +920,9 @@ TestRunner:test("KEY_WEB_SEARCH, KEY_DOMAIN, KEY_TYPE and KEY_RESEARCH are in SI
         "koassistant_book_background missing from SIDECAR_KEYS (book_background_plan.md)")
     TestRunner:assertEqual(found[BookSettings.KEY_XRAY_SPACING] == true, true,
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 48, "48 per-book keys expected (what the text is, B973, 2026-12-26; Select from Page on Long-Press, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(found[BookSettings.KEY_TEXT_ALONG] == true, true,
+        "koassistant_book_text_along missing from SIDECAR_KEYS (B1072)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 49, "49 per-book keys expected (what goes along with every request, B1072, 2026-12-26; what the text is, B973, 2026-12-26; Select from Page on Long-Press, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -2305,6 +2307,107 @@ TestRunner:test("junk book value falls through; full-set global folds to full", 
         { xray_default_categories = "people,places,ideas,terms,events" })
     TestRunner:assertNil(sel, "full-set csv normalizes to nil = full")
     TestRunner:assertEqual(layer, "global")
+end)
+
+TestRunner:suite("Send with Every Request (B1072)")
+
+local KTA = BookSettings.KEY_TEXT_ALONG
+TestRunner:test("nothing as shipped; the book's own value over the one for all books; an unknown value counts for nothing", function()
+    local function of(book, global) return BookSettings.resolveTextAlong(makeDocSettings({ [KTA] = book }), { text_along = global }) end
+    TestRunner:assertEqual(BookSettings.resolveTextAlong(nil, nil), "none")
+    TestRunner:assertEqual(of(nil, nil), "none")
+    TestRunner:assertEqual(of(nil, "full"), "full")
+    TestRunner:assertEqual(of("chapter", "full"), "chapter")
+    TestRunner:assertEqual(of("none", "full"), "none", "Nothing for this book alone")
+    TestRunner:assertEqual(of("bogus", "to_position"), "to_position")
+    TestRunner:assertEqual(of(nil, "bogus"), "none")
+    -- the schema's default is what an unset value reads as
+    local Schema = require("koassistant.ui.settings_schema")
+    local found
+    local function walk(items)
+        for _i, item in ipairs(items or {}) do
+            if item.path == "features.text_along" then found = item end
+            walk(item.items)
+        end
+    end
+    walk(Schema.items)
+    TestRunner:assertEqual(found and found.default, "none")
+    local values = {}
+    for _i, option in ipairs(found.options) do
+        values[#values + 1] = option.value
+        TestRunner:assertEqual(option.text, BookSettings.textAlongLabel(option.value), "one name at every door")
+    end
+    TestRunner:assertEqual(table.concat(values, " "), "none chapter to_position full")
+end)
+
+TestRunner:test("a group can hold one: its key, its name and its value's words", function()
+    local GroupSettings = require("koassistant.books.group_settings")
+    local found = false
+    for _i, key in ipairs(GroupSettings.keys()) do
+        if key == KTA then found = true end
+    end
+    TestRunner:assertEqual(found, true)
+    TestRunner:assertEqual(GroupSettings.keyLabel(KTA), "Send with every request")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KTA, "to_position", {}), "Up to current position")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KTA, "none", {}), "Nothing", "a value of its own, not an empty one")
+    TestRunner:assertEqual(GroupSettings.valueLabel(KTA, nil, {}), "not set")
+end)
+
+-- The picker: what the open text makes of the value is said there
+TestRunner:test("the picker says where a chapter ends and that a text without contents has none", function()
+    local spec = BookSettings.textAlongSpec()
+    local CE = require("koassistant.request.context_extractor")
+    local kept = CE.contents
+    local headings = { { title = "One" } }
+    CE.contents = function() return headings end
+    local ui = { document = { file = "/books/one.epub" } }
+    local function note(value, features, more)
+        local ctx = { ui = ui, features = features or {}, doc_settings = makeDocSettings({ [KTA] = value }) }
+        for k, v in pairs(more or {}) do ctx[k] = v end
+        return spec.note(ctx)
+    end
+    local ok, err = pcall(function()
+        local ends = "Spoiler protection is on: the %s goes along only up to your position."
+        TestRunner:assertEqual(note("chapter"), ends:format("chapter"))
+        TestRunner:assertEqual(note("full"), ends:format("text"))
+        TestRunner:assertNil(note("to_position"), "that is what it says itself")
+        TestRunner:assertNil(note(nil), "nothing goes along")
+        TestRunner:assertNil(note("full", { spoiler_free_chat = false }), "protection off: whole")
+        headings = {}
+        TestRunner:assertEqual(note("chapter"), "This text has no table of contents: there is no chapter to send.")
+        TestRunner:assertNil(note("chapter", nil, { document_path = "/books/two.epub" }), "another book's screen: not known")
+        TestRunner:assertNil(note("chapter", nil, { scope = "group" }), "a group's: many texts")
+    end)
+    CE.contents = kept
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the picker, for a book and for all: a pick, Follow global and what it follows", function()
+    local ds = presetDs({})
+    local plugin = presetPlugin({ text_along = "to_position" })
+    local BD = package.loaded["ui/widget/buttondialog"]
+    local orig_new, captured = BD.new, nil
+    local orig_ds_mod = package.loaded["koassistant.storage.doc_settings"]
+    BD.new = function(_self, o) captured = o; return o end
+    package.loaded["koassistant.storage.doc_settings"] = { resolve = function() return ds end }
+    local ok, err = pcall(function()
+        BookSettings.showTextAlong({ plugin = plugin, target_override = "book" })
+        presetTrue(captured.title:find("Send with Every Request", 1, true) ~= nil, captured.title)
+        TestRunner:assertEqual(tapRow(captured, "Follow global"), "\u{25CF} Follow global (Up to current position)")
+        BookSettings.showTextAlong({ plugin = plugin, target_override = "book" })
+        tapRow(captured, "Full document")
+        TestRunner:assertEqual(ds._data[KTA], "full")
+        BookSettings.showTextAlong({ plugin = plugin, target_override = "book" })
+        tapRow(captured, "Nothing")
+        TestRunner:assertEqual(ds._data[KTA], "none", "Nothing is the book's own pick")
+        TestRunner:assertEqual(BookSettings.resolveTextAlong(ds, plugin.features()), "none")
+        BookSettings.showTextAlong({ plugin = plugin, target_override = "global" })
+        tapRow(captured, "Current chapter")
+        TestRunner:assertEqual(plugin.features().text_along, "chapter")
+    end)
+    BD.new = orig_new
+    package.loaded["koassistant.storage.doc_settings"] = orig_ds_mod
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:suite("Read short texts whole from the Tools picker (B402)")

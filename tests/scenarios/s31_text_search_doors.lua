@@ -79,7 +79,7 @@ local function withWindow(field)
 end
 
 local LINE = "The AI can search the text and read what it needs."
-local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Search Depth: Standard"
+local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Send with Every Request: Nothing | Search Depth: Standard"
     .. " | Read Short Texts Whole: Medium | Show Link Under Answers | Show Lookups (debug)"
 
 -- ── The settings ────────────────────────────────────────────────────────────

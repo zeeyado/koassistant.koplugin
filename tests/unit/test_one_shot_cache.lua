@@ -10,6 +10,8 @@
 -- request bake to both handlers that send a mark, that a chat keeps its mark,
 -- that the mark does not outlive its request, that the one send function of an
 -- action calls the rule, and that every handler which sends a mark reads it.
+-- And the marks of a text of the book that goes along with every question about
+-- it (B1072): the next question, another chat as often as not, reads it back.
 --
 -- Run: lua tests/unit/test_one_shot_cache.lua  (or lua tests/run_tests.lua --unit)
 
@@ -123,6 +125,114 @@ TestRunner:test("the mark ends with its request: the next bake starts clean", fu
     local body = AnthropicHandler:buildRequestBody(MESSAGES, cfg).body
     TestRunner:assertEqual(body.cache_control and body.cache_control.type, "ephemeral",
         "the chat that follows carries the mark again")
+end)
+
+-- A text of the book first in the request, as MessageHistory.wireMessages puts it there
+local function withText(text)
+    return { { role = "user", content = text, is_context = true, stays = true }, { role = "user", content = "who is she" } }
+end
+-- Every cache mark of a request, the text's own blocks named by their size
+local function marksOf(body)
+    local out = {}
+    for _idx, block in ipairs(type(body.system) == "table" and body.system or {}) do
+        if block.cache_control then out[#out + 1] = "system" end
+    end
+    for _idx, message in ipairs(body.messages) do
+        for _j, block in ipairs(type(message.content) == "table" and message.content or {}) do
+            if block.cache_control then out[#out + 1] = tostring(#block.text) end
+        end
+    end
+    if body.cache_control then out[#out + 1] = "end" end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("Anthropic: a text that goes along with every question has a mark of its own", function()
+    local cfg = bake("anthropic", "claude-sonnet-5-5", {}, nil)
+    local text = "This chapter:\nIt was raining, and the lamp was lit."
+    local body = AnthropicHandler:buildRequestBody(withText(text), cfg).body
+    TestRunner:assertEqual(marksOf(body), "system " .. #text .. " end")
+    TestRunner:assertEqual(body.messages[1].content[1].text, text)
+    TestRunner:assertEqual(body.messages[1].content[1].cache_control.type, "ephemeral")
+    TestRunner:assertEqual(body.messages[1].role, "user")
+    TestRunner:assertEqual(body.messages[1].stays, nil, "the word for it is ours alone")
+    TestRunner:assertEqual(body.messages[2].content, "who is she", "the question is as it always was")
+    -- no other message ever has one
+    TestRunner:assertEqual(marksOf(AnthropicHandler:buildRequestBody(MESSAGES, cfg).body), "system end")
+end)
+
+TestRunner:test("Anthropic: a long text is cut in steps, so that what was sent before is found while it grows", function()
+    local cfg = bake("anthropic", "claude-sonnet-5-5", {}, nil)
+    local line = "A line of the book, some sixty characters long, as they are.\n"
+    -- the text's blocks; where each ends, and where a mark stands, counted from the text's start
+    local function blocks(text)
+        local body = AnthropicHandler:buildRequestBody(withText(text), cfg).body
+        local content = body.messages[1].content
+        local texts, ends, marks, at = {}, {}, {}, 0
+        for i, block in ipairs(content) do
+            texts[i], at = block.text, at + #block.text
+            ends[at] = i
+            if block.cache_control then marks[#marks + 1] = at end
+        end
+        TestRunner:assertEqual(table.concat(texts), text, "nothing of it is lost")
+        TestRunner:assertEqual(marks[#marks], #text, "the text's end has a mark: the same text again")
+        TestRunner:assertEqual(#marks, math.min(2, #content))
+        -- the most a request may have is four
+        TestRunner:assertEqual(select(2, marksOf(body):gsub("%S+", "")), 2 + #marks)
+        return content, ends, marks
+    end
+    TestRunner:assertEqual(#blocks(line:rep(100)), 1, "a short one stays one block")
+    local at_first, _ends, first_marks = blocks(line:rep(1000))
+    TestRunner:assertEqual(#at_first, 2)
+    TestRunner:assertEqual(at_first[1].text:sub(-1), "\n", "cut at a line's end, never inside a letter")
+    local later, _later_ends, later_marks = blocks(line:rep(1100))
+    TestRunner:assertEqual(#later, 2)
+    TestRunner:assertEqual(later_marks[1], first_marks[1], "ten pages further: a mark at the same place")
+    -- over the next step: the mark has moved on, and finds the old one at the end of a block
+    -- before it (Anthropic looks back over twenty)
+    local over, over_ends, over_marks = blocks(line:rep(1700))
+    TestRunner:assertEqual(#over, 3)
+    TestRunner:assertEqual(over_marks[1] > first_marks[1], true)
+    TestRunner:assertEqual(over_ends[first_marks[1]], 1, "a block ends where the first request had its mark")
+    TestRunner:assertEqual(over[1].text, at_first[1].text)
+    -- one long line has nowhere to cut, and the line after it does; blanks are no block
+    TestRunner:assertEqual(#blocks(("x"):rep(120000)), 1)
+    TestRunner:assertEqual(#blocks(("x"):rep(120000) .. "\n" .. line:rep(1000)), 2)
+    TestRunner:assertEqual(#blocks(("\n"):rep(60000) .. "a word"), 1)
+end)
+
+TestRunner:test("every provider: the text is in its request, and no word of ours beside it", function()
+    local json = require("json")
+    local lists = require("koassistant.request.model_lists")
+    local built = 0
+    for provider in pairs(require("koassistant.api.defaults").ProviderDefaults) do
+        local ok, handler = pcall(require, "koassistant.api." .. provider)
+        if ok and type(handler) == "table" and handler.buildRequestBody then
+            local list = lists[provider]
+            local body = handler:buildRequestBody(withText("This chapter:\nIt was raining."), {
+                provider = provider, model = type(list) == "table" and list[1] or "m", api_key = "k",
+                system = { text = "sys" }, api_params = {}, features = { enable_streaming = false },
+                conversation_id = "c1",
+            }).body
+            local wire = json.encode(body)
+            TestRunner:assertTrue(wire:find("It was raining.", 1, true) ~= nil, provider .. " sends it")
+            TestRunner:assertTrue(not wire:find('"stays"', 1, true) and not wire:find('"is_context"', 1, true),
+                provider .. " refuses a field it does not know")
+            built = built + 1
+        end
+    end
+    TestRunner:assertTrue(built > 30, "the built-in providers: " .. built)
+end)
+
+TestRunner:test("Anthropic: no mark of its own where nothing would be read back", function()
+    local cfg = bake("anthropic", "claude-sonnet-5-5", {}, XRAY_LIKE)
+    Dialogs._markOneShot(cfg, "/books/a.epub")
+    local body = AnthropicHandler:buildRequestBody(withText("This chapter:\nrain"), cfg).body
+    TestRunner:assertEqual(marksOf(body), "system", "an answer that is saved")
+    TestRunner:assertEqual(body.messages[1].content, "This chapter:\nrain")
+    cfg = bake("anthropic", "claude-sonnet-5-5", {}, nil)
+    cfg.system.enable_caching = false
+    TestRunner:assertEqual(marksOf(AnthropicHandler:buildRequestBody(withText("This chapter:\nrain"), cfg).body), "",
+        "caching turned off")
 end)
 
 local function readFile(rel)

@@ -789,6 +789,14 @@ function ActionEditor:_bookTextRow(note, grey, run)
     local row = { id = "book_text", name = MAY_USE.use_book_text.name(), run = run(self.showBookText) }
     if how == "no" then
         row.value = note and T(_("No, but %1"), note) or _("No")
+        -- (a part of it goes along with an action on a passage where the reader set that:
+        -- Send with Every Request, B1072)
+        local ui, BookSettings = self.plugin.ui, require("koassistant.books.book_settings")
+        local along = BookSettings.resolveTextAlong(ui and ui.document and ui.doc_settings or nil, self:_features())
+        if along ~= "none" and not note and Constants.contextIncludes(action.context, "highlight")
+                and require("koassistant.ui.book_part").takes(action) then
+            row.value = T(_("No (goes along: %1)"), BookSettings.textAlongLabel(along))
+        end
     elseif note then
         row.value, row.follows = note, grey
     elseif how == "yes" then

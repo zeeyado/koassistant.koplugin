@@ -1698,8 +1698,37 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
         amounts.nearby_text = picture_amounts.nearby_text
         return list
     end
+    -- A part of the book's text that goes along (B1072): one picked in the window it was
+    -- started from, as at that window's Send, or what goes with every request, which it
+    -- can go on without
+    local BookPart = require("koassistant.ui.book_part")
+    local along = BookPart.ofRun(action, cf, {
+        plugin = plugin, ui = ui, provider = provider, session = cf._spoiler_free_active })
+    local own_line  -- what the run itself sends of that kind, in words
+    local function withAlong(list)
+        if not along then return withPictures(list) end
+        local kind, line = BookPart.asked(along, ui, cf)
+        local need = DataAccess.needsFor(nil, { features = cf, provider = provider, path = path, ui = ui,
+            kinds = { { kind = kind, required = not along.standing } } })[1]
+        for _idx, n in ipairs(list) do
+            if n.kind == kind then
+                n.required = n.required or need.required
+                if n.attached_only then
+                    -- (the run sends none of it itself, and what is attached has its line)
+                    n.attached_only, amounts[kind] = nil, line
+                else
+                    own_line = own_line or amounts[kind] or DataAccess.kindLabel(kind)
+                    amounts[kind] = own_line .. "\n\u{2022} " .. line
+                end
+                return withPictures(list)
+            end
+        end
+        list[#list + 1] = need
+        amounts[kind] = line
+        return withPictures(list)
+    end
     local function withEntry(list)
-        if not entry_kinds then return withPictures(list) end
+        if not entry_kinds then return withAlong(list) end
         local at = {}
         for i, n in ipairs(list) do at[n.kind] = i end
         local entry_path = type(cf._xray_entry_book) == "string" and cf._xray_entry_book or path
@@ -1714,7 +1743,7 @@ function DataAccess.askForDispatch(plugin, action, features, ui, config, run_fn,
                 if have then have.attached_only = nil end
             end
         end
-        return withPictures(list)
+        return withAlong(list)
     end
     local needs, never_books = DataAccess.needsFor(action, opts)
     needs = withEntry(needs)

@@ -9,13 +9,19 @@ the pick is that button's, and its text is read when the message goes out. In a
 reply, and in a chat that is not about the open book, it is attached with its
 text (BookPart.attach), as a notebook or a saved result is.
 
+A part can also go along by itself (Send with Every Request, a setting of a book,
+a group, a folder or all books; B1072): it stands picked on the Scope button when
+the window opens (seed), and an action on a passage that takes no text of its own
+sends it too, from any door (ofRun).
+
 A pick is a small table:
   { kind = "page"|"full"|"to_position"|"from_section"|"section"|"range",
     start_page, end_page, title,   -- the section kinds
     starts_at, ends_at,            -- the headings the text stands between (ScopeResolver.section)
     from_title, to_title,          -- a range's two sections
     preset,                        -- a chapter row's mark in the list
-    spoiler_consented }            -- the reader said yes to pages after theirs
+    spoiler_consented,             -- the reader said yes to pages after theirs
+    standing }                     -- it goes along by itself: the setting's value
 ]]
 
 local _ = require("koassistant.core.gettext")
@@ -35,24 +41,27 @@ end
 
 -- What the model is told the text is (untranslated, as every such label; never
 -- "the book", since it can be a paper or a manual, B973). A text that a limit
--- cut is never called whole.
+-- cut is never called whole. Without `place` where it goes along with one
+-- question after another: it stands first in each, and a provider reuses the
+-- start of a request only as far as it is the same.
 local function labelOf(pick, range, place, cut)
+    place = place and " (" .. place .. ")" or ""
     if pick.kind == "to_position" or pick.kind == "full" and range.clamped then
-        return string.format("Text from the beginning to the reader's current position (%s):", place)
+        return string.format("Text from the beginning to the reader's current position%s:", place)
     elseif pick.kind == "full" then
         return cut and "Text from the work:" or "The whole text of the work:"
     elseif pick.kind == "from_section" then
-        return string.format('Text from the start of the section "%s" to the reader\'s current position (%s):',
+        return string.format('Text from the start of the section "%s" to the reader\'s current position%s:',
             pick.title or "", place)
     elseif pick.kind == "range" then
         if range.clamped then
-            return string.format('Text from the section "%s" through "%s", trimmed to the reader\'s current position (%s):',
+            return string.format('Text from the section "%s" through "%s", trimmed to the reader\'s current position%s:',
                 pick.from_title or "", pick.to_title or "", place)
         end
         return string.format('Text from the section "%s" through "%s":',
             pick.from_title or "", pick.to_title or "")
     elseif range.clamped then
-        return string.format('Text of the section "%s", trimmed to the reader\'s current position (%s):',
+        return string.format('Text of the section "%s", trimmed to the reader\'s current position%s:',
             pick.title or "", place)
     end
     return string.format('Text of the section "%s":', pick.title or "")
@@ -86,6 +95,8 @@ function BookPart.asked(pick, ui, features)
             or _("text from this book, up to your reading position")
     elseif (pick.kind == "section" or pick.kind == "range") and (pick.title or "") ~= "" then
         amount = T(_("the text of \"%1\" from this book"), pick.title)
+    elseif pick.kind == "from_section" and (pick.title or "") ~= "" then
+        amount = T(_("the text of \"%1\" from this book, up to your position"), pick.title)
     end
     return "book_text", amount
 end
@@ -94,7 +105,7 @@ end
 --- decided before this, for the provider it goes to.
 --- @param opts table { ui, features, protected = spoiler protection is on for
 ---   this chat }
---- @return table|nil block { label, text, kind, cut = what a limit of the
+--- @return table|nil block { label, text, kind, standing (the pick's), cut = what a limit of the
 ---   reader's left out, in words, or nil, cut_from, cut_to = the part it is, in
 ---   percent of the document }
 --- @return string|nil why there is none: "page" (the page has no text),
@@ -133,10 +144,12 @@ function BookPart.read(pick, opts)
     if text == "" then return nil, "empty" end
     local cut = res.truncated
         and ContextExtractor.cutWords(res.coverage_start, res.coverage_end, res.cut_by) or nil
+    local place = not pick.standing and (placeOf(ui, features) or "?") or nil
     return {
-        label = labelOf(pick, range, placeOf(ui, features) or "?", cut), text = text,
+        label = labelOf(pick, range, place, cut), text = text,
         kind = "book_text", cut = cut,
         cut_from = cut and res.coverage_start, cut_to = cut and res.coverage_end,
+        standing = pick.standing,
     }
 end
 
@@ -153,7 +166,7 @@ end
 --- the limit. Cancel leaves the window with what was typed.
 --- @param opts table { features, provider, model, smaller = how to send less,
 ---   in the words of the window it is sent from, attach = it is attached now and
----   sent later }
+---   sent later, cancel = function() or nil }
 --- @return boolean true when a question is up (proceed runs on its yes)
 function BookPart.askSize(plugin, block, opts, proceed)
     local features = opts.features or {}
@@ -185,19 +198,103 @@ function BookPart.askSize(plugin, block, opts, proceed)
             if callback then callback() end
         end } }
     end
-    local rows = { row(_("Cancel")) }
+    local rows = { row(_("Cancel"), opts.cancel) }
     if cut and plugin and plugin.onKOAssistantSettings then
-        rows[#rows + 1] = row(_("Change the limit…"), function() plugin:onKOAssistantSettings("text_extraction") end)
+        rows[#rows + 1] = row(_("Change the limit…"), function()
+            if opts.cancel then opts.cancel() end
+            plugin:onKOAssistantSettings("text_extraction")
+        end)
     end
     local yes = cut and _("Send this part") or _("Continue")
     if opts.attach then yes = cut and _("Attach this part") or _("Attach") end
     rows[#rows + 1] = row(yes, proceed)
-    dialog = require("ui/widget/buttondialog"):new{ title = table.concat(lines, "\n\n"), buttons = rows }
+    dialog = require("ui/widget/buttondialog"):new{
+        title = table.concat(lines, "\n\n"), buttons = rows, tap_close_callback = opts.cancel,
+    }
+    UIManager:show(dialog)
+    return true
+end
+
+-- The documents whose long text the reader has said yes to, while they are open
+local long_is_fine = setmetatable({}, { __mode = "k" })
+
+--- The question before a long part that goes along by itself: once while the document
+--- is open, and each time where the model is known not to take it. (What a limit of
+--- the reader's cut off is told above the answer.) Cancel sends nothing.
+--- @param opts table { ui, features, provider, model, cancel = function() or nil,
+---   changed = function() after a look at the setting, or nil }
+--- @param proceed function() with it
+--- @param without function() the same request without it
+--- @return boolean true when a question is up
+function BookPart.askLong(plugin, block, opts, proceed, without)
+    local ui, features = opts.ui, opts.features or {}
+    if features.suppress_large_extraction_warning then return false end
+    local exceeded, window = require("koassistant.request.model_constraints").checkContextWindow(
+        opts.provider, opts.model, #block.text)
+    if not exceeded and (long_is_fine[ui.document]
+            or #block.text <= require("koassistant.core.constants").LARGE_EXTRACTION_THRESHOLD) then
+        return false
+    end
+    local title = T(_("Send with Every Request adds ~%1K characters (~%2K-%3K tokens) of this text to each request."),
+        math.floor(#block.text / 1000), math.floor(#block.text / 4000), math.floor(#block.text / 2000))
+    if exceeded then
+        title = title .. "\n\n" .. T(_("This likely exceeds the current model's context window (%1: ~%2K tokens)."),
+            opts.model, math.floor(window / 1000))
+    end
+    local UIManager = require("ui/uimanager")
+    local dialog
+    local function cancel()
+        if opts.cancel then opts.cancel() end
+    end
+    local function row(text, callback)
+        return { { text = text, callback = function()
+            UIManager:close(dialog)
+            callback()
+        end } }
+    end
+    dialog = require("ui/widget/buttondialog"):new{
+        title = title,
+        buttons = {
+            row(_("Cancel"), cancel),
+            row(_("Change what goes along…"), function()
+                cancel()
+                require("koassistant.books.book_settings").showTextAlong({
+                    plugin = plugin, ui = ui, document_path = ui.document.file, target_override = "book",
+                    on_close = opts.changed,
+                })
+            end),
+            row(_("Send without it"), without),
+            row(_("Send"), function()
+                if not exceeded then long_is_fine[ui.document] = true end
+                proceed()
+            end),
+        },
+        tap_close_callback = cancel,
+    }
     UIManager:show(dialog)
     return true
 end
 
 -- ── The list ─────────────────────────────────────────────────────────────────
+
+-- The chapter the reader is in, as two picks: whole, and up to their place, each
+-- where it says something of its own (ScopeResolver.chapterPresets)
+-- @return table|nil whole, table|nil so_far
+local function chapterPicks(plugin, page, protected)
+    local chapter = plugin and plugin._currentChapterInfo and plugin:_currentChapterInfo() or nil
+    local presets = require("koassistant.request.scope_resolver").chapterPresets({
+        chapter = chapter, current_page = page, spoiler_free = protected, include_first_page = true,
+    })
+    local whole, so_far = presets.chapter, presets.chapter_so_far
+    return whole and {
+        kind = "section", preset = "chapter", title = chapter.title,
+        start_page = whole.start_page, end_page = whole.end_page,
+        starts_at = whole.starts_at, ends_at = whole.ends_at,
+    }, so_far and {
+        kind = "from_section", preset = "chapter_so_far", title = chapter.title,
+        start_page = so_far.start_page, starts_at = so_far.starts_at,
+    }
+end
 
 --- What of the open book's text goes with a message: THE list, for the Scope
 --- button, the Ctx button's "Also send book text…" and Attach's "Book text…".
@@ -235,6 +332,12 @@ function BookPart.show(opts)
     -- `preset` tells a chapter's row from the section rows, whose kinds it shares
     local function row(kind, preset, label, callback)
         local on = kind == standing.kind and preset == standing.preset
+        if on and standing.standing then
+            callback = function()
+                UIManager:close(dialog)
+                left()
+            end
+        end
         rows[#rows + 1] = { { text = (on and "● " or "○ ") .. label, callback = callback } }
     end
     -- A row that takes the book's text: explained here while that is on Never
@@ -338,28 +441,13 @@ function BookPart.show(opts)
             function() pick({ kind = "to_position" }) end)
     end
     if #ContextExtractor.contents(ui) > 0 then
-        -- The chapter the reader is in, whole and up to their place, where each
-        -- says something of its own (ScopeResolver.chapterPresets)
-        local chapter = plugin and plugin._currentChapterInfo and plugin:_currentChapterInfo() or nil
-        local presets = require("koassistant.request.scope_resolver").chapterPresets({
-            chapter = chapter, current_page = page, spoiler_free = opts.protected, include_first_page = true,
-        })
-        if presets.chapter then
-            textRow("section", "chapter", _("Current chapter"), function()
-                pick({
-                    kind = "section", preset = "chapter", title = chapter.title,
-                    start_page = presets.chapter.start_page, end_page = presets.chapter.end_page,
-                    starts_at = presets.chapter.starts_at, ends_at = presets.chapter.ends_at,
-                })
-            end)
+        local chapter, so_far = chapterPicks(plugin, page, opts.protected)
+        if chapter then
+            textRow("section", "chapter", _("Current chapter"), function() pick(chapter) end)
         end
-        if presets.chapter_so_far then
-            textRow("from_section", "chapter_so_far", _("Current chapter (to current position)"), function()
-                pick({
-                    kind = "from_section", preset = "chapter_so_far", title = chapter.title,
-                    start_page = presets.chapter_so_far.start_page, starts_at = presets.chapter_so_far.starts_at,
-                })
-            end)
+        if so_far then
+            textRow("from_section", "chapter_so_far", _("Current chapter (to current position)"),
+                function() pick(so_far) end)
         end
         if page > 1 then
             textRow("from_section", nil, _("From section… (to current position)"), function()
@@ -376,23 +464,182 @@ function BookPart.show(opts)
         UIManager:close(dialog)
         left()
     end } }
+    local title = _("Text to send along")
+    if standing.standing then
+        title = title .. "\n" .. _("Picked by Send with Every Request. A pick here is for this chat.")
+    end
     dialog = require("ui/widget/buttondialog"):new{
-        title = _("Text to include with your message"),
+        title = title,
         buttons = rows,
         tap_close_callback = left,
     }
     UIManager:show(dialog)
 end
 
+-- ── Going along by itself ────────────────────────────────────────────────────
+
+--- What goes along by itself with a request about the open book, here and now (Send
+--- with Every Request: BookSettings.resolveTextAlong). It ends at the reader's place
+--- while spoiler protection holds.
+--- @param opts table { plugin, ui, features, provider, protected }
+--- @return table|nil a pick, `standing` = the setting's value. nil = nothing: not set,
+---   book text on Never, a document without text, nothing read yet, no chapter here
+function BookPart.standing(opts)
+    local ui, features = opts.ui, opts.features or {}
+    if not (ui and ui.document) then return nil end
+    local value = require("koassistant.books.book_settings").resolveTextAlong(ui.doc_settings, features)
+    if value == "none" then return nil end
+    local Gates = require("koassistant.request.privacy_gates")
+    if not Gates.usable("book_text", Gates.context(features, opts.provider, { path = ui.document.file, ui = ui }))
+            or not require("koassistant.tools.book_tool_runner").documentHasText(ui) then
+        return nil
+    end
+    local page = require("koassistant.request.context_extractor").currentPage(ui) or 1
+    local pick
+    if value == "chapter" then
+        local whole, so_far = chapterPicks(opts.plugin, page, opts.protected)
+        pick = whole or so_far
+    elseif value == "full" and (not opts.protected or (select(2, placeOf(ui, features)) or 0) >= 1) then
+        pick = { kind = "full" }
+    elseif page > 1 then
+        pick = { kind = "to_position" }
+    end
+    if pick then pick.standing = value end
+    return pick
+end
+
+--- The input window opens, or is drawn again: what goes along by itself stands on its
+--- Scope button. A pick made there stays, "none" (false) among them.
+--- @param features table the window's (_session_scope is written)
+--- @param opts table as standing's
+function BookPart.seed(features, opts)
+    local pick = features._session_scope
+    if pick == nil or pick and pick.standing then
+        features._session_scope = BookPart.standing(opts)
+    end
+end
+
+--- The text that goes along by itself, put into a chat: a message of its own that is
+--- not kept with the saved chat (MessageHistory:addUnsavedText; the chats of a book are
+--- one file, written whole each time), with a line in its place that says what went.
+--- @param block table BookPart.read's
+--- @return boolean the message needs no search of the text: it has all there is to read
+---   (a chapter is not all: the search stays on beside it)
+function BookPart.putAlong(history, block)
+    local what = block.label:gsub(":$", "")
+    history:addUnsavedText("[Sent along, not kept with the saved chat: " .. what .. "]",
+        block.label .. "\n" .. block.text)
+    BookPart.tellCut(history, block)
+    return block.standing ~= "chapter"
+end
+
+--- Whether an action sends a part of the text along (THE action's half): one that
+--- takes no text of the work itself and none out of a saved result. Not the
+--- dictionary's and Translate's, not one whose result is kept, not one set to take
+--- nothing around its passage. Pure.
+--- @param action table|nil
+--- @return boolean
+function BookPart.takes(action)
+    return type(action) == "table" and not action.local_handler
+        and not (action.use_book_text or action.use_summary_cache or action.use_xray_cache
+            or action.use_analyze_cache or action.source_selection or action.smart_retrieval)
+        and action.use_surrounding_context ~= false
+        and not require("koassistant.request.attachments").skippedBy(action)
+end
+
+--- What goes along with a run of an action, THE answer for its marks, its question and
+--- its request: what stands on the Scope button of the window it is started from, else
+--- what goes along by itself. For a passage of the open book alone: an action on the
+--- book itself is answered from outside its text, and words selected in a window have
+--- that window's.
+--- @param action table
+--- @param features table the run's features. `_text_along`: the window's pick, false =
+---   none (a run nobody started by hand too); nil = a run with no window
+--- @param opts table { plugin, ui, provider, session = the chat's Spoiler button (nil:
+---   none) }
+--- @return table|nil a pick
+--- @return boolean protected  spoiler protection holds for this run
+function BookPart.ofRun(action, features, opts)
+    features = features or {}
+    local BookSettings = require("koassistant.books.book_settings")
+    if features._text_along == false or not BookPart.takes(action)
+            or features._xray_context_prefix or features._non_document_selection
+            or not BookSettings.passageOfOpenBook(features, opts.ui) then
+        return nil, false
+    end
+    local protected = BookSettings.resolveSpoilerPosture(
+        opts.ui.doc_settings, features, { session = opts.session }).protected
+    return features._text_along or BookPart.standing({
+        plugin = opts.plugin, ui = opts.ui, features = features, provider = opts.provider, protected = protected,
+    }), protected
+end
+
+--- The same, read: what a run of an action sends along, its consent for the provider it
+--- goes to included (its question came before this: DataAccess.askForDispatch). One that
+--- goes along by itself stays behind without a word where it may not go or has no text; a
+--- part picked in the window says so.
+--- @param opts table as ofRun's
+--- @return table|nil block BookPart.read's
+function BookPart.forRun(action, features, opts)
+    local pick, protected = BookPart.ofRun(action, features, opts)
+    features._text_along = nil
+    if not pick then return nil end
+    local ui = opts.ui
+    local Gates = require("koassistant.request.privacy_gates")
+    local kind = pick.kind == "page" and "nearby_text" or "book_text"
+    local block = Gates.allows(kind, Gates.context(features, opts.provider, { path = ui.document.file, ui = ui }))
+        and BookPart.read(pick, { ui = ui, features = features, protected = protected })
+    if block then return block end
+    if not pick.standing then
+        require("ui/uimanager"):show(require("ui/widget/notification"):new{
+            text = _("The part of the text you picked could not be read. Sent without it."), timeout = 4,
+        })
+    end
+    return nil
+end
+
+--- What a run sends along goes into its chat, once its size is settled.
+--- @param block table forRun's
+--- @param opts table { ui, features, provider, model, data = the run's (the kind it is
+---   joins _attached_kinds), cancel = function() }
+--- @param go function() the send goes on
+--- @return boolean true when a question is up (go runs on its yes); false = it is in,
+---   and the caller goes on itself
+function BookPart.joinRun(plugin, history, block, opts, go)
+    local function add()
+        if block.standing then
+            BookPart.putAlong(history, block)
+        else
+            history:addUserMessage(block.label .. "\n" .. block.text, true)
+            BookPart.tellCut(history, block)
+        end
+        opts.data._attached_kinds = require("koassistant.ui.data_access").joinKinds(
+            opts.data._attached_kinds, { block.kind })
+    end
+    local function with()
+        add()
+        go()
+    end
+    if block.standing then
+        if BookPart.askLong(plugin, block, opts, with, go) then return true end
+    elseif BookPart.askSize(plugin, block, opts, with) then
+        return true
+    end
+    add()
+    return false
+end
+
 -- ── Attached to a message ────────────────────────────────────────────────────
 
 --- Whether a part of the text goes with the input window's message already: the
---- message has it, so nothing is looked up for it.
+--- message has it, so nothing is looked up for it. (A chapter that goes along by
+--- itself is no such part: what else is in the book can still be looked up.)
 --- @param features table the window's
---- @return string|nil "scope" (picked with its Scope button) or "attached"
+--- @return string|nil "scope" (its Scope button has it) or "attached"
 ---   (BookToolRunner.unavailableText's reasons)
 function BookPart.goesAlong(features)
-    if (features or {})._session_scope then return "scope" end
+    local pick = (features or {})._session_scope
+    if pick and pick.standing ~= "chapter" then return "scope" end
     return require("koassistant.request.attachments").hasType("book_text") and "attached" or nil
 end
 

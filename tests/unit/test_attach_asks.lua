@@ -10,6 +10,9 @@ with the dialogs recorded and the real dispatch.
   asks for it before the search
 - one that may not go with nothing on Ask is left out by the send, never asked
   about in a circle
+- the part of the text that goes along by itself with an action on a passage
+  (Send with Every Request, B1072): the same question, where it stands in the
+  request, and what is left of it for the next run
 
 Run: lua tests/unit/test_attach_asks.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -530,6 +533,117 @@ TestRunner:test("one that may not go with nothing on Ask does not hold the run",
     end
     Attachments.entryAllowed = judge
 end)
+
+-- What goes along by itself (which actions, what each value is and the question
+-- before a very long text: test_book_part.lua; the reading: the real app)
+local BookPart = require("koassistant.ui.book_part")
+local read_part = BookPart.read
+local function along(fn)
+    return function()
+        BookPart.read = function(pick)
+            return { label = "Text (" .. pick.kind .. "):", text = "It rained all night.", kind = "book_text",
+                standing = pick.standing, cut = pick.cut }
+        end
+        local ok, err = pcall(fn)
+        BookPart.read = read_part
+        if not ok then error(err, 0) end
+    end
+end
+local first_sent
+local count_only = BTR.queryWith
+BTR.queryWith = function(query_fn, messages, ...)
+    first_sent = messages
+    return count_only(query_fn, messages, ...)
+end
+local function wire(at) return (MessageHistory.wireMessages(first_sent)[at] or {}).content end
+
+TestRunner:test("a part of the text goes along with an action on a passage: first in the request, a line of it in the chat", along(function()
+    reset({ enable_book_text_extraction = true, text_along = "to_position" })
+    run()
+    TestRunner:assertEqual(sent, 1)
+    TestRunner:assertEqual(#rec.shown, 0, "allowed: nothing to ask")
+    TestRunner:assertEqual(wire(1), "Text (to_position):\nIt rained all night.")
+    has(sent_text, "[Sent along, not kept with the saved chat: Text (to_position)]")
+    hasNot(sent_text, "It rained", "what the chat keeps")
+    has(sent_text, "a passage")
+    -- as shipped, and for an action on the book itself: nothing
+    for name, case in pairs({ shipped = { nil, {} }, book = { { id = "b", text = "B", context = "book", prompt = "On {title}" },
+            { is_book_context = true, book_metadata = { title = "B", file = BOOK }, text_along = "to_position" } } }) do
+        reset({ enable_book_text_extraction = true })
+        run(case[1], case[2])
+        TestRunner:assertEqual(sent, 1, name)
+        hasNot(wire(1), "It rained", name)
+    end
+end))
+
+TestRunner:test("on Ask the run's question has it, and it can go on without", along(function()
+    reset({ text_along = "to_position" })
+    attach(notebook())
+    run()
+    TestRunner:assertEqual(sent, 0)
+    has(top(), "• text from this book, up to your")
+    has(top(), "• your notebook for this book")
+    TestRunner:assertEqual(table.concat(rec:texts(), " | "),
+        "Allow once | Allow for this book | Allow once, without text from this book | More… | Cancel")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(sent, 1)
+    has(wire(1), "It rained all night.")
+    has(sent_text, "Mara limps.")
+    -- without it: the action's own request, and the attached notebook
+    reset({ text_along = "to_position" })
+    attach(notebook())
+    run()
+    rec:tap("Allow once, without text from this book")
+    TestRunner:assertEqual(sent, 1)
+    hasNot(wire(1), "It rained")
+    hasNot(sent_text, "Sent along")
+    has(sent_text, "Mara limps.")
+end))
+
+TestRunner:test("what is attached of the book's text and what goes along have a line each", along(function()
+    reset({ text_along = "to_position" })
+    attach(result("Summary", BOOK))
+    run()
+    has(top(), "• Summary (attached, built from the book's text)")
+    has(top(), "• text from this book, up to your")
+    rec:tap("Allow once")
+    TestRunner:assertEqual(sent, 1)
+    has(wire(1), "It rained all night.")
+    has(sent_text, "Summary TEXT")
+end))
+
+TestRunner:test("picked in a window, then a run from the highlight menu: the second takes what the settings say", along(function()
+    reset({ enable_book_text_extraction = true, text_along = "to_position" })
+    local features = run(nil, { _text_along = { kind = "section", title = "Two", start_page = 1, end_page = 4 } })
+    TestRunner:assertEqual(sent, 1)
+    has(sent_text, "Text (section):\nIt rained all night.", "picked by hand: it stays in the chat")
+    TestRunner:assertEqual(features._text_along, nil, "consumed by the run it was picked for")
+    run(nil, { _text_along = features._text_along })
+    has(wire(1), "Text (to_position):")
+    -- none in that window
+    features = run(nil, { _text_along = false })
+    hasNot(wire(1), "It rained")
+    TestRunner:assertEqual(features._text_along, nil)
+    -- a run that is cancelled at its question leaves no pick behind
+    reset({ text_along = "none" })
+    features = run(nil, { _text_along = { kind = "section", title = "Two", start_page = 1, end_page = 4 } })
+    TestRunner:assertEqual(sent, 0)
+    rec:tap("Cancel")
+    TestRunner:assertEqual(sent, 0)
+    TestRunner:assertEqual(features._text_along, nil)
+end))
+
+TestRunner:test("a run nobody started by hand takes none, and says nothing of it to the next", along(function()
+    reset({ enable_book_text_extraction = true, text_along = "to_position" })
+    local features = run(nil, { _data_no_question = true })
+    TestRunner:assertEqual(sent, 1)
+    hasNot(wire(1), "It rained")
+    TestRunner:assertEqual(features._text_along, nil)
+    run()
+    has(wire(1), "It rained all night.")
+end))
+
+BTR.queryWith = count_only
 
 -- A run whose source is the search of the book: the gather comes before the
 -- dispatch, and so does the question (the input window puts the mark that

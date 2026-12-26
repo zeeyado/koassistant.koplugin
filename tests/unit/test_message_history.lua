@@ -1063,6 +1063,117 @@ local function runWireMessagesTests()
         TestRunner:assertEqual(#MessageHistory.wireMessages(sendable(h.messages, {})), 7, "and all of them where nothing is held back")
     end)
 
+    -- A text of the book that goes along with a chat (B1072): in every request, in no saved chat
+    local NOTE = "[Sent along, not kept with the saved chat: This chapter]"
+    local TEXT = "This chapter:\nIt was raining, and the lamp was lit."
+    local function alongChat(system)
+        local h = MessageHistory:new(system)
+        h:addUserMessage("[Context]\n[User Question]\nwho is she", true)
+        h:addUnsavedText(NOTE, TEXT)
+        h:addUserMessage("who is she", false)
+        return h
+    end
+
+    TestRunner:test("a text that is not kept with the chat stands first in its requests", function()
+        local h = alongChat()
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(h:getMessages())),
+            "user:" .. TEXT .. " | user:[Context]\n[User Question]\nwho is she | user:who is she", "the first send")
+        h:addAssistantMessage("The keeper.")
+        h:addUserMessage("since when", false)
+        local wire = MessageHistory.wireMessages(h:getMessages())
+        TestRunner:assertEqual(contents(wire), "user:" .. TEXT
+            .. " | user:[Context]\n[User Question]\nwho is she | assistant:The keeper. | user:since when",
+            "a reply: the question still stands once")
+        TestRunner:assertEqual(wire[1].stays, true, "for a provider's own mark")
+        TestRunner:assertEqual(wire[1].is_context, true)
+        -- after the instructions, before all else, whatever came first in the chat
+        local with_system = alongChat("You are helpful")
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(with_system:getMessages())),
+            "system:You are helpful | user:" .. TEXT .. " | user:[Context]\n[User Question]\nwho is she | user:who is she")
+    end)
+
+    TestRunner:test("a saved chat holds a line in its place, and one read back sends that line", function()
+        local h = alongChat()
+        h:addAssistantMessage("The keeper.")
+        local saved = {}
+        for i, message in ipairs(h.messages) do
+            saved[i] = {}
+            for key, value in pairs(message) do
+                TestRunner:assertNil((tostring(value):find("raining", 1, true)), "no field holds it: " .. key)
+                saved[i][key] = value
+            end
+        end
+        TestRunner:assertEqual(saved[2].content, NOTE)
+        TestRunner:assertEqual(saved[2].is_context, true)
+        local again = MessageHistory:fromSavedMessages(saved, "m")
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(again:getMessages())),
+            "user:[Context]\n[User Question]\nwho is she | user:" .. NOTE .. " | assistant:The keeper.")
+        TestRunner:assertNil(MessageHistory.textKey(MessageHistory.wireMessages(again:getMessages())))
+    end)
+
+    TestRunner:test("it counts in the size of a request, the line in its place does not", function()
+        local long = ("word "):rep(4000)
+        local h = MessageHistory:new()
+        h:addUserMessage("hello", false)
+        local bare = h:estimateTokens()
+        h:addUnsavedText("[a line]", long)
+        local with = h:estimateTokens()
+        local plain = MessageHistory:new()
+        plain:addUserMessage("hello", false)
+        plain:addUserMessage(long, true)
+        TestRunner:assertEqual(with, plain:estimateTokens(), "as a message that holds it")
+        TestRunner:assertEqual(with > bare + 3000, true)
+    end)
+
+    TestRunner:test("what was looked up goes back only as far as there is room beside it", function()
+        local h = alongChat()
+        h:addAssistantMessage("The keeper.", "m", nil, nil, { book_tools = { lookups = 1, passages = ("p"):rep(50) } })
+        h:addUserMessage("since when", false)
+        local asked = {}
+        local wire = MessageHistory.wireMessages(h:getMessages(), function(bytes)
+            asked[#asked + 1] = bytes
+            return bytes <= #TEXT + 50
+        end)
+        TestRunner:assertEqual(table.concat(asked, " "), tostring(#TEXT + 50), "the text and the passages")
+        TestRunner:assertEqual(#wire, 5)
+        wire = MessageHistory.wireMessages(h:getMessages(), function(bytes) return bytes < #TEXT + 50 end)
+        TestRunner:assertEqual(#wire, 4, "no room: the text alone")
+        TestRunner:assertEqual(wire[1].content, TEXT)
+    end)
+
+    TestRunner:test("two chats about one text have one key, whatever is asked", function()
+        local one, two = alongChat(), MessageHistory:new("You are helpful")
+        two:addUserMessage("[Context]\n[User Question]\nand him", true)
+        two:addUnsavedText(NOTE, TEXT)
+        two:addUserMessage("and him", false)
+        local key = MessageHistory.textKey(MessageHistory.wireMessages(one:getMessages()))
+        TestRunner:assertEqual(type(key) == "string" and key:match("^text_%d+$") ~= nil, true, tostring(key))
+        TestRunner:assertEqual(MessageHistory.textKey(MessageHistory.wireMessages(two:getMessages())), key)
+        local other = MessageHistory:new()
+        other:addUnsavedText(NOTE, "This chapter:\nThe harbour was empty.")
+        other:addUserMessage("why", false)
+        TestRunner:assertEqual(MessageHistory.textKey(MessageHistory.wireMessages(other:getMessages())) ~= key, true)
+        -- the start of a long text decides: one that grew by some pages has the same key
+        local short, long = MessageHistory:new(), MessageHistory:new()
+        short:addUnsavedText(NOTE, ("a page of it. "):rep(400))
+        long:addUnsavedText(NOTE, ("a page of it. "):rep(500))
+        TestRunner:assertEqual(MessageHistory.textKey(MessageHistory.wireMessages(short:getMessages())),
+            MessageHistory.textKey(MessageHistory.wireMessages(long:getMessages())))
+        TestRunner:assertNil(MessageHistory.textKey(freeformChat("how are you today").messages), "a chat without one")
+        TestRunner:assertNil(MessageHistory.textKey(nil))
+        TestRunner:assertNil(MessageHistory.textKey({}))
+    end)
+
+    TestRunner:test("a chat that goes on without its stored context sends no such text either", function()
+        local h = alongChat()
+        h:addAssistantMessage("The keeper.")
+        local features = { _drop_stored_context = #h.messages }
+        h:addUserMessage("since when", false)
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(
+            require("koassistant.ui.data_access").sendableMessages(h.messages, features))),
+            "user:who is she | assistant:The keeper. | user:since when")
+    end)
+
     TestRunner:test("a chat sent without its stored context keeps its question", function()
         -- DataAccess.sendableMessages took the context messages out first
         local h = freeformChat("how are you today")

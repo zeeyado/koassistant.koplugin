@@ -125,6 +125,7 @@ Other ways in: the **Group** row of a book's Book Settings or Book Hub (a **Whic
 A group can hold values for many of the settings a book can, so a series is set up once:
 
 - **Type** ([what its texts are](Types-of-Text)), **Domain**, **Background**, **Spoiler protection**, **Image style** and **Image layout** (one look and one kind of picture for all its books, [Image Generation](Image-Generation#a-books-own-style-and-layout));
+- **Send with every request**: the part of a book's text that goes along by itself with each chat about it and each action on selected text ([Contexts and Chat](Contexts-and-Chat#send-with-every-request));
 - **Source for each action ▸**: what a tap on Explain in Context, Analyze in Context or Thematic Connection takes of the text ([Contexts and Chat](Contexts-and-Chat#always-run-like-this));
 - under **X-Ray ▸**: **Automatic X-Ray**, **New X-Ray preset**, **New X-Ray categories** (with Current State), **New X-Ray depth**, **New X-Ray type**, **Checkpoint spacing** and **Carried entries**;
 - under **Privacy & Data ▸**: **Book text**, **Highlights**, **Annotation notes**, **Notebook** and **Text around what you tap**, each Not set, Allow or Never. A group's Never keeps that kind of every member out of every request, trusted providers included, as a book's own Never does ([Privacy and Data](Privacy-and-Data#group-values));

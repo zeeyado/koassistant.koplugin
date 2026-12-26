@@ -20,6 +20,12 @@ MessageHistory.ROLES = {
 -- { text, whole = it is all there is to read (a short text, handed over at the first lookup) }
 local looked_up = setmetatable({}, { __mode = "k" })
 
+-- A text of the book that goes along with a chat and is not saved with it (B1072), by the
+-- message that stands for it: the chats of a book are one file, written whole at every save.
+-- In memory alone too: a chat read back from the history has the message, a line that says
+-- what was there.
+local unsaved = setmetatable({}, { __mode = "k" })
+
 -- What goes back in one request, the newest answers' first (bytes; a search's own bundle is
 -- capped in book_tool_runner.lua). A text given whole is not counted: it stands once in a
 -- chat, and the questions after it are asked about it.
@@ -87,6 +93,14 @@ function MessageHistory:addUserMessage(content, is_context, pictures)
         pictures = pictures,
     })
     return #self.messages
+end
+
+--- A text that every request of this chat sends and no saved chat holds.
+--- @param note string  what the chat keeps in its place
+--- @param text string
+function MessageHistory:addUnsavedText(note, text)
+    self:addUserMessage(note, true)
+    unsaved[self:getLastMessage()] = text
 end
 
 --- The model an answer's own record names, and its provider. A record made
@@ -308,6 +322,50 @@ local function withoutShownCopy(messages)
     return out
 end
 
+-- The texts that are not saved with the chat, first in the request, and the lines that stand
+-- for them left out. First, because a provider charges little for the start of a request it
+-- has just read, and the next question about the same text, in another chat too, begins with
+-- it (`stays`: what a provider's own mark for that goes by, anthropic_request.lua, openai.lua).
+-- @return table messages, number how many bytes they are
+local function withUnsaved(messages)
+    local texts, bytes, out = {}, 0, {}
+    for _idx, message in ipairs(messages) do
+        local text = unsaved[message]
+        if text then
+            texts[#texts + 1] = { role = MessageHistory.ROLES.USER, content = text, is_context = true, stays = true }
+            bytes = bytes + #text
+        else
+            out[#out + 1] = message
+        end
+    end
+    if #texts == 0 then return messages, 0 end
+    local at = 1
+    while out[at] and out[at].role == MessageHistory.ROLES.SYSTEM do at = at + 1 end
+    for i, message in ipairs(texts) do table.insert(out, at + i - 1, message) end
+    return out, bytes
+end
+
+--- What a request that begins with such a text is known by to a provider that keeps what it
+--- has read per key: a sum over its start, the same for every question about it. nil = it
+--- begins with no such text. Pure.
+--- @param messages table a request's (wireMessages)
+--- @return string|nil
+function MessageHistory.textKey(messages)
+    local first
+    for _idx, message in ipairs(messages or {}) do
+        if message.role ~= MessageHistory.ROLES.SYSTEM then
+            first = message
+            break
+        end
+    end
+    if not (first and first.stays and type(first.content) == "string") then return nil end
+    local sum = 0
+    for i = 1, math.min(#first.content, 2000) do
+        sum = (sum * 31 + first.content:byte(i)) % 2147483647
+    end
+    return string.format("text_%d", sum)
+end
+
 -- What was looked up for the answers so far, each in front of its answer
 local function withPassages(messages, fits)
     local room, held, kept = MessageHistory.PASSAGES_BUDGET, 0, nil
@@ -335,12 +393,19 @@ local function withPassages(messages, fits)
 end
 
 --- The messages a request sends: the stored ones without the shown copy of the first
---- question, and with what was looked up in the text for the answers so far. The stored ones
---- are left as they are; the given table comes back when there is nothing to do.
---- @param fits function|nil fits(chars): whether the request takes so much of it
+--- question, with the text that goes along unsaved, and with what was looked up in the text
+--- for the answers so far. The stored ones are left as they are; the given table comes back
+--- when there is nothing to do.
+--- @param fits function|nil fits(bytes): whether the request takes so much beside the stored
+---   messages
 function MessageHistory.wireMessages(messages, fits)
     if type(messages) ~= "table" then return messages end
-    return withPassages(withoutShownCopy(messages), fits)
+    local out, bytes = withUnsaved(withoutShownCopy(messages))
+    local room = fits
+    if fits and bytes > 0 then
+        room = function(more) return fits(bytes + more) end
+    end
+    return withPassages(out, room)
 end
 
 --- An answer to be sent without what was looked up for it: a copy that has none. For a chat
@@ -422,7 +487,7 @@ function MessageHistory:estimateTokens(system_text)
     local total_chars = 0
     for _idx, msg in ipairs(self.messages) do
         if msg.content then
-            total_chars = total_chars + #msg.content
+            total_chars = total_chars + #(unsaved[msg] or msg.content)
         end
     end
     if system_text then

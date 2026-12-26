@@ -707,6 +707,33 @@ TestRunner:test("longer than the reader's size: looked up, and nothing given who
 end)
 
 -- ------------------------------------------------------------------
+print("\n  [a part of the text that goes along by itself]")
+-- ------------------------------------------------------------------
+
+TestRunner:test("the model is pointed at it where it is told what it can look up, and at nothing when there is none", function()
+    local POINTS = "A part of this text already stands at the start of the conversation"
+    local chat = require("koassistant.request.message_history"):new()
+    chat:addUserMessage("Who wrote it?", true)
+    require("koassistant.ui.book_part").putAlong(chat, { label = "This chapter:", text = "Daisy was mentioned in a letter.",
+        standing = "chapter", kind = "book_text" })
+    local run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { messages = chat:getMessages() })
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    appendsTo(1, 2)
+    local messages = wire[1].body.messages
+    local first = messages[1].role == "system" and 2 or 1
+    TestRunner:assertTrue(has(messages[first].content, "Daisy was mentioned in a letter."), "the text stands first")
+    local last = messages[#messages].content
+    TestRunner:assertTrue(has(last, "[What you can look up]") and has(last, POINTS), last)
+    TestRunner:assertEqual(select(2, dump(messages):gsub(POINTS, "")), 1)
+
+    ask({ { { words("Nobody knows.") .. ENDS } } })
+    H.advance(20)
+    TestRunner:assertTrue(has(dump(wire[1].body.messages), "[What you can look up]"))
+    TestRunner:assertFalse(has(dump(wire[1].body.messages), POINTS))
+end)
+
+-- ------------------------------------------------------------------
 print("\n  [a model without tools]")
 -- ------------------------------------------------------------------
 

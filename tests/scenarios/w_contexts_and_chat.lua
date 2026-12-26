@@ -26,6 +26,18 @@ S.note("scope:", table.concat(S.texts(), " | "))
 S.wiki("scope_chip_popup.png")
 S.closeAll()
 
+-- The Scope chip held: what goes along with every request, the chapter for this
+-- book (B1072)
+S.plugin:onKOAssistantBookChat()
+S.settle()
+S.hold({ "^🎯" })
+S.tap({ "For this book$" })
+S.tap({ "Current chapter$" })
+if not S.find("Close") then S.hold({ "^🎯" }) end
+S.note("with every request:", table.concat(S.texts(), " | "))
+S.wiki("send_with_every_request.png")
+S.closeAll()
+
 -- Explain in Context's scope and source popup, from a selection's dialog
 W.select(0, 16)
 W.highlightMenu()

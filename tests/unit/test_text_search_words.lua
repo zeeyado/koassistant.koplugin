@@ -129,7 +129,8 @@ end)
 TestRunner:test("what a tap says while it reads N/A: the cause, one sentence for each", function()
     local why = BookToolRunner.unavailableText
     TestRunner:assertEqual(why("xray"), "Text Search isn't available in X-Ray chats.")
-    TestRunner:assertTrue(why("scope"):find("Clear the Scope pick", 1, true) ~= nil, "what to do about it")
+    TestRunner:assertTrue(why("scope"):find("Take it off there", 1, true) ~= nil, "what to do about it")
+    TestRunner:assertTrue(why("scope"):find("Ctx beside a passage", 1, true) ~= nil, "where it was picked")
     -- book text on Never is a book's or everybody's: both doors are named
     local never = why("consent", "groq")
     TestRunner:assertTrue(never:find("set to Never", 1, true) ~= nil, never)
@@ -173,7 +174,7 @@ TestRunner:test("one screen, right after Web Search, that begins with what the s
     local ids = {}
     for i = 2, #screen.items do ids[#ids + 1] = screen.items[i].id end
     TestRunner:assertEqual(table.concat(ids, " "),
-        "enable_book_tools action_sources tool_lookup_effort tool_whole_text show_book_tools_indicator tool_workflow_diagnostics")
+        "enable_book_tools action_sources text_along tool_lookup_effort tool_whole_text show_book_tools_indicator tool_workflow_diagnostics")
     -- none of them is left outside of it
     for _idx, item in ipairs(parent.items) do
         for _j, id in ipairs(ids) do TestRunner:assertTrue(item.id ~= id, id .. " stands on its own") end

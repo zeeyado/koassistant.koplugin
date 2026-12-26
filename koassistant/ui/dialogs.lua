@@ -1051,7 +1051,7 @@ local DISPATCH_TRANSIENTS = {
         "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
         "_session_quick_answer", "_chat_view_mode", "_session_reasoning", "_session_model",
         "_session_book_info", "_session_language", "_run_variant", "_start_in_background",
-        "_picture_model", "_answering_now", "_tools_active",
+        "_picture_model", "_answering_now", "_tools_active", "_text_along",
     },
     later = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
@@ -1078,7 +1078,7 @@ local WINDOW_STATE = {
     "_highlight_context_active", "_attachments_active",
     "_session_quick_answer", "_session_reasoning", "_session_model",
     "_session_web_touched", "_session_tools_touched",
-    "_session_book_info", "_session_language", "_tools_active",
+    "_session_book_info", "_session_language", "_tools_active", "_text_along",
 }
 local function putWindowState(features, from_window)
     if type(features) ~= "table" or type(from_window) ~= "table" then return end
@@ -1355,14 +1355,7 @@ end
 --- @param ui table|nil
 --- @return boolean
 local function opensSourcePicker(action, features, ui)
-    if not ActionServiceModule.picksSource(action) then return false end
-    features = features or {}
-    if features.is_book_context or features.is_general_context or features.is_library_context then
-        return false
-    end
-    local open_file = ui and ui.document and ui.document.file
-    if not open_file then return false end
-    return BookSettings.highlightRunBook(features, ui) == open_file
+    return ActionServiceModule.picksSource(action) and BookSettings.passageOfOpenBook(features, ui)
 end
 
 local function createTempConfig(prompt, base_config)
@@ -4231,6 +4224,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         local skip = cf._background_request or cf._background_create or cf._ladder_build
             or cf._data_no_question or machine_run
         cf._data_no_question = nil
+        -- (nor does anything go along by itself with a run nobody is asked about, B1072)
+        if skip then cf._text_along = false end
         -- (an X-Ray entry's text is no passage, in the window of its chat:
         -- what it was made from is asked for, with Google named, B1060)
         if machine_run and require("koassistant.ui.data_access").askForEntryText(plugin, cf, {
@@ -6314,6 +6309,14 @@ if prune_book_text then
         Attachments.clear()
     end
 
+    -- A part of the text that goes along with it (B1072): what stands on the Scope button of
+    -- the window it was started from, else Send with Every Request. It joins the chat once
+    -- its size is settled (runPreSendWarnings)
+    message_data._along = require("koassistant.ui.book_part").forRun(prompt, temp_config.features, {
+        plugin = plugin, ui = ui, provider = effective_provider,
+        session = temp_config.features._spoiler_free_active,
+    })
+
     -- Store domain in history for saving with chat
     if domain_id then
         history.domain = domain_id
@@ -7726,6 +7729,23 @@ if prune_book_text then
     -- attended warning chain exactly as it always ran.
     local function runPreSendWarnings()
 
+    -- Step 0.3 (B1072): the part of the text that goes along. A very long one is asked
+    -- about, and what stands in the chat after this step is what goes
+    if message_data._along then
+        local along = message_data._along
+        message_data._along = nil
+        if require("koassistant.ui.book_part").joinRun(plugin, history, along, {
+                ui = ui, features = temp_config.features, provider = temp_config.provider,
+                model = require("koassistant.request.model_constraints").dispatchModel(temp_config),
+                smaller = _("You can pick a smaller scope on the Scope chip, or use KOReader's Hidden Flows to exclude irrelevant content."),
+                data = message_data, cancel = function()
+                    if on_complete then on_complete(nil, _("Request cancelled by user.")) end
+                end,
+            }, runPreSendWarnings) then
+            return nil  -- Early return; continuation via callback
+        end
+    end
+
     -- Step 0.4 (B917): an action that needs the reader's highlights, and every
     -- one of them lies past the reader's place: the place rule left nothing
     -- to send. Said before the request is paid for, with the way to include them.
@@ -8154,8 +8174,8 @@ end
 -- Attach chip label (attach_plan.md v1): a count, not ON/OFF — attach is a
 -- collection, not a toggle (empty shows 0/plain). Shared by the input dialog's
 -- Attach chip and the reply dialog's Attach chip.
-local function attachChipLabel(enable_emoji)
-    local count = require("koassistant.request.attachments").count()
+local function attachChipLabel(enable_emoji, more)
+    local count = require("koassistant.request.attachments").count() + (more or 0)
     if count > 0 then
         return enable_emoji and ("\u{1F4CE} " .. tostring(count))
             or T(_("Attach (%1)"), count)
@@ -8762,6 +8782,20 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             doc_settings, configuration and configuration.features)
     end
 
+    -- What goes along by itself (Send with Every Request, B1072) stands picked on the Scope
+    -- button from the start, and is worked out again whenever the window is drawn: the
+    -- Spoiler button moves its end. A pick made in the window stays.
+    if has_open_book and not configuration.features._window_chat
+            and (input_context == "book" or input_context == "highlight"
+                and BookSettings.passageOfOpenBook(configuration.features, ui_instance)) then
+        require("koassistant.ui.book_part").seed(configuration.features, {
+            plugin = plugin, ui = ui_instance, features = configuration.features,
+            provider = require("koassistant.ui.dialogs").effectiveDispatchProvider(
+                configuration.features, nil, configuration.provider),
+            protected = session_spoiler_free == true,
+        })
+    end
+
     -- (session_book_tools stays nil until the Text button is tapped: the chat then has no On
     -- or Off of its own and follows the settings, BookToolRunner.inWindow)
 
@@ -8962,6 +8996,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- builds the block from the module staging list), no big string on
             -- the flush-exposed features table
             _attachments_active = require("koassistant.request.attachments").count() > 0 or nil,
+            -- What stands on the Scope button goes along with an action on a passage
+            -- too (BookPart.ofRun); false = nothing does, whatever the settings say
+            _text_along = cf._session_scope or false,
             -- (what the chat keeps for its replies)
             _session_quick_answer = cf._session_quick_answer,
             _session_reasoning = cf._session_reasoning,
@@ -9004,8 +9041,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- (as the Text button was set: a part of the text that goes along and Quick turn it
             -- off; nil = not set here, ImageOptions.startSearch)
             local searches = session_book_tools
-            if require("koassistant.ui.book_part").goesAlong(cf)
-                    or require("koassistant.ui.dialogs").quickPresetForces("tools", cf._session_quick_answer, cf) then
+            local along = require("koassistant.ui.book_part").goesAlong(cf)
+            -- (what goes along with every request says nothing about a picture)
+            if along == "scope" and cf._session_scope.standing then along = nil end
+            if along or require("koassistant.ui.dialogs").quickPresetForces("tools", cf._session_quick_answer, cf) then
                 searches = false
             end
             require("koassistant.ui.dialogs").executeDirectAction(
@@ -10163,6 +10202,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             _model_override_active = cf._session_model } },
                     }, session_spoiler_free)
                 end
+                -- (what stands on the Scope button goes along; the page is no text of
+                -- the book's in the marks' sense)
+                indicator_opts.text_along = function(action)
+                    local pick = cf._session_scope
+                    return pick and pick.kind ~= "page" and BookSettings.passageOfOpenBook(cf, ui_instance)
+                        and not cf._xray_context_prefix and require("koassistant.ui.book_part").takes(action)
+                end
             end
         end
         -- Session chips (book_scoped_controls_plan.md §4): [Domain][Web][Tools][Scope]
@@ -10564,8 +10610,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         protected = session_spoiler_free, current = feats._session_scope,
                         none = feats.is_book_context and _("No book text (metadata only)")
                             or _("No extra book text"),
+                        -- (false = none, also where a part would go along by itself)
                         on_pick = function(part)
-                            feats._session_scope, feats._session_ctx_label_stale = part, nil
+                            feats._session_scope, feats._session_ctx_label_stale = part or false, nil
                             refreshInputDialog()
                         end,
                         on_left = on_left,
@@ -10585,8 +10632,18 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     else
                         label = enable_emoji and "\u{1F3AF} 1" or _("Scope (1)")
                     end
-                    return { text = label, opens_menu = true, callback = openScope, hold_callback = openScope,
-                        pick_text = openScope }
+                    return { text = label, opens_menu = true, callback = openScope, pick_text = openScope,
+                        -- Hold = what goes along by itself, for this book or for all; a
+                        -- pick there counts in this window too
+                        hold_callback = function()
+                            BookSettings.showChatDefault("scope", {
+                                plugin = plugin, ui = ui_instance, document_path = document_path,
+                                on_close = function(change)
+                                    if change and change.on ~= nil then feats._session_scope = nil end
+                                    refreshInputDialog()
+                                end,
+                            })
+                        end }
                 elseif highlighted_text then
                     -- Highlight facet: session override of the ambient surrounding-context
                     -- mode (the deferred surrounding_context_plan.md step-3 control).
@@ -10810,7 +10867,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     enable_emoji = enable_emoji,
                     chips_book_or_highlight = chips_book_or_highlight,
                     spoiler = session_spoiler_free,
-                    scope_list = function() return on_row.scope and on_row.scope.pick_text end,
+                    scope_list = function()
+                        return on_row.scope and on_row.scope.pick_text or on_row.hidden_scope
+                    end,
                     on_change = refreshInputDialog,
                     plugin = plugin,
                     about = function()
@@ -10819,7 +10878,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     end,
                 })
                 return {
-                    text = D.attachChipLabel(enable_emoji),
+                    -- (counting what goes along by itself where no Scope button shows it)
+                    text = D.attachChipLabel(enable_emoji, on_row.hidden_scope and 1),
                     opens_menu = true,
                     callback = menu.open,
                     hold_callback = function()
@@ -10885,17 +10945,24 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     if scope_pick and ui_instance and ui_instance.document then
                         local kind, amount = require("koassistant.ui.book_part").asked(
                             scope_pick, ui_instance, configuration.features)
-                        da_kinds[#da_kinds + 1] = kind
+                        -- (what goes along by itself is no condition: Continue without)
+                        da_kinds[#da_kinds + 1] = scope_pick.standing and { kind = kind, required = false } or kind
                         da_amounts[kind] = amount
-                    elseif ui_instance and ui_instance.document
+                    end
+                    if ui_instance and ui_instance.document
                             and not xray_context_prefix
                             and not require("koassistant.ui.book_part").goesAlong(configuration.features)
                             -- (a search in two steps begins with the message; one that is part
                             -- of the answer asks when the AI first wants to look something up)
                             and require("koassistant.tools.book_tool_runner").inWindow(configuration,
                                 ui_instance, session_book_tools, session_web_search).asks_first then
-                        da_kinds[#da_kinds + 1] = "book_text"
-                        da_amounts.book_text = _("the passages it looks up in this book")
+                        local passages = _("the passages it looks up in this book")
+                        if da_amounts.book_text then
+                            da_amounts.book_text = da_amounts.book_text .. "\n\u{2022} " .. passages
+                        else
+                            da_kinds[#da_kinds + 1] = "book_text"
+                            da_amounts.book_text = passages
+                        end
                     end
                     -- A chat about an X-Ray entry sends the entry: what its X-Ray
                     -- was built from is asked for here, where it goes out, never
@@ -10987,18 +11054,25 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                         or require("koassistant.ui.dialogs").effectiveDispatchProvider(
                                             configuration.features, nil, configuration.provider),
                                     { path = document_path, ui = ui_instance })) then
-                        UIManager:show(InfoMessage:new{
-                            text = _("The chosen scope needs book text, which is not allowed for this book. Clear the Scope chip, or allow it in Book Settings → Privacy & Data."),
-                            timeout = 5,
-                        })
-                        return
+                        -- (what goes along by itself stays behind without a word: the
+                        -- reader said so, just now or in the settings)
+                        if not scope_pick.standing then
+                            UIManager:show(InfoMessage:new{
+                                text = _("The chosen scope needs book text, which is not allowed for this book. Clear the Scope chip, or allow it in Book Settings → Privacy & Data."),
+                                timeout = 5,
+                            })
+                            return
+                        end
+                        scope_pick = nil
                     end
                     local why
-                    scope_block, why = require("koassistant.ui.book_part").read(scope_pick, {
-                        ui = ui_instance, features = configuration.features,
-                        protected = session_spoiler_free == true,
-                    })
-                    if not scope_block then
+                    if scope_pick then
+                        scope_block, why = require("koassistant.ui.book_part").read(scope_pick, {
+                            ui = ui_instance, features = configuration.features,
+                            protected = session_spoiler_free == true,
+                        })
+                    end
+                    if scope_pick and not scope_block and not scope_pick.standing then
                         local words = {
                             page = _("Couldn't extract the current page's text. Clear the Scope chip or pick another scope."),
                             beyond_position = _("The chosen section is beyond your current position (spoiler protection is on). Pick another scope."),
@@ -11008,7 +11082,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         UIManager:show(InfoMessage:new{ text = words[why], timeout = 4 })
                         return
                     end
-                    if scope_pick.spoiler_consented then
+                    if scope_pick and scope_pick.spoiler_consented then
                         -- One-shot stand-down for THIS request: the reader
                         -- explicitly included a beyond-position span, so the
                         -- live spoiler nudge steps aside once (consumed in
@@ -11063,6 +11137,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     local parts = {}
                     local scope_attached = false  -- set by the book branch's Scope-chip block
                     local passage_picture         -- the picture in place of a selection (its record)
+                    -- What goes along by itself is no part of the question: added below
+                    local along = configuration.features._session_scope_block
+                    if along and along.standing then
+                        configuration.features._session_scope_block = nil
+                    else
+                        along = nil
+                    end
 
                     -- For book-info level "full": gather reading position to append to the book
                     -- line. Respects Basic Stats; silently adds nothing when unavailable.
@@ -11391,6 +11472,11 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         end
                         -- (its text goes with the message: nothing to look up)
                         scope_attached = scope_attached or A.hasType("book_text")
+                        if along then
+                            sent_kinds[along.kind] = true
+                            scope_attached = require("koassistant.ui.book_part").putAlong(history, along)
+                                or scope_attached
+                        end
                         -- Consume-and-clear (see the action path): single-send
                         -- context, keeps the list empty for the reply Attach chip.
                         A.clear()
@@ -11477,7 +11563,12 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- part of the text goes along with has what it is to read, and
                         -- searches nothing itself (flexible_scope_plan.md §4).
                         configuration.features._tools_active = session_book_tools
-                        configuration.features._no_search_yet = scope_attached or nil
+                        -- (sent without what goes along by itself, the reader's answer a
+                        -- moment ago: the first lookup would ask for the text again)
+                        local once = configuration.features._session_scope and require("koassistant.request.privacy_gates")
+                            .onceFor(configuration.features, document_path)
+                        configuration.features._no_search_yet = scope_attached
+                            or once and once.book_text == false or nil
                     else
                         if configuration.features then
                             configuration.features._spoiler_free_active = nil
@@ -11643,6 +11734,18 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 if scope_block then
                     to_provider, to_model = require("koassistant.ui.picture_menu").target(nil, configuration, send_rv)
                 end
+                if scope_block and scope_block.standing then
+                    if not require("koassistant.ui.book_part").askLong(plugin, scope_block, {
+                            ui = ui_instance, features = configuration.features,
+                            provider = to_provider, model = to_model, changed = refreshInputDialog,
+                        }, dispatchSend, function()
+                            scope_block = nil
+                            dispatchSend()
+                        end) then
+                        dispatchSend()
+                    end
+                    return
+                end
                 if scope_block and require("koassistant.ui.book_part").askSize(plugin, scope_block, {
                         features = configuration.features, provider = to_provider, model = to_model,
                         smaller = _("You can pick a smaller scope on the Scope chip, or use KOReader's Hidden Flows to exclude irrelevant content."),
@@ -11692,7 +11795,16 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         -- gets too tight on device, revisit membership defaults in the defaults sweep
         -- (noted alternative: a gear-anchored controls menu).
         local top_chip_row = {}
-        for _idx, id in ipairs(toolbarButtons(plugin, configuration and configuration.features)) do
+        local toolbar = toolbarButtons(plugin, configuration and configuration.features)
+        -- What goes along by itself while the Scope button is off the toolbar: its list
+        -- is Attach's "Book text…" then, so that it can be seen and taken off there
+        if configuration.features._session_scope then
+            local shown = false
+            for _idx, id in ipairs(toolbar) do shown = shown or id == "scope" end
+            local hidden = not shown and chip_defs.scope()
+            on_row.hidden_scope = hidden and hidden.pick_text
+        end
+        for _idx, id in ipairs(toolbar) do
             local build = chip_defs[id]
             local button = build and build()
             -- (a chip this chat has no use for builds nothing)

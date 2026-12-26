@@ -70,9 +70,13 @@ function AnthropicRequest:build(config)
         end
     end
 
+    -- Whether anything but the system block is written to the prompt cache (see
+    -- "Automatic prompt caching" below)
+    local caches = not (config.system and (config.system.enable_caching == false or config.system.one_shot))
+
     -- Add messages (user/assistant only, no system role)
     if config.messages then
-        request_body.messages = self:filterMessages(config.messages, request_body.model)
+        request_body.messages = self:filterMessages(config.messages, request_body.model, caches)
     else
         request_body.messages = {}
     end
@@ -365,7 +369,7 @@ function AnthropicRequest:build(config)
     -- an answer that is saved as a result, B728): no later request shares its
     -- messages, and the write costs 1.25 times the input price. The system
     -- block's own breakpoint stays.
-    if not (config.system and (config.system.enable_caching == false or config.system.one_shot)) then
+    if caches then
         request_body.cache_control = { type = "ephemeral" }
     end
 
@@ -379,11 +383,42 @@ function AnthropicRequest:build(config)
     return request_body, adjustments, beta
 end
 
+-- A text of the work that goes along with every question about it (a message's `stays`,
+-- MessageHistory.wireMessages) has cache marks of its own: the next question about it, a chat
+-- of its own as often as not, begins with the same words and reads them back. (The mark at the
+-- request's end writes an entry that this conversation alone can use.) A text up to the
+-- reader's place grows at its end, so it is cut at every STAYS_STEP, at a line's end: the
+-- mark on its last whole step is the same until the next one is full, and that one's finds it
+-- by looking back over the blocks before it (twenty at most). With the system block's mark and
+-- the one at the end they are four, the most a request may have.
+local STAYS_STEP = 50000
+local function stayingBlocks(text)
+    local blocks, from = {}, 1
+    local function add(upto)
+        local part = text:sub(from, upto)
+        -- (a block of blanks alone is refused)
+        if part:find("%S") then
+            blocks[#blocks + 1] = { type = "text", text = part }
+            from = upto + 1
+        end
+    end
+    for step = STAYS_STEP, #text, STAYS_STEP do
+        local line_end = text:sub(from, step):match("^.*()\n")
+        if line_end then add(from + line_end - 1) end
+    end
+    add(#text)
+    for i = math.max(1, #blocks - 1), #blocks do
+        blocks[i].cache_control = { type = "ephemeral" }
+    end
+    return blocks
+end
+
 -- Filter messages to remove system role and empty content
 -- @param messages: Array of message objects
 -- @param model: Model ID (whether it reads a message's pictures)
+-- @param marks: whether a text that stays gets its cache marks
 -- @return table: Filtered messages
-function AnthropicRequest:filterMessages(messages, model)
+function AnthropicRequest:filterMessages(messages, model, marks)
     local filtered = {}
 
     for _, msg in ipairs(messages) do
@@ -391,7 +426,8 @@ function AnthropicRequest:filterMessages(messages, model)
         if msg.role ~= "system" and self:hasContent(msg) then
             table.insert(filtered, {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = Pictures.content(msg, "anthropic", "anthropic", model),
+                content = marks and msg.stays and stayingBlocks(msg.content)
+                    or Pictures.content(msg, "anthropic", "anthropic", model),
             })
         end
     end

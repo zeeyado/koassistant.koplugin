@@ -22412,6 +22412,8 @@ function AskGPT:_scrubContextFeatures(features)
   -- to what it brings: that chat's, on its own copy)
   features._tools_active = nil
   features._no_search_yet = nil
+  -- (and the part of the text one window's runs send along, B1072)
+  features._text_along = nil
   -- The dialog's Send book info switch is dialog-scoped (2026-10-19), and
   -- its AI response language pick (B893)
   features._session_book_info = nil

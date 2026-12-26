@@ -64,7 +64,7 @@ function GroupSettings.keys()
     local BS = bookSettings()
     return {
         BS.KEY_TYPE, BS.KEY_DOMAIN, BS.KEY_BACKGROUND, BS.KEY_SPOILER_FREE, BS.KEY_IMAGE_STYLE,
-        BS.KEY_IMAGE_LAYOUT,
+        BS.KEY_IMAGE_LAYOUT, BS.KEY_TEXT_ALONG,
         BS.KEY_XRAY_AUTO, BS.KEY_XRAY_CATEGORIES, BS.KEY_XRAY_STATUS, BS.KEY_XRAY_DEPTH,
         BS.KEY_XRAY_SPACING, BS.KEY_XRAY_CARRIED,
         -- (set before a text had a Type, and counting until one is picked)
@@ -89,6 +89,7 @@ function GroupSettings.keyLabel(key, host)
         [BS.KEY_SPOILER_FREE] = _("Spoiler protection"),
         [BS.KEY_IMAGE_STYLE] = _("Image style"),
         [BS.KEY_IMAGE_LAYOUT] = _("Image layout"),
+        [BS.KEY_TEXT_ALONG] = _("Send with every request"),
         [BS.KEY_RESEARCH] = _("Type"),
         [BS.KEY_XRAY_AUTO] = _("Automatic X-Ray"),
         [BS.KEY_XRAY_CATEGORIES] = _("New X-Ray categories"),
@@ -152,6 +153,7 @@ function GroupSettings.valueLabel(key, v, features, facade)
     if key == BS.KEY_SPOILER_FREE then return v and _("On") or _("Off") end
     if key == BS.KEY_IMAGE_STYLE then return BS.imageStyleLabel(v, features) end
     if key == BS.KEY_IMAGE_LAYOUT then return BS.imageLayoutLabel(v) end
+    if key == BS.KEY_TEXT_ALONG then return BS.textAlongLabel(v) end
     if key == BS.KEY_XRAY_AUTO then return v == "on" and _("On") or _("Off") end
     if key == BS.KEY_XRAY_CATEGORIES then
         return BS.xrayCategoriesLabel(v ~= "full" and v or nil)
@@ -684,7 +686,9 @@ function GroupSettings.show(opts)
     -- #132: one look for the pictures of a series' volumes
     row(T(_("Image style: %1"), value(BS.KEY_IMAGE_STYLE)), picker(BS.showImageStylePicker))
     row(T(_("Image layout: %1"), value(BS.KEY_IMAGE_LAYOUT)), picker(BS.showImageLayoutPicker))
-    -- What a tap on Explain in Context and its like takes of the text (B202)
+    -- The part of the text that goes along by itself (B1072), and what a tap on
+    -- Explain in Context and its like takes of it (B202)
+    row(T(_("Send with every request: %1"), value(BS.KEY_TEXT_ALONG)), picker(BS.showTextAlong))
     local KeptSource = require("koassistant.ui.kept_source")
     if plugin and plugin.action_service then
         row(KeptSource.listRowLabel(facade, plugin.action_service), picker(KeptSource.showList))

@@ -342,6 +342,39 @@ TestRunner:test("the input window's marks for the book are what its source popup
         'require("koassistant.tools.book_tool_runner").smartRetrievalAllowed(target.config, self.ui, { offer = true })')
 end)
 
+-- What goes along with an action on a passage (Send with Every Request, or what
+-- stands on the window's Scope button: B1072) is text of the book that the tap sends
+TestRunner:test("a part of the text that goes along is marked as text", function()
+    local explain = { text = "Explain", context = "highlight", prompt = "Explain {highlighted_text}" }
+    local asked
+    local function goes(answer) return function(action) asked = action; return answer end end
+    TestRunner:eq(DT(explain, IND, {}), "Explain")
+    TestRunner:eq(DT(explain, IND, { text_along = goes(true) }), "Explain 📄")
+    TestRunner:eq(asked, explain, "asked of the action itself")
+    TestRunner:eq(DT(explain, IND, { text_along = goes(false) }), "Explain")
+    TestRunner:eq(DT(explain, IND, { text_along = goes(true), usable = { book_text = false } }), "Explain",
+        "never beside a Never, and never crossed out: the action does without")
+    -- one mark for all the text there is
+    local recap = { text = "Recap", context = "book", use_book_text = true }
+    TestRunner:eq(DT(recap, IND, { text_along = goes(true) }), "Recap 📄")
+end)
+
+-- The input window hands in what its Scope button has, for the actions a run of
+-- which takes it (BookPart.takes: test_book_part.lua). The end is pinned here.
+TestRunner:test("the input window's mark for it is its Scope button's", function()
+    local info = debug.getinfo(1, "S")
+    local unit_dir = info.source:match("@?(.*)"):match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    local f = assert(io.open(plugin_dir .. "/koassistant/ui/dialogs.lua", "r"))
+    local src = f:read("*a"); f:close()
+    local block = src:match("indicator_opts%.text_along = function%(action%)(.-)\n        end")
+    assert(block, "the input window's own text_along is found")
+    TestRunner:has(block, "_session_scope")
+    TestRunner:has(block, 'require("koassistant.ui.book_part").takes(action)')
+    TestRunner:has(block, "BookSettings.passageOfOpenBook(cf, ui_instance)", "words of another book's window have none")
+end)
+
 -- ── The crossed-out marks (B920) ────────────────────────────────────────────
 -- A mark crossed out says: the action needs this and cannot have it here. Two
 -- cases, a refused tap and a web search nothing here can do; nothing else is
@@ -807,6 +840,48 @@ TestRunner:test("research, an X-Ray's shape and the source popup, as a tap in a 
     TestRunner:eq(OPTS(plugin(OPEN), features, OTHER).can_pick_source, false, "another book: no source popup")
     TestRunner:eq(OPTS(plugin(nil), features).can_pick_source, false, "no book open")
     BOOKS = {}
+end)
+
+TestRunner:test("Send with Every Request in the menus: on the actions about a passage, in the book it is set for", function()
+    local explain = { text = "Explain", context = "highlight", prompt = "Explain {highlighted_text}" }
+    local overview = { text = "Overview", context = "book", prompt = "On {title}" }
+    local searching = { text = "In Context", context = "highlight", use_book_text = true, source_selection = true }
+    local word = { text = "Define", context = "highlight", dictionary_action = true, prompt = "Define {highlighted_text}" }
+    local function open(value)
+        local p = plugin(OPEN)
+        p.ui.document.info = { number_of_pages = 100 }
+        p.ui.document.getXPointer = function() return "xp" end
+        p.ui.document.getPageFromXPointer = function() return 40 end
+        p.ui.document.getCurrentPage = function() return 40 end
+        p.ui.view = { view_mode = "page", state = { page = 40 } }
+        p.ui.doc_settings = value and { readSetting = function(_self, key)
+            return key == "koassistant_book_text_along" and value or nil
+        end } or nil
+        return p
+    end
+    local function has_it(o, action) return o.text_along and o.text_along(action) == true end
+    local o = OPTS(open(), on())
+    TestRunner:eq(has_it(o, explain), false, "as shipped: nothing goes along")
+    local features = on({ text_along = "to_position" })
+    o = OPTS(open(), features)
+    TestRunner:eq(has_it(o, explain), true)
+    TestRunner:eq(DT(explain, features, o), "Explain 📄")
+    TestRunner:eq(has_it(o, overview), false, "an action on the book itself takes none")
+    TestRunner:eq(has_it(o, searching), false, "one with a source of its own takes that")
+    TestRunner:eq(has_it(o, word), false, "a word's lookup takes none")
+    -- a book's own value over the one for all books
+    TestRunner:eq(has_it(OPTS(open("none"), features), explain), false)
+    TestRunner:eq(has_it(OPTS(open("to_position"), on()), explain), true)
+    TestRunner:eq(has_it(OPTS(open("to_position"), on({ enable_book_text_extraction = "never" })), explain), false,
+        "the text on Never")
+    -- another book's buttons, and no book open
+    TestRunner:eq(has_it(OPTS(open(), features, OTHER), explain), false)
+    TestRunner:eq(has_it(OPTS(plugin(nil), features), explain), false)
+    -- a list of actions with no book open: as in one, by the setting for all books
+    local LIST = ActionService.listIndicatorOpts
+    TestRunner:eq(has_it(LIST(plugin(nil), features), explain), true)
+    TestRunner:eq(has_it(LIST(plugin(nil), on()), explain), false)
+    TestRunner:eq(has_it(LIST(plugin(nil), features), overview), false)
 end)
 
 -- A list that names actions and runs none (Manage Actions, a menu's editor, a

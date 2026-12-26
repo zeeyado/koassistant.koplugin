@@ -154,6 +154,39 @@ do
         "openai Responses wire sends prompt_cache_key too, url " .. tostring(resp.url))
     TestRunner.assert(OA:buildRequestBody(MESSAGES, cfg("openai", { model = "gpt-4o-mini" })).body.prompt_cache_key == nil,
         "openai sends no prompt_cache_key without a conversation")
+
+    -- A text of the book that goes along with every question about it (B1072): the key is
+    -- the text's, the same for the next question, which is a chat of its own
+    local function asking(question)
+        local h = MessageHistory:new()
+        h:addUserMessage("[User Question]\n" .. question, true)
+        h:addUnsavedText("[a line]", "This chapter:\nIt was raining, and the lamp was lit.")
+        return MessageHistory.wireMessages(h:getMessages()), h.conversation_id
+    end
+    local one, one_id = asking("who is she")
+    local two, two_id = asking("and him")
+    for _idx, extra in ipairs({ { model = "gpt-4o-mini" }, { model = "gpt-5.5", enable_web_search = true } }) do
+        local function key(messages, id)
+            local c = cfg("openai", extra)
+            c.conversation_id = id
+            return OA:buildRequestBody(messages, c).body.prompt_cache_key
+        end
+        local first = key(one, one_id)
+        TestRunner.assert(first == MessageHistory.textKey(one) and first ~= nil,
+            extra.model .. ": the text's own key, got " .. tostring(first))
+        TestRunner.assert(key(two, two_id) == first, extra.model .. ": the same for another chat about it")
+        TestRunner.assert(key(one, nil) == nil, extra.model .. ": none without a conversation")
+        TestRunner.assert(#first <= 64, "OpenAI takes 64 characters at most")
+    end
+    -- nobody else is told of it
+    for _idx, name in ipairs({ "openrouter", "deepseek", "groq" }) do
+        local body = require(name):buildRequestBody(one, cfg(name, { conversation_id = one_id })).body
+        TestRunner.assert(body.prompt_cache_key == nil and (body.session_id == nil or body.session_id == one_id),
+            name .. ": as before")
+        for _j, message in ipairs(body.messages) do
+            TestRunner.assert(message.stays == nil and message.is_context == nil, name .. ": no mark of ours in a message")
+        end
+    end
 end
 
 -- 7. Hosts that documented no use for it get nothing (deliberate, maintainer 2026-09-04)

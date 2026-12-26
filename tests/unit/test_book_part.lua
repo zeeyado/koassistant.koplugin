@@ -70,7 +70,7 @@ TestRunner:test("each pick by what it is", function()
     TestRunner:assertEqual(words({ kind = "to_position" }), "book_text: text from this book, up to your position (40%)")
     TestRunner:assertEqual(words({ kind = "section", title = "Two" }), 'book_text: the text of "Two" from this book')
     TestRunner:assertEqual(words({ kind = "range", title = "One – Two" }), 'book_text: the text of "One – Two" from this book')
-    TestRunner:assertEqual(words({ kind = "from_section", title = "Two" }), "book_text: text from this book, the scope you picked")
+    TestRunner:assertEqual(words({ kind = "from_section", title = "Two" }), 'book_text: the text of "Two" from this book, up to your position')
     TestRunner:assertEqual(words({ kind = "section" }), "book_text: text from this book, the scope you picked", "a heading without words")
     progress = nil
     TestRunner:assertEqual(words({ kind = "to_position" }), "book_text: text from this book, up to your reading position")
@@ -284,7 +284,7 @@ TestRunner:test("its rows, the pick that stands marked, and what each pick is", 
     TestRunner:assertEqual(table.concat(rows, " | "), "○ NONE | ○ Current page | ○ Full document"
         .. " | ○ Up to current position (40%) | ● Current chapter | ○ Current chapter (to current position)"
         .. " | ○ From section… (to current position) | ○ Pick section range… | ○ Choose section… | Close")
-    TestRunner:assertEqual(top(), "Text to include with your message")
+    TestRunner:assertEqual(top(), "Text to send along")
     rec:tap("○ Full document")
     TestRunner:assertEqual(picks[1].kind, "full")
     TestRunner:assertEqual(picks[1].spoiler_consented, nil)
@@ -617,6 +617,330 @@ TestRunner:test("an answered reply keeps what went with it, and so does a chat w
     TestRunner:assertEqual(#history:getMessages(), 5)
     TestRunner:assertEqual(Attachments.count(), 0)
     Attachments.takeBack(nil)
+end)
+
+print("\n  [Going along by itself: Send with Every Request]")
+
+local Actions = require("koassistant.prompts.actions")
+local ON = { enable_book_text_extraction = true }
+local function with(more)
+    local f = {}
+    for k, v in pairs(ON) do f[k] = v end
+    for k, v in pairs(more or {}) do f[k] = v end
+    return f
+end
+local function pickWords(pick)
+    if not pick then return tostring(pick) end
+    return table.concat({ pick.kind, tostring(pick.start_page or ""), tostring(pick.end_page or ""), pick.standing or "by hand" }, " ")
+end
+
+TestRunner:test("what each value sends here and now, by the reader's place", finding(function()
+    local function stands(value, protected, features)
+        local o = window()
+        rec:restore()
+        return pickWords(BookPart.standing({ plugin = o.plugin, ui = ui, provider = "openai", protected = protected,
+            features = with(features or { text_along = value }) }))
+    end
+    TestRunner:assertEqual(stands(nil), "nil", "as shipped: nothing")
+    TestRunner:assertEqual(stands("none"), "nil")
+    TestRunner:assertEqual(stands("full", false), "full   full")
+    TestRunner:assertEqual(stands("full", true), "to_position   full", "protected: up to their place")
+    TestRunner:assertEqual(stands("to_position", false), "to_position   to_position")
+    TestRunner:assertEqual(stands("chapter", false), "section 31 60 chapter")
+    TestRunner:assertEqual(stands("chapter", true), "from_section 31  chapter")
+    TestRunner:assertEqual(stands(nil, false, { text_along = "full", enable_book_text_extraction = "never" }), "nil",
+        "the text on Never")
+    TestRunner:assertEqual(stands(nil, false, { text_along = "full", enable_book_text_extraction = false }), "full   full",
+        "on Ask it stands: the send asks")
+    -- the first page, a text without chapters, a book read to its end
+    local o = window()
+    rec:restore()
+    at_page = 1
+    local function here(value, protected)
+        return pickWords(BookPart.standing({ plugin = o.plugin, ui = ui, provider = "openai", protected = protected,
+            features = with({ text_along = value }) }))
+    end
+    TestRunner:assertEqual(here("to_position", true), "nil", "nothing read yet")
+    TestRunner:assertEqual(here("full", true), "nil")
+    at_page = 40
+    o.plugin._currentChapterInfo = function() return nil end
+    TestRunner:assertEqual(here("chapter", false), "nil", "no chapter here")
+    progress = { formatted = "100%", decimal = 1 }
+    TestRunner:assertEqual(here("full", true), "full   full", "a book read to its end has no unread part")
+end))
+
+TestRunner:test("the Scope button: filled as the window opens and with each change of protection; a pick there stays", finding(function()
+    local o = window()
+    rec:restore()
+    local f = with({ text_along = "full" })
+    local function draw(protected)
+        BookPart.seed(f, { plugin = o.plugin, ui = ui, features = f, provider = "openai", protected = protected })
+        return pickWords(f._session_scope)
+    end
+    TestRunner:assertEqual(draw(true), "to_position   full")
+    TestRunner:assertEqual(draw(false), "full   full", "the Spoiler button was turned off")
+    f._session_scope = { kind = "page" }
+    TestRunner:assertEqual(draw(false), "page   by hand")
+    f._session_scope = false
+    TestRunner:assertEqual(draw(false), "false", "none, by hand")
+    f._session_scope, f.text_along = nil, nil
+    TestRunner:assertEqual(draw(false), "nil")
+end))
+
+TestRunner:test("in the list it is the marked row, which changes nothing; another row is a pick for this chat", finding(function()
+    show({ current = { kind = "to_position", standing = "full" } })
+    TestRunner:assertEqual(top(), "Text to send along\nPicked by Send with Every Request. A pick here is for this chat.")
+    rec:tap("● Up to current position (40%)")
+    TestRunner:assertEqual(#picks .. " " .. left, "0 1", "nothing is made of it")
+    rec:restore()
+    show({ current = { kind = "to_position", standing = "full" } })
+    rec:tap("○ NONE")
+    TestRunner:assertEqual(picks[1], "none")
+    rec:restore()
+    show({ current = { kind = "to_position" } })
+    TestRunner:assertEqual(top(), "Text to send along")
+end))
+
+TestRunner:test("which actions send it: the ones on a passage that take no text of their own", function()
+    local takes = {}
+    for id, action in pairs(Actions.highlight) do
+        if BookPart.takes(action) then takes[#takes + 1] = id end
+    end
+    table.sort(takes)
+    TestRunner:assertEqual(table.concat(takes, " "), "connect connect_with_notes counterpoint current_context elaborate"
+        .. " eli5 explain fact_check grammar quick_explain simplify summarize wiki")
+    TestRunner:assertEqual(BookPart.takes(Actions.special.explain_figure), true, "and the one on a picture of the page")
+    TestRunner:assertEqual(BookPart.takes(Actions.special.read_as_text), false)
+    TestRunner:assertEqual(BookPart.takes(Actions.special.translate), false)
+    TestRunner:assertEqual(BookPart.takes(Actions.special.quick_define), false)
+    TestRunner:assertEqual(BookPart.takes(nil), false)
+    TestRunner:assertEqual(BookPart.takes({ id = "x", local_handler = "y" }), false)
+    TestRunner:assertEqual(BookPart.takes({ id = "x", prompt = "p", use_surrounding_context = false }), false,
+        "one set to take nothing around its passage")
+end)
+
+local EXPLAIN = Actions.highlight.explain
+-- A run on a passage of the open book, from the highlight menu unless `more` says otherwise
+local function run(more, action, opts)
+    local o = window()
+    rec:restore()
+    local features = with({ text_along = "to_position" })
+    for k, v in pairs(more or {}) do features[k] = v end
+    local spec = { plugin = o.plugin, ui = ui, provider = "openai" }
+    for k, v in pairs(opts or {}) do spec[k] = v end
+    return features, spec, action or EXPLAIN
+end
+
+TestRunner:test("what a run sends: the window's pick, else the setting; nothing for a run that is about no passage of the book", finding(function()
+    local function of(more, action)
+        local features, spec, act = run(more, action)
+        return pickWords((BookPart.ofRun(act, features, spec)))
+    end
+    TestRunner:assertEqual(of(), "to_position   to_position")
+    TestRunner:assertEqual(of({ _text_along = { kind = "section", start_page = 5, end_page = 9 } }), "section 5 9 by hand")
+    TestRunner:assertEqual(of({ _text_along = false }), "nil", "none in that window, or a run nobody started by hand")
+    TestRunner:assertEqual(of({ is_book_context = true }), "nil", "an action on the book itself")
+    TestRunner:assertEqual(of({ is_general_context = true }), "nil")
+    TestRunner:assertEqual(of({ _xray_context_prefix = "an entry" }), "nil", "a chat about an X-Ray entry")
+    TestRunner:assertEqual(of({ _non_document_selection = true }), "nil", "words of a window")
+    TestRunner:assertEqual(of({ _xray_entry_book = "/b/another.epub" }), "nil", "words of another book")
+    TestRunner:assertEqual(of(nil, Actions.highlight.explain_in_context), "nil", "it has a source of its own")
+    TestRunner:assertEqual(of({ text_along = "none" }), "nil")
+end))
+
+TestRunner:test("read for a run: with the reader's yes alone, and labelled without their place", finding(function()
+    local features, spec, action = run({ _text_along = nil })
+    local block = BookPart.forRun(action, features, spec)
+    TestRunner:assertEqual(block.label, "Text from the beginning to the reader's current position:",
+        "the start of the request is the same for the next question")
+    TestRunner:assertEqual(block.standing, "to_position")
+    features, spec, action = run({ enable_book_text_extraction = false })
+    TestRunner:assertEqual(BookPart.forRun(action, features, spec), nil, "on Ask, and not allowed for this run")
+    features, spec, action = run({ enable_book_text_extraction = false, _data_once = { book = "/b/one.epub", kinds = { book_text = true } } })
+    TestRunner:assertEqual(BookPart.forRun(action, features, spec).text, "the words", "allowed once")
+    features, spec, action = run({ _data_once = { book = "/b/one.epub", kinds = { book_text = false } } })
+    TestRunner:assertEqual(BookPart.forRun(action, features, spec), nil, "Continue without")
+    -- a pick of the window's: used once, and one that cannot be read says so
+    features, spec, action = run({ _text_along = { kind = "to_position" } })
+    block = BookPart.forRun(action, features, spec)
+    TestRunner:assertEqual(block.label, "Text from the beginning to the reader's current position (40%):")
+    TestRunner:assertEqual(features._text_along, nil)
+    features, spec, action = run({ _text_along = { kind = "page" } })
+    answer = { text = "" }
+    rec = Recorder.install()
+    TestRunner:assertEqual(BookPart.forRun(action, features, spec), nil)
+    TestRunner:assertEqual(top(), "The part of the text you picked could not be read. Sent without it.")
+    rec:restore()
+    features, spec, action = run()
+    answer = { text = "" }
+    rec = Recorder.install()
+    TestRunner:assertEqual(BookPart.forRun(action, features, spec), nil)
+    TestRunner:assertEqual(#rec.stack, 0, "what goes along by itself stays behind without a word")
+end))
+
+-- The question before a run's request (DataAccess.askForDispatch), the part of the text in it
+local function question(more, action, act, pictures)
+    local features, spec
+    features, spec, action = run(more, action)
+    local r = Recorder.install()
+    local ran = 0
+    local asked_it = require("koassistant.ui.data_access").askForDispatch(spec.plugin, action, features, ui,
+        { provider = "openai", features = features }, function() ran = ran + 1 end, pictures)
+    local dialog = r.stack[#r.stack]
+    local title, buttons = dialog and (dialog.title or dialog.text) or "", table.concat(r:texts(), " | ")
+    if act then act(r) end
+    r:restore()
+    return { asked = asked_it, ran = ran, title = title, buttons = buttons, features = features }
+end
+local function lines(title)
+    local out = {}
+    for line in title:gmatch("\u{2022} ([^\n]+)") do out[#out + 1] = line end
+    return table.concat(out, " / ")
+end
+
+TestRunner:test("the question names it: what goes along by itself can be left out, what was picked cannot", finding(function()
+    local ASK = { enable_book_text_extraction = false }
+    local q = question(ASK)
+    TestRunner:assertEqual(q.asked, true)
+    TestRunner:assertEqual(lines(q.title), "text from this book, up to your position (40%)", q.title)
+    TestRunner:assertTrue(q.buttons:find("Allow once", 1, true) ~= nil, q.buttons)
+    TestRunner:assertTrue(q.buttons:find("Continue without", 1, true) ~= nil, "the action can do without: " .. q.buttons)
+    q = question(ASK, nil, function(r) r:tap("Continue without") end)
+    TestRunner:assertEqual(q.ran, 1)
+    TestRunner:assertEqual(q.features._data_once.kinds.book_text, false, "and that run sends none")
+    q = question(ASK, nil, function(r) r:tap("Allow once") end)
+    TestRunner:assertEqual(q.ran, 1)
+    TestRunner:assertEqual(q.features._data_once.kinds.book_text, true)
+    -- picked by hand in the window it was started from
+    q = question({ enable_book_text_extraction = false, _text_along = { kind = "section", title = "Two", start_page = 31, end_page = 60 } })
+    TestRunner:assertEqual(lines(q.title), "the text of \"Two\" from this book", q.title)
+    TestRunner:assertEqual(q.buttons:find("Continue without", 1, true), nil, q.buttons)
+    -- the current page is the text around what you tap
+    q = question({ nearby_text_sharing = "ask", _text_along = { kind = "page" } })
+    TestRunner:assertTrue(lines(q.title):find("the text of your current page", 1, true) ~= nil, q.title)
+end))
+
+TestRunner:test("nothing to ask: allowed, nothing goes along, or the setting's text on Never", finding(function()
+    for name, more in pairs({
+        allowed = {},
+        none = { enable_book_text_extraction = false, text_along = "none" },
+        ["none in the window"] = { enable_book_text_extraction = false, _text_along = false },
+        never = { enable_book_text_extraction = "never" },
+    }) do
+        local q = question(more)
+        TestRunner:assertEqual(q.asked, false, name .. ": " .. q.title)
+    end
+    -- a part picked by hand while the text is on Never: refused, not left out in silence
+    local q = question({ enable_book_text_extraction = "never", _text_along = { kind = "to_position" } })
+    TestRunner:assertEqual(q.asked, true)
+    TestRunner:assertEqual(q.ran, 0)
+    TestRunner:assertTrue(q.title:find("Never", 1, true) ~= nil, q.title)
+end))
+
+-- (beside something attached that was made of the same kind, and through the real
+-- dispatch: test_attach_asks.lua)
+
+-- The question before a very long text that goes along
+local function longQuestion(text, opts, document)
+    local r = Recorder.install()
+    local did = {}
+    local spec = { ui = { document = document or {} }, features = {}, provider = "openai", model = "unknown-model",
+        cancel = function() did[#did + 1] = "cancel" end }
+    for k, v in pairs(opts or {}) do spec[k] = v end
+    local up = BookPart.askLong({}, { text = text, standing = "full" }, spec,
+        function() did[#did + 1] = "with" end, function() did[#did + 1] = "without" end)
+    local dialog = r.stack[#r.stack]
+    return { up = up, title = dialog and dialog.title or "", rows = table.concat(r:texts(), " | "),
+        tap = function(words) r:tap(words) end, outside = function() r:tapOutside() end,
+        did = function() return table.concat(did, " ") end, over = function() r:restore() end }
+end
+
+TestRunner:test("a very long text that goes along is asked about once while the document is open", function()
+    local LONG = string.rep("x", 500001)
+    local q = longQuestion("short")
+    q.over()
+    TestRunner:assertEqual(q.up, false)
+    local document = {}
+    q = longQuestion(LONG, nil, document)
+    TestRunner:assertEqual(q.rows, "Cancel | Change what goes along… | Send without it | Send")
+    TestRunner:assertEqual(q.title, "Send with Every Request adds ~500K characters (~125K-250K tokens) of this text to each request.")
+    q.tap("Send without it")
+    q.over()
+    TestRunner:assertEqual(q.did(), "without")
+    q = longQuestion(LONG, nil, document)
+    TestRunner:assertEqual(q.up, true, "that was no yes")
+    q.outside()
+    q.over()
+    TestRunner:assertEqual(q.did(), "cancel")
+    q = longQuestion(LONG, nil, document)
+    q.tap("Send")
+    q.over()
+    TestRunner:assertEqual(q.did(), "with")
+    q = longQuestion(LONG, nil, document)
+    q.over()
+    TestRunner:assertEqual(q.up, false, "a yes holds for this text")
+    q = longQuestion(LONG)
+    q.over()
+    TestRunner:assertEqual(q.up, true, "for no other")
+    q = longQuestion(LONG, { features = { suppress_large_extraction_warning = true } })
+    q.over()
+    TestRunner:assertEqual(q.up, false)
+    -- more than the model takes: each time
+    local ModelConstraints = require("koassistant.request.model_constraints")
+    local checkContextWindow = ModelConstraints.checkContextWindow
+    ModelConstraints.checkContextWindow = function(_provider, _model, chars) return chars > 50000, 8000 end
+    for _i = 1, 2 do
+        q = longQuestion(string.rep("x", 60000), { model = "small" }, document)
+        TestRunner:assertEqual(q.up, true)
+        TestRunner:assertTrue(q.title:find("exceeds the current model's context window (small: ~8K tokens)", 1, true) ~= nil, q.title)
+        q.tap("Send")
+        q.over()
+    end
+    ModelConstraints.checkContextWindow = checkContextWindow
+end)
+
+TestRunner:test("in the chat: first in what is sent, a line of it in what is saved; what was picked by hand is kept", function()
+    local function chat()
+        local h = MessageHistory:new(nil, nil)
+        h:addUserMessage("[Context]\n[User Question]\nWho is she?", true)
+        return h
+    end
+    local h = chat()
+    local all = BookPart.putAlong(h, { label = "The whole text of the work:", text = "the words", kind = "book_text", standing = "full" })
+    TestRunner:assertEqual(all, true, "nothing is left to look up")
+    TestRunner:assertEqual(h:getMessages()[2].content, "[Sent along, not kept with the saved chat: The whole text of the work]")
+    TestRunner:assertEqual(MessageHistory.wireMessages(h:getMessages())[1].content, "The whole text of the work:\nthe words")
+    TestRunner:assertEqual(BookPart.putAlong(chat(), { label = "L:", text = "t", standing = "chapter" }), false,
+        "the rest of the book can be looked up")
+    -- a run's: the kind it is goes on the record
+    local data, went = { _attached_kinds = { "notebook" } }, 0
+    local function join(history, block)
+        return BookPart.joinRun({}, history, block, { ui = { document = {} }, features = {}, provider = "openai",
+            model = "unknown-model", data = data }, function() went = went + 1 end)
+    end
+    h = chat()
+    TestRunner:assertEqual(join(h, { label = "L:", text = "t", kind = "book_text", standing = "to_position" }), false)
+    TestRunner:assertEqual(went, 0, "no question: the caller goes on")
+    TestRunner:assertEqual(#h:getMessages() .. " " .. table.concat(data._attached_kinds, ","), "2 book_text,notebook")
+    h = chat()
+    join(h, { label = "Text of the section \"Two\":", text = "by hand", kind = "book_text" })
+    TestRunner:assertEqual(h:getMessages()[2].content, "Text of the section \"Two\":\nby hand")
+    -- (one a limit of the reader's cut is asked about first, as at the window's own Send)
+    h, went = chat(), 0
+    local r = Recorder.install()
+    TestRunner:assertEqual(join(h, { label = "L:", text = "by hand", kind = "book_text", cut = "ONLY A PART", cut_from = 1, cut_to = 2 }), true)
+    TestRunner:assertEqual(#h:getMessages(), 1)
+    r:tap("Send this part")
+    r:restore()
+    TestRunner:assertEqual(#h:getMessages() .. " " .. went .. " " .. h.book_text_coverage_end, "2 1 2", "in the chat, and the send goes on")
+end)
+
+TestRunner:test("the search of the text: off beside it, but on beside the chapter that goes along by itself", function()
+    Attachments.clear()
+    TestRunner:assertEqual(BookPart.goesAlong({ _session_scope = { kind = "to_position", standing = "full" } }), "scope")
+    TestRunner:assertEqual(BookPart.goesAlong({ _session_scope = { kind = "section", standing = "chapter" } }), nil)
+    TestRunner:assertEqual(BookPart.goesAlong({ _session_scope = { kind = "section" } }), "scope", "a chapter picked by hand")
+    TestRunner:assertEqual(BookPart.goesAlong({ _session_scope = false }), nil)
 end)
 
 package.loaded["koassistant.request.context_extractor"] = kept

@@ -1075,6 +1075,36 @@ function BookSettings.resolveToolWholeText(doc_settings, features)
     return true
 end
 
+-- The part of a text that goes along by itself with every request about it (B1072):
+-- "none" | "chapter" | "to_position" | "full" | nil = follow.
+BookSettings.KEY_TEXT_ALONG = "koassistant_book_text_along"
+local TEXT_ALONG = { "none", "chapter", "to_position", "full" }
+
+--- Send with Every Request, as the reader's settings have it for a book: its own
+--- value (its group's or folder's with it) > features.text_along > "none". What
+--- goes along of it here and now is BookPart.standing's to say.
+--- @return "none" | "chapter" | "to_position" | "full"
+function BookSettings.resolveTextAlong(doc_settings, features)
+    doc_settings = BookStore.wrap(doc_settings)
+    local per_book = doc_settings and doc_settings:readSetting(BookSettings.KEY_TEXT_ALONG)
+    local global = features and features.text_along
+    for _idx, v in ipairs(TEXT_ALONG) do
+        if per_book == v then return v end
+    end
+    for _idx, v in ipairs(TEXT_ALONG) do
+        if global == v then return v end
+    end
+    return "none"
+end
+
+--- (the words of the list the part is picked in: koassistant/ui/book_part.lua)
+function BookSettings.textAlongLabel(v)
+    if v == "chapter" then return _("Current chapter")
+    elseif v == "to_position" then return _("Up to current position")
+    elseif v == "full" then return _("Full document") end
+    return _("Nothing")
+end
+
 --- Translated labels for the effort values (shared by the chip-hold rows + the picker).
 function BookSettings.toolEffortLabel(v)
     if v == "quick" then return _("Quick")
@@ -1263,6 +1293,18 @@ function BookSettings.highlightRunBook(features, ui)
     if named == false then return nil end
     if type(named) == "string" and named ~= "" then return named end
     return ui and ui.document and ui.document.file or nil
+end
+
+--- Whether a run is about a passage (or words) that the open book's own text can go
+--- with: not one on a book itself, on the library or on nothing, and not words of
+--- another book's window or of one of no book.
+function BookSettings.passageOfOpenBook(features, ui)
+    features = features or {}
+    if features.is_book_context or features.is_general_context or features.is_library_context then
+        return false
+    end
+    local open_file = ui and ui.document and ui.document.file
+    return open_file ~= nil and BookSettings.highlightRunBook(features, ui) == open_file
 end
 
 --- THE book a request's per-book values are read from (its response language,
@@ -1627,6 +1669,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_TOOL_EFFORT,
     BookSettings.KEY_WEB_EFFORT,
     BookSettings.KEY_TOOL_WHOLE_TEXT,
+    BookSettings.KEY_TEXT_ALONG,
     BookSettings.KEY_HIGHLIGHTS_SHARING,
     BookSettings.KEY_ANNOTATIONS_SHARING,
     BookSettings.KEY_NOTEBOOK_SHARING,
@@ -2998,6 +3041,52 @@ function BookSettings.showToolsPosture(opts)
     BookSettings.showLayeredPicker(BookSettings.textSearchSpec(), opts)
 end
 
+--- Send with Every Request as a two-layer setting (B1072). Book: Follow global /
+--- a part of the text (KEY_TEXT_ALONG). Global: features.text_along.
+function BookSettings.textAlongSpec()
+    local options = {}
+    for _idx, v in ipairs(TEXT_ALONG) do
+        options[#options + 1] = { value = v, label = BookSettings.textAlongLabel(v) }
+    end
+    return {
+        title = _("Send with Every Request"),
+        about = _("This part of the text goes along with every message and every action on a passage. Not with the dictionary, Translate, or actions that pick their own source (Explain in Context)."),
+        -- What the open text makes of the pick (a group's or a folder's value is
+        -- many texts')
+        note = function(ctx)
+            local ui = ctx.ui
+            if ctx.scope or not (ctx.doc_settings and ui and ui.document)
+                    or ctx.document_path and ctx.document_path ~= ui.document.file then
+                return nil
+            end
+            local value = BookSettings.resolveTextAlong(ctx.doc_settings, ctx.features)
+            if value == "chapter" and #require("koassistant.request.context_extractor").contents(ui) == 0 then
+                return _("This text has no table of contents: there is no chapter to send.")
+            end
+            if (value == "chapter" or value == "full")
+                    and BookSettings.resolveSpoilerPosture(ctx.doc_settings, ctx.features).protected then
+                if value == "chapter" then
+                    return _("Spoiler protection is on: the chapter goes along only up to your position.")
+                end
+                return _("Spoiler protection is on: the text goes along only up to your position.")
+            end
+        end,
+        settings = "text_search_submenu",
+        key = BookSettings.KEY_TEXT_ALONG,
+        field = "text_along",
+        global = function(f) return BookSettings.resolveTextAlong(nil, f) end,
+        value_label = BookSettings.textAlongLabel,
+        options = options,
+    }
+end
+
+--- The Send with Every Request picker (For this book ↔ Global): the long press of
+-- the toolbar's Scope button, and a row of a book's, a group's and a folder's settings.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showTextAlong(opts)
+    BookSettings.showLayeredPicker(BookSettings.textAlongSpec(), opts)
+end
+
 --- Web search as a two-layer setting. Book: Follow global / On / Off
 --- (KEY_WEB_SEARCH). Global: On / Off (features.enable_web_search).
 function BookSettings.webSearchSpec()
@@ -3288,7 +3377,7 @@ function BookSettings.bookSpecs()
     }
 end
 
--- The four defaults a chat starts with, by its button: the picker, the default
+-- The defaults a chat starts with, by its button: the picker, the default
 -- for a book, and the settings beside it that a chat keeps a copy of
 local CHAT_DEFAULTS = {
     web = {
@@ -3328,13 +3417,18 @@ local CHAT_DEFAULTS = {
         on = function(ds, f) return BookSettings.resolveSpoilerFree(ds, f) end,
         dials = function() return {} end,
     },
+    scope = {
+        show = "showTextAlong",
+        on = function(ds, f) return BookSettings.resolveTextAlong(ds, f) end,
+        dials = function() return {} end,
+    },
 }
 
---- The long press of a chat's own button (Web, Text, Quick, Spoiler), in the
+--- The long press of a chat's own button (Web, Text, Quick, Spoiler, Scope), in the
 --- input window and in the Reply box: the picker of its default, and what
 --- comes of it for the chat the reader is in (B964). A look changes nothing;
 --- neither does a default picked for all books while this one has its own.
--- @param kind string "web" | "text" | "quick" | "spoiler"
+-- @param kind string "web" | "text" | "quick" | "spoiler" | "scope"
 -- @param opts table: the picker's own (plugin, ui, document_path,
 --   preset_settings), and:
 --     provider: who answers this chat (web: Perplexity searches as shipped)
@@ -3363,7 +3457,8 @@ function BookSettings.showChatDefault(kind, opts)
         for k in pairs(now) do changed[k] = was[k] ~= now[k] or nil end
         -- (a pick that names another value than the one that holds here was
         -- made for all books, and this one has its own)
-        local meant = on ~= was_on or (picked and (type(value) ~= "boolean" or value == on))
+        local follows = value == nil or type(value) == "table"
+        local meant = on ~= was_on or (picked and (follows or value == on))
         local change
         if meant or next(changed) then
             change = {
@@ -3521,7 +3616,10 @@ function BookSettings.showHighlightContext(opts)
             return contextAmountExtra(ctx, BookSettings.showHighlightContext, value, selected)
         end,
         bottom_rows = function(ctx)
-            return contextGlobalRows(ctx, BookSettings.showHighlightContext)
+            local rows = contextGlobalRows(ctx, BookSettings.showHighlightContext)
+            -- (beside a passage the part of the text is picked behind this button too)
+            rows[#rows + 1] = specRow(ctx, _("Send with Every Request"), BookSettings.textAlongSpec())
+            return rows
         end,
     }, opts)
 end
@@ -4883,7 +4981,7 @@ function BookSettings.show(opts)
         BookSettings.KEY_QUICK_ANSWER,
         BookSettings.KEY_HIGHLIGHT_CONTEXT, BookSettings.KEY_DICTIONARY_CONTEXT,
         BookSettings.KEY_TOOL_EFFORT, BookSettings.KEY_WEB_EFFORT,
-        BookSettings.KEY_TOOL_WHOLE_TEXT,
+        BookSettings.KEY_TOOL_WHOLE_TEXT, BookSettings.KEY_TEXT_ALONG,
     })), BookSettings.showChatBehaviorConfig))
     addButton(subScreenRow(_("Privacy & Data"), groupCount({
         BookSettings.KEY_HIGHLIGHTS_SHARING, BookSettings.KEY_ANNOTATIONS_SHARING,
@@ -5040,7 +5138,11 @@ function BookSettings.showChatBehaviorConfig(opts)
                 features.dictionary_context_mode or "sentence")),
             callback = function() sharedPicker(BookSettings.showDictionaryContext) end }},
     }
-    -- What a tap on Explain in Context and its like takes of the text (B202)
+    -- The part of the text that goes along by itself (B1072), and what a tap on
+    -- Explain in Context and its like takes of it (B202)
+    table.insert(buttons, {{ text = T(_("Send with every request: %1"),
+            BookSettings.specValue(BookSettings.textAlongSpec(), doc_settings, features, true)),
+        callback = function() sharedPicker(BookSettings.showTextAlong) end }})
     local KeptSource = require("koassistant.ui.kept_source")
     if plugin and plugin.action_service then
         table.insert(buttons, {{ text = KeptSource.listRowLabel(doc_settings, plugin.action_service),

@@ -44,6 +44,15 @@ local function shouldUseResponses(config, model)
     return webSearchEnabled(config)
 end
 
+-- One conversation, one cache key (B285): steers every turn of a chat to the server holding
+-- its prefix cache. A request that begins with a text that goes along with every question
+-- about it has the text's own, so that the next question, another chat, reaches the server
+-- that has just read it. nil (no conversation) = omitted.
+local function cacheKey(message_history, config)
+    return config.conversation_id
+        and (require("koassistant.request.message_history").textKey(message_history) or config.conversation_id)
+end
+
 --- Build a Responses API request. Differences from Chat Completions: `input`
 --- items instead of `messages`, system prompt as `instructions`,
 --- `max_output_tokens`, flat tool defs, and the native web_search tool.
@@ -62,9 +71,7 @@ function OpenAIHandler:buildResponsesRequest(message_history, config, model)
         -- Stateless by design: full history is resent each turn and chats must
         -- never be retained server-side (the API default is store=true).
         store = false,
-        -- One conversation, one cache key (B285): steers every turn of a chat to
-        -- the server holding its prefix cache. nil (no conversation) = omitted.
-        prompt_cache_key = config.conversation_id,
+        prompt_cache_key = cacheKey(message_history, config),
     }
 
     if config.system and config.system.text and config.system.text ~= "" then
@@ -192,7 +199,7 @@ function OpenAIHandler:buildRequestBody(message_history, config)
     local request_body = {
         model = model,
         messages = {},
-        prompt_cache_key = config.conversation_id,  -- B285: per-chat cache routing hint
+        prompt_cache_key = cacheKey(message_history, config),
     }
 
     -- Add system message from unified config

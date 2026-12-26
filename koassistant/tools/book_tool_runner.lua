@@ -344,6 +344,11 @@ local function appendScopeMessage(messages, scope, look)
     elseif scope.contents_withheld then
         table.insert(lines, "Its contents are not listed here: call toc for them.")
     end
+    -- A part of the text goes along by itself (BookPart.putAlong): pointed at here once more,
+    -- since a small model looked up what it had just been given
+    if require("koassistant.request.message_history").textKey(messages) then
+        table.insert(lines, "\nA part of this text already stands at the start of the conversation, word for word. When it holds what the message asks for, answer from it and look nothing up. Look up only what it does not say.")
+    end
     if look then
         table.insert(lines, "\n[What to look up]\n" .. look)
     end
@@ -1077,7 +1082,7 @@ end
 -- ends the look. Kept for as long as the document is open.
 local TEXT_LOOK_PAGES = 8
 local has_text = setmetatable({}, { __mode = "k" })
-local function documentHasText(ui)
+function BookToolRunner.documentHasText(ui)
     local document = ui.document
     local info = document.info
     -- (pages read as pictures by KOReader's own setting: what the file holds is not known)
@@ -1152,7 +1157,7 @@ function BookToolRunner.sessionEligible(config, ui, opts)
     if ui == nil or ui.document == nil then
         return false, "no_book"
     end
-    if not documentHasText(ui) then return false, "no_text" end
+    if not BookToolRunner.documentHasText(ui) then return false, "no_text" end
     return true
 end
 
@@ -1185,7 +1190,7 @@ function BookToolRunner.unavailableText(reason, provider)
     if reason == "xray" then
         return _("Text Search isn't available in X-Ray chats.")
     elseif reason == "scope" then
-        return _("The Scope chip sends the text you picked with this message, so there is nothing to search for. Clear the Scope pick to let the AI search instead.")
+        return _("The text picked under Scope (Ctx beside a passage) goes with this message, so there is nothing to search for. Take it off there to let the AI search instead.")
     elseif reason == "attached" then
         return _("The book text you attached goes with this message, so there is nothing to search for. Remove it under Attach to let the AI search instead.")
     elseif reason == "consent" then

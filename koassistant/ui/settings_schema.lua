@@ -3889,6 +3889,27 @@ local SettingsSchema = {
                             keep_menu_open = true,
                         },
                         {
+                            -- (what goes along of it, and with which requests:
+                            -- koassistant/ui/book_part.lua)
+                            id = "text_along",
+                            type = "radio",
+                            text_func = function(plugin)
+                                local f = plugin.settings:readSetting("features") or {}
+                                local BookSettings = require("koassistant.books.book_settings")
+                                return T(_("Send with Every Request: %1"),
+                                    BookSettings.textAlongLabel(BookSettings.resolveTextAlong(nil, f)))
+                            end,
+                            help_text = _("A part of the text goes along by itself with every message you type about the open book and every action on a passage.\n\nThe Scope button shows it (Ctx beside a passage): there you take it off for one chat. A book, a group or a folder can have its own. The chapter is the one you are in, and with spoiler protection on every part ends at your position.\n\nThe dictionary, Translate, actions that save their result and actions that pick their own source (Explain in Context) don't take it.\n\nA long text makes each request slower and dearer. Providers that cache prompts charge the repeats at a fraction."),
+                            path = "features.text_along",
+                            default = "none",
+                            options = {
+                                { value = "none", text = _("Nothing") },
+                                { value = "chapter", text = _("Current chapter") },
+                                { value = "to_position", text = _("Up to current position") },
+                                { value = "full", text = _("Full document") },
+                            },
+                        },
+                        {
                             id = "tool_lookup_effort",
                             type = "radio",
                             text_func = function(plugin)

@@ -939,6 +939,8 @@ end
 local function marks(ctx)
     if ctx._marks == nil then
         ctx._marks = require("koassistant.prompts.action_service").tapIndicatorOpts(ctx.plugin, ctx.features) or false
+        -- (a tile runs on the book, not on a passage of it: nothing goes along)
+        if ctx._marks then ctx._marks.text_along = nil end
     end
     return ctx._marks or nil
 end

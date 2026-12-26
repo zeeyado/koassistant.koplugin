@@ -2179,7 +2179,8 @@ end
 --   the book:
 --     📄  the tap sends the book's text, or a saved summary, analysis or X-Ray
 --         made from it (use_book_text, use_xray_cache, use_analyze_cache,
---         use_summary_cache)
+--         use_summary_cache), or a part of the text goes along with it
+--         (opts.text_along)
 --     🔍  it searches the book (Text Search: the model looks up the passages
 --         it needs; ActionService.offersBookSearch where opts.book_search, any
 --         other action flagged smart_retrieval where opts.book_gather)
@@ -2251,6 +2252,9 @@ end
 --   kept_source         function(action): the source a tap here takes with no
 --                       popup, where the reader keeps one for the action and it
 --                       can run (KeptSource.tapSource, the doors' own decision)
+--   text_along          function(action): whether a part of the text goes along with an
+--                       action on a passage here (Send with Every Request, or what stands
+--                       on the window's Scope button; BookPart.ofRun)
 -- Every place hands them in: the input window its chips, any other place where
 -- a tap runs the action tapIndicatorOpts, and a list that only names actions
 -- (the managers, a picker of which action a hold runs) listIndicatorOpts, the
@@ -2505,9 +2509,11 @@ function ActionService.getActionDisplayText(action, features, opts)
             searches = opts.book_gather == true
         end
     end
-    if (not searches or asksSource(action, opts, kept)) and kept ~= "ai_knowledge"
+    if ((not searches or asksSource(action, opts, kept)) and kept ~= "ai_knowledge"
             and (action.use_book_text or action.use_xray_cache
-                or action.use_analyze_cache or action.use_summary_cache) and may("book_text") then
+                or action.use_analyze_cache or action.use_summary_cache)
+            -- a part of the text goes along with it (BookPart.ofRun)
+            or opts and opts.text_along and opts.text_along(action)) and may("book_text") then
         table.insert(indicators, M.book_text)
     end
     if searches then
@@ -2596,6 +2602,8 @@ end
 ---                earlier run included)
 ---   source popup whether the scope and source popup can open there, and the
 ---                source a tap takes without it (the reader's own for an action)
+---   text along   whether a part of the text goes along with an action on a
+---                passage (Send with Every Request)
 ---   usable       the kinds Privacy & Data does not hold back for this book
 ---                (usableKinds)
 --- Until B920's first step only the input window handed its state in: every
@@ -2660,6 +2668,21 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a
         local source = KeptSource.parse(KeptSource.forAll(features, action))
         if source ~= "smart_retrieval" or book_search then return source end
     end
+    local along
+    local function textAlong(action)
+        local BookPart = require("koassistant.ui.book_part")
+        if not (about_open or in_a_book) or not BookPart.takes(action)
+                or not require("koassistant.core.constants").contextIncludes(action.context, "highlight") then
+            return false
+        end
+        if along == nil then
+            along = in_a_book and BookSettings.resolveTextAlong(nil, features) ~= "none"
+                or about_open and BookPart.standing({ plugin = plugin, ui = ui, features = features,
+                    provider = probe.provider,
+                    protected = BookSettings.resolveSpoilerPosture(ds, features).protected }) ~= nil
+        end
+        return along
+    end
     return {
         effective_web_search = web == true,
         web_supported = can_search,
@@ -2670,6 +2693,7 @@ function ActionService.tapIndicatorOpts(plugin, features, document_path, as_in_a
         research = ActionService.researchOf(ds, features),
         can_pick_source = about_open or in_a_book,
         kept_source = (about_open or in_a_book) and keptSource or nil,
+        text_along = textAlong,
         book_gather = canSearch(),
         usable = ActionService.usableKinds(features, probe.provider, { ds = ds, path = document_path }),
     }

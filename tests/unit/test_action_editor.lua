@@ -333,6 +333,23 @@ TestRunner:test("the book's text, for an action that ships without it: a place i
     same(storedOf(w, "highlight:explain"), "", "the text's switches are gone, the prompt stays theirs")
 end)
 
+-- B1072: "No" is the action's own half. What the reader set to go along with every
+-- request goes with it all the same, and the row does not say otherwise
+TestRunner:test("the book's text, where a part of it goes along with every request: the row of an action that takes it says so", function()
+    local w = Walk.new(ui, { features = { text_along = "chapter" } })
+    w:open("explain")
+    says(w, "book_text", "No (goes along: Current chapter)", "in black")
+    w:go("row:book_text", "tap:Yes", "tap:Add it")
+    same(w:value("book_text"), "Yes", "with a text of its own it takes none along")
+    for _idx, id in ipairs({ "translate", "dictionary" }) do
+        w:open(id)
+        same(w:value("book_text"), "No", id .. " takes none")
+    end
+    w = Walk.new(ui, { features = { text_along = "none" } })
+    w:open("explain")
+    same(w:value("book_text"), "No")
+end)
+
 TestRunner:test("the book's text, for an action that ships with its popup: no leaves nothing of it, and back is as shipped", function()
     local w = world()
     w:open("explain_in_context"):act("row:book_text")

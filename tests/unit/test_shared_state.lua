@@ -467,7 +467,10 @@ TestRunner:test("a run from a window's selection menu reads and saves for the wi
 
     -- who translates and the Quick default ask the same book
     local _n, reads = dialogs:gsub("%.highlightRunBook%(", "")
-    TestRunner:assertEqual(reads, 7, "the per-book settings, who translates (twice: the dispatch and the direct run), the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846), the book whose text a run with no source pick reads (B935), whether a tap opens the scope and source popup (B974)")
+    TestRunner:assertEqual(reads, 6, "the per-book settings, who translates (twice: the dispatch and the direct run), the book a window's text is judged for (twice: the note, and the dictionary's context cut from a window's text, B846), the book whose text a run with no source pick reads (B935)")
+    -- (whether a tap opens the scope and source popup, B974, and whether a part of the
+    -- text goes along, B1072, are one question: a passage of the open book)
+    TestRunner:assertTrue(dialogs:find("picksSource(action) and BookSettings.passageOfOpenBook(features, ui)", 1, true) ~= nil)
     -- (the Quick default asks through BookSettings.quickDefaultSettings: the next test)
     -- the request config's block (Background, answer language, effort dials, the
     -- book's own web search value): a request that names its book, or none, never
@@ -1055,6 +1058,7 @@ TestRunner:test("a chat window's run on part of the book, then a run from the pa
     TestRunner:assertEqual(got.features._session_book_info, nil, "B: the book's own Book info setting")
     TestRunner:assertEqual(got.features._session_language, nil, "and language")
     TestRunner:assertEqual(got.features._spoiler_free_active, nil, "and spoiler protection")
+    TestRunner:assertEqual(got.features._text_along, nil, "and what goes along by itself (B1072)")
     -- a window that left a key unset clears what an earlier chat had there
     local f = { _session_book_info = false, _session_model = { provider = "x" }, kept = 1 }
     putWindowState(f, { state = {} })

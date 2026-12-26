@@ -187,6 +187,7 @@ Gen.DYNAMIC_LABELS = {
     qwen_region = "Qwen Region: International / China / US",
     kimi_region = "Kimi Region: International / China",
     bedrock_region = "Amazon Bedrock Region: us-east-1 and 13 other AWS regions",
+    text_along = "Send with Every Request: Nothing / Current chapter / Up to current position / Full document",
     tool_lookup_effort = "Search Depth: Quick / Standard / Thorough",
     tool_whole_text = "Read Short Texts Whole: Off / Small / Medium / Large",
     debug_display_level = "Debug Detail Level: Minimal / Names / Full",
