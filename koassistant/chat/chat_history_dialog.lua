@@ -9,6 +9,7 @@ local Screen = Device.screen
 local _ = require("koassistant.core.gettext")
 local InputDialog = require("ui/widget/inputdialog")
 local ChatGPTViewer = require("koassistant.ui.chatgptviewer")
+local ChatList = require("koassistant.chat.chat_list")
 local MessageHistory = require("koassistant.request.message_history")
 local GptQuery = require("koassistant.request.gpt_query")
 local queryChatGPT = GptQuery.query
@@ -20,18 +21,6 @@ local logger = require("koassistant.core.logger")
 
 -- Helper function for string formatting with translations
 local T = require("ffi/util").template
-
--- A chat's title as a list shows it: a chat started from a window says which
--- kind of window, and a chat about an X-Ray entry that it is one, before its
--- title ("Footnote · ...", "X-Ray · ...": B824). The title on record is
--- untouched. A list of one kind alone (the X-Ray browser's X-Ray chats)
--- shows no label: its own title says it.
-local function listTitle(chat, fallback, only_kind)
-    local title = chat.title or fallback
-    if only_kind and only_kind == chat.launched_from then return title end
-    local label = require("koassistant.ui.window_chat").listLabel(chat.launched_from)
-    return label and (label .. " \u{00B7} " .. title) or title
-end
 
 local ChatHistoryDialog = {
     -- Track currently open dialogs to ensure proper cleanup
@@ -283,99 +272,81 @@ function ChatHistoryDialog:showChatsForDomain(ui, domain_key, chats, all_domains
         domain_name = domain_key
     end
 
-    local menu_items = {}
-    local self_ref = self
+    self:_showChats(ui, chat_history_manager, config, nil, {
+        title = domain_name .. " (" .. #chats .. ")",
+        entries = chats,
+        across = true,
+        up = function() self:showChatsByDomainBrowser(ui, chat_history_manager, config) end,
+        again = function()
+            -- (read again: a star, a name or a deleted chat)
+            local left = chat_history_manager:getChatsByDomain()[domain_key] or {}
+            if #left == 0 then return self:showChatsByDomainBrowser(ui, chat_history_manager, config) end
+            self:showChatsForDomain(ui, domain_key, left, all_domains, chat_history_manager, config)
+        end,
+    })
+end
 
-    for idx, chat_entry in ipairs(chats) do
-        local chat = chat_entry.chat
-        local document_path = chat_entry.document_path
-
-        local title = listTitle(chat, _("Untitled Chat"))
-        local date_str = chat.timestamp and os.date("%Y-%m-%d", chat.timestamp) or ""
-        local msg_count = chat.messages and #chat.messages or 0
-
-        -- Show book info if available
-        local book_info = ""
-        if chat.book_title then
-            book_info = chat.book_title
-            if chat.book_author and chat.book_author ~= "" then
-                book_info = book_info .. " • " .. chat.book_author
-            end
-        elseif document_path == "__GENERAL_CHATS__" then
-            book_info = _("General Chat")
-        elseif document_path == "__LIBRARY_CHATS__" then
-            book_info = _("Library Chat")
-        end
-
-        local right_text = date_str .. " • " .. msg_count .. " " .. (msg_count == 1 and _("msg") or _("msgs"))
-
-        table.insert(menu_items, {
-            text = title,
-            info = book_info ~= "" and book_info or nil,
-            mandatory = right_text,
-            mandatory_dim = true,
-            callback = function()
-                -- Build a document object for compatibility with existing functions
-                local doc = {
-                    path = document_path,
-                    title = chat.book_title
-                        or (document_path == "__GENERAL_CHATS__" and _("General AI Chats"))
-                        or (document_path == "__LIBRARY_CHATS__" and _("Library Chats"))
-                        or domain_name,
-                    author = chat.book_author,
-                }
-                self_ref:showChatOptions(ui, document_path, chat, chat_history_manager, config, doc, nil, function()
-                    -- Refresh domain chats list (re-fetch to get updated star state)
-                    local fresh_chats = chat_history_manager:getChatsByDomain()
-                    local domain_chats = fresh_chats[domain_key] or {}
-                    self_ref:showChatsForDomain(ui, domain_key, domain_chats, all_domains, chat_history_manager, config)
-                end)
-            end
+--- One of the lists of chats, on a page of its own (chat_list.lua has the row
+--- and the page).
+--- @param nav_context table|nil where the reader came from; with select_mode a
+---   tap hands the chat over (the Attach chip) instead of opening its menu
+--- @param spec table {
+---   title = the page's title,
+---   entries = { { chat = , document_path = }, ... } in the order they are shown,
+---   document = the book (or the store) whose list it is; nil = the chats of
+---     several books, each row names its own (`across`),
+---   only_kind, all_starred = as ChatList.row takes them,
+---   menu = function|nil what the ☰ opens (nil: the page has none),
+---   up = function() the arrow at the bottom, once the page is closed,
+---   again = function() the same list once more, after a chat of it changed }
+function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_context, spec)
+    local select_mode = nav_context and nav_context.select_mode
+    local rows = {}
+    for i, entry in ipairs(spec.entries) do
+        local chat, path = entry.chat, entry.document_path
+        local row = ChatList.row(chat, {
+            document_path = spec.across and path or nil,
+            only_kind = spec.only_kind,
+            all_starred = spec.all_starred,
         })
+        row.callback = function()
+            local book = spec.document or { path = path, title = ChatList.bookOf(chat, path) }
+            if select_mode then
+                -- (attach_plan.md v1) Built first: a refusal keeps the picker
+                -- open. The general and the library chats carry no book title
+                local special = path == "__GENERAL_CHATS__" or path == "__LIBRARY_CHATS__"
+                local attachment, err = require("koassistant.request.attachments").makeChat(chat,
+                    not special and book.title or nil)
+                if not attachment then
+                    UIManager:show(InfoMessage:new{ text = err })
+                    return
+                end
+                safeClose(self.current_menu)
+                self.current_menu = nil
+                select_mode.on_select(attachment)
+                return
+            end
+            self:showChatOptions(ui, path, chat, chat_history_manager, config, book, nav_context, spec.again)
+        end
+        rows[i] = row
     end
 
-    local Menu = require("ui/widget/menu")
-    local chat_menu
-    chat_menu = Menu:new{
-        title = domain_name .. " (" .. #chats .. ")",
-        item_table = menu_items,
-        is_borderless = true,
-        is_popout = false,
-        onScreenResize = FullPage.onScreenResize,
-        single_line = false,
-        multilines_forced = true,
-        items_font_size = 18,
-        items_mandatory_font_size = 14,
-        onMenuSelect = function(_self_menu, item)
-            if item and item.callback then item.callback() end
-            return true
-        end,
-        onMenuHold = function(_self_menu, item)
-            if item and item.hold_callback then item.hold_callback() end
-            return true
-        end,
+    local page = ChatList.page{
+        title = spec.title,
+        item_table = rows,
+        title_bar_left_icon = spec.menu and "appbar.menu" or nil,
+        onLeftButtonTap = spec.menu,
         onReturn = function()
-            safeClose(chat_menu)
-            self_ref.current_menu = nil
-            self_ref:showChatsByDomainBrowser(ui, chat_history_manager, config)
+            safeClose(self.current_menu)
+            self.current_menu = nil
+            spec.up()
         end,
-        close_callback = function()
-            if self_ref.current_menu == chat_menu then
-                self_ref.current_menu = nil
-            end
+        closed = function(menu)
+            if self.current_menu == menu then self.current_menu = nil end
         end,
     }
-
-    -- Enable return button
-    chat_menu.paths = chat_menu.paths or {}
-    table.insert(chat_menu.paths, true)
-    if chat_menu.page_return_arrow then
-        chat_menu.page_return_arrow:show()
-        chat_menu.page_return_arrow:enableDisable(true)
-    end
-
-    self.current_menu = chat_menu
-    UIManager:show(chat_menu)
+    self.current_menu = page
+    UIManager:show(page)
 end
 
 function ChatHistoryDialog:showChatHistoryBrowser(ui, current_document_path, chat_history_manager, config, nav_context)
@@ -598,143 +569,39 @@ function ChatHistoryDialog:showChatsForDocument(ui, document, chat_history_manag
         return
     end
 
-    local menu_items = {}
-    local self_ref = self
-
-    for i, chat in ipairs(chats) do
-        logger.dbg("Chat " .. i .. " ID: " .. (chat.id or "unknown"))
-
-        local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-        local title = listTitle(chat, "Untitled", nav_context.filter_launched_from)
-        local model = chat.model or "Unknown"
-        -- Shorten model name for display (strip date suffix)
-        local short_model = model:gsub("%-20%d%d%d%d%d%d$", "")
-        local msg_count = #(chat.messages or {})
-
-        local preview = ""
-        for msg_idx, msg in ipairs(chat.messages or {}) do
-            if msg.role == "user" and not msg.is_context then
-                local content = msg.content or ""
-                preview = content:sub(1, 30)
-                if #content > 30 then
-                    preview = preview .. "..."
-                end
-                break
-            end
+    local entries = {}
+    for i, chat in ipairs(chats) do entries[i] = { chat = chat, document_path = document.path } end
+    -- The ☰ is hidden while a chat is picked (its rows delete, the arrow still
+    -- goes up) and while the launch tag narrows the list (they act on ALL of
+    -- the book's chats)
+    local menu
+    if not nav_context.select_mode and not nav_context.filter_launched_from then
+        menu = function()
+            self:showChatListMenuOptions(ui, document, chat_history_manager, config, nav_context)
         end
-
-        -- Capture chat in closure
-        local captured_chat = chat
-        -- Add star prefix for starred chats
-        local star_prefix = chat.starred and "\u{2605} " or ""
-        -- Add chat emoji to level 2 items
-        local enable_emoji = config and config.features and config.features.enable_emoji_icons == true
-        local chat_display = Constants.getEmojiText("\u{1F4AC}", star_prefix .. title .. " \u{00B7} " .. date_str, enable_emoji)
-
-        table.insert(menu_items, {
-            text = chat_display,
-            -- Compact format: "model • count" (no "messages" text)
-            mandatory = short_model .. " • " .. msg_count,
-            mandatory_dim = true,
-            help_text = preview,
-            callback = function()
-                -- Select mode (attach_plan.md v1): tap selects-and-returns instead
-                -- of opening chat options. Build first — a refusal keeps the picker
-                -- open. Special stores (General/Library) carry no book title.
-                if nav_context.select_mode then
-                    local A = require("koassistant.request.attachments")
-                    local is_special = document.path == "__GENERAL_CHATS__"
-                        or document.path == "__LIBRARY_CHATS__"
-                    local entry, err = A.makeChat(captured_chat,
-                        not is_special and document.title or nil)
-                    if not entry then
-                        UIManager:show(InfoMessage:new{ text = err })
-                        return
-                    end
-                    safeClose(self_ref.current_menu)
-                    self_ref.current_menu = nil
-                    nav_context.select_mode.on_select(entry)
-                    return
-                end
-                logger.dbg("Chat selected: " .. (captured_chat.id or "unknown"))
-                self_ref:showChatOptions(ui, document.path, captured_chat, chat_history_manager, config, document, nav_context, function()
-                    self_ref:showChatsForDocument(ui, document, chat_history_manager, config, nav_context)
-                end)
-            end,
-        })
     end
-
-    local chat_menu
-    chat_menu = Menu:new{
+    self:_showChats(ui, chat_history_manager, config, nav_context, {
         title = nav_context.select_mode
             and T(_("Select chat to attach: %1"), document.title)
             or nav_context.list_title
             or T(_("Chats: %1"), document.title),
-        item_table = menu_items,
-        is_borderless = true,
-        is_popout = false,
-        onScreenResize = FullPage.onScreenResize,
-        -- Select mode: the options menu carries destructive rows (delete all)
-        -- — hidden while picking, back-arrow still navigates. Same while a
-        -- launch-tag filter narrows the list (those rows act on ALL chats)
-        title_bar_left_icon = (not nav_context.select_mode
-            and not nav_context.filter_launched_from) and "appbar.menu" or nil,
-        items_per_page = 8,
-        multilines_show_more_text = true,
-        items_max_lines = 2,
-        single_line = false,
-        items_font_size = 18,
-        items_mandatory_font_size = 14,
-        align_baselines = false,
-        with_dots = false,
-        onLeftButtonTap = function()
-            self_ref:showChatListMenuOptions(ui, document, chat_history_manager, config, nav_context)
-        end,
-        onMenuSelect = function(_self_menu, item)
-            if item and item.callback then item.callback() end
-            return true
-        end,
-        onMenuHold = function(_self_menu, item)
-            if item and item.hold_callback then item.hold_callback() end
-            return true
-        end,
-        onReturn = function()
-            safeClose(chat_menu)
-            self_ref.current_menu = nil
+        entries = entries,
+        document = document,
+        only_kind = nav_context.filter_launched_from,
+        menu = menu,
+        up = function()
             -- Launched from a book-scoped surface (book page round 2026-08-09):
             -- level-up returns to the LAUNCHER sitting underneath (it closes us
             -- and stops), not to the all-documents list — the book page is the
             -- level above this list in that cycle. Other entries keep the
             -- documents list as their up level.
-            if nav_context and nav_context.close_on_up then return end
-            self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context)
+            if nav_context.close_on_up then return end
+            self:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context)
         end,
-        close_callback = function()
-            if self_ref.current_menu == chat_menu then
-                self_ref.current_menu = nil
-            end
+        again = function()
+            self:showChatsForDocument(ui, document, chat_history_manager, config, nav_context)
         end,
-    }
-
-    -- Enable the return button by populating paths table
-    -- This must be done after creation but before showing
-    chat_menu.paths = chat_menu.paths or {}
-    table.insert(chat_menu.paths, true)
-
-    -- Force the return button to be visible and enabled
-    -- The button starts hidden and disabled by default in Menu:init()
-    -- We need to both show() it and enableDisable(true) after setting paths
-    if chat_menu.page_return_arrow then
-        chat_menu.page_return_arrow:show()
-        chat_menu.page_return_arrow:enableDisable(true)
-        logger.dbg("Chat history: Return arrow button shown and enabled")
-    else
-        logger.warn("Chat history: page_return_arrow not found")
-    end
-
-    self.current_menu = chat_menu
-    logger.dbg("KOAssistant: Set current_menu to " .. tostring(chat_menu))
-    UIManager:show(chat_menu)
+    })
 end
 
 --- Hold options for level 1 document items
@@ -824,14 +691,10 @@ function ChatHistoryDialog:showChatOptions(ui, document_path, chat, chat_history
         logger.warn("ChatHistoryDialog: Could not reload chat, using cached version")
     end
 
-    local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-    local model = chat.model or "Unknown"
-    local msg_count = #(chat.messages or {})
-
-    local detailed_title = (chat.title or _("Untitled Chat")) .. "\n" ..
-        _("Date:") .. " " .. date_str .. "\n" ..
-        _("Model:") .. " " .. model .. "\n" ..
-        _("Messages:") .. " " .. tostring(msg_count)
+    local plugin = ui and ui.koassistant
+    local detailed_title = (chat.title or _("Untitled Chat")) .. "\n" .. ChatList.facts(chat, function(id)
+        return plugin and plugin.getProviderDisplayName and plugin:getProviderDisplayName(id) or id
+    end)
 
     local self_ref = self
     local dialog
@@ -1824,7 +1687,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             -- Only save if we got a non-empty answer
             if success and answer and answer ~= "" then
                 -- Reasoning only passed for non-streaming responses when model actually used it
-                history:addAssistantMessage(answer, history:getModel() or (config and config.model), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
+                history:addAssistantMessage(answer, ConfigHelper:getModelInfo(send_cfg), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
                 answered_provider = config.provider or config.default_provider or answered_provider
                 if searches then
                     chat.data_kinds = require("koassistant.ui.data_access").joinKinds(chat.data_kinds, { "book_text" })
@@ -1873,16 +1736,14 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     end
 
     local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-    local msg_count = #(chat.messages or {})
-    local model = chat.model or "AI"
-    -- Shorten model name for display
-    local short_model = model:gsub("%-20%d%d%d%d%d%d$", "")
-
-    -- Compact title: "Title • date • model • count"
-    local detailed_title = (chat.title or _("Untitled")) .. " • " ..
-                          date_str .. " • " ..
-                          short_model .. " • " ..
-                          tostring(msg_count)
+    -- Compact title: "Title • date • newest model +1 • count", of the chat as
+    -- it stands when the window is built (a reply can come from another model)
+    local function windowTitle()
+        local messages = history:getMessages()
+        return table.concat({ chat.title or _("Untitled"), date_str,
+            ChatList.models(messages, history:getModel(), 1) or "AI",
+            MessageHistory.shownCount(messages) }, " • ")
+    end
 
     local function showLoadingDialog()
         local loading = InfoMessage:new{
@@ -1965,7 +1826,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         end
 
         local viewer = ChatGPTViewer:new{
-            title = detailed_title,
+            title = windowTitle(),
             text = display_text,
             -- On the newest reply, or at the top with that setting off, as the
             -- chat's own window did (a chat with one answer opened at its
@@ -2308,7 +2169,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                                         user_prompt = last_prompt,
                                         timestamp = os.time(),
                                         model = history:getModel() or "",
-                                        provider = config.provider or config.default_provider or chat.provider,
+                                        -- (who answered, not the reader's provider of today)
+                                        provider = answered_provider or chat.provider,
                                         chat_id = chat.id or history.chat_id or history.conversation_id,
                                         used_book_text = require("koassistant.ui.data_access").stampsFromKinds(chat.data_kinds).used_book_text,
                                         used_highlights = require("koassistant.ui.data_access").stampsFromKinds(chat.data_kinds).used_highlights,
@@ -2695,117 +2557,23 @@ function ChatHistoryDialog:showStarredChats(ui, chat_history_manager, config, na
         return
     end
 
-    local self_ref = self
-    local enable_emoji = config and config.features and config.features.enable_emoji_icons == true
-    local menu_items = {}
-
-    for _idx, item in ipairs(starred) do
-        local chat = item.chat
-        local doc_path = item.document_path
-        local captured_chat = chat
-        local captured_path = doc_path
-
-        local date_str = os.date("%Y-%m-%d %H:%M", chat.timestamp or 0)
-        local title = listTitle(chat, "Untitled")
-        local short_model = (chat.model or ""):gsub("%-20%d%d%d%d%d%d$", "")
-
-        -- Show book context info
-        local context_label = ""
-        if doc_path == "__GENERAL_CHATS__" then
-            context_label = _("General")
-        elseif doc_path == "__LIBRARY_CHATS__" then
-            context_label = _("Library")
-        else
-            context_label = chat.book_title or doc_path:match("([^/]+)%.[^%.]+$") or ""
-        end
-
-        local chat_display = Constants.getEmojiText("\u{2B50}", title, enable_emoji)
-        local msg_count = #(chat.messages or {})
-
-        table.insert(menu_items, {
-            text = chat_display,
-            info = context_label ~= "" and context_label or nil,
-            mandatory = date_str .. " \u{00B7} " .. short_model .. " \u{00B7} " .. msg_count,
-            mandatory_dim = true,
-            callback = function()
-                -- Select mode (attach_plan.md v1): tap selects-and-returns
-                if nav_context and nav_context.select_mode then
-                    local A = require("koassistant.request.attachments")
-                    local is_special = captured_path == "__GENERAL_CHATS__"
-                        or captured_path == "__LIBRARY_CHATS__"
-                    local entry, err = A.makeChat(captured_chat,
-                        not is_special and (captured_chat.book_title or context_label) or nil)
-                    if not entry then
-                        UIManager:show(InfoMessage:new{ text = err })
-                        return
-                    end
-                    safeClose(self_ref.current_menu)
-                    self_ref.current_menu = nil
-                    nav_context.select_mode.on_select(entry)
-                    return
-                end
-                -- Build a minimal document object for showChatOptions
-                local document = {
-                    path = captured_path,
-                    title = context_label,
-                }
-                self_ref:showChatOptions(ui, captured_path, captured_chat, chat_history_manager, config, document, nav_context or {}, function()
-                    self_ref:showStarredChats(ui, chat_history_manager, config, nav_context)
-                end)
-            end,
-        })
-    end
-
     local select_mode = nav_context and nav_context.select_mode
-    local menu
-    menu = Menu:new{
+    self:_showChats(ui, chat_history_manager, config, nav_context or {}, {
         title = select_mode and _("Select chat to attach") or _("Starred Chats"),
-        item_table = menu_items,
-        is_borderless = true,
-        is_popout = false,
-        onScreenResize = FullPage.onScreenResize,
-        title_bar_left_icon = not select_mode and "appbar.menu" or nil,
-        onLeftButtonTap = function()
-            self_ref:_showViewMenu(ui, chat_history_manager, config, "starred")
-        end,
-        onMenuSelect = function(_self_menu, item)
-            if item and item.callback then item.callback() end
-            return true
-        end,
-        onMenuHold = function(_self_menu, item)
-            if item and item.hold_callback then item.hold_callback() end
-            return true
-        end,
-        onReturn = function()
-            safeClose(self_ref.current_menu)
-            self_ref.current_menu = nil
+        entries = starred,
+        across = true,
+        all_starred = true,
+        menu = not select_mode and function()
+            self:_showViewMenu(ui, chat_history_manager, config, "starred")
+        end or nil,
+        up = function()
             -- Keep nav_context (select_mode must survive back-navigation)
-            self_ref:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context)
+            self:showChatHistoryBrowser(ui, nil, chat_history_manager, config, nav_context)
         end,
-        multilines_show_more_text = true,
-        items_max_lines = 2,
-        single_line = false,
-        multilines_forced = true,
-        items_font_size = 18,
-        items_mandatory_font_size = 14,
-    }
-
-    menu.close_callback = function()
-        if self_ref.current_menu == menu then
-            self_ref.current_menu = nil
-        end
-    end
-
-    -- Enable return button (back arrow to chat history)
-    menu.paths = menu.paths or {}
-    table.insert(menu.paths, true)
-    if menu.page_return_arrow then
-        menu.page_return_arrow:show()
-        menu.page_return_arrow:enableDisable(true)
-    end
-
-    self.current_menu = menu
-    UIManager:show(menu)
+        again = function()
+            self:showStarredChats(ui, chat_history_manager, config, nav_context)
+        end,
+    })
 end
 
 -- Show chats grouped by tag
@@ -2917,90 +2685,13 @@ function ChatHistoryDialog:showChatsForTag(ui, tag, chat_history_manager, config
         return
     end
 
-    local menu_items = {}
-    local self_ref = self
-
-    for idx, chat_entry in ipairs(chats) do
-        local chat = chat_entry.chat
-        local document_path = chat_entry.document_path
-
-        local title = listTitle(chat, _("Untitled Chat"))
-        local date_str = chat.timestamp and os.date("%Y-%m-%d", chat.timestamp) or ""
-        local msg_count = chat.messages and #chat.messages or 0
-
-        -- Show book info if available
-        local book_info = ""
-        if chat.book_title then
-            book_info = chat.book_title
-            if chat.book_author and chat.book_author ~= "" then
-                book_info = book_info .. " • " .. chat.book_author
-            end
-        elseif document_path == "__GENERAL_CHATS__" then
-            book_info = _("General Chat")
-        end
-
-        local right_text = date_str .. " • " .. msg_count .. " " .. (msg_count == 1 and _("msg") or _("msgs"))
-
-        table.insert(menu_items, {
-            text = title,
-            info = book_info ~= "" and book_info or nil,
-            mandatory = right_text,
-            mandatory_dim = true,
-            callback = function()
-                -- Build a document object for compatibility with existing functions
-                local doc = {
-                    path = document_path,
-                    title = chat.book_title or (document_path == "__GENERAL_CHATS__" and _("General AI Chats") or "#" .. tag),
-                    author = chat.book_author,
-                }
-                self_ref:showChatOptions(ui, document_path, chat, chat_history_manager, config, doc, nil, function()
-                    self_ref:showChatsForTag(ui, tag, chat_history_manager, config)
-                end)
-            end
-        })
-    end
-
-    local chat_menu
-    chat_menu = Menu:new{
+    self:_showChats(ui, chat_history_manager, config, nil, {
         title = "#" .. tag .. " (" .. #chats .. ")",
-        item_table = menu_items,
-        is_borderless = true,
-        is_popout = false,
-        onScreenResize = FullPage.onScreenResize,
-        single_line = false,
-        multilines_forced = true,
-        items_font_size = 18,
-        items_mandatory_font_size = 14,
-        onMenuSelect = function(_self_menu, item)
-            if item and item.callback then item.callback() end
-            return true
-        end,
-        onMenuHold = function(_self_menu, item)
-            if item and item.hold_callback then item.hold_callback() end
-            return true
-        end,
-        onReturn = function()
-            safeClose(chat_menu)
-            self_ref.current_menu = nil
-            self_ref:showChatsByTagBrowser(ui, chat_history_manager, config)
-        end,
-        close_callback = function()
-            if self_ref.current_menu == chat_menu then
-                self_ref.current_menu = nil
-            end
-        end,
-    }
-
-    -- Enable return button
-    chat_menu.paths = chat_menu.paths or {}
-    table.insert(chat_menu.paths, true)
-    if chat_menu.page_return_arrow then
-        chat_menu.page_return_arrow:show()
-        chat_menu.page_return_arrow:enableDisable(true)
-    end
-
-    self.current_menu = chat_menu
-    UIManager:show(chat_menu)
+        entries = chats,
+        across = true,
+        up = function() self:showChatsByTagBrowser(ui, chat_history_manager, config) end,
+        again = function() self:showChatsForTag(ui, tag, chat_history_manager, config) end,
+    })
 end
 
 return ChatHistoryDialog

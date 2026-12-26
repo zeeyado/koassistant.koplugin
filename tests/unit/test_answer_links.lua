@@ -79,6 +79,25 @@ TestRunner:test("where nothing can be tapped: words, and where the same things a
     eq(tostring(AnswerLinks.has(nil)), "false")
 end)
 
+TestRunner:test("in a chat of more than one model the line starts with the one that wrote the answer: a name, no link", function()
+    local show = { reasoning = true, web = true, text = true, model = "claude-opus-5-6" }
+    local alone, with = "*[claude-opus-5-6](koashow://model/3)*",
+        "*[claude-opus-5-6](koashow://model/3) · [Reasoning](koashow://reasoning/3)*"
+    eq(AnswerLinks.line({ content = "x" }, 3, show), alone, "an answer that came with nothing else")
+    eq(AnswerLinks.line({ reasoning = "deep" }, 3, show), with)
+    eq(AnswerLinks.line({ reasoning = "deep" }, 3, { model = "claude-opus-5-6" }), alone, "the reader's switches are for the rest")
+    -- the name is nowhere else to be found, so no "under More…" beside it
+    eq(AnswerLinks.asWords("One.\n\n" .. alone, false), "One.\n\nclaude-opus-5-6")
+    eq(AnswerLinks.asWords("One.\n\n" .. with, false), "One.\n\nclaude-opus-5-6 · [Reasoning: under More…]")
+    eq(AnswerLinks.asWords("One.\n\n" .. with, true, true), "One.\n\n*claude-opus-5-6 · [Reasoning: in the gear's menu]*",
+        "the Markdown view")
+    eq(AnswerLinks.without("One.\n\n" .. with .. "\n\nTwo."), "One.\n\nTwo.")
+    -- an id with characters that Markdown or the line would take for its own
+    local odd = AnswerLinks.line({}, 3, { model = "my_own_model[v2]*new*" })
+    eq(odd, "*[my_own_model(v2)new](koashow://model/3)*")
+    eq(AnswerLinks.asWords(odd, false), "my_own_model(v2)new")
+end)
+
 -- The window itself, on KOReader's own Markdown library where the app is installed
 local MD_PATH = "/Applications/KOReader.app/Contents/koreader/frontend/apps/filemanager/lib/md.lua"
 local function withPipeline(fn)
@@ -158,6 +177,33 @@ TestRunner:test("in the Markdown view they are links of ours, in italics, a para
         cut:addAssistantMessage("Code:\n\n```\nlocal a = 1", "m", "Thoughts.")
         html = windowOf(Viewer, cut):_markdownHtml(cut:createResultText("", { features = {} }))
         TestRunner:assertTrue(html:find("</pre>.*<em><a href=\"koaentry://1.1\"") ~= nil, html)
+    end)
+end)
+
+TestRunner:test("a chat of two models: each answer's own name in the window, its underscores left alone, and nothing to tap on it", function()
+    withPipeline(function(Viewer)
+        local h = MessageHistory:new("system")
+        h:addUserMessage("the request", true)
+        h:addAssistantMessage("The clock.", "my_own_model", "First thoughts.", { provider = "a", model = "my_own_model" })
+        h:addUserMessage("And the log?")
+        h:addAssistantMessage("The log.", "another-model", nil, { provider = "b", model = "another-model" })
+        local w = windowOf(Viewer, h)
+        local text = h:createResultText("a passage", { features = {} })
+        local html = w:_markdownHtml(text)
+        local lines = {}
+        for p in html:gmatch("<p.-</p>") do
+            if p:find("<em>", 1, true) then
+                lines[#lines + 1] = p:gsub('<a href="koaentry://[%d.]+"[^>]*>(.-)</a>', "{%1}"):gsub("</?p[^>]*>", ""):gsub("</?em>", "")
+                    :gsub("&#95;", "_")
+            end
+        end
+        eq(table.concat(lines, " | "), "my_own_model · {Reasoning} | another-model")
+        eq(#w._own_links.names, 1, "one link: the thinking of the first")
+        w.strip_markdown_in_text_mode = true
+        local plain = w:_plainText(text)
+        TestRunner:assertTrue(plain:find("\nmy_own_model · [Reasoning: under More…]\n", 1, true) ~= nil, plain)
+        TestRunner:assertTrue(plain:find("\nanother-model", 1, true) ~= nil, plain)
+        eq(plain:find("koashow", 1, true), nil)
     end)
 end)
 

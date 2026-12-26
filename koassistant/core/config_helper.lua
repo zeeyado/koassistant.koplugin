@@ -301,12 +301,9 @@ function ConfigHelper:buildDebugInfo(config)
     local features = config.features or {}
     local provider = config.provider or config.default_provider or "unknown"
 
-    -- Get actual model
-    local model = config.model
-    if (not model or model == "default") and config.provider_settings and config.provider_settings[provider] then
-        model = config.provider_settings[provider].model
-    end
-    model = model or "default"
+    -- The model the request went to, as the chat's own record has it: where
+    -- none was picked, `config.model` is empty and the provider's default went
+    local model = ConfigHelper:getModelInfo(config)
 
     -- Get temperature
     local temp = features.default_temperature or 0.7

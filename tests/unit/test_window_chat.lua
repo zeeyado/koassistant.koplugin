@@ -539,15 +539,13 @@ TestRunner:test("the mark on the chat's record, and the labels made from it", fu
     TestRunner:assertEqual(WindowChat.dialogTitle({ kind = "xray" }), "KOAssistant: X-Ray Chat")
     TestRunner:assertEqual(WindowChat.wholeLabel("footnote"), "Whole footnote")
     TestRunner:assertEqual(WindowChat.wholeLabel("xray"), "Whole entry")
-    -- every chat list words a chat through the one helper
-    local chd = read("koassistant/chat/chat_history_dialog.lua")
-    local _a, lists = chd:gsub("local title = listTitle%(chat, ", "")
-    TestRunner:assertEqual(lists, 4, "the four lists of chats")
-    local _b, own = chd:gsub("local title = chat%.title or", "")
-    TestRunner:assertEqual(own, 1, "none words a title by itself (the one left is the helper's own)")
+    -- every chat list words a chat through the one row (test_chat_list.lua)
+    local ChatList = require("koassistant.chat.chat_list")
+    TestRunner:assertEqual(ChatList.title({ title = "Why?", launched_from = "window:footnote" }), "Footnote \u{00B7} Why?")
+    TestRunner:assertEqual(ChatList.title({ title = "Why?" }), "Why?")
     -- the X-Ray browser's own list of X-Ray chats shows no label: its title says it
-    TestRunner:assertTrue(chd:find('listTitle(chat, "Untitled", nav_context.filter_launched_from)', 1, true) ~= nil)
-    TestRunner:assertTrue(chd:find("if only_kind and only_kind == chat.launched_from then return title end", 1, true) ~= nil)
+    TestRunner:assertEqual(ChatList.title({ title = "Why?", launched_from = "xray_chat" }), "X-Ray \u{00B7} Why?")
+    TestRunner:assertEqual(ChatList.title({ title = "Why?", launched_from = "xray_chat" }, "xray_chat"), "Why?")
 end)
 
 TestRunner:test("which runs take the note, and the reader's default", function()

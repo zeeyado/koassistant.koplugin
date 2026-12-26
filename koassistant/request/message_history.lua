@@ -77,7 +77,107 @@ function MessageHistory:addUserMessage(content, is_context, pictures)
     return #self.messages
 end
 
+--- The model an answer's own record names, and its provider. A record made
+--- where no model had been picked says "default": no name.
+local function recorded(msg)
+    local info = type(msg._debug_info) == "table" and msg._debug_info or {}
+    local model, provider = info.model, info.provider
+    if type(model) ~= "string" or model == "" or model == "default" then model = nil end
+    if type(provider) ~= "string" or provider == "" or provider == "unknown" then provider = nil end
+    return model, provider
+end
+
+--- The models that wrote a chat's answers, the newest answer's first. Every
+--- answer keeps a record of its own request beside its text (`_debug_info`),
+--- so nothing else is stored for this. An answer without one, or whose record
+--- names no model, was written by the chat's own model (`model`: the one on
+--- the chat's record), unless a record names that one too: then the chat went
+--- on with another model since, and which one it was before is not known.
+--- Pure.
+--- @param messages table the chat's messages
+--- @param model string|nil the model on the chat's record
+--- @return table { { model = string|nil (not known), provider = string|nil, answers = number }, ... }
+--- @return table the entry of each answer, by the answer's place in `messages`
+function MessageHistory.modelsUsed(messages, model)
+    messages = messages or {}
+    if model == "" or model == "default" then model = nil end
+    local models, wrote, by_key, named = {}, {}, {}, false
+    for _idx, msg in ipairs(messages) do
+        if model and msg.role == MessageHistory.ROLES.ASSISTANT and recorded(msg) == model then named = true end
+    end
+    for i = #messages, 1, -1 do
+        local msg = messages[i]
+        if msg.role == MessageHistory.ROLES.ASSISTANT and not msg.is_context then
+            local name, provider = recorded(msg)
+            if not name and not (named and provider) then name = model end
+            local key = (name or "") .. "\n" .. (provider or "")
+            local entry = by_key[key]
+            if not entry and not provider then
+                -- (nothing says who served it: the same model's entry takes it)
+                for _idx, other in ipairs(models) do
+                    if other.model == name then entry = other break end
+                end
+            end
+            if not entry then
+                entry = { model = name, provider = provider, answers = 0 }
+                models[#models + 1], by_key[key] = entry, entry
+            end
+            entry.answers = entry.answers + 1
+            wrote[i] = entry
+        end
+    end
+    return models, wrote
+end
+
+--- Their names for a line of text, each once: without the date some ids end
+--- in. A model that is not known is named by `unknown`.
+--- @param models table what modelsUsed returns
+--- @param unknown string|nil
+--- @return table
+function MessageHistory.modelNames(models, unknown)
+    local names, seen = {}, {}
+    for _idx, entry in ipairs(models) do
+        local name = MessageHistory.shortModelName(entry.model) or unknown or _("default model")
+        if not seen[name] then
+            seen[name] = true
+            names[#names + 1] = name
+        end
+    end
+    return names
+end
+
+--- @param model string|nil
+--- @return string|nil
+function MessageHistory.shortModelName(model)
+    return model and (model:gsub("%-20%d%d%d%d%d%d$", "")) or nil
+end
+
+--- How many messages a chat's window shows: what was typed and what was
+--- answered, without the messages that carry the context (createResultText).
+--- @param messages table
+--- @return number
+function MessageHistory.shownCount(messages)
+    local count = 0
+    for i = 2, #(messages or {}) do
+        if not messages[i].is_context then count = count + 1 end
+    end
+    return count
+end
+
 function MessageHistory:addAssistantMessage(content, model, reasoning, debug_info, web_search_used)
+    if model and self.model and self.model ~= model then
+        -- The chat's record names one model, the newest answer's. An answer
+        -- that leans on it for its name (modelsUsed) is given it before the
+        -- record names another.
+        local _models, wrote = MessageHistory.modelsUsed(self.messages, self.model)
+        for i, entry in pairs(wrote) do
+            local msg = self.messages[i]
+            if entry.model and not recorded(msg) then
+                msg._debug_info = type(msg._debug_info) == "table" and msg._debug_info or {}
+                msg._debug_info.model = entry.model
+            end
+        end
+    end
     local message = {
         role = self.ROLES.ASSISTANT,
         content = content
@@ -826,6 +926,10 @@ function MessageHistory:createResultText(highlightedText, config)
     -- thinks put the line under every lookup, and the gear has it.
     local AnswerLinks = require("koassistant.ui.answer_links")
     local features = config and config.features or {}
+    -- In a chat that more than one model answered, each answer names its own
+    -- there too (not in the windows that show no labels).
+    local models, wrote = MessageHistory.modelsUsed(self.messages, self.model)
+    local several = #MessageHistory.modelNames(models) > 1 and not (features.compact_view or features.dictionary_view)
     local named = {
         reasoning = features.show_reasoning_indicator ~= false
             and not (features.compact_view or features.dictionary_view),
@@ -867,6 +971,7 @@ function MessageHistory:createResultText(highlightedText, config)
             end
             local content = msg.content
             if msg.role == self.ROLES.ASSISTANT then
+                named.model = several and wrote[i] and MessageHistory.modelNames({ wrote[i] })[1] or nil
                 local line = AnswerLinks.line(msg, i, named)
                 if line then content = AnswerLinks.under(content, line) end
             end

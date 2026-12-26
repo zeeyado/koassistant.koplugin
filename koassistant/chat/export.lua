@@ -15,8 +15,35 @@ local DebugUtils = require("koassistant.core.debug_utils")
 
 local Export = {}
 
+--- The models that answered in a chat, by name, the newest answer's first,
+--- and how many answers each wrote.
+-- @param data table export data (`models`: MessageHistory.modelsUsed)
+-- @return table names, table answers by name
+local function modelsOf(data)
+    local names, answers = {}, {}
+    for _idx, entry in ipairs(data.models or {}) do
+        local name = entry.model or "default model"
+        if not answers[name] then names[#names + 1] = name end
+        answers[name] = (answers[name] or 0) + entry.answers
+    end
+    return names, answers
+end
+
+--- The header's line about them: "Model" and its name, or "Models" and each
+--- with its number of answers.
+local function modelLine(data)
+    local names, answers = modelsOf(data)
+    if #names < 2 then return "Model", data.model or "Unknown" end
+    local parts = {}
+    for i, name in ipairs(names) do
+        parts[i] = string.format("%s (%d %s)", name, answers[name], answers[name] == 1 and "answer" or "answers")
+    end
+    return "Models", table.concat(parts, ", ")
+end
+
 --- Build minimal context line for Q+A mode
 -- Format: [Action • model] - minimal since notes have implicit book context.
+-- Every model that answered, where there are several.
 -- `plain` = without the brackets, for a text KOReader may draw as Markdown (a
 -- highlight's note): its Markdown library reads "[words]" as a link with no
 -- address, and a note that STARTS with "[" is taken for Markdown whatever it
@@ -25,7 +52,8 @@ local Export = {}
 -- @return string context line
 local function buildContextLine(data, plain)
     local action = data.title or "Chat"
-    local model = data.model or "Unknown"
+    local names = modelsOf(data)
+    local model = #names > 1 and table.concat(names, ", ") or data.model or "Unknown"
     return string.format(plain and "%s • %s" or "[%s • %s]", action, model)
 end
 
@@ -98,7 +126,7 @@ function Export.format(data, content, style, opts)
                 table.insert(result, "**Tags:** " .. table.concat(data.tags, ", "))
             end
 
-            table.insert(result, "**Model:** " .. (data.model or "Unknown"))
+            table.insert(result, string.format("**%s:** %s", modelLine(data)))
 
             -- Launch context (general chats launched from a book)
             if data.launch_context and data.launch_context.title then
@@ -143,7 +171,7 @@ function Export.format(data, content, style, opts)
                 table.insert(result, "Tags: " .. table.concat(data.tags, ", "))
             end
 
-            table.insert(result, "Model: " .. (data.model or "Unknown"))
+            table.insert(result, string.format("%s: %s", modelLine(data)))
 
             -- Launch context
             if data.launch_context and data.launch_context.title then
@@ -176,11 +204,16 @@ function Export.format(data, content, style, opts)
     local include_context = (content == "everything" or content == "full_qa")
     -- Truncate context messages in "everything" mode (they can contain huge book text)
     local truncate_content = (content == "everything")
-    for _idx, msg in ipairs(messages) do
+    -- An answer says which model wrote it, in a chat that several answered
+    local several = #modelsOf(data) > 1
+    for i, msg in ipairs(messages) do
         -- Skip context messages unless "everything" mode
         if include_context or not msg.is_context then
             local role = msg.role or "unknown"
             local display_role = (role == "assistant") and "KOAssistant" or role:gsub("^%l", string.upper)
+            if several and data.wrote[i] then
+                display_role = display_role .. " (" .. (data.wrote[i].model or "default model") .. ")"
+            end
             -- Truncate context messages in "everything" mode
             local msg_content = msg.content or ""
             if truncate_content and msg.is_context then
@@ -256,10 +289,13 @@ end
 function Export.fromHistory(history, highlighted_text, book_metadata, books_info)
     local messages = history:getMessages() or {}
     local last_msg = history:getLastMessage()
+    local models, wrote = require("koassistant.request.message_history").modelsUsed(messages, history:getModel())
 
     return {
         messages = messages,
         model = history:getModel(),
+        models = models,
+        wrote = wrote,
         title = history.prompt_action or "Chat",
         date = os.date("%Y-%m-%d %H:%M", history.created_at),
         last_response = last_msg and last_msg.content or "",
@@ -276,10 +312,13 @@ end
 function Export.fromSavedChat(chat)
     local messages = chat.messages or {}
     local last_msg = messages[#messages]
+    local models, wrote = require("koassistant.request.message_history").modelsUsed(messages, chat.model)
 
     return {
         messages = messages,
         model = chat.model,
+        models = models,
+        wrote = wrote,
         title = chat.title or "Chat",
         date = os.date("%Y-%m-%d %H:%M", chat.timestamp or os.time()),
         document_path = chat.document_path,
