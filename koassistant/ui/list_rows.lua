@@ -45,7 +45,8 @@ group, with the white of its row above it: among rows whose texts are bold,
 a bold heading would read as one more of them.
 
 KOReader's own word at a row's right end (`mandatory`, a list without second
-lines) is fitted here too: fitRight.
+lines) is fitted here too: one text as its row is made (fitRight), or every
+row's by the list itself, as it draws them (updateItems).
 
 Nothing here knows what the rows are about: the caller words them.
 ]]
@@ -62,16 +63,23 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local Screen = require("device").screen
 local logger = require("koassistant.core.logger")
 
 local ListRows = {}
 
--- KOReader's list writes a row's text in this face (MenuItem.font)
-local FONT = "smallinfofont"
+-- KOReader's list writes a row's text in this face (MenuItem.font), the word
+-- at its right end in the other (MenuItem.infont); a full page of ours has
+-- them at these sizes
+local FONT, RIGHT_FONT = "smallinfofont", "infont"
+local TEXT_SIZE, RIGHT_SIZE = 18, 14
 -- Between the row's text and the word beside it
 local SEPARATOR = "  ·  "
 -- The word at the right end never takes more of the row than this
 local RIGHT_MAX_SHARE = 0.45
+-- A list keeps its rows when the screen turns: one cut for the wide side never
+-- takes more than this of the narrow one
+local TURNED_MAX_SHARE = 0.7
 local ELLIPSIS = "…"
 -- A detail of several lines sets them closer than KOReader's text box does
 -- by itself (in em, over the letters' own size)
@@ -94,36 +102,54 @@ ListRows.LOOKS = {
 --- MEASURED, never counted (a letter of one script is twice as wide as
 --- another's), cut between whole characters, and never takes more than its
 --- share of the row, a short text beside it or not.
---- @param name string The row's text (measured, never cut here: the list cuts
----   it if what is left is still too small)
+---
+--- A word cut once, as its row is made, is cut for a full page of ours and
+--- fits it however the screen is held. One cut each time its row is drawn
+--- (`mandatory_func`) names the width the row has now: content_width.
+--- @param name string|nil The row's text (measured, never cut here: the list
+---   cuts it if what is left is still too small)
 --- @param right string|nil The word at the right end
---- @param opts table { content_width, text_face, mandatory_face, padding,
----   min_chars = the fewest characters it is cut to, max_share = more or less
----   of the row than RIGHT_MAX_SHARE }
+--- @param opts table|nil { min_chars = the fewest characters it is cut to (5),
+---   max_share = more or less of the row than RIGHT_MAX_SHARE,
+---   kept = words that stand whole beside it at the row's end,
+---   narrow = cut for the narrow side of the screen (a list with
+---   `items_max_lines`: updateItems);
+---   of another row than a full page's: content_width = its width inside its
+---   paddings, text_face, mandatory_face, padding = the white between the
+---   two, bold }
 --- @return string "" when there is none
 function ListRows.fitRight(name, right, opts)
     if type(right) ~= "string" or right == "" then return "" end
+    opts = opts or {}
+    local text_face = opts.text_face or Font:getFace(FONT, TEXT_SIZE)
+    local mandatory_face = opts.mandatory_face or Font:getFace(RIGHT_FONT, RIGHT_SIZE)
     local function widthOf(words, face)
-        local w = TextWidget:new{ text = words, face = face }
+        local w = TextWidget:new{ text = words, face = face, bold = opts.bold }
         local size = w:getSize().w
         w:free()
         return size
     end
-    local budget = opts.content_width * (opts.max_share or RIGHT_MAX_SHARE)
-    local leftover = opts.content_width - widthOf(name or "", opts.text_face) - opts.padding
+    local wide = Screen:getWidth() - 2 * Size.padding.fullscreen
+    local narrow = math.min(wide, Screen:getHeight() - 2 * Size.padding.fullscreen)
+    local content_width = opts.content_width or (opts.narrow and narrow) or wide
+    local kept = opts.kept and widthOf(opts.kept, mandatory_face) or 0
+    local budget = content_width * (opts.max_share or RIGHT_MAX_SHARE)
+    if not opts.content_width then budget = math.min(budget, narrow * TURNED_MAX_SHARE - kept) end
+    local leftover = content_width - widthOf(name or "", text_face)
+        - (opts.padding or Size.span.horizontal_default) - kept
     -- The smaller of what the text leaves and the share, but never less than
     -- the caller's fewest characters
     local avail = math.min(budget, math.max(leftover, 0))
     local chars = require("util").splitToChars(right)
     local min_chars = math.min(opts.min_chars or 5, #chars)
-    avail = math.max(avail, widthOf(table.concat(chars, "", 1, min_chars), opts.mandatory_face))
-    if widthOf(right, opts.mandatory_face) <= avail then return right end
+    avail = math.max(avail, widthOf(table.concat(chars, "", 1, min_chars), mandatory_face))
+    if widthOf(right, mandatory_face) <= avail then return right end
     -- The longest beginning that fits with the mark (a search over whole characters)
     local lo, hi, best = min_chars, #chars, nil
     while lo <= hi do
         local mid = math.floor((lo + hi) / 2)
         local candidate = table.concat(chars, "", 1, mid) .. ELLIPSIS
-        if widthOf(candidate, opts.mandatory_face) <= avail then
+        if widthOf(candidate, mandatory_face) <= avail then
             best = candidate
             lo = mid + 1
         else
@@ -131,6 +157,43 @@ function ListRows.fitRight(name, right, opts)
         end
     end
     return best or (table.concat(chars, "", 1, min_chars) .. ELLIPSIS)
+end
+
+-- A row of this list as fitRight has to know it, from the list's own numbers
+-- the way KOReader takes them when it builds the row (MenuItem:init, a box
+-- with the row's key before its text included)
+local function rowOf(menu, item)
+    local width = menu.item_dimen.w - 2 * Size.padding.fullscreen
+    if menu.is_enable_shortcut then
+        width = width - math.floor(menu.item_dimen.h * 4 / 5) - Size.span.horizontal_default
+    end
+    return {
+        content_width = width,
+        text_face = Font:getFace(FONT, menu.font_size),
+        mandatory_face = Font:getFace(RIGHT_FONT, menu.items_mandatory_font_size or (menu.font_size - 4)),
+        bold = item.bold == true,
+        max_share = 1, -- (what the row's text is for: it may have all the text leaves)
+    }
+end
+
+--- A list whose rows say at their right end what they are for (what a button
+--- does, what a column holds): handed to Menu:new as `updateItems`. The words
+--- are cut when their row is built, at the list's own sizes, so every name
+--- stays whole, no language and no screen ends the app, and a turned screen
+--- gives the words back. Not for a list with `items_max_lines`: KOReader
+--- counts the lines of those rows from the uncut words, before it builds any
+--- and again at every turn, so there they are cut as the row is made, for the
+--- narrow side (fitRight's `narrow`).
+--- @param menu table A KOReader Menu
+function ListRows.updateItems(menu, ...)
+    for _idx, item in ipairs(menu.item_table or {}) do
+        if type(item.mandatory) == "string" and not item.mandatory_func then
+            item.mandatory_func = function()
+                return ListRows.fitRight(item.text, item.mandatory, rowOf(menu, item))
+            end
+        end
+    end
+    return require("ui/widget/menu").updateItems(menu, ...)
 end
 
 local function lookOf(name)

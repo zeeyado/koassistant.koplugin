@@ -81,7 +81,7 @@ stub("device", {
 })
 stub("ui/font", { getFace = function() return {} end })
 stub("ui/size", { padding = { default = 0, large = 0, fullscreen = 0 }, margin = { default = 0 },
-    line = { thick = 1 }, border = { default = 1 } })
+    line = { thick = 1 }, border = { default = 1 }, span = { horizontal_default = 10 } })
 
 -- The group the open book is in, and the dial's value, set per test
 local group_kind = "series"
@@ -313,6 +313,45 @@ TestRunner:test("names alone: the same rows, the role and the source in the righ
     TestRunner:assertEqual(right(items[4]), "Book 2", "no role: the source alone")
     TestRunner:assertEqual(right(items[5]), "Harbormaster · A Companion",
         "a source outside the series is named by its title")
+end)
+
+TestRunner:test("names alone on a phone held sideways: no row's end fills the screen once it is upright", function()
+    -- (a list keeps its rows when the screen turns, and KOReader ends the app
+    -- where a row leaves its name no room; eight units a byte in this file)
+    dial, group_kind = "categories", "project"
+    local screen, long = package.loaded["device"].screen, ("a history of two towns "):rep(20)
+    local getWidth, getHeight = screen.getWidth, screen.getHeight
+    screen.getWidth, screen.getHeight = function() return 2400 end, function() return 1080 end
+    local ok, err = pcall(function()
+        local data = xray()
+        for _idx, item in ipairs(data.characters) do item.role, item.aliases = long, { long } end
+        data.timeline = { { event = "Zora leaves", chapter = long } }
+        for _idx, stub in ipairs(data[XrayParser.DORMANT_KEY]) do
+            stub.source = long
+            if stub.role then stub.role = long end
+        end
+        local b = namesBrowser(data)
+        local function check(what, items)
+            local seen = 0
+            for _idx, item in ipairs(items) do
+                local words = right(item) or ""
+                if #words > 40 then seen = seen + 1 end
+                TestRunner:assertTrue(#words * 8 <= 1080 * 0.7, what .. ": " .. item.text .. " " .. #words * 8)
+            end
+            TestRunner:assertTrue(seen > 0, what .. " has long words to cut")
+        end
+        for _idx, key in ipairs({ "characters", "timeline" }) do
+            b:showCategoryItems(categoryOf(b, key))
+            check(key, b.menu.item_table)
+        end
+        check("the carried list", b:_buildDormantItems())
+        b:showSearchResults("tove")
+        check("the search", b.menu.item_table)
+        b:showDormantLinkPicker(1, data[XrayParser.DORMANT_KEY][1])
+        check("the picker", b.menu.item_table)
+    end)
+    screen.getWidth, screen.getHeight = getWidth, getHeight
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("nothing set is the dial on: in their categories, and the carried list stays", function()

@@ -70,7 +70,7 @@ local function listImages()
             end
         end
     end
-    table.sort(files, function(a, b) return a.mtime > b.mtime end)
+    table.sort(files, function(a, b) return ImageGenerator.madeBefore(b.name, b.mtime, a.name, a.mtime) end)
     return files
 end
 
@@ -99,10 +99,7 @@ function ImageBrowser.stacked(files, index, shown)
         if f.name == shown then by[key].top = f end
     end
     for _idx, stack in ipairs(out) do
-        table.sort(stack.all, function(a, b)
-            if a.mtime ~= b.mtime then return a.mtime < b.mtime end
-            return a.name < b.name
-        end)
+        table.sort(stack.all, function(a, b) return ImageGenerator.madeBefore(a.name, a.mtime, b.name, b.mtime) end)
         stack.top = stack.top or stack.all[#stack.all]
     end
     return out

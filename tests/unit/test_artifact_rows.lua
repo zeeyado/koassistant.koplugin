@@ -769,6 +769,25 @@ TestRunner:test("pins outside any book, opened from Browse by type, go back to i
     TestRunner:assertTrue(last_shown == pinned_list, "back rebuilds no browser over the type list")
 end)
 
+TestRunner:test("a pinned answer's model: its whole id, or the last part of a path that would leave the name no room", function()
+    -- (one of 61 letters ended KOReader: the list lays the right end out whole)
+    stubModule("koassistant.ui.list_rows", { fitRight = function(name, words, opts)
+        TestRunner:assertTrue(name == nil and opts.narrow == true, "its share of the narrow side, whatever the name")
+        return #words <= 28 and words or words:sub(1, 27) .. "…"
+    end })
+    local function rightOf(model)
+        ArtifactBrowser:showPinnedList({ { id = "m", name = "A pin", result = "r", timestamp = 0, model = model } },
+            "General (Pinned)", PinnedManager.GENERAL_KEY, {})
+        return last_shown.item_table[1].mandatory
+    end
+    TestRunner:assertEqual(rightOf("gemini-3.5-flash"), "gemini-3.5-flash · ")
+    TestRunner:assertEqual(rightOf("anthropic/claude-opus-5-5"), "anthropic/claude-opus-5-5 · ", "a path that fits stays")
+    TestRunner:assertEqual(rightOf("accounts/somebody/models/deepseek-v3p1-terminus"), "deepseek-v3p1-terminus · ")
+    TestRunner:assertEqual(rightOf("accounts/somebody/models/a-model-with-a-very-long-name-of-its-own"),
+        "a-model-with-a-very-long-na… · ")
+    TestRunner:assertEqual(rightOf(nil), " · ", "no model on record")
+end)
+
 TestRunner:test("the Book Hub lists a book's section quizzes under Quiz, open or closed", function()
     -- a fresh copy, so it shows its popup through this file's UIManager
     stubModule("koassistant.books.book_page", nil)

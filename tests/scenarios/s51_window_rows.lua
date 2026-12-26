@@ -14,6 +14,12 @@ fonts and the translations a reader has.
   5. In every language of the app: with icons every button stands on the row
      at the size of words; with words every label is whole, none cut and none
      drawn smaller than the rest, and what has no room is under More….
+  6. The lists where buttons and columns are picked say at a row's right end
+     what each is for: every one opens with today's words whole; with words
+     three times as long, as another language may have them, every name is
+     whole and the words are cut to the rest, upright and on a turned screen
+     (KOReader's own list ended the app there). The pinned answers of a model
+     whose name is longer than a row open too.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -196,5 +202,132 @@ S.check(#smaller == 0, "in words: one size for a row's words" .. (#smaller > 0 a
 S.note("in words, a button more under More… in: " .. (#fewer > 0 and table.concat(fewer, " ") or "none"))
 W.features({ ui_language = "auto", window_button_icons = true })
 gettext.reload()
+
+-- ── 6. The lists where buttons and columns are picked ───────────────────────
+do
+    local PromptsManager = require("koassistant.ui.prompts_manager")
+    local function drawnTexts(widget, out, depth)
+        if type(widget) ~= "table" or (depth or 0) > 12 then return out end
+        if type(widget.text) == "string" and widget.face and widget.free then out[#out + 1] = widget end
+        for _idx, child in ipairs(widget) do drawnTexts(child, out, (depth or 0) + 1) end
+        return out
+    end
+    -- Every row of the list on top, page by page: how many there are, the
+    -- names that are not whole, and how many of the words at the right are cut
+    local function read(list)
+        local rows, cut_names, cut_words = 0, {}, {}
+        for page = 1, list.page_num do
+            list:onGotoPage(page)
+            UIManager:forceRePaint()
+            for _idx, item in ipairs(list.item_group) do
+                if item.entry.mandatory and item.entry.mandatory ~= "" then
+                    rows = rows + 1
+                    local name, right
+                    for _j, t in ipairs(drawnTexts(item._underline_container, {})) do
+                        if t.text == item.text then name = t else right = t end
+                    end
+                    if not name or (name.isTruncated and name:isTruncated()) then cut_names[#cut_names + 1] = item.text end
+                    if not right or right.text ~= item.entry.mandatory then cut_words[#cut_words + 1] = item.entry.mandatory end
+                end
+            end
+        end
+        return rows, cut_names, cut_words
+    end
+    local lists = {}
+    for _idx, name in ipairs({ "chat", "result", "translate", "image", "dictionary" }) do
+        lists[#lists + 1] = { name, function(pm) pm:showWindowButtonsManager(name) end }
+    end
+    lists[#lists + 1] = { "entry page", function(pm) pm:showEntryButtonsManager() end }
+    lists[#lists + 1] = { "toolbar", function(pm) pm:showToolbarButtonsManager() end }
+    lists[#lists + 1] = { "Anki columns", function(pm) pm:showAnkiColumnsManager() end }
+    local real_words, real_holds = WindowButtons.words, require("koassistant.chat.anki_export").holds
+    local function long(text) return text ~= "" and table.concat({ text, text, text }, ", ") or "" end
+    local function every(how, whole_words)
+        for _idx, list in ipairs(lists) do
+            local ok, err = pcall(function()
+                list[2](PromptsManager:new(S.plugin))
+                S.settle(1)
+                UIManager:forceRePaint()
+            end)
+            S.check(ok, list[1] .. ", " .. how .. ": the list opens" .. (ok and "" or ": " .. tostring(err)))
+            if ok then
+                local rows, names, cut_right = read(S.top())
+                S.check(rows > 2 and #names == 0, list[1] .. ", " .. how .. ": " .. rows .. " rows, every name whole"
+                    .. (#names > 0 and ", not " .. table.concat(names, " | ") or ""))
+                if whole_words then
+                    S.check(#cut_right == 0, list[1] .. ", " .. how .. ": what each is for is whole"
+                        .. (#cut_right > 0 and ", not " .. table.concat(cut_right, " | ") or ""))
+                else
+                    S.note(list[1] .. ", " .. how .. ": " .. #cut_right .. " of " .. rows .. " cut")
+                end
+                if list[1] == "image" then S.shot("list_" .. how:gsub("%W+", "_")) end
+            end
+            S.closeAll()
+        end
+    end
+    every("today's words", true)
+    WindowButtons.words = function(id)
+        local name, what = real_words(id)
+        return name, long(what)
+    end
+    require("koassistant.chat.anki_export").holds = function(id) return long(real_holds(id)) end
+    every("long words")
+    -- (as where a phone turns its own screen: every window is told the new
+    -- size. A list on top answers no device's sensor)
+    local function turn(mode)
+        S.ui.view:onSetRotationMode(mode)
+        UIManager:broadcastEvent(Event:new("ScreenResize", S.Screen:getSize()))
+        S.settle(1)
+        UIManager:forceRePaint()
+        return S.Screen:getWidth()
+    end
+    local upright = S.Screen:getWidth()
+    S.check(turn(1) > upright, "the screen is turned")
+    every("long words on a turned screen")
+    -- turned back with the list open: the same rows, cut to the room they have now
+    PromptsManager:new(S.plugin):showWindowButtonsManager("chat")
+    S.settle(1)
+    local open_list = S.top()
+    local _rows, _names, wide = read(open_list)
+    local ok, err = pcall(turn, 0)
+    S.check(ok and S.top() == open_list and open_list.item_dimen.w == upright,
+        "a list open while the screen turns takes its new shape" .. (ok and "" or ": " .. tostring(err)))
+    if ok then
+        local rows, names, narrow = read(open_list)
+        S.check(rows > 2 and #names == 0 and #narrow > #wide, "its names whole on the narrow side too ("
+            .. #wide .. " cut before, " .. #narrow .. " now)")
+    end
+    S.closeAll()
+    WindowButtons.words = real_words
+    require("koassistant.chat.anki_export").holds = real_holds
+
+    local function pinned(model)
+        require("koassistant.artifacts.artifact_browser"):showPinnedList({
+            { id = "1", name = "What the harbour is", model = model, timestamp = os.time() - 86400, result = "An answer." },
+            { id = "2", name = "A longer name of a saved answer, about the two of them on the pier at night", model = model,
+                timestamp = os.time() - 86400 * 20, result = "An answer." },
+        }, "General (Pinned)", require("koassistant.artifacts.pinned_manager").GENERAL_KEY, {})
+        S.settle(1)
+        UIManager:forceRePaint()
+        return S.top().item_table[1].mandatory
+    end
+    for _idx, m in ipairs({ { "claude-sonnet-4-5-20250929", "^claude%-sonnet%-4%-5%-20250929 \u{00B7} " },
+            { "accounts/somebody/models/deepseek-v3p1-terminus", "^deepseek%-v3p1%-terminus \u{00B7} " },
+            { "accounts/somebody/models/a-model-whose-own-name-is-longer-than-most", "^a%-model%-whose.*… \u{00B7} " } }) do
+        local opened, right = pcall(pinned, m[1])
+        S.check(opened and right:find(m[2]) ~= nil, "pinned answers of " .. m[1] .. ": " .. tostring(right))
+        if opened then S.shot("pinned_" .. _idx) end
+        S.closeAll()
+    end
+    -- made on the wide side and turned: these rows stay as they were made
+    turn(1)
+    local opened, err2 = pcall(pinned, "accounts/somebody/models/a-model-whose-own-name-is-longer-than-most")
+    if opened then opened, err2 = pcall(turn, 0) end
+    S.check(opened and S.top().item_dimen.w == upright, "pinned answers open while the screen turns do too"
+        .. (opened and "" or ": " .. tostring(err2)))
+    S.shot("pinned_turned")
+    S.closeAll()
+    turn(0)
+end
 
 S.finish()

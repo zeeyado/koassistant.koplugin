@@ -1383,6 +1383,32 @@ local function runAll()
             TestRunner:assertEquals(#ImageGenerator.picturesOf(nil, names), 0)
         end)
     end)
+    TestRunner:test("madeBefore: by the time, and within one second by the number the second one's name was given", function()
+        local before = ImageGenerator.madeBefore
+        local A, B = "2026-12-22 10.00.00 The pier.png", "2026-12-22 10.00.00 The pier (2).png"
+        TestRunner:assertEquals(before(B, 100, A, 200), true, "the time first")
+        TestRunner:assertEquals(before(A, 200, B, 100), false)
+        TestRunner:assertEquals(before(A, 100, B, 100), true)
+        TestRunner:assertEquals(before(B, 100, A, 100), false)
+        TestRunner:assertEquals(before(A, 100, A, 100), false, "never before itself: a sort asks that")
+        TestRunner:assertEquals(before("x (2).png", 1, "x (10).jpg", 1), true, "a number, not letters")
+        -- copied to another reader, all of them can have one time: the names begin with the date
+        TestRunner:assertEquals(before("2026-12-21 23.59.59 B (3).png", 1, "2026-12-22 10.00.00 A.png", 1), true)
+        -- a subject that ends in a number of its own, and its second picture
+        TestRunner:assertEquals(before("Part (2).png", 1, "Part (2) (2).png", 1), true)
+        TestRunner:assertEquals(before("Part (2) (2).png", 1, "Part (2).png", 1), false)
+        TestRunner:assertEquals(before("a.jpg", 1, "a.png", 1) ~= before("a.png", 1, "a.jpg", 1), true, "one of two always first")
+        -- the gallery's own list, and an entry's pictures: the newest first
+        withImageIndex(function()
+            for _idx, n in ipairs({ A, B }) do
+                touchFile(n)
+                ImageGenerator.recordImage(n, { file = "/b/one.epub", title = "One" }, "p", nil, { entries = { "Mara" } })
+            end
+            local index = ImageGenerator.readIndex()
+            index[A].created, index[B].created = 100, 100
+            TestRunner:assertEquals(table.concat(ImageGenerator.picturesOf("/b/one.epub", { mara = true }, {}, "mara", index), "|"), B .. "|" .. A)
+        end)
+    end)
     -- What v0.22 to v0.24.1 recorded: no list of the entries. v0.24.0 and
     -- v0.24.1 kept the passage and the line that says what the prompt was
     -- written from, the ones before them the whole prompt alone.
@@ -2096,6 +2122,13 @@ local function runAll()
         TestRunner:assertEquals(said("nobody"), said())
         -- in the book's order a passage's pictures may lie apart by a hair: the newest is on top all the same
         TestRunner:assertEquals(said(nil, { files[4], files[1] }), "a (da)")
+        -- two of one second: the second is the one with the number in its name, which sorts before the first
+        local one, two, ten = "2026-12-22 01.47.13 The rows.png", "2026-12-22 01.47.13 The rows (2).png", "2026-12-22 01.47.13 The rows (10).png"
+        for _idx, name in ipairs({ one, two, ten }) do index[name] = passage() end
+        local same = B.stacked({ { name = ten, mtime = 5 }, { name = one, mtime = 5 }, { name = two, mtime = 5 } }, index)
+        TestRunner:assertEquals(#same .. " " .. same[1].all[1].name:sub(21) .. same[1].all[2].name:sub(21) .. same[1].all[3].name:sub(21),
+            "1 The rows.pngThe rows (2).pngThe rows (10).png")
+        TestRunner:assertEquals(same[1].top.name, ten, "the newest is on top")
         TestRunner:assertEquals(ImageGenerator.stackCount({ "a", "d", "n", "b", "c", "k" }, index), 4)
         TestRunner:assertEquals(ImageGenerator.stackCount({}, index), 0)
         -- every count is of tiles

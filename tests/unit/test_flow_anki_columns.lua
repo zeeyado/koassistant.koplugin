@@ -107,6 +107,11 @@ TestRunner:test("the list: every column, the file's ones ticked and numbered, ea
     TestRunner:assertEqual(row(pm, "front").mandatory, "the highlighted text")
     TestRunner:assertEqual(row(pm, "model").mandatory, "what answered")
     TestRunner:assertEqual(menu.close_callback ~= nil, true, "closing it tells the Settings row")
+    local had, drawn = package.loaded["koassistant.ui.list_rows"], nil
+    package.loaded["koassistant.ui.list_rows"] = { updateItems = function(m) drawn = m end }
+    menu:updateItems()
+    package.loaded["koassistant.ui.list_rows"] = had
+    TestRunner:assertTrue(drawn == menu, "what a column holds is cut where its row has no room for it (test_list_rows)")
 end)
 
 TestRunner:test("a tap ticks a column into the file and out again; the last one stays", function()

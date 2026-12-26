@@ -56,19 +56,11 @@ local ENTRY_BUTTONS_PER_ROW = 4
 --- @param name string The row's subject
 --- @param source string|nil The source title (empty or nil → "")
 --- @param reserved string|nil Right-column text kept whole next to the title
----   (category tag, "(alias)"); it is charged against the name's side
+---   (category tag, "(alias)")
 --- @return string fitted source title, "" when there is none
 function XrayBrowser.fitSourceTitle(name, source, reserved)
     if type(source) ~= "string" or source == "" then return "" end
-    local Font = require("ui/font")
-    local Size = require("ui/size")
-    return require("koassistant.ui.list_rows").fitRight((name or "") .. (reserved or ""), source, {
-        content_width = Screen:getWidth() - 2 * (Size.padding.fullscreen or 0),
-        text_face = Font:getFace("smallinfofont", 18),
-        mandatory_face = Font:getFace("infont", 14),
-        padding = Screen:scaleBySize(10),
-        min_chars = 4,
-    })
+    return require("koassistant.ui.list_rows").fitRight(name, source, { min_chars = 4, kept = reserved })
 end
 
 --- Show a floating "Back to X-Ray" button overlay.
@@ -2280,7 +2272,7 @@ function XrayBrowser:showDormantLinkPicker(stub_idx, stub, filter)
             local row = XrayBrowser.resultRow({
                 name = captured, item = item, category_key = cat_key,
                 label = type(first_alias) == "string" and first_alias or nil,
-                names_label = first_alias,
+                names_label = not described and first_alias and XrayBrowser.fitSourceTitle(captured, first_alias) or nil,
             }, described)
             row.callback = function()
                 -- The reader's last word: an earlier Never for the two goes
@@ -2764,18 +2756,8 @@ end
 --- @param category table {key, label, items}
 --- @return string title, table items
 function XrayBrowser:_categoryPage(category)
-    local Font = require("ui/font")
-    local Size = require("ui/size")
-
     local items = {}
     local self_ref = self
-
-    -- Widths + faces for the shared mandatory fitter (measured per candidate,
-    -- so no reference-glyph estimate is needed any more)
-    local content_width = Screen:getWidth() - 2 * (Size.padding.fullscreen or 0)
-    local text_face = Font:getFace("smallinfofont", 18)
-    local mandatory_face = Font:getFace("infont", 14)
-    local padding = Screen:scaleBySize(10)
 
     -- Event-based categories: guarantee minimum mandatory (chapter label) width
     local is_event_category = category.key == "timeline" or category.key == "argument_development"
@@ -2844,10 +2826,6 @@ function XrayBrowser:_categoryPage(category)
             -- chapter labels aren't squashed to 2-3 chars.
             if secondary ~= "" then
                 secondary = require("koassistant.ui.list_rows").fitRight(name, secondary, {
-                    content_width = content_width,
-                    text_face = text_face,
-                    mandatory_face = mandatory_face,
-                    padding = padding,
                     min_chars = is_event_category and 15 or 5,
                     -- Event rows are ABOUT their chapter label — let it take more
                     max_share = is_event_category and 0.5 or nil,

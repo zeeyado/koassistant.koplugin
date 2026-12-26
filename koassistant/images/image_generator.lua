@@ -1311,10 +1311,7 @@ function ImageGenerator.picturesOf(book_file, names, others, main, index, named)
             hits[#hits + 1] = { name = filename, created = tonumber(rec.created) or 0 }
         end
     end
-    table.sort(hits, function(a, b)
-        if a.created ~= b.created then return a.created > b.created end
-        return a.name > b.name
-    end)
+    table.sort(hits, function(a, b) return ImageGenerator.madeBefore(b.name, b.created, a.name, a.created) end)
     for _idx, h in ipairs(hits) do out[#out + 1] = h.name end
     return out
 end
@@ -1640,6 +1637,29 @@ function ImageGenerator.kindsSent(spec)
         for _idx, kind in ipairs(require("koassistant.request.attachments").kindsOf(spec.attached)) do add(kind) end
     end
     return out
+end
+
+--- Whether one picture was made before another, for every list of them: by
+--- its time, and within one second by its file name (which begins with the
+--- date), where the second picture of a subject is the one saveImage numbered
+--- (" (2)": letter by letter it would stand before the first). Pure.
+--- @param name string a file name in the images folder
+--- @param time number when that picture was made, in seconds
+--- @param other_name string
+--- @param other_time number
+--- @return boolean
+function ImageGenerator.madeBefore(name, time, other_name, other_time)
+    if time ~= other_time then return time < other_time end
+    local function parts(file)
+        local base = file:gsub("%.%w+$", "")
+        local first, number = base:match("^(.*) %((%d+)%)$")
+        return first or base, tonumber(number) or 1
+    end
+    local base, number = parts(name)
+    local other_base, other_number = parts(other_name)
+    if base ~= other_base then return base < other_base end
+    if number ~= other_number then return number < other_number end
+    return name < other_name
 end
 
 --- A picture's subject from its file name (the text after the date, without

@@ -876,6 +876,16 @@ function ArtifactBrowser:_showTypeList(kind, AskGPT, opts)
     UIManager:show(menu)
 end
 
+-- The model beside a pinned artifact's name: its whole id, or the last part
+-- of one that is a path ("accounts/…/models/deepseek-v3p1") and would leave
+-- the name no room
+local function modelBeside(model)
+    if type(model) ~= "string" or model == "" then return "" end
+    local fitRight, narrow = require("koassistant.ui.list_rows").fitRight, { narrow = true }
+    local fitted = fitRight(nil, model, narrow)
+    return fitted == model and model or fitRight(nil, model:match("([^/]+)/*$"), narrow)
+end
+
 --- Show list of pinned artifacts for a given context
 --- @param entries table Array of pinned entries
 --- @param title string Menu title
@@ -905,7 +915,7 @@ function ArtifactBrowser:showPinnedList(entries, title, context_path, opts)
 
         table.insert(menu_items, {
             text = display_text,
-            mandatory = (captured.model or "") .. " \u{00B7} " .. date_str,
+            mandatory = modelBeside(captured.model) .. " \u{00B7} " .. date_str,
             mandatory_dim = true,
             callback = function()
                 -- Select mode (attach_plan.md): shared build-first tail

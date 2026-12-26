@@ -312,7 +312,7 @@ function WindowButtons.words(id)
     if id == "bottom" then return "\u{21F2}", _("last page") end
     if id == "launch_chat" then return _("→ Chat"), _("ask about this result") end
     if id == "expand_view" then return _("→ Chat") .. " / " .. _("With AI"), _("With AI after Google Translate") end
-    if id == "toggle_quote" then return _("Show Original"), _("what you translated, also in the gear") end
+    if id == "toggle_quote" then return _("Show Original"), _("your text, also in the gear") end
     if id == "change_language" then return _("Language"), _("translate into another one") end
     if id == "regenerate_cache" then return _("Regenerate"), _("or Update: make it again") end
     if id == "edit_notebook" then return _("Edit"), _("a notebook") end
@@ -323,11 +323,11 @@ function WindowButtons.words(id)
     if id == "delete_cache" then return _("Delete"), "" end
     if id == "info_cache" then return _("Info"), _("model, date, what it was made from") end
     if id == "image_change" then return _("Change…"), _("say what should be different in it") end
-    if id == "image_regenerate" then return _("Regenerate…"), _("its prompt drawn again, your settings") end
+    if id == "image_regenerate" then return _("Regenerate…"), _("the same prompt, drawn again") end
     if id == "image_size" then return _("Original size"), _("or fitted to the screen") end
     if id == "image_rotate" then return _("Rotate"), _("a quarter turn") end
     if id == "image_info" then return _("Info"), _("who drew it, and its prompt") end
-    if id == "image_versions" then return _("Versions…"), _("the other pictures of the same passage, or made from this one") end
+    if id == "image_versions" then return _("Versions…"), _("other pictures of the same scene") end
     if id == "delete_image" then return _("Delete"), "" end
     if id == "prev_image" then return "\u{E840}", _("the picture before") end
     if id == "next_image" then return "\u{E841}", _("the next picture") end

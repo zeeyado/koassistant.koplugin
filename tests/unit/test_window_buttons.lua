@@ -951,6 +951,30 @@ TestRunner:test("the list: the row's buttons ticked and numbered, then the other
     TestRunner:assertEqual(dial(pm).text, "Button Rows: One")
     TestRunner:assertEqual(dial(pm, 2).text, "Button Icons: Off")
     TestRunner:assertEqual(menu.close_callback ~= nil, true, "closing it tells whoever opened it")
+    -- what a button is for stands at its row's right end, cut where a
+    -- language or a screen leaves it no room (test_list_rows)
+    local had, drawn_by = package.loaded["koassistant.ui.list_rows"], nil
+    package.loaded["koassistant.ui.list_rows"] = { updateItems = function(m, page) drawn_by = { m, page } end }
+    menu:updateItems(1)
+    package.loaded["koassistant.ui.list_rows"] = had
+    TestRunner:assertTrue(drawn_by[1] == menu and drawn_by[2] == 1)
+end)
+
+TestRunner:test("what a button is for fits beside its name on a small screen", function()
+    -- (B1083: one of 61 letters filled the row. What is longer than a row's
+    -- rest is cut, and half a sentence says little; the scenario
+    -- s51_window_rows has the real screen)
+    local function letters(s)
+        local _rest, n = s:gsub("[^\128-\191]", "")
+        return n
+    end
+    for list in pairs(WindowButtons.LISTS) do
+        for _idx, id in ipairs(WindowButtons.listIds(list)) do
+            local name, what = WindowButtons.words(id)
+            TestRunner:assertTrue(letters(what) <= 38 and letters(name) + letters(what) <= 51,
+                list .. ": " .. name .. ": " .. what .. " (" .. letters(name) .. " + " .. letters(what) .. ")")
+        end
+    end
 end)
 
 TestRunner:test("a tap ticks a button, placed before More… and Close, and unticks it again", function()

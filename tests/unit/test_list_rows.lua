@@ -13,6 +13,8 @@
 --   * the looks: compact as close as two lines allow, roomy with the text two
 --     points larger and white around the lines, two lines with the detail in
 --     a box of two lines; the detail is asked for with the lines it shows
+--   * KOReader's own word at a row's right end, which it lays out whole: cut
+--     to what the row's text leaves it, for both ways to hold the screen
 --
 -- These run the engine against stand-ins for KOReader's widgets that keep
 -- what they were built with; the real drawing is the headless scenario's.
@@ -64,7 +66,10 @@ stub("ui/geometry", {
     end,
 })
 stub("ui/font", { getFace = function(_self, name, size) return { name = name, size = size } end })
-stub("ui/size", { span = { vertical_default = 2, horizontal_default = 10 }, line = { medium = 1 } })
+stub("ui/size", { span = { vertical_default = 2, horizontal_default = 10 }, line = { medium = 1 },
+    padding = { fullscreen = 15 } })
+local screen = { w = 1072, h = 1448 }
+stub("device", { screen = { getWidth = function() return screen.w end, getHeight = function() return screen.h end } })
 -- Text: half its size a letter wide, its size plus eight high, cut at max_width
 local TextWidget = widget("text")
 local function letters(s)
@@ -521,7 +526,107 @@ TestRunner:test("a list shown on its own takes the look it is handed", function(
     TestRunner:assertEqual(menu.items_per_page, 11)
 end)
 
+print("")
+print("  [KOReader's own word at a row's right end]")
+
+-- KOReader's list as far as the two texts of a row need it (MenuItem:init):
+-- the right end whole, the name the rest, and the app ended where that is
+-- nothing
+stub("ui/widget/menu", { updateItems = function(menu)
+    menu.drawn = {}
+    for i, item in ipairs(menu.item_table) do
+        local right = item.mandatory_func and item.mandatory_func() or item.mandatory or ""
+        local width = menu.item_dimen.w - 2 * 15
+            - (menu.is_enable_shortcut and math.floor(menu.item_dimen.h * 4 / 5) + 10 or 0)
+        local rest = width - 10 - letters(right) * (menu.items_mandatory_font_size or menu.font_size - 4) / 2
+        assert(rest > 0, "width must be strictly positive")
+        menu.drawn[i] = { right = right, whole = letters(item.text) * menu.font_size / 2 <= rest }
+    end
+end })
+local util = require("util")
+local saved_split = rawget(util, "splitToChars")
+rawset(util, "splitToChars", function(s)
+    local chars = {}
+    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+    return chars
+end)
+local fitRight = ListRows.fitRight
+
+TestRunner:test("what fits stays whole, the rest is cut to what the name leaves", function()
+    -- (a row of 1042: a name's letter is 9 wide, a letter at the right 7; a share of 0.45 = 66 letters)
+    local long = ("w"):rep(100)
+    TestRunner:assertEqual(fitRight("Zora", "Lead"), "Lead")
+    TestRunner:assertEqual(fitRight("Zora", ("w"):rep(66)), ("w"):rep(66))
+    TestRunner:assertEqual(fitRight("Zora", long), ("w"):rep(65) .. "…", "never more than its share, however short the name")
+    TestRunner:assertEqual(fitRight(("n"):rep(80), long), ("w"):rep(43) .. "…", "a longer name leaves less")
+    TestRunner:assertEqual(fitRight(("n"):rep(80), long, { kept = " · Book 2" }), ("w"):rep(34) .. "…",
+        "and words that stand whole beside it take of that")
+    TestRunner:assertEqual(fitRight(("n"):rep(200), long), "wwwww…", "a name longer than the row: a few letters")
+    TestRunner:assertEqual(fitRight(("n"):rep(200), long, { min_chars = 15 }), ("w"):rep(15) .. "…")
+    TestRunner:assertEqual(fitRight(("n"):rep(200), "abc"), "abc")
+    TestRunner:assertEqual(fitRight("Zora", long, { max_share = 0.5 }), ("w"):rep(73) .. "…")
+    TestRunner:assertEqual(fitRight(nil, long), ("w"):rep(65) .. "…", "no name: the share alone")
+    TestRunner:assertEqual(fitRight("Zora", ("\229\173\151"):rep(100)), ("\229\173\151"):rep(65) .. "…",
+        "letters of three bytes: never cut inside one")
+    for _idx, none in ipairs({ "", 5, false }) do TestRunner:assertEqual(fitRight("Zora", none), "") end
+    TestRunner:assertEqual(fitRight("Zora", nil), "")
+    -- another row than a full page's names its own numbers
+    TestRunner:assertEqual(fitRight("Zora", long, { content_width = 400, padding = 20, max_share = 1,
+        text_face = { size = 20 }, mandatory_face = { size = 10 } }), ("w"):rep(67) .. "…")
+end)
+
+TestRunner:test("a list keeps its rows when the screen turns: what the wide side has room for leaves the narrow one some", function()
+    local long = ("w"):rep(400)
+    screen.w, screen.h = 1448, 1072
+    -- an e-reader held sideways: the share of its wide side
+    TestRunner:assertEqual(letters(fitRight("Zora", long)), math.floor(1418 * 0.45 / 7))
+    TestRunner:assertEqual(letters(fitRight(nil, long, { narrow = true })), math.floor(1042 * 0.45 / 7),
+        "a row whose lines KOReader counts from these words: for the narrow side at once")
+    -- a phone, more than twice as long as it is wide: its share alone would fill the narrow side
+    screen.w, screen.h = 2400, 1080
+    TestRunner:assertTrue(2370 * 0.45 > 1050)
+    TestRunner:assertEqual(letters(fitRight("Zora", long)), math.floor(1050 * 0.7 / 7))
+    local tag = ("t"):rep(20)
+    TestRunner:assertEqual(letters(tag .. fitRight("Zora", long, { kept = tag })), math.floor(1050 * 0.7 / 7),
+        "with all that stands there")
+    -- a word cut at each drawing names the width its row has now
+    TestRunner:assertEqual(letters(fitRight("Zora", long, { content_width = 2370 })), math.floor(2370 * 0.45 / 7))
+    screen.w, screen.h = 1072, 1448
+end)
+
+TestRunner:test("a list whose rows say what they are for: every name whole, the words cut to its rest at the list's own sizes", function()
+    local Menu = require("ui/widget/menu")
+    local long = ("w"):rep(200)
+    local function page(o)
+        o.item_table = { { text = "Versions…", mandatory = long }, { text = "Close", mandatory = "closes it" },
+            { text = "a line of help" }, { text = "Rows", mandatory = "2", mandatory_func = function() return "its own" end } }
+        o.item_dimen, o.font_size = { w = 600, h = 50 }, 20
+        return o
+    end
+    local menu = page{}
+    TestRunner:assertTrue(not pcall(Menu.updateItems, menu), "KOReader's list alone ends the app")
+    menu.updateItems = ListRows.updateItems
+    menu:updateItems(1, true)
+    -- 570 less the name's 90 and the white between: 58 letters of 8
+    TestRunner:assertEqual(menu.drawn[1].right, ("w"):rep(57) .. "…")
+    TestRunner:assertEqual(menu.drawn[2].right, "closes it")
+    TestRunner:assertEqual(menu.drawn[3].right, "")
+    TestRunner:assertEqual(menu.drawn[4].right, "its own", "a row that words its end itself is left alone")
+    for i, row in ipairs(menu.drawn) do TestRunner:assertTrue(row.whole, "the name of row " .. i) end
+    TestRunner:assertEqual(menu.item_table[1].mandatory, long, "the row keeps its words")
+    -- the screen turned: the same rows, more room
+    menu.item_dimen.w = 1900
+    menu:updateItems()
+    TestRunner:assertEqual(menu.drawn[1].right, long)
+    -- a device with keys (a box with the row's key before it), and a list that names its sizes
+    menu = page{ updateItems = ListRows.updateItems, is_enable_shortcut = true, items_mandatory_font_size = 14 }
+    menu:updateItems()
+    TestRunner:assertEqual(letters(menu.drawn[1].right), 60)
+    TestRunner:assertTrue(menu.drawn[1].whole)
+end)
+
 -- ------------------------------------------------------------------ cleanup
+rawset(util, "splitToChars", saved_split)
 package.loaded["koassistant.ui.list_rows"] = had_engine
 for i = #saved, 1, -1 do package.loaded[saved[i].name] = saved[i].value end
 

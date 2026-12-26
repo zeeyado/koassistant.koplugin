@@ -1575,6 +1575,7 @@ function PromptsManager:showAnkiColumnsManager(on_close_callback)
             })
         end,
         item_table = menu_items,
+        updateItems = function(...) return require("koassistant.ui.list_rows").updateItems(...) end,
         onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
@@ -1751,6 +1752,7 @@ function PromptsManager:showButtonListManager(spec, on_close_callback)
             self_ref:_showAnchoredMenu(self_ref[spec.field], rows)
         end,
         item_table = menu_items,
+        updateItems = function(...) return require("koassistant.ui.list_rows").updateItems(...) end,
         onScreenResize = FullPage.onScreenResize,
         covers_fullscreen = true,
         is_borderless = true,
