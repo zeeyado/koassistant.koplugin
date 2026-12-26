@@ -299,7 +299,7 @@ What was learned stays on your device, is kept for the exact model id, and count
 
 ## Favorite models
 
-Long-press a model in any model list (**Settings → Model**, the Quick Settings model button, **More models…** in a long-press menu, an action's model editor, the tier screens) to add it to or remove it from your favorites. ♥ marks a favorite (★ still marks a custom model). Favorites take the first model buttons of every long-press menu, for actions and for **Send**, in the order you added them (a menu has up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary popup can show it too) switches between them. The long-press menus and the model button are on [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
+Long-press a model in any model list (**Settings → Model**, the Quick Settings model button, **More models…** in a long-press menu, **Another model…** on an action's page, the tier screens) to add it to or remove it from your favorites. ♥ marks a favorite (★ still marks a custom model). Favorites take the first model buttons of every long-press menu, for actions and for **Send**, in the order you added them (a menu has up to three model buttons: your favorites, then your recent picks, then your provider's fast model). **More models…** lists all of them first, and the model button (first in the highlight menu by default; the dictionary popup can show it too) switches between them. The long-press menus and the model button are on [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
 
 **From inside a chat:** the chat window's gear and the Reply box's gear start with the chat's model. Its list has two tabs: a pick under **For this chat** is that chat's model alone and your own model stays; a pick under **Global** is your model from now on, and the chat follows it ([Chat Windows](Chat-Windows#the-gear-menu)).
 
@@ -400,7 +400,7 @@ Beyond your single default model, KOAssistant ranks each provider's models into 
 
 What uses them:
 
-- **Actions with a speed hint.** Translate, Quick Define and Quick Explain use the fast model of your current provider. Only the model changes; the prompt and the other settings stay. You can set a tier per action in the action editor ([Actions and Menus](Actions-and-Menus)), and **Settings → Advanced → Faster Models for Quick Actions** (on by default) turns speed hints off everywhere.
+- **Actions with a speed hint.** Translate, Quick Define and Quick Explain use the fast model of your current provider. Only the model changes; the prompt and the other settings stay. You can give any action such a speed: **Model → The fast one of your provider** on its page ([Actions and Menus](Actions-and-Menus#an-actions-page)), and **Settings → Advanced → Faster Models for Quick Actions** (on by default) turns speed hints off everywhere.
 - **The Quick Answer preset's Model override** (in **Settings → Chat & Export Settings → Quick Answer Preset**). **Fastest for provider** takes the first of ultrafast, fast, standard and flagship that the provider has; a tier mode uses that tier ([Contexts and Chat](Contexts-and-Chat)).
 - **The fast-model button** of the long-press menus.
 

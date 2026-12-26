@@ -1420,6 +1420,10 @@ end
 -- marked), "Show all" reveals the rest, disarmed while no real key exists.
 -- opts = { plugin, current = {provider, model}|nil,
 --          top_row = { text, callback }|nil (prepended row, closes first),
+--          top_rows = several of them|nil,
+--          no_favorites = true|nil: the caller has them on its own list,
+--          any_model = true|nil: a provider's models begin with its default
+--            one (on_pick gets no model then) and end with one typed by name,
 --          on_pick(provider_id, model_name),
 --          on_provider(provider_id, provider_label)|nil — when set, picking a
 --            provider ends the flow here (no model stage; used by the Quick
@@ -1475,7 +1479,7 @@ local function pickProviderModel(opts)
     local function pickModelFor(provider_id, provider_label, provider_row)
         local sub
         -- Built-in list, or for custom providers their default model + saved
-        -- customs (same sources as the Quick Edit selector)
+        -- customs
         local models
         local custom = plugin and plugin.getCustomProvider and plugin:getCustomProvider(provider_id)
         if custom then
@@ -1517,6 +1521,17 @@ local function pickProviderModel(opts)
             end
         end
         local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+        if opts.any_model then
+            local its = ModelConstraints.dispatchModel({ provider = provider_id, features = features })
+            local is_current = current and current.provider == provider_id and not current.model
+            table.insert(buttons, {{
+                text = (is_current and "● " or "○ ") .. (its and T(_("Its default model (%1)"), its) or _("Its default model")),
+                callback = function()
+                    UIManager:close(sub)
+                    opts.on_pick(provider_id, nil)
+                end,
+            }})
+        end
         for _idx, m in ipairs(models) do
             local model_name = m
             local is_current = current and current.provider == provider_id
@@ -1539,6 +1554,32 @@ local function pickProviderModel(opts)
         if #buttons == 0 then
             table.insert(buttons, {{ text = _("No models listed for this provider"), enabled = false }})
         end
+        if opts.any_model then
+            table.insert(buttons, {{ text = _("Type a model's name…"), callback = function()
+                UIManager:close(sub)
+                local box
+                local function again()
+                    UIManager:close(box)
+                    pickModelFor(provider_id, provider_label, provider_row)
+                end
+                box = require("ui/widget/inputdialog"):new{
+                    title = T(_("Model · %1"), provider_label),
+                    input = current and current.provider == provider_id and current.model or "",
+                    input_hint = _("As the provider writes it"),
+                    buttons = {{
+                        { text = _("Cancel"), id = "close", callback = again },
+                        { text = _("Save"), is_enter_default = true, callback = function()
+                            local name = (box:getInputText() or ""):match("^%s*(.-)%s*$")
+                            if name == "" then return end
+                            UIManager:close(box)
+                            opts.on_pick(provider_id, name)
+                        end },
+                    }},
+                }
+                UIManager:show(box)
+                box:onShowKeyboard()
+            end }})
+        end
         -- Cancel and a tap outside return where the caller says (B587)
         table.insert(buttons, {{ text = _("Cancel"), callback = function()
             UIManager:close(sub)
@@ -1555,17 +1596,17 @@ local function pickProviderModel(opts)
     pickProvider = function(show_all)
         local sub
         local buttons = {}
-        if opts.top_row then
+        for _idx, row in ipairs(opts.top_rows or { opts.top_row }) do
             table.insert(buttons, {{
-                text = opts.top_row.text,
+                text = row.text,
                 callback = function()
                     UIManager:close(sub)
-                    opts.top_row.callback()
+                    row.callback()
                 end,
             }})
         end
         -- A model pick (not the provider-only one): the favorites first
-        if plugin and not opts.on_provider then
+        if plugin and not opts.on_provider and not opts.no_favorites then
             local favs = favoriteRows(function() UIManager:close(sub) end,
                 function() pickProvider(show_all) end, nil)
             for _idx, r in ipairs(favs) do table.insert(buttons, r) end
@@ -2307,7 +2348,7 @@ local function getAllPrompts(configuration, plugin)
     if service then
         local service_prompts
         -- For general context, use the filtered general menu list
-        -- (users can add/remove actions via Action Manager)
+        -- (its actions are the reader's: an action's page, In menus)
         if context == "general" and service.getGeneralMenuActionObjects then
             service_prompts = service:getGeneralMenuActionObjects()
             logger.dbg("getAllPrompts: Got " .. #service_prompts .. " prompts from general menu list")

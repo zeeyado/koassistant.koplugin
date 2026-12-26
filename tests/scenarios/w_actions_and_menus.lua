@@ -34,24 +34,31 @@ S.settle()
 S.note("manage actions page", tostring(star_page), ":", table.concat(S.texts(), " | "):sub(1, 400))
 S.wiki("actionmanager.png")
 
--- Hold a built-in: Action Details
-local Actions = require("koassistant.prompts.actions")
-local explain = S.plugin.action_service:getAction("highlight", "explain")
-pm:showPromptDetails(explain or Actions.highlight.explain)
+-- Hold a built-in: its page, with one thing changed (⚙ on its row)
+local ActionEditor = require("koassistant.ui.action_editor")
+local service = S.plugin.action_service
+local explain = service:getAction("highlight", "explain")
+service:setBuiltinEdits(explain, { enable_web_search = true })
+ActionEditor.open(pm, service:getAction("highlight", "explain"))
 S.settle()
-S.note("details:", table.concat(S.texts(), " | "))
-S.wiki("action_details.png")
+S.note("a built-in's page:", table.concat(S.texts(), " | "))
+S.wiki("action_page.png")
+service:setBuiltinEdits(explain, nil)   -- the menus below show it as it ships
 S.closeAll()
 
--- A new highlight action, Step 3/3: Settings (the editor's own defaults)
-local editor = PromptsManager:new(S.plugin):showPromptEditor()
-S.closeAll()   -- its first step
-editor.state.text, editor.state.context = "Explain for a Child", "highlight"
-editor.state.prompt = "Explain this passage in words a ten-year-old knows:\n\n{highlighted_text}"
-editor:showSettings()
+-- An action of the reader's own: the same page, with its name and its prompt
+local own = service:addUserAction({
+    text = "Explain for a Child", context = "highlight", enabled = true,
+    description = "For reading together.", include_book_context = true,
+    prompt = "Explain this passage in words a ten-year-old knows:\n\n{highlighted_text}",
+})
+service:addToHighlightMenu(own)
+ActionEditor.open(pm, service:getAction("highlight", own))
 S.settle()
-S.note("step 3:", table.concat(S.texts(), " | "))
-S.wiki("action_editor_settings.png")
+S.note("an own action's page:", table.concat(S.texts(), " | "))
+S.wiki("action_page_own.png")
+service:removeFromHighlightMenu(own)
+service:deleteUserAction(own)
 S.closeAll()
 
 -- Settings → Menus & Buttons → Highlight Menu Actions
@@ -63,7 +70,7 @@ S.closeAll()
 -- The highlight menu, then a long-press on one of its actions
 W.select(2, 14)
 W.highlightMenu()
-require("koassistant.ui.action_hold").show(S.plugin, explain or Actions.highlight.explain,
+require("koassistant.ui.action_hold").show(S.plugin, explain,
     { surface = "highlight", run = function() end })
 S.settle()
 S.note("hold menu:", table.concat(S.texts(), " | "))

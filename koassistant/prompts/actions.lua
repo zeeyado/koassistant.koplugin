@@ -40,7 +40,8 @@ local Constants = require("koassistant.core.constants")
 --                      When protected, prompts carrying {spoiler_free_nudge} resolve it
 --                      in place; all others get it as a turn-level message at each send (queryWith)
 --   include_book_context - Include book metadata with highlight context (optional)
---   description      - Human-readable summary of what the action does (optional, shown in details view)
+--   description      - Human-readable summary of what the action does (optional, shown at
+--                      the top of the action's page)
 --   enabled          - Default enabled state (default: true)
 --   builtin          - Whether this is a built-in action (default: true for this file)
 --   storage_key      - Override chat save location (optional):
@@ -77,11 +78,11 @@ local Constants = require("koassistant.core.constants")
 --                      tier placements keep the current model (optional)
 --   local_handler    - Dispatch to a named handler (dialogs handleLocalAction) instead
 --                      of the chat pipeline (xray_lookup, image_gen, image_words). The
---                      details view hides chat flags, AI settings and prompt sections
---                      for these
---   local_note       - Details-view note replacing the generic "local action: no AI
---                      call is made" line — for local handlers that DO call an API
---                      (image_gen, image_words); translated string (optional)
+--                      action's page has no rows on how it answers for these
+--   local_note       - A note under the title of the action's page, in place of the
+--                      generic "local action: no AI call is made" line — for local
+--                      handlers that DO call an API (image_gen, image_words);
+--                      translated string (optional)
 --   popup_only       - With menu_button: a button of the dictionary popup alone
 --                      (lookup_chat); the highlight menu's manager does not list it.
 --   menu_only        - With menu_button: a button of the highlight menu alone
@@ -239,9 +240,12 @@ Actions.REQUIRES_HIGHLIGHTS = {
     "use_xray_cache",
 }
 
--- Flags that are double-gated (require global consent + explicit per-action checkbox)
--- These must NEVER be auto-inferred from placeholders - user must tick checkbox
--- Security model: prevents accidental data exposure when user adds a placeholder
+-- Flags that are double-gated (require global consent + the action's own tick).
+-- Never inferred from placeholders without a word: where an action is loaded
+-- (custom_actions.lua, the migration of stored ones) they are left out, and its
+-- author says them. The app's own prompt box ticks what a new placeholder asks
+-- for and says so (action_editor.lua); whether it is sent is still decided in
+-- Privacy & Data
 Actions.DOUBLE_GATED_FLAGS = {
     "use_book_text",      -- gate: enable_book_text_extraction
     "use_highlights",     -- gate: enable_highlights_sharing
@@ -791,7 +795,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         description = _("Generate an image of the selected passage."),
         context = "highlight",
         local_handler = "image_gen",
-        local_note = _("This action skips the chat pipeline. With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt from the material below (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider, as the prompt below. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
+        local_note = _("With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider. The Prompt row shows what is sent. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
         in_highlight_menu = 9,  -- A9 pare-down 2026-08-17: last (maintainer)
         exclude_from_compact = true,
         no_duplicate = true,
@@ -1769,7 +1773,7 @@ local IMAGE_WORDS = {
     description = _("Draws a picture from your own words: type what to draw, then tap this. With nothing typed, it asks. In a book, the picture can use the book's image style and its X-Ray entries, and the AI can look up a scene in the text first (Search the text)."),
     context = "book+general",
     local_handler = "image_words",
-    local_note = _("This action skips the chat pipeline: your words go to the image provider as you typed them, after the style (left out when your words say how the picture is made, such as \"a photo of …\"). Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. Search the text, in the same popup, has the AI look up in the open book what you ask for and write the prompt from what it finds (a few more requests). From the general chat nothing about a book goes along."),
+    local_note = _("Your words go to the image provider as you typed them, after the style (left out when your words say how the picture is made, such as \"a photo of …\"). Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. Search the text, in the same popup, has the AI look up in the open book what you ask for and write the prompt from what it finds (a few more requests). From the general chat nothing about a book goes along."),
     in_general_menu = 1,
     exclude_from_compact = true,
     no_duplicate = true,

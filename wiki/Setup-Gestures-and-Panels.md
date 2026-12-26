@@ -36,13 +36,13 @@ After the wizard, complete these steps for the best experience:
 
 - [ ] **Decide what you share:** your highlights, notes, notebook, book text, library scan and reading habits are on Ask by default, so you can simply answer when an action asks; **Settings → Privacy & Data** sets a kind to Allow or Never for all books. See [Privacy and Data](Privacy-and-Data).
 - [ ] **Set up gestures** (if you skipped the wizard). See [Gestures](#gestures).
-- [ ] **Explore the highlight menu:** 10 buttons are included by default: the model button, then Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image and Chat/Action. Look up in X-Ray shows only when the book has an X-Ray. Add more (Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint and others) in **Settings → Actions & Prompts → Manage Actions** (hold an action, then **+ Highlight Menu**), or in **Settings → Menus & Buttons → Highlight Menu Actions**. See [Actions and Menus](Actions-and-Menus).
+- [ ] **Explore the highlight menu:** 10 buttons are included by default: the model button, then Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image and Chat/Action. Look up in X-Ray shows only when the book has an X-Ray. Add more (Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint and others) in **Settings → Actions & Prompts → Manage Actions** (hold an action, then **In menus → Highlight menu**), or in **Settings → Menus & Buttons → Highlight Menu Actions**. See [Actions and Menus](Actions-and-Menus).
 - [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**Settings → Dictionary Settings → Bypass KOReader Dictionary**). See [Bypass Modes](#bypass-modes).
 - [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**Settings → Highlight Settings → Enable Highlight Bypass**).
 - [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your primary one in **Settings → AI Language Settings**. See [Languages](Languages).
-- [ ] **Add actions to gestures:** any book or general action can become a gesture (Manage Actions → hold the action → **+ Gesture Menu**; needs a restart). See [Custom Action Gestures](#custom-action-gestures).
-- [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **+ File Browser**).
-- [ ] **Hold any action button:** in the highlight menu, the dictionary popup, Quick Actions, the input dialog and the file browser menu, a long press on an action opens the same menu: its description; buttons that run it once another way (Quick answer, up to three models: your favorites, then recent picks, then your provider's fast model; No reasoning; with or without web search; **More models…**); then Add to or Remove from that menu, **Edit…**, and its other placements under **More…**. See [Actions and Menus](Actions-and-Menus).
+- [ ] **Add actions to gestures:** any book or general action can become a gesture (Manage Actions → hold the action → **In menus → Gestures**; needs a restart). See [Custom Action Gestures](#custom-action-gestures).
+- [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **In menus → File browser**).
+- [ ] **Hold any action button:** in the highlight menu, the dictionary popup, Quick Actions, the input dialog and the file browser menu, a long press on an action opens the same menu: its description; buttons that run it once another way (Quick answer, up to three models: your favorites, then recent picks, then your provider's fast model; No reasoning; with or without web search; **More models…**); then Add to or Remove from that menu, and **Edit…** for all its settings and its other menus. See [Actions and Menus](Actions-and-Menus).
 - [ ] **Try Generate Image:** turn a highlighted passage into an AI-generated illustration (highlight menu → Generate Image), or type what to draw in a chat window and tap Generate Image there (either way it needs an OpenAI, xAI, Gemini, OpenRouter or Replicate key, which the first tap lets you add, or another provider of yours that makes images (Z.AI, a server of your own) picked for images). See [Image Generation](Image-Generation).
 
 > **Tip:** edit a built-in action to always use the provider and model of your choice, whatever your main settings say. Dictionary actions, for example, benefit from a lighter model for speed. See [Actions and Menus](Actions-and-Menus).
@@ -100,7 +100,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to reading-re
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
 - **Utilities:** Translate Page, [Select from Page](Select-from-Page), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
-You can add any book action to Quick Actions from Manage Actions (hold the action, then **+ Quick Actions**), and holding an action on the panel opens its long-press menu. Holding **Select from Page** opens its settings: whether a long-press on this book's page picks from it too, and which model gets what you pick ([Select from Page](Select-from-Page#its-settings)). The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
+You can add any book action to Quick Actions from Manage Actions (hold the action, then **In menus → Quick Actions**), and holding an action on the panel opens its long-press menu. Holding **Select from Page** opens its settings: whether a long-press on this book's page picks from it too, and which model gets what you pick ([Select from Page](Select-from-Page#its-settings)). The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
 
 ## Gestures
 
@@ -182,15 +182,15 @@ You can also give single actions their own gestures for instant one-tap access:
 - **KOAssistant: Toggle Dictionary Bypass:** turn dictionary bypass on or off
 - **KOAssistant: Toggle Highlight Bypass:** turn highlight bypass on or off
 
-**Custom actions:** any book or general action can be added with **+ Gesture Menu** in Manage Actions ([Custom Action Gestures](#custom-action-gestures)). Book actions are reader only; general actions are available in both contexts. That includes artifact actions (X-Ray, Recap, Document Summary and others), utility actions and your own custom actions. **News Update** is in the gesture menu by default.
+**Custom actions:** any book or general action can be added, with **In menus → Gestures** on its page in Manage Actions ([Custom Action Gestures](#custom-action-gestures)). Book actions are reader only; general actions are available in both contexts. That includes artifact actions (X-Ray, Recap, Document Summary and others), utility actions and your own custom actions. **News Update** is in the gesture menu by default.
 
 ### Custom Action Gestures
 
 You can add any **book** or **general** action to KOReader's gesture menu:
 
 1. Go to **Settings → Actions & Prompts → Manage Actions**.
-2. Hold a book or general action to see its details.
-3. Tap **+ Gesture Menu**.
+2. Hold a book or general action to open its page.
+3. Tap **In menus** and tick **Gestures**.
 4. **Restart KOReader** for the change to take effect.
 5. Bind it in **Settings → Gestures**, which applies changes immediately ([The Gestures Screen](#the-gestures-screen)). KOReader's own gesture screen works too: KOReader's gear menu → Taps and gestures → Gesture manager.
 
@@ -270,7 +270,7 @@ A **shorter long-press interval** makes text selection easier. Go to KOReader's 
 
 ### Document Metadata
 
-**Good metadata improves AI responses.** Use Calibre, Zotero or similar tools to make sure titles, authors and identifiers are correct; a DOI on an academic paper turns on [Research Mode](Research-Mode), with academic X-Ray categories and web-enriched analysis. The AI uses this metadata for context in book chats and book actions, and in highlight actions when "Include book info" is enabled for the action. A title, author or series edited in KOReader's own **Book information** screen counts as the real one everywhere KOAssistant shows or sends it (artifact and notebook lists, book pickers, groups, the library scan, chat history), and editing it refreshes that book's entry right away.
+**Good metadata improves AI responses.** Use Calibre, Zotero or similar tools to make sure titles, authors and identifiers are correct; a DOI on an academic paper turns on [Research Mode](Research-Mode), with academic X-Ray categories and web-enriched analysis. The AI uses this metadata for context in book chats and book actions, and in highlight actions when **Title and author** is ticked for the action. A title, author or series edited in KOReader's own **Book information** screen counts as the real one everywhere KOAssistant shows or sends it (artifact and notebook lists, book pickers, groups, the library scan, chat history), and editing it refreshes that book's entry right away.
 
 ## What Next
 

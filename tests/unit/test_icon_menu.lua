@@ -120,6 +120,10 @@ TestRunner:test("a menu a page builds by hand gets the same row: its own rows ke
     local alone = { {{ text = "Chat History" }} }
     IconMenu.withSettings(alone, nil, function() end)
     TestRunner:assertEqual(#alone, 1, "no plugin, nothing added")
+    -- a page with no rows of its own (a button's, which cannot be copied or reset)
+    local none = IconMenu.withSettings({}, plugin, function() end)
+    TestRunner:assertEqual(#none, 1, "the settings row alone, no line over it")
+    TestRunner:assertEqual(none[1][1].text, "Quick Settings")
 end)
 
 -- The lists that cross all books: each one's menu starts with the same four
@@ -255,6 +259,7 @@ local FULL_PAGES = {
     { file = "koassistant/chat/notebook_manager.lua", menus = 1 },
     { file = "koassistant/artifacts/artifact_browser.lua", menus = 1 },
     { file = "koassistant/images/image_browser.lua", menus = 3 },   -- one builder, the grid's and the list's; the list of places; the pages of tiles
+    { file = "koassistant/ui/action_editor.lua", menus = 1 },
 }
 
 TestRunner:test("every full page's menu ends with the way to the settings", function()

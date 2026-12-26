@@ -739,7 +739,7 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
     })
   end
 
-  -- Pinned file browser actions (user-selected via Action Manager hold menu)
+  -- Pinned file browser actions (the reader's: an action's page, In menus)
   local fb_actions = self.action_service and self.action_service:getFileBrowserActions() or {}
   if #fb_actions > 0 then
     local self_ref = self
@@ -1458,7 +1458,7 @@ function AskGPT:onDispatcherRegisterActions()
   })
 
   -- Register user-configured action gestures (gated by show_in_gesture_menu toggle)
-  -- These are toggled per-action in Action Manager → hold action → "Add to Gesture Menu"
+  -- (ticked on an action's page: In menus, Gestures)
   -- Uses ActionService:getGestureActions() to inject defaults from in_gesture_menu flags
   local gesture_features = self.settings:readSetting("features") or {}
   if gesture_features.show_in_gesture_menu ~= false then
@@ -9564,25 +9564,30 @@ function AskGPT:_checkRequirements(action, target_file, run_provider)
       action_name = action.text or action.id, path = pf, ui = self.ui, hint = action.blocked_hint })
     return true
   end
+  -- What the reader took from the action itself, with the door to its page
+  local function refuseByAction(text)
+    UIManager:show(require("ui/widget/confirmbox"):new{
+      text = T(text, action.text or action.id) .. hint,
+      ok_text = _("Edit…"),
+      ok_callback = function()
+        require("koassistant.ui.action_editor").open(PromptsManager:new(self), action)
+      end,
+    })
+    return true
+  end
 
   for _idx, req in ipairs(action.requires) do
     if req == "book_text" then
       -- Per-action gate: use_book_text explicitly overridden to false?
       if action.use_book_text == false then
-        UIManager:show(InfoMessage:new{
-          text = _("Text extraction is disabled for this action. Re-enable it in the Action Manager.") .. hint,
-        })
-        return true
+        return refuseByAction(_("%1 needs the book's text, and on the action's own page that is set to No."))
       end
       local state, layer = Gates.resolve("book_text", gate)
       if state == "never" then return refuse("book_text", layer) end
     elseif req == "library" then
       -- Per-action gate: use_library explicitly overridden to false?
       if action.use_library == false then
-        UIManager:show(InfoMessage:new{
-          text = _("Library Scan is off for this action. Turn it back on in the Action Manager.") .. hint,
-        })
-        return true
+        return refuseByAction(_("%1 needs your library, and on the action's own page that tick is off."))
       end
       local state, layer = Gates.resolve("book_list", gate)
       if state == "never" then return refuse("book_list", layer) end
@@ -9591,10 +9596,7 @@ function AskGPT:_checkRequirements(action, target_file, run_provider)
     elseif req == "highlights" then
       -- Per-action gate: are both highlight flags explicitly disabled?
       if not action.use_highlights and not action.use_annotations then
-        UIManager:show(InfoMessage:new{
-          text = _("This action requires highlight or annotation data, but data access is disabled for this action.\n\nRe-enable in Action Manager (hold the action → Edit).") .. hint,
-        })
-        return true
+        return refuseByAction(_("%1 needs your highlights or notes, and on the action's own page both ticks are off."))
       end
       local state, layer = Gates.resolve("highlights", gate)
       if state == "never" then return refuse("highlights", layer) end
@@ -25346,8 +25348,8 @@ function AskGPT:_shortcutActionList()
     { id = "koassistant_toggle_dictionary_bypass", title = _("Toggle Dictionary Bypass"), fm = true, reader = true },
     { id = "koassistant_toggle_highlight_bypass", title = _("Toggle Highlight Bypass"), fm = true, reader = true },
   }
-  -- Per-action gestures the user registered via the Action Manager ("Add to
-  -- Gesture Menu") — same ids onDispatcherRegisterActions builds.
+  -- Per-action gestures (ticked on an action's page: In menus, Gestures) —
+  -- same ids onDispatcherRegisterActions builds.
   local features = self.settings:readSetting("features") or {}
   if features.show_in_gesture_menu ~= false and self.action_service then
     local gesture_actions = self.action_service:getGestureActions() or {}

@@ -5,7 +5,8 @@ koassistant/ui/action_hold.lua - one long-press menu for every action trigger su
 A hold on an action button used to show the description on some surfaces and
 nothing on others, and every add/remove lived in a manager screen under
 Settings. Now every surface opens the same small menu: the description, add to
-or remove from THIS menu, the other placements, and the editor.
+or remove from THIS menu, and the action's own page (action_editor.lua: its
+settings, its prompt, every menu it stands in).
 
 Surfaces that can run the action pass `opts.run(variant, label)`: the menu
 then opens with run buttons on top (B345, docs/run_options_plan.md), each
@@ -85,29 +86,17 @@ end
 --- @param action table Action object (source: builtin | ui | config)
 --- @param surface string|nil Surface id the reader is holding on
 --- @param on_surface boolean|nil Membership right now (nil = no membership here)
---- @return table rows { {id = "membership", on = bool} | {id = "placements"} |
----   {id = "edit", kind = "builtin"|"ui"|"config"} | {id = "duplicate"} | {id = "reset"} }
+--- @return table rows { {id = "membership", on = bool} | {id = "edit"} | {id = "duplicate"} | {id = "reset"} }
 function ActionHold.plan(action, surface, on_surface)
     local rows = {}
     if surface and on_surface ~= nil then
         table.insert(rows, { id = "membership", on = on_surface })
     end
-    -- (an action of the picture menu alone has no other place)
-    if not action.picture_only then table.insert(rows, { id = "placements" }) end
-    local source = action.source or "builtin"
-    if source == "builtin" then
-        if not action.local_handler then
-            table.insert(rows, { id = "edit", kind = "builtin" })
-        end
-    elseif source == "ui" then
-        table.insert(rows, { id = "edit", kind = "ui" })
-    elseif source == "config" then
-        table.insert(rows, { id = "edit", kind = "config" })
-    end
+    table.insert(rows, { id = "edit" })
     if not action.local_handler and not action.no_duplicate then
         table.insert(rows, { id = "duplicate" })
     end
-    if source == "builtin" and action.has_override then
+    if (action.source or "builtin") == "builtin" and action.has_override then
         table.insert(rows, { id = "reset" })
     end
     return rows
@@ -117,10 +106,8 @@ function ActionHold.rowLabel(row, surface)
     if row.id == "membership" then
         local where = ActionHold.surfaceLabel(surface) or _("this menu")
         return row.on and T(_("Remove from %1"), where) or T(_("Add to %1"), where)
-    elseif row.id == "placements" then return _("Other placements…")
-    elseif row.id == "edit" then
-        return row.kind == "config" and _("Edit (custom_actions.lua)…") or _("Edit…")
-    elseif row.id == "duplicate" then return _("Duplicate as custom action…")
+    elseif row.id == "edit" then return _("Edit…")
+    elseif row.id == "duplicate" then return _("Duplicate")
     elseif row.id == "reset" then return _("Reset to default")
     end
     return row.id
@@ -140,36 +127,24 @@ function ActionHold.run(plugin, action, row, opts)
         if opts.on_change then opts.on_change(now_on) end
         return
     end
-    local PromptsManager = require("koassistant.ui.prompts_manager")
-    local pm = PromptsManager:new(plugin)
-    -- The manager screens key on context + id; take the service's object when
-    -- the caller's copy lacks it
-    local prompt = action
-    if not prompt.context or not prompt.source then
-        prompt = (svc and svc:getAction(action.context, action.id)) or action
+    local pm = require("koassistant.ui.prompts_manager"):new(plugin)
+    local ActionEditor = require("koassistant.ui.action_editor")
+    -- Closing the page leads back here: what was changed there shows
+    local function on_close(changed)
+        if changed and opts.on_change then opts.on_change() end
     end
-    if row.id == "placements" then
-        pm:showPromptDetails(prompt)
-    elseif row.id == "edit" then
-        if row.kind == "builtin" then
-            pm:showBuiltinSettingsEditor(prompt)
-        elseif row.kind == "ui" then
-            pm:showPromptEditor(prompt)
-        else
-            UIManager:show(InfoMessage:new{
-                text = _("This action is defined in custom_actions.lua.\nPlease edit that file directly to modify it."),
-            })
-        end
+    if row.id == "edit" then
+        ActionEditor.open(pm, action, { on_close = on_close })
     elseif row.id == "duplicate" then
-        pm:duplicateAction(prompt)
+        ActionEditor.openCopy(pm, action, { on_close = on_close })
     elseif row.id == "reset" then
-        pm:resetBuiltinOverride(prompt)
+        pm:resetBuiltinOverride(action)
     end
 end
 
 --- Split the manage rows (run_options_plan.md Q1): membership and Edit stay in
---- the menu; the other placements, duplicate and reset go under "More…". A
---- single folded row is shown directly (a group of one is a detour).
+--- the menu; duplicate and reset go under "More…". A single folded row is shown
+--- directly (a group of one is a detour).
 --- @return table primary, table more
 function ActionHold.layout(rows)
     local primary, more = {}, {}
@@ -308,7 +283,7 @@ end
 --- fact is read from what the request's assembly reads, never restated:
 ---   domain   the reader's domain (the chip's): unless the action leaves it out or
 ---            names a domain of its own, which the line then says. The book's
----            Background has no chip and is not said here (Action Details says it)
+---            Background has no chip and is not said here (the action's page says it)
 ---   web      the action's own flag beats the chip (always / never); none = the chip
 ---   tools    a typed message alone. An action that can search the text is asked
 ---            about it in its own source popup, whatever the chip says, so the

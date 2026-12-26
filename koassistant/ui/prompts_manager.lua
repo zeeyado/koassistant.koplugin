@@ -9,11 +9,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local ConfirmBox = require("ui/widget/confirmbox")
 local InputDialog = require("ui/widget/inputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
-local TextViewer = require("ui/widget/textviewer")
-local UIConstants = require("koassistant.ui.constants")
-local SystemPrompts = require("koassistant.prompts.system_prompts")
 local Actions = require("koassistant.prompts.actions")
-local ActionFields = require("koassistant.prompts.action_fields")
 local ActionService = require("koassistant.prompts.action_service")
 local Constants = require("koassistant.core.constants")
 
@@ -30,8 +26,8 @@ local function dynamicSuffix(action)
     return ""
 end
 
--- The editors, and an action's values in words (loaded when one is asked for:
--- the plugin's start does not wait for them)
+-- An action's page, and the way to a new one (loaded when one is asked for:
+-- the plugin's start does not wait for it)
 local function actionEditor()
     return require("koassistant.ui.action_editor")
 end
@@ -39,8 +35,6 @@ end
 function PromptsManager:new(plugin)
     local o = {
         plugin = plugin,
-        width = UIConstants.DIALOG_WIDTH(),
-        height = UIConstants.DIALOG_HEIGHT(),
     }
     setmetatable(o, self)
     self.__index = self
@@ -152,11 +146,7 @@ function PromptsManager:_buildActionManagerItems()
     -- Add "Add New Prompt" item
     table.insert(menu_items, {
         text = _("+ Add Action"),
-        callback = function()
-            UIManager:close(self.prompts_menu)
-            self.prompts_menu = nil
-            self:showPromptEditor(nil)  -- nil = new prompt
-        end,
+        callback = function() actionEditor().create(self) end,
     })
 
     -- Group prompts by context. An action of two places stands under the first
@@ -230,9 +220,7 @@ function PromptsManager:_buildActionManagerItems()
                         prompt.enabled = not prompt.enabled
                         self:_refreshActionManagerMenu()
                     end,
-                    hold_callback = function()
-                        self:showPromptDetails(prompt)
-                    end,
+                    hold_callback = function() actionEditor().open(self, prompt) end,
                 })
             end
         end
@@ -471,456 +459,19 @@ function PromptsManager:refreshMenu()
     end
 end
 
-function PromptsManager:showPromptDetails(prompt)
-    local features = self.plugin.settings:readSetting("features") or {}
-    local Editor = actionEditor()
-    local source_text
-    if prompt.source == "builtin" then
-        source_text = _("Built-in")
-    elseif prompt.source == "config" then
-        source_text = _("Custom (custom_actions.lua)")
-    elseif prompt.source == "ui" then
-        source_text = _("User-defined (UI)")
-    else
-        source_text = prompt.source or _("Unknown")
-    end
-
-    -- Determine behavior display text
-    local behavior_text
-    if prompt.behavior_override and prompt.behavior_override ~= "" then
-        behavior_text = _("Custom: ") .. prompt.behavior_override
-    elseif prompt.behavior_variant == "none" then
-        behavior_text = _("None (disabled)")
-    elseif prompt.behavior_variant then
-        -- Look up the behavior name from built-ins
-        local behavior = SystemPrompts.getBehaviorById(prompt.behavior_variant, features.custom_behaviors)
-        if behavior then
-            behavior_text = behavior.name
-        else
-            behavior_text = prompt.behavior_variant  -- Fallback to ID
-        end
-    else
-        behavior_text = _("Global")
-    end
-
-    -- The editors' own words for the action's values
-    local prompt_text = ActionFields.promptText(prompt)
-    local temp_text = Editor.temperatureText(prompt)
-    local thinking_text = Editor.reasoningText(prompt)
-    local provider_text = prompt.provider or _("Global")
-    local model_text = Editor.modelText(prompt, features)
-
-    -- Build info text with organized sections
-    -- Basic info
-    local info_text = prompt.text
-
-    -- Description (if available)
-    if prompt.description and prompt.description ~= "" then
-        info_text = info_text .. "\n\n" .. prompt.description
-    end
-
-    -- Note about open book requirement (shown prominently at top)
-    -- Uses dynamic inference from flags, not just explicit requires_open_book
-    if Actions.requiresOpenBook(prompt) then
-        info_text = info_text .. "\n\n" .. _("(Only available when reading, not from file browser)")
-    end
-
-    info_text = info_text .. string.format(
-        "\n\n%s: %s\n%s: %s\n%s: %s",
-        _("Context"), Editor.contextName(prompt.context),
-        _("Source"), source_text,
-        _("Status"), prompt.enabled and _("Enabled") or _("Disabled")
-    )
-
-    if prompt.local_handler then
-        -- Local handler actions bypass the chat pipeline — skip chat flags, AI
-        -- settings and prompt sections. local_note lets an action say what it
-        -- actually does (image_gen DOES make an API call — the generic line
-        -- was misleading, device 2026-08-13)
-        info_text = info_text .. "\n\n"
-            .. (prompt.local_note or _("This is a local action: no AI call is made."))
-        if prompt.id == "image_gen" or prompt.id == "image_words" then
-            -- The REAL prompt template, rendered through the live builder with
-            -- the current framing toggles — display can never drift from wire
-            local ImageGenerator = require("koassistant.images.image_generator")
-            local own_words = prompt.id == "image_words"
-            info_text = info_text .. "\n\n" .. _("─── Image Prompt ───")
-                .. "\n" .. (own_words and ImageGenerator.wordsTemplateText(features)
-                    or ImageGenerator.promptTemplateText(features))
-                .. "\n\n" .. (own_words and _("The lines about the book are there only when you ask from a book.")
-                    or _("Book title/author and surrounding text are included only when available for the request."))
-        end
-    else
-        -- Flags section (grouped together)
-        info_text = info_text .. "\n\n" .. _("─── Flags ───")
-
-        -- Skip language/domain
-        local skip_lang_text = prompt.skip_language_instruction and _("Yes") or _("No")
-        -- An action that names no domain takes the book's first, then the
-        -- global one (buildUnifiedRequestConfig): never plain "Global" (B915)
-        local domain_text
-        if prompt.skip_domain or prompt.domain then
-            domain_text = Editor.domainText(prompt, features)
-        else
-            domain_text = _("Follows the book's, then the global one")
-        end
-        info_text = info_text .. "\n" .. _("Skip Language") .. ": " .. skip_lang_text
-        info_text = info_text .. "\n" .. _("Domain") .. ": " .. domain_text
-
-        -- Per-book Background gate — shown resolved, so the read-through on Domain is
-        -- visible rather than a surprise (book_background_plan.md §3)
-        local background_text
-        if prompt.skip_background == true then
-            background_text = _("Never")
-        elseif prompt.skip_background == false then
-            background_text = _("Always")
-        elseif prompt.skip_domain then
-            background_text = _("No (follows Domain)")
-        else
-            background_text = _("Yes (follows Domain)")
-        end
-        info_text = info_text .. "\n" .. _("Book Background") .. ": " .. background_text
-
-        -- Include book info (for highlight contexts)
-        if Constants.contextIncludes(prompt.context, "highlight") then
-            local book_context_text = prompt.include_book_context and _("Yes") or _("No")
-            info_text = info_text .. "\n" .. _("Include Book Info") .. ": " .. book_context_text
-        end
-        -- Takes the Quick preset (R6, 2026-10-20); never an action that saves a result
-        local quick_text
-        if require("koassistant.request.run_options").isModelOnly(prompt) then
-            quick_text = _("Never (it saves a result)")
-        else
-            quick_text = prompt.accept_quick_answer == true and _("Yes") or _("No")
-        end
-        info_text = info_text .. "\n" .. _("Takes the Quick preset") .. ": " .. quick_text
-        -- What a tap on a passage's action takes of the text (B974, B202): it
-        -- asks, or what the reader keeps for it (the action's long-press menu)
-        local KeptSource = require("koassistant.ui.kept_source")
-        if KeptSource.applies(prompt) then
-            info_text = info_text .. "\n" .. _("Scope and source") .. ": " .. KeptSource.labelHere(self.plugin, prompt)
-        end
-
-        -- Book text extraction (for contexts that can run in reading mode)
-        -- Note: Lightweight data (progress, highlights, annotations, stats) is always available
-        if Editor.canReadBookText(prompt) then
-            local book_text_status = prompt.use_book_text and _("Yes") or _("No")
-            info_text = info_text .. "\n" .. _("Allow text extraction") .. ": " .. book_text_status
-        end
-
-        -- Web search override
-        local web_search_text
-        if prompt.enable_web_search == true then
-            web_search_text = _("Always")
-        elseif prompt.enable_web_search == false then
-            web_search_text = _("Never")
-        else
-            -- (the order of the request's own layers: the chat's chip, the
-            -- book's value, the global setting; B915: it read "Global")
-            web_search_text = _("Follows the Web chip, then the book's setting, then the global one")
-        end
-        info_text = info_text .. "\n" .. _("Web Search") .. ": " .. web_search_text
-
-        -- AI Settings section
-        info_text = info_text .. "\n\n" .. _("─── AI Settings ───")
-        info_text = info_text .. "\n" .. _("Temperature") .. ": " .. temp_text
-        -- The action's own cap on the answer's length (a handler never sends
-        -- more than the model takes: clampMaxTokens)
-        local max_tokens = tonumber(prompt.max_tokens)
-            or (type(prompt.api_params) == "table" and tonumber(prompt.api_params.max_tokens)) or nil
-        if max_tokens then
-            info_text = info_text .. "\n" .. _("Max tokens") .. ": "
-                .. T(_("%1 (or the model's limit, if lower)"), max_tokens)
-        end
-        info_text = info_text .. "\n" .. _("Reasoning") .. ": " .. thinking_text
-        info_text = info_text .. "\n" .. _("Provider/Model") .. ": " .. provider_text .. " / " .. model_text
-        info_text = info_text .. "\n" .. _("AI Behavior") .. ": " .. behavior_text
-
-        -- Prompt section (at the end since it's longest)
-        info_text = info_text .. "\n\n" .. _("─── Action Prompt ───") .. "\n" .. (prompt_text or _("(None)"))
-
-    end
-
-    local buttons = {}
-
-    -- Duplicate button (reused across source types)
-    local duplicate_btn
-    if self.plugin.action_service and not prompt.no_duplicate then
-        duplicate_btn = {
-            text = _("Duplicate"),
-            callback = function()
-                UIManager:close(self.details_dialog)
-                self:duplicateAction(prompt)
-            end,
-        }
-    end
-
-    -- Top rows: Edit/Quick Edit + Duplicate (or Delete for UI-created)
-    if prompt.source == "ui" then
-        -- Row 1: [Quick Edit] [Duplicate]
-        local row = {
-            {
-                text = _("Quick Edit"),
-                callback = function()
-                    if self.details_dialog then
-                        UIManager:close(self.details_dialog)
-                    end
-                    self:showCustomQuickSettings(prompt)
-                end,
-            },
-        }
-        if duplicate_btn then table.insert(row, duplicate_btn) end
-        table.insert(buttons, row)
-    elseif prompt.source == "config" then
-        -- Row 1: [Edit file] [Duplicate]
-        local row = {
-            {
-                text = _("Edit file"),
-                callback = function()
-                    UIManager:show(InfoMessage:new{
-                        text = _("This action is defined in custom_actions.lua.\nPlease edit that file directly to modify it."),
-                    })
-                end,
-            },
-        }
-        if duplicate_btn then table.insert(row, duplicate_btn) end
-        table.insert(buttons, row)
-    elseif prompt.source == "builtin" and not prompt.local_handler then
-        -- Row 1: [Edit Settings] [Duplicate]
-        local row = {
-            {
-                text = _("Edit Settings"),
-                callback = function()
-                    if self.details_dialog then
-                        UIManager:close(self.details_dialog)
-                    end
-                    self:showBuiltinSettingsEditor(prompt)
-                end,
-            },
-        }
-        if duplicate_btn then table.insert(row, duplicate_btn) end
-        table.insert(buttons, row)
-        -- Optional: [Reset to Default] row if overrides exist
-        if prompt.has_override then
-            table.insert(buttons, {
-                {
-                    text = _("Reset to Default"),
-                    callback = function()
-                        UIManager:show(ConfirmBox:new{
-                            text = _("Reset this action to default settings?"),
-                            ok_callback = function()
-                                self:resetBuiltinOverride(prompt)
-                                if self.details_dialog then
-                                    UIManager:close(self.details_dialog)
-                                end
-                                self:refreshMenu()
-                            end,
-                        })
-                    end,
-                },
-            })
-        end
-    elseif duplicate_btn then
-        -- Other sources (e.g., builtin local_handler): just Duplicate
-        table.insert(buttons, { duplicate_btn })
-    end
-
-    -- Collect menu/toggle buttons, then pair them 2 per row to save space
-    local toggle_buttons = {}
-    local is_highlight_context = Constants.contextIncludes(prompt.context, "highlight")
-    local requires_input = prompt.id == "ask" or (prompt_text and prompt_text:find("{user_input}"))
-
-    -- Highlight menu toggle (a button of one of the two lists alone has no
-    -- place in the other)
-    if is_highlight_context and not requires_input and not prompt.popup_only and self.plugin.action_service then
-        local in_menu = self.plugin.action_service:isInHighlightMenu(prompt.id)
-        table.insert(toggle_buttons, {
-            text = in_menu and _("✓ Highlight Menu") or _("+ Highlight Menu"),
-            callback = function()
-                local now_in_menu = self.plugin.action_service:toggleHighlightMenuAction(prompt.id)
-                UIManager:close(self.details_dialog)
-                UIManager:show(InfoMessage:new{
-                    text = now_in_menu
-                        and _("Added to highlight menu.\nTakes effect the next time the menu opens.")
-                        or _("Removed from highlight menu.\nTakes effect the next time the menu opens."),
-                    timeout = 3,
-                })
-            end,
-        })
-    end
-
-    -- Dictionary popup toggle
-    if is_highlight_context and not requires_input and not prompt.menu_only and self.plugin.action_service then
-        local in_popup = self.plugin.action_service:isInDictionaryPopup(prompt.id)
-        table.insert(toggle_buttons, {
-            text = in_popup and _("✓ Dict. Popup") or _("+ Dict. Popup"),
-            callback = function()
-                local now_in_popup = self.plugin.action_service:toggleDictionaryPopupAction(prompt.id)
-                UIManager:close(self.details_dialog)
-                UIManager:show(InfoMessage:new{
-                    text = now_in_popup and _("Added to dictionary popup.") or _("Removed from dictionary popup."),
-                    timeout = 2,
-                })
-            end,
-        })
-    end
-
-    -- Quick Actions toggle (an action that works in a book)
-    local is_book_eligible = Constants.contextIncludes(prompt.context, "book")
-    if is_book_eligible and prompt.enabled and self.plugin.action_service then
-        local in_quick_actions = self.plugin.action_service:isInQuickActions(prompt.id)
-        table.insert(toggle_buttons, {
-            text = in_quick_actions and _("✓ Quick Actions") or _("+ Quick Actions"),
-            callback = function()
-                local self_ref = self
-                self.plugin.action_service:toggleQuickAction(prompt.id)
-                UIManager:close(self_ref.details_dialog)
-                UIManager:show(InfoMessage:new{
-                    text = in_quick_actions
-                        and _("Removed from Quick Actions.")
-                        or _("Added to Quick Actions."),
-                    timeout = 2,
-                })
-                self_ref:refreshMenu()
-            end,
-        })
-    end
-
-    -- Input Dialog toggle (book and highlight contexts)
-    if self.plugin.action_service then
-        local input_ctx = ActionService.getInputContextForAction(prompt)
-        if input_ctx and prompt.enabled then
-            local in_input = self.plugin.action_service:isInInput(input_ctx, prompt.id)
-            table.insert(toggle_buttons, {
-                text = in_input and _("✓ Input Dialog") or _("+ Input Dialog"),
-                callback = function()
-                    local self_ref = self
-                    self.plugin.action_service:toggleInputAction(input_ctx, prompt.id)
-                    UIManager:close(self_ref.details_dialog)
-                    UIManager:show(InfoMessage:new{
-                        text = in_input
-                            and _("Removed from input dialog.")
-                            or _("Added to input dialog."),
-                        timeout = 2,
-                    })
-                    self_ref:refreshMenu()
-                end,
-            })
-        end
-    end
-
-    -- General Input toggle (an action that works in a general chat)
-    if Constants.contextIncludes(prompt.context, "general") and prompt.enabled and self.plugin.action_service then
-        local in_general_menu = self.plugin.action_service:isInGeneralMenu(prompt.id)
-        table.insert(toggle_buttons, {
-            text = in_general_menu and _("✓ General Input") or _("+ General Input"),
-            callback = function()
-                local self_ref = self
-                self.plugin.action_service:toggleGeneralMenuAction(prompt.id)
-                UIManager:close(self_ref.details_dialog)
-                UIManager:show(InfoMessage:new{
-                    text = in_general_menu
-                        and _("Removed from general input dialog.")
-                        or _("Added to general input dialog."),
-                    timeout = 2,
-                })
-                self_ref:refreshMenu()
-            end,
-        })
-    end
-
-    -- File Browser toggle (book-context, non-reading actions)
-    if is_book_eligible and prompt.enabled and not Actions.requiresOpenBook(prompt) and self.plugin.action_service then
-        local in_file_browser = self.plugin.action_service:isInFileBrowser(prompt.id)
-        table.insert(toggle_buttons, {
-            text = in_file_browser and _("✓ File Browser") or _("+ File Browser"),
-            callback = function()
-                local self_ref = self
-                self.plugin.action_service:toggleFileBrowserAction(prompt.id)
-                UIManager:close(self_ref.details_dialog)
-                UIManager:show(InfoMessage:new{
-                    text = in_file_browser
-                        and _("Removed from file browser.")
-                        or _("Added to file browser."),
-                    timeout = 2,
-                })
-                self_ref:refreshMenu()
-            end,
-        })
-    end
-
-    -- Gesture menu toggle (last among feature toggles)
-    if self:isGestureCompatibleContext(prompt.context) and prompt.enabled then
-        local in_gesture = self:isGestureEnabled(prompt)
-        table.insert(toggle_buttons, {
-            text = in_gesture and _("✓ Gesture Menu") or _("+ Gesture Menu"),
-            callback = function()
-                local self_ref = self
-                self_ref:setGestureEnabled(prompt, not in_gesture)
-                UIManager:close(self_ref.details_dialog)
-                UIManager:show(InfoMessage:new{
-                    text = in_gesture
-                        and _("Removed from gesture menu.\nRestart KOReader to apply.")
-                        or _("Added to gesture menu.\nRestart KOReader to apply."),
-                    timeout = 3,
-                })
-                self_ref:refreshMenu()
-            end,
-        })
-    end
-
-    -- Pair toggle buttons into rows of 2
-    for i = 1, #toggle_buttons, 2 do
-        if toggle_buttons[i + 1] then
-            table.insert(buttons, { toggle_buttons[i], toggle_buttons[i + 1] })
-        else
-            table.insert(buttons, { toggle_buttons[i] })
-        end
-    end
-
-    -- Delete button at the bottom for UI-created actions
-    if prompt.source == "ui" then
-        table.insert(buttons, {
-            {
-                text = _("Delete"),
-                callback = function()
-                    UIManager:show(ConfirmBox:new{
-                        text = _("Delete this action?"),
-                        ok_callback = function()
-                            self:deletePrompt(prompt)
-                            if self.details_dialog then
-                                UIManager:close(self.details_dialog)
-                            end
-                            self:refreshMenu()
-                        end,
-                    })
-                end,
-            },
-        })
-    end
-
-    self.details_dialog = TextViewer:new{
-        title = _("Action Details"),
-        text = info_text,
-        buttons_table = buttons,
-        width = self.width * 0.9,
-        height = self.height * 0.8,
-    }
-    UIManager:show(self.details_dialog)
-end
-
 -- Duplicate an action and save immediately as a new custom action
+-- @return string|nil the copy's id (nil = there is none)
 function PromptsManager:duplicateAction(action)
     local service = self.plugin.action_service
     if not service then
         UIManager:show(InfoMessage:new{
             text = _("Action service not available."),
         })
-        return
+        return nil
     end
 
     local record = service:createDuplicateAction(action)
-    service:addUserAction(record)
+    local id = service:addUserAction(record)
     UIManager:show(InfoMessage:new{
         text = T(_("Created: %1"), record.text),
         timeout = 2,
@@ -928,25 +479,7 @@ function PromptsManager:duplicateAction(action)
 
     -- Refresh in-place (preserves current page)
     self:refreshMenu()
-end
-
--- ============================================================
--- The editors of an action (action_editor.lua)
--- ============================================================
-
---- A new action (nil), or an own one, in three steps.
-function PromptsManager:showPromptEditor(action)
-    return actionEditor().open(self, "wizard", action)
-end
-
---- Quick Edit: an own action's settings on one screen.
-function PromptsManager:showCustomQuickSettings(action)
-    return actionEditor().open(self, "quick", action)
-end
-
---- A built-in action's settings.
-function PromptsManager:showBuiltinSettingsEditor(action)
-    return actionEditor().open(self, "builtin", action)
+    return id
 end
 
 --- A built-in as it ships: the reader's edits of it go.

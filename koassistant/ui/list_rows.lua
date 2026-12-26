@@ -44,6 +44,9 @@ Its text is then written in regular weight, low on the line that opens the
 group, with the white of its row above it: among rows whose texts are bold,
 a bold heading would read as one more of them.
 
+KOReader's own word at a row's right end (`mandatory`, a list without second
+lines) is fitted here too: fitRight.
+
 Nothing here knows what the rows are about: the caller words them.
 ]]
 
@@ -69,6 +72,7 @@ local FONT = "smallinfofont"
 local SEPARATOR = "  ·  "
 -- The word at the right end never takes more of the row than this
 local RIGHT_MAX_SHARE = 0.45
+local ELLIPSIS = "…"
 -- A detail of several lines sets them closer than KOReader's text box does
 -- by itself (in em, over the letters' own size)
 local BOX_LINE_HEIGHT = 0.15
@@ -82,6 +86,52 @@ ListRows.LOOKS = {
     roomy = { larger = 2, lines = 1, air = 0.5 },
     two_lines = { larger = 2, lines = 2, air = 0.25 },
 }
+
+--- The word at a row's right end (a list item's `mandatory`), cut so that the
+--- row's own text keeps its room. KOReader lays the right end out first and
+--- gives the text whatever is left: a long one starves the text, and one longer
+--- than the row drives its width below zero, which ends the app. So it is
+--- MEASURED, never counted (a letter of one script is twice as wide as
+--- another's), cut between whole characters, and never takes more than its
+--- share of the row, a short text beside it or not.
+--- @param name string The row's text (measured, never cut here: the list cuts
+---   it if what is left is still too small)
+--- @param right string|nil The word at the right end
+--- @param opts table { content_width, text_face, mandatory_face, padding,
+---   min_chars = the fewest characters it is cut to, max_share = more or less
+---   of the row than RIGHT_MAX_SHARE }
+--- @return string "" when there is none
+function ListRows.fitRight(name, right, opts)
+    if type(right) ~= "string" or right == "" then return "" end
+    local function widthOf(words, face)
+        local w = TextWidget:new{ text = words, face = face }
+        local size = w:getSize().w
+        w:free()
+        return size
+    end
+    local budget = opts.content_width * (opts.max_share or RIGHT_MAX_SHARE)
+    local leftover = opts.content_width - widthOf(name or "", opts.text_face) - opts.padding
+    -- The smaller of what the text leaves and the share, but never less than
+    -- the caller's fewest characters
+    local avail = math.min(budget, math.max(leftover, 0))
+    local chars = require("util").splitToChars(right)
+    local min_chars = math.min(opts.min_chars or 5, #chars)
+    avail = math.max(avail, widthOf(table.concat(chars, "", 1, min_chars), opts.mandatory_face))
+    if widthOf(right, opts.mandatory_face) <= avail then return right end
+    -- The longest beginning that fits with the mark (a search over whole characters)
+    local lo, hi, best = min_chars, #chars, nil
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        local candidate = table.concat(chars, "", 1, mid) .. ELLIPSIS
+        if widthOf(candidate, opts.mandatory_face) <= avail then
+            best = candidate
+            lo = mid + 1
+        else
+            hi = mid - 1
+        end
+    end
+    return best or (table.concat(chars, "", 1, min_chars) .. ELLIPSIS)
+end
 
 local function lookOf(name)
     return ListRows.LOOKS[name] or ListRows.LOOKS.compact

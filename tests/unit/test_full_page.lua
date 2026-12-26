@@ -114,6 +114,58 @@ TestRunner:test("a page that counts its own rows counts them again, and shows th
     TestRunner:assertEqual(menu.items_per_page, 7, "nil leaves the list's number")
 end)
 
+-- A list's title bar is KOReader's TitleBar: cleared and laid out again, it is
+-- as high as what is in it, and the list counts its rows on what is left
+TestRunner:test("a paragraph under the title: fewer rows of the same height, on a turned screen too, and gone again", function()
+    local saved = { package.loaded["ui/font"], package.loaded["ui/size"] }
+    package.loaded["ui/font"] = { getFace = function(_f, name) return { orig_font = name } end }
+    package.loaded["ui/size"] = { padding = { fullscreen = 15 } }
+    local BAR, LINES = 100, { short = 40, long = 200 }
+    local menu = { title = "Explain", item_table = rows(20), onScreenResize = FullPage.onScreenResize, cleared = 0 }
+    function menu:init()
+        self.page, self.paths = 1, {}
+        self.dimen = { w = screen.w, h = screen.h }
+        self.title_bar = { title_widget = { text = self.title }, height = BAR,
+            clear = function() self.cleared = self.cleared + 1 end,
+            init = function(bar) bar.height = BAR + (LINES[bar.info_text] or 0) end }
+        self:_recalculateDimen()
+        self:updateItems()
+    end
+    function menu:_recalculateDimen()
+        self.available_height = self.dimen.h - self.title_bar.height
+        self.perpage = self.items_per_page or 14
+        self.item_dimen = { h = math.floor(self.available_height / self.perpage) }
+        self.page_num = math.max(1, math.ceil(#self.item_table / self.perpage))
+    end
+    function menu:getPageNumber(n) return math.ceil(n / self.perpage) end
+    function menu:getFirstVisibleItemIndex() return 1 end
+    function menu:updateItems() end
+    menu:init()
+    local row = menu.item_dimen.h
+    local ok, err = pcall(function()
+        FullPage.describe(menu, "long")
+        TestRunner:assertEqual(menu.title_bar.info_text, "long")
+        TestRunner:assertEqual(menu.perpage, 11, "two rows' height and a bit went to the words")
+        TestRunner:assertTrue(math.abs(menu.item_dimen.h - row) < 10, "a row is as high as before: " .. menu.item_dimen.h .. ", " .. row)
+        FullPage.describe(menu, "long")
+        TestRunner:assertEqual(menu.cleared, 1, "the same words: nothing is laid out again")
+        turn()
+        menu:onScreenResize({ w = screen.w, h = screen.h })
+        TestRunner:assertEqual(menu.title_bar.info_text, "long", "the words stay on a turned screen")
+        TestRunner:assertTrue(menu.perpage < 14, "counted anew there: " .. menu.perpage)
+        turn()
+        menu:onScreenResize({ w = screen.w, h = screen.h })
+        TestRunner:assertEqual(menu.perpage, 11, "and back")
+        FullPage.describe(menu, "short")
+        TestRunner:assertEqual(menu.perpage, 13)
+        FullPage.describe(menu, "")
+        TestRunner:assertTrue(menu.described == nil and menu.title_bar.info_text == nil, "no paragraph any more")
+        TestRunner:assertEqual(menu.perpage, 14, "and all the rows")
+    end)
+    package.loaded["ui/font"], package.loaded["ui/size"] = saved[1], saved[2]
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a page without a title bar, and one with a title and no subtitle", function()
     local title, subtitle = FullPage.shownTitle(nil)
     TestRunner:assertTrue(title == nil and subtitle == nil)

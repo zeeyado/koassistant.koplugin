@@ -27,7 +27,7 @@ Select text in a document and tap **Chat/Action** in the highlight menu. The [in
 
 Two faster routes skip the dialog:
 
-- **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **+ Highlight Menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
+- **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **In menus → Highlight menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
 - **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: Settings → Highlight Settings → Enable Highlight Bypass, and the Bypass Action row below it (Translate by default). See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
 
 ### Highlight actions
@@ -157,7 +157,7 @@ Long-press a book in the file browser and tap **Chat/Action**, or, while reading
 
 Some actions work from the file browser, using the document's metadata (title, author) and what is saved with the book (highlights, notes, notebook, reading progress); others need the book open, because they read its text or use the scope and source popup. Those are hidden in the file browser.
 
-- **One-tap buttons in the file browser.** Action Manager → hold an action → **+ File Browser** pins it to the long-press menu, so it runs without the action selector. All the file browser buttons (utilities, pinned actions and Chat/Action) are spread over rows of up to 4. Long-press a pinned button to run it once another way (on another model, for example), or for its description, **Remove from the file browser menu**, the editor, and its other placements under **More…**, with no trip to the Action Manager. See [Actions and Menus](Actions-and-Menus).
+- **One-tap buttons in the file browser.** Action Manager → hold an action → **In menus → File browser** pins it to the long-press menu, so it runs without the action selector. All the file browser buttons (utilities, pinned actions and Chat/Action) are spread over rows of up to 4. Long-press a pinned button to run it once another way (on another model, for example), or for its description, **Remove from the file browser menu** and **Edit…** (its settings and its other menus), with no trip to the Action Manager. See [Actions and Menus](Actions-and-Menus).
 - **A book that is not open.** A chat about a book other than the open one (from the file browser, a Book Hub, a group's page or the artifact browser) belongs to that book. Its dialog reads "KOAssistant: Book (not open)" and offers the closed-book actions; the chat uses that book's title, settings and saved reading position and is saved with it, as are the artifacts it makes (X-Ray (Simple), for example). Text Search stays off there, since it can only search the open book.
 - **Book Hub** gathers one book's artifacts, chat, chat history, notebook, group and settings on one full-screen page: see [Book Settings and Book Hub](Book-Settings-and-Book-Hub).
 
@@ -254,7 +254,7 @@ Under the text field come, in order:
 
 **Send** sends what you typed as a freeform chat, without an action template. On a highlight, Send with nothing typed discusses the selected text, and in a book chat it sends the book's details on their own; in general and library chats it asks you to type something first. Long-press **Send** to send with another model or without reasoning (your model buttons, **No reasoning** and **More models…**); the pick stays for the rest of that chat.
 
-**Action buttons** run on a tap. Long-press one to run it once another way (on top of this dialog's chips), or for its description, **Add to this input dialog** / **Remove from this input dialog**, the editor, and its other placements under **More…**: see [The action hold menu](#the-action-hold-menu).
+**Action buttons** run on a tap. Long-press one to run it once another way (on top of this dialog's chips), or for its description, **Add to this input dialog** / **Remove from this input dialog** and **Edit…** (its settings and its other menus): see [The action hold menu](#the-action-hold-menu).
 
 **Your typed text is kept.** Sending, running an action with typed text, or closing the dialog keeps a copy for this session, and **Restore last input** in the gear menu puts it back (after anything you have typed since). When a send fails or is cancelled, the message points you there.
 
@@ -289,10 +289,10 @@ All defaults can be changed: add, remove or reorder actions for each context on 
 To change which actions appear:
 
 - **In the dialog:** gear icon → **Choose and Sort Actions…**.
-- **In the Action Manager** (Settings → Actions & Prompts → Manage Actions): hold an action → **+ Input Dialog** adds it to its context's dialog.
+- **In the Action Manager** (Settings → Actions & Prompts → Manage Actions): hold an action → **In menus**, with a tick for each input dialog that can have it.
 - **For any context:** Settings → Menus & Buttons → Input Dialog Actions, then pick Book, Closed Book, Highlight, X-Ray Chat, Library or General.
 
-The general input dialog starts with Generate Image alone and shows the actions you add. To add one, open Settings → Actions & Prompts → Manage Actions, find the action under the **General Context** heading, hold it, and tap **+ General Input**.
+The general input dialog starts with Generate Image alone and shows the actions you add. To add one, open Settings → Actions & Prompts → Manage Actions, find the action under the **General Context** heading, hold it, and tick **General Chat/Action** under **In menus**.
 
 Actions that need web search, such as News Update, are in the gesture menu by default but not in the input dialog, so readers without a provider that can search don't see them. Add them as above if your provider can search ([which ones can](#the-four-contexts)).
 
@@ -357,7 +357,7 @@ The gear icon → **Toolbar Buttons…**, or **Settings → Menus & Buttons → 
 
 ### The action hold menu
 
-A long press on any action button, here or on any other trigger surface (the Quick Actions panel, the highlight menu, the dictionary popup, the file browser buttons), opens one menu: the action's description, a line that says which of the chips the action follows ("Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search." for Explain; Translate follows none), buttons that run it this one time another way (Quick answer, with or without the book info, another model, no reasoning, with or without web search), and below a double line the rows that change it for good (add to or remove from this menu, Edit…, its other placements). It is described on [Actions and Menus](Actions-and-Menus#the-action-hold-menu); the one-time model picks and what they carry through are on the same page.
+A long press on any action button, here or on any other trigger surface (the Quick Actions panel, the highlight menu, the dictionary popup, the file browser buttons), opens one menu: the action's description, a line that says which of the chips the action follows ("Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search." for Explain; Translate follows none), buttons that run it this one time another way (Quick answer, with or without the book info, another model, no reasoning, with or without web search), and below a double line the rows that change it for good (add to or remove from this menu, and Edit… for its settings and its other menus). It is described on [Actions and Menus](Actions-and-Menus#the-action-hold-menu); the one-time model picks and what they carry through are on the same page.
 
 ### In the response window
 

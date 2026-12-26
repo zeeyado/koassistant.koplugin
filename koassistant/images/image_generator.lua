@@ -2320,7 +2320,7 @@ end
 local AROUND_HEADER = "For context, not part of the picture:"
 
 --- The prompt for a passage as it is (the prompt writer off, or its
---- fallback). Exported so the action-details view and the settings screen
+--- fallback). Exported so the action's page and the settings screen
 --- render the SAME template through the same code: no display copy to drift.
 --- opts: { book_metadata = {title, author}, window = {prev, next},
 ---        after_limit = ScopeResolver.limitAfter's value (Context Direction and

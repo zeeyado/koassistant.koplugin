@@ -775,6 +775,43 @@ end
 -- Run All Tests
 -- =============================================================================
 
+local function runFitsInputTests()
+    print("\n--- Which input windows an action can stand in (B571) ---")
+
+    TestRunner:test("by the place it works in, what it needs and what the window has; off or on", function()
+        local service = createService({ custom_actions = {
+            { id = "ui_two", text = "Two", context = "book+general", prompt = "a", enabled = true },
+            { id = "ui_off", text = "Off", context = "highlight", prompt = "a {highlighted_text}", enabled = true },
+        }, disabled_actions = { ["highlight:ui_off"] = true } })
+        local function windows(id)
+            local out = {}
+            for _i, ctx in ipairs({ "highlight", "xray_chat", "book", "book_filebrowser", "library", "general" }) do
+                if service:fitsInput(ctx, service:getAction(nil, id)) then out[#out + 1] = ctx end
+            end
+            return table.concat(out, " ")
+        end
+        TestRunner:assertEqual(windows("explain"), "highlight xray_chat")
+        TestRunner:assertEqual(windows("ui_off"), "highlight xray_chat", "turned off, it still has its places")
+        TestRunner:assertEqual(windows("explain_in_context"), "highlight", "an X-Ray entry has no text to search")
+        TestRunner:assertEqual(windows("book_info"), "book book_filebrowser")
+        TestRunner:assertEqual(windows("ui_two"), "book book_filebrowser")
+        TestRunner:assertEqual(windows("recap"), "book", "what reads the open book is in none without one")
+        TestRunner:assertEqual(windows("compare_books"), "library")
+        TestRunner:assertEqual(windows("news_update"), "", "the general chat keeps its list another way")
+        TestRunner:assertEqual(windows("model_switch"), "", "a button is no action")
+        TestRunner:assertEqual(windows("read_as_text"), "", "nor is one of the picture menu alone")
+        -- the lists themselves take the same ones, the turned-off ones left out
+        for _i, ctx in ipairs({ "highlight", "xray_chat", "book", "book_filebrowser", "library" }) do
+            local ids = service:_getEligibleInputActionIds(ctx)
+            TestRunner:assertTrue(#ids > 5, ctx .. " takes some")
+            for _j, id in ipairs(ids) do
+                TestRunner:assertTrue(service:fitsInput(ctx, service:getAction(nil, id)), ctx .. ": " .. id)
+                TestRunner:assertTrue(id ~= "ui_off", "one that is off is offered in none")
+            end
+        end
+    end)
+end
+
 local function runOrderingAndContextTests()
     print("\n--- Shared sort comparator + input-context map (audit quick wins) ---")
 
@@ -1581,7 +1618,7 @@ local function runGestureDismissTests()
         local service = createService(data)
         local map = service:getGestureActions()
         TestRunner:assertEqual(map["general:news_update"], true, "News Update is a default of the gesture menu")
-        -- the Action Details toggle: off
+        -- the tick on the action's page: off
         data.features.gesture_actions["general:news_update"] = nil
         service:setGestureDismissed("general:news_update", true)
         TestRunner:assertEqual(data["_dismissed_gesture_actions"][1], "general:news_update", "recorded")
@@ -1638,6 +1675,7 @@ local function runAll()
     runCreateDuplicateTests()
     runFileBrowserTests()
     runInputInjectionTests()
+    runFitsInputTests()
     runOrderingAndContextTests()
     runTwoPlacesTests()
     runModelButtonTests()

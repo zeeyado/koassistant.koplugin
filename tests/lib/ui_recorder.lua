@@ -83,11 +83,32 @@ function Recorder.install(also)
             o.getInputText = o.getInputText or function(w) return w._typed or w.input end
             o.onShowKeyboard = o.onShowKeyboard or function() end
             o.onCloseKeyboard = o.onCloseKeyboard or function() end
+            if name == "ui/widget/inputdialog" then
+                -- (at the end: nobody moves the cursor here)
+                o.addTextToInput = o.addTextToInput or function(w, text) w._typed = (w._typed or w.input or "") .. text end
+            end
             -- (`ui.no_added_widgets` = a KOReader whose dialogs take none)
             if TAKES_WIDGETS[name] and not self.no_added_widgets then
                 o.addWidget = function(w, widget)
                     w._added = w._added or {}
                     w._added[#w._added + 1] = widget
+                end
+            end
+            -- A button changed in place (WindowButtons.relabel): found by its id
+            -- in the dialog, or in an input dialog's table of buttons
+            if TAKES_WIDGETS[name] and type(o.buttons) == "table" then
+                local function getButtonById(_holder, id)
+                    for _j, row in ipairs(o.buttons) do
+                        for _k, b in ipairs(row) do
+                            if b.id == id then
+                                return { text = b.text, setText = function(_b, text) b.text = text end }
+                            end
+                        end
+                    end
+                end
+                o.getButtonById = o.getButtonById or getButtonById
+                if name == "ui/widget/inputdialog" and not o.button_table then
+                    o.button_table = { getButtonById = getButtonById }
                 end
             end
             return setmetatable(o, { __index = cls })

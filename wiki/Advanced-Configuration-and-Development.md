@@ -50,7 +50,7 @@ The sample documents more feature keys (display, translation, streaming, behavio
 The plugin's own code lives in the `koassistant/` folder, one subfolder per area, and never needs editing. Your files sit at the root of the plugin folder, next to `main.lua`:
 
 - `apikeys.lua`: file-based API keys, an alternative to entering them in Settings ([Getting Started](Getting-Started)).
-- `custom_actions.lua`: actions defined in a file rather than in the action editor ([Actions and Menus](Actions-and-Menus)).
+- `custom_actions.lua`: actions defined in a file rather than in the app ([Actions and Menus](Actions-and-Menus)).
 - `custom_models.lua`: capabilities, reasoning profiles, parameter constraints, output caps and speed-tier placements for any model, built-in or on a custom provider, from `custom_models.lua.sample` ([Providers and Models](Providers-and-Models#custom-models)). It adds no models: those are added in the model menu.
 - `behaviors/` and `domains/`: your own behavior and domain files, which override the built-in ones of the same name ([Prompts, Behaviors and Domains](Prompts-Behaviors-and-Domains)).
 
@@ -82,7 +82,7 @@ The test suite includes an interactive web inspector that lets you test and expe
 - see exactly what is sent to each provider;
 - send real requests and read the responses, including multi-turn chats with history;
 - simulate every context (a highlight, book metadata, library selections);
-- try the custom actions made in the action editor (read from your settings file; `custom_actions.lua` is not loaded);
+- try the custom actions made in the app (read from your settings file; `custom_actions.lua` is not loaded);
 - load your actual `domains/` folder.
 
 **Requirements:** Lua 5.3 or newer with LuaSocket, LuaSec and dkjson; a clone from GitHub (the tests are left out of release zips to keep them small); the setup in `tests/README.md`.

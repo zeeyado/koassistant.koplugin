@@ -1348,6 +1348,76 @@ TestRunner:test("gemini 'level' maps to effort", function()
     TestRunner:assertEqual(o.effort, "low", "level -> effort")
 end)
 
+-- One level for every provider, as an action's page stores it: each listed
+-- model with levels gets one of its OWN (the wanted one, or the nearest below),
+-- a model that only thinks or not thinks, and one without reasoning is sent
+-- nothing
+TestRunner:test("one level for every provider reaches every listed model as one it has", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local rank = {}
+    for i, name in ipairs(require("koassistant.request.model_facts").EFFORT_ORDER) do rank[name] = i end
+    local seen, bad = { levels = 0, budget = 0, switch = 0, none = 0 }, {}
+    for _idx, provider in ipairs(ModelLists.getAllProviders()) do
+        for _j, model in ipairs(ModelLists[provider] or {}) do
+            local profile = ModelConstraints.getReasoningProfile(provider, model)
+            for _k, level in ipairs({ "low", "medium", "high" }) do
+                local parsed = ModelConstraints.parseActionReasoning(
+                    { reasoning_config = { default = { effort = level } } }, provider)
+                local d = ModelConstraints.resolveReasoning(provider, model,
+                    { action_override = parsed, global_stance = "minimal" })
+                local at = provider .. "/" .. tostring(model) .. " at " .. level
+                if profile.axis == "none" then
+                    seen.none = seen.none + 1
+                    if not d.send_nothing then bad[#bad + 1] = at .. ": something is sent" end
+                elseif d.mode ~= "on" then
+                    bad[#bad + 1] = at .. ": not on"
+                elseif profile.axis == "budget" then
+                    seen.budget = seen.budget + 1
+                    if type(d.budget) ~= "number" then bad[#bad + 1] = at .. ": no budget" end
+                elseif type(profile.options) == "table" and #profile.options > 0 then
+                    seen.levels = seen.levels + 1
+                    local own, lower = false, true
+                    for _l, option in ipairs(profile.options) do
+                        own = own or option == d.effort
+                        if rank[option] and rank[option] <= rank[level] then lower = false end
+                    end
+                    if not own then bad[#bad + 1] = at .. ": sent " .. tostring(d.effort) end
+                    -- (above the wanted one only where the model has none below)
+                    if rank[d.effort] and rank[d.effort] > rank[level] and not lower then
+                        bad[#bad + 1] = at .. ": a higher one, " .. d.effort
+                    end
+                else
+                    seen.switch = seen.switch + 1
+                end
+            end
+        end
+    end
+    TestRunner:assertEqual(table.concat(bad, "; "), "", "every model has the level it is sent")
+    TestRunner:assertTrue(seen.levels > 50 and seen.switch > 0 and seen.none > 0,
+        "models with levels, with a switch alone and with no reasoning were asked")
+    -- (models that take a number are no longer listed: a reader can still type one)
+    for _idx, m in ipairs({ { "gemini", "gemini-2.5-flash" }, { "anthropic", "claude-haiku-4-5" } }) do
+        local profile = ModelConstraints.getReasoningProfile(m[1], m[2])
+        TestRunner:assertEqual(profile.axis, "budget", m[2] .. " takes a number")
+        for _k, level in ipairs({ "low", "medium", "high" }) do
+            local d = ModelConstraints.resolveReasoning(m[1], m[2], { action_override =
+                ModelConstraints.parseActionReasoning({ reasoning_config = { default = { effort = level } } }, m[1]) })
+            TestRunner:assertEqual(d.budget, profile.budget_map[level], m[2] .. " at " .. level)
+        end
+    end
+end)
+
+TestRunner:test("a level for every provider steps aside for one provider's own value", function()
+    local config = { default = { effort = "low" }, anthropic = { effort = "high" }, openai = false }
+    local function of(provider)
+        return ModelConstraints.parseActionReasoning({ reasoning_config = config }, provider)
+    end
+    TestRunner:assertEqual(of("gemini").force, "on", "nothing of its own: on")
+    TestRunner:assertEqual(of("gemini").effort, "low", "at the common level")
+    TestRunner:assertEqual(of("anthropic").effort, "high", "its own level")
+    TestRunner:assertEqual(of("openai").force, "off", "its own off")
+end)
+
 TestRunner:test("legacy reasoning='off' -> force off", function()
     local o = ModelConstraints.parseActionReasoning({ reasoning = "off" }, "openai")
     TestRunner:assertEqual(o.force, "off", "legacy off")

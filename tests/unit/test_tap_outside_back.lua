@@ -144,13 +144,14 @@ local SITES = {
     -- preset's model chain (the mode picker comes back) (B587)
     { "main.lua", 'title = T(_("Reasoning · %1"), self_ref:getProviderDisplayName(provider)),', 1, "on_close_callback()" },
     { "main.lua", 'title = _("Reasoning · pick a provider"),', 1, "on_close_callback()" },
-    { "koassistant/ui/dialogs.lua", 'title = T(_("Model · %1"), provider_label),', 1, "opts.on_cancel()" },
+    -- (#1 is the box a model's name is typed in: its Cancel leads back to the list)
+    { "koassistant/ui/dialogs.lua", 'title = T(_("Model · %1"), provider_label),', 2, "opts.on_cancel()" },
     { "koassistant/ui/dialogs.lua", 'title = opts.provider_title or _("Model · pick a provider"),', 1, "opts.on_cancel()" },
     { "koassistant/ui/dialogs.lua", 'title = T(_("Tier for %1"), provider_label),', 1, "showQuickPresetModelMode(opts)" },
-    -- The editor of an action: every list it shows is one function's, and the
-    -- number of tokens (what each way out of each list does is walked in
+    -- An action's page: every list it opens is one function's, and the number
+    -- of tokens (what each way out of each list does is walked in
     -- tests/unit/test_action_editor.lua)
-    { "koassistant/ui/action_editor.lua", "info_text = spec.info,", 1, "spec.back" },
+    { "koassistant/ui/action_editor.lua", "tap_close_callback = spec.back,", 1, "spec.back" },
     { "koassistant/ui/action_editor.lua", 'title_text = _("Thinking Budget")', 1, "self:showReasoningByProvider()" },
 }
 

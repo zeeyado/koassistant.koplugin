@@ -97,27 +97,36 @@ local function asLoaded(shipped, edits)
     return action
 end
 
-TestRunner:test("the list names each field once, and every field an editor's screen shows is in it", function()
+TestRunner:test("the list names each field once, and every field an action's page shows is in it", function()
     local seen = {}
     for _idx, f in ipairs(ActionFields.LIST) do
         TestRunner:assertTrue(not seen[f.id], f.id .. " stands once")
         seen[f.id] = f
     end
-    -- A field an editor writes and the list does not know would never be saved
+    -- A field the page writes and the list does not know would never be saved
     local f = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/action_editor.lua", "r"))
     local src = f:read("*a")
     f:close()
     local used = 0
     local function known(name)
         used = used + 1
-        TestRunner:assertTrue(seen[name] and not seen[name].hidden, "the editor's " .. name .. " is a field of the list")
+        TestRunner:assertTrue(seen[name] and not seen[name].hidden, "the page's " .. name .. " is a field of the list")
     end
     for name in src:gmatch("state%.([%a_]+)") do known(name) end
-    for name in src:gmatch('_threeWays%("([%a_]+)"') do known(name) end
-    local rows = src:match("function ActionEditor:_settingsRows%(%)(.-)\nend\n")
-    local boxes = 0
-    for name in rows:gmatch(' box%(_%b(), "([%a_]+)"') do known(name); boxes = boxes + 1 end
-    TestRunner:assertTrue(used > 40 and boxes >= 9, "the editor's fields were found (" .. used .. ", boxes " .. boxes .. ")")
+    -- (what a pick writes: `set = function(s) s.<field> = ... end`)
+    for name in src:gmatch("[^%a_.]s%.([%a_]+) = ") do known(name) end
+    -- its ticks, the group "What it may use", and what each row stands for
+    local ticks = 0
+    for name in src:gmatch(' tick%("[%a_]+", _%b(), "([%a_]+)"') do known(name); ticks = ticks + 1 end
+    local uses, stands_for = 0, 0
+    for name in assert(src:match("\nlocal MAY_USE = (%b{})"), "the group's list"):gmatch("\n    ([%a_]+) = {") do
+        known(name); uses = uses + 1
+    end
+    for fields in assert(src:match("\nlocal FIELDS_OF = (%b{})"), "what a row stands for"):gmatch("= (%b{})") do
+        for name in fields:gmatch('"([%a_]+)"') do known(name); stands_for = stands_for + 1 end
+    end
+    TestRunner:assertTrue(used > 60 and ticks >= 2 and uses >= 6 and stands_for >= 12,
+        string.format("the page's fields were found (%d, ticks %d, may use %d, rows %d)", used, ticks, uses, stands_for))
 end)
 
 TestRunner:test("an editor opens with an action's values, wherever the action keeps them, in tables of its own", function()

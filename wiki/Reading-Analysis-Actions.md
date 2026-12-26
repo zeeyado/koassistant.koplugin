@@ -240,7 +240,7 @@ Custom actions using `{book_text}`, `{full_document}` or `{page_text}` need read
 ## Models and reasoning
 
 - X-Ray, About, Quiz, Suggest from Library and Next Read run with reasoning off in their own settings; the others follow your reasoning setting (**Settings → Advanced → Reasoning**). An action's own setting outranks your reasoning stance.
-- To change that, or to tie an action to its own provider and model (a stronger model for Document Analysis while a fast one handles everything else, for example), open **Settings → Actions & Prompts → Manage Actions**, hold the action and pick **Edit Settings**, which holds Reasoning, Provider and Model. See [Actions and Menus](Actions-and-Menus).
+- To change that, or to tie an action to its own provider and model (a stronger model for Document Analysis while a fast one handles everything else, for example), open **Settings → Actions & Prompts → Manage Actions**, hold the action and change **Reasoning** or **Model** on its page. See [Actions and Menus](Actions-and-Menus#an-actions-page).
 
 ## Related
 

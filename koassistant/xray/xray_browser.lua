@@ -36,20 +36,6 @@ local XrayBrowser = {}
 -- Forward declaration for mutual reference
 local dismissSearchReturnButton
 
--- ============== Right-column (mandatory) fitting ==============
--- KOReader's MenuItem lays the mandatory column out FIRST and gives the name
--- whatever is left, so a long right-hand label starves the row's actual
--- subject. Round 28 (#90 device report on the carried list: "you barely have
--- any space for the main item"): one shared fitter for every X-Ray list.
---   * MEASURED, not counted — the old per-list math divided by the width of a
---     latin "a", which is ~half a CJK glyph, and compared it against a BYTE
---     length (3 bytes per CJK char), so both sides were wrong in opposite
---     directions and the byte-slice could cut mid-codepoint (mojibake).
---   * A hard share cap keeps the subject readable even when the name is short
---     — without it a two-character name still yields the row to a long title.
-local MANDATORY_MAX_SHARE = 0.45   -- right column never claims more than this
-local ELLIPSIS = "…"
-
 -- How many connection NAME buttons an entity page draws before the rest move
 -- behind an overflow box (schema key features.xray_connection_buttons
 -- overrides), for a reader who asked for name buttons
@@ -61,50 +47,6 @@ local ELLIPSIS = "…"
 local CONNECTION_BUTTONS_DEFAULT = 9
 -- A row of an entry page's own buttons holds this many at most
 local ENTRY_BUTTONS_PER_ROW = 4
-
---- Truncate `secondary` (UTF-8 safe) so it fits beside `name` in a menu row.
---- @param name string The row's subject (measured, never truncated here —
----   the Menu widget elides it if the remainder is still too small)
---- @param secondary string Candidate right-column text
---- @param opts table { content_width, text_face, mandatory_face, padding,
----   min_chars = floor below which truncation stops, max_share = override }
---- @return string fitted (possibly ellipsized; "" when nothing fits)
-local function fitMandatory(name, secondary, opts)
-    if type(secondary) ~= "string" or secondary == "" then return "" end
-    local TextWidget = require("ui/widget/textwidget")
-    local util = require("util")
-    local function widthOf(text, face)
-        local w = TextWidget:new{ text = text, face = face }
-        local size = w:getSize().w
-        w:free()
-        return size
-    end
-    local budget = (opts.content_width * (opts.max_share or MANDATORY_MAX_SHARE))
-    local name_w = widthOf(name or "", opts.text_face)
-    local leftover = opts.content_width - name_w - opts.padding
-    -- The right column gets the smaller of "what the name left over" and its
-    -- share cap, but never less than the caller's declared minimum
-    local avail = math.min(budget, math.max(leftover, 0))
-    local chars = util.splitToChars(secondary)
-    local min_chars = math.min(opts.min_chars or 5, #chars)
-    local min_w = widthOf(table.concat(chars, "", 1, min_chars), opts.mandatory_face)
-    if avail < min_w then avail = min_w end
-    if widthOf(secondary, opts.mandatory_face) <= avail then return secondary end
-    -- Largest prefix that fits with an ellipsis (binary search over CHARS, so
-    -- a multi-byte glyph is never split)
-    local lo, hi, best = min_chars, #chars, nil
-    while lo <= hi do
-        local mid = math.floor((lo + hi) / 2)
-        local candidate = table.concat(chars, "", 1, mid) .. ELLIPSIS
-        if widthOf(candidate, opts.mandatory_face) <= avail then
-            best = candidate
-            lo = mid + 1
-        else
-            hi = mid - 1
-        end
-    end
-    return best or (table.concat(chars, "", 1, min_chars) .. ELLIPSIS)
-end
 
 --- Fit a carried row's SOURCE TITLE beside its name with the carried list's
 --- measured options. Every list that puts a source title in the right column
@@ -120,7 +62,7 @@ function XrayBrowser.fitSourceTitle(name, source, reserved)
     if type(source) ~= "string" or source == "" then return "" end
     local Font = require("ui/font")
     local Size = require("ui/size")
-    return fitMandatory((name or "") .. (reserved or ""), source, {
+    return require("koassistant.ui.list_rows").fitRight((name or "") .. (reserved or ""), source, {
         content_width = Screen:getWidth() - 2 * (Size.padding.fullscreen or 0),
         text_face = Font:getFace("smallinfofont", 18),
         mandatory_face = Font:getFace("infont", 14),
@@ -2897,13 +2839,11 @@ function XrayBrowser:_categoryPage(category)
                 detail = function(lines) return XrayCard.listLine(captured_item, name, lines) end,
             }
         else
-            -- Fit mandatory (role / chapter label) beside the name. Round 28: the
-            -- shared measured, UTF-8-safe fitter replaces the byte-counting math
-            -- (which mis-sized every non-latin label and could cut mid-glyph).
-            -- Event categories keep a higher minimum so chapter labels aren't
-            -- squashed to 2-3 chars.
+            -- Fit mandatory (role / chapter label) beside the name
+            -- (ListRows.fitRight). Event categories keep a higher minimum so
+            -- chapter labels aren't squashed to 2-3 chars.
             if secondary ~= "" then
-                secondary = fitMandatory(name, secondary, {
+                secondary = require("koassistant.ui.list_rows").fitRight(name, secondary, {
                     content_width = content_width,
                     text_face = text_face,
                     mandatory_face = mandatory_face,

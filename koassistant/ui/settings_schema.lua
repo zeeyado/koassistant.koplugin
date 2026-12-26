@@ -3787,7 +3787,7 @@ local SettingsSchema = {
                 -- Per-action model tiers (feature plan item 18e): actions carrying a
                 -- model_tier hint switch to a faster model of the SAME provider for
                 -- that request — model only, prompt/reasoning unchanged. ON by default
-                -- (maintainer 2026-08-03: a tier set in the action editor must just
+                -- (maintainer 2026-08-03: a tier set on an action's page must just
                 -- work — hiding it behind an opt-in was a trap); this toggle is the
                 -- global kill-switch for users who want uniform model behavior.
                 {
@@ -3796,7 +3796,7 @@ local SettingsSchema = {
                     text = _("Faster Models for Quick Actions"),
                     path = "features.use_action_tiers",
                     default = true,
-                    help_text = _("Actions that declare a speed tier (Translate, Quick Define and Quick Explain by default; configurable per action in the action editor) use a faster model from your current provider for that request. Only the model changes; the prompt and settings stay the same. Providers without tier data keep the current model. Turn off to always use your configured model."),
+                    help_text = _("Actions that declare a speed tier (Translate, Quick Define and Quick Explain by default; each action's own page has it under Model) use a faster model from your current provider for that request. Only the model changes; the prompt and settings stay the same. Providers without tier data keep the current model. Turn off to always use your configured model."),
                 },
                 -- Global tier pins (tier GUI phase 2, docs/tier_gui_plan.md):
                 -- each slot follows the active provider's ladder by default, or

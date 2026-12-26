@@ -18,6 +18,9 @@ the title, the rows, the way back.
 
 A page that a reader turns their device for (the gallery's pictures) names
 turnScreen as well: a device's own sensor asks the window on top alone.
+
+A list can carry a paragraph under its title (describe): what the page is
+about, in a sentence or two, on each of its pages.
 ]]
 
 local Screen = require("device").screen
@@ -34,6 +37,36 @@ function FullPage.shownTitle(bar)
         bar.subtitle_widget and bar.subtitle_widget.text or bar.subtitle
 end
 
+-- The paragraph of a page that has one, put into the title bar the list has
+-- just made. The rows keep the height they have without it, so that this page's
+-- are as high as every other page's: fewer of them stand on it.
+local function layDescription(menu)
+    local bar, row = menu.title_bar, menu.item_dimen.h
+    bar:clear()
+    bar.info_text = menu.described
+    bar.info_text_face = require("ui/font"):getFace("xx_smallinfofont")
+    bar.info_text_h_padding = require("ui/size").padding.fullscreen
+    bar:init()
+    menu:_recalculateDimen()
+    -- (a KOReader before v2024.07 keeps the height to itself: list_rows.lua, perPage)
+    local room = menu.available_height or menu.perpage * menu.item_dimen.h
+    menu.items_per_page = math.max(1, math.floor(room / row))
+    menu:_recalculateDimen()
+end
+
+--- A paragraph under the title of a page that is a KOReader list: set once the
+--- list is made, set again when its words change.
+--- @param menu table A KOReader Menu whose onScreenResize is the one below
+--- @param text string|nil nil or "" = none (any more)
+function FullPage.describe(menu, text)
+    if text == "" then text = nil end
+    if menu.described == text then return end
+    menu.described = text
+    -- (the number of rows was the paragraph's, which is gone)
+    if not text then menu.items_per_page = nil end
+    FullPage.onScreenResize(menu)
+end
+
 --- A page that is a KOReader list: handed to Menu:new as `onScreenResize`.
 --- A page that counts its own rows (rows with a second line are taller) has a
 --- `rows_for_height`: a function of the list giving how many it shows on the
@@ -43,9 +76,13 @@ function FullPage.onScreenResize(menu)
     local first, paths = menu:getFirstVisibleItemIndex(), menu.paths
     local title, subtitle = FullPage.shownTitle(menu.title_bar)
     menu.title, menu.subtitle = title or menu.title, subtitle or menu.subtitle
+    -- (counted for the paragraph on the screen as it was)
+    if menu.described then menu.items_per_page = nil end
     menu:init()
     menu.paths = paths
-    if menu.rows_for_height then
+    if menu.described then
+        layDescription(menu)
+    elseif menu.rows_for_height then
         menu.items_per_page = menu:rows_for_height() or menu.items_per_page
         menu:_recalculateDimen()
     end

@@ -153,8 +153,8 @@ S.check(reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: On", "and the menu's b
 
 S.hold("⚡ Quick Answer: On")
 S.note("held:", (S.top().title or ""):gsub("\n", " / "), "|", table.concat(S.texts(), " | "))
-S.check(table.concat(S.texts(), " | ") == "Quick Answer settings… | Remove from the highlight menu | Other placements…",
-    "the long press: its settings, then its place")
+S.check(table.concat(S.texts(), " | ") == "Quick Answer settings… | Remove from the highlight menu | Edit…",
+    "the long press: its settings, then its place, then its page")
 S.shot("held")
 S.tap("Quick Answer settings…")
 S.check(S.texts()[1] == "Preset settings…", "the settings are the default's, the preset's own first: " .. table.concat(S.texts(), " | "))

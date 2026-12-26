@@ -42,7 +42,8 @@ end
 function IconMenu.withSettings(buttons, plugin, close)
     local row = IconMenu.settingsRow(plugin)
     if not row then return buttons end
-    buttons[#buttons + 1] = {}
+    -- (a page with no rows of its own: the settings row alone)
+    if #buttons > 0 then buttons[#buttons + 1] = {} end
     buttons[#buttons + 1] = {{
         text = row.text,
         align = "left",

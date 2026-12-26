@@ -1,5 +1,6 @@
 -- The shared action hold menu (koassistant/ui/action_hold.lua, 2026-09-07, B122):
--- the row plan per source and surface, and the membership pair per surface.
+-- the row plan per source and surface, and the membership pair per surface. What
+-- Edit… and Duplicate open is the action's page (B571): test_action_editor.lua.
 --
 -- Run: lua tests/unit/test_action_hold.lua  (or lua tests/run_tests.lua --unit)
 
@@ -24,68 +25,55 @@ local TestRunner = require("test_runner"):new()
 
 local function ids(rows)
     local out = {}
-    for _idx, r in ipairs(rows) do out[#out + 1] = r.id .. (r.kind and (":" .. r.kind) or "") end
+    for _idx, r in ipairs(rows) do out[#out + 1] = r.id end
     return table.concat(out, ",")
 end
 
 TestRunner:test("plan: built-in on a surface it is on", function()
     local rows = ActionHold.plan({ id = "explain", source = "builtin" }, "highlight", true)
-    TestRunner:assertEqual(ids(rows), "membership,placements,edit:builtin,duplicate", "rows")
+    TestRunner:assertEqual(ids(rows), "membership,edit,duplicate", "rows")
     TestRunner:assertEqual(rows[1].on, true, "remove offered")
 end)
 
 TestRunner:test("plan: built-in with an override gains Reset; not on the surface = Add", function()
     local rows = ActionHold.plan({ id = "explain", source = "builtin", has_override = true }, "quick_actions", false)
-    TestRunner:assertEqual(ids(rows), "membership,placements,edit:builtin,duplicate,reset", "rows")
+    TestRunner:assertEqual(ids(rows), "membership,edit,duplicate,reset", "rows")
     TestRunner:assertEqual(rows[1].on, false, "add offered")
 end)
 
-TestRunner:test("plan: custom (UI) and custom_actions.lua sources route to their editors", function()
+TestRunner:test("plan: the reader's own and custom_actions.lua's have the same rows as a built-in", function()
     TestRunner:assertEqual(ids(ActionHold.plan({ id = "x", source = "ui" }, "highlight", true)),
-        "membership,placements,edit:ui,duplicate", "ui")
+        "membership,edit,duplicate", "ui")
     TestRunner:assertEqual(ids(ActionHold.plan({ id = "x", source = "config" }, "highlight", true)),
-        "membership,placements,edit:config,duplicate", "config")
+        "membership,edit,duplicate", "config: its page says where it is changed")
 end)
 
-TestRunner:test("plan: an action whose details screen hides Duplicate gets no duplicate row (B424)", function()
+TestRunner:test("plan: an action whose page has no Duplicate gets no duplicate row (B424)", function()
     TestRunner:assertEqual(ids(ActionHold.plan({ id = "xray", source = "builtin", no_duplicate = true }, "highlight", true)),
-        "membership,placements,edit:builtin", "no duplicate for X-Ray")
+        "membership,edit", "no duplicate for X-Ray")
 end)
 
-TestRunner:test("plan: local-handler pseudo actions have no editor or duplicate; no surface = no membership row", function()
+TestRunner:test("plan: a button that is no request has a page too, and no duplicate; no surface = no membership row", function()
     TestRunner:assertEqual(ids(ActionHold.plan({ id = "xray_lookup", source = "builtin", local_handler = true }, "highlight", true)),
-        "membership,placements", "pseudo action")
+        "membership,edit", "its page holds the menus it stands in")
     TestRunner:assertEqual(ids(ActionHold.plan({ id = "explain", source = "builtin" }, nil, nil)),
-        "placements,edit:builtin,duplicate", "no surface")
+        "edit,duplicate", "no surface")
     TestRunner:assertEqual(ids(ActionHold.plan({ id = "explain", source = "builtin" }, "input", nil)),
-        "placements,edit:builtin,duplicate", "surface without membership")
-end)
-
--- Read as Text stands on the picture menu alone (B085): it is on or off there
--- like any action of a menu, it is edited and copied like any other, and there
--- is no other place to put it.
-TestRunner:test("plan: an action of the picture menu alone has no Placements row", function()
-    local read = require("koassistant.prompts.actions").getById("read_as_text")
-    TestRunner:assertEqual(read.picture_only, true, "the shipped action says so itself")
-    local rows = ActionHold.plan({ id = read.id, source = "builtin", picture_only = read.picture_only,
-        no_duplicate = read.no_duplicate }, "highlight", nil)
-    TestRunner:assertFalse(ids(rows):find("placements", 1, true) ~= nil, ids(rows))
-    TestRunner:assertTrue(ids(rows):find("edit:builtin", 1, true) ~= nil, ids(rows))
+        "edit,duplicate", "surface without membership")
 end)
 
 -- Layout (B345, run_options_plan.md Q1): membership and Edit stay in the menu,
 -- the rest folds under More…; a single folded row is not worth a sub-menu.
-TestRunner:test("layout: membership and Edit stay, placements/duplicate/reset fold", function()
+TestRunner:test("layout: membership and Edit stay, duplicate and reset fold", function()
     local primary, more = ActionHold.layout(ActionHold.plan(
         { id = "explain", source = "builtin", has_override = true }, "highlight", true))
-    TestRunner:assertEqual(ids(primary), "membership,edit:builtin", "primary")
-    TestRunner:assertEqual(ids(more), "placements,duplicate,reset", "more")
+    TestRunner:assertEqual(ids(primary), "membership,edit", "primary")
+    TestRunner:assertEqual(ids(more), "duplicate,reset", "more")
 end)
 
 TestRunner:test("layout: a single folded row is shown directly", function()
-    local primary, more = ActionHold.layout(ActionHold.plan(
-        { id = "xray_lookup", source = "builtin", local_handler = true }, "highlight", true))
-    TestRunner:assertEqual(ids(primary), "membership,placements", "primary")
+    local primary, more = ActionHold.layout(ActionHold.plan({ id = "explain", source = "builtin" }, "highlight", true))
+    TestRunner:assertEqual(ids(primary), "membership,edit,duplicate", "primary")
     TestRunner:assertEqual(#more, 0, "no More…")
 end)
 
@@ -276,11 +264,38 @@ TestRunner:test("a button's own rows stand above the double line; a tap closes t
         TestRunner:assertEqual(shown.buttons[1][1].text, "Quick Answer settings…")
         TestRunner:assertEqual(#shown.buttons[2], 0, "the double line")
         TestRunner:assertEqual(shown.buttons[3][1].text, "Remove from the highlight menu")
-        TestRunner:assertEqual(shown.buttons[4][1].text, "Other placements…")
+        TestRunner:assertEqual(shown.buttons[4][1].text, "Edit…")
         shown.buttons[1][1].callback()
         TestRunner:assertEqual(table.concat(order, " "), "closed ran")
     end)
     package.loaded["ui/widget/buttondialog"], UIManager.close = saved, real_close
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Edit… opens the action's page, Duplicate its copy's; the menu below hears of a change there", function()
+    local MANAGER, PAGE = "koassistant.ui.prompts_manager", "koassistant.ui.action_editor"
+    local saved = { package.loaded[MANAGER], package.loaded[PAGE] }
+    local plugin, action, opened, told = {}, { id = "mine" }, nil, 0
+    local function opens(what)
+        return function(manager, which, opts)
+            opened = { what = what, whole = manager.plugin == plugin and which == action, closed = opts.on_close }
+        end
+    end
+    package.loaded[MANAGER] = { new = function(_cls, p) return { plugin = p } end }
+    package.loaded[PAGE] = { open = opens("its page"), openCopy = opens("its copy's") }
+    local ok, err = pcall(function()
+        for _idx, case in ipairs({ { "edit", "its page" }, { "duplicate", "its copy's" } }) do
+            opened, told = nil, 0
+            ActionHold.run(plugin, action, { id = case[1] }, { on_change = function() told = told + 1 end })
+            TestRunner:assertEqual(opened and opened.what, case[2])
+            TestRunner:assertTrue(opened.whole, "for this action")
+            opened.closed(false)
+            TestRunner:assertEqual(told, 0, "closed with nothing changed")
+            opened.closed(true)
+            TestRunner:assertEqual(told, 1, "closed after a change")
+        end
+    end)
+    package.loaded[MANAGER], package.loaded[PAGE] = saved[1], saved[2]
     if not ok then error(err, 0) end
 end)
 

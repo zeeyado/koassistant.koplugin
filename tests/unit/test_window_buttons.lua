@@ -1866,7 +1866,7 @@ TestRunner:test("every window with a text box and a long press hands its buttons
         end
     end
     files:close()
-    TestRunner:assertEqual(#seen, 2, "the Reply box and the box for asking about a saved result")
+    TestRunner:assertEqual(#seen, 4, "the Reply box, the box for asking about a saved result, an action's prompt and a new action's name")
     -- the input window's rows are built by a function of their own
     local dialogs = source("koassistant/ui/dialogs.lua")
     TestRunner:assertTrue(dialogs:find("buttons = buildInputDialogButtons(),", 1, true) ~= nil)

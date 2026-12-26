@@ -4512,8 +4512,10 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
 end
 
 --- Parse a per-action reasoning override into a per-provider intent for the resolver.
---- Supports the new schema (string "off", { default=... }, per-provider table) and
---- the legacy fields (action.reasoning / action.extended_thinking + effort/budget).
+--- Supports the new schema (string "off", { default=... } for every provider, a
+--- value per provider; a value is "off", "on" or { effort = } / { level = } /
+--- { budget = }) and the legacy fields (action.reasoning /
+--- action.extended_thinking + effort/budget).
 --- @param action table|nil
 --- @param provider string
 --- @return table|nil  nil (inherit) | {force="off"} | {force="on", effort=, budget=}
@@ -4525,14 +4527,13 @@ function ModelConstraints.parseActionReasoning(action, provider)
         if rc == "off" then return { force = "off" } end
         if type(rc) == "table" then
             local entry = rc[provider]
-            if entry == nil then
-                -- No provider-specific entry: honour a table-level default.
-                if rc.default == "off" or rc.default == false then return { force = "off" } end
-                if rc.default == "on" or rc.default == true then return { force = "on" } end
-                return nil
-            end
+            -- No entry for this provider: the table's own default, which is
+            -- also how one level for every provider is stored. A level the
+            -- model does not have becomes the nearest one below it
+            -- (resolveReasoning)
+            if entry == nil then entry = rc.default end
             if entry == "off" or entry == false then return { force = "off" } end
-            if entry == true then return { force = "on" } end
+            if entry == "on" or entry == true then return { force = "on" } end
             if type(entry) == "table" then
                 return {
                     force = "on",

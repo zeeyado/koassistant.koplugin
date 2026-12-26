@@ -22,6 +22,7 @@ local ActionFields = {}
 local FIELDS = {
     -- What only an action of the reader's own can change
     { id = "text", own = true },
+    { id = "description", own = true, words = true },
     { id = "context", own = true },
     { id = "prompt", own = true },
     -- What the model is told beside the prompt
@@ -64,7 +65,6 @@ local FIELDS = {
     { id = "use_surrounding_context", hidden = true },
     { id = "requires", hidden = true },
     { id = "blocked_hint", hidden = true },
-    { id = "description", hidden = true },
     { id = "max_tokens", api = true, hidden = true },
 }
 ActionFields.LIST = FIELDS

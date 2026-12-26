@@ -3023,15 +3023,25 @@ local function excludedFromInputCtx(ctx_name, action)
         or (ctx_name == "xray_chat" and action.smart_retrieval == true)
 end
 
+--- Whether an action can stand in one of these windows at all, turned on or
+--- not: by the place it works in, what it needs, and what the window has to give.
+--- @param ctx_name string an input context ("book", "highlight", "xray_chat", ...)
+--- @param action table the action's definition
+function ActionService:fitsInput(ctx_name, action)
+    local ctx = INPUT_CONTEXTS[ctx_name]
+    return ctx ~= nil and action.id ~= nil
+        and Constants.contextIncludes(action.context, ctx.action_context)
+        and not action.picture_only
+        and not excludedFromInputCtx(ctx_name, action)
+        and self.Actions.checkRequirements(action, { has_open_book = ctx.has_open_book })
+end
+
 function ActionService:_getEligibleInputActionIds(ctx_name)
     local ctx = INPUT_CONTEXTS[ctx_name]
     if not ctx then return {} end
-    local all = self:getAllActions(ctx.action_context, false, ctx.has_open_book)
     local ids = {}
-    for _, action in ipairs(all) do
-        if action.id and not excludedFromInputCtx(ctx_name, action) then
-            table.insert(ids, action.id)
-        end
+    for _idx, action in ipairs(self:getAllActions(ctx.action_context)) do
+        if self:fitsInput(ctx_name, action) then ids[#ids + 1] = action.id end
     end
     return ids
 end

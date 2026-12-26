@@ -45,7 +45,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 ### Choosing the popup's buttons
 
 - **Settings → Menus & Buttons → Dictionary Popup Actions** lists every highlight action, built-in and custom, with a ✓ on those in the popup: tap to add or remove, hold to move, and the ☰ menu for the other managers and **Reset to defaults**. Entries that appear only sometimes are marked "(dynamic)".
-- Or from **Settings → Actions & Prompts → Manage Actions**: hold an action, then tap **+ Dict. Popup**.
+- Or from **Settings → Actions & Prompts → Manage Actions**: hold an action, then tick **Dictionary popup** under **In menus**.
 - The manager only adds, removes and orders. The action the bypass runs is chosen separately, under **Settings → Dictionary Settings → Bypass Action** (Quick Define by default).
 - **Long-press** a KOAssistant button in the popup for the action's long-press menu: run it once another way (another model, no reasoning), remove it from the popup, edit or duplicate it. The popup stays open. See [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
 - A button that could be taken for one of KOReader's own carries a "(KOA)" mark that tells them apart: **Dictionary (KOA)**, and **Chat (KOA)**, which stands among KOReader's own buttons. **Settings → Menus & Buttons → (KOA) Mark** (the row under Dictionary popup) keeps it only on those (as shipped), on every button, or on none (from the next lookup).
@@ -130,14 +130,14 @@ The highlight bypass does the same for text selections, running an action (Trans
 
 ## Dictionary windows
 
-Dictionary actions open in one of these views, set per action in its editor (the **View** row, for highlight actions; see [Actions and Menus](Actions-and-Menus)):
+Dictionary actions open in one of these windows, set per action on its page (**Answer opens in**, for actions on selected text; see [Actions and Menus](Actions-and-Menus#an-actions-page)):
 
-- **Dictionary Compact** (the default for Dictionary and Quick Define): a small window for quick lookups. It opens at 60% of the screen height and grows to fit a longer answer, up to 80%, so there is always room to tap outside and close it. Tap **→ Chat** to continue in the full chat window.
-- **Dictionary** (the default for Deep Analysis): a full-size window with the same buttons, and more room for detailed content such as morphology and etymology. **→ Chat** opens the full chat window.
-- **Standard:** the full chat window with all its buttons (reply, save, tag, pin, export and the rest) and no dictionary buttons ([Chat Windows](Chat-Windows)).
-- **Translate:** the [translate window](#the-translate-window).
+- **Small dictionary window** (the default for Dictionary and Quick Define): a small window for quick lookups. It opens at 60% of the screen height and grows to fit a longer answer, up to 80%, so there is always room to tap outside and close it. Tap **→ Chat** to continue in the full chat window.
+- **Dictionary window** (the default for Deep Analysis): a full-size window with the same buttons, and more room for detailed content such as morphology and etymology. **→ Chat** opens the full chat window.
+- **Chat window:** the full one with all its buttons (reply, save, tag, pin, export and the rest) and no dictionary buttons ([Chat Windows](Chat-Windows)).
+- **Translate window:** [described below](#the-translate-window).
 
-An action in the [Minimal Popup](Chat-Windows#minimal-popup) list opens there first; the view above applies when you expand the popup (or, with the popup set to When it fits, when the answer does not fit).
+An action in the [Minimal Popup](Chat-Windows#minimal-popup) list opens there first; the window above comes when you expand the popup (or, with the popup set to When it fits, when the answer does not fit).
 
 ### The window's buttons
 
@@ -268,7 +268,7 @@ What stays KOReader's:
 
 ### Translate Page
 
-**KOAssistant: Translate Page** translates all the text on the page you see: it extracts the visible page's text, sends it to the Translate action, and opens the result in the translate window. It is the Translate action as you have set it up: a model, a behavior or a temperature you gave Translate in the action editor counts for the page too, and for the **Translate** row you get when you select text inside a KOAssistant window. It works with PDF, EPUB, DjVu and the other document formats KOReader opens.
+**KOAssistant: Translate Page** translates all the text on the page you see: it extracts the visible page's text, sends it to the Translate action, and opens the result in the translate window. It is the Translate action as you have set it up: a model or a behavior you gave Translate on [its page](Actions-and-Menus#an-actions-page) counts here too, and for the **Translate** row you get when you select text inside a KOAssistant window. It works with PDF, EPUB, DjVu and the other document formats KOReader opens.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-page.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-page.gif" width="360" alt="A corner is tapped, Translate Page picked in Quick Actions, and a German page appears in English in the translate window"></a><br>
 <sub>KOAssistant 0.27.0</sub>
@@ -311,13 +311,13 @@ The built-in dictionary actions use prompts that work in many situations:
 For the best results, **create dictionary actions for your own use**:
 
 1. Open **Settings → Actions & Prompts → Manage Actions**.
-2. **Hold** Dictionary or Quick Define and tap **Duplicate** (tapping the row only turns the action on or off).
-3. Edit the copy with prompts for your language pair or learning style.
-4. Add it to the popup: **Settings → Menus & Buttons → Dictionary Popup Actions**.
+2. **Hold** Dictionary or Quick Define, then **☰ → Duplicate** (tapping the row only turns the action on or off). The copy's page opens.
+3. Change its **Prompt** for your language pair or learning style.
+4. Add it to the popup: tick **Dictionary popup** under **In menus**.
 5. Make it the bypass action for one-tap lookups: **Settings → Dictionary Settings → Bypass Action**.
 6. For the fastest answers, leave the bypass on Quick Define, or point it at your own lightweight action.
 
-A duplicate keeps the original's view mode and its model and reasoning settings. Your prompt receives the word's context through `{context_section}` (or `{context}`) and the dictionary language through `{dictionary_language}` ([Template Variables](Template-Variables)). An action you create from scratch can tick **Dictionary Popup** in the wizard's first step ([Actions and Menus](Actions-and-Menus)).
+A duplicate keeps the original's window and its model and reasoning settings. Your prompt receives the word's context through `{context_section}` (or `{context}`) and the dictionary language through `{dictionary_language}` ([Template Variables](Template-Variables)). An action you create from scratch goes into the popup the same way ([Actions and Menus](Actions-and-Menus#creating-actions)).
 
 **Examples:**
 

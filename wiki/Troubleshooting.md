@@ -16,9 +16,9 @@ If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your readi
 | Recap uses only the book's title | Book text: answer Allow when it asks, or check for a Never |
 | Explain in Context or Analyze in Context use only the title | Book text: pick a text source in their popup and answer Allow, or check for a Never. If no popup opens, hold the action: **Source** says what a tap takes |
 | Analyze in Context ignores your highlights or notes | Highlights; Annotation notes add your notes, Notebook your notebook: answer Allow when it asks |
-| A custom action with `{highlights}` stays empty | Highlights (or Annotation notes) allowed, and the action's own "Allow highlight use" flag |
-| A custom action with `{notebook}` stays empty | Notebook allowed, and the action's own "Allow notebook use" flag |
-| A custom action with `{book_text}` stays empty | Book text allowed, and the action's own "Allow text extraction" flag |
+| A custom action with `{highlights}` stays empty | Highlights (or Annotation notes) allowed, and **Your highlights** ticked on the action's page |
+| A custom action with `{notebook}` stays empty | Notebook allowed, and **Your notebook** ticked on the action's page |
+| A custom action with `{book_text}` stays empty | Book text allowed, and **The book's text** on Yes on the action's page |
 
 **Why:** personal data (highlights, annotation notes, notebook, book text) is not shared with AI providers unasked: each kind is on Ask, the first action that wants it asks, and "Not for this book" in that question sets the book's value to Never. Book text, highlights, annotation notes, the notebook and the text around what you tap can each be set for one book in **Book Settings → Privacy & Data** (and for a whole folder in its [Folder Settings](Book-Settings-and-Book-Hub#folder-settings)), and a book's Never wins over the value here, even for a trusted provider. The whole model is on [Privacy and Data](Privacy-and-Data).
 
@@ -41,7 +41,7 @@ If Recap, Explain in Context, Analyze in Context or a custom action with `{book_
 2. Set **Book text** to Ask (the question comes back) or Allow (no question).
 3. On Allow a notice explains the token cost; that is expected.
 
-For a custom action, also check that the action has **Allow text extraction** on in its settings, and that its prompt uses a text placeholder (`{book_text_section}` or `{full_document_section}`).
+For a custom action, also check that **The book's text** is on Yes on the action's page, and that its prompt uses a text placeholder (`{book_text_section}` or `{full_document_section}`).
 
 Why it asks: extraction sends the book's content to the provider, raises token use and cost, some readers prefer AI knowledge only, and the content may be sensitive. Without it most actions degrade rather than fail: the AI is told that no document text was provided and asked to use its knowledge of the work, with a guard against inventing details for works it does not recognize. X-Ray, Document Summary and Document Analysis are the exception: they are refused when book text is Never ([Privacy and Data](Privacy-and-Data#when-an-action-is-blocked)).
 
@@ -132,7 +132,7 @@ Check **Settings → Chat & Export Settings → Streaming**; some providers diff
 
 ## The wrong model is used
 
-Check the **Settings → Model** row for the current global default. When you switch providers, the model resets to that provider's default. If a chat still uses an unexpected model, something is redirecting that request: the action's own provider and model (set in its editor), a per-action tier hint (**Settings → Advanced → Faster Models for Quick Actions** turns those off), a global tier pin (**Settings → Advanced → Tier Models (Global)**), the Quick Answer preset's **Model override**, or a model picked for one run by holding Send or the action. See [Providers and Models](Providers-and-Models).
+Check the **Settings → Model** row for the current global default. When you switch providers, the model resets to that provider's default. If a chat still uses an unexpected model, something is redirecting that request: the action's own **Model** (on its page), a speed instead of a model there (**Settings → Advanced → Faster Models for Quick Actions** turns those off), a global tier pin (**Settings → Advanced → Tier Models (Global)**), the Quick Answer preset's **Model override**, or a model picked for one run by holding Send or the action. See [Providers and Models](Providers-and-Models).
 
 ## Chats not saving
 

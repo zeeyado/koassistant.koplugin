@@ -1,19 +1,20 @@
--- Action Details says what a run of the action does (B915).
+-- What the rows of an action's page say, and that a run does it (B915, B571).
 --
--- The window read "Global" for four things a request does not take from the
--- global setting alone: the model of an action with a tier (Translate runs on
--- the fast model), web search and the domain of an action that names neither
--- (the chat's chip and the book's value come first), and it read "Configured"
--- for an action that turns reasoning off for every provider. An action's own
--- cap on the answer's length was shown nowhere, and the same window opened
--- from an action's long-press menu read "Temperature: Global" and "(None)"
--- for the prompt of a built-in, because that door hands it the action as the
--- service holds it (the temperature under api_params, the prompt as a
--- template's name).
+-- The window before the page read "Global" for four things a request does not
+-- take from the global setting alone: the model of an action with a tier
+-- (Translate runs on the fast model), web search and the domain of an action
+-- that names neither (the chat's chip and the book's value come first), and it
+-- read "Configured" for an action that turns reasoning off for every provider.
+-- An action's own cap on the answer's length was shown nowhere, and the same
+-- window opened from an action's long-press menu read "Temperature: Global" and
+-- "(None)" for the prompt of a built-in, because that door hands it the action
+-- as the service holds it (the temperature under api_params, the prompt as a
+-- template's name). The page has one rule for every row: a value of the action's
+-- own is black and names it, one that follows the reader's settings is grey.
 --
--- The plugin's own manager and service, with the window recorded
--- (tests/lib/ui_recorder.lua). The request's side of each row is the bake's
--- (tests/unit/test_run_options.lua, test_model_tiers.lua, test_reasoning.lua).
+-- The plugin's own page, opened as the reader does (tests/lib/editor_walk.lua).
+-- The request's side of each row is the bake's (tests/unit/test_run_options.lua,
+-- test_model_tiers.lua, test_reasoning.lua).
 --
 -- Run: lua tests/unit/test_action_details.lua  (or lua tests/run_tests.lua --unit)
 
@@ -30,203 +31,181 @@ end
 setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
-local Recorder = require("ui_recorder")
 
 print("")
 print(string.rep("=", 50))
-print("  Action Details: what a run of the action does")
+print("  An action's page: its rows say what a run of it does")
 print(string.rep("=", 50))
 
--- the manager's list window is KOReader's Menu, which this file never shows
-local MENU = "ui/widget/menu"
-local had_menu = package.loaded[MENU]
-if not had_menu then
-    local ok = pcall(require, MENU)
-    if not ok then package.loaded[MENU] = { new = function(_c, o) return o or {} end, extend = function(_c, o) return o or {} end } end
-end
-local ui = Recorder.install()
-local PromptsManager = require("koassistant.ui.prompts_manager")
-local ActionService = require("koassistant.prompts.action_service")
+local Walk = require("editor_walk")
+local ui = Walk.start()
+local ActionEditor = require("koassistant.ui.action_editor")
+local Actions = require("koassistant.prompts.actions")
 local ModelConstraints = require("koassistant.request.model_constraints")
 
-local function world(custom, features)
-    local data = { custom_actions = custom or {}, builtin_action_overrides = {}, features = features or {} }
-    local settings = {
-        readSetting = function(_s, k) return data[k] end,
-        saveSetting = function(_s, k, v) data[k] = v end,
-        delSetting = function(_s, k) data[k] = nil end,
-        flush = function() end,
-    }
-    local service = ActionService:new(settings)
-    if service.init then service:init() end
-    local plugin = { settings = settings, action_service = service,
-        getProviderDisplayName = function(_s, id) return tostring(id) end }
-    local pm = PromptsManager:new(plugin)
-    pm.refreshMenu = function() end
-    pm.show = function() end
-    return pm, service
+local YOURS = "Your setting (in grey)"
+-- A row's value and its color
+local function says(w, row)
+    local value, grey = w:value(row)
+    return tostring(value) .. (grey and " (in grey)" or "")
 end
-local function reset()
-    for i = #ui.stack, 1, -1 do ui.stack[i] = nil end
-    for i = #ui.shown, 1, -1 do ui.shown[i] = nil end
-end
--- the two doors the window is opened from: the Action Manager's list entry,
--- and the action as the service hands it to the long-press menu
-local function listEntry(pm, id)
-    pm:loadPrompts()
-    for _idx, p in ipairs(pm.prompts) do
-        if p.id == id then return p end
-    end
-    error("the manager lists no action with the id " .. id)
-end
-local function serviceAction(service, context, id)
-    service.actions_cache = nil
-    for _idx, p in ipairs(service:getAllPrompts(context, true)) do
-        if p.id == id then return p end
-    end
-    error("the service has no action with the id " .. id)
-end
--- the window's text for an action
-local function details(pm, action)
-    reset()
-    pm:showPromptDetails(action)
-    local top = ui:top()
-    assert(top and type(top.text) == "string", "Action Details shows a text window")
-    return top.text
-end
--- one row of it ("Label: value" up to the line's end, or to the next " | ")
-local function row(text, label)
-    local at = text:find("\n" .. label .. ": ", 1, true) or (text:sub(1, #label + 2) == label .. ": " and 0)
-    if not at then
-        local inline = text:find("  |  " .. label .. ": ", 1, true)
-        if not inline then return nil end
-        at = inline + 4
-    end
-    local from = at + #label + 3
-    local line_end = text:find("\n", from, true) or (#text + 1)
-    local value = text:sub(from, line_end - 1)
-    local bar = value:find("  |  ", 1, true)
-    if bar then value = value:sub(1, bar - 1) end
-    return value
+local function ofPage(spec, which, row, door)
+    return says(Walk.new(ui, spec):open(which, door), row)
 end
 
-TestRunner:test("the model row names the tier an action runs on, as the editors do", function()
-    local pm = world()
-    local text = details(pm, listEntry(pm, "translate"))
-    TestRunner:assertEqual(row(text, "Provider/Model"), "Global / Global (tier: Fast)", "Translate runs on the fast model")
-    -- an action without a tier keeps the plain word
-    TestRunner:assertEqual(row(details(pm, listEntry(pm, "connect")), "Provider/Model"), "Global / Global", "no tier")
-    -- with the tiers switched off (Settings: use_action_tiers) the hint is not live
-    local pm_off = world(nil, { use_action_tiers = false })
-    TestRunner:assertEqual(row(details(pm_off, listEntry(pm_off, "translate")), "Provider/Model"), "Global / Global",
-        "tiers off: the reader's own model")
-    -- a pinned model, and a tier inside a pinned provider, as the editors word them
-    local pm_own = world({
+TestRunner:test("the model row names the speed an action runs on, a model or a provider of its own", function()
+    TestRunner:assertEqual(ofPage({}, "translate", "model"), "The fast one of your provider", "Translate runs on the fast model")
+    TestRunner:assertEqual(ofPage({}, "connect", "model"), YOURS, "an action without a speed follows")
+    -- with the speeds switched off (Settings: use_action_tiers) the hint is not live
+    TestRunner:assertEqual(ofPage({ features = { use_action_tiers = false } }, "translate", "model"), YOURS,
+        "speeds off: the reader's own model")
+    local own = { custom = {
         { text = "Pinned Model", context = "highlight", prompt = "x {highlighted_text}",
             provider = "anthropic", model = "claude-sonnet-5-5", enabled = true },
         { text = "Pinned Provider", context = "highlight", prompt = "x {highlighted_text}",
             provider = "anthropic", enabled = true },
-    })
-    pm_own:loadPrompts()
-    local by_name = {}
-    for _idx, p in ipairs(pm_own.prompts) do by_name[p.text] = p end
-    TestRunner:assertEqual(row(details(pm_own, by_name["Pinned Model"]), "Provider/Model"),
-        "anthropic / claude-sonnet-5-5")
-    TestRunner:assertEqual(row(details(pm_own, by_name["Pinned Provider"]), "Provider/Model"),
-        "anthropic / Provider default")
-    -- one copy of the words: the editor's, for its screens and for this window
-    for path, call in pairs({ ["koassistant/ui/prompts_manager.lua"] = "Editor.modelText(prompt, features)",
-            ["koassistant/ui/action_editor.lua"] = "ActionEditor.modelText(state, features)" }) do
-        local src = io.open(path, "r"):read("*a")
-        TestRunner:assertTrue(src:find(call, 1, true) ~= nil, path .. " takes the words from there")
-        TestRunner:assertTrue(src:find('.model or _("Global")', 1, true) == nil, path .. ": no second copy that reads bare Global")
-    end
+        { text = "Pinned Speed", context = "highlight", prompt = "x {highlighted_text}",
+            provider = "anthropic", model_tier = "fast", enabled = true },
+        -- (a model without its provider counts for nothing in a request)
+        { text = "Model Alone", context = "highlight", prompt = "x {highlighted_text}",
+            model = "claude-sonnet-5-5", enabled = true },
+    } }
+    TestRunner:assertEqual(ofPage(own, "Pinned Model", "model"), "claude-sonnet-5-5")
+    TestRunner:assertEqual(ofPage(own, "Pinned Provider", "model"), "<anthropic>: its default model")
+    TestRunner:assertEqual(ofPage(own, "Pinned Speed", "model"), "<anthropic>: Fast")
+    TestRunner:assertEqual(ofPage(own, "Model Alone", "model"), YOURS)
 end)
 
-TestRunner:test("web search: an action that leaves it open follows the chip, the book, then the global setting", function()
-    local pm = world()
-    TestRunner:assertEqual(row(details(pm, listEntry(pm, "connect")), "Web Search"),
-        "Follows the Web chip, then the book's setting, then the global one")
-    TestRunner:assertEqual(row(details(pm, listEntry(pm, "fact_check")), "Web Search"), "Always")
-    TestRunner:assertEqual(row(details(pm, listEntry(pm, "explain")), "Web Search"), "Never")
+TestRunner:test("web search: left open, it follows; the picker says whom, in the order a request asks them", function()
+    TestRunner:assertEqual(ofPage({}, "connect", "web"), YOURS)
+    TestRunner:assertEqual(ofPage({}, "fact_check", "web"), "Always")
+    TestRunner:assertEqual(ofPage({}, "explain", "web"), "Never")
+    local w = Walk.new(ui, {}):open("connect")
+    w:act("row:web")
+    TestRunner:assertEqual(w:top().title, "Web search for Connect\n"
+        .. "Your setting: the button in the window, then this book's, then the one for all books.")
 end)
 
-TestRunner:test("the domain: a row of its own; an action that names none follows the book's, then the global one", function()
-    local pm = world({
+TestRunner:test("the domain: none, one of its own by its name, or the reader's", function()
+    local own = { custom = {
         { text = "Own Domain", context = "highlight", prompt = "x {highlighted_text}", domain = "synthesis", enabled = true },
-    })
-    local text = details(pm, listEntry(pm, "explain"))
-    TestRunner:assertEqual(row(text, "Domain"), "Follows the book's, then the global one")
-    TestRunner:assertTrue(text:find("\nDomain: ", 1, true) ~= nil, "on its own line")
-    TestRunner:assertTrue(text:find("  |  Domain", 1, true) == nil, "no longer beside Skip Language")
-    TestRunner:assertEqual(row(text, "Skip Language"), "No")
-    -- an action that takes no domain, and one with a domain of its own (its name, not its id)
-    TestRunner:assertEqual(row(details(pm, listEntry(pm, "fact_check")), "Domain"), "None")
-    pm:loadPrompts()
-    local own
-    for _idx, p in ipairs(pm.prompts) do
-        if p.text == "Own Domain" then own = p end
-    end
-    TestRunner:assertEqual(row(details(pm, own), "Domain"), "Synthesis")
+        { text = "Lost Domain", context = "highlight", prompt = "x {highlighted_text}", domain = "no_such", enabled = true },
+    } }
+    TestRunner:assertEqual(ofPage({}, "explain", "domain"), YOURS)
+    TestRunner:assertEqual(ofPage({}, "fact_check", "domain"), "None", "an action that takes no domain")
+    TestRunner:assertEqual(ofPage(own, "Own Domain", "domain"), "Synthesis")
+    TestRunner:assertEqual(ofPage(own, "Lost Domain", "domain"), "no_such (no longer there)")
 end)
 
-TestRunner:test("reasoning: a table that turns it off for every provider reads Force OFF", function()
-    local pm = world()
-    local reasoningText = require("koassistant.ui.action_editor").reasoningText
-    local function shown(config) return reasoningText({ reasoning_config = config }) end
-    TestRunner:assertEqual(shown({ default = "off" }), "Force OFF", "the shipped library actions' value")
-    TestRunner:assertEqual(shown({ default = false }), "Force OFF")
-    TestRunner:assertEqual(shown("off"), "Force OFF", "the plain choice, as before")
-    TestRunner:assertEqual(shown({ default = "on" }), "Force ON")
-    TestRunner:assertEqual(shown({ default = true }), "Force ON")
-    TestRunner:assertEqual(shown({ anthropic = { effort = "high" }, default = "off" }), "A:H, others:OFF",
-        "a provider's own value, then what every other provider gets")
-    TestRunner:assertEqual(shown({ anthropic = { effort = "high" } }), "A:H", "no default: nothing added")
-    TestRunner:assertEqual(shown({}), "Configured", "a table that says nothing the window knows")
-    TestRunner:assertEqual(reasoningText({}), "Global")
-    -- the window agrees with the request for every one of these
+TestRunner:test("reasoning: one level for every provider by its name, a table that differs by provider as one word", function()
+    local function shown(config) return ActionEditor.reasoningText({ reasoning_config = config }) end
+    TestRunner:assertEqual(shown({ default = "off" }), "Off", "the shipped library actions' value")
+    TestRunner:assertEqual(shown({ default = false }), "Off")
+    TestRunner:assertEqual(shown("off"), "Off", "the plain choice, as before")
+    TestRunner:assertEqual(shown({ default = "on" }), "On")
+    TestRunner:assertEqual(shown({ default = true }), "On")
+    TestRunner:assertEqual(shown({ default = { effort = "high" } }), "High")
+    TestRunner:assertEqual(shown({ anthropic = { effort = "high" }, default = "off" }), "By provider")
+    TestRunner:assertEqual(shown({ anthropic = { effort = "high" } }), "By provider")
+    TestRunner:assertEqual(ActionEditor.reasoningText({}), "Your setting")
+    -- the row agrees with the request for every one of these
     for _idx, case in ipairs({
-        { { default = "off" }, "off" }, { { default = false }, "off" },
+        { { default = "off" }, "off" }, { { default = false }, "off" }, { "off", "off" },
         { { default = "on" }, "on" }, { { default = true }, "on" },
     }) do
         local parsed = ModelConstraints.parseActionReasoning({ reasoning_config = case[1] }, "some_provider")
         TestRunner:assertEqual(parsed and parsed.force, case[2], "the request's reading")
     end
-    -- and in the window itself
-    TestRunner:assertEqual(row(details(pm, listEntry(pm, "suggest_from_library")), "Reasoning"), "Force OFF")
+    -- and on the page itself
+    TestRunner:assertEqual(ofPage({}, "suggest_from_library", "reasoning"), "Off")
+    TestRunner:assertEqual(ofPage({}, "connect", "reasoning"), YOURS)
 end)
 
 TestRunner:test("an action's own cap on the answer's length has a row; an action without one has none", function()
-    local pm = world()
-    local text = details(pm, listEntry(pm, "xray"))
-    TestRunner:assertEqual(row(text, "Max tokens"), "65536 (or the model's limit, if lower)")
-    TestRunner:assertTrue(details(pm, listEntry(pm, "explain")):find("Max tokens", 1, true) == nil, "no row for Explain")
+    TestRunner:assertEqual(ofPage({}, "xray", "length"), "65536 tokens")
+    TestRunner:assertTrue(Walk.new(ui, {}):open("explain"):row("length") == nil, "no row for Explain")
     -- a custom action stores the cap as a field of its own
-    local pm_own = world({
+    TestRunner:assertEqual(ofPage({ custom = {
         { text = "Capped", context = "highlight", prompt = "x {highlighted_text}", max_tokens = 1234, enabled = true },
-    })
-    pm_own:loadPrompts()
-    for _idx, p in ipairs(pm_own.prompts) do
-        if p.text == "Capped" then
-            TestRunner:assertEqual(row(details(pm_own, p), "Max tokens"), "1234 (or the model's limit, if lower)")
-        end
+    } }, "Capped", "length"), "1234 tokens")
+end)
+
+TestRunner:test("a temperature shows only where the reader gave one: the shipped ones are not on the page", function()
+    TestRunner:assertTrue(Actions.getById("translate").api_params.temperature ~= nil, "Translate ships with one")
+    TestRunner:assertTrue(Walk.new(ui, {}):open("translate"):row("temperature") == nil, "no row for it")
+    TestRunner:assertEqual(ofPage({ overrides = { ["highlight:translate"] = { temperature = 0.9 } } }, "translate", "temperature"), "0.9")
+    TestRunner:assertEqual(ofPage({ custom = { { text = "Warm", context = "highlight", prompt = "x {highlighted_text}",
+        api_params = { temperature = 1.1 }, enabled = true } } }, "Warm", "temperature"), "1.1")
+end)
+
+TestRunner:test("the prompt: as shipped for a built-in, its own first words for one of the reader's, whose settings make it", function()
+    TestRunner:assertEqual(ofPage({}, "explain", "prompt"), "As shipped")
+    TestRunner:assertEqual(ofPage({ custom = { { text = "Mine", context = "highlight", prompt = "Say\n\nwhat {highlighted_text}  is.",
+        enabled = true } } }, "Mine", "prompt"), "Say what {highlighted_text} is.")
+    TestRunner:assertEqual(ofPage({}, "xray", "prompt"), "as your X-Ray settings say (in grey)")
+    TestRunner:assertEqual(ofPage({}, "image_gen", "prompt"), "as your image settings say (in grey)")
+    -- the window behind the row says what the text is, for one that is put together
+    local w = Walk.new(ui, {})
+    local function window(which)
+        w:reset()
+        w:open(which, "hold"):act("row:prompt")
+        return w:top().title, w:top().text
+    end
+    local title, text = window("explain")
+    TestRunner:assertEqual(title, "Explain: the prompt as shipped")
+    TestRunner:assertEqual(text, require("koassistant.prompts.templates").get("explain"), "the template's text, not its name")
+    title, text = window("xray")
+    TestRunner:assertEqual(title, "X-Ray: prompt")
+    TestRunner:assertTrue(text:find("^An X%-Ray's prompt is put together from your X%-Ray settings%.") ~= nil)
+    title, text = window("image_gen")
+    TestRunner:assertEqual(title, "Generate Image: prompt")
+    TestRunner:assertTrue(text:find("surrounding text are included only when available", 1, true) ~= nil
+        and text:find("{selected text}", 1, true) ~= nil, "the builder's own text")
+    text = select(2, window("image_words"))
+    TestRunner:assertTrue(text:find("only when you ask from a book", 1, true) ~= nil and text:find("{your words}", 1, true) ~= nil)
+end)
+
+TestRunner:test("an action whose result is kept is always written whole, and its row says so", function()
+    TestRunner:assertEqual(ofPage({}, "recap", "quick"), "Never (it saves a result)")
+    local w = Walk.new(ui, {})
+    TestRunner:assertEqual(w:open("explain"):row("quick").tick, true)
+end)
+
+TestRunner:test("under the title: whose it is, what it works on, what it does, and when it can run", function()
+    local w = Walk.new(ui, { custom = { { text = "Mine", context = "book+general", prompt = "Hm.", enabled = true } } })
+    local function head(which)
+        w:reset()
+        w:open(which, "hold")
+        return w:page().subtitle, tostring(w:page().described)
+    end
+    local subtitle, described = head("explain")
+    TestRunner:assertEqual(subtitle, "Built-in, for selected text")
+    TestRunner:assertEqual(described, Actions.getById("explain").description, "its description, whole")
+    subtitle, described = head("recap")
+    TestRunner:assertEqual(subtitle, "Built-in, for a book")
+    TestRunner:assertTrue(described:find("\nIt runs while the book is open, not from the file browser.", 1, true) ~= nil)
+    subtitle, described = head("Mine")
+    TestRunner:assertEqual(subtitle, "Your own, for a book or a general chat")
+    TestRunner:assertEqual(described, "nil", "nothing where there is no description")
+    -- one that is no request says what it does instead
+    TestRunner:assertTrue(select(2, head("xray_lookup")):find("This is a local action: no AI call is made.", 1, true) ~= nil)
+    TestRunner:assertTrue(select(2, head("image_gen")):find("The Prompt row shows what is sent.", 1, true) ~= nil)
+end)
+
+TestRunner:test("both doors show one page: the list's entry and the action a long press hands on", function()
+    for _idx, id in ipairs({ "explain", "translate", "connect", "recap", "news_update" }) do
+        local from_list = Walk.new(ui, {}):open(id, "list"):shown()
+        local from_hold = Walk.new(ui, {}):open(id, "hold"):shown()
+        TestRunner:assertEqual(from_hold, from_list, id .. ": the same rows and words from both doors")
     end
 end)
 
-TestRunner:test("both doors show one window: the list entry and the long-press menu's action", function()
-    local pm, service = world()
-    for _idx, id in ipairs({ "explain", "translate", "connect" }) do
-        local from_list = details(pm, listEntry(pm, id))
-        local from_hold = details(pm, serviceAction(service, "highlight", id))
-        TestRunner:assertEqual(from_hold, from_list, id .. ": the same text from both doors")
-        TestRunner:assertTrue(row(from_hold, "Temperature") ~= "Global", id .. ": its own temperature")
-        TestRunner:assertTrue(from_hold:find("─── Action Prompt ───\n(None)", 1, true) == nil, id .. ": its prompt")
-    end
+TestRunner:test("one copy of the words: the list of the actions has none for their settings", function()
+    local src = io.open("koassistant/ui/prompts_manager.lua", "r"):read("*a")
+    TestRunner:assertTrue(src:find('_("Global")', 1, true) == nil and src:find("reasoning_config", 1, true) == nil,
+        "they are the page's alone")
 end)
 
-ui:restore()
-if not had_menu then package.loaded[MENU] = nil end
--- (a later file loads these again under its own stand-ins)
-package.loaded["koassistant.ui.prompts_manager"] = nil
+Walk.done()
 
 return TestRunner:summary()

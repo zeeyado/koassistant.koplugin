@@ -17,7 +17,7 @@ Everything below goes to the AI provider a request is sent to. One feature sends
 
 ### Sent by default (for actions that use it)
 
-- **Book info**: what the AI is told about the book, set in **Settings → Privacy & Data → Book info**: None, Title only, Title & author (the default), or Title, author & position (adds your reading progress, chapter and page when Reading position is on). It is never asked and the presets leave it alone. **None sends nothing that names the book**: no line with its title, and an action's own prompt says "this text" where it would name the title and leaves out the author and any DOI. Your notebook goes without the title line KOAssistant writes at its top (at every level: the request names the book in its own line or not at all); what you wrote in it yourself goes as you wrote it. Book actions that answer from what the AI knows about the book (About, About Author, Find Similar, Historical Context, Related Thinkers, Reviews, X-Ray (Simple)) cannot work without the title, so they say so instead of running; so does any book action run with the source popup's **AI knowledge only**, which sends neither text nor summary (Suggest from Library runs: it sends your library scan). A book can have its own level in **Book Settings → Privacy & Data**; one run can go without it, or with the title and author where None is in effect (**Without book info** or **With book info** in an action's long-press menu, [Actions and Menus](Actions-and-Menus#the-action-hold-menu); not for X-Ray, whose build and updates are many requests: the book's own level covers them all); a book or highlight chat about the open book can switch it with **Send book info** in the input dialog's gear menu ([Contexts and Chat](Contexts-and-Chat#the-gear-menu)). A highlight action leaves the book line out when you uncheck **Include book info** in its settings in the action manager, and Book Settings → Identity can change or blank the title and author the AI is told (see [Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
+- **Book info**: what the AI is told about the book, set in **Settings → Privacy & Data → Book info**: None, Title only, Title & author (the default), or Title, author & position (adds your reading progress, chapter and page when Reading position is on). It is never asked and the presets leave it alone. **None sends nothing that names the book**: no line with its title, and an action's own prompt says "this text" where it would name the title and leaves out the author and any DOI. Your notebook goes without the title line KOAssistant writes at its top (at every level: the request names the book in its own line or not at all); what you wrote in it yourself goes as you wrote it. Book actions that answer from what the AI knows about the book (About, About Author, Find Similar, Historical Context, Related Thinkers, Reviews, X-Ray (Simple)) cannot work without the title, so they say so instead of running; so does any book action run with the source popup's **AI knowledge only**, which sends neither text nor summary (Suggest from Library runs: it sends your library scan). A book can have its own level in **Book Settings → Privacy & Data**; one run can go without it, or with the title and author where None is in effect (**Without book info** or **With book info** in an action's long-press menu, [Actions and Menus](Actions-and-Menus#the-action-hold-menu); not for X-Ray, whose build and updates are many requests: the book's own level covers them all); a book or highlight chat about the open book can switch it with **Send book info** in the input dialog's gear menu ([Contexts and Chat](Contexts-and-Chat#the-gear-menu)). A highlight action leaves the book line out when you take the tick off **Title and author** on [its page](Actions-and-Menus#an-actions-page), and Book Settings → Identity can change or blank the title and author the AI is told (see [Book Settings and Book Hub](Book-Settings-and-Book-Hub)).
 - **Enabled system content**, like your languages, domain and behavior.
 - **Reading position**: reading progress (percentage), chapter title, chapters read count, how long ago you last read the book, and the print page number when the book carries a page list. The data used to calculate them (the exact date and time you last read, from KOReader's reading statistics, and so on) stays local. It is on by default because spoiler protection relies on it, and it is the one kind that is never asked: **Settings → Privacy & Data → Reading position** turns it on or off. On does not mean "sent with every request": the position goes out only where something uses it, which is an action that asks for it (X-Ray, Recap, Reading Guide and others), the spoiler reminder of a book chat while protection is on, and every request about the book only when Book info is set to Title, author & position.
 - **The text around what you tap**: the bounded text around a selection (the context of a highlight or of a dictionary lookup), your current page (page translate, the Scope chip's "Current page"), a picture you take of the page or a part of it ([Select from Page](Select-from-Page#what-is-sent)) and the text around an image prompt. A few sentences or one page, never more; it has its own value (Allow by default), independent of the book's text.
@@ -123,7 +123,7 @@ In **Settings → Reading & Library**, under Library:
 - **Library Scan** (default: Ask): the same value as in Privacy & Data. Needed by the scan-based library actions (Next Read, Discover New, Analyze Library, Challenge My Taste) and the Suggest from Library book action. Find Similar and Recommend add your library to their answer when Library Scan is allowed, but don't need it.
 - **Default Scan Folders**: the folders a library action starts with, ticked by default (grayed out while Library Scan is Never). Each run can untick them or add others in [the folder window](#the-folder-window); none has to be set. The library dialog starts from them too: its pick lasts while that dialog is open, and with every folder unticked no list is sent. Book actions (Suggest from Library, Find Similar) start from them as well.
 
-A library action needs three things: the Library Scan value (Ask asks at each run, with **Always allow** for all books), at least one folder ticked for the run, and the action's "Allow Library Scan" flag (see [Design Choices](#design-choices)).
+A library action needs three things: the Library Scan value (Ask asks at each run, with **Always allow** for all books), at least one folder ticked for the run, and the tick at **Your library** on the action's page (see [Design Choices](#design-choices)).
 
 ### Graceful Degradation
 
@@ -266,27 +266,27 @@ Actions with a source-selection popup (Explain in Context, Analyze in Context, K
 
 ### Double-gating for Custom Actions
 
-When you create a custom action from scratch, sensitive data requires both the kind's value (Allow, or your answer to the question) AND a per-action permission flag. This prevents accidental data leakage when you use sensitive placeholders: allowing a kind doesn't automatically expose that data in all your custom actions. A placeholder alone never switches these flags on; you tick them in the action's settings (see [Actions and Menus](Actions-and-Menus)).
+When you create a custom action from scratch, sensitive data requires both the kind's value (Allow, or your answer to the question) AND a per-action permission flag. This prevents accidental data leakage when you use sensitive placeholders: allowing a kind doesn't automatically expose that data in all your custom actions. The ticks stand under **WHAT IT MAY USE** on the action's page. A placeholder you put into a prompt in the app sets the tick it needs and says so, and you can take it off again; in `custom_actions.lua` a placeholder never switches a flag on (see [Actions and Menus](Actions-and-Menus#an-actions-page)).
 
 > **For built-in actions:** you only answer the question (or set the value). Built-in actions already have the appropriate per-action flags set, and a copy of a built-in action inherits its data-access flags.
 
 Which flags each data type needs (relevant when you create custom actions from scratch):
 
-| Data Type | The value (Settings → Privacy & Data) | Per-Action Flag |
+| Data Type | The value (Settings → Privacy & Data) | On the action's page |
 |-----------|----------------|-----------------|
-| Book text | Book text | "Allow text extraction" checked |
-| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | The action's `use_xray_cache` field (no in-app checkbox), plus "Allow highlight use" if the cache was built with highlights |
-| Analyze / Summary caches | Book text if the cache was built with text | The action's `use_analyze_cache` or `use_summary_cache` field (no in-app checkbox; the built-in actions that offer a summary source carry `use_summary_cache`) |
-| Highlights | Highlights (or Annotation notes) | "Allow highlight use" checked |
-| Annotations | Annotation notes (degrades to highlights when notes are not allowed but highlights are) | "Allow annotation use (notes)" checked |
-| Notebook | Notebook | "Allow notebook use" checked |
-| Library catalog | Library Scan + a folder ticked for the run | "Allow Library Scan" checked |
-| Reading habits | Reading habits (they ride the library catalog, so Library Scan too) | "Allow reading habits" checked (with "Allow Library Scan") |
-| Text around what you tap* | Text around what you tap (Allow by default) | Field `use_surrounding_context` (no in-app checkbox): unset = follow the global Surrounding Context setting (the default for custom actions), `true` = always on (also set automatically when your prompt contains `{surrounding_context}`), `false` = never |
-| Per-book values | Book Settings → Privacy & Data (per book; a book's Never beats everything, trusted providers included) | Same per-action flags as above |
+| Book text | Book text | **The book's text**: Yes |
+| X-Ray analysis cache | Book text if the cache was built with text (+ Highlights if it was built with highlights) | The action's `use_xray_cache` field (no row in the app), plus **Your highlights** if the cache was built with highlights |
+| Analyze / Summary caches | Book text if the cache was built with text | The action's `use_analyze_cache` or `use_summary_cache` field (no row in the app; the built-in actions that offer a summary source carry `use_summary_cache`) |
+| Highlights | Highlights (or Annotation notes) | **Your highlights** ticked |
+| Annotations | Annotation notes (degrades to highlights when notes are not allowed but highlights are) | **Your notes** ticked |
+| Notebook | Notebook | **Your notebook** ticked |
+| Library catalog | Library Scan + a folder ticked for the run | **Your library** ticked |
+| Reading habits | Reading habits (they ride the library catalog, so Library Scan too) | **Your reading habits** ticked (with **Your library**) |
+| Text around what you tap* | Text around what you tap (Allow by default) | Field `use_surrounding_context` (no row in the app): unset = follow the global Surrounding Context setting (the default for custom actions), `true` = always on (also set automatically when your prompt contains `{surrounding_context}`), `false` = never |
+| Per-book values | Book Settings → Privacy & Data (per book; a book's Never beats everything, trusted providers included) | Same as above |
 | Page text* | Text around what you tap | Automatic when the prompt uses a `{page_text}` placeholder |
 
-\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups and actions with their own source selection don't use it. Per action it is a tri-state value in the action's Lua definition (not an editor checkbox): leave `use_surrounding_context` unset to follow that setting, or set it to `true` or `false` in a custom action to pin it always on or never. **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
+\* **Surrounding context** is the text around a highlight (more than you actually selected). It is hard-capped at 2000 characters and belongs to the kind **Text around what you tap**; how much rides along is the Surrounding Context mode (**Settings → Highlight Settings → Surrounding Context**, per book in Book Settings → Chat behavior → Highlight context, or the **Ctx** chip, which is the Scope chip of a highlight chat): Sentence as shipped, Paragraph(s) or Characters for more, "None (off)" for your selection alone. Dictionary lookups and actions with their own source selection don't use it. Per action it is a tri-state value in the action's Lua definition (not a row of its page): leave `use_surrounding_context` unset to follow that setting, or set it to `true` or `false` in a custom action to pin it always on or never. **Page text** is the single currently visible page and belongs to the same kind; it is included only when an action's prompt uses the `{page_text}` placeholder. The Scope chip's "Current page" pick is the same kind; every larger range it attaches is book text.
 
 > **Tip:** turn on **Emoji Action Indicators** (see [Seeing What an Action Uses](#seeing-what-an-action-uses)) and open the action manager: its lists show each action's flags on its name, with no need to open its settings.
 
@@ -360,7 +360,7 @@ Library scanning is triple-gated:
 
 1. the **Library Scan** value (Ask by default; the question offers **Always allow**);
 2. at least one folder ticked for the run: your default scan folders start ticked, and you can add others ([the folder window](#the-folder-window));
-3. the action's "Allow Library Scan" flag.
+3. the tick at **Your library** on the action's page.
 
 Trusted providers follow their own column for the first gate but still need a folder.
 
@@ -384,7 +384,7 @@ In the library list itself, a book with notable engagement gets one short label:
 ## Related
 
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): the per-book Privacy & Data, Identity and Chat behavior screens.
-- [Actions and Menus](Actions-and-Menus): the action editor's data-access checkboxes for custom actions.
+- [Actions and Menus](Actions-and-Menus): an action's page, and what it may use.
 - [Template Variables](Template-Variables): every placeholder and the kind of data it needs.
 - [Using X-Ray](Using-X-Ray): Automatic X-Ray and checkpoints, which run under a standing Allow for book text.
 - [Providers and Models](Providers-and-Models): local presets, custom providers and the OpenAI Subscription.

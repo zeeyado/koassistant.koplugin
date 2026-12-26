@@ -1,14 +1,15 @@
--- The editor of an action: three screens on one base (B571).
+-- The page of an action, row by row and button by button (B571).
 --
--- Quick Edit, the wizard (a new action, and Full Editor) and a built-in's
--- settings were three editors with a copy of each picker. Walked button by
--- button they lost what was picked in some places, stored a change before
--- Save in others and left windows open behind them. The rules below hold for
--- every button of every screen, whichever setting it is: a new setting, or a
--- change to a picker, is looked at by the same walk (tests/lib/editor_walk.lua).
+-- Four windows showed an action and three of them changed it, each with a copy
+-- of every picker; walked button by button they lost what was picked in some
+-- places, stored a change before a Save in others and left windows open behind
+-- them. One page took their place, and every pick on it counts at once. The
+-- rules below hold for every row and every window behind it, whichever setting
+-- it is: a new setting, or a change to a picker, is looked at by the same walk
+-- (tests/lib/editor_walk.lua).
 --
--- What a record looks like after a Save, field by field: test_action_fields.lua
--- and test_action_editors_roundtrip.lua.
+-- What the rows say: test_action_details.lua. What a record looks like after a
+-- pick, field by field: test_action_fields.lua, test_action_editors_roundtrip.lua.
 --
 -- Run: lua tests/unit/test_action_editor.lua  (or lua tests/run_tests.lua --unit)
 
@@ -28,18 +29,11 @@ local TestRunner = require("test_runner"):new()
 
 print("")
 print(string.rep("=", 50))
-print("  The editor of an action, button by button")
+print("  The page of an action, row by row")
 print(string.rep("=", 50))
 
--- the manager's list window is KOReader's Menu, which this file never shows
-local MENU = "ui/widget/menu"
-local had_menu = package.loaded[MENU]
-if not had_menu then
-    local ok = pcall(require, MENU)
-    if not ok then package.loaded[MENU] = { new = function(_c, o) return o or {} end, extend = function(_c, o) return o or {} end } end
-end
-local ui = require("ui_recorder").install({ "ui/widget/spinwidget" })
 local Walk = require("editor_walk")
+local ui = Walk.start()
 local ActionEditor = require("koassistant.ui.action_editor")
 
 local WORLD = {
@@ -72,207 +66,520 @@ local WORLD = {
             base_url = "http://localhost", api_key_required = false } },
         custom_models = { custom_stub = { "m-one", "m-two" } },
         minimal_popup_actions = { "dictionary" },
+        favorite_models = { { provider = "openai", model = "gpt-5.5" }, { provider = "custom_stub", model = "m-two" } },
     },
+    keys = { anthropic = true, openai = true },
 }
 local function world() return Walk.new(ui, WORLD) end
+local function same(got, want, what)
+    TestRunner:assertEqual(got, want, what)
+end
+-- What a row says at its right end, and in which of the two colors
+local function says(w, row, want, color, what)
+    local value, grey = w:value(row)
+    TestRunner:assertEqual(tostring(value) .. ", " .. (grey and "in grey" or "in black"), want .. ", " .. color, what or row)
+end
 
 -- ------------------------------------------------------------------ the walk
--- Every path of an editor, and what is wrong at its end.
-local function walkOf(editor, which, door)
+-- Every path through a page's windows, and what is wrong at its end.
+local function walkOf(which, door)
     local walk, faults, screens, seen = world(), {}, {}, 0
+    walk:open(which, door)
+    local at_first = walk:shown()
     local function fault(what, key, more)
         faults[#faults + 1] = what .. ": " .. key .. (more and " (" .. more .. ")" or "")
     end
-    walk:each(editor, which, door, function(path, w)
+    walk:each(which, door, function(path, w)
         seen = seen + 1
         local key, last = table.concat(path, " > "), path[#path]
         screens[key] = w:screen()
-        if last ~= "tap:Save" and last ~= "tap:Create" then
-            local stored = w:storedDiff()
-            if #stored > 0 then fault("stored before a Save", key, table.concat(stored, "; ")) end
+        if Walk.LEAVES[last] and #w.last_step > 0 then
+            fault("a way out stored something", key, table.concat(w.last_step, "; "))
         end
-        local save = w:atSettings()
-        if save then
-            if #ui.stack > 1 then fault("a window is left under the settings", key, tostring(#ui.stack)) end
-            local shown = w:rows()
-            -- (a pick that was not the picked one shows)
-            if #path == 2 and last:find("tap:○", 1, true) and shown == screens["rows"] then fault("the pick does not show", key) end
-            w:act("tap:" .. save)
-            if #ui.stack > 0 then fault("a window is left after the Save", key, tostring(ui:top().title)) end
-            if editor ~= "new" then
-                w:open(editor, w.id, door)
-                if w:rows() ~= shown then fault("not there when opened again", key, shown .. "\n      -> " .. w:rows()) end
-            end
-        elseif #path == 0 then
-            fault("the settings screen did not open", key)
-        end
-        if #path == 0 then w:reset(); w:open(editor, which, door); screens["rows"] = w:rows() end
         local touched = w:touched()
         if #touched > 0 then fault("changed in place", key, table.concat(touched, "; ")) end
+        if #path == 0 then return end
+        if w:atPage() then
+            if #ui.stack > 1 then fault("a window is left under the page", key, tostring(#ui.stack)) end
+            local shown = w:shown()
+            -- (a pick that was not the picked one shows)
+            if #path == 2 and (last:find("tap:○", 1, true) or last:find("tap:☐", 1, true)) and shown == at_first then
+                fault("the pick does not show", key)
+            end
+            -- what the page shows is what is there: opened again it is the same
+            local id, door_again = w.opened and w.opened.id or w.id, door == "new" and "list" or door
+            if path[1] ~= "menu" then
+                w:act("close")
+                if #ui.stack > 0 then fault("a window is left when it is closed", key, tostring(ui:top().title)) end
+                w:open(id, door_again)
+                if w:shown() ~= shown then fault("not there when opened again", key, shown .. "\n      -> " .. w:shown()) end
+            end
+        elseif not w:top() and last ~= "close" and path[1] ~= "menu" then
+            fault("the page is gone", key)
+        end
     end)
-    -- A tap outside a picker (KOReader's Back key too) is its Cancel; the list
-    -- of the providers has Done, and a tap outside is Done
+    -- A tap outside a window (KOReader's Back key too) is its last row, Cancel
+    -- or Close
     for key, screen in pairs(screens) do
         local before = key:match("^(.*)outside$")
         if before then
-            local other = screens[before .. "tap:Cancel"] or screens[before .. "tap:Done"]
-            if other and other ~= screen then fault("a tap outside is not its Cancel", key) end
+            local other = screens[before .. "tap:Cancel"] or screens[before .. "tap:Close"]
+            if other and other ~= screen then fault("a tap outside is not its last row", key) end
         end
     end
-    return faults, seen, screens
+    return faults, seen
 end
 
 for _idx, job in ipairs({
-    { "quick", "Margin Notes", "list" }, { "wizard", "Book Reads", "hold" }, { "wizard", "Two Worlds", "list" },
-    { "quick", "Old Thinking", "hold" }, { "new", "Highlight", "list" }, { "new", "Library", "list" },
-    { "builtin", "dictionary", "hold" }, { "builtin", "recap", "list" }, { "builtin", "analyze_library", "list" },
+    { "Margin Notes", "list" }, { "Book Reads", "hold" }, { "Two Worlds", "list" }, { "Old Thinking", "hold" },
+    { "Library (several books)", "new" }, { "dictionary", "hold" }, { "recap", "list" }, { "analyze_library", "list" },
+    { "read_as_text", "hold" }, { "image_gen", "hold" },
 }) do
-    local editor, which, door = job[1], job[2], job[3]
-    TestRunner:test(string.format("%s, %s (%s): every button and every pick", editor, which, door), function()
-        local faults, seen = walkOf(editor, which, door)
-        TestRunner:assertTrue(seen > 250, "the screens were walked (" .. seen .. " paths)")
-        TestRunner:assertEqual(#faults, 0, table.concat(faults, "\n    ", 1, math.min(#faults, 5)))
+    local which, door = job[1], job[2]
+    TestRunner:test(string.format("%s (%s): every row, every window and every pick", which, door), function()
+        local faults, seen = walkOf(which, door)
+        TestRunner:assertTrue(seen > (which == "image_gen" and 8 or 150), "the windows were walked (" .. seen .. " paths)")
+        same(#faults, 0, table.concat(faults, "\n    ", 1, math.min(#faults, 5)))
     end)
 end
 
--- ------------------------------------------------------------------ from Quick Edit into the wizard
-TestRunner:test("Full Editor takes what was changed in Quick Edit along; its Save writes that alone", function()
-    local w = world()
-    w:open("quick", "Margin Notes")
-    w:act("tap:☑ Takes the Quick preset")
-    w:act("tap:Name: Margin Notes")
-    w:act("type:Margin Notes II")
-    w:act("tap:OK")
-    w:act("tap:Full Editor")
-    TestRunner:assertEqual(ui:top().input, "Margin Notes II", "the new name is in the first step")
-    w:act("tap:Next →")
-    w:act("tap:Next →")
-    TestRunner:assertTrue(ui:has("☐ Takes the Quick preset"), "the switch is off in the last one")
-    TestRunner:assertEqual(#w:storedDiff(), 0, "nothing is stored on the way")
-    w:act("tap:Save")
-    TestRunner:assertEqual(table.concat(w:storedDiff(), "; "),
-        "1.1.accept_quick_answer: true -> nil; 1.1.text: Margin Notes -> Margin Notes II")
-    -- and left without a Save nothing of it stays
-    w:reset()
-    w:open("quick", "Margin Notes")
-    w:act("tap:☑ Takes the Quick preset")
-    w:act("tap:Full Editor")
-    w:act("tap:Cancel")
-    TestRunner:assertEqual(#w:storedDiff(), 0)
-    w:open("quick", "Margin Notes")
-    TestRunner:assertTrue(ui:has("☑ Takes the Quick preset"), "opened again, the switch is as it was")
-end)
-
--- ------------------------------------------------------------------ the wizard's first step
-TestRunner:test("the two boxes of the first step: an action's real places, changed at the Save and not before", function()
-    local w = world()
-    local id = w:action("Plain", "list").id
-    w.service:toggleHighlightMenuAction(id)
-    local function first()
-        w.pm:showPromptEditor(w:action("Plain", "list"))
-        return ui:texts()
-    end
-    first()
-    TestRunner:assertTrue(ui:has("☑ Highlight Menu") and ui:has("☐ Dictionary Popup"), "where the action stands now")
-    w:act("tap:☑ Highlight Menu")
-    w:act("tap:☐ Dictionary Popup")
-    TestRunner:assertTrue(ui:has("☐ Highlight Menu") and ui:has("☑ Dictionary Popup"), "the boxes turn")
-    TestRunner:assertTrue(w.service:isInHighlightMenu(id) and not w.service:isInDictionaryPopup(id), "the menus wait for the Save")
-    w:act("tap:Cancel")
-    first()
-    TestRunner:assertTrue(ui:has("☑ Highlight Menu") and ui:has("☐ Dictionary Popup"), "Cancel changed nothing")
-    w:act("tap:☑ Highlight Menu")
-    w:act("tap:☐ Dictionary Popup")
-    w:act("tap:Next →")
-    w:act("tap:Next →")
-    w:act("tap:Save")
-    TestRunner:assertTrue(not w.service:isInHighlightMenu(id) and w.service:isInDictionaryPopup(id), "the Save moves it")
-    -- a Save that leaves the boxes alone moves nothing
-    first()
-    w:act("tap:Next →")
-    w:act("tap:Next →")
-    w:act("tap:Save")
-    TestRunner:assertTrue(not w.service:isInHighlightMenu(id) and w.service:isInDictionaryPopup(id))
-    -- an action of a book has no such boxes
-    w.pm:showPromptEditor(w:action("Book Reads", "list"))
-    TestRunner:assertTrue(not table.concat(ui:texts(), "|"):find("Highlight Menu", 1, true))
-end)
-
-TestRunner:test("a new action goes into the menus its boxes name once it is created", function()
-    local w = world()
-    w.pm:showPromptEditor(nil)
-    w:act("type:Fresh")
-    w:act("tap:Context: Not set")
-    w:act("tap:○ Highlight")
-    TestRunner:assertEqual(ui:top().input, "Fresh", "the name typed before the context stays")
-    w:act("tap:☐ Highlight Menu")
-    w:act("tap:Next →")
-    w:act("type:Say hello.")
-    w:act("tap:Next →")
-    w:act("tap:Create")
-    local record = w.data.custom_actions[#w.data.custom_actions]
-    TestRunner:assertEqual(record.text .. " " .. record.context .. " " .. record.prompt, "Fresh highlight Say hello.")
-    TestRunner:assertTrue(w.service:isInHighlightMenu(record.id) and not w.service:isInDictionaryPopup(record.id))
-    TestRunner:assertTrue(table.concat(w.said, "\n"):find("Added to the highlight menu", 1, true) ~= nil, "and the reader is told")
-end)
-
-TestRunner:test("the wizard's way out draws the list in the place of the one below it, never over it", function()
-    for _idx, way in ipairs({ "tap:Cancel", "outside", "tap:Save" }) do
-        local w = world()
-        local list = { _widget = MENU, title = "Manage Actions" }
-        ui.UIManager:show(list)
-        w.pm.prompts_menu = list
-        w.pm:showPromptEditor(w:action("Plain", "list"))
-        if way ~= "tap:Cancel" then
-            w:act("tap:Next →")
-            w:act("tap:Next →")
+-- ------------------------------------------------------------------ there and back
+TestRunner:test("a built-in's setting changed and set back leaves nothing stored, whatever was picked between", function()
+    local w, tried = world(), 0
+    for _idx, id in ipairs({ "explain", "translate", "fact_check", "suggest_from_library", "xray", "read_as_text" }) do
+        for _j, row in ipairs({ "model", "reasoning", "web", "behavior", "domain", "background", "language", "window", "book_text" }) do
+            w:reset()
+            w:open(id, "hold")
+            if w:row(row) then
+                w:act("row:" .. row)
+                local was, others = assert(w:picked(), id .. ", " .. row .. ": one of them is picked"), {}
+                for _k, b in ipairs(Walk.buttons(w:top())) do
+                    if b.text:find("^○") and not b.text:find("…$") then others[#others + 1] = b.text end
+                end
+                w:act("outside")
+                for _k, other in ipairs(others) do
+                    w:go("row:" .. row, "tap:" .. other)
+                    TestRunner:assertTrue(#w:storedDiff() > 0, id .. ", " .. row .. ", " .. other .. ": it is stored")
+                    TestRunner:assertTrue(select(2, w:row(row)).text:find("⚙", 1, true) ~= nil, id .. ", " .. row .. ": and marked")
+                    w:act("row:" .. row)
+                    local back = w:button(was) or w:button((was:gsub(" %(.-%)$", "")))
+                    TestRunner:assertTrue(back ~= nil, id .. ", " .. row .. ": the way back, " .. was .. ", is in: " .. w:rows())
+                    TestRunner:assertTrue(row == "window" or back.text:find("as shipped", 1, true) ~= nil or was:find("^Your setting") ~= nil
+                        or back.text:find("^○") ~= nil, "and says so")
+                    w:act("tap:" .. back.text)
+                    same(table.concat(w:storedDiff(), "; "), "", id .. ", " .. row .. ": there (" .. other .. ") and back")
+                    tried = tried + 1
+                end
+            end
         end
-        w:act(way)
-        TestRunner:assertTrue(not ui.UIManager:isWidgetShown(list), way .. ": the list below is closed")
-        TestRunner:assertEqual(w.pm.prompts_menu, nil, way)
-        local opened = 0
-        for _j, s in ipairs(w.said) do if s == "the list opens again" then opened = opened + 1 end end
-        TestRunner:assertEqual(opened, 1, way .. ": and opened once")
-        TestRunner:assertEqual(#ui.stack, 0, way .. ": nothing else is open")
     end
+    TestRunner:assertTrue(tried > 150, "the picks were tried (" .. tried .. ")")
 end)
 
--- ------------------------------------------------------------------ the boxes
-TestRunner:test("the library boxes: Library Scan on every editor's screen, reading habits under it", function()
-    local scan, habits = "Allow Library Scan", "Allow reading habits"
-    for _idx, job in ipairs({ { "quick", "Plain" }, { "wizard", "Book Reads" }, { "new", "General" }, { "new", "Library" } }) do
-        local w = world()
-        w:open(job[1], job[2])
-        TestRunner:assertTrue(ui:has("☐ " .. scan) and not ui:has("☐ " .. habits), job[1] .. ", " .. job[2])
-        w:act("tap:☐ " .. scan)
-        TestRunner:assertTrue(ui:has("☑ " .. scan) and ui:has("☐ " .. habits), "ticked, the habits' box shows")
-        w:act("tap:☐ " .. habits)
-        w:act("tap:☑ " .. scan)
-        w:act("tap:" .. w:atSettings())
-        local record = w.data.custom_actions[#w.data.custom_actions]
-        TestRunner:assertTrue(record.use_library == nil and record.use_advanced_stats == nil, "unticked, the habits go off with it")
-    end
-    -- a built-in: where it takes the library as it ships, ticked or not
+TestRunner:test("the picker says which one a built-in ships with, once another is picked", function()
     local w = world()
-    w:open("builtin", "analyze_library")
-    w:act("tap:☑ " .. scan)
-    TestRunner:assertTrue(ui:has("☐ " .. scan), "the box stays when it is unticked")
+    w:open("explain", "hold"):go("row:web")
+    same(w:rows(), "○ Your setting (off now) | ○ Always | ● Never | Cancel")
+    w:go("tap:Always", "row:web")
+    same(w:rows(), "○ Your setting (off now) | ● Always | ○ Never (as shipped) | Cancel")
+end)
+
+-- ------------------------------------------------------------------ which rows
+TestRunner:test("the rows go by what an action works on, the same for a built-in and one of the reader's own", function()
+    local w = world()
+    local how = " answers model reasoning web behavior domain background language quick"
+    local of_text = " may_use book_info book_text highlights annotations notebook"
+    local function rows(which)
+        w:reset()
+        return w:open(which, "hold"):ids()
+    end
+    same(rows("explain"), "on prompt menus window" .. how .. of_text)
+    same(rows("Plain"), "on name description context prompt menus window" .. how .. of_text)
+    same(rows("Old Thinking"), rows("Plain"))
+    -- a temperature only where the reader gave one; what is ticked shows wherever the action works
+    same(rows("Margin Notes"), "on name description context prompt menus window" .. how .. " temperature length" .. of_text .. " library habits")
+    -- a book's: its text where the book is open when it runs, or where it may be
+    same(rows("Book Reads"), "on name description context prompt menus" .. how .. " may_use book_text highlights annotations notebook")
+    same(rows("recap"), "on prompt menus" .. how .. " may_use book_text highlights annotations notebook")
+    same(rows("xray"), "on prompt menus" .. how .. " length may_use book_text highlights annotations notebook")
+    same(rows("related_thinkers"), "on prompt menus" .. how .. " may_use highlights annotations notebook")
+    -- several books, or none
+    how = how:gsub(" background", "")
+    same(rows("compare_books"), "on prompt menus" .. how .. " may_use library")
+    same(rows("analyze_library"), "on prompt menus" .. how .. " may_use library habits")
+    same(rows("news_update"), "on prompt menus" .. how)
+    -- no menu of its own to stand in; no request of its own to set
+    same(rows("read_as_text"), ("on prompt window" .. how .. of_text):gsub("domain", "domain background", 1))
+    same(rows("image_gen"), "on prompt menus")
+    same(rows("xray_lookup"), "on menus")
+end)
+
+TestRunner:test("Takes Quick Answer: a tick, and none for an action whose result the book keeps", function()
+    local w = world()
+    TestRunner:assertTrue(w:open("explain"):row("quick").tick, "Explain ships with it")
+    for _idx, which in ipairs({ "recap", "xray" }) do
+        TestRunner:assertTrue(w:open(which):row("quick").tick == nil, which)
+        says(w, "quick", "Never (it saves a result)", "in black", which)
+        w:act("row:quick")
+    end
+    same(table.concat(w:storedDiff(), "; "), "", "a tap there says why and stores nothing")
+end)
+
+TestRunner:test("your habits come with your library: the row shows under it, and goes off with it", function()
+    local w = world()
+    w:open("compare_books")
+    TestRunner:assertTrue(w:row("library").tick == false and w:row("habits") == nil)
+    w:act("row:library")
+    TestRunner:assertTrue(w:row("library").tick and w:row("habits").tick == false)
+    w:go("row:habits", "row:library")
+    same(table.concat(w:storedDiff(), "; "), "", "both off again: nothing is stored")
+    w:open("analyze_library"):act("row:library")
+    local stored = w.data.builtin_action_overrides["library:analyze_library"]
+    TestRunner:assertTrue(stored.use_library == false and stored.use_advanced_stats == false, "off where it ships on")
+    TestRunner:assertTrue(w:row("library") ~= nil and w:row("habits") ~= nil, "what it ships with stays on the page")
+end)
+
+TestRunner:test("notes come with the passages they are about: that tick is held while the notes are on", function()
+    local w = world()
+    w:open("Plain"):act("row:annotations")
+    TestRunner:assertTrue(w:row("highlights").tick and w:row("annotations").tick)
+    w:act("row:highlights")
+    TestRunner:assertTrue(w:row("highlights").tick, "a tap says why and changes nothing")
+    TestRunner:assertTrue(w.said[#w.said]:find("Take the tick off Your notes first", 1, true) ~= nil)
+    w:act("row:annotations")
+    TestRunner:assertTrue(w:row("highlights").tick and not w:row("annotations").tick, "the passages stay by themselves")
+    w:act("row:highlights")
+    same(table.concat(w:storedDiff(), "; "), "")
+end)
+
+-- ------------------------------------------------------------------ the menus
+TestRunner:test("In menus: a tick counts at once, in the menu's own list; the row names them all", function()
+    local w = world()
+    w:open("explain", "list")
+    same(w:value("menus"), "Highlight menu, Chat/Action, X-Ray Chat")
+    w:act("row:menus")
+    same(w:rows(), "☑ Highlight menu | ☐ Dictionary popup | ☐ Selection menu | ☑ Chat/Action | ☑ X-Ray Chat | Close")
+    w:go("tap:Highlight menu", "tap:Dictionary popup")
+    same(w:rows(), "☐ Highlight menu | ☑ Dictionary popup | ☐ Selection menu | ☑ Chat/Action | ☑ X-Ray Chat | Close", "the ticks turn in place")
+    TestRunner:assertTrue(not w.service:isInHighlightMenu("explain") and w.service:isInDictionaryPopup("explain"))
+    w:act("tap:Close")
+    same(w:value("menus"), "Dictionary popup, Chat/Action, X-Ray Chat")
+    w:act("close")
+    same(w.said[#w.said], "the list is drawn again")
+    -- each kind of action has its own; a book's gesture waits for a restart
+    local function menus(which)
+        w:reset()
+        w:open(which, "hold"):act("row:menus")
+        return w:names()
+    end
+    same(menus("recap"), "Book Chat/Action | Quick Actions | Gestures (after a restart of KOReader) | Close", "its text needs the open book")
+    same(menus("book_info"), "Book Chat/Action | Book Chat/Action, book not open | Quick Actions | File browser | "
+        .. "Gestures (after a restart of KOReader) | Close")
+    same(menus("compare_books"), "Library Chat/Action | Close")
+    same(menus("news_update"), "General Chat/Action | Gestures (after a restart of KOReader) | Close")
+    same(menus("explain_in_context"), "Highlight menu | Dictionary popup | Selection menu | Chat/Action | Close", "no X-Ray entry has a text to search")
+    same(menus("xray_lookup"), "Highlight menu | Dictionary popup | Chat/Action | X-Ray Chat | Close", "no request, so none of the selection menu")
+end)
+
+TestRunner:test("turned off, an action stands in no menu, and its page says so; turned on again it is where it was", function()
+    local w = world()
+    w:open("explain"):act("row:on")
+    TestRunner:assertTrue(w:row("on").tick == false and w.service:getAction(nil, "explain").enabled == false)
+    says(w, "menus", "none while it is off", "in grey")
+    w:act("row:menus")
+    TestRunner:assertTrue(w:atPage() and w.said[#w.said]:find("Turn the action on first", 1, true) ~= nil, "no list to tick in vain")
+    w:act("row:on")
+    same(w:value("menus"), "Highlight menu, Chat/Action, X-Ray Chat")
+end)
+
+TestRunner:test("Answer opens in: one window, and the Minimal Popup before it by a tick kept for all its doors", function()
+    local w = world()
+    w:open("explain"):act("row:window")
+    w:act("tap:Translate window")
+    same(w:value("window"), "Translate window")
+    w:go("row:window", "tap:Minimal Popup first")
+    same(w:picked(), "Translate window", "the list stays, for the window behind the popup")
+    TestRunner:assertTrue(w:button("☑ Minimal Popup first") ~= nil)
+    w:act("tap:Close")
+    same(w:value("window"), "Minimal Popup")
+    same(table.concat(w.data.features.minimal_popup_actions, " "), "dictionary explain", "the reader's own list")
+    w:go("row:window", "tap:Chat window", "row:window", "tap:Minimal Popup first", "tap:Close")
+    same(w:value("window"), "Chat window")
+    same(table.concat(w:storedDiff(), "; "), "")
+    -- (a picture's answers have a list of their own)
+    w:open("explain_figure", "hold"):go("row:window", "tap:Minimal Popup first")
+    TestRunner:assertTrue(table.concat(w.data.features.picture_popup_actions, " "):find("explain_figure", 1, true) ~= nil)
+end)
+
+-- ------------------------------------------------------------------ the model
+TestRunner:test("Model: one list, the favorites on it, every provider behind it", function()
+    local w = world()
+    w:open("Plain"):act("row:model")
+    same(w:rows(), "● Your setting (claude-sonnet-5-6) | ○ The fast one of your provider (claude-haiku-5-5) | "
+        .. "○ ♥ gpt-5.5 · <openai> | ○ ♥ m-two · My Server | Another model… | Cancel")
+    w:act("tap:♥ m-two · My Server")
+    same(w:value("model"), "m-two")
+    local record = w.data.custom_actions[6]
+    same(record.provider .. " " .. record.model, "custom_stub m-two")
+    -- a speed and a model are two answers to one question: the one takes the other's place
+    w:go("row:model", "tap:The fast one of your provider")
+    record = w.data.custom_actions[6]
+    TestRunner:assertTrue(record.model_tier == "fast" and record.provider == nil and record.model == nil)
+    w:go("row:model", "tap:Another model…")
+    same(w:rows(), "The ultrafast one of your provider (claude-haiku-5-5) | The standard one of your provider (claude-sonnet-5-6) | "
+        .. "<anthropic> | <openai> | ★ My Server | Show all providers (" .. w:rows():match("%((%d+) more%)") .. " more)… | Cancel")
+    w:go("tap:★ My Server")
+    same(w:rows(), "○ Its default model (m-one) | ○ m-one | ○ ♥ m-two | Type a model's name… | Cancel")
+    w:go("tap:Its default model")
+    same(w:value("model"), "My Server: its default model")
+    w:act("row:model")
+    same(w:picked(), "My Server: its default model (m-one)", "what it has stands on the list, whatever it is")
+    w:go("tap:Another model…", "tap:<openai>", "tap:Type a model's name…", "type: gpt-9 ", "tap:Save")
+    same(w:value("model"), "gpt-9")
+    w:act("row:model")
+    same(w:picked(), "gpt-9 · <openai>")
+    w:act("tap:Your setting")
+    same(table.concat(w:storedDiff(), "; "), "")
+    -- a way out of the longer list leads to the shorter one
+    w:go("row:model", "tap:Another model…", "outside")
+    TestRunner:assertTrue(w:button("Another model…") ~= nil)
+    -- a long press on a favorite takes it off the list, which stays
+    w:act("hold:♥ gpt-5.5 · <openai>")
+    TestRunner:assertTrue(w:button("♥ gpt-5.5 · <openai>") == nil and w:button("♥ m-two · My Server") ~= nil)
+end)
+
+TestRunner:test("Reasoning: one level for every provider, or one provider's own beside it", function()
+    local w = world()
+    w:open("Plain"):go("row:reasoning", "tap:Low")
+    same(w:value("reasoning"), "Low")
+    same(Walk.diff({ default = { effort = "low" } }, w.data.custom_actions[6].reasoning_config)[1], nil)
+    w:go("row:reasoning", "tap:By provider…")
+    TestRunner:assertTrue(w:button("OpenAI: Low") ~= nil, "every provider has it until one is given its own")
+    w:go("tap:OpenAI: Low", "tap:High effort")
+    TestRunner:assertTrue(w:button("OpenAI: ON (high)") ~= nil and w:button("Gemini: Low") ~= nil, w:rows())
+    w:act("tap:Close")
+    same(w:value("reasoning"), "By provider")
+    same(#Walk.diff({ default = { effort = "low" }, openai = { effort = "high" } }, w.data.custom_actions[6].reasoning_config), 0,
+        "what holds for the others stays")
+    w:go("row:reasoning", "tap:By provider…", "tap:OpenAI: ON (high)", "tap:As for the others: Low", "tap:Close")
+    same(w:value("reasoning"), "Low", "taken back, the one level is what is left")
+    -- the same through the fields of an earlier release
+    w:open("Old Thinking"):act("row:reasoning")
+    same(w:picked(), "On (8000 tokens)")
+    w:go("tap:By provider…", "tap:DeepSeek: On (8000 tokens)", "tap:OFF", "tap:Close")
+    local record = w.data.custom_actions[5]
+    same(record.reasoning_config.deepseek, false)
+    same(record.reasoning_config.default.budget, 8000)
+    TestRunner:assertTrue(record.extended_thinking == nil and record.thinking_budget == nil, "said once, in the new field")
+end)
+
+-- ------------------------------------------------------------------ an own action
+TestRunner:test("an own action's name, its line and its prompt, each in a box of its own", function()
+    local w = world()
+    w:open("Plain"):go("row:name", "type:Plainer", "tap:Save")
+    same(w:page().title, "Plainer")
+    w:go("row:name", "type:", "tap:Save")
+    same(ui:top().title, "Name", "an action has a name: an empty one is not taken")
+    w:act("tap:Cancel")
+    w:go("row:description", "type:Says it plainly.", "tap:Save")
+    same(w:page().described, "Says it plainly.")
+    same(w:value("description"), "Says it plainly.")
+    w:go("row:prompt", "type:Say {highlighted_text} again.", "tap:Save")
+    same(w:value("prompt"), "Say {highlighted_text} again.")
+    same(table.concat(w:storedDiff(), "; "), "1.6.description: nil -> Says it plainly.; "
+        .. "1.6.prompt: Hm {highlighted_text}. -> Say {highlighted_text} again.; 1.6.text: Plain -> Plainer")
+    w:go("row:description", "type:", "tap:Save")
+    same(w.data.custom_actions[6].description, nil, "a line can be taken away again")
+end)
+
+TestRunner:test("the prompt's box: an empty prompt is not taken, and what was typed is not dropped without a word", function()
+    local w = world()
+    w:open("Plain"):go("row:prompt", "type:  ", "tap:Save")
+    same(ui:top().title, "Plain: prompt")
+    w:go("type:Half a thought", "tap:Cancel")
+    same(ui:top().text, "Leave without saving what you changed?")
+    w:act("tap:Cancel")
+    same(ui:top().title, "Plain: prompt", "still there, with what was typed")
+    same(ui:top():getInputText(), "Half a thought")
+    w:go("tap:Cancel", "tap:Leave")
+    TestRunner:assertTrue(w:atPage() and #w:storedDiff() == 0)
+    -- nothing changed: Cancel is Cancel, and a Save stores nothing
+    w:go("row:prompt", "tap:Cancel")
+    TestRunner:assertTrue(w:atPage())
+    w:go("row:prompt", "tap:Save")
+    TestRunner:assertTrue(w:atPage() and #w:storedDiff() == 0)
+end)
+
+TestRunner:test("a placeholder put into the prompt goes in at the cursor and ticks what it needs, by the rows' names", function()
+    local w = world()
+    w:open("Plain"):go("row:prompt")
+    local box, put = ui:top(), nil
+    box.addTextToInput = function(_w, text) put = text; ui:type("Hm {highlighted_text}. " .. text, box) end
+    w:act("tap:Insert...")
+    TestRunner:assertTrue(w:rows():find("{surrounding_context_section}", 1, true) ~= nil and w:rows():find("{books_list}", 1, true) == nil,
+        "those a selection fills in: " .. w:rows())
+    w:act("tap:Annotations (with label)  →  {annotations_section}")
+    same(put, "{annotations_section}")
     w:act("tap:Save")
-    TestRunner:assertEqual(w.data.builtin_action_overrides["library:analyze_library"].use_library, false, "the pick is kept")
-    w:open("builtin", "recap")
-    TestRunner:assertTrue(not table.concat(ui:texts(), "|"):find(scan, 1, true), "one that takes none has no box")
+    TestRunner:assertTrue(w:row("annotations").tick and w:row("highlights").tick, "ticked")
+    TestRunner:assertTrue(w.said[#w.said]:find("Ticked, since the prompt asks for it: Your highlights, Your notes.", 1, true) ~= nil, w.said[#w.said])
+    -- taken off again it stays off, and the row says that the prompt misses it
+    w:act("row:annotations")
+    same(w:value("annotations"), "its prompt asks for it")
+    w:go("row:prompt", "type:Hm {highlighted_text}. {annotations_section} Now.", "tap:Save")
+    TestRunner:assertTrue(not w:row("annotations").tick, "a prompt that asked for it before ticks nothing")
+    -- a tick the prompt has no use for says that too
+    w:go("row:notebook")
+    says(w, "notebook", "not in its prompt", "in grey")
 end)
 
-TestRunner:test("notes come with their highlights: the box is held while the notes are on", function()
+TestRunner:test("a new place takes along whether the action is on, and its gesture", function()
     local w = world()
-    w:open("quick", "Plain")
-    w:act("tap:☐ Allow annotation use (notes)")
-    TestRunner:assertTrue(ui:has("☑ Allow highlight use ←"), "ticked by the notes")
-    w:act("tap:☑ Allow highlight use ←")
-    TestRunner:assertTrue(ui:has("☑ Allow highlight use ←"), "a tap says why and changes nothing")
-    TestRunner:assertTrue(w.said[#w.said]:find("Highlights are always on", 1, true) ~= nil)
-    w:act("tap:☑ Allow annotation use (notes)")
-    TestRunner:assertTrue(ui:has("☑ Allow highlight use"), "the notes off, the highlights stay and can be turned off")
+    local id = w:action("Book Reads").id
+    w:open("Book Reads"):go("row:menus", "tap:Gestures (after a restart of KOReader)", "tap:Close", "row:on", "row:context")
+    same(w:picked(), "A book")
+    w:act("tap:General chat")
+    same(w:value("context"), "General chat")
+    TestRunner:assertTrue(w:row("on").tick == false and w.service:getAction("general", id).enabled == false, "off in the new place too")
+    same(w.service:getAction("book", id), nil)
+    local gestures = {}
+    for key, on in pairs(w.data.features.gesture_actions) do if on then gestures[#gestures + 1] = key end end
+    same(table.concat(gestures, " "), "general:" .. id)
+    w:act("row:on")
+    same(w:value("menus"), "Gestures", "and no other menu by itself")
+    -- the places an action has already stand on the list, two of them as one row
+    w:open("Two Worlds"):act("row:context")
+    same(w:picked(), "Selected text or a general chat")
+end)
+
+TestRunner:test("one that is gone when something is picked: the page closes and says so, nothing is stored", function()
+    local w = world()
+    w:open("Plain", "hold"):act("row:web")
+    w.service:deleteUserAction(w.id)
+    w:act("tap:Always")
+    same(#ui.stack, 0)
+    TestRunner:assertTrue(table.concat(w.said, "\n"):find("no longer exists, so nothing was saved", 1, true) ~= nil)
+    same(#w.data.custom_actions, 5)
+end)
+
+-- ------------------------------------------------------------------ a new action
+TestRunner:test("a new action: its name and what it works on in one box, its prompt in the next, then its page", function()
+    local w = world()
+    w:addAction()
+    w:act("tap:Prompt →")
+    same(ui:top().title, "New action", "it needs a name first")
+    w:go("type:Fresh", "tap:Works on: Selected text ▾", "tap:A book")
+    same(ui:top():getInputText(), "Fresh", "what was typed before stays")
+    TestRunner:assertTrue(w:button("Works on: A book ▾") ~= nil, w:rows())
+    w:go("tap:Prompt →")
+    same(ui:top().title, "Fresh: prompt")
+    w:go("type:About {title}", "tap:← Back")
+    same(ui:top().input, "Fresh", "back, with all of it still there")
+    w:go("type:Fresher", "tap:Prompt →")
+    same(ui:top().input, "About {title}")
+    w:go("type:About {title}. {notebook_section}", "tap:Create")
+    same(w:page().title, "Fresher")
+    same(#ui.stack, 1)
+    TestRunner:assertTrue(w:row("notebook").tick, "what its prompt asks for is ticked")
+    says(w, "menus", "None", "in black", "in no menu by itself: its page puts it there")
+    local record = w.data.custom_actions[#w.data.custom_actions]
+    same(record.text .. ", " .. record.context .. ", " .. tostring(record.use_notebook), "Fresher, book, true")
+    -- left on the way, there is no action
+    w:reset()
+    ActionEditor.create(w.pm)
+    w:go("type:Nothing", "tap:Prompt →", "type:Of it", "tap:← Back", "tap:Cancel")
+    TestRunner:assertTrue(#ui.stack == 0 and #w.data.custom_actions == 6)
+end)
+
+-- ------------------------------------------------------------------ the page's own menu
+TestRunner:test("☰: Duplicate opens the copy's page in this one's place", function()
+    local w = world()
+    w:open("explain", "hold"):act("menu")
+    same(w:rows(), "Duplicate | Reset to shipped… | Quick Settings")
+    TestRunner:assertTrue(w:button("Reset to shipped…").enabled == false, "nothing to reset")
+    w:act("tap:Duplicate")
+    same(#ui.stack, 1)
+    same(w:page().subtitle, "Your own, for selected text")
+    same(w:value("menus"), "None")
+    w:act("close")
+    same(w.said[#w.said], "the menu below is built again", "whoever opened the first page is told at the end, once")
+    -- one that saves a result of its own has no copy; a button's menu is the settings alone
+    w:open("xray", "hold"):act("menu")
+    same(w:rows(), "Reset to shipped… | Quick Settings")
+    w:go("outside", "close")
+    w:open("xray_lookup", "hold"):act("menu")
+    same(w:rows(), "Quick Settings")
+end)
+
+TestRunner:test("☰: Reset takes the page's changes back and leaves the menus alone", function()
+    local w = world()
+    w:open("explain"):go("row:web", "tap:Always", "row:menus", "tap:Dictionary popup", "tap:Close", "menu", "tap:Reset to shipped…")
+    TestRunner:assertTrue(ui:top().text:find("The menus it stands in, and whether it is turned on, stay.", 1, true) ~= nil)
+    w:act("tap:Cancel")
+    same(w:value("web"), "Always")
+    w:go("menu", "tap:Reset to shipped…", "tap:Reset")
+    same(w:value("web"), "Never")
+    TestRunner:assertTrue(w.data.builtin_action_overrides["highlight:explain"] == nil and w.service:isInDictionaryPopup("explain"))
+end)
+
+TestRunner:test("☰: Delete asks, then the page is gone with the action", function()
+    local w = world()
+    w:open("Plain", "hold"):act("menu")
+    same(w:rows(), "Duplicate | Delete… | Quick Settings")
+    w:go("tap:Delete…", "tap:Cancel")
+    TestRunner:assertTrue(w:atPage() and #w.data.custom_actions == 6)
+    w:go("menu", "tap:Delete…", "tap:Delete")
+    TestRunner:assertTrue(#ui.stack == 0 and #w.data.custom_actions == 5)
+    same(w.said[#w.said], "the menu below is built again")
+end)
+
+-- ------------------------------------------------------------------ one from custom_actions.lua
+TestRunner:test("an action from custom_actions.lua: its page shows it, changes what is not the file's, and offers a copy", function()
+    local w = world()
+    local file = { { text = "From File", context = "highlight", prompt = "Say {highlighted_text}.", provider = "openai", id = "from_file" } }
+    local had_file = package.loaded["custom_actions"]
+    package.loaded["custom_actions"] = file
+    local ok, err = pcall(function()
+        w:reset()
+        w.service:loadActions()
+        local found
+        for _idx, a in ipairs(w.service:getAllPrompts("highlight", true)) do
+            if a.source == "config" then found = a end
+        end
+        if not found then return end  -- (this file is read from the plugin's folder alone)
+        ActionEditor.open(w.pm, found)
+        same(w:page().subtitle, "From custom_actions.lua, for selected text")
+        same(w:value("model"), "<openai>: its default model")
+        for _idx, id in ipairs({ "model", "web", "quick", "highlights", "book_text" }) do
+            w:act("row:" .. id)
+            TestRunner:assertTrue(ui:top().text:find("is changed there. A copy of it can be changed here", 1, true) ~= nil, id)
+            w:act("tap:Cancel")
+        end
+        -- where it stands and whether the popup comes first are the reader's settings, not the file's
+        w:go("row:menus", "tap:Dictionary popup", "tap:Close", "row:window")
+        same(w:rows(), "☐ Minimal Popup first | Close")
+        w:go("tap:Minimal Popup first", "tap:Close", "row:web", "tap:Duplicate")
+        same(w:page().subtitle, "Your own, for selected text")
+    end)
+    package.loaded["custom_actions"] = had_file
+    if not ok then error(err, 0) end
+end)
+
+-- ------------------------------------------------------------------ the doors
+TestRunner:test("closing the page leads back to where it was opened, and says whether anything changed", function()
+    local w = world()
+    w:open("explain", "list"):act("close")
+    same(#w.said, 0, "nothing changed: nothing is drawn again")
+    w:open("explain", "hold"):act("close")
+    same(#w.said, 0)
+    w:open("explain", "hold"):go("row:web", "tap:Always", "close")
+    same(table.concat(w.said, "; "), "the menu below is built again")
+    -- closed twice by one touch (KOReader's X, then Back), it tells once
+    w:open("explain", "hold"):go("row:web", "tap:Never")
+    local page = w:page()
+    w:act("close")
+    page.close_callback()
+    same(#w.said, 2)
 end)
 
 -- ------------------------------------------------------------------ an action of two places
@@ -283,63 +590,53 @@ TestRunner:test("an action of two places: one row, off and on in both, the same 
     for _idx, item in ipairs(w.pm:_buildActionManagerItems()) do
         if item.prompt and item.prompt.text == "Book Or Not" then rows = rows + 1 end
     end
-    TestRunner:assertEqual(rows, 1, "one row in Manage Actions")
+    same(rows, 1, "one row in Manage Actions")
     local action = w:action("Book Or Not", "list")
     local id = action.id
-    TestRunner:assertEqual(action.context, "book+general", "with both its places")
-    w.pm:setPromptEnabled(id, action.context, false)
+    same(action.context, "book+general", "with both its places")
+    w:open("Book Or Not"):act("row:on")
     for _idx, context in ipairs({ "book", "general" }) do
         for _j, a in ipairs(w.service:getAllPrompts(context, true)) do
-            if a.id == id then TestRunner:assertEqual(a.enabled, false, "off in " .. context) end
+            if a.id == id then same(a.enabled, false, "off in " .. context) end
         end
     end
-    w.pm:setPromptEnabled(id, action.context, true)
-    TestRunner:assertEqual(w.service:getAction("general", id).enabled, true)
-    TestRunner:assertEqual((w.service:getAction("book+general", id) or {}).id, id, "found by the context it names itself")
-    w.pm:duplicateAction(w:action("Book Or Not", "list"))
-    TestRunner:assertEqual(w.data.custom_actions[#w.data.custom_actions].context, "book+general", "its copy works in both")
-    -- "Insert…" offers what both of them fill in
-    w.pm:showPromptEditor(action)
-    w:act("tap:Next →")
-    w:act("tap:Insert...")
-    local offered = table.concat(ui:texts(), "|")
+    w:act("row:on")
+    same(w.service:getAction("general", id).enabled, true)
+    same((w.service:getAction("book+general", id) or {}).id, id, "found by the context it names itself")
+    same(w:page().subtitle, "Your own, for a book or a general chat")
+    -- it can stand in the menus of both, and "Insert…" offers what both of them fill in
+    w:act("row:menus")
+    same(w:names(), "Book Chat/Action | Book Chat/Action, book not open | General Chat/Action | Quick Actions | File browser | "
+        .. "Gestures (after a restart of KOReader) | Close")
+    w:go("tap:Close", "row:prompt", "tap:Insert...")
+    local offered = w:rows()
     TestRunner:assertTrue(offered:find("{title}", 1, true) ~= nil and offered:find("{previous_results}", 1, true) ~= nil, offered)
+    w:go("tap:Cancel", "tap:Cancel", "menu", "tap:Duplicate")
+    same(w.data.custom_actions[#w.data.custom_actions].context, "book+general", "its copy works in both")
 end)
 
 TestRunner:test("its gesture is found again, under its own context, and taken away wherever it stands", function()
     local w = world()
     local action = w:action("Book Or Not", "list")
     local function stored() return (w.data.features.gesture_actions or {}) end
-    TestRunner:assertEqual(w.pm:isGestureEnabled(action), false)
+    same(w.pm:isGestureEnabled(action), false)
     w.pm:setGestureEnabled(action, true)
-    TestRunner:assertEqual(stored()["book+general:" .. action.id], true)
-    TestRunner:assertEqual(w.pm:isGestureEnabled(w:action(action.id, "hold")), true, "from the long press too")
+    same(stored()["book+general:" .. action.id], true)
+    same(w.pm:isGestureEnabled(w:action(action.id, "hold")), true, "from the long press too")
     w.pm:setGestureEnabled(action, false)
-    TestRunner:assertEqual(next(stored()), nil)
+    same(next(stored()), nil)
     -- one added from the list by an earlier release stands under one place
     w.data.features.gesture_actions = { ["book:" .. action.id] = true }
-    TestRunner:assertEqual(w.pm:isGestureEnabled(action), true)
+    same(w.pm:isGestureEnabled(action), true)
     w.pm:setGestureEnabled(action, false)
-    TestRunner:assertEqual(next(stored()), nil, "taken away there")
+    same(next(stored()), nil, "taken away there")
     -- an action of one place, as before
     local plain = w:action("Book Reads", "list")
     w.pm:setGestureEnabled(plain, true)
-    TestRunner:assertEqual(stored()["book:" .. plain.id], true)
-end)
-
--- ------------------------------------------------------------------ the words
-TestRunner:test("the Reasoning row names an off for one provider, whichever it is", function()
-    local function text(config) return ActionEditor.reasoningText({ reasoning_config = config }) end
-    TestRunner:assertEqual(text({ anthropic = false }), "A:OFF")
-    TestRunner:assertEqual(text({ openai = false, gemini = { level = "high" } }), "O:OFF, G:H")
-    TestRunner:assertEqual(text({ anthropic = { effort = "high", budget = 4096 } }), "A:H, A:4096")
-    TestRunner:assertEqual(text({ zai = true, openrouter = { effort = "low" } }), "Z:ON, OR:L")
-    TestRunner:assertEqual(ActionEditor.reasoningText({ extended_thinking = "on", thinking_budget = 8000 }), "On (8000 tokens)")
-    TestRunner:assertEqual(ActionEditor.reasoningText({ extended_thinking = "off" }), "Force OFF")
+    same(stored()["book:" .. plain.id], true)
 end)
 
 -- everything replaced goes back: one Lua process runs the whole suite
-ui:restore()
-if not had_menu then package.loaded[MENU] = nil end
+Walk.done()
 
 return TestRunner:summary()

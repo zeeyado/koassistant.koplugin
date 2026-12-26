@@ -477,7 +477,7 @@ local function valueHere(plugin, action)
         ui and ui.document and ui.document.file, ui))
 end
 
---- The same in words (Action Details).
+--- The same in words (the action's page).
 function KeptSource.labelHere(plugin, action)
     return KeptSource.label(valueHere(plugin, action))
 end

@@ -1,19 +1,18 @@
--- An editor saved with nothing changed changes nothing (B575).
+-- A pick on an action's page changes that one setting, and nothing else (B575).
 --
--- The editors of an action (Quick Edit, the full wizard, the built-in editor)
--- and Duplicate each rebuilt the stored record from the fields their own state
--- held. Opened from the Action Manager, whose list entries carried a subset of
--- the action, a Save or a Duplicate dropped the domain, the Quick switch, the
--- spoiler and surrounding-text settings, requires and max_tokens; the wizard
--- turned Web "Never" into "Follow global" and lost the temperature; a built-in
--- saved unchanged stored its shipped values as an override.
+-- The windows before the page each rebuilt the stored record from the fields
+-- their own state held. Opened from the Action Manager, whose list entries
+-- carried a subset of the action, a Save or a Duplicate dropped the domain, the
+-- Quick switch, the spoiler and surrounding-text settings, requires and
+-- max_tokens; the wizard turned Web "Never" into "Follow global" and lost the
+-- temperature; a built-in saved unchanged stored its shipped values as an
+-- override.
 --
--- The plugin's own manager and service, with the dialogs recorded and tapped
--- (tests/lib/ui_recorder.lua): every editor is opened from both doors (the
--- manager's list entry, and the action as the service hands it to the hold
--- menu), saved unchanged, and the stored record compared with what was stored.
--- The merge itself, field by field: tests/unit/test_action_fields.lua; every
--- button of the editors: tests/unit/test_action_editor.lua.
+-- The plugin's own page (tests/lib/editor_walk.lua), opened from both doors
+-- (the manager's list entry, and the action as the service hands it to the
+-- long press), with the stored record compared with what was stored. The merge
+-- itself, field by field: tests/unit/test_action_fields.lua; every row and
+-- every button: tests/unit/test_action_editor.lua.
 --
 -- Run: lua tests/unit/test_action_editors_roundtrip.lua  (or lua tests/run_tests.lua --unit)
 
@@ -31,53 +30,20 @@ end
 local PLUGIN_DIR = setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
-local Recorder = require("ui_recorder")
 
 print("")
 print(string.rep("=", 50))
-print("  The action editors: a Save keeps what it did not change")
+print("  An action's page: a pick changes one setting and keeps the rest")
 print(string.rep("=", 50))
 
--- the manager's list window is KOReader's Menu, which this file never shows
-local MENU = "ui/widget/menu"
-local had_menu = package.loaded[MENU]
-if not had_menu then
-    local ok = pcall(require, MENU)
-    if not ok then package.loaded[MENU] = { new = function(_c, o) return o or {} end, extend = function(_c, o) return o or {} end } end
-end
-local ui = Recorder.install()
-local PromptsManager = require("koassistant.ui.prompts_manager")
-local ActionService = require("koassistant.prompts.action_service")
+local Walk = require("editor_walk")
+local ui = Walk.start()
 local Actions = require("koassistant.prompts.actions")
+local diff, deep = Walk.diff, Walk.deep
 
--- ------------------------------------------------------------------ helpers
-local function deep(v)
-    if type(v) ~= "table" then return v end
-    local out = {}
-    for k, x in pairs(v) do out[k] = deep(x) end
-    return out
-end
--- every difference between two records, as "field: was -> is"
-local function diff(was, is, prefix, out)
-    out, prefix = out or {}, prefix or ""
-    local keys = {}
-    for k in pairs(type(was) == "table" and was or {}) do keys[k] = true end
-    for k in pairs(type(is) == "table" and is or {}) do keys[k] = true end
-    for k in pairs(keys) do
-        local a, b = was and was[k], is and is[k]
-        if type(a) == "table" and type(b) == "table" then
-            diff(a, b, prefix .. tostring(k) .. ".", out)
-        elseif a ~= b then
-            out[#out + 1] = string.format("%s%s: %s -> %s", prefix, tostring(k), tostring(a), tostring(b))
-        end
-    end
-    table.sort(out)
-    return out
-end
-
--- An action with every setting away from its default, and four an editor
--- has no row for (the spoiler and surrounding-text settings, requires and
--- its hint, max_tokens, the description)
+-- An action with every setting away from its default, and four the page has no
+-- row for (the spoiler and surrounding-text settings, requires and its hint,
+-- max_tokens)
 local function fullAction()
     return {
         text = "Margin Notes",
@@ -114,365 +80,172 @@ local function fullAction()
         enabled = true,
     }
 end
-
 local function world(custom, overrides)
-    local data = { custom_actions = custom or {}, builtin_action_overrides = overrides or {}, features = {} }
-    local settings = {
-        readSetting = function(_s, k) return data[k] end,
-        saveSetting = function(_s, k, v) data[k] = v end,
-        delSetting = function(_s, k) data[k] = nil end,
-        flush = function() end,
-    }
-    local service = ActionService:new(settings)
-    if service.init then service:init() end
-    -- what every start does: an action stored before ids were kept gets its
-    -- id (B576), so a Save below is compared with the record as it stands
-    service:storedUserActions()
-    local plugin = { settings = settings, action_service = service,
-        getProviderDisplayName = function(_s, id) return tostring(id) end }
-    local pm = PromptsManager:new(plugin)
-    pm.refreshMenu = function() end   -- the list window is not what is under test
-    pm.show = function() end
-    return pm, service, data
+    return Walk.new(ui, { custom = custom, overrides = overrides })
 end
-local function reset()
-    for i = #ui.stack, 1, -1 do ui.stack[i] = nil end
-    for i = #ui.shown, 1, -1 do ui.shown[i] = nil end
-end
--- the two doors an editor is opened from
-local function listEntry(pm, name)
-    pm:loadPrompts()
-    for _idx, p in ipairs(pm.prompts) do
-        if p.text == name then return p end
-    end
-    error("the manager lists no action named " .. name)
-end
-local function serviceAction(service, context, name)
-    service.actions_cache = nil
-    for _idx, p in ipairs(service:getAllPrompts(context, true)) do
-        if p.text == name then return p end
-    end
-    error("the service has no action named " .. name)
-end
-local function hasButton(pattern)
-    for _idx, t in ipairs(ui:texts()) do
-        if tostring(t):find(pattern, 1, true) then return t end
-    end
-    return nil
-end
+local DOORS = { { "list", "the Action Manager's list" }, { "hold", "the long press" } }
 
-local DOORS = {
-    { "the Action Manager's list", function(pm) return listEntry(pm, "Margin Notes") end },
-    { "the hold menu (the service's action)", function(_pm, service) return serviceAction(service, "highlight", "Margin Notes") end },
-}
-
--- ------------------------------------------------------------------ custom actions
+-- ------------------------------------------------------------------ own actions
 for _idx, door in ipairs(DOORS) do
-    local door_name, open = door[1], door[2]
+    local from = "from " .. door[2]
 
-    TestRunner:test("Quick Edit from " .. door_name .. ": Save with nothing changed changes nothing", function()
-        reset()
-        local pm, service, data = world({ fullAction() })
-        local before = deep(data.custom_actions[1])
-        pm:showCustomQuickSettings(open(pm, service))
-        TestRunner:assertTrue(hasButton("☑ Takes the Quick preset") ~= nil,
-            "the screen shows the Quick switch as it is stored (on)")
-        ui:tap("Save")
-        local changed = diff(before, data.custom_actions[1])
-        TestRunner:assertEqual(table.concat(changed, "; "), "", "nothing changed")
+    TestRunner:test(from .. ": a page opened and closed changes nothing", function()
+        local w = world({ fullAction() })
+        w:open("Margin Notes", door[1])
+        TestRunner:assertEqual(w:row("quick").tick, true, "the page shows the Quick switch as it is stored (on)")
+        TestRunner:assertEqual(w:value("web"), "Never", "and Never for the web search")
+        w:act("close")
+        TestRunner:assertEqual(table.concat(w:storedDiff(), "; "), "", "nothing changed")
     end)
 
-    TestRunner:test("the full editor from " .. door_name .. ": Save with nothing changed changes nothing", function()
-        reset()
-        local pm, service, data = world({ fullAction() })
-        local before = deep(data.custom_actions[1])
-        pm:showPromptEditor(open(pm, service))
-        ui:tap("Next →")   -- the name and the context
-        ui:tap("Next →")   -- the prompt
-        ui:tap("Save")     -- the settings
-        local changed = diff(before, data.custom_actions[1])
-        TestRunner:assertEqual(table.concat(changed, "; "), "", "nothing changed")
+    TestRunner:test(from .. ": each pick changes that setting alone", function()
+        local w = world({ fullAction() })
+        for _j, case in ipairs({
+            { "accept_quick_answer: true -> nil", "row:quick" },
+            { "text: Margin Notes -> Margin Notes II", "row:name", "type:Margin Notes II", "tap:Save" },
+            { "description: A custom action with everything set -> Short.", "row:description", "type:Short.", "tap:Save" },
+            { "prompt: Explain {highlighted_text} in the margin's voice. -> Say {highlighted_text}.",
+                "row:prompt", "type:Say {highlighted_text}.", "tap:Save" },
+            { "enable_web_search: false -> true", "row:web", "tap:Always" },
+            { "api_params.temperature: 0.3 -> nil", "row:temperature", "spin:extra" },
+            { "behavior_variant: none -> mini", "row:behavior", "tap:Claude Style (Mini)" },
+            { "use_notebook: true -> nil", "row:notebook" },
+            { "", "row:on" },   -- (kept in a list of its own, not in the action)
+        }) do
+            w:reset()
+            w:open("Margin Notes", door[1])
+            for i = 2, #case do w:act(case[i]) end
+            TestRunner:assertTrue(w:atPage(), case[1] .. ": the page is on top again")
+            local changed = diff(w.before.stored[1][1], w.data.custom_actions[1])
+            TestRunner:assertEqual(table.concat(changed, "; "), case[1], table.concat(case, " ", 2))
+        end
     end)
 
-    TestRunner:test("Quick Edit from " .. door_name .. ": one switch changed changes that field alone", function()
-        reset()
-        local pm, service, data = world({ fullAction() })
-        local before = deep(data.custom_actions[1])
-        pm:showCustomQuickSettings(open(pm, service))
-        ui:tap((assert(hasButton("Takes the Quick preset"), "the Quick row")))   -- assert hands back every argument
-        ui:tap("Save")
-        local changed = diff(before, data.custom_actions[1])
-        TestRunner:assertEqual(table.concat(changed, "; "), "accept_quick_answer: true -> nil",
-            "the Quick switch went off and nothing else moved")
-    end)
-
-    TestRunner:test("the full editor from " .. door_name .. ": a new name changes the name alone", function()
-        reset()
-        local pm, service, data = world({ fullAction() })
-        local before = deep(data.custom_actions[1])
-        pm:showPromptEditor(open(pm, service))
-        ui:type("Margin Notes II")
-        ui:tap("Next →")
-        ui:tap("Next →")
-        ui:tap("Save")
-        local changed = diff(before, data.custom_actions[1])
-        TestRunner:assertEqual(table.concat(changed, "; "), "text: Margin Notes -> Margin Notes II", "the name alone")
-    end)
-
-    TestRunner:test("Duplicate from " .. door_name .. " keeps the action's settings", function()
-        reset()
-        local pm, service, data = world({ fullAction() })
-        pm:duplicateAction(open(pm, service))
-        local copy = data.custom_actions[2]
+    TestRunner:test("Duplicate " .. from .. " keeps the action's settings", function()
+        local w = world({ fullAction() })
+        w:open("Margin Notes", door[1])
+        w.pm:duplicateAction(w.opened)
+        local copy = w.data.custom_actions[2]
         TestRunner:assertTrue(type(copy) == "table", "a second action was stored")
-        local want = deep(data.custom_actions[1])
+        local want = deep(w.data.custom_actions[1])
         want.text = copy.text                 -- the copy has its own name
         want.enabled = nil                    -- a new action is on without saying so
         TestRunner:assertTrue(type(copy.id) == "string" and copy.id ~= want.id, "and its own id (B576)")
         want.id = copy.id
-        local changed = diff(want, copy)
-        TestRunner:assertEqual(table.concat(changed, "; "), "", "every setting came along")
+        TestRunner:assertEqual(table.concat(diff(want, copy), "; "), "", "every setting came along")
     end)
 end
 
-TestRunner:test("the full editor shows Web: Never for an action stored as Never", function()
-    reset()
-    local pm, service, data = world({ fullAction() })
-    pm:showPromptEditor(serviceAction(service, "highlight", "Margin Notes"))
-    ui:tap("Next →")
-    ui:tap("Next →")
-    local row
-    for _idx, t in ipairs(ui:texts()) do
-        if tostring(t):find("Web", 1, true) then row = t end
-    end
-    TestRunner:assertTrue(row ~= nil, "the settings step has a web row")
-    TestRunner:assertTrue(not tostring(row):find("Global", 1, true),
-        "which does not read Global for an action set to Never: " .. tostring(row))
-    local _unused = data
+TestRunner:test("a new action is stored as it was filled in, and nothing beside it", function()
+    local w = world({})
+    w:addAction()
+    w:go("type:Fresh", "tap:Prompt →", "type:Say hello to {highlighted_text}.", "tap:Create")
+    local rec = w.data.custom_actions[1]
+    TestRunner:assertTrue(type(rec) == "table" and #w.data.custom_actions == 1, "one action was stored")
+    TestRunner:assertTrue(type(rec.id) == "string", "with an id")
+    rec.id = nil
+    TestRunner:assertEqual(table.concat(diff({}, rec), "; "),
+        "context: nil -> highlight; enabled: nil -> true; include_book_context: nil -> true; "
+            .. "prompt: nil -> Say hello to {highlighted_text}.; text: nil -> Fresh", "the title and the author go along, as its page shows")
 end)
 
-TestRunner:test("a new action is stored as the wizard filled it", function()
-    reset()
-    local pm, _service, data = world({})
-    pm:showPromptEditor(nil)
-    ui:type("Fresh")
-    ui:tap((assert(hasButton("Context: "), "the context row")))
-    -- the context picker: its first row
-    local picked = ui:texts()[1]
-    ui:tap(picked)
-    ui:type("Fresh")
-    ui:tap("Next →")
-    ui:type("Say hello to {highlighted_text}.")
-    ui:tap("Next →")
-    ui:tap("Create")
-    local rec = data.custom_actions[1]
-    TestRunner:assertTrue(type(rec) == "table", "one action was stored")
-    TestRunner:assertEqual(rec.text, "Fresh", "under its name")
-    TestRunner:assertEqual(rec.prompt, "Say hello to {highlighted_text}.", "with its prompt")
-    TestRunner:assertEqual(rec.enabled, true, "enabled")
-    TestRunner:assertTrue(rec.api_params == nil, "and no empty api_params table")
-end)
-
--- ------------------------------------------------------------------ built-in actions
--- A built-in that ships a temperature, a reasoning pin or a behavior of its
--- own: the fields a Save used to store whenever they were set
-local function pinnedBuiltin()
-    for _idx, context in ipairs({ "highlight", "book" }) do
-        for _j, a in ipairs(Actions.getForContext and Actions.getForContext(context) or {}) do
-            if a.id and (a.reasoning_config ~= nil or a.behavior_variant ~= nil
-                    or (a.api_params and a.api_params.temperature)) and not a.local_handler then
-                return context, a
+-- ------------------------------------------------------------------ built-ins
+-- One that ships a temperature, a reasoning pin or a behavior of its own: the
+-- fields a Save used to store whenever they were set
+local function pinnedBuiltins()
+    local out = {}
+    for _idx, context in ipairs({ "highlight", "book", "library", "general" }) do
+        for _j, a in ipairs(Actions.getForContext(context)) do
+            if not a.local_handler and (a.reasoning_config ~= nil or a.behavior_variant ~= nil
+                    or (a.api_params and a.api_params.temperature)) then
+                out[#out + 1] = { context = context, action = a }
             end
         end
     end
-    return nil
+    return out
 end
 
-TestRunner:test("a built-in saved with nothing changed stores no override, from either door", function()
-    local context, builtin = pinnedBuiltin()
-    TestRunner:assertTrue(builtin ~= nil, "a built-in with a shipped temperature, reasoning or behavior exists")
-    if not builtin then return end
-    for _idx, from_list in ipairs({ true, false }) do
-        reset()
-        local pm, service, data = world({})
-        local prompt
-        if from_list then
-            pm:loadPrompts()
-            for _j, p in ipairs(pm.prompts) do
-                if p.id == builtin.id and p.source == "builtin" then prompt = p end
-            end
-        else
-            for _j, p in ipairs(service:getAllPrompts(context, true)) do
-                if p.id == builtin.id then prompt = p end
+TestRunner:test("a built-in's page opened and closed stores nothing, from either door", function()
+    local seen = 0
+    for _idx, one in ipairs(pinnedBuiltins()) do
+        for _j, door in ipairs(DOORS) do
+            if not (one.action.picture_only and door[1] == "list") then
+                local w = world()
+                w:open(one.action.id, door[1])
+                w:act("close")
+                TestRunner:assertEqual(table.concat(w:storedDiff(), "; "), "", one.action.id .. " from " .. door[2])
+                seen = seen + 1
             end
         end
-        TestRunner:assertTrue(prompt ~= nil, "the built-in " .. builtin.id .. " is listed")
-        prompt.context = prompt.context or context
-        pm:showBuiltinSettingsEditor(prompt)
-        ui:tap("Save")
-        local key = prompt.context .. ":" .. builtin.id
-        TestRunner:assertTrue(data.builtin_action_overrides[key] == nil,
-            (from_list and "from the list" or "from the hold menu") .. ": " .. builtin.id
-            .. " stores nothing (" .. table.concat(diff({}, data.builtin_action_overrides[key] or {}), "; ") .. ")")
     end
+    TestRunner:assertTrue(seen > 20, "built-ins with values of their own were found (" .. seen .. ")")
 end)
 
-TestRunner:test("a built-in's stored domain survives a Save with nothing changed, and nothing joins it", function()
-    reset()
+TestRunner:test("a built-in's stored setting stays when another is picked, and nothing joins the two", function()
     local key = "highlight:explain"
-    TestRunner:assertTrue(Actions.getById("explain") ~= nil, "Explain is a built-in")
-    local pm, _service, data = world({}, { [key] = { domain = "philosophy" } })
-    pm:loadPrompts()
-    local prompt
-    for _j, p in ipairs(pm.prompts) do
-        if p.id == "explain" and p.source == "builtin" then prompt = p end
-    end
-    TestRunner:assertTrue(prompt ~= nil, "Explain is listed")
-    pm:showBuiltinSettingsEditor(prompt)
-    ui:tap("Save")
-    local changed = diff({ domain = "philosophy" }, data.builtin_action_overrides[prompt.context .. ":explain"] or {})
-    TestRunner:assertEqual(table.concat(changed, "; "), "", "the override is the domain alone, as before")
+    local w = world({}, { [key] = { domain = "philosophy" } })
+    w:open("explain"):go("row:web", "tap:Always")
+    TestRunner:assertEqual(table.concat(diff({ domain = "philosophy" }, w.data.builtin_action_overrides[key]), "; "),
+        "enable_web_search: nil -> true")
+    w:go("row:web", "tap:Never")
+    TestRunner:assertEqual(table.concat(diff({ domain = "philosophy" }, w.data.builtin_action_overrides[key]), "; "), "",
+        "set back: the domain alone, as before")
 end)
 
-TestRunner:test("an override that only repeats the shipped values goes at the next Save", function()
-    local context, builtin = pinnedBuiltin()
-    if not builtin then return end
-    reset()
-    local stale = {}
+TestRunner:test("stored values that only repeat the shipped ones go with the next change", function()
+    local one = pinnedBuiltins()[1]
+    local builtin, stale = one.action, {}
     if builtin.api_params and builtin.api_params.temperature then stale.temperature = builtin.api_params.temperature end
     if builtin.behavior_variant then stale.behavior_variant = builtin.behavior_variant end
     if builtin.reasoning_config ~= nil then stale.reasoning_config = deep(builtin.reasoning_config) end
-    local key = context .. ":" .. builtin.id
-    local pm, _service, data = world({}, { [key] = stale })
-    pm:loadPrompts()
-    local prompt
-    for _j, p in ipairs(pm.prompts) do
-        if p.id == builtin.id and p.source == "builtin" then prompt = p end
-    end
-    TestRunner:assertTrue(prompt ~= nil, "the built-in is listed")
-    pm:showBuiltinSettingsEditor(prompt)
-    ui:tap("Save")
-    TestRunner:assertTrue(data.builtin_action_overrides[prompt.context .. ":" .. builtin.id] == nil,
-        "the stale override is gone: the action follows releases again")
+    local key = one.context .. ":" .. builtin.id
+    local w = world({}, { [key] = stale })
+    w:open(builtin.id):act("row:notebook")
+    TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key] or {}), "; "), "use_notebook: nil -> true",
+        builtin.id .. ": the change alone")
+    w:act("row:notebook")
+    TestRunner:assertTrue(w.data.builtin_action_overrides[key] == nil, "and taken back, the action follows releases again")
 end)
 
+-- The action as a request gets it, after a pick
+local function asRun(w, id)
+    w.service.actions_cache = nil
+    return w:action(id, "hold")
+end
+
 -- A built-in that ships with the domain left out (B762). The Domain picker
--- clears the switch to nil for "Global"; written as nil into the override it
+-- cleared the switch to nil for "Global"; written as nil into the override it
 -- was no entry at all, so the action kept leaving the domain out behind a row
 -- that read "Domain: Global" until the editor was opened again.
 TestRunner:test("a built-in that leaves the domain out can be given it back, from either door, and set back", function()
-    local id, context = "fact_check", "highlight"
-    local shipped = Actions.getById(id)
-    TestRunner:assertTrue(shipped ~= nil and shipped.skip_domain == true, "Fact Check ships with the domain left out")
-    local function row()
-        for _idx, t in ipairs(ui:texts()) do
-            if tostring(t):find("Domain: ", 1, true) then return t end
-        end
-        return nil
-    end
-    local function find(pm, service, from_list)
-        local prompt
-        if from_list then
-            pm:loadPrompts()
-            for _j, p in ipairs(pm.prompts) do
-                if p.id == id and p.source == "builtin" then prompt = p end
-            end
-        else
-            service.actions_cache = nil
-            for _j, p in ipairs(service:getAllPrompts(context, true)) do
-                if p.id == id then prompt = p end
-            end
-        end
-        assert(prompt, "the built-in is listed")
-        prompt.context = prompt.context or context
-        return prompt
-    end
-    for _idx, from_list in ipairs({ true, false }) do
-        local door = from_list and "from the list" or "from the hold menu"
-        reset()
-        local pm, service, data = world({})
-        local key = context .. ":" .. id
-
-        pm:showBuiltinSettingsEditor(find(pm, service, from_list))
-        TestRunner:assertEqual(tostring(row()), "Domain: None", door .. ": the row shows the shipped state")
-        ui:tap(row())
-        ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
-        TestRunner:assertEqual(tostring(row()), "Domain: Global", door .. ": the row shows the pick")
-        ui:tap("Save")
-        local stored = data.builtin_action_overrides[key]
-        TestRunner:assertTrue(type(stored) == "table" and stored.skip_domain == false,
-            door .. ": the pick is stored (" .. tostring(stored and stored.skip_domain) .. ")")
-        TestRunner:assertEqual(find(pm, service, false).skip_domain, false, door .. ": the action a run gets uses the domain")
-
-        -- opened again it shows the pick, and a Save with nothing changed keeps it
-        reset()
-        pm:showBuiltinSettingsEditor(find(pm, service, from_list))
-        TestRunner:assertEqual(tostring(row()), "Domain: Global", door .. ": opened again, the row still shows the pick")
-        ui:tap("Save")
-        TestRunner:assertEqual(table.concat(diff({ skip_domain = false }, data.builtin_action_overrides[key] or {}), "; "), "",
-            door .. ": a Save with nothing changed keeps the one stored value")
-
+    local id, key = "fact_check", "highlight:fact_check"
+    TestRunner:assertEqual(Actions.getById(id).skip_domain, true, "Fact Check ships with the domain left out")
+    for _idx, door in ipairs(DOORS) do
+        local from = "from " .. door[2]
+        local w = world()
+        w:open(id, door[1])
+        TestRunner:assertEqual(w:value("domain"), "None", from .. ": the row shows the shipped state")
+        w:go("row:domain", "tap:Your setting")
+        TestRunner:assertEqual(w:value("domain"), "Your setting", from .. ": the row shows the pick")
+        TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key]), "; "), "skip_domain: nil -> false")
+        TestRunner:assertEqual(asRun(w, id).skip_domain, false, from .. ": the action a run gets uses the domain")
+        -- opened again it shows the pick
+        w:act("close")
+        w:open(id, door[1])
+        TestRunner:assertEqual(w:value("domain"), "Your setting", from .. ": opened again, the row still shows the pick")
         -- and back to the shipped state: nothing is stored, the action follows releases again
-        reset()
-        pm:showBuiltinSettingsEditor(find(pm, service, from_list))
-        ui:tap(row())
-        ui:tap((assert(hasButton("None (no domain)"), "the picker's None row")))
-        ui:tap("Save")
-        TestRunner:assertTrue(data.builtin_action_overrides[key] == nil, door .. ": set back to None, nothing is stored")
-        TestRunner:assertEqual(find(pm, service, false).skip_domain, true, door .. ": and the action leaves the domain out again")
+        w:go("row:domain", "tap:None (as shipped)")
+        TestRunner:assertTrue(w.data.builtin_action_overrides[key] == nil, from .. ": set back to None, nothing is stored")
+        TestRunner:assertEqual(asRun(w, id).skip_domain, true, from .. ": and the action leaves the domain out again")
     end
 end)
 
 TestRunner:test("a built-in that uses the domain can be set to leave it out", function()
-    reset()
-    local pm, service, data = world({})
-    pm:loadPrompts()
-    local prompt
-    for _j, p in ipairs(pm.prompts) do
-        if p.id == "explain" and p.source == "builtin" then prompt = p end
-    end
-    TestRunner:assertTrue(prompt ~= nil, "Explain is listed")
-    pm:showBuiltinSettingsEditor(prompt)
-    ui:tap((assert(hasButton("Domain: "), "the Domain row")))
-    ui:tap((assert(hasButton("None (no domain)"), "the picker's None row")))
-    ui:tap("Save")
-    local stored = data.builtin_action_overrides[prompt.context .. ":explain"]
-    TestRunner:assertTrue(type(stored) == "table" and stored.skip_domain == true, "None is stored as the switch on")
-    local _unused = service
+    local w = world()
+    w:open("explain"):go("row:domain", "tap:None")
+    TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides["highlight:explain"]), "; "), "skip_domain: nil -> true")
 end)
 
--- A built-in that ships with a behavior of its own (B914). The Behavior picker
--- clears the variant to nil for "Global (use setting)"; written as nil into the
--- override it was no entry at all, so the action kept its shipped behavior and
--- the row read the shipped one again the next time the editor was opened.
-local function behaviorRow()
-    for _idx, t in ipairs(ui:texts()) do
-        if tostring(t):find("Behavior: ", 1, true) then return t end
-    end
-    return nil
-end
-local function findBuiltin(pm, service, from_list, context, id)
-    local prompt
-    if Actions.getById(id).picture_only then
-        -- in no list: its long press on the picture menu hands the editor the
-        -- action as the service has it
-        service.actions_cache = nil
-        prompt = service:getAction(context, id)
-    elseif from_list then
-        pm:loadPrompts()
-        for _j, p in ipairs(pm.prompts) do
-            if p.id == id and p.source == "builtin" then prompt = p end
-        end
-    else
-        service.actions_cache = nil
-        for _j, p in ipairs(service:getAllPrompts(context, true)) do
-            if p.id == id then prompt = p end
-        end
-    end
-    assert(prompt, "the built-in " .. id .. " is listed")
-    prompt.context = prompt.context or context
-    return prompt
-end
 -- the behavior a request for this action resolves to, by the request's own resolver
 local function resolvedSource(action)
     local _text, source = require("koassistant.prompts.system_prompts").resolveBehavior({
@@ -483,108 +256,69 @@ local function resolvedSource(action)
     return source
 end
 
-TestRunner:test("a built-in that ships its own behavior can be set to the global one, from either door, and set back", function()
-    local id, context = "translate", "highlight"
-    local shipped = Actions.getById(id)
-    TestRunner:assertTrue(shipped ~= nil and shipped.behavior_variant == "translator_direct",
-        "Translate ships with the translator's behavior")
-    for _idx, from_list in ipairs({ true, false }) do
-        local door = from_list and "from the list" or "from the hold menu"
-        reset()
-        local pm, service, data = world({})
-        local key = context .. ":" .. id
-
-        pm:showBuiltinSettingsEditor(findBuiltin(pm, service, from_list, context, id))
-        local shipped_row = tostring(behaviorRow())
-        TestRunner:assertTrue(shipped_row ~= "Behavior: Global" and shipped_row ~= "nil",
-            door .. ": the row shows the shipped behavior (" .. shipped_row .. ")")
-        TestRunner:assertEqual(resolvedSource(findBuiltin(pm, service, false, context, id)), "variant",
-            door .. ": as shipped a request takes the action's own behavior")
-        ui:tap(behaviorRow())
-        ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
-        TestRunner:assertEqual(tostring(behaviorRow()), "Behavior: Global", door .. ": the row shows the pick")
-        ui:tap("Save")
-        local stored = data.builtin_action_overrides[key]
-        TestRunner:assertTrue(type(stored) == "table" and stored.behavior_variant == false,
-            door .. ": the pick is stored (" .. tostring(stored and stored.behavior_variant) .. ")")
-        local run_action = findBuiltin(pm, service, false, context, id)
-        TestRunner:assertTrue(run_action.behavior_variant == nil,
-            door .. ": the action a run gets has no behavior of its own (" .. tostring(run_action.behavior_variant) .. ")")
-        TestRunner:assertEqual(resolvedSource(run_action), "global", door .. ": and a request takes the global one")
-        TestRunner:assertTrue(findBuiltin(pm, service, true, context, id).behavior_variant == nil,
-            door .. ": the manager's list entry says the same")
-
-        -- opened again it shows the pick, and a Save with nothing changed keeps it
-        reset()
-        pm:showBuiltinSettingsEditor(findBuiltin(pm, service, from_list, context, id))
-        TestRunner:assertEqual(tostring(behaviorRow()), "Behavior: Global", door .. ": opened again, the row still shows the pick")
-        ui:tap("Save")
-        TestRunner:assertEqual(table.concat(diff({ behavior_variant = false }, data.builtin_action_overrides[key] or {}), "; "), "",
-            door .. ": a Save with nothing changed keeps the one stored value")
-
-        -- and back to the shipped behavior: nothing is stored, the action follows releases again
-        reset()
-        pm:showBuiltinSettingsEditor(findBuiltin(pm, service, from_list, context, id))
-        ui:tap(behaviorRow())
-        ui:tap((assert(hasButton(shipped_row:gsub("^Behavior: ", "") .. " ("), "the picker's row for the shipped behavior")))
-        TestRunner:assertEqual(tostring(behaviorRow()), shipped_row, door .. ": picked again, the row shows the shipped behavior")
-        ui:tap("Save")
-        TestRunner:assertTrue(data.builtin_action_overrides[key] == nil, door .. ": set back, nothing is stored")
-        TestRunner:assertEqual(findBuiltin(pm, service, false, context, id).behavior_variant, "translator_direct",
-            door .. ": and the action has its shipped behavior again")
+-- A built-in that ships with a behavior of its own (B914). The Behavior picker
+-- cleared the variant to nil for "Global (use setting)"; written as nil into the
+-- override it was no entry at all, so the action kept its shipped behavior and
+-- the row read the shipped one again the next time the editor was opened.
+TestRunner:test("a built-in that ships its own behavior can be set to the reader's, from either door, and set back", function()
+    local id, key = "translate", "highlight:translate"
+    TestRunner:assertEqual(Actions.getById(id).behavior_variant, "translator_direct", "Translate ships with the translator's behavior")
+    for _idx, door in ipairs(DOORS) do
+        local from = "from " .. door[2]
+        local w = world()
+        w:open(id, door[1])
+        TestRunner:assertEqual(w:value("behavior"), "Direct Translator", from .. ": the row shows the shipped behavior")
+        TestRunner:assertEqual(resolvedSource(asRun(w, id)), "variant", from .. ": as shipped a request takes the action's own")
+        w:go("row:behavior", "tap:Your setting")
+        TestRunner:assertEqual(w:value("behavior"), "Your setting", from .. ": the row shows the pick")
+        TestRunner:assertEqual(table.concat(diff({}, w.data.builtin_action_overrides[key]), "; "), "behavior_variant: nil -> false")
+        local run_action = asRun(w, id)
+        TestRunner:assertTrue(run_action.behavior_variant == nil, from .. ": the action a run gets has no behavior of its own")
+        TestRunner:assertEqual(resolvedSource(run_action), "global", from .. ": and a request takes the reader's")
+        TestRunner:assertTrue(w:action(id, "list").behavior_variant == nil, from .. ": the manager's list entry says the same")
+        w:act("close")
+        w:open(id, door[1])
+        TestRunner:assertEqual(w:value("behavior"), "Your setting", from .. ": opened again, the row still shows the pick")
+        w:go("row:behavior", "tap:Direct Translator")
+        TestRunner:assertEqual(w:value("behavior"), "Direct Translator", from .. ": picked again, the row shows the shipped behavior")
+        TestRunner:assertTrue(w.data.builtin_action_overrides[key] == nil, from .. ": set back, nothing is stored")
+        TestRunner:assertEqual(asRun(w, id).behavior_variant, "translator_direct", from .. ": and the action has its own again")
     end
 end)
 
-TestRunner:test("every built-in that ships its own behavior takes the Global pick", function()
+TestRunner:test("every built-in that ships its own behavior takes the reader's", function()
     local seen = 0
-    for _idx, context in ipairs({ "highlight", "book", "library", "general" }) do
-        for _j, a in ipairs(Actions.getForContext and Actions.getForContext(context) or {}) do
-            if a.id and a.behavior_variant ~= nil and not a.local_handler then
-                seen = seen + 1
-                reset()
-                local pm, service, data = world({})
-                local prompt = findBuiltin(pm, service, true, context, a.id)
-                pm:showBuiltinSettingsEditor(prompt)
-                ui:tap(behaviorRow())
-                ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
-                ui:tap("Save")
-                local stored = data.builtin_action_overrides[prompt.context .. ":" .. a.id]
-                TestRunner:assertTrue(type(stored) == "table" and stored.behavior_variant == false,
-                    a.id .. " (ships " .. tostring(a.behavior_variant) .. "): the pick is stored")
-                TestRunner:assertEqual(resolvedSource(findBuiltin(pm, service, false, prompt.context, a.id)), "global",
-                    a.id .. ": a request takes the global behavior")
-            end
+    for _idx, one in ipairs(pinnedBuiltins()) do
+        local a = one.action
+        if a.behavior_variant ~= nil then
+            seen = seen + 1
+            local w = world()
+            w:open(a.id, "hold"):go("row:behavior", "tap:Your setting")
+            TestRunner:assertEqual(w.data.builtin_action_overrides[one.context .. ":" .. a.id].behavior_variant, false,
+                a.id .. " (ships " .. tostring(a.behavior_variant) .. "): the pick is stored")
+            TestRunner:assertEqual(resolvedSource(asRun(w, a.id)), "global", a.id .. ": a request takes the reader's")
         end
     end
     TestRunner:assertTrue(seen >= 5, "the built-ins that ship a behavior were found (" .. seen .. ")")
 end)
 
-TestRunner:test("a text of the reader's own over a shipped behavior, then Global: the text goes and the pick holds", function()
-    local id, context = "translate", "highlight"
-    reset()
-    local pm, service, data = world({}, { [context .. ":" .. id] = { behavior_override = "Answer as a patient tutor." } })
-    local action = findBuiltin(pm, service, false, context, id)
-    TestRunner:assertEqual(resolvedSource(action), "override", "the reader's own text decides while it is stored")
-    pm:showBuiltinSettingsEditor(findBuiltin(pm, service, true, context, id))
-    TestRunner:assertEqual(tostring(behaviorRow()), "Behavior: Custom", "the row reads Custom")
-    ui:tap("Save")
-    TestRunner:assertEqual(table.concat(diff({ behavior_override = "Answer as a patient tutor." },
-        data.builtin_action_overrides[context .. ":" .. id] or {}), "; "), "",
-        "a Save with nothing changed keeps the text alone (no stored pick beside it)")
-    reset()
-    pm:showBuiltinSettingsEditor(findBuiltin(pm, service, true, context, id))
-    ui:tap(behaviorRow())
-    ui:tap((assert(hasButton("Global (use setting)"), "the picker's Global row")))
-    ui:tap("Save")
-    local stored = data.builtin_action_overrides[context .. ":" .. id] or {}
-    TestRunner:assertTrue(stored.behavior_override == nil and stored.behavior_variant == false,
-        "the text is gone and Global is stored")
-    TestRunner:assertEqual(resolvedSource(findBuiltin(pm, service, false, context, id)), "global",
-        "a request takes the global behavior")
+TestRunner:test("a text of the reader's own over a shipped behavior, then their setting: the text goes and the pick holds", function()
+    local id, key = "translate", "highlight:translate"
+    local w = world({}, { [key] = { behavior_override = "Answer as a patient tutor." } })
+    TestRunner:assertEqual(resolvedSource(asRun(w, id)), "override", "the reader's own text decides while it is stored")
+    w:open(id)
+    TestRunner:assertEqual(w:value("behavior"), "Its own text")
+    w:act("row:notebook")
+    TestRunner:assertEqual(table.concat(diff({ behavior_override = "Answer as a patient tutor.", use_notebook = true },
+        w.data.builtin_action_overrides[key]), "; "), "", "another pick keeps the text alone (no stored behavior beside it)")
+    w:go("row:notebook", "row:behavior", "tap:Your setting")
+    TestRunner:assertEqual(table.concat(diff({ behavior_variant = false }, w.data.builtin_action_overrides[key]), "; "), "",
+        "the text is gone and the pick is stored")
+    TestRunner:assertEqual(resolvedSource(asRun(w, id)), "global", "a request takes the reader's")
 end)
 
 -- ------------------------------------------------------------------ the guard
-TestRunner:test("no editor stores a record it built itself", function()
+TestRunner:test("no window stores a record it built itself", function()
     local function read(path)
         local f = assert(io.open(PLUGIN_DIR .. path, "r"))
         local text = f:read("*a")
@@ -599,8 +333,8 @@ TestRunner:test("no editor stores a record it built itself", function()
             if line:find("ActionFields.merge(", 1, true) then merged = merged + 1 end
         end
     end
-    TestRunner:assertTrue(updates >= 1, "the Save path is still where this test looks")
-    TestRunner:assertEqual(merged, updates, "every Save of a custom action goes through ActionFields.merge")
+    TestRunner:assertTrue(updates >= 1, "the way an action is stored is still where this test looks")
+    TestRunner:assertEqual(merged, updates, "every change of an own action goes through ActionFields.merge")
     TestRunner:assertTrue(src:find("service:addUserAction(ActionFields.merge(nil, state))", 1, true) ~= nil,
         "a new action is written by the same view of the state")
     TestRunner:assertTrue(read("/koassistant/ui/prompts_manager.lua"):find("updateUserAction(", 1, true) == nil,
@@ -608,7 +342,6 @@ TestRunner:test("no editor stores a record it built itself", function()
 end)
 
 -- everything replaced goes back: one Lua process runs the whole suite
-ui:restore()
-if not had_menu then package.loaded[MENU] = nil end
+Walk.done()
 
 return TestRunner:summary()
