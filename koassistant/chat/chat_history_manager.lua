@@ -737,6 +737,21 @@ function ChatHistoryManager:setLastOpenedChat(document_path, chat_id, message_co
     return true
 end
 
+--- The last opened chat's book was moved or renamed in KOReader, or a folder
+--- with the book in it: its chats went along, and what Continue Last Chat keeps
+--- of it follows (B660). Never for a copy.
+--- @param old_path string the book's, or the folder's
+--- @param new_path string
+function ChatHistoryManager.lastOpenedMoved(old_path, new_path)
+    local settings = LuaSettings:open(LAST_OPENED_FILE)
+    local last_opened = settings:readSetting("last_opened")
+    local moved = last_opened and SafeDocSettings.movedPath(last_opened.document_path, old_path, new_path)
+    if not moved then return end
+    last_opened.document_path = moved
+    settings:saveSetting("last_opened", last_opened)
+    settings:flush()
+end
+
 -- Get the last opened chat (regardless of when it was last saved)
 function ChatHistoryManager:getLastOpenedChat()
     local settings = LuaSettings:open(LAST_OPENED_FILE)
