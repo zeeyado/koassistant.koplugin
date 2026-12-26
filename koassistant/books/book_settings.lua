@@ -3731,20 +3731,35 @@ function BookSettings.xrayTypeLabel(v)
     return _("Auto")
 end
 
+--- The type a book's X-Ray was built as: its own JSON names it. nil without an
+--- X-Ray, and for an imported story guide, which nothing rebuilds.
+--- @param file string the book
+--- @return string|nil "fiction" | "nonfiction" | "academic"
+function BookSettings.builtXrayType(file)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local parsed = ActionCache.parsedXrayFor(file)
+    if not parsed or ActionCache.isStoryGuide(parsed.entry) then return nil end
+    return require("koassistant.prompts.actions").normalizeXrayType(parsed.data.type)
+end
+
 --- After a type pick (B337c): when the open book's X-Ray has another type,
 --- offer the rebuild (a type applies from a new build on; updates keep the
 --- X-Ray's own). Shown on the next tick, above the screen the picker
---- returns to.
+--- returns to. Only a pick made for the open book asks: one for another book,
+--- for a group or for a folder says nothing about this X-Ray (B442).
 --- @param plugin table the plugin instance (its ui is the reader)
-local function offerXrayTypeRebuild(plugin)
+--- @param opts table|nil the picker's own (document_path, scope)
+local function offerXrayTypeRebuild(plugin, opts)
     local ui = plugin and plugin.ui
     local file = ui and ui.document and ui.document.file
     if not file then return end
+    local for_book = opts and opts.document_path
+    if opts and opts.scope or for_book
+            and not require("koassistant.storage.doc_settings").samePath(file, for_book) then return end
     local features = plugin.settings and plugin.settings:readSetting("features") or {}
     local want = BookSettings.resolveXrayType(ui.doc_settings, features)
     if not want then return end
-    local parsed = require("koassistant.artifacts.action_cache").parsedXrayFor(file)
-    local have = type(parsed) == "table" and parsed.type
+    local have = BookSettings.builtXrayType(file)
     if not have or have == want then return end
     UIManager:nextTick(function()
         local ConfirmBox = require("ui/widget/confirmbox")
@@ -3790,7 +3805,7 @@ function BookSettings.showXrayTypePicker(opts)
         },
         value_label = BookSettings.xrayTypeLabel,
         on_commit = function(plugin)
-            if not (opts and opts.no_rebuild_offer) then offerXrayTypeRebuild(plugin) end
+            if not (opts and opts.no_rebuild_offer) then offerXrayTypeRebuild(plugin, opts) end
         end,
     }, opts)
 end

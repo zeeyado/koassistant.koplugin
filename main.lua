@@ -13172,8 +13172,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
       depth_value = PA.normalizeXrayDepth(base_entry.xray_depth)
       status_value = PA.normalizeXrayStatus(base_entry.xray_status)
       -- The type is the X-Ray's own (its JSON names it, B337c)
-      local lineage = require("koassistant.artifacts.action_cache").parsedXrayFor(self.ui.document.file)
-      type_value = type(lineage) == "table" and PA.normalizeXrayType(lineage.type) or nil
+      type_value = BookSettings.builtXrayType(self.ui.document.file)
     end
     local ButtonTableO = require("ui/widget/buttontable")
     -- Every dial button names its setting and shows the pick ("Depth:
