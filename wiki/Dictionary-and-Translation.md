@@ -166,6 +166,8 @@ The gear menu of both windows has **Show Excerpt** ([Show Excerpt](#show-excerpt
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-sentence.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-sentence.gif" width="300" alt="An Arabic sentence is selected, Translate tapped, and the English appears under it"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-verse.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-verse.gif" width="300" alt="Two lines of Chinese verse and their translation in the small popup"></a><br>
 <sub>A sentence of Arabic, two lines of Chinese verse. KOAssistant 0.27.0</sub>
 
+A sentence on a scanned page, which holds no text to select, is translated through [Select from Page](Select-from-Page#a-long-press-on-the-page), beside the sentence too.
+
 ### The translate window
 
 Every translation action (Translate from the highlight menu, the highlight bypass with Translate, [Translate Page](#translate-page)) opens the **translate window** (Translate View), a minimal window built for translations. A translation of a highlight lands in the [Minimal Popup](Chat-Windows#minimal-popup) first while that is on (a long one scrolls there); tapping it opens the translate window.

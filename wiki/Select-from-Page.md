@@ -52,6 +52,9 @@ Your finger does what it does on a page with text: long-press a word to take it,
 - **Select from Page** opens the screen above with the same thing framed, for when you want a little more or less of it.
 - **Open KOReader's menu** opens KOReader's own menu for the same place, to highlight it or add a note. On a page without text KOReader looks for the words in its own way, and it can mark a word beside the one you pressed.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-a-scan.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-a-scan.gif" width="360" alt="A sentence on a scanned page of an Arabic book is selected from its first word to its last, Translate is tapped in the menu, and the English opens under the sentence, which has a line around it"></a><br>
+<sub>A sentence in a scanned Arabic book, translated in place. KOAssistant 0.27.0</sub>
+
 While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or the [highlight bypass](Setup-Gestures-and-Panels#highlight-bypass) is on, its action runs at once here too, and a very long press opens the menu instead. In comics a long-press stays KOReader's Panel zoom, unless you turn this on for the comic itself. It also stays KOReader's while KOReader reflows the page.
 
 ## What you can do with it
