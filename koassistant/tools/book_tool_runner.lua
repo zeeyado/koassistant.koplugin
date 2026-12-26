@@ -86,6 +86,18 @@ local FINAL_INSTRUCTIONS = "Use what you have looked up to answer the user's que
 
 local FINAL_NOTE_CURRENT = " Do not use or reveal any information about events or plot developments beyond the user's current reading position."
 
+-- Where the reader did not let the text be read for this message (askForText): what each
+-- call is answered with, and what the answer is asked for with
+local NOT_ALLOWED = "The reader has not allowed the text to be read."
+local NOT_ALLOWED_INSTRUCTIONS = "The reader does not want the text to be read for this message, so the tools stay closed. Answer from what stands in this conversation and from what you know. Where the answer depends on what the text itself says, say in one sentence that you have not read it."
+
+-- About how much the tools take in a request: what they are, and how they are used
+local TOOLS_CHARS = 8000
+
+-- A short text handed over whole, at the first lookup
+local WHOLE_NOTE = "This is all of the readable text: there is nothing else to look up."
+local WHOLE_ELSEWHERE = "The first result holds all of the readable text, this too."
+
 -- Gather mode (gather_then_generate_plan.md D2): phase 1 collects passages only; the
 -- model signals completion via the `done` tool, then phase 2 answers as a normal
 -- (streamed, web-search-capable) request with the gathered passages injected.
@@ -241,10 +253,16 @@ local function copyMessages(messages)
     return copy
 end
 
--- What a contents entry's page range does not say: the entry itself goes on
-local function pastMark(entry)
-    return entry.continues_past_position and ", continues past the reader's position"
-        or entry.continues_past_part and ", goes on past the chosen part" or ""
+-- The pages of a contents entry, and that it goes on after them. The entry the reader is in
+-- the middle of has no last page where they do not share their place (BookTools:hidesEnd).
+local function entryPages(entry)
+    local first, last = entry.start_page or 0, entry.end_page
+    if entry.continues_past_position then
+        if not last then return string.format("from p. %d, continues past what you may read", first) end
+        return string.format("pp. %d-%d, continues past the reader's position", first, last)
+    end
+    return string.format("pp. %d-%d%s", first, last or 0,
+        entry.continues_past_part and ", goes on past the chosen part" or "")
 end
 
 -- Contents outline for the scope message: the levels that fit, one line per entry, and
@@ -265,12 +283,10 @@ local function outlineLines(outline)
     table.insert(lines, string.format("Contents outline (%d of %d entries within the readable range%s; call toc for page ranges, deeper levels or a title filter):",
         shown, outline.total or shown, levels))
     for _idx, entry in ipairs(outline.entries or {}) do
-        table.insert(lines, string.format("- %s%s (pp. %d-%d%s)",
+        table.insert(lines, string.format("- %s%s (%s)",
             entry.path and (entry.path .. " > ") or "",
             entry.title or "",
-            entry.start_page or 0,
-            entry.end_page or 0,
-            pastMark(entry)))
+            entryPages(entry)))
     end
     if (outline.omitted or 0) > 0 then
         table.insert(lines, string.format("... %d more entries at these levels are not listed here.", outline.omitted))
@@ -287,23 +303,25 @@ local function outlineLines(outline)
     return lines
 end
 
+-- The page the reader is on is said only where they share their place (scope.place_withheld).
 local function appendScopeMessage(messages, scope, look)
     if type(scope) ~= "table" then return end
     local lines = { "[What you can look up]" }
-    if scope.reading_scope == "full" then
+    if not scope.place_withheld then
         table.insert(lines, string.format("Current page: %s of %s",
             tostring(scope.current_page or "?"), tostring(scope.total_pages or "?")))
+    end
+    if scope.reading_scope == "full" then
         table.insert(lines, string.format("You may read the entire document (pages 1-%s).",
             tostring(scope.end_page or scope.total_pages or "?")))
     elseif scope.reading_scope == "part" then
-        table.insert(lines, string.format("Current page: %s of %s",
-            tostring(scope.current_page or "?"), tostring(scope.total_pages or "?")))
         table.insert(lines, string.format("Readable page range: %s-%s, the part of the text the reader chose for this task.",
             tostring(scope.start_page or 1), tostring(scope.end_page or "?")))
         table.insert(lines, "Do not request pages outside it.")
+    elseif scope.place_withheld then
+        table.insert(lines, "You may read from the start up to the place the reader has reached; the tools refuse later pages.")
+        table.insert(lines, "Do not infer content after that place.")
     else
-        table.insert(lines, string.format("Current page: %s of %s",
-            tostring(scope.current_page or "?"), tostring(scope.total_pages or "?")))
         table.insert(lines, string.format("Readable page range: 1-%s", tostring(scope.end_page or "?")))
         table.insert(lines, string.format("Do not request or infer content after page %s.", tostring(scope.end_page or "?")))
     end
@@ -323,6 +341,8 @@ local function appendScopeMessage(messages, scope, look)
         for _idx, line in ipairs(outlineLines(scope.outline)) do
             table.insert(lines, line)
         end
+    elseif scope.contents_withheld then
+        table.insert(lines, "Its contents are not listed here: call toc for them.")
     end
     if look then
         table.insert(lines, "\n[What to look up]\n" .. look)
@@ -337,8 +357,11 @@ end
 -- The scope message's language line follows the "Book text language" setting (global,
 -- default off; per book or group: off / from metadata / a chosen or typed language).
 -- Off or unknown sends only the rule to write queries in the text's language.
-local function scopeForMessage(tools, ui, features)
-    local scope = tools:getScope()
+-- unasked = the text is still on Ask (askForText): its contents, which are words of it, stay
+-- out as well.
+local function scopeForMessage(tools, ui, features, unasked)
+    local scope = tools:getScope({ no_outline = unasked })
+    scope.contents_withheld = unasked
     scope.language = BookSettings.resolveBookTextLanguage(ui and ui.doc_settings, features,
         tools:getBookLanguage())
     scope.page_chars = tools:pageChars()
@@ -409,8 +432,8 @@ end
 
 -- `part` = the part picked for the reading scope "part": { start_page, end_page, starts_at,
 -- ends_at = the headings it stands between (ScopeResolver.section) }; `place` = the reader's
--- page for a run that keeps to it.
-local function buildToolSettings(features, reading_scope, part, place)
+-- page for a run that keeps to it; `provider` = who gets what is found.
+local function buildToolSettings(features, reading_scope, part, place, provider)
     features = features or {}
     return {
         -- Consent is enforced upstream in BookToolRunner.shouldUse (requires
@@ -426,6 +449,8 @@ local function buildToolSettings(features, reading_scope, part, place)
         read_starts_at = part and part.starts_at or nil,
         read_ends_at = part and part.ends_at or nil,
         read_place = place,
+        place_withheld = not require("koassistant.request.privacy_gates").allows("position",
+            { features = features, provider = provider }),
     }
 end
 
@@ -835,12 +860,10 @@ local function formatToolResultText(name, result)
         if result.entries then
             for _idx, entry in ipairs(result.entries) do
                 local snippet = entry.snippet and #entry.snippet > 0 and (": " .. entry.snippet) or ""
-                table.insert(lines, string.format("  %s%s (pp. %d-%d%s)%s",
+                table.insert(lines, string.format("  %s%s (%s)%s",
                     entry.path and (entry.path .. " > ") or "",
                     entry.title or "",
-                    entry.start_page or 0,
-                    entry.end_page or 0,
-                    pastMark(entry),
+                    entryPages(entry),
                     snippet))
             end
         end
@@ -1049,14 +1072,46 @@ local function appendTurnTokenUsage(answer, usage)
     return answer .. "\n\n---\n**Total token usage this turn:** " .. formatTurnUsage(usage)
 end
 
+-- Whether an open document has text to look up. A scan and a comic have none: the reader's
+-- page is looked at first, then a few spread through the document, and the first one with text
+-- ends the look. Kept for as long as the document is open.
+local TEXT_LOOK_PAGES = 8
+local has_text = setmetatable({}, { __mode = "k" })
+local function documentHasText(ui)
+    local document = ui.document
+    local info = document.info
+    -- (pages read as pictures by KOReader's own setting: what the file holds is not known)
+    if type(info) ~= "table" or not info.has_pages
+            or type(document.configurable) == "table" and document.configurable.forced_ocr == 1 then
+        return true
+    end
+    if has_text[document] == nil then
+        local FixedPage = require("koassistant.request.fixed_page")
+        local total = tonumber(info.number_of_pages) or 0
+        local pages = { require("koassistant.request.context_extractor").currentPage(ui) }
+        for i = 1, math.min(total, TEXT_LOOK_PAGES) do
+            pages[#pages + 1] = math.ceil(total * (i - 0.5) / math.min(total, TEXT_LOOK_PAGES))
+        end
+        has_text[document] = false
+        for _idx, page in ipairs(pages) do
+            local ok, found = pcall(FixedPage.hasText, document, page)
+            if ok and found then
+                has_text[document] = true
+                break
+            end
+        end
+    end
+    return has_text[document]
+end
+
 -- Session-level eligibility: everything shouldUse checks EXCEPT the activation decision
 -- (global flag / session checkbox) and the context flags. Used by the input dialog to
 -- decide whether the per-chat "Book tools" checkbox is worth showing at all (it gates
--- context itself); capability + adapter + extraction consent + open document.
+-- context itself); capability + adapter + extraction consent + open document with text.
 -- Returns eligible:boolean and, when false, a reason: "provider" (no tools capability /
--- wire adapter), "consent" (no text-extraction consent), or "no_book". The reason lets
--- UI callers (the smart-retrieval popup row) explain a grayed option; boolean-only
--- callers are unaffected.
+-- wire adapter), "consent" (no text-extraction consent), "no_book", or "no_text" (its pages
+-- are pictures). The reason lets UI callers (the smart-retrieval popup row) explain a grayed
+-- option; boolean-only callers are unaffected.
 function BookToolRunner.sessionEligible(config, ui, opts)
     local features = config and config.features or {}
     -- The tools search the OPEN book: a request about another book (a chat
@@ -1097,6 +1152,7 @@ function BookToolRunner.sessionEligible(config, ui, opts)
     if ui == nil or ui.document == nil then
         return false, "no_book"
     end
+    if not documentHasText(ui) then return false, "no_text" end
     return true
 end
 
@@ -1134,6 +1190,9 @@ function BookToolRunner.unavailableText(reason, provider)
         return _("The book text you attached goes with this message, so there is nothing to search for. Remove it under Attach to let the AI search instead.")
     elseif reason == "consent" then
         return _("Text Search reads this book's text, which is set to Never for this book or for all books (Book Settings → Privacy & Data, Settings → Privacy & Data).")
+    elseif reason == "no_text" then
+        return T(_("There is no text to search here: the pages are pictures (a scan or a comic). %1 sends the picture of a page instead."),
+            require("koassistant.ui.page_picker").NAME)
     end
     return T(_("Text Search isn't available for %1.\n\nIt needs a provider and a model that can use tools (Test provider shows whether yours can)."),
         provider or _("this provider"))
@@ -1157,6 +1216,13 @@ local function modelKey(config)
     return tostring(config.provider or config.default_provider) .. " "
         .. tostring(ModelConstraints.dispatchModel(config))
 end
+
+-- Models that answered a message without the tools right after their provider had refused it with
+-- them, for no reason it named (ModelConstraints.mayBeTheTools): when that was. For a while a
+-- search nobody picked stays off there (defaultOn); one the reader picked is tried every time.
+local refused_with_tools = {}
+local REFUSED_SECONDS = 3600
+BookToolRunner._now = os.time  -- (the clock, for tests)
 
 -- No provider says in its documents that it takes no streamed request with tools, and
 -- servers that take none were reported: their error speaks of both.
@@ -1189,34 +1255,150 @@ function BookToolRunner.oneConversation(config, opts)
         ModelConstraints.dispatchModel(config), web)
 end
 
---- Whether a chat is set to search: its own On or Off (features._tools_active,
---- explicit true/false set at Send), else the default of the open book. What the
---- Reply box's button shows and what shouldUse asks first, so that the two never
---- disagree.
-function BookToolRunner.isOn(features, ui)
-    features = features or {}
-    -- (an action whose own request looks things up: gatherForAction, in_answer)
-    if features._tool_task then return true end
-    if features._tools_active ~= nil then return features._tools_active == true end
-    -- Non-dialog paths (e.g. resumed chats, whose Send transients are cleared):
-    -- follow the effective default — the same derivation as the chip's
-    -- initial state. ui.doc_settings is the OPEN book's live instance (read-only
-    -- here); tools only ever run against the open book (sessionEligible requires
-    -- ui.document).
-    return BookSettings.resolveBookTools(ui and ui.doc_settings, features)
+--- Whether a chat with no On or Off of its own searches: what the reader picked, for the
+--- open book or for all of them; where nobody picked anything, what it ships as. As shipped
+--- it is on only where the search is part of the answer (oneConversation): in two steps
+--- every message would pay one more request, those that need nothing from the text too, and
+--- that is the reader's to choose.
+--- @param opts table|nil oneConversation's
+--- @return boolean on
+--- @return string|nil held  it ships as On and is off here for a reason of ours: "web" (in two
+---   steps for the web search alone), "model" (in two steps whatever is on) or "refused" (the
+---   provider lately refused a message for its tools, as it seems)
+function BookToolRunner.defaultOn(config, ui, opts)
+    config = config or {}
+    local on, chosen = BookSettings.resolveBookTools(ui and ui.doc_settings, config.features)
+    local held
+    if on and not chosen then
+        local refused = refused_with_tools[modelKey(config)]
+        if refused and BookToolRunner._now() - refused < REFUSED_SECONDS then
+            held = "refused"
+        elseif not BookToolRunner.oneConversation(config, opts) then
+            held = BookToolRunner.oneConversation(config, { web = false, data = opts and opts.data }) and "web" or "model"
+        end
+    end
+    return on and not held, held
 end
 
---- Whether this request searches the open book. opts.offer: whether it would,
---- the book's text once allowed (a reply asks for it: DataAccess.beforeReply).
+--- Whether a request is set to search: the chat's own On or Off (features._tools_active;
+--- nil = it follows the settings, read at every send), except in the request a chat starts
+--- with where that one brings what it is to read (features._no_search_yet: an action's own
+--- request, a typed message with a part of the text; the window that shows its answer takes
+--- the mark off).
+function BookToolRunner.isOn(config, ui)
+    local features = config and config.features or {}
+    -- (an action whose own request looks things up: gatherForAction, in_answer)
+    if features._tool_task then return true end
+    if features._no_search_yet then return false end
+    if features._tools_active ~= nil then return features._tools_active == true end
+    return (BookToolRunner.defaultOn(config, ui))
+end
+
+--- Whether this request searches the open book. Where the search is part of the answer a
+--- text on Ask is no reason against it: the question comes when the model first wants to
+--- look something up (run), and until then nothing of the text goes out. In two steps the
+--- text must be allowed by now. opts.offer: whether it would search, the text once allowed
+--- (whoever asks for it before the send: asksFirst).
 function BookToolRunner.shouldUse(config, ui, opts)
     local features = config and config.features or {}
-    if not BookToolRunner.isOn(features, ui) then return false end
-    if not BookToolRunner.sessionEligible(config, ui, opts) then return false end
     -- (the reader picked the search for this run, wherever it was started)
-    if features._tool_task then return true end
-    return features.is_library_context ~= true
-        and features.is_general_context ~= true
-        and features._xray_chat_active ~= true
+    local task = features._tool_task
+    if not task and (features.is_library_context == true or features.is_general_context == true
+            or features._xray_chat_active == true) then
+        return false
+    end
+    if not BookToolRunner.isOn(config, ui) then return false end
+    local offer = opts and opts.offer or not task and BookToolRunner.oneConversation(config)
+    return (BookToolRunner.sessionEligible(config, ui, { offer = offer }))
+end
+
+--- Whether a message must ask for the book's text before it is sent: it will search, and in
+--- two steps, whose first request already does.
+function BookToolRunner.asksFirst(config, ui)
+    return BookToolRunner.shouldUse(config, ui, { offer = true })
+        and not BookToolRunner.oneConversation(config)
+end
+
+--- The search in a window's next message: what its button shows, and what goes by it. ONE
+--- answer for the input window and the Reply box.
+--- @param to table  where the message goes: { provider, model, features }
+--- @param ui table|nil
+--- @param has table  what the window has: own = its own On or Off for the search (nil: it
+---   follows the settings), web = the same for the web search, quick = Quick is on,
+---   web_now = whether the message searches the web, where that is not what Quick leaves of web
+--- @return table {
+---   eligible, reason = sessionEligible's (a text on Ask is offered),
+---   on = whether the message searches the text,
+---   by_quick = Quick turned it off (QuickPreset.shown),
+---   held = nil | "web" | "model" | "refused": off for a reason of ours (defaultOn),
+---   asks_first = the text is asked for before the message is sent (asksFirst) }
+function BookToolRunner.inNextMessage(to, ui, has)
+    local QuickPreset = require("koassistant.request.quick_preset")
+    local features = {}
+    for k, v in pairs(to.features or {}) do features[k] = v end
+    features._tools_active, features._no_search_yet = has.own, nil
+    local web_now = has.web_now
+    if web_now == nil then web_now = QuickPreset.shown("web", has.web, has.quick, features) end
+    local request = { provider = to.provider, model = to.model, features = features,
+        enable_web_search = web_now == true }
+    local state = {}
+    state.eligible, state.reason = BookToolRunner.sessionEligible(request, ui, { offer = true })
+    local by_quick = QuickPreset.forces("tools", has.quick, features)
+    local own, held = has.own, nil
+    if own == nil then
+        -- (what Quick changes is told against the message as it would be without Quick)
+        local web
+        if by_quick then web = has.web == true and ModelConstraints.requestCanSearch(request) end
+        own, held = BookToolRunner.defaultOn(request, ui, { web = web })
+    end
+    state.on, state.by_quick = QuickPreset.shown("tools", own, has.quick, features)
+    if not by_quick then state.held = held end
+    state.asks_first = state.eligible and state.on and not BookToolRunner.oneConversation(request)
+        and not (features.is_general_context or features.is_library_context)
+    return state
+end
+
+--- inNextMessage for the input window. A model picked for this chat counts, and the Quick
+--- preset's (Dialogs.runTarget).
+--- @param own boolean|nil its own On or Off for the search
+--- @param web boolean|nil the same for the web search
+function BookToolRunner.inWindow(configuration, ui, own, web)
+    local features = configuration.features or {}
+    local provider, model = require("koassistant.ui.picture_menu").target(nil, configuration)
+    return BookToolRunner.inNextMessage({ provider = provider, model = model, features = features }, ui,
+        { own = own, web = web, quick = features._session_quick_answer })
+end
+
+--- A chat's record (data_kinds) after an answer that read something in the text on its way:
+--- only then was the chat given any of it.
+--- @param chat table  what holds the record: the chat's MessageHistory, or a saved chat
+--- @param provenance table|boolean|nil  the answer's (run's fifth argument to on_complete)
+function BookToolRunner.recordRead(chat, provenance)
+    local used = type(provenance) == "table" and provenance.book_tools
+    if type(used) ~= "table" or not ((used.lookups or 0) > 0 or used.whole_text) then return end
+    chat.data_kinds = require("koassistant.ui.data_access").joinKinds(chat.data_kinds, { "book_text" })
+end
+
+--- What the long press on the button says where the search is off for a reason of ours.
+--- @param held string|nil inNextMessage's
+function BookToolRunner.heldNote(held)
+    if held == "web" then
+        return _("Text is off because Web is on: with this model, searching both takes one more request for every message. A tap on Text turns it on anyway.")
+    elseif held == "model" then
+        return _("Text is off here: with this model, it takes one more request for every message. A tap on Text turns it on anyway.")
+    elseif held == "refused" then
+        return _("Text is off for now: the provider refused a message that could search, and answered it without. A tap on Text turns it on anyway.")
+    end
+    return nil
+end
+
+--- The line a tap on Web shows where it took the search of the text away.
+--- @param before table, now table  inNextMessage's, before the tap and after it
+function BookToolRunner.offForWeb(before, now)
+    if before.eligible and before.on and now.held == "web" then
+        return _("Text is off while Web is on. Tap Text for both.")
+    end
+    return nil
 end
 
 -- Convenience wrapper: route through BookToolRunner.run when shouldUse is true,
@@ -1228,7 +1410,12 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
     -- Live spoiler line: decorate a COPY, so that each send carries exactly one
     -- line, current as of that send. The shown copy of the first question
     -- stays out of every request (MessageHistory.wireMessages).
-    local send_messages = require("koassistant.request.message_history").wireMessages(messages)
+    -- What was found for earlier answers goes along as far as this model and plan take it.
+    local fits
+    local send_messages = require("koassistant.request.message_history").wireMessages(messages, function(chars)
+        fits = fits or BookToolRunner.wholeTextFitsModel(cfg or {}, messages)
+        return fits(TOOLS_CHARS + chars)
+    end)
     local own_messages = send_messages and #send_messages or 0
     send_messages = BookToolRunner.decorateSpoilerMessages(send_messages,
         liveSpoilerLine(cfg, ui),
@@ -1280,6 +1467,7 @@ function BookToolRunner.queryWith(query_fn, messages, cfg, callback, plugin, ui)
             messages = send_messages,
             config = send_cfg,
             settings = plugin and plugin.settings,
+            plugin = plugin,
             ui = ui,
             task = task,
             lines = all_messages - own_messages,
@@ -1391,6 +1579,7 @@ local function wholeReadableText(tools, features, fits)
         end_page = end_page,
         total_pages = scope.total_pages,
         reading_scope = scope.reading_scope,
+        place_withheld = scope.place_withheld,
     }
 end
 
@@ -1400,6 +1589,9 @@ local function wholeTextRangeLine(whole)
             whole.start_page, whole.end_page, whole.total_pages or whole.end_page)
     end
     if whole.reading_scope ~= "full" and whole.total_pages and whole.end_page < whole.total_pages then
+        if whole.place_withheld then
+            return "The text from its start up to the place the reader has reached; spoiler protection keeps the later pages out of reach, so say so if the question needs them."
+        end
         return string.format("Pages 1-%d of %d, up to the reader's current position; spoiler protection keeps the later pages out of reach, so say so if the question needs them.",
             whole.end_page, whole.total_pages)
     end
@@ -1410,10 +1602,75 @@ end
 -- providers that cache by prefix in small steps (OpenAI and DeepSeek, for two) still reuse
 -- the text read before. With the range first, the change began at the top and the whole
 -- text was billed again (B402).
+local WHOLE_TEXT_HEAD = "[The readable text, in full]"
 local function wholeTextBlock(whole)
-    return (whole.reading_scope == "part" and "[The part of the text the reader chose, in full]\n\n"
-        or "[The readable text, in full]\n\n") .. whole.text
+    return (whole.reading_scope == "part" and "[The part of the text the reader chose, in full]"
+        or WHOLE_TEXT_HEAD) .. "\n\n" .. whole.text
         .. "\n\n[End of the readable text] " .. wholeTextRangeLine(whole)
+end
+
+-- Where a chat's messages hold that block already, given at a lookup of an earlier message
+-- (MessageHistory.wireMessages puts it back), or nil
+local function wholeTextAt(messages)
+    local head = require("koassistant.prompts.templates").PASSAGES_HEAD .. "\n" .. WHOLE_TEXT_HEAD
+    for i, message in ipairs(messages or {}) do
+        if message.is_context and type(message.content) == "string"
+                and message.content:sub(1, #head) == head then
+            return i
+        end
+    end
+    return nil
+end
+
+-- About how long a tool's result is in a request
+local function resultChars(value)
+    if type(value) == "string" then return #value + 3 end
+    if type(value) ~= "table" then return 6 end
+    local n = 2
+    for key, item in pairs(value) do
+        n = n + (type(key) == "string" and #key + 3 or 0) + resultChars(item)
+    end
+    return n
+end
+
+--- The question about the text, for a search that is part of the answer: asked when the model
+--- first wants to look something up (run), or when an answer that has not asked yet is sent
+--- to the background. An Allow holds as at any other door: for this chat, for the book, as
+--- the reader picks. "Continue without" is for this message alone, so the next message that
+--- needs the text asks again.
+--- @param go function  go(true), go(false) = not for this message, go(nil) = cancelled
+function BookToolRunner.askForText(plugin, config, ui, go)
+    local Gates = require("koassistant.request.privacy_gates")
+    local features = config.features or {}
+    local provider = config.provider or config.default_provider
+    local path = ui and ui.document and ui.document.file
+    -- Answered on a copy: what the chat keeps of the answer is settled below. (A decline of
+    -- an earlier message is none of this one's.)
+    local asked = {}
+    for k, v in pairs(features) do asked[k] = v end
+    if type(features._data_once) == "table" then
+        local once = {}
+        for k, v in pairs(features._data_once) do once[k] = v end
+        once.kinds = {}
+        for kind, allowed in pairs(features._data_once.kinds or {}) do once.kinds[kind] = allowed end
+        if once.kinds.book_text == false then once.kinds.book_text = nil end
+        asked._data_once = once
+    end
+    require("koassistant.ui.data_access").withAccess(plugin, nil, {
+        features = asked, provider = provider, path = path, ui = ui,
+        kinds = { { kind = "book_text", required = false } },
+        action_name = _("Text Search"),
+        amounts = { book_text = _("the passages it looks up in this book") },
+        on_cancel = function() go(nil) end,
+    }, function()
+        local allowed = Gates.resolve("book_text", Gates.context(asked, provider,
+            { ds = ui and ui.doc_settings, path = path })) == "allow"
+        -- (More… may have changed a setting, whatever the answer was)
+        local kept = features._data_once
+        Gates.copyPrivacy(asked, features)
+        if not allowed then features._data_once = kept end
+        go(allowed)
+    end)
 end
 
 -- The same for a text that went in full, no lookups (summarizeToolCall's kind of line)
@@ -1508,8 +1765,11 @@ local function runToolCalls(tools, calls, opts)
     next_call()
 end
 
+-- The longest wait for a plan's limit in the middle of an answer (seconds)
+local PLAN_WAIT_SECONDS = 60
+
 -- A request that searches the text, from its first message to the answer.
--- params: { query_fn, messages, config, settings, ui, on_complete,
+-- params: { query_fn, messages, config, settings, plugin, ui, on_complete,
 --           task = an action's own search (gatherForAction, in_answer), or nil,
 --           lines = how many of the last messages are lines of ours (queryWith: the place,
 --           the answer's language), language_line = the text of the last one where it names
@@ -1532,7 +1792,8 @@ function BookToolRunner.run(params)
     -- An action's own request (gatherForAction, in_answer): its scope, and what to look up
     local task = params.task
     local reading_scope = task and task.scope or resolveReadingScope(config, params.ui)
-    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, task and task.part, task and task.place))
+    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, task and task.part,
+        task and task.place, provider))
     local trace = task and task.trace or {}  -- (what was read ahead for it stands first)
     local tool_outputs = {}
     local token_usage = nil
@@ -1542,11 +1803,21 @@ function BookToolRunner.run(params)
     local completed = false
     local answering_now = false  -- Answer now ended the lookups
     local in_two_steps = not BookToolRunner.oneConversation(config)
-    -- A text that fits goes with the question whole, and nothing is looked up. (For an
-    -- action gatherForAction has asked that.)
-    local whole_text = not task
-        and wholeReadableText(tools, features, wholeTextFitsModel(config, params.messages)) or nil
-    if whole_text then trace = { wholeTextTraceLine(whole_text) } end
+    -- Whether the text may be read for this message. nil = it is on Ask: the reader is asked
+    -- when the model first wants something from it (askForText), and until then nothing of it
+    -- goes out. In two steps it is allowed by now (shouldUse).
+    local may_read = BookToolRunner.consentState(config, params.ui) == "allow" or nil
+
+    -- A text no longer than the reader's size is given whole, and there is nothing to look up:
+    -- with the question where the search is a step of its own, else at the first lookup, from
+    -- where it stays in the chat. (For an action gatherForAction has asked that.)
+    local whole_text
+    local function giveWhole()
+        if task or not in_two_steps and wholeTextAt(params.messages) then return nil end
+        whole_text = wholeReadableText(tools, features, wholeTextFitsModel(config, params.messages))
+        if whole_text then trace = { wholeTextTraceLine(whole_text) } end
+        return whole_text
+    end
 
     -- What a request that looks things up is sent: the chat, and what there is to look up.
     -- It grows by each turn and its results, and by nothing else.
@@ -1554,18 +1825,25 @@ function BookToolRunner.run(params)
     local function startMessages()
         messages = copyMessages(params.messages)
         local language = params.language_line and table.remove(messages)
-        appendScopeMessage(messages, scopeForMessage(tools, params.ui, features),
+        appendScopeMessage(messages, scopeForMessage(tools, params.ui, features, not may_read),
             task and task.passage and ((task.run_up and LOOK_KNOWN or LOOK_ALONE) .. "\n"
                 .. (in_two_steps and PASSAGE_COLLECT or PASSAGE_LOOK)) or nil)
         if language then table.insert(messages, language) end
     end
-    if not whole_text then startMessages() end
+
+    -- How much was found, and whether the message with so much more is known not to fit: the
+    -- plan and the size of the model, as far as this session has learned them
+    local found_chars = 0
+    local function fits(more_chars)
+        return wholeTextFitsModel(config, params.messages)(more_chars)
+    end
 
     -- One conversation: what its requests share (StreamHandler:showStreamDialog lists it),
     -- the one that is out, and what the last turn looked up
     local lookups = {}
     local pending
     local just_found = {}
+    local brought = 0  -- requests that brought something
 
     -- Gather-phase status window (streamed sessions only): one dialog that ticks per
     -- lookup round; closed before phase 2, whose normal stream dialog takes its place.
@@ -1622,14 +1900,149 @@ function BookToolRunner.run(params)
             if type(provenance) ~= "table" then
                 provenance = provenance and { web_search = true } or {}
             end
+            -- (kept with the answer: the chat's later requests get it back. A text that goes
+            -- with every question is not)
+            local passages
+            if tool_calls > 0 then
+                passages = buildGatherBundle(tool_outputs, budget.bundle_chars)
+            elseif not in_two_steps then
+                passages = wholeTextBlock(whole_text)
+            end
             provenance.book_tools = { lookups = tool_calls, trace = trace,
-                whole_text = whole_text and true or nil,
-                -- (kept with the answer: the chat's later requests get it back)
-                passages = tool_calls > 0 and buildGatherBundle(tool_outputs, budget.bundle_chars) or nil }
+                whole_text = whole_text and true or nil, passages = passages }
         end
         if on_complete then
             on_complete(success, answer, err, reasoning, provenance)
         end
+    end
+
+    -- A request goes out. One that a sleep stopped, or that a sleep between two requests
+    -- held back, goes out when the run is woken.
+    local sent = 0
+    local function send(request)
+        pending = request
+        if lookups.asleep then return nil end
+        lookups.streamed = nil
+        sent = sent + 1
+        return request()
+    end
+
+    -- Between two requests of a run that has left its window: no window's controls reach it,
+    -- so the list's Stop and a sleep do
+    local function holdAway()
+        offer:attach({
+            stop = function() lookups.stopped(false, nil, _("Request cancelled by user.")) end,
+            sleep = function()
+                lookups.asleep = true
+                return true
+            end,
+        })
+    end
+
+    -- A plan's limit for a minute, met in the middle of an answer: what was looked up would be
+    -- lost, and the same question would meet it again. Waited for once, where the provider says
+    -- how long; then the same request goes out.
+    -- @return boolean  whether it is waited for
+    local waited = false
+    local function waitForPlan(err, request)
+        if waited or brought == 0 or ModelConstraints.isBillingWall(err)
+                or not ModelConstraints.isRateLimitError(err) then
+            return false
+        end
+        local seconds = require("koassistant.request.rate_limits").retryAfter(err, provider,
+            ModelConstraints.dispatchModel(config))
+        if not seconds or seconds > PLAN_WAIT_SECONDS then return false end
+        waited = true
+        seconds = math.ceil(seconds) + 1
+        local UIManager = require("ui/uimanager")
+        local box
+        if offer and offer:away() then
+            holdAway()
+        else
+            box = require("koassistant.ui.waiting").message{
+                text = T(_("Your plan's limit for one minute is reached.\nThe answer goes on in %1 s.\nTap to stop."), seconds),
+                corner = features._minimal_popup_eligible == true or features._corner_notice == true,
+                dismissable = true,
+                dismiss_callback = function()
+                    box = nil
+                    finish(false, nil, _("Request cancelled by user."))
+                end,
+            }
+            UIManager:show(box)
+        end
+        local at = sent
+        UIManager:scheduleIn(seconds, function()
+            if box then
+                box.dismiss_callback = nil  -- fires on any close, programmatic included
+                UIManager:close(box)
+            end
+            -- (a run woken from a sleep has asked again by itself)
+            if not completed and sent == at then send(request) end
+        end)
+        return true
+    end
+
+    -- The message as any other, with no search in it: a model that takes no tools, a text that
+    -- may not be read where the search is a step of its own.
+    -- @param answered function|nil  called when an answer came
+    local function answerWithout(answered)
+        closeStatus()
+        if offer then offer.resend, offer.ask_first = function() return answerWithout(answered) end, nil end
+        return query_fn(copyMessages(params.messages), config, function(success, answer, err, reasoning, web_search_used, usage)
+            if completed then return end
+            token_usage = mergeUsage(token_usage, usage)
+            if success and answered then answered() end
+            finish(success, answer, err, reasoning, web_search_used)
+        end, params.settings)
+    end
+
+    -- The first request was refused because the model takes no tools: kept for this exact model
+    -- (the search is not offered on it from then on), said in a line, and the message is
+    -- answered as any other. Refused for no reason that was named: asked once without the
+    -- tools, and only an answer shows that they were it. An action that was to look things up
+    -- shows the refusal.
+    -- @return boolean  whether it goes on
+    local function withoutTools(err)
+        local model = ModelConstraints.dispatchModel(config)
+        local named = ModelConstraints.toolsRefusal(err, provider, model)
+        if task or not (named or ModelConstraints.mayBeTheTools(err, provider, model)) then return false end
+        local function tell(text)
+            if offer and offer:away() then return end
+            require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = text, timeout = 3 })
+        end
+        if named then
+            tell(_("This model can't search the text, so it answers without."))
+            answerWithout()
+        else
+            answerWithout(function()
+                refused_with_tools[modelKey(config)] = BookToolRunner._now()
+                tell(_("The search was refused, so this answer is without it."))
+            end)
+        end
+        return true
+    end
+
+    -- What the turns before an answer said, thought and found on the web is part of it. A
+    -- stream's window puts them together itself; for answers that come whole it is done here.
+    local function keepTurn(turn, web)
+        if lookups.streamed then return end
+        local words, thought = ToolWire.wordsOf(turn)
+        local inline
+        words, inline = ResponseParser.extractThinkTags(words)
+        thought = thought or inline
+        local kept = ResponseParser.wordsBeforeSearch(words or "", ResponseParser.TEXT_SEARCH_MARKER)
+        lookups.said = (lookups.said or "") .. kept
+        if thought then lookups.thought = (lookups.thought and lookups.thought .. "\n\n" or "") .. thought end
+        lookups.web = ResponseParser.joinWeb(lookups.web, web)
+    end
+    local function withTurns(answer, reasoning, web)
+        if lookups.streamed then return answer, reasoning, web end
+        if type(answer) == "string" then answer = (lookups.said or "") .. answer end
+        -- (a table says that reasoning was asked for and is not shown)
+        if lookups.thought and type(reasoning) ~= "table" then
+            reasoning = lookups.thought .. (reasoning and "\n\n" .. reasoning or "")
+        end
+        return answer, reasoning, ResponseParser.joinWeb(lookups.web, web)
     end
 
     -- Gather phase 2: a NORMAL request (streaming and web search per the user's settings)
@@ -1645,7 +2058,12 @@ function BookToolRunner.run(params)
             base_config, base_messages = require("koassistant.request.answer_now").request(config, params.messages)
         end
         local gen_messages = copyMessages(base_messages)
-        local bundle = buildGatherBundle(tool_outputs, budget.bundle_chars)
+        -- (a text given whole at an earlier message is not sent twice)
+        if whole_text and wholeTextAt(gen_messages) then table.remove(gen_messages, wholeTextAt(gen_messages)) end
+        -- What was found, cut to what fits where that is known to be less
+        local room = budget.bundle_chars
+        while room > 2000 and not fits(math.min(room, found_chars)) do room = math.floor(room / 2) end
+        local bundle = buildGatherBundle(tool_outputs, room)
         local context_text
         local limits = lookupLimitsBlock(tool_outputs)
         if whole_text then
@@ -1676,10 +2094,10 @@ function BookToolRunner.run(params)
             -- the first). Phase 2 is a normal request that knows nothing about the tools, so
             -- an answer about the book's content would read as if the text were checked.
             -- Say what was within reach and ask for the disclosure only when it applies.
-            local scope = tools:getScope()
+            local scope = scopeForMessage(tools, params.ui, features, true)
             local range = ""
             if scope.reading_scope ~= "full" and scope.end_page and scope.total_pages
-                and scope.end_page < scope.total_pages then
+                and scope.end_page < scope.total_pages and not scope.place_withheld then
                 range = string.format(" Only pages 1-%d of %d were within reach (the reader's current position; spoiler protection).",
                     scope.end_page, scope.total_pages)
             end
@@ -1713,20 +2131,35 @@ function BookToolRunner.run(params)
         end
         local gen_config = ConfigHelper:deepCopy(base_config)
         gen_config.tools = nil
-        -- (one conversation whose model was told to answer and asked for more)
-        if lookups.window then gen_config._lookups = function() return lookups end end
+        -- (one conversation whose model was told to answer and asked for more, or whose next
+        -- request would not fit: what it said before it looked something up stays)
+        local goes_on = not in_two_steps and not answering_now
+        if goes_on then gen_config._lookups = function() return lookups end end
         -- An answer waited for in the background and stopped by a sleep is
         -- asked for again with what was found: no second search (B930)
-        if offer then offer.resend = startGenerate end
-        return query_fn(gen_messages, gen_config, function(success, answer, err, reasoning, web_search_used, usage)
-            if completed then return end
-            token_usage = mergeUsage(token_usage, usage)
-            -- The "Searched the book — N lookups" trust signal is no longer appended to
-            -- the answer text: finish() folds the lookups into the provenance slot and
-            -- the chat view renders it as a per-message indicator (keeps saved answers
-            -- and exports clean).
-            finish(success, answer, err, reasoning, web_search_used)
-        end, params.settings)
+        if offer then
+            offer.ask_first = nil  -- nothing more is read
+            offer.resend = function()
+                lookups.asleep = nil
+                return startGenerate()
+            end
+        end
+        local function request()
+            return query_fn(gen_messages, gen_config, function(success, answer, err, reasoning, web_search_used, usage)
+                if completed then return end
+                token_usage = mergeUsage(token_usage, usage)
+                if not success and waitForPlan(err, request) then return end
+                if success and goes_on then
+                    answer, reasoning, web_search_used = withTurns(answer, reasoning, web_search_used)
+                end
+                -- The "Searched the book — N lookups" trust signal is no longer appended to
+                -- the answer text: finish() folds the lookups into the provenance slot and
+                -- the chat view renders it as a per-message indicator (keeps saved answers
+                -- and exports clean).
+                finish(success, answer, err, reasoning, web_search_used)
+            end, params.settings)
+        end
+        return send(request)
     end
 
     local step_gather
@@ -1763,9 +2196,11 @@ function BookToolRunner.run(params)
             -- run nor start another round.
             if BookToolRunner._skip_gather then return end
             if not success then
+                if tool_turns == 0 and withoutTools(err) then return end
                 finish(false, nil, err, reasoning, web_search_used)
                 return
             end
+            brought = brought + 1
 
             if type(answer) ~= "table" or answer._tool_calls ~= true then
                 -- The model answered as prose instead of gathering (provider ignored the
@@ -1790,6 +2225,7 @@ function BookToolRunner.run(params)
                 on_call = function() tool_calls = tool_calls + 1 end,
                 on_result = function(call, result)
                     table.insert(trace, summarizeToolCall(call, result))
+                    found_chars = found_chars + resultChars(result)
                     updateStatus()
                 end,
                 on_wait = function(seconds)
@@ -1835,8 +2271,10 @@ function BookToolRunner.run(params)
         end, params.settings)
     end
 
-    -- The two steps
+    -- The two steps. A text that fits goes with the question whole, and nothing is looked up
     local function startGather()
+        if giveWhole() then return startGenerate() end
+        startMessages()
         -- Status window only for streamed sessions; with streaming off, the per-round
         -- loading InfoMessages (and phase 2's own) remain the UI, exactly as interactive.
         if features.enable_streaming ~= false then
@@ -1906,59 +2344,87 @@ function BookToolRunner.run(params)
         return startGenerate()
     end
 
-    -- A request goes out. One that a sleep stopped, or that a sleep between two requests
-    -- held back, goes out when the run is woken.
-    local function send(request)
-        pending = request
-        if lookups.asleep then return nil end
-        lookups.streamed = nil
-        return request()
+    -- The reader's answer on the text, asked for once however many wait for it: a lookup, and
+    -- the Background button (whose Cancel is no answer for the lookup, which then asks itself)
+    local asking
+    local function askForText(go)
+        if asking then
+            table.insert(asking, go)
+            return
+        end
+        asking = { go }
+        BookToolRunner.askForText(params.plugin, config, params.ui, function(answer)
+            local waiting = asking
+            asking = nil
+            if completed then return end
+            may_read = answer
+            if offer and answer ~= nil then offer.ask_first = nil end
+            for i, told in ipairs(waiting) do
+                if answer == nil and i > 1 then askForText(told) else told(answer) end
+            end
+        end)
     end
 
-    -- What the turns before an answer said, thought and found on the web is part of it. A
-    -- stream's window puts them together itself; for answers that come whole it is done here.
-    local function keepTurn(turn, web)
-        if lookups.streamed then return end
-        local words, thought = ToolWire.wordsOf(turn)
-        local inline
-        words, inline = ResponseParser.extractThinkTags(words)
-        thought = thought or inline
-        local kept = ResponseParser.wordsBeforeSearch(words or "", ResponseParser.TEXT_SEARCH_MARKER)
-        lookups.said = (lookups.said or "") .. kept
-        if thought then lookups.thought = (lookups.thought and lookups.thought .. "\n\n" or "") .. thought end
-        lookups.web = ResponseParser.joinWeb(lookups.web, web)
+    local ask
+
+    -- The last request: this too only appends (the system text stays the earlier requests', see
+    -- buildToolConfig), so the thinking blocks the history replays stay valid.
+    local function askFinal(instructions)
+        table.insert(messages, {
+            role = "user",
+            content = instructions .. (params.language_line and "\n" .. params.language_line or ""),
+        })
+        return ask("final")
     end
-    local function withTurns(answer, reasoning, web)
-        if lookups.streamed then return answer, reasoning, web end
-        if type(answer) == "string" then answer = (lookups.said or "") .. answer end
-        -- (a table says that reasoning was asked for and is not shown)
-        if lookups.thought and type(reasoning) ~= "table" then
-            reasoning = lookups.thought .. (reasoning and "\n\n" .. reasoning or "")
+    local function finalInstructions()
+        return FINAL_INSTRUCTIONS .. (reading_scope ~= "full" and FINAL_NOTE_CURRENT or "")
+    end
+
+    -- A turn whose calls are answered with no lookup (strict providers want a result for each)
+    local function answerCalls(turn, resultOf)
+        local executed = {}
+        for i, call in ipairs(turn.calls) do
+            executed[i] = { call = call, result = resultOf(i) }
         end
-        return answer, reasoning, ResponseParser.joinWeb(lookups.web, web)
+        ToolWire.appendToolTurn(provider, messages, turn.raw_assistant_turn, executed)
     end
 
     local step
 
     -- What a turn asked for, looked up; then the next request
-    local function lookUp(turn)
+    local lookUp
+    lookUp = function(turn)
         local calls = turn.calls or {}
         if #calls == 0 then
             return finish(false, nil, _("The model sent an empty search request"))
         end
-        tool_turns = tool_turns + 1
-        just_found = {}
         local away = offer ~= nil and offer:away()
-        if away and not lookups.window then
-            -- (no window whose controls reach the run: the list's Stop and a sleep do)
-            offer:attach({
-                stop = function() lookups.stopped(false, nil, _("Request cancelled by user.")) end,
-                sleep = function()
-                    lookups.asleep = true
-                    return true
-                end,
-            })
+        if may_read == nil and not away then
+            return askForText(function(answer)
+                if completed or answering_now then return end
+                if answer == nil then return finish(false, nil, _("Request cancelled by user.")) end
+                -- (the window under the question is drawn first)
+                require("ui/uimanager"):scheduleIn(0.1, function()
+                    if not (completed or answering_now) then lookUp(turn) end
+                end)
+            end)
         end
+        if not may_read then
+            answerCalls(turn, function() return { ok = false, error = NOT_ALLOWED } end)
+            return askFinal(NOT_ALLOWED_INSTRUCTIONS)
+        end
+        just_found = {}
+        if tool_turns == 0 and giveWhole() then
+            table.insert(just_found, trace[1])
+            if lookups.window then lookups.window.lookedUp(trace[1]) end
+            answerCalls(turn, function(i)
+                if i > 1 then return { ok = true, notes = { WHOLE_ELSEWHERE } } end
+                return { ok = true, text = whole_text.text, range = wholeTextRangeLine(whole_text), notes = { WHOLE_NOTE } }
+            end)
+            return askFinal(finalInstructions())
+        end
+        tool_turns = tool_turns + 1
+        if away and not lookups.window then holdAway() end
         -- Every call of the turn is carried out: each must get a result, or strict providers
         -- (Anthropic) refuse the next request (HTTP 400). The budget caps the turns that
         -- follow (step), so a turn may slightly overrun it.
@@ -1969,6 +2435,7 @@ function BookToolRunner.run(params)
             on_call = function() tool_calls = tool_calls + 1 end,
             on_result = function(call, result)
                 local line = summarizeToolCall(call, result)
+                found_chars = found_chars + resultChars(result)
                 table.insert(trace, line)
                 table.insert(just_found, line)
                 if lookups.window then lookups.window.lookedUp(line) end
@@ -1994,10 +2461,42 @@ function BookToolRunner.run(params)
         })
     end
 
+    -- What a request that was refused can still become. The first one: a search in two steps
+    -- (a provider that takes no streamed request with tools), or no search (withoutTools). A
+    -- later one: an answer from as much of what was found as fits, or the same request a little
+    -- later.
+    -- @return boolean  whether it goes on
+    local function goesOnAfter(request, err)
+        if Constants.isUserCancel(err) then return false end
+        if brought > 0 then
+            if not whole_text and not fits(TOOLS_CHARS + found_chars) then
+                startGenerate()
+                return true
+            end
+            return waitForPlan(err, request)
+        end
+        if not (lookups.streamed and refusesStreamedTools(err)) then return withoutTools(err) end
+        refused_streamed_tools[modelKey(config)] = true
+        -- (a run that has left its window ends: the two steps wait in one)
+        if offer and offer:away() then return false end
+        in_two_steps = true
+        if may_read then
+            startGather()
+        else
+            askForText(function(answer)
+                if answer == nil then return finish(false, nil, _("Request cancelled by user.")) end
+                if answer then return startGather() end
+                return answerWithout()
+            end)
+        end
+        return true
+    end
+
     -- One request of the conversation ("tools" or "final": buildToolConfig), and what
     -- becomes of what it brings
-    local function ask(mode)
-        return send(function()
+    ask = function(mode)
+        local request
+        request = function()
             local round_config = buildToolConfig(config, mode, reading_scope)
             round_config._lookups = function() return lookups end
             -- (what a waiting box says while an answer comes whole: what was just looked up)
@@ -2010,17 +2509,10 @@ function BookToolRunner.run(params)
                 pending = nil
                 token_usage = mergeUsage(token_usage, usage)
                 if not success then
-                    if lookups.streamed and tool_turns == 0 and refusesStreamedTools(err) then
-                        refused_streamed_tools[modelKey(config)] = true
-                        -- (a run that has left its window ends: the two steps wait in one)
-                        if not (offer and offer:away()) then
-                            in_two_steps = true
-                            startMessages()
-                            return startGather()
-                        end
-                    end
+                    if goesOnAfter(request, err) then return end
                     return finish(false, nil, err, reasoning, web_search_used)
                 end
+                brought = brought + 1
                 if type(answer) == "table" and answer._tool_calls == true then
                     keepTurn(answer.raw_assistant_turn, web_search_used)
                     -- Told to answer from what it has, and it asks for more: the answer is
@@ -2031,31 +2523,34 @@ function BookToolRunner.run(params)
                 answer, reasoning, web_search_used = withTurns(answer, reasoning, web_search_used)
                 return finish(true, answer, nil, reasoning, web_search_used)
             end, params.settings)
-        end)
+        end
+        return send(request)
     end
 
     step = function()
         if completed then return nil end
+        -- (known not to fit: asked for with as much of what was found as does)
+        if found_chars > 0 and not fits(TOOLS_CHARS + found_chars) then return startGenerate() end
         if tool_turns < budget.turns and tool_calls < budget.calls then return ask("tools") end
-        -- The lookups are used up. This too only appends (the system text stays the earlier
-        -- requests', see buildToolConfig), so the thinking blocks the history replays stay valid.
-        table.insert(messages, {
-            role = "user",
-            content = FINAL_INSTRUCTIONS .. (reading_scope ~= "full" and FINAL_NOTE_CURRENT or "")
-                .. (params.language_line and "\n" .. params.language_line or ""),
-        })
-        return ask("final")
+        return askFinal(finalInstructions())  -- the lookups are used up
     end
 
-    -- The readable text fits: one request with the text in it, and nothing to look up
-    if whole_text then return startGenerate() end
     if in_two_steps then return startGather() end
     if offer then
         offer.resend = function()
             lookups.asleep = nil
             if pending then return send(pending) end
         end
+        -- Nobody is there to ask once the run has left its window: asked as it leaves
+        if may_read == nil then
+            offer.ask_first = function(leave)
+                askForText(function(answer)
+                    if answer ~= nil then leave() end
+                end)
+            end
+        end
     end
+    startMessages()
     return step()
 end
 
@@ -2136,7 +2631,7 @@ function BookToolRunner.gatherForAction(params)
     -- posture-resolved clamp.
     local reading_scope, part = takeScope(config, params.ui)
     local place = placeWithin(part, features, params.ui)
-    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part, place))
+    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part, place, provider))
     local budget = budgetFor(features)
     local messages
     local trace = {}

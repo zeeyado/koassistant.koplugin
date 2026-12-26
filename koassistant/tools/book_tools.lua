@@ -514,6 +514,8 @@ function BookTools:new(ui, settings)
     -- a section to the reader's place. settings.read_starts_at and settings.read_ends_at = the
     -- headings it stands between (ScopeResolver.section), settings.read_place = the reader's
     -- page for a run that keeps to it (extract, partEnd).
+    -- settings.place_withheld: the reader does not share their place (Reading position on
+    -- Never). What can be read still ends there; no page of ours says where that is.
     instance.reading_scope = instance.settings.reading_scope or "current"
     instance.extractor = ContextExtractor:new(ui, instance.settings)
     instance.sentence_cache = {}   -- page -> sentences (split once, reused by every query)
@@ -595,6 +597,12 @@ function BookTools:getReadFloor()
     return clamp(floor, 1, math.max(1, self:getReadCeiling() or 1))
 end
 
+--- Whether what can be read ends at the reader's place and they do not share it
+--- (settings.place_withheld): no result names the page it ends on.
+function BookTools:hidesEnd()
+    return self.settings.place_withheld == true and self.reading_scope == "current"
+end
+
 --- Note for every result while the readable range hides part of the book.
 function BookTools:readableRangeNote()
     local total = self:getTotalPages()
@@ -607,6 +615,11 @@ function BookTools:readableRangeNote()
             floor, ceiling, total)
     end
     if self.reading_scope ~= "full" and ceiling < total then
+        if self:hidesEnd() then
+            return "This call covers the text up to the place the reader has reached. The later pages are "
+                .. "out of reach while spoiler protection is on: a missing hit is not evidence that the text "
+                .. "lacks it, so say so instead of answering from memory."
+        end
         return string.format("This call covers pages 1-%d of %d only (the reader's current position). "
             .. "The %d later pages are out of reach while spoiler protection is on: a missing hit is not "
             .. "evidence that the text lacks it, so say so instead of answering from memory.",
@@ -912,7 +925,8 @@ function BookTools:pageChars()
     return per_page > 0 and per_page or nil
 end
 
-function BookTools:getScope()
+--- @param opts table|nil { no_outline = without the contents, which are words of the text }
+function BookTools:getScope(opts)
     local total_pages = self:getTotalPages()
     local current_page = self:getCurrentPage() or total_pages
     return {
@@ -921,7 +935,8 @@ function BookTools:getScope()
         end_page = self:getReadCeiling(),
         total_pages = total_pages,
         reading_scope = self.reading_scope,
-        outline = self:getOutline(),
+        place_withheld = self.settings.place_withheld,
+        outline = not (opts and opts.no_outline) and self:getOutline() or nil,
     }
 end
 
@@ -1475,7 +1490,7 @@ function BookTools:searchBook(args)
 
     local result = {
         ok = true,
-        scope = { start_page = first_page, end_page = last_page },
+        scope = { start_page = first_page, end_page = not self:hidesEnd() and last_page or nil },
         query_count = #queries,
         total_hits = total_hits,
         result_format = "Per-query blocks in queries[]. Hit IDs are namespaced like q1:p42:3. Pass multiple search terms via queries=[...] to batch lookups; use read_around with hit_ids or pages for surrounding context.",
@@ -1550,8 +1565,10 @@ function BookTools:resolveReadTarget(args)
         addNote(result, string.format("Page %d is outside the part the reader chose (pages %d-%d); pages %d-%d were read instead.",
             requested_page, floor, current_page, start_page, end_page))
     elseif requested_page > current_page then
-        addNote(result, string.format("Page %d is past the readable range (the reader is at page %d of %d); pages %d-%d were read instead.",
-            requested_page, current_page, self:getTotalPages(), start_page, end_page))
+        local at = self:hidesEnd() and ""
+            or string.format(" (the reader is at page %d of %d)", current_page, self:getTotalPages())
+        addNote(result, string.format("Page %d is past the readable range%s; pages %d-%d were read instead.",
+            requested_page, at, start_page, end_page))
     end
     if was_cut then
         addNote(result, string.format("The passage was cut to %d characters; ask for fewer pages or a narrower target for the rest.", MAX_READ_CHARS))
@@ -1809,6 +1826,9 @@ function BookTools:getOutline()
         for i = 1, OUTLINE_MAX_ENTRIES do cut[i] = shown[i] end
         shown = cut
     end
+    for _idx, item in ipairs(self:hidesEnd() and shown or {}) do
+        if item.continues_past_position then item.end_page = nil end
+    end
     return {
         has_toc = true,
         entries = shown,
@@ -1890,6 +1910,7 @@ function BookTools:toc(args)
         end
     end
 
+    local withheld = self:hidesEnd()
     local entries = {}
     for i = 1, math.min(#candidates, max_entries) do
         local item = candidates[i]
@@ -1901,7 +1922,8 @@ function BookTools:toc(args)
             title = item.title,
             depth = item.depth,
             start_page = item.start_page,
-            end_page = item.end_page,
+            -- (nil: the entry the reader is in the middle of, their place not shared)
+            end_page = not (withheld and item.continues_past_position) and item.end_page or nil,
             snippet = snippet,
             path = item.path,
             continues_past_position = item.continues_past_position,
@@ -1911,7 +1933,7 @@ function BookTools:toc(args)
 
     local result = {
         ok = true,
-        scope = { start_page = info.first_page, end_page = current_page },
+        scope = { start_page = info.first_page, end_page = not withheld and current_page or nil },
         entry_count = #entries,
         total_entries = #eligible,
         truncated = #eligible > #entries,
@@ -1919,7 +1941,8 @@ function BookTools:toc(args)
         entries = entries,
     }
     if not info.has_toc then
-        addNote(result, string.format("This text has no table of contents; pages %d-%d are readable.", info.first_page, current_page))
+        addNote(result, withheld and "This text has no table of contents."
+            or string.format("This text has no table of contents; pages %d-%d are readable.", info.first_page, current_page))
     elseif #eligible == 0 and (title_filter or max_depth) then
         addNote(result, "No entries match the given title_contains / max_depth filters within the readable range.")
     end
@@ -1934,8 +1957,8 @@ function BookTools:toc(args)
             #entries, #candidates, MAX_TOC_ENTRIES))
     end
     if info.past_position > 0 and self.reading_scope ~= "full" then
-        addNote(result, string.format("%d entries start after the reader's current position (page %d of %d) and were not listed; spoiler protection keeps them out of reach, so say so rather than guessing the later structure.",
-            info.past_position, current_page, total_pages))
+        addNote(result, string.format("%d entries start after the reader's current position%s and were not listed; spoiler protection keeps them out of reach, so say so rather than guessing the later structure.",
+            info.past_position, withheld and "" or string.format(" (page %d of %d)", current_page, total_pages)))
     end
     if info.outside > 0 then
         addNote(result, string.format("%d entries stand outside the part the reader chose for this task (pages %d-%d of %d) and were not listed.",

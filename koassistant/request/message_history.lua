@@ -17,10 +17,12 @@ MessageHistory.ROLES = {
 -- the chat get it back (wireMessages), so that "say that again, shorter" needs no new search.
 -- In memory alone, and never a field of the message: a message is saved with its chat as it
 -- is, and this is the text of the book. A chat read back from the history looks up again.
+-- { text, whole = it is all there is to read (a short text, handed over at the first lookup) }
 local looked_up = setmetatable({}, { __mode = "k" })
 
 -- What goes back in one request, the newest answers' first (bytes; a search's own bundle is
--- capped in book_tool_runner.lua)
+-- capped in book_tool_runner.lua). A text given whole is not counted: it stands once in a
+-- chat, and the questions after it are asked about it.
 MessageHistory.PASSAGES_BUDGET = 64000
 
 -- Debug truncation settings for chat view (smaller than terminal for readability)
@@ -209,7 +211,8 @@ function MessageHistory:addAssistantMessage(content, model, reasoning, debug_inf
     -- Store response provenance. The 5th arg is either the legacy boolean (web search
     -- used, no details) or a provenance table:
     --   { web_search = true|nil, sources = {{url,title},...}, queries = {...},
-    --     book_tools = { lookups = N, trace = {...}, passages = what was found, as text } }
+    --     book_tools = { lookups = N, trace = {...}, passages = what was found, as text,
+    --       whole_text = it is all of the readable text } }
     -- Detail fields persist with the chat and feed the "Show Sources" viewer.
     if type(web_search_used) == "table" then
         local prov = web_search_used
@@ -229,7 +232,9 @@ function MessageHistory:addAssistantMessage(content, model, reasoning, debug_inf
                 message.book_tools_trace = prov.book_tools.trace
             end
             local passages = prov.book_tools.passages
-            if type(passages) == "string" and passages ~= "" then looked_up[message] = passages end
+            if type(passages) == "string" and passages ~= "" then
+                looked_up[message] = { text = passages, whole = prov.book_tools.whole_text == true }
+            end
         end
     elseif web_search_used then
         message.web_search_used = true
@@ -304,15 +309,17 @@ local function withoutShownCopy(messages)
 end
 
 -- What was looked up for the answers so far, each in front of its answer
-local function withPassages(messages)
-    local room, kept = MessageHistory.PASSAGES_BUDGET, nil
+local function withPassages(messages, fits)
+    local room, held, kept = MessageHistory.PASSAGES_BUDGET, 0, nil
     for i = #messages, 1, -1 do
-        local passages = looked_up[messages[i]]
-        if passages then
-            room = room - #passages
-            if room < 0 then break end
-            kept = kept or {}
-            kept[i] = passages
+        local found = looked_up[messages[i]]
+        if found then
+            if not found.whole then room = room - #found.text end
+            if (found.whole or room >= 0) and (not fits or fits(held + #found.text)) then
+                held = held + #found.text
+                kept = kept or {}
+                kept[i] = found.text
+            end
         end
     end
     if not kept then return messages end
@@ -330,9 +337,10 @@ end
 --- The messages a request sends: the stored ones without the shown copy of the first
 --- question, and with what was looked up in the text for the answers so far. The stored ones
 --- are left as they are; the given table comes back when there is nothing to do.
-function MessageHistory.wireMessages(messages)
+--- @param fits function|nil fits(chars): whether the request takes so much of it
+function MessageHistory.wireMessages(messages, fits)
     if type(messages) ~= "table" then return messages end
-    return withPassages(withoutShownCopy(messages))
+    return withPassages(withoutShownCopy(messages), fits)
 end
 
 --- An answer to be sent without what was looked up for it: a copy that has none. For a chat

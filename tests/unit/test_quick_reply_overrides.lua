@@ -123,13 +123,46 @@ TestRunner:test("what was off when the chat began stays off", function()
     TestRunner:eq(f._tools_active, false, "text")
 end)
 
-TestRunner:test("an action's chat gets the web back, never a text search", function()
-    local cfg, f = begun(nil, { id = "explain", text = "Explain", prompt = "x", accept_quick_answer = true })
+TestRunner:test("an action's chat gets the web and the text search back for its replies, never for its own request", function()
+    local explain = { id = "explain", text = "Explain", prompt = "x", accept_quick_answer = true }
+    local cfg, f = begun(nil, explain)
     TestRunner:eq(cfg.enable_web_search, false, "the run: no web")
+    TestRunner:eq(f._no_search_yet, true, "and it keeps to its own source")
     f._session_quick_answer = false
     Dialogs.applyQuickReplyOverrides(cfg, nil)
     TestRunner:eq(cfg.enable_web_search, true, "its replies, Quick off")
-    TestRunner:eq(f._tools_active, false)
+    TestRunner:eq(f._tools_active, true, "as the Text button of its window was tapped")
+    -- a run that no window started, or whose window's Text button was not tapped
+    cfg, f = begun(nil, explain)
+    f._tools_active = nil
+    f._before_quick = nil
+    Dialogs._buildUnifiedRequestConfig(cfg, nil, explain, nil)
+    TestRunner:eq(f._no_search_yet, true)
+    TestRunner:eq(f._tools_active, nil, "nothing of its own: the replies follow the settings")
+end)
+
+TestRunner:test("a chat that follows the settings for Text follows them again once Quick is off", function()
+    local QuickPreset = require("koassistant.request.quick_preset")
+    -- (what the button of a window that was never tapped hands on: nothing)
+    local f = { _quick_answer_active = true, _session_quick_answer = true, _web_search_active = true }
+    local cfg = makeConfig(f)
+    Dialogs._buildUnifiedRequestConfig(cfg, nil, nil, nil)
+    f = cfg.features
+    TestRunner:eq(f._tools_active, false, "with Quick on: off")
+    TestRunner:eq(select(2, QuickPreset.own(cfg)), nil, "its own: none")
+    TestRunner:eq(QuickPreset.saved("tools", cfg), nil, "and none is saved with the chat")
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(f._tools_active, false, "a reply with Quick still on")
+    f._session_quick_answer = false
+    Dialogs.applyQuickReplyOverrides(cfg, nil)
+    TestRunner:eq(f._tools_active, nil, "Quick off: it follows the settings")
+    -- turned off before any reply, and a value given to it on the way
+    cfg = makeConfig({ _quick_answer_active = true, _session_quick_answer = true })
+    Dialogs._buildUnifiedRequestConfig(cfg, nil, nil, nil)
+    QuickPreset.setOwn(cfg, "tools", true)
+    TestRunner:eq(select(2, QuickPreset.own(cfg)), true)
+    QuickPreset.setOwn(cfg, "tools", nil)
+    TestRunner:eq(select(2, QuickPreset.own(cfg)), nil, "told to follow again")
 end)
 
 TestRunner:test("the record is one chat's: the next bake starts without it", function()

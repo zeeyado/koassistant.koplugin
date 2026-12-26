@@ -753,24 +753,27 @@ local function toolsValueOn(v)
     return nil
 end
 
---- Effective Text Search default for a book: per-book override > global
--- `enable_book_tools` (default OFF since v0.21 — maintainer 2026-08-17, off
--- until retrieval quality matures; explicit values and legacy "auto" picks
--- keep resolving ON) > legacy `tools_posture` read-through for configs the
--- migration hasn't touched. Pure boolean: true = the Tools chip starts ON.
+--- Text Search as the reader's settings have it for a book: the book's own value (its
+-- group's or folder's with it) > `enable_book_tools` for all books > the old
+-- `tools_posture` in settings no migration has touched > what it ships as
+-- (Constants.TEXT_SEARCH_DEFAULT).
+-- Whether a chat with no On or Off of its own searches is BookToolRunner.defaultOn's
+-- to say, which reads both values: this one alone is what the settings show.
+-- @return boolean on
+-- @return boolean chosen  somebody picked it (false: it is what ships)
 function BookSettings.resolveBookTools(doc_settings, features)
     doc_settings = BookStore.wrap(doc_settings)
     local per_book = toolsValueOn(
         doc_settings and doc_settings:readSetting(BookSettings.KEY_TOOLS))
-    if per_book ~= nil then return per_book end
+    if per_book ~= nil then return per_book, true end
     if features then
         if features.enable_book_tools ~= nil then
-            return features.enable_book_tools ~= false
+            return features.enable_book_tools ~= false, true
         end
         local legacy = toolsValueOn(features.tools_posture)
-        if legacy ~= nil then return legacy end
+        if legacy ~= nil then return legacy, true end
     end
-    return false
+    return require("koassistant.core.constants").TEXT_SEARCH_DEFAULT, false
 end
 
 -- Per-book domain ("<domain id>" | "_none" = explicitly no domain | nil = follow global)
@@ -2973,7 +2976,7 @@ function BookSettings.textSearchSpec()
         -- Legacy per-book strings ("auto"/"manual"/"off") read as their binary
         -- equivalent; new writes store true/false/nil only
         read_book = function(ds) return toolsValueOn(ds:readSetting(BookSettings.KEY_TOOLS)) end,
-        global = function(f) return BookSettings.resolveBookTools(nil, f) end,
+        global = function(f) return (BookSettings.resolveBookTools(nil, f)) end,
         set_global = function(f, val)
             f.enable_book_tools = val
             f.tools_posture = nil
@@ -3297,9 +3300,13 @@ local CHAT_DEFAULTS = {
     },
     text = {
         show = "showToolsPosture",
-        on = function(ds, f) return BookSettings.resolveBookTools(ds, f) end,
+        on = function(ds, f) return (BookSettings.resolveBookTools(ds, f)) end,
         dials = function(ds, f)
             return {
+                -- (a chat with no On or Off of its own follows the setting, and reads it
+                -- on its copy)
+                enable_book_tools = f.enable_book_tools,
+                tools_posture = f.tools_posture,
                 tool_lookup_effort = BookSettings.resolveToolEffort(ds, f),
                 tool_whole_text = BookSettings.resolveToolWholeText(ds, f),
             }

@@ -1174,6 +1174,46 @@ TestRunner:test("whole-word hits outrank hits inside longer words", function()
     TestRunner:assertEqual(hy:searchBook({ query = "رائحة" }).queries[1].results[1].match_type, "phrase", "Arabic clitic prefix")
 end)
 
+TestRunner:test("a place the reader does not share: what can be read ends there, and no page says where", function()
+    local function toolsOf(withheld, toc)
+        local tools = makeToolsWithPages(DEMO_PAGES, 3, toc)
+        return BookTools:new(tools.ui, { enable_book_text_extraction = true, reading_scope = "current", place_withheld = withheld })
+    end
+    local function said(value)
+        if type(value) ~= "table" then return tostring(value) end
+        local parts = {}
+        for key, part in pairs(value) do parts[#parts + 1] = tostring(key) .. "=" .. said(part) end
+        return table.concat(parts, " ")
+    end
+    for _idx, toc in ipairs({ false, {} }) do
+        local shared, kept = toolsOf(nil, toc or nil), toolsOf(true, toc or nil)
+        for _i, call in ipairs({
+            { "search_text", { queries = { "spoiler" } } },
+            { "read_around", { pages = { 4 } } },
+            { "toc", {} },
+        }) do
+            local told, held = said(shared:execute(call[1], call[2])), said(kept:execute(call[1], call[2]))
+            TestRunner:assertTrue(told:find("end_page=3", 1, true) ~= nil, call[1] .. ": " .. told)
+            TestRunner:assertEqual(held:find("of 4", 1, true), nil, call[1] .. ": " .. held)
+            -- (the pages of what was read are said: the answer names them)
+            if call[1] ~= "read_around" then
+                TestRunner:assertEqual(held:find("end_page=3", 1, true), nil, call[1] .. ": " .. held)
+            end
+            TestRunner:assertEqual(held:find("beyond the current page", 1, true), nil, "and nothing after it")
+        end
+        TestRunner:assertEqual(kept:getScope().place_withheld, true)
+    end
+    local entries = toolsOf(true):getScope().outline.entries
+    TestRunner:assertEqual(entries[1].end_page, 2, "a chapter that is behind the reader")
+    TestRunner:assertEqual(entries[2].end_page, nil, "the one they are in")
+    local whole = BookTools:new(makeTools().ui, { enable_book_text_extraction = true, reading_scope = "full", place_withheld = true })
+    TestRunner:assertEqual(whole:execute("search_text", { queries = { "rabbit" } }).scope.end_page, 4,
+        "all of it: its end is the text's own")
+    TestRunner:assertEqual(whole:getScope().place_withheld, true, "and their page is not said either")
+    TestRunner:assertTrue(makeTools():getScope().outline ~= nil)
+    TestRunner:assertEqual(makeTools():getScope({ no_outline = true }).outline, nil, "without the contents: its words stay out")
+end)
+
 TestRunner:test("getBookLanguage reads metadata then typography; getScope carries a contents outline", function()
     local tools = makeToolsWithPages(DEMO_PAGES, 2, BIG_TOC)  -- reader at page 2 of 4, protected
     tools.ui.doc_props = { language = "de" }

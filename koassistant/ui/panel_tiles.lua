@@ -550,7 +550,7 @@ local SETTINGS = {
         value = function(ctx)
             local ds, provider, model = bookOf(ctx), target(ctx)
             local BS = BookSettings()
-            local label = onOff(BS.resolveBookTools(ds, ctx.features))
+            local label = onOff((BS.resolveBookTools(ds, ctx.features)))
             if ds and ds:readSetting(BS.KEY_TOOLS) ~= nil then label = forBook(label) end
             -- (both halves of BookToolRunner.shouldUse: what the model can do, and
             -- whether its provider has an adapter)

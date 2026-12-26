@@ -40,7 +40,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 
 | Setting | Choices | Notes |
 |---|---|---|
-| **Text search** | Follow global / On / Off | whether the AI can search this book's text ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)); the Text chip starts out as this says |
+| **Text search** | Follow global / On / Off | whether the AI can search this book's text ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)); a chat follows it until you tap its Text chip |
 | **Text search depth** | Follow global / Quick / Standard / Thorough | how much the AI may look up in this book for one question |
 | **Read short texts whole** | Follow global / Off / Small / Medium / Large | how long this book's readable text may be and still go to the AI in one piece instead of being searched (16,000 / 64,000 / 128,000 characters) |
 | **Web search** | Follow global / On / Off | the per-book web search default, under the chat's Web chip; an action tapped straight from a menu follows it too |

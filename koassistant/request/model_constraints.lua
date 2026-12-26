@@ -2656,6 +2656,7 @@ function ModelConstraints.supportsCapability(provider, model, capability)
     if learned then
         if capability == "no_forced_tool_choice" and learned.forced_tool == false then return true end
         if capability == "no_sampling_params" and learned.temperature == false then return true end
+        if capability == "tools" and learned.tools == false then return false end
     end
 
     local stated = ModelConstraints.statedFacts(provider, model)
@@ -3418,6 +3419,67 @@ function ModelConstraints.pictureRefusal(err_text, provider, model)
         .. ". Pick another one in the model menu and try again: most current models read them.", true
 end
 
+-- How a refusal of tools reads: "No endpoints found that support tool use", "Function calling
+-- is not enabled for this model", "… does not support tools".
+local TOOL_WORDS = {
+    "tool use", "tool call", "tool-call", "tools", "function call", "function-call", "functions",
+}
+local TOOL_REFUSAL_WORDS = {
+    "not support", "n't support", "unsupported", "not enabled", "not available", "no endpoints found", "not capable",
+}
+-- A server started without what tools need names its own switch (vLLM, llama.cpp).
+local TOOL_SWITCHES = { "--enable-auto-tool-choice", "--tool-call-parser", "--jinja" }
+-- Tools refused beside something else the request carried, or for how one is written: nothing
+-- about the model.
+local NOT_THE_TOOLS_WORDS = {
+    "stream", "reason", "think", "effort", "web", "built-in", "builtin", "server-side", "combin",
+    "tool_choice", "tool choice", "schema", "propert", "json", "parameters",
+}
+
+--- Whether a provider's error says that the model takes no tools; kept then for this exact
+--- model, which is not offered Text Search from there on. Asked only of a request that carried
+--- tools and nothing they had been used for yet.
+--- @param err_text string|nil, provider string|nil, model string|nil
+--- @return boolean refused
+function ModelConstraints.toolsRefusal(err_text, provider, model)
+    if type(err_text) ~= "string" or err_text == "" then return false end
+    local head = err_text:match("^[^\n]*") or ""
+    local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("Error:?%s+(%d%d%d)")
+    local by_server = status == "500" or status == "501"
+    if status and not by_server and status ~= "400" and status ~= "404" and status ~= "422" then return false end
+    local l = refusalSentence(err_text, provider, model)
+    local refused = findAny(l, TOOL_SWITCHES)
+        or (not by_server or l:find("not support tools", 1, true) ~= nil)
+            and findAny(l, TOOL_WORDS) and findAny(l, TOOL_REFUSAL_WORDS) and not findAny(l, NOT_THE_TOOLS_WORDS)
+    if refused and type(provider) == "string" and type(model) == "string" and model ~= "" then
+        ModelOverrides.recordLearned(provider, model, { tools = false })
+    end
+    return refused
+end
+
+-- The refusals that can have the tools for their reason without a word of it: a server that
+-- cannot read them, a key that takes none (Google's free ones, at times: a 429 that names no
+-- limit), a plan they make the request too large for.
+local MAY_BE_TOOLS_STATUS = {
+    ["400"] = true, ["404"] = true, ["413"] = true, ["422"] = true, ["429"] = true, ["500"] = true, ["501"] = true,
+}
+
+--- Whether a message may have been refused for the tools it carried although its error does not
+--- say so (toolsRefusal): it is then worth asking once more without them. Not where the error
+--- says what it is about: the key, the account, a server that is busy, a limit and when it ends.
+--- Teaches nothing. Asked only of a message's first request.
+--- @param err_text string|nil, provider string|nil, model string|nil
+--- @return boolean
+function ModelConstraints.mayBeTheTools(err_text, provider, model)
+    if type(err_text) ~= "string" or err_text == "" then return false end
+    local head = err_text:match("^[^\n]*") or ""
+    local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("Error:?%s+(%d%d%d)")
+    return MAY_BE_TOOLS_STATUS[status or ""] == true
+        and not ModelConstraints.isBillingWall(err_text)
+        and not ModelConstraints.isOverloadError(err_text)
+        and require("koassistant.request.rate_limits").retryAfter(err_text, provider, model) == nil
+end
+
 --- Default max_tokens for a request that carries no explicit value (no action
 --- pin, no user api_param). Raise-where-known: models with a KNOWN output
 --- ceiling (custom_models.lua override or the curated table) get
@@ -3465,10 +3527,12 @@ local GROUNDING_TIP_HEAD = "Tip: This is a Google quota limit"
 --- Append an actionable tip when a Gemini request carrying web search (grounding)
 --- or book tools (function calling) fails with a 429/quota error on a model whose
 --- free tier refuses that extra while it answers plain requests. The gating quota
---- is separate from the per-model daily request quota.
----   Gemini 3.x: both extras are refused (probed live 2026-08-14 on a free-tier
----     key, provider_landscape doc 7b: googleSearch and functionDeclarations both
----     429).
+--- is separate from the per-model daily request quota, and told from it by its words:
+--- a used-up allowance names its limit ("limit: 20, model: ..."), the gate names none
+--- (both seen 2026-12-26 on a free key).
+---   Gemini 3.x: googleSearch is refused every time, functionDeclarations at times
+---     (probed on a free-tier key: refused 2026-08-14, taken 2026-08-15 and
+---     2026-12-26; provider_landscape doc 7b).
 ---   Gemini 4 Hydrogen, the shipped default and the one Gemini 4 model a free key
 ---     reaches: the search alone is refused, a forced tool call answers (measured
 ---     2026-12-09, model_refresh_2026-12). Carbon and Neon are paid only: a 429
@@ -3512,6 +3576,7 @@ function ModelConstraints.maybeAppendGemini3GroundingHint(err_msg, provider, mod
             or lowered:find("quota", 1, true)) then
         return err_msg
     end
+    if lowered:find("limit: %d") then return err_msg end  -- a used-up allowance, whatever it carried
     if hydrogen then
         return err_msg .. "\n\n" ..
             GROUNDING_TIP_HEAD .. ", not a plugin error. On free-tier keys, Google rejects " ..
@@ -3520,11 +3585,11 @@ function ModelConstraints.maybeAppendGemini3GroundingHint(err_msg, provider, mod
             "credits to your Gemini key in Google AI Studio (confirmed to lift this limit)."
     end
     return err_msg .. "\n\n" ..
-        GROUNDING_TIP_HEAD .. ", not a plugin error. On free-tier keys, Gemini 3 models " ..
-        "reject requests that include web search or text search, even though plain requests " ..
-        "work. Options: turn off web search and text search for this chat, switch to another " ..
-        "provider, or add paid credits to your Gemini key in Google AI Studio (confirmed to " ..
-        "lift this limit)."
+        GROUNDING_TIP_HEAD .. ", not a plugin error. On free-tier keys, Google rejects " ..
+        "requests that include web search, and at times those that include text search, even " ..
+        "though plain requests work. Options: turn off web search and text search for this " ..
+        "chat, switch to another provider, or add paid credits to your Gemini key in Google " ..
+        "AI Studio (confirmed to lift this limit)."
 end
 
 --- THE rule for which model id a request is keyed under: the per-minute plan
@@ -3949,7 +4014,7 @@ end
 --- @param err_msg string: user-facing error message already built
 --- @param provider string|nil: provider id
 --- @param model string|nil: model id (the header wait is remembered per provider+model)
---- @param config table|nil: unified request config (unused; parity)
+--- @param config table|nil: unified request config (whether the request carried book tools)
 --- @return string
 function ModelConstraints.maybeAppendRateLimitHint(err_msg, provider, model, config)
     if type(err_msg) ~= "string" or err_msg == "" then return err_msg end
@@ -3983,6 +4048,11 @@ function ModelConstraints.maybeAppendRateLimitHint(err_msg, provider, model, con
     -- unattended checkpoint ladder waits it out (XrayAuto.retryDelayFor).
     local wait = require("koassistant.request.rate_limits").retryAfter(err_msg, provider, model)
     if wait then tip = tip .. " " .. waitSentence(wait) end
+    -- (a day's requests, and this one could look things up: each question then takes a few)
+    local specs = type(config) == "table" and type(config.tools) == "table" and config.tools.specs
+    if type(specs) == "table" and #specs > 0 and err_msg:lower():find("requests per day", 1, true) then
+        tip = tip .. " A question that is looked up in the text takes several requests: with Text Search off, a day's requests last longer."
+    end
     return err_msg .. "\n\n" .. tip
 end
 

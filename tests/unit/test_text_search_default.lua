@@ -1,0 +1,268 @@
+-- Whether a message looks things up in the open text where nobody picked On or Off for it: what
+-- Text Search ships as (Constants.TEXT_SEARCH_DEFAULT), where that holds, what the button says
+-- of it, and when the reader is asked for the text (BookToolRunner.defaultOn and what asks it).
+--
+-- What becomes of such a message is in test_search_conversation.lua.
+--
+-- Run: lua tests/unit/test_text_search_default.lua  (or lua tests/run_tests.lua --unit)
+
+local function setupPaths()
+    local info = debug.getinfo(1, "S")
+    local script_path = info.source:match("@?(.*)")
+    local unit_dir = script_path:match("(.+)/[^/]+$") or "."
+    local tests_dir = unit_dir:match("(.+)/[^/]+$") or "."
+    local plugin_dir = tests_dir:match("(.+)/[^/]+$") or "."
+    package.path = table.concat({
+        plugin_dir .. "/?.lua", tests_dir .. "/?.lua", tests_dir .. "/lib/?.lua", package.path,
+    }, ";")
+end
+setupPaths()
+require("mock_koreader")
+
+local TestRunner = require("test_runner"):new()
+local Constants = require("koassistant.core.constants")
+local BookSettings = require("koassistant.books.book_settings")
+local BookToolRunner = require("koassistant.tools.book_tool_runner")
+local ModelOverrides = require("koassistant.request.model_overrides")
+local MockPdf = require("mock_pdf")
+local shipped = Constants.TEXT_SEARCH_DEFAULT
+-- (the page picker's name for itself, without its windows)
+local PICKER = "koassistant.ui.page_picker"
+local real_picker = package.loaded[PICKER]
+package.loaded[PICKER] = real_picker or { NAME = "Select from Page" }
+ModelOverrides._setDerivedForTests(false)
+
+print("")
+print(string.rep("=", 50))
+print("  Unit Tests: Text Search where nobody picked On or Off")
+print(string.rep("=", 50))
+
+-- A PDF with words on its pages (or a scan), and what the book itself says of Text Search
+local function reader(book_value, pictures)
+    return {
+        doc_settings = { readSetting = function(_self, key)
+            if key == BookSettings.KEY_TOOLS then return book_value end
+        end },
+        document = {
+            file = "/books/open.pdf", info = { has_pages = true, number_of_pages = 3 }, configurable = {},
+            getPageText = function() return pictures and "" or "A letter." end,
+            getPageTextBoxes = function() return MockPdf.boxes(not pictures and "A letter." or nil) end,
+        },
+    }
+end
+
+-- A message's request: where it goes, whether it searches the web, and its settings
+local function to(where, web, features)
+    local provider, model = where:match("^([^/]+)/(.+)$")
+    local f = { is_book_context = true }
+    for k, v in pairs(features or {}) do f[k] = v end
+    return { provider = provider, model = model, enable_web_search = web == true, features = f }
+end
+
+local DEEPSEEK, CLAUDE, GEMINI, KIMI = "deepseek/deepseek-flash", "anthropic/claude-haiku-5-5",
+    "gemini/gemini-3.5-flash-lite", "kimi/kimi-k2.6"
+
+local function each(cases, fn)
+    for _idx, case in ipairs(cases) do
+        local got = { fn(case) }
+        for i, want in ipairs(case.want) do
+            if want == "nil" then want = nil end
+            TestRunner:assertEqual(got[i], want, case[1] .. " (" .. i .. ")")
+        end
+    end
+end
+
+-- ------------------------------------------------------------------
+print("\n  [shipped as On]")
+-- ------------------------------------------------------------------
+Constants.TEXT_SEARCH_DEFAULT = true
+
+TestRunner:test("on where it costs no request of its own, and what holds it back elsewhere", function()
+    each({
+        { "a provider that looks up while it answers", to(DEEPSEEK), want = { true, "nil" } },
+        { "its web search on as well: one request cannot hold both", to(DEEPSEEK, true), want = { false, "web" } },
+        { "Gemini the same", to(GEMINI, true), want = { false, "web" } },
+        { "Claude holds both", to(CLAUDE, true), want = { true, "nil" } },
+        { "one that would not think beside our tools", to(KIMI), want = { false, "model" } },
+        { "with the web too, that is still the reason", to(KIMI, true), want = { false, "model" } },
+    }, function(case) return BookToolRunner.defaultOn(case[2], reader()) end)
+end)
+
+TestRunner:test("On picked by the reader is on everywhere, Off nowhere", function()
+    each({
+        { "for all books", to(KIMI, true, { enable_book_tools = true }), reader(), want = { true, "nil" } },
+        { "for this book", to(DEEPSEEK, true), reader(true), want = { true, "nil" } },
+        { "off for all books", to(DEEPSEEK, false, { enable_book_tools = false }), reader(), want = { false, "nil" } },
+        { "off for this book", to(DEEPSEEK, false, { enable_book_tools = true }), reader(false), want = { false, "nil" } },
+        { "on for this book, off for all", to(DEEPSEEK, false, { enable_book_tools = false }), reader(true), want = { true, "nil" } },
+    }, function(case) return BookToolRunner.defaultOn(case[2], case[3]) end)
+end)
+
+TestRunner:test("the chat's own On or Off comes first; a request that brings its text searches nothing", function()
+    each({
+        { "nothing of its own", to(DEEPSEEK), want = { true } },
+        { "Off", to(DEEPSEEK, false, { _tools_active = false }), want = { false } },
+        { "On where it is held back", to(KIMI, false, { _tools_active = true }), want = { true } },
+        { "On, and the request brings what it is to read", to(DEEPSEEK, false, { _tools_active = true, _no_search_yet = true }), want = { false } },
+        { "an action that is to look things up", to(DEEPSEEK, false, { _tools_active = false, _no_search_yet = true, _tool_task = {} }), want = { true } },
+    }, function(case) return BookToolRunner.isOn(case[2], reader()) end)
+end)
+
+TestRunner:test("which messages search, and which are asked about before they are sent", function()
+    each({
+        { "a text on Ask: asked at the first lookup", to(DEEPSEEK), want = { true, false } },
+        { "in two steps it must be allowed by now, so the send asks", to(DEEPSEEK, true, { _tools_active = true }), want = { false, true } },
+        { "allowed, in two steps", to(DEEPSEEK, true, { _tools_active = true, enable_book_text_extraction = true }), want = { true, true } },
+        { "Never", to(DEEPSEEK, false, { enable_book_text_extraction = "never" }), want = { false, false } },
+        { "a chat about no book", to(DEEPSEEK, false, { is_book_context = false, is_general_context = true }), want = { false, false } },
+        { "the library", to(DEEPSEEK, false, { is_book_context = false, is_library_context = true }), want = { false, false } },
+        { "a chat about an X-Ray entry", to(DEEPSEEK, false, { _xray_chat_active = true }), want = { false, false } },
+        { "one that starts with its own text", to(DEEPSEEK, false, { _no_search_yet = true }), want = { false, false } },
+        { "a model that takes no tools", to("mistral/no-such-model"), want = { false, false } },
+        { "a book that is not the open one", to(DEEPSEEK, false, { book_metadata = { file = "/books/other.epub" } }), want = { false, false } },
+    }, function(case)
+        return BookToolRunner.shouldUse(case[2], reader()), BookToolRunner.asksFirst(case[2], reader())
+    end)
+    TestRunner:assertFalse(BookToolRunner.shouldUse(to(DEEPSEEK), reader(nil, true)), "a scan: nothing to search")
+    TestRunner:assertFalse(BookToolRunner.shouldUse(to(DEEPSEEK), {}), "no open book")
+end)
+
+TestRunner:test("a scan, a comic: the button says why", function()
+    local ok, why = BookToolRunner.sessionEligible(to(DEEPSEEK), reader(nil, true), { offer = true })
+    TestRunner:assertEqual(ok, false)
+    TestRunner:assertEqual(why, "no_text")
+    local said = BookToolRunner.unavailableText(why)
+    TestRunner:assertTrue(said:find("the pages are pictures", 1, true) ~= nil, said)
+    TestRunner:assertTrue(said:find(require(PICKER).NAME, 1, true) ~= nil, "and names what reads them")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [what the button shows]")
+-- ------------------------------------------------------------------
+
+local function button(where, has, features, ui)
+    local request = to(where, false, features)
+    return BookToolRunner.inNextMessage({ provider = request.provider, model = request.model,
+        features = request.features }, ui or reader(), has)
+end
+
+TestRunner:test("on, off, and why", function()
+    each({
+        { "nothing picked", DEEPSEEK, {}, want = { true, true, "nil", "nil", false } },
+        { "the web on beside it", DEEPSEEK, { web = true }, want = { true, false, "nil", "web", false } },
+        { "the web on for all chats", DEEPSEEK, { web_now = true }, want = { true, false, "nil", "web", false } },
+        { "Text tapped on all the same: two steps, asked about at the send", DEEPSEEK, { web = true, own = true }, want = { true, true, "nil", "nil", true } },
+        { "Text tapped off", DEEPSEEK, { own = false }, want = { true, false, "nil", "nil", false } },
+        { "Claude with the web on", CLAUDE, { web = true }, want = { true, true, "nil", "nil", false } },
+        { "Kimi", KIMI, {}, want = { true, false, "nil", "model", false } },
+        { "Quick turned it off", DEEPSEEK, { quick = true }, want = { true, false, true, "nil", false } },
+        { "Quick, where it was off for the web's sake: nothing of Quick's", DEEPSEEK, { quick = true, web = true }, want = { true, false, "nil", "nil", false } },
+    }, function(case)
+        local s = button(case[2], case[3])
+        return s.eligible, s.on, s.by_quick or nil, s.held, s.asks_first or false
+    end)
+    local s = button(DEEPSEEK, {}, nil, reader(nil, true))
+    TestRunner:assertEqual(s.reason, "no_text")
+    TestRunner:assertEqual(button(DEEPSEEK, { own = true, web = true }, { is_book_context = false, is_general_context = true }).asks_first or false, false,
+        "a chat about no book asks for none")
+end)
+
+TestRunner:test("its long press says what holds it back, and a tap on Web what that took away", function()
+    TestRunner:assertTrue(BookToolRunner.heldNote("web"):find("because Web is on", 1, true) ~= nil)
+    TestRunner:assertTrue(BookToolRunner.heldNote("model"):find("one more request", 1, true) ~= nil)
+    TestRunner:assertTrue(BookToolRunner.heldNote("refused"):find("the provider refused", 1, true) ~= nil)
+    TestRunner:assertEqual(BookToolRunner.heldNote(nil), nil)
+    local without, with = button(DEEPSEEK, { web = false }), button(DEEPSEEK, { web = true })
+    TestRunner:assertTrue(BookToolRunner.offForWeb(without, with) ~= nil)
+    TestRunner:assertEqual(BookToolRunner.offForWeb(with, without), nil, "Web off again: nothing was taken")
+    TestRunner:assertEqual(BookToolRunner.offForWeb(button(CLAUDE, { web = false }), button(CLAUDE, { web = true })), nil)
+    TestRunner:assertEqual(BookToolRunner.offForWeb(button(DEEPSEEK, { own = true }), button(DEEPSEEK, { own = true, web = true })), nil,
+        "On picked for this chat stays on")
+end)
+
+TestRunner:test("the window's own message: the same answer, for the model this chat goes to", function()
+    local features = { is_book_context = true, provider = "deepseek", model = "deepseek-flash" }
+    local configuration = { provider = "deepseek", model = "deepseek-flash", features = features }
+    TestRunner:assertEqual(BookToolRunner.inWindow(configuration, reader(), nil, false).on, true)
+    TestRunner:assertEqual(BookToolRunner.inWindow(configuration, reader(), nil, true).held, "web")
+    features._session_model = { provider = "kimi", model = "kimi-k2.6" }
+    TestRunner:assertEqual(BookToolRunner.inWindow(configuration, reader(), nil, false).held, "model",
+        "a model picked for this chat alone")
+    TestRunner:assertEqual(features._tools_active, nil, "and nothing is written into the window's settings")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [a chat goes on]")
+-- ------------------------------------------------------------------
+
+TestRunner:test("a chat is on record as given the text only once something was read of it", function()
+    local chat = {}
+    for _idx, found in ipairs({ false, true, { web_search = true }, { book_tools = { lookups = 0, trace = {} } } }) do
+        BookToolRunner.recordRead(chat, found or nil)
+        TestRunner:assertEqual(chat.data_kinds, nil)
+    end
+    BookToolRunner.recordRead(chat, { book_tools = { lookups = 2 } })
+    TestRunner:assertEqual(table.concat(chat.data_kinds, ","), "book_text")
+    chat = { data_kinds = { "highlights" } }
+    BookToolRunner.recordRead(chat, { book_tools = { lookups = 0, whole_text = true } })
+    TestRunner:assertEqual(table.concat(chat.data_kinds, ","), "book_text,highlights")
+end)
+
+TestRunner:test("a reply to another provider: what was allowed once for the first one is not the second's", function()
+    local DataAccess = require("koassistant.ui.data_access")
+    local Gates = require("koassistant.request.privacy_gates")
+    local SDS = require("koassistant.storage.doc_settings")
+    local resolve = SDS.resolve
+    SDS.resolve = function() return nil end
+    local function reply(provider)
+        local features = { _data_once = { kinds = { book_text = true }, path = "/books/open.pdf" } }
+        local before = Gates.resolve("book_text", Gates.context(features, provider, { path = "/books/open.pdf" }))
+        local held = DataAccess.beforeReply(nil, { history = { provider = "deepseek" }, features = features,
+            provider = provider, path = "/books/open.pdf", search = false }, function() end)
+        return before, held, features._data_once ~= nil
+    end
+    local before, held, kept = reply("deepseek")
+    TestRunner:assertEqual(before, "allow", "(the allowance is one the gates read)")
+    TestRunner:assertEqual(held, false)
+    TestRunner:assertEqual(kept, true, "the same provider: not asked again")
+    before, held, kept = reply("gemini")
+    SDS.resolve = resolve
+    TestRunner:assertEqual(before, "allow")
+    TestRunner:assertEqual(held, false, "nothing to ask before this one goes out")
+    TestRunner:assertEqual(kept, false, "its first lookup asks")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [shipped as Off]")
+-- ------------------------------------------------------------------
+Constants.TEXT_SEARCH_DEFAULT = false
+
+TestRunner:test("off until it is picked, and nothing is said to hold it back", function()
+    each({
+        { "nothing picked", to(DEEPSEEK), reader(), want = { false, "nil" } },
+        { "with the web", to(DEEPSEEK, true), reader(), want = { false, "nil" } },
+        { "picked for all books", to(DEEPSEEK, false, { enable_book_tools = true }), reader(), want = { true, "nil" } },
+        { "picked for this book", to(DEEPSEEK), reader(true), want = { true, "nil" } },
+    }, function(case) return BookToolRunner.defaultOn(case[2], case[3]) end)
+    TestRunner:assertFalse(BookToolRunner.shouldUse(to(DEEPSEEK), reader()))
+end)
+
+Constants.TEXT_SEARCH_DEFAULT = shipped
+
+TestRunner:test("the settings screen starts where the code does", function()
+    local found
+    local function walk(items)
+        for _idx, item in ipairs(items or {}) do
+            if item.path == "features.enable_book_tools" or item.id == "enable_book_tools" then found = item end
+            walk(item.items)
+        end
+    end
+    walk(require("koassistant.ui.settings_schema").items)
+    TestRunner:assertTrue(found ~= nil, "the switch is in the settings")
+    TestRunner:assertEqual(found.default, shipped)
+end)
+
+ModelOverrides._setDerivedForTests(nil)
+package.loaded[PICKER] = real_picker
+TestRunner:summary()
+return TestRunner.failed == 0

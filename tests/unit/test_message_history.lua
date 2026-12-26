@@ -1009,6 +1009,34 @@ local function runWireMessagesTests()
         TestRunner:assertEqual(table.concat(at, " "), "4b 7c", "the oldest stays out")
     end)
 
+    TestRunner:test("a text given whole always goes back, and takes no room from what was looked up since", function()
+        local budget = MessageHistory.PASSAGES_BUDGET
+        local h = MessageHistory:new()
+        h:addUserMessage("question", false)
+        h:addAssistantMessage("answer", "m", nil, nil,
+            { book_tools = { lookups = 0, whole_text = true, passages = ("w"):rep(budget + 5) } })
+        h:addUserMessage("question 2", false)
+        h:addAssistantMessage("answer 2", "m", nil, nil, { book_tools = { lookups = 1, passages = ("p"):rep(budget) } })
+        h:addUserMessage("and now", false)
+        local wire = MessageHistory.wireMessages(h.messages)
+        TestRunner:assertEqual(#wire, #h.messages + 2)
+        TestRunner:assertEqual(wire[2].content:sub(-3) .. wire[5].content:sub(-3), "wwwppp")
+    end)
+
+    TestRunner:test("only as much goes back as the request takes, asked with all that goes with it", function()
+        local h = searchedChat(("a"):rep(100), ("b"):rep(300), ("c"):rep(200))
+        h:addUserMessage("and now", false)
+        local asked = {}
+        local wire, at = MessageHistory.wireMessages(h.messages, function(chars)
+            asked[#asked + 1] = chars
+            return chars <= 320
+        end), {}
+        for _i, m in ipairs(wire) do if m.content:find(HEAD, 1, true) then at[#at + 1] = m.content:sub(-1) end end
+        TestRunner:assertEqual(table.concat(at, " "), "a c", "one too long leaves room for an older, shorter one")
+        TestRunner:assertEqual(table.concat(asked, " "), "200 500 300")
+        TestRunner:assertEqual(MessageHistory.wireMessages(h.messages, function() return false end), h.messages)
+    end)
+
     TestRunner:test("the first question's shown copy stays out beside them", function()
         local h = MessageHistory:new()
         h:addUserMessage("[Context]\n[User Question]\nwho wrote it", true)

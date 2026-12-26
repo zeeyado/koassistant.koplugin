@@ -538,6 +538,7 @@ function RunOptions.beginDispatch(temp_config, source_config, action)
     -- The previous chat's reply baseline and run-option records
     tf._quick_reply_orig = nil
     tf._before_quick = nil
+    tf._no_search_yet = nil
     tf._run_model = nil
     tf._run_reasoning = nil
 end

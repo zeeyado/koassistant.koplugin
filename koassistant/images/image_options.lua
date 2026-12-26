@@ -632,19 +632,21 @@ function ImageOptions.searches(state)
 end
 
 --- What Search the text starts on for a picture in the reader's own words: as
---- the chat window's Text button stood, or without a window what the book, or
---- the setting for all books, says of Text Search. Nothing to search (no
---- book, or not the one that is open): state.search stays nil, no row then.
+--- the chat window's Text button was set, else on where the reader turned Text
+--- Search on for the book or for all of them. That it ships as on says nothing
+--- here: for a picture the search is always a request more. Nothing to search
+--- (no book, or not the one that is open): state.search stays nil, no row then.
 --- @param state table the picture's own
 --- @param book string|nil the picture's book, by its path
 --- @param ui table|nil the reader's
 --- @param features table the settings
---- @param wanted boolean|nil the window's Text button, nil = no window
+--- @param wanted boolean|nil the window's Text button, nil = not set there, or no window
 function ImageOptions.startSearch(state, book, ui, features, wanted)
     local can, why = require("koassistant.images.image_generator").canSearch(features, book, ui)
     if can == nil then return end
     if wanted == nil then
-        wanted = require("koassistant.books.book_settings").resolveBookTools(ui.doc_settings, features)
+        local on, chosen = require("koassistant.books.book_settings").resolveBookTools(ui.doc_settings, features)
+        wanted = on and chosen
     end
     state.search = wanted == true
     state.search_na = not can and why or nil

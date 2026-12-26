@@ -261,6 +261,7 @@ local STATED_FIELDS = {
 --   no_efforts               levels refused with no such list
 --   forced_tool = false      a forced tool call was refused
 --   temperature = false      a temperature was refused
+--   tools = false            tools were refused: no Text Search
 --   pictures = false         a picture was refused; true = the reader said to
 --                            send it pictures all the same
 --   thinking_count = false   a running count of the thinking was refused (Anthropic's beta)
@@ -269,6 +270,7 @@ local LEARNED_FIELDS = {
     { "at", "number" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
     { "efforts", "list" }, { "no_efforts", "list" }, { "forced_tool", "boolean" },
     { "temperature", "boolean" }, { "pictures", "boolean" }, { "thinking_count", "boolean" },
+    { "tools", "boolean" },
 }
 
 -- One record of an entry as text: ` <key> = { ... },`, or "" when it holds

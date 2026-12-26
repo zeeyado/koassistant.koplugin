@@ -31,9 +31,11 @@ print(string.rep("=", 50))
 -- The plugin's parts on the stand-ins, all put back at the end
 -- ------------------------------------------------------------------
 local H = require("scripted_streams").install({ "koassistant.request.gpt_query", "koassistant.ui.background_tasks",
-    "koassistant.tools.book_tool_runner", "ui/widget/confirmbox", "apikeys" })
+    "koassistant.tools.book_tool_runner", "koassistant.ui.data_access", "ui/widget/confirmbox", "ui/widget/buttondialog",
+    "apikeys" })
 package.loaded["apikeys"] = {}   -- (never the reader's own keys)
 package.loaded["ui/widget/confirmbox"] = { new = function(_self, o) o._kind = "question"; return o end }
+package.loaded["ui/widget/buttondialog"] = { new = function(_self, o) o._kind = "choice"; return o end }
 
 local ModelOverrides = require("koassistant.request.model_overrides")
 ModelOverrides._setUserForTests(false)
@@ -63,15 +65,28 @@ for _idx, provider in ipairs(HANDLERS) do
     end
 end
 
--- The open text: two pages
-local PAGES = { "Alice saw the white rabbit. Daisy was mentioned in a letter.", "The garden path curved behind the old house." }
+-- The open text: its pages, and what its own settings hold
+local book = {}
 local ui = {
-    document = {
-        info = { has_pages = true, number_of_pages = 2 },
-        getPageText = function(_self, page) return PAGES[page] or "" end,
+    doc_settings = {
+        readSetting = function(_self, key) return book[key] end,
+        saveSetting = function(_self, key, value) book[key] = value end,
+        delSetting = function(_self, key) book[key] = nil end,
+        flush = function() end,
     },
     view = { state = { page = 2 } },
 }
+local TWO_PAGES = { "Alice saw the white rabbit. Daisy was mentioned in a letter.", "The garden path curved behind the old house." }
+-- (a document of its own each time: the plugin keeps the words it read of one)
+local function openText(pages)
+    ui.document = {
+        file = "/books/open.pdf",
+        info = { has_pages = true, number_of_pages = #pages },
+        getPageText = function(_self, page) return pages[page] or "" end, configurable = {},
+        getPageTextBoxes = function(_self, page) return require("mock_pdf").boxes(pages[page]) end,
+    }
+end
+openText(TWO_PAGES)
 
 -- A search takes this many seconds (0: it answers at once, as it does for so short a text)
 local search_takes = 0
@@ -86,17 +101,25 @@ BookTools.executeAsync = function(self, name, args, done, on_wait)
 end
 
 local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k" } } end }
+local DocSettings = require("koassistant.storage.doc_settings")
+local real_resolve = DocSettings.resolve
+DocSettings.resolve = function() return ui.doc_settings end
 
 --- The question, asked. `opts` = provider, model, web, features, offer (a run that may leave its
---- window), messages.
+--- window), messages, on_ask (the book's text is on Ask), as_shipped (the reader picked neither On
+--- nor Off for Text Search), goes_on (the chat before: its settings and what its book holds stay).
 local function ask(scripts, opts)
     opts = opts or {}
     H.start(scripts)
     wire = {}
+    if not opts.goes_on then book = {} end
     local features = { is_book_context = true, tool_whole_text = false, enable_book_tools = true,
         enable_book_text_extraction = true, spoiler_free_chat = false, stream_display_interval = 100,
         stream_markdown = false }   -- (the Markdown view needs KOReader's renderer)
+    if opts.on_ask then features.enable_book_text_extraction = nil end
+    if opts.as_shipped then features.enable_book_tools = nil end
     for key, value in pairs(opts.features or {}) do features[key] = value end
+    if opts.goes_on then features = opts.goes_on.cfg.features end
     local cfg = { provider = opts.provider or "deepseek", model = opts.model or "deepseek-flash", api_params = {},
         system = { text = "Be brief.", one_shot = true }, enable_web_search = opts.web == true, features = features }
     local run = { cfg = cfg, answers = 0, messages = opts.messages or { { role = "user", content = "Who wrote it?" } } }
@@ -112,6 +135,24 @@ local function ask(scripts, opts)
 end
 
 local function has(text, piece) return tostring(text):find(piece, 1, true) ~= nil end
+
+--- What stands on the screen of a kind ("choice", "message", "notification"), the newest first.
+local function standing(kind)
+    for i = #H.shown, 1, -1 do
+        if H.shown[i]._kind == kind and not H.gone(H.shown[i]) then return H.shown[i] end
+    end
+end
+--- A tap on a button of the choice that stands.
+local function choose(text)
+    local names = {}
+    for _idx, row in ipairs(assert(standing("choice"), "no question stands").buttons) do
+        for _i, button in ipairs(row) do
+            if button.text == text then return button.callback() end
+            names[#names + 1] = button.text
+        end
+    end
+    error("no button " .. text .. " among " .. table.concat(names, " | "))
+end
 
 -- A table as one line of text, its keys in order
 local function dump(v)
@@ -385,6 +426,550 @@ TestRunner:test("any other failure is told, once", function()
 end)
 
 -- ------------------------------------------------------------------
+print("\n  [the text is on Ask]")
+-- ------------------------------------------------------------------
+
+local NOT_ALLOWED = "The reader has not allowed the text to be read."
+
+TestRunner:test("a message that needs nothing from the text: no question, and nothing of the text goes out", function()
+    local run = ask({ { { words("Hello.") .. ENDS } } }, { on_ask = true })
+    H.advance(10)
+    TestRunner:assertEqual(run.answer, "Hello.")
+    TestRunner:assertEqual(standing("choice"), nil)
+    local sent = dump(wire[1].body.messages)
+    TestRunner:assertTrue(has(dump(wire[1].body.tools), "search_text"), "the model may ask for it")
+    TestRunner:assertTrue(has(sent, "Its contents are not listed here: call toc for them."), sent)
+    TestRunner:assertFalse(has(sent, "table of contents"), "its contents are words of the text: " .. sent)
+    TestRunner:assertEqual(run.found, nil)
+end)
+
+TestRunner:test("asked at the first lookup: once for the chat it is allowed in", function()
+    local run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { on_ask = true })
+    H.advance(20)
+    TestRunner:assertEqual(#wire, 1, "nothing is looked up before the answer")
+    TestRunner:assertTrue(has(standing("choice").title, "the passages it looks up in this book"), standing("choice").title)
+    choose("Allow once")
+    H.advance(20)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertTrue(has(dump(wire[2].body.messages), "Daisy was mentioned in a letter"), "and what it found went out")
+    appendsTo(1, 2)
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+    TestRunner:assertEqual(book.koassistant_book_book_text, nil)
+
+    run = ask({ { { asks("garden") } }, { { words("Behind the house.") .. ENDS } } }, { goes_on = run })
+    H.advance(20)
+    TestRunner:assertEqual(standing("choice"), nil, "the chat's next message is not asked again")
+    TestRunner:assertEqual(run.answer, "Behind the house.")
+end)
+
+TestRunner:test("Allow for this book: kept with the book", function()
+    local run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { on_ask = true })
+    H.advance(20)
+    choose("Allow for this book")
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    local kept = {}
+    for key, value in pairs(book) do kept[#kept + 1] = key .. "=" .. tostring(value) end
+    TestRunner:assertEqual(#kept, 1, table.concat(kept, " "))
+    TestRunner:assertTrue(has(kept[1], "=true"), kept[1])
+    TestRunner:assertEqual(BookToolRunner.consentState(run.cfg, ui), "allow")
+end)
+
+TestRunner:test("Continue without: answered without the text, and the next message asks again", function()
+    local run = ask({ { { asks("letter") } }, { { words("From memory: Daisy.") .. ENDS } } }, { on_ask = true })
+    H.advance(20)
+    choose("Continue without")
+    H.advance(20)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "From memory: Daisy.")
+    TestRunner:assertEqual(run.found, nil, "no lookup to tell of")
+    TestRunner:assertEqual(#wire, 2)
+    appendsTo(1, 2)
+    TestRunner:assertEqual(wire[2].body.tool_choice, "none")
+    local sent = dump(wire[2].body.messages)
+    TestRunner:assertTrue(has(sent, NOT_ALLOWED), "the model's call has its answer: " .. sent)
+    TestRunner:assertFalse(has(sent, "Daisy was mentioned"), "and nothing of the text")
+    TestRunner:assertTrue(has(wire[2].body.messages[#wire[2].body.messages].content, "does not want the text to be read for this message"))
+
+    run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { goes_on = run })
+    H.advance(20)
+    choose("Allow once")
+    H.advance(20)
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1, "allowed this time")
+end)
+
+TestRunner:test("Not for this book: answered without, and no message of it searches from there on", function()
+    local run = ask({ { { asks("letter") } }, { { words("From memory: Daisy.") .. ENDS } } }, { on_ask = true })
+    H.advance(20)
+    choose("Not for this book")
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "From memory: Daisy.")
+    TestRunner:assertEqual(BookToolRunner.consentState(run.cfg, ui), "never")
+    run = ask({ { { words("Hello.") .. ENDS } } }, { goes_on = run })
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Hello.")
+    TestRunner:assertEqual(wire[1].body.tools, nil)
+end)
+
+TestRunner:test("Cancel: the message ends, nothing was read and nothing is kept", function()
+    local run = ask({ { { asks("letter") } } }, { on_ask = true })
+    H.advance(20)
+    choose("Cancel")
+    H.advance(20)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.ok, false)
+    TestRunner:assertEqual(run.err, "Request cancelled by user.")
+    TestRunner:assertEqual(#wire, 1)
+    TestRunner:assertTrue(H.gone(H.window), "its window is gone")
+    TestRunner:assertEqual(BookToolRunner.consentState(run.cfg, ui), "ask")
+end)
+
+TestRunner:test("several lookups in one turn: one question, and each has its answer", function()
+    local both = 'data: {"choices":[{"index":0,"delta":{"tool_calls":['
+        .. '{"index":0,"id":"c1","type":"function","function":{"name":"search_text","arguments":"{\\"queries\\":[\\"letter\\"]}"}},'
+        .. '{"index":1,"id":"c2","type":"function","function":{"name":"toc","arguments":"{}"}}]}}]}\n\n'
+        .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
+    local run = ask({ { { both } }, { { words("From memory.") .. ENDS } } }, { on_ask = true })
+    H.advance(20)
+    choose("Continue without")
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "From memory.")
+    local answered = {}
+    for _idx, message in ipairs(wire[2].body.messages) do
+        if message.role == "tool" then answered[#answered + 1] = message.tool_call_id .. " " .. tostring(has(message.content, NOT_ALLOWED)) end
+    end
+    TestRunner:assertEqual(table.concat(answered, ", "), "c1 true, c2 true")
+end)
+
+TestRunner:test("a server that takes no streamed request with tools: asked before the search of its own", function()
+    local refused = { { '{"error":{"message":"stream=true is not supported with tools."}}\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n' } }
+    local call = '{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function",'
+        .. '"function":{"name":"%s","arguments":"%s"}}]},"finish_reason":"tool_calls"}]}'
+    local searches = { { call:format("search_text", '{\\"queries\\":[\\"letter\\"]}') } }
+    local answer = { { words("Daisy.") .. ENDS } }
+    for i, case in ipairs({
+        { "Allow once", { refused, searches, { { call:format("done", "{}") } }, answer }, requests = 4, lookups = 1 },
+        { "Continue without", { refused, answer }, requests = 2 },
+        { "Cancel", { refused }, requests = 1, ends = "Request cancelled by user." },
+    }) do
+        local run = ask(case[2], { on_ask = true, model = ({ "deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-v3.2" })[i] })
+        H.advance(20)
+        TestRunner:assertEqual(#wire, 1, case[1])
+        TestRunner:assertTrue(wire[1].body.tools ~= nil, case[1])
+        choose(case[1])
+        H.advance(20)
+        TestRunner:assertEqual(#wire, case.requests, case[1])
+        TestRunner:assertEqual(run.answers, 1)
+        TestRunner:assertEqual(run.err, case.ends)
+        TestRunner:assertEqual(run.answer, not case.ends and "Daisy." or nil)
+        TestRunner:assertEqual(run.found and run.found.book_tools.lookups, case.lookups)
+    end
+end)
+
+TestRunner:test("Background before the text was asked for: asked as it leaves", function()
+    BackgroundTasks._reset()
+    local run = ask({ { { asks("letter"), after = 5 } }, { { words("Daisy.") .. ENDS, after = 1 } } }, { on_ask = true, offer = true })
+    H.advance(2)
+    H.press("background")
+    TestRunner:assertTrue(standing("choice") ~= nil, "nobody could be asked later")
+    TestRunner:assertFalse(H.gone(H.window), "its window waits")
+    choose("Allow once")
+    TestRunner:assertTrue(H.gone(H.window), "and is gone with the answer")
+    H.advance(60)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+
+    BackgroundTasks._reset()
+    run = ask({ { { asks("letter"), after = 5 } }, { { words("Daisy.") .. ENDS, after = 1 } } }, { on_ask = true, offer = true })
+    H.advance(2)
+    H.press("background")
+    choose("Cancel")
+    TestRunner:assertFalse(H.gone(H.window), "Cancel: it stays")
+    H.advance(10)
+    TestRunner:assertTrue(standing("choice") ~= nil, "and its lookup asks")
+    choose("Allow once")
+    H.advance(10)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+end)
+
+TestRunner:test("the lookup comes while Background is asking: one question answers both", function()
+    BackgroundTasks._reset()
+    local run = ask({ { { asks("letter"), after = 5 } }, { { words("Daisy.") .. ENDS, after = 1 } } }, { on_ask = true, offer = true })
+    H.advance(2)
+    H.press("background")
+    local first = standing("choice")
+    H.advance(20)
+    TestRunner:assertEqual(standing("choice"), first, "no second one over it")
+    choose("Allow once")
+    TestRunner:assertEqual(standing("choice"), nil)
+    H.advance(20)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+
+    -- the same with a Cancel: that was for Background, the lookup asks for itself
+    BackgroundTasks._reset()
+    run = ask({ { { asks("letter"), after = 5 } }, { { words("Daisy.") .. ENDS, after = 1 } } }, { on_ask = true, offer = true })
+    H.advance(2)
+    H.press("background")
+    H.advance(20)
+    choose("Cancel")
+    TestRunner:assertEqual(run.answers, 0)
+    choose("Allow once")
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+end)
+
+TestRunner:test("Background once the text was asked for, or with nothing more to read: no question", function()
+    BackgroundTasks._reset()
+    local run = ask({ { { asks("letter") } }, { { words("Nobody knows.") .. ENDS, after = 9 } } }, { on_ask = true, offer = true })
+    H.advance(2)
+    choose("Continue without")
+    H.advance(2)
+    H.press("background")
+    TestRunner:assertEqual(standing("choice"), nil)
+    TestRunner:assertTrue(H.gone(H.window))
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Nobody knows.")
+
+    -- (Answer now before any lookup: that answer reads nothing)
+    BackgroundTasks._reset()
+    run = ask({ { stays = true }, { { words("Nobody knows.") .. ENDS, after = 9 } } }, { on_ask = true, offer = true })
+    H.advance(2)
+    H.press("answer_now")
+    H.advance(1)
+    H.press("background")
+    TestRunner:assertEqual(standing("choice"), nil)
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Nobody knows.")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [a short text]")
+-- ------------------------------------------------------------------
+
+TestRunner:test("given whole at the first lookup, and from there on it stays in the chat", function()
+    local MessageHistory = require("koassistant.request.message_history")
+    local chat = MessageHistory:new()
+    chat:addUserMessage("Who wrote it?", false)
+    local run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } },
+        { messages = chat:getMessages(), features = { tool_whole_text = true } })
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 2)
+    appendsTo(1, 2)
+    TestRunner:assertFalse(has(dump(wire[1].body.messages), "Alice saw"), "not before the model wants it")
+    TestRunner:assertEqual(wire[2].body.tool_choice, "none", "nothing is left to look up")
+    local result
+    for _idx, message in ipairs(wire[2].body.messages) do if message.role == "tool" then result = message.content end end
+    TestRunner:assertTrue(has(result, "Alice saw the white rabbit") and has(result, "The garden path"), result)
+    TestRunner:assertTrue(has(result, "This is all of the readable text"), result)
+    TestRunner:assertEqual(run.found.book_tools.lookups, 0)
+    TestRunner:assertEqual(run.found.book_tools.trace[1], "Read the whole text")
+
+    chat:addAssistantMessage(run.answer, "m", run.reasoning, nil, run.found)
+    chat:addUserMessage("And the garden?", false)
+    run = ask({ { { asks("garden") } }, { { words("Behind the house.") .. ENDS } } },
+        { messages = chat:getMessages(), features = { tool_whole_text = true } })
+    H.advance(20)
+    local first = dump(wire[1].body.messages)
+    TestRunner:assertTrue(has(first, "[The readable text, in full]") and has(first, "Alice saw the white rabbit"), first)
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1, "a lookup all the same is one like any other")
+    TestRunner:assertEqual(select(2, dump(wire[2].body.messages):gsub("Alice saw the white rabbit", "")), 1,
+        "and the text is not sent twice")
+end)
+
+TestRunner:test("two lookups at once: the text once", function()
+    local both = 'data: {"choices":[{"index":0,"delta":{"tool_calls":['
+        .. '{"index":0,"id":"c1","type":"function","function":{"name":"search_text","arguments":"{\\"queries\\":[\\"letter\\"]}"}},'
+        .. '{"index":1,"id":"c2","type":"function","function":{"name":"toc","arguments":"{}"}}]}}]}\n\n'
+        .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
+    local run = ask({ { { both } }, { { words("Daisy.") .. ENDS } } }, { features = { tool_whole_text = true } })
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    local results = {}
+    for _idx, message in ipairs(wire[2].body.messages) do if message.role == "tool" then results[#results + 1] = message.content end end
+    TestRunner:assertEqual(#results, 2)
+    TestRunner:assertTrue(has(results[1], "Alice saw") and not has(results[2], "Alice saw"), results[2])
+    TestRunner:assertTrue(has(results[2], "The first result holds all of the readable text"), results[2])
+end)
+
+TestRunner:test("longer than the reader's size: looked up, and nothing given whole", function()
+    openText({ ("A letter from Daisy came. Nobody read what it said about the garden. "):rep(300), "The end." })
+    local run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { features = { tool_whole_text = "small" } })
+    H.advance(20)
+    openText(TWO_PAGES)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+    TestRunner:assertEqual(run.found.book_tools.whole_text, nil)
+    TestRunner:assertTrue(wire[2].body.tool_choice ~= "none", "it may look further")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [a model without tools]")
+-- ------------------------------------------------------------------
+
+TestRunner:test("its refusal: the message is answered without, and the model is not offered the search again", function()
+    local run = ask({
+        { { '{"error":{"message":"This model does not support tools."}}\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n' } },
+        { { words("Daisy, I think.") .. ENDS } },
+    }, { model = "deepseek-v4-pro", on_ask = true })
+    H.advance(20)
+    TestRunner:assertTrue(wire[1].body.tools ~= nil)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy, I think.")
+    TestRunner:assertEqual(wire[2].body.tools, nil)
+    TestRunner:assertFalse(has(dump(wire[2].body), "What you can look up"), "as any other message")
+    TestRunner:assertEqual(standing("choice"), nil, "and nobody is asked for the text")
+    TestRunner:assertTrue(H.shown[2]._kind == "notification" and has(H.shown[2].text, "can't search the text"), H.shown[2].text)
+    TestRunner:assertEqual(select(2, BookToolRunner.sessionEligible(run.cfg, ui, { offer = true })), "provider")
+    TestRunner:assertFalse(BookToolRunner.shouldUse(run.cfg, ui))
+    ModelOverrides._setDerivedForTests(false)
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [refused, and the error does not say that it was the tools]")
+-- ------------------------------------------------------------------
+
+local Constants = require("koassistant.core.constants")
+local shipped = Constants.TEXT_SEARCH_DEFAULT
+local clock = 1000000
+BookToolRunner._now = function() return clock end
+
+-- A refusal, as a child writes it
+local function refused(status, message, code)
+    return { { '{"error":{"message":"' .. message .. '","status":"' .. (code or "") .. '"}}\r\nX-NON-200-STATUS:Error '
+        .. status .. ": " .. message .. "\n\n" } }
+end
+local function googleSays(text)
+    return { { 'data: {"candidates":[{"content":{"parts":[{"text":"' .. text .. '"}],"role":"model"},"finishReason":"STOP","index":0}]}\n\n' } }
+end
+local QUOTA = "You exceeded your current quota, please check your plan and billing details."
+-- (what a free key was answered: a request refused for what it carried, and a day's allowance used up)
+local GATED = refused(429, QUOTA, "RESOURCE_EXHAUSTED")
+local USED_UP = refused(429, QUOTA .. " * Quota exceeded for metric: free_tier_requests, limit: 20, model: gemini-3.8-flash, "
+    .. "description: Generate content requests per day limit exceeded on Free Tier. Please retry in 4h34m14.7s.", "RESOURCE_EXHAUSTED")
+local FREE = { provider = "gemini", model = "gemini-3.8-flash", as_shipped = true }
+local function told() local note = standing("notification"); return note and note.text end
+
+TestRunner:test("answered without the search, told in a line; and one nobody picked stays off for an hour", function()
+    Constants.TEXT_SEARCH_DEFAULT = true
+    local run = ask({ GATED, googleSays("Daisy, I think.") }, FREE)
+    TestRunner:assertEqual(told(), nil, "nothing is said before an answer shows that it was the tools")
+    H.advance(20)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy, I think.")
+    TestRunner:assertTrue(wire[1].body.tools ~= nil)
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(wire[2].body.tools, nil)
+    TestRunner:assertTrue(has(told(), "The search was refused"), told())
+    local on, held = BookToolRunner.defaultOn(run.cfg, ui)
+    TestRunner:assertEqual(on, false)
+    TestRunner:assertEqual(held, "refused")
+    TestRunner:assertTrue(has(BookToolRunner.heldNote(held), "refused"), "the button's long press says why")
+    TestRunner:assertTrue((BookToolRunner.sessionEligible(run.cfg, ui, { offer = true })), "the model is not marked: a tap turns it on")
+
+    run = ask({ googleSays("Hello.") }, FREE)
+    H.advance(20)
+    TestRunner:assertEqual(#wire, 1, "the next message is asked for without it at once")
+    TestRunner:assertEqual(wire[1].body.tools, nil)
+    TestRunner:assertEqual(told(), nil)
+
+    clock = clock + 3601
+    run = ask({ googleSays("Hello.") }, FREE)
+    H.advance(20)
+    TestRunner:assertTrue(wire[1].body.tools ~= nil, "an hour later it is tried again")
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+end)
+
+TestRunner:test("a search the reader picked is tried at every message, and each time they are told", function()
+    for _i = 1, 2 do
+        local run = ask({ GATED, googleSays("Daisy.") }, { provider = "gemini", model = "gemini-3.6-flash" })
+        H.advance(20)
+        TestRunner:assertEqual(run.answer, "Daisy.")
+        TestRunner:assertEqual(#wire, 2)
+        TestRunner:assertTrue(has(told(), "The search was refused"), told())
+    end
+end)
+
+TestRunner:test("a day's allowance that is used up: told as it is, with no second request and no word against the search", function()
+    local run = ask({ USED_UP }, { provider = "gemini", model = "gemini-3.6-flash" })
+    H.advance(20)
+    TestRunner:assertEqual(#wire, 1)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertTrue(has(run.err, "limit: 20"), run.err)
+    TestRunner:assertFalse(has(run.err, "Google rejects requests that include"), run.err)
+    TestRunner:assertTrue(has(run.err, "with Text Search off, a day's requests last longer"), run.err)
+end)
+
+TestRunner:test("refused without the tools as well: that error, and nothing is held against the search", function()
+    local run = ask({ GATED, refused(400, "The picture cannot be read.") }, { provider = "gemini", model = "gemini-3.5-flash" })
+    H.advance(20)
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertTrue(has(run.err, "The picture cannot be read."), run.err)
+    TestRunner:assertEqual(told(), nil)
+    Constants.TEXT_SEARCH_DEFAULT = true
+    run.cfg.features.enable_book_tools = nil
+    TestRunner:assertEqual((BookToolRunner.defaultOn(run.cfg, ui)), true)
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+end)
+
+TestRunner:test("a busy server, a refused key, a dropped line: told as for any message", function()
+    for _idx, script in ipairs({ refused(503, "This model is currently experiencing high demand."),
+            refused(401, "Invalid API key"), { { "\r\nX-NON-200-STATUS:Error: connection timeout\n\n" } } }) do
+        local run = ask({ script }, { model = "deepseek-v4-flash" })
+        H.advance(20)
+        TestRunner:assertEqual(#wire, 1)
+        TestRunner:assertEqual(run.answers, 1)
+        TestRunner:assertEqual(run.ok, false)
+    end
+end)
+
+TestRunner:test("in the background: answered without, and no window says so", function()
+    BackgroundTasks._reset()
+    local late = { { GATED[1][1], after = 5 } }
+    local run = ask({ late, { { googleSays("Daisy.")[1][1], after = 2 } } }, { provider = "gemini", model = "gemini-3.6-flash", offer = true })
+    H.advance(1)
+    H.press("background")
+    local windows = #H.shown
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(#H.shown, windows, "nothing came on the screen")
+end)
+BookToolRunner._now = os.time
+
+-- ------------------------------------------------------------------
+print("\n  [a small plan]")
+-- ------------------------------------------------------------------
+
+local RateLimits = require("koassistant.request.rate_limits")
+local LIMITED = { { '{"error":{"message":"Rate limit reached for model on tokens per min (TPM): Limit 8000, Used 6000, Requested 4000. Please try again in 14.2s."}}'
+    .. '\r\nX-NON-200-STATUS:Error 429: Too Many Requests\n\n' } }
+
+TestRunner:test("its minute is used up in the middle of an answer: waited for once, and a tap stops", function()
+    local run = ask({ { { asks("letter") } }, LIMITED, { { words("Daisy.") .. ENDS } } })
+    H.advance(5)
+    TestRunner:assertEqual(run.answers, 0)
+    TestRunner:assertTrue(has(standing("message").text, "The answer goes on in 16 s."), standing("message").text)
+    H.advance(20)
+    TestRunner:assertEqual(standing("message"), nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(dump(wire[3].body.messages), dump(wire[2].body.messages), "the same request")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+
+    run = ask({ { { asks("letter") } }, LIMITED })
+    H.advance(5)
+    local box = standing("message")
+    H.closed[#H.closed + 1] = box   -- (a tap closes it, and it says so)
+    box.dismiss_callback()
+    H.advance(60)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.err, "Request cancelled by user.")
+    TestRunner:assertEqual(#wire, 2)
+
+    run = ask({ { { asks("letter") } }, LIMITED, LIMITED })
+    H.advance(60)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.ok, false)
+    TestRunner:assertTrue(has(run.err, "Rate limit reached"), "met again: told")
+    TestRunner:assertEqual(#wire, 3)
+    RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+TestRunner:test("its minute is used up before anything came: told, as for any message", function()
+    local run = ask({ LIMITED })
+    H.advance(60)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertTrue(has(run.err, "Rate limit reached"), run.err)
+    TestRunner:assertEqual(#wire, 1)
+    RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+TestRunner:test("too large for it with the tools: answered without them", function()
+    -- (the message and the tools take 5,700 of its 6,000: the router has no room left for an answer)
+    local run = ask({
+        refused(413, "Request too large for model on tokens per minute (TPM): Limit 6000, Requested 22100, please reduce your message size and try again."),
+        { { words("Daisy.") .. ENDS } },
+    }, { model = "deepseek-v4.1-flash" })
+    H.advance(20)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(wire[2].body.tools, nil)
+    RateLimits.forget("deepseek", "deepseek-v4.1-flash")
+end)
+
+TestRunner:test("what was found is more than it takes: answered from what fits", function()
+    openText({ ("A letter from Daisy came. Nobody read what it said about the garden and the house. "):rep(300), "The end." })
+    RateLimits.record("deepseek", "deepseek-flash", { limit_tokens = 4000 }, "header")
+    local read = 'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read_around","arguments":"{\\"pages\\":[1]}"}}]}}]}\n\n'
+        .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
+    local run = ask({ { { read } }, { { words("Daisy.") .. ENDS } } })
+    H.advance(20)
+    openText(TWO_PAGES)
+    RateLimits.forget("deepseek", "deepseek-flash")
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(wire[2].body.tools, nil, "asked for with no tools beside it")
+    local sent = dump(wire[2].body.messages)
+    TestRunner:assertTrue(has(sent, "A letter from Daisy came."), "with a part of it")
+    TestRunner:assertTrue(#sent < 9000, "of " .. #sent)
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+end)
+
+TestRunner:test("what was found for earlier answers goes back as far as it fits", function()
+    local MessageHistory = require("koassistant.request.message_history")
+    local chat = MessageHistory:new()
+    chat:addUserMessage("Who wrote it?", false)
+    chat:addAssistantMessage("Daisy.", "m", nil, nil, { book_tools = { lookups = 1, passages = ("a letter "):rep(2000) } })
+    chat:addUserMessage("Say that again.", false)
+    local function sent()
+        ask({ { { words("Daisy.") .. ENDS } } }, { messages = chat:getMessages() })
+        H.advance(20)
+        return has(dump(wire[1].body.messages), "a letter a letter")
+    end
+    TestRunner:assertTrue(sent())
+    RateLimits.record("deepseek", "deepseek-flash", { limit_tokens = 4000 }, "header")
+    TestRunner:assertFalse(sent(), "a message that would be refused whole goes without")
+    RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+-- ------------------------------------------------------------------
+print("\n  [the reader's place]")
+-- ------------------------------------------------------------------
+
+TestRunner:test("Reading position on Never: what can be read ends at it, and no page says where", function()
+    openText({ "Alice saw the white rabbit.", "Daisy wrote a letter.", "The garden.", "The letter was a lie." })
+    ui.toc = { toc = { { title = "The rabbit", page = 1, depth = 1 }, { title = "The letter", page = 2, depth = 1 },
+        { title = "The end", page = 4, depth = 1 } } }
+    local function sent(features)
+        features.spoiler_free_chat = true
+        local run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { features = features })
+        H.advance(20)
+        TestRunner:assertEqual(run.answer, "Daisy.")
+        return dump(wire[2].body.messages)
+    end
+    local told, kept = sent({}), sent({ enable_basic_stats = false })
+    openText(TWO_PAGES)
+    ui.toc = nil
+    TestRunner:assertTrue(has(told, "Daisy wrote a letter") and has(kept, "Daisy wrote a letter"), kept)
+    TestRunner:assertTrue(has(told, "- The letter (pp. 2-2, continues past the reader's position)"), told)
+    TestRunner:assertTrue(has(kept, "- The rabbit (pp. 1-1)") and has(kept, "- The letter (from p. 2, continues past what you may read)"), kept)
+    TestRunner:assertTrue(has(told, "Current page: 2 of 4") and has(told, "pages 1-2 of 4 only"), told)
+    TestRunner:assertTrue(has(told, '\\"end_page\\":2') or has(told, '"end_page":2'), told)
+    TestRunner:assertFalse(has(kept, "of 4") or has(kept, "Current page") or has(kept, 'end_page'), kept)
+    TestRunner:assertTrue(has(kept, "up to the place the reader has reached"), kept)
+    TestRunner:assertFalse(has(kept, "was a lie"), "what comes after it stays out")
+end)
+
+-- ------------------------------------------------------------------
 print("\n  [behind the page]")
 -- ------------------------------------------------------------------
 
@@ -481,6 +1066,7 @@ end)
 
 -- ------------------------------------------------------------------
 BookTools.executeAsync = real_execute
+DocSettings.resolve = real_resolve
 for _idx, provider in ipairs(HANDLERS) do
     require("koassistant.api." .. provider).query = real_query[provider] or nil
 end

@@ -6,11 +6,13 @@ the book's text stood on Ask, the shipped setting: a chat could begin with a
 search and never have a second one. And a default changed by a long press there
 changed new chats alone. Walked here with the reader's own taps, in the window
 a chat was made in and in the same chat opened again from the history; every
-request is read as it would go out:
+request is read as it would go out, and the model (this script) reads a page
+before it answers wherever it is handed the search:
 
-- on Ask the button is a button: ON, and the reply asks for the book's text,
-  ONE question that says what of the book goes; Cancel sends nothing and keeps
-  the typed words and the button; Allow once sends, the book searched, and the
+- on Ask the button is a button: ON, and the reply goes out at once, with the
+  search at hand and nothing of the book in it; when the model wants to look
+  something up, ONE question says what of the book goes; Cancel sends nothing
+  more and keeps the typed words and the button; Allow once goes on, and the
   chat is not asked again; OFF sends without a search and without a question;
 - the saved chat's record holds the book's text once a reply has searched it;
 - on Never the button reads N/A and says where that is set;
@@ -35,17 +37,51 @@ local ChatHistoryDialog = require("koassistant.chat.chat_history_dialog")
 local Manager = require("koassistant.chat.chat_history_manager")
 
 -- Every request as it would go out, nothing on the network. searched = it hands
--- the model the tools that search the book
+-- the model the tools that search the book; holds = words of the page the model
+-- reads stand in it
+local PAGE = { pages = { 1 } }
+local words_of_page
+do
+    local doc = S.ui.document
+    local text = doc:getTextFromXPointers(doc:getPageXPointer(1), doc:getPageXPointer(2)) or ""
+    words_of_page = text:match("%a+ %a+ %a+ %a+ %a+")
+    S.note("the page's words: " .. tostring(words_of_page))
+end
+local function holds(value)
+    if type(value) == "string" then return value:find(words_of_page, 1, true) ~= nil end
+    for _k, v in pairs(type(value) == "table" and value or {}) do
+        if holds(v) then return true end
+    end
+    return false
+end
 local sent = {}
 local queryWith = BookToolRunner.queryWith
 BookToolRunner.queryWith = function(_query, messages, config, done, plugin, ui)
+    local looked = false
     return queryWith(function(wire, cfg, on_done)
         sent[#sent + 1] = { searched = cfg.tools ~= nil, web = cfg.enable_web_search == true,
             model = require("koassistant.request.model_constraints").dispatchModel(cfg),
-            asks = tostring(wire[#wire].content) }
+            holds = holds(wire) }
+        if cfg.tools and not looked then
+            looked = true
+            on_done(true, { _tool_calls = true, calls = { { id = "look", name = "read_around", args = PAGE } },
+                raw_assistant_turn = { role = "assistant",
+                    content = { { type = "tool_use", id = "look", name = "read_around", input = PAGE } } } })
+            return nil
+        end
         on_done(true, "An answer.")
         return "An answer."
     end, messages, config, done, plugin, ui)
+end
+
+-- What the notices said (a notice is gone once S.settle has run)
+local notices = {}
+do
+    local show = UIManager.show
+    UIManager.show = function(ui_manager, widget, ...)
+        if type(widget) == "table" and type(widget.text) == "string" then notices[#notices + 1] = widget.text end
+        return show(ui_manager, widget, ...)
+    end
 end
 
 -- The box the reader types in, under its keyboard or not
@@ -74,10 +110,10 @@ local function replyBox()
     return box()
 end
 local function type_(text) box():setInputText(text) end
--- Send tapped: how many requests went out, whether one of them searched
-local function send()
+-- Send tapped (or `button`): how many requests went out, whether one of them searched
+local function send(pick)
     local before = #sent
-    S.tap("Send", box())
+    S.tap(pick or "Send", not pick and box() or nil)
     S.settle()
     local searched = false
     for i = before + 1, #sent do searched = searched or sent[i].searched end
@@ -96,27 +132,31 @@ local function walk(where, shot)
     S.check(button("Text") == "Text ON", where .. ": a tap turns it on: " .. tostring(button("Text")))
     if shot then S.shot(shot .. "_reply_box") end
     type_("Who else holds a key?")
-    local n = send()
-    S.check(n == 0, where .. ": Send sends nothing before the answer")
-    S.check(title():find("Reply will send to Anthropic", 1, true) and title():find("the passages it looks up in this book", 1, true),
-        where .. ": it asks for the book's text: " .. title():gsub("\n", " / "))
+    local n, searched = send()
+    S.check(n == 1 and searched and not sent[#sent].holds,
+        where .. ": Send sends it at once, the search at hand and nothing of the book in it")
+    S.check(title():find("Text Search will send to Anthropic", 1, true) and title():find("the passages it looks up in this book", 1, true),
+        where .. ": the model wants to look something up, and the reader is asked: " .. title():gsub("\n", " / "))
     if shot then S.shot(shot .. "_question") end
-    S.tap("Cancel")
-    S.check(#sent == 0 or not sent[#sent].asks:find("holds a key", 1, true), where .. ": Cancel sends nothing")
+    notices = {}
+    n = send("Cancel")
+    S.check(n == 0, where .. ": Cancel sends nothing more")
+    local said = table.concat(notices, " | "):gsub("\n", " / ")
+    S.check(said:find("What you typed is kept", 1, true) ~= nil, where .. ": and says that the words are kept: " .. said)
     replyBox()
     S.check(box():getInputText() == "Who else holds a key?" and button("Text") == "Text ON",
         where .. ": the words and the button are kept: " .. box():getInputText())
     send()
     local before = #sent
     S.tap("Allow once")
-    local searched = false
-    for i = before + 1, #sent do searched = searched or sent[i].searched end
-    S.check(#sent > before and searched, where .. ": Allow once sends the reply, and the book is searched")
+    S.waitFor(function() return #sent > before end, 5)
+    S.settle()
+    S.check(#sent == before + 1 and sent[#sent].holds, where .. ": Allow once goes on: the next request has the page it asked for")
     replyBox()
     S.check(button("Text") == "Text ON", where .. ": the next reply has it on")
     type_("And after them?")
     n, searched = send()
-    S.check(n > 0 and searched, where .. ": it searches too, and is not asked about again")
+    S.check(n == 2 and searched and sent[#sent].holds, where .. ": it searches too, and is not asked about again: " .. n)
     replyBox()
     S.tap("Text ON", box())
     type_("Without the book, then.")

@@ -618,6 +618,98 @@ TestRunner:test("a forced call and a temperature refused: the capability every b
     end)
 end)
 
+TestRunner:test("a model that takes no tools: known by what its provider says, and by nothing near it", function()
+    local REFUSALS = {
+        "HTTP 400: registry.ollama.ai/library/gemma3:4b does not support tools",
+        "HTTP 404: No endpoints found that support tool use. To learn more about provider routing, visit: https://openrouter.ai/docs",
+        "HTTP 400: Function calling is not enabled for models/gemma-3-27b-it",
+        "HTTP 400: `tool calling` is not supported with this model",
+        "HTTP 422: This model doesn't support function calling.",
+        "HTTP 400: \"auto\" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set",
+        "HTTP 500: tools param requires --jinja flag",
+        "HTTP 500: the model does not support tools",
+    }
+    local OTHERS = {
+        "HTTP 400: Streaming is not supported with tools",                          -- the stream
+        "HTTP 400: tool_choice \"required\" is not supported by this model",         -- the forced call
+        "HTTP 400: Function tools with reasoning_effort are not supported for this model",
+        "HTTP 400: Built-in tools and function calling cannot be combined; this is not supported",
+        "HTTP 400: Tool use with web search is not supported",
+        "HTTP 400: tools.0.input_schema: JSON schema keyword is not supported",
+        "HTTP 401: this key does not support tools",
+        "HTTP 429: tools are not available right now",
+        "HTTP 500: Internal error: function handler not available",
+        "HTTP 400: This model does not support pictures",
+        "Request cancelled by user.",
+    }
+    withStore(function()
+        for i, text in ipairs(REFUSALS) do
+            local model = "refuses-" .. i
+            TestRunner:assertTrue(ModelConstraints.toolsRefusal(text, "groq", model), text)
+            TestRunner:assertEqual(ModelOverrides.learned("groq", model).tools, false, text)
+        end
+        for i, text in ipairs(OTHERS) do
+            local model = "other-" .. i
+            TestRunner:assertFalse(ModelConstraints.toolsRefusal(text, "groq", model), text)
+            TestRunner:assertEqual(ModelOverrides.learned("groq", model), nil, text)
+        end
+        TestRunner:assertFalse(ModelConstraints.toolsRefusal(nil, "groq", "m"))
+        TestRunner:assertTrue(ModelConstraints.toolsRefusal("groq/tools-not-supported: " .. REFUSALS[1], "groq", "tools-not-supported"))
+        TestRunner:assertFalse(ModelConstraints.toolsRefusal("groq/tools-not-supported: HTTP 400: Bad request", "groq", "tools-not-supported"),
+            "a model's own name says nothing")
+        ModelOverrides._setDerivedForTests(nil)
+        TestRunner:assertEqual(ModelOverrides.learned("groq", "refuses-1").tools, false, "read back from the file")
+    end)
+end)
+
+TestRunner:test("a refusal that may have been for the tools without saying so: worth one try without them", function()
+    local MAY_BE = {
+        "HTTP 429: You exceeded your current quota, please check your plan and billing details. (RESOURCE_EXHAUSTED)",
+        "gemini/gemini-3.8-flash: HTTP 429: You exceeded your current quota. (RESOURCE_EXHAUSTED)\n\nTip: This is a Google quota limit, not a plugin error.",
+        "HTTP 400: Bad request",
+        "HTTP 422: Unprocessable entity",
+        "HTTP 404: No route for this request",
+        "HTTP 500: Internal server error",
+        "HTTP 413: Request too large for model on tokens per minute (TPM): Limit 6000, Requested 22100, please reduce your message size",
+    }
+    local SAYS_WHAT_IT_IS = {
+        "HTTP 429: You exceeded your current quota. * Quota exceeded for metric: requests, limit: 20, model: m. Please retry in 4h34m14.7s.",
+        "HTTP 429: Rate limit reached: Limit 8000, Used 6000, Requested 4000. Please try again in 14.2s.",
+        "HTTP 429: You exceeded your current quota, please check your plan and billing details. (insufficient_quota)",
+        "HTTP 402: Insufficient Balance",
+        "HTTP 401: Invalid API key",
+        "HTTP 403: Your message was flagged",
+        "HTTP 503: This model is currently experiencing high demand.",
+        "HTTP 500: The engine is overloaded, try again later",
+        "Error: connection timeout",
+        "Request cancelled by user.",
+        "",
+    }
+    withStore(function()
+        for i, text in ipairs(MAY_BE) do
+            TestRunner:assertTrue(ModelConstraints.mayBeTheTools(text, "groq", "may-" .. i), text)
+            TestRunner:assertEqual(ModelOverrides.learned("groq", "may-" .. i), nil, "and nothing is learned: " .. text)
+        end
+        for i, text in ipairs(SAYS_WHAT_IT_IS) do
+            TestRunner:assertFalse(ModelConstraints.mayBeTheTools(text, "groq", "says-" .. i), text)
+        end
+        TestRunner:assertFalse(ModelConstraints.mayBeTheTools(nil, "groq", "m"))
+    end)
+end)
+
+TestRunner:test("its lesson: no tools for that model alone, a listed one too, and never over the reader's own word", function()
+    local listed = "claude-haiku-5-5"
+    TestRunner:assertTrue(ModelConstraints.supportsCapability("anthropic", listed, "tools"), "the premise")
+    withLessons({ anthropic = { [listed] = { tools = false } } }, function()
+        TestRunner:assertFalse(ModelConstraints.supportsCapability("anthropic", listed, "tools"))
+        TestRunner:assertTrue(ModelConstraints.supportsCapability("anthropic", "claude-sonnet-5-6", "tools"), "another model")
+        ModelOverrides._setUserForTests({ capabilities = { anthropic = { tools = { [listed] = true } } } })
+        local own = ModelConstraints.supportsCapability("anthropic", listed, "tools")
+        ModelOverrides._setUserForTests(false)
+        TestRunner:assertTrue(own, "the reader's own file")
+    end)
+end)
+
 -- ── A request baked before the lesson ───────────────────────────────────────
 
 print("  [a request baked before the lesson]")

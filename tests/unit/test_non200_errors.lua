@@ -289,7 +289,26 @@ TestRunner:test("appends tip: book tools carried, web off (2026-08-14 device rou
     local out = ModelConstraints.maybeAppendGemini3GroundingHint(
         "HTTP 429: quota exceeded", "gemini", "gemini-3.6-flash", tools_on())
     TestRunner:assertContains(out, TIP_NEEDLE,
-        "function-calling requests hit the same free-tier gate as grounding")
+        "function-calling requests hit the same free-tier gate as grounding, at times")
+end)
+
+TestRunner:test("NO tip where the allowance itself is used up: that refusal names its limit", function()
+    -- (as a free key was answered on 2026-12-26, with and without tools alike)
+    local used_up = "HTTP 429: You exceeded your current quota. * Quota exceeded for metric: free_tier_requests, limit: 500, "
+        .. "model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. "
+        .. "Please retry in 4h32m9.8s. (RESOURCE_EXHAUSTED)"
+    for _idx, cfg in ipairs({ ws_on(), tools_on() }) do
+        local out = ModelConstraints.maybeAppendGemini3GroundingHint(used_up, "gemini", "gemini-3.5-flash-lite", cfg)
+        TestRunner:assertEqual(out, used_up, "what it carried was not the reason")
+    end
+    local out = ModelConstraints.decorateRequestError(used_up, "gemini", "gemini-3.5-flash-lite", tools_on())
+    TestRunner:assertContains(out, ModelConstraints.HINT_HEADS.burst, "the general tip stands there instead")
+    TestRunner:assertContains(out, "with Text Search off, a day's requests last longer", "and what uses them up")
+    out = ModelConstraints.decorateRequestError(used_up, "gemini", "gemini-3.5-flash-lite", nil)
+    TestRunner:assertTrue(out:find("Text Search", 1, true) == nil, "a request that searches nothing: not a word of it")
+    out = ModelConstraints.decorateRequestError("HTTP 429: Rate limit reached: Limit 8000, Used 6000 on tokens per min. Please try again in 14s.",
+        "openai", "gpt-6-luna", tools_on())
+    TestRunner:assertTrue(out:find("Text Search", 1, true) == nil, "nor for a minute's limit")
 end)
 
 TestRunner:test("NO tip on empty tools specs with web off", function()

@@ -5093,6 +5093,9 @@ function AskGPT:showRefusedSettings(provider, on_change)
     if learned.temperature == false then
       lines[#lines + 1] = "• " .. _("Takes no temperature")
     end
+    if learned.tools == false then
+      lines[#lines + 1] = "• " .. _("Cannot search the text: it takes no tools")
+    end
     if learned.pictures ~= nil then
       lines[#lines + 1] = "• " .. (learned.pictures and _("Is sent pictures, as you chose") or _("Reads no pictures"))
     end
@@ -10668,6 +10671,8 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
       if not smart_eligible then
         if smart_block_reason == "consent" then
           sr_text = sr_label .. "  (" .. _("book text is set to Never") .. ")"
+        elseif smart_block_reason == "no_text" then
+          sr_text = sr_label .. "  (" .. _("its pages are pictures") .. ")"
         else
           sr_text = sr_label .. "  (" .. _("not supported by this provider") .. ")"
         end
@@ -22404,6 +22409,10 @@ function AskGPT:_scrubContextFeatures(features)
   features._session_web_touched = nil
   features._session_tools_touched = nil
   features._before_quick = nil
+  -- (a chat's own On or Off for Text Search, and that its first request keeps
+  -- to what it brings: that chat's, on its own copy)
+  features._tools_active = nil
+  features._no_search_yet = nil
   -- The dialog's Send book info switch is dialog-scoped (2026-10-19), and
   -- its AI response language pick (B893)
   features._session_book_info = nil

@@ -1613,7 +1613,8 @@ TestRunner:test("Generate Image from a window with something attached and Spoile
     local env = setmetatable({
         require = function(name)
             if name == "koassistant.ui.dialogs" then
-                return { executeDirectAction = function(_ui, _action, _text, config, _plugin, opts)
+                return { quickPresetForces = require("koassistant.request.quick_preset").forces,
+                    executeDirectAction = function(_ui, _action, _text, config, _plugin, opts)
                     handed = { opts = opts, spoiler_on_table = config.features._spoiler_free_active,
                         staged = Attachments.count() }
                 end }

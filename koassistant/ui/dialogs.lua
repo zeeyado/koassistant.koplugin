@@ -678,20 +678,18 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         -- Pin-beats-preset (A9 sitting 2026-08-17, option (b)): a chip TOUCHED
         -- while Quick is on is the user's pin for that facet — the preset stands
         -- down and the baked chip value (just written by performSend) rides.
-        -- A typed chat keeps what the button said on record (below, an action's
-        -- chat never has Text Search): Quick turned off in its Reply box brings
-        -- it back, and the button there says that Quick changed it.
-        if not action then features._before_quick = { tools = features._tools_active } end
+        -- The chat keeps what the button said on record: Quick turned off in its
+        -- Reply box brings it back, and the button there says that Quick changed it.
+        local own_tools = features._tools_active
+        if own_tools == nil then own_tools = require("koassistant.request.quick_preset").FOLLOWS end
+        features._before_quick = { tools = own_tools }
         features._tools_active = false
     end
 
-    -- The per-chat tools checkbox (_tools_active) is cleared for predefined actions —
-    -- and set to EXPLICIT false, not nil (2026-07-11, with the auto posture default):
-    -- this config rides into the action's chat viewer and its replies (addMessage →
-    -- queryWith), and a nil would fall through to the posture there, so an "auto"
-    -- posture would fire gather rounds on replies to translate/X-Ray/etc. chats.
-    -- Actions engage tools ONLY via their explicit smart-retrieval source; their chats
-    -- stay tools-free. Freeform Send passes action=nil and keeps the flag it just set.
+    -- An action's own request keeps to its own source: it looks things up only where
+    -- that was picked in its popup (_tool_task). The replies in its chat follow the Text
+    -- button, as any chat's do. Freeform Send passes action=nil and says itself whether
+    -- its message brings what it is to read (performSend).
     -- (Spoiler protection no longer gets the audit-G6 blanket clear here: since
     -- spoiler_posture_plan.md §3 the flag is RESOLVED per action — chip > research >
     -- book > global, skip_spoiler opts out — in the eff_ds block below, where the
@@ -701,9 +699,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- Forced action flags still win in the chain below; the dialog sets both
     -- just-in-time and this function's bake consumes them, so other entry points
     -- never see a stale value.)
-    if action then
-        features._tools_active = false
-    end
+    if action then features._no_search_yet = true end
 
     -- Per-book MAIN response-language override (Book Settings ▸ Languages ▸ AI response
     -- language) — applies to every action's system prompt, distinct from translate/dictionary.
@@ -1055,7 +1051,7 @@ local DISPATCH_TRANSIENTS = {
         "_quick_answer_active", "_reasoning_override_active", "_model_override_active",
         "_session_quick_answer", "_chat_view_mode", "_session_reasoning", "_session_model",
         "_session_book_info", "_session_language", "_run_variant", "_start_in_background",
-        "_picture_model", "_answering_now",
+        "_picture_model", "_answering_now", "_tools_active",
     },
     later = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
@@ -1082,7 +1078,7 @@ local WINDOW_STATE = {
     "_highlight_context_active", "_attachments_active",
     "_session_quick_answer", "_session_reasoning", "_session_model",
     "_session_web_touched", "_session_tools_touched",
-    "_session_book_info", "_session_language",
+    "_session_book_info", "_session_language", "_tools_active",
 }
 local function putWindowState(features, from_window)
     if type(features) ~= "table" or type(from_window) ~= "table" then return end
@@ -1122,6 +1118,8 @@ local function settleDirectEntry(f, action, ui)
     -- request (bypass wrappers copy features wholesale)
     f._session_web_touched = nil
     f._session_tools_touched = nil
+    -- (an earlier chat's On or Off for the search: this one's replies follow the settings)
+    f._tools_active = nil
     -- Quick Answer DEFAULT reaches direct entries too (maintainer 2026-08-11:
     -- "if quick mode global is on it should touch all receptive requests
     -- regardless of entry point"). The dialog seeds its ⚡ chip from this
@@ -2735,6 +2733,12 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         document_path = document_path, plugin = plugin, book_metadata = book_metadata,
         launch_context = launch_context, ui = ui_instance,
     }
+    -- The chat's first request is answered: what kept it from searching the text (the bake,
+    -- performSend), or from being answered in part, does not hold for the replies
+    if temp_config then
+        temp_config._whole_answer = nil
+        if temp_config.features then temp_config.features._no_search_yet = nil end
+    end
     -- An answer the reader sent to the background waits in the list instead
     if not later and BackgroundChat.arrived(this_chat) then return end
     -- How the reader had the window a reply was sent from (it left the screen
@@ -3075,8 +3079,8 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             end
             -- The Reply box's own Web and Text buttons, for this chat's replies
             -- (they win over the Quick preset). Before the question below, which
-            -- asks for the book's text when this reply searches it; _tools_active
-            -- is what BookToolRunner.shouldUse reads
+            -- asks for the book's text when this reply searches it in two steps;
+            -- _tools_active is what BookToolRunner.shouldUse reads
             if viewer.session_web_search_override ~= nil then
                 cfg.enable_web_search = viewer.session_web_search_override
             end
@@ -3089,14 +3093,15 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- this chat so far (B806: a model picked in the chat window, the
             -- Quick preset's model) is asked first what a chat reopened from
             -- the history is asked: the chat's stored context goes there too.
-            -- And one that searches the book asks for the book's text, as the
-            -- input window's Send does (B964). Cancel keeps what was typed in
+            -- And one that searches the book in two steps asks for the book's text,
+            -- as the input window's Send does (B964). Cancel keeps what was typed in
             -- the reply box.
             if not access_ok and require("koassistant.ui.data_access").beforeReply(plugin, {
                     history = history, features = cfg.features,
                     provider = cfg.provider or cfg.default_provider,
                     path = document_path, ui = ui_instance,
-                    search = not (without and without.tools)
+                    search = not (without and without.tools) and BookToolRunner.asksFirst(cfg, ui_instance),
+                    looks_up = not (without and without.tools)
                         and BookToolRunner.shouldUse(cfg, ui_instance, { offer = true }),
                     on_cancel = function() viewer.reply_draft = question end,
                 }, function() viewer.onAskQuestion(viewer, question, "given", without) end) then
@@ -3250,8 +3255,6 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             -- This ensures expanded views use large_stream_dialog=true
             history:addUserMessage(question, false)
             this_chat.config = cfg
-            -- (a reply that searches the book was given its text: the chat's record)
-            local searches = BookToolRunner.shouldUse(send_cfg, ui_instance)
             -- The window that shows this chat now (a turned screen builds it again)
             local function shownWindow()
                 local active = _G.ActiveChatViewer
@@ -3267,10 +3270,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
                     if history.provider then
                         history.provider = cfg.provider or cfg.default_provider or history.provider
                     end
-                    if searches then
-                        history.data_kinds = require("koassistant.ui.data_access").joinKinds(
-                            history.data_kinds, { "book_text" })
-                    end
+                    BookToolRunner.recordRead(history, web_search_used)
 
                     -- Sent to the background: the chat waits in the list (B930)
                     if BackgroundChat.arrived(this_chat, sent) then return end
@@ -8757,14 +8757,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             doc_settings, configuration and configuration.features)
     end
 
-    -- Initialize the session "Book tools" toggle (D1): the effective default
-    -- (per-book koassistant_book_tools > global enable_book_tools, binary since
-    -- the 2026-08-12 collapse) sets the chip's starting state, the user flips it
-    -- per session. Skipped when restored from a refresh (session choice preserved).
-    if session_book_tools == nil then
-        session_book_tools = require("koassistant.books.book_settings").resolveBookTools(
-            doc_settings, configuration and configuration.features)
-    end
+    -- (session_book_tools stays nil until the Text button is tapped: the chat then has no On
+    -- or Off of its own and follows the settings, BookToolRunner.inWindow)
 
     -- Initialize the session web-search toggle: per-book override > global default
     -- > provider native default (Perplexity seeds ON — it searches unless told not
@@ -8969,6 +8963,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             _session_model = cf._session_model,
             _session_web_touched = cf._session_web_touched,
             _session_tools_touched = cf._session_tools_touched,
+            -- (the Text button's own On or Off, for the replies: nil = they follow the settings)
+            _tools_active = session_book_tools,
             _session_book_info = cf._session_book_info,
             _session_language = cf._session_language,
         } }
@@ -9000,9 +8996,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             -- the Spoiler and the Text button count; none stays behind for a
             -- later chat, whatever the handler does with them
             cf._spoiler_free_active = nil
-            -- (as a Send reads the Text button: a part of the text that goes along and Quick turn it off)
-            local searches = session_book_tools == true and not require("koassistant.ui.book_part").goesAlong(cf)
-                and not require("koassistant.ui.dialogs").quickPresetForces("tools", cf._session_quick_answer, cf)
+            -- (as the Text button was set: a part of the text that goes along and Quick turn it
+            -- off; nil = not set here, ImageOptions.startSearch)
+            local searches = session_book_tools
+            if require("koassistant.ui.book_part").goesAlong(cf)
+                    or require("koassistant.ui.dialogs").quickPresetForces("tools", cf._session_quick_answer, cf) then
+                searches = false
+            end
             require("koassistant.ui.dialogs").executeDirectAction(
                 ui_instance, action, highlighted_text or "", configuration, plugin,
                 { document_path = document_path, typed = additional_input,
@@ -10232,11 +10232,20 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                                 .quickPresetForces("web", qf._session_quick_answer, qf) then
                             eff = false
                         end
+                        -- (with a provider that cannot do both in one answer, this may take
+                        -- the search of the text away: the line below says so)
+                        local text_before = has_open_book and chips_book_or_highlight and not is_xray_chat
+                            and not require("koassistant.ui.book_part").goesAlong(qf)
+                            and BookToolRunner.inWindow(configuration, ui_instance, session_book_tools, session_web_search)
                         session_web_search = not eff
                         qf._session_web_touched = true
+                        local text_gone = text_before and BookToolRunner.offForWeb(text_before,
+                            BookToolRunner.inWindow(configuration, ui_instance, session_book_tools, session_web_search))
                         -- Refresh FIRST so the toast paints above the reopened dialog
                         refreshInputDialog()
-                        if qf._session_quick_answer and qf.quick_preset_web_off ~= false
+                        if text_gone then
+                            UIManager:show(require("ui/widget/notification"):new{ text = text_gone, timeout = 4 })
+                        elseif qf._session_quick_answer and qf.quick_preset_web_off ~= false
                             and session_web_search then
                             UIManager:show(require("ui/widget/notification"):new{
                                 text = _("Web search on (overrides Quick preset)"),
@@ -10294,13 +10303,19 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         hold_callback = explainXray,
                     }
                 end
-                -- Offered while book text is on Ask (the Send asks, B395)
-                local eligible, reason = BookToolRunner.sessionEligible(configuration, ui_instance, { offer = true })
-                local tools_by_quick = false  -- (set below, where the button can be on)
+                -- What the next message does, where it goes (offered while book text is on Ask)
+                local search = BookToolRunner.inWindow(configuration, ui_instance, session_book_tools, session_web_search)
+                local eligible, reason = search.eligible, search.reason
+                local goes_along = require("koassistant.ui.book_part").goesAlong(configuration.features)
                 local function holdPicker()
+                    local note
+                    if eligible and not goes_along then
+                        note = require("koassistant.request.quick_preset").note(search.by_quick)
+                            or BookToolRunner.heldNote(search.held)
+                    end
                     BookSettings.showChatDefault("text", {
                         plugin = plugin, ui = ui_instance, document_path = document_path,
-                        note = require("koassistant.request.quick_preset").note(tools_by_quick),
+                        note = note,
                         -- Same re-seed as the Web chip: picker changes reach the chip
                         on_close = function(change)
                             if change and change.on ~= nil then
@@ -10323,7 +10338,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         hold_callback = holdPicker,
                     }
                 end
-                local goes_along = require("koassistant.ui.book_part").goesAlong(configuration.features)
                 if goes_along then
                     -- A part of the text goes with the message already: a search is
                     -- redundant for that send (chip wins, flexible_scope_plan.md §4;
@@ -10341,22 +10355,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- Effective state under Quick (A9 sitting 2026-08-17, pin (b)):
                 -- untouched + preset component on = reads OFF, with the asterisk
                 -- (B1052); touched = the pin.
-                local QuickPreset = require("koassistant.request.quick_preset")
-                local tools_eff
-                tools_eff, tools_by_quick = QuickPreset.shown("tools", session_book_tools,
-                    configuration.features._session_quick_answer, configuration.features)
                 return {
-                    text = QuickPreset.signed(BookToolRunner.buttonLabel(tools_eff == true, enable_emoji),
-                        tools_by_quick),
+                    text = require("koassistant.request.quick_preset").signed(
+                        BookToolRunner.buttonLabel(search.on, enable_emoji), search.by_quick),
                     callback = function()
                         -- Pin-beats-preset (b): flip the EFFECTIVE state, touch = pin
                         local qf = configuration.features
-                        local eff = session_book_tools
-                        if require("koassistant.ui.dialogs")
-                                .quickPresetForces("tools", qf._session_quick_answer, qf) then
-                            eff = false
-                        end
-                        session_book_tools = not eff
+                        session_book_tools = not search.on
                         qf._session_tools_touched = true
                         -- Refresh FIRST so the toast paints above the reopened dialog
                         refreshInputDialog()
@@ -10407,9 +10412,15 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- consent/provider N/A states made the toast overclaim)
                         local tools_present = chips_book_or_highlight and has_open_book
                             and not is_xray_chat and not require("koassistant.ui.book_part").goesAlong(qf)
+                        -- (whether Text is on without Quick, or with it)
+                        local text_on = false
                         if tools_present then
-                            tools_present = BookToolRunner.sessionEligible(configuration,
-                                ui_instance, { offer = true }) == true
+                            local was_quick = qf._session_quick_answer
+                            qf._session_quick_answer = nil
+                            local plain = BookToolRunner.inWindow(configuration, ui_instance,
+                                session_book_tools, session_web_search)
+                            qf._session_quick_answer = was_quick
+                            text_on = plain.eligible and plain.on
                         end
                         local msg
                         if turning_on then
@@ -10417,8 +10428,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             qf._session_tools_touched = nil
                             local web_flips = qf.quick_preset_web_off ~= false
                                 and session_web_search == true and supports_web
-                            local tools_flips = qf.quick_preset_tools_off ~= false
-                                and session_book_tools == true and tools_present
+                            local tools_flips = qf.quick_preset_tools_off ~= false and text_on
                             if web_flips and tools_flips then
                                 msg = _("Web and text search off*, but not for every action")
                             elseif web_flips then
@@ -10432,8 +10442,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             local QPF = require("koassistant.ui.dialogs").quickPresetForces
                             local web_back = QPF("web", true, qf)
                                 and session_web_search == true and supports_web
-                            local tools_back = QPF("tools", true, qf)
-                                and session_book_tools == true and tools_present
+                            local tools_back = QPF("tools", true, qf) and text_on
                             if web_back and tools_back then
                                 msg = _("Quick answer off: web search and text search back on")
                             elseif web_back then
@@ -10873,15 +10882,13 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             scope_pick, ui_instance, configuration.features)
                         da_kinds[#da_kinds + 1] = kind
                         da_amounts[kind] = amount
-                    elseif session_book_tools and ui_instance and ui_instance.document
+                    elseif ui_instance and ui_instance.document
                             and not xray_context_prefix
                             and not require("koassistant.ui.book_part").goesAlong(configuration.features)
-                            -- the chip's own rule: eligible (book text not Never, a model
-                            -- that calls tools) and not switched off by Quick (2026-10-20)
-                            and require("koassistant.tools.book_tool_runner").sessionEligible(
-                                configuration, ui_instance, { offer = true })
-                            and not require("koassistant.ui.dialogs").quickPresetForces("tools",
-                                configuration.features._session_quick_answer, configuration.features) then
+                            -- (a search in two steps begins with the message; one that is part
+                            -- of the answer asks when the AI first wants to look something up)
+                            and require("koassistant.tools.book_tool_runner").inWindow(configuration,
+                                ui_instance, session_book_tools, session_web_search).asks_first then
                         da_kinds[#da_kinds + 1] = "book_text"
                         da_amounts.book_text = _("the passages it looks up in this book")
                     end
@@ -11460,18 +11467,17 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     if not is_general_context and not is_library_context then
                         configuration.features = configuration.features or {}
                         configuration.features._spoiler_free_active = session_spoiler_free == true
-                        -- Per-chat tools activation (D1): explicit true/false so an unchecked
-                        -- box overrides a globally-enabled flag, and a checked box activates
-                        -- tools even when the global flag is off. Read by shouldUse; inherits
-                        -- across replies via viewer.configuration like the spoiler flag.
-                        -- A part of the text that goes along wins over tools for this send (it
-                        -- is already in the message — flexible_scope_plan.md §4).
-                        configuration.features._tools_active = session_book_tools == true
-                            and not scope_attached
+                        -- The chat's own On or Off for the search, for this message and the
+                        -- replies (shouldUse); nil = it follows the settings. A message a
+                        -- part of the text goes along with has what it is to read, and
+                        -- searches nothing itself (flexible_scope_plan.md §4).
+                        configuration.features._tools_active = session_book_tools
+                        configuration.features._no_search_yet = scope_attached or nil
                     else
                         if configuration.features then
                             configuration.features._spoiler_free_active = nil
                             configuration.features._tools_active = nil
+                            configuration.features._no_search_yet = nil
                         end
                     end
 
@@ -11502,16 +11508,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- (a chat about text selected in another window names that window's kind)
                     history.launched_from = is_xray_chat
                         and require("koassistant.ui.window_chat").launchedFrom(configuration.features._window_chat) or nil
-                    -- The chat's record: the kinds its context carried (a tools run
-                    -- reads the book's text) and the provider it goes to
+                    -- The chat's record: the kinds its context carried and the provider it
+                    -- goes to (what a search read joins it with the answer)
                     do
-                        if configuration.features._tools_active
-                                and require("koassistant.tools.book_tool_runner").sessionEligible(
-                                    configuration, ui_instance, { offer = true })
-                                and not require("koassistant.ui.dialogs").quickPresetForces("tools",
-                                    configuration.features._session_quick_answer, configuration.features) then
-                            sent_kinds.book_text = true
-                        end
                         local kinds = {}
                         for _idx, kind in ipairs(require("koassistant.request.privacy_gates").KINDS) do
                             if sent_kinds[kind] then kinds[#kinds + 1] = kind end
@@ -11545,6 +11544,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     -- Callback to handle response (for both streaming and non-streaming)
                     local function onResponseReady(success, answer, err, reasoning, web_search_used)
                         if success and answer then
+                            BookToolRunner.recordRead(history, web_search_used)
                             -- If user typed a question, add it as a visible message before the response
                             if has_user_question then
                                 history:addUserMessage(question, false)
@@ -15521,6 +15521,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     configuration.features._spoiler_free_active = nil
     configuration.features._spoiler_exclude = true
     configuration.features._tools_active = nil
+    configuration.features._no_search_yet = nil
     configuration.features._web_search_active = nil
     -- Stale X-Ray-chat marker from a prior freeform send would mislabel this
     -- chat's reply Tools toggle "N/A (X-Ray)" AND suppress tools in shouldUse —
@@ -15723,6 +15724,7 @@ local function launchArtifactChat(user_question, artifact_content, artifact_type
     local sendNow
     local function onResponseReady(success, answer, err, reasoning, web_search_used)
         if success and answer then
+            BookToolRunner.recordRead(history, web_search_used)
             -- Add user's visible question and AI response
             history:addUserMessage(user_question, false)
             history:addAssistantMessage(answer, ConfigHelper:getModelInfo(configuration), reasoning, ConfigHelper:buildDebugInfo(configuration), web_search_used)

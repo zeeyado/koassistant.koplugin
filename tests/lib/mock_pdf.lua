@@ -73,6 +73,16 @@ local function findAll(lines, pattern)
     return boxes
 end
 
+--- A page's text as KOReader hands over its words (getPageTextBoxes), set on two lines; none = a
+--- page that is a picture.
+function MockPdf.boxes(text)
+    local words = {}
+    for word in (text or ""):gmatch("%S+") do words[#words + 1] = word end
+    if #words == 0 then return {} end
+    local half = math.ceil(#words / 2)
+    return printed({ table.concat(words, " ", 1, half), table.concat(words, " ", half + 1) })
+end
+
 function MockPdf.new(pages, fields)
     local doc = { file = "/books/mock.pdf", provider = "mupdf", reads = 0, configurable = {},
         info = { number_of_pages = #pages, has_pages = true } }

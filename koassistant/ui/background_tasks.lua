@@ -855,10 +855,17 @@ end
 
 --- Send the run to the background: the task first, then the window closes.
 --- With no room in the list the run stays in its window (said by `add`).
+--- What the run may still have to ask is asked before that (`ask_first(leave)`:
+--- its maker's; a search of a text that is on Ask): leave() after an answer,
+--- nothing after a Cancel, and the run stays in its window.
 --- @return table|nil the task
 function Offer:send(controls)
     if self.task or self.ended then return self.task end
     local offer = self
+    if self.ask_first then
+        self.ask_first(function() offer:send(controls) end)
+        return nil
+    end
     -- a finished result of the same place gives its row to the new run
     BackgroundTasks.opened(self.kind, self.key)
     local task = BackgroundTasks.add({

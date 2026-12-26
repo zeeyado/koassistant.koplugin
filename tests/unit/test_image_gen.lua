@@ -9602,7 +9602,8 @@ local function runAll()
                 "At midsummer Mara Venn married the miller on the quay.",
             }
             local ui = { document = { file = book, info = { has_pages = true, number_of_pages = #pages },
-                getPageText = function(_self, p) return pages[p] or "" end },
+                getPageText = function(_self, p) return pages[p] or "" end, configurable = {},
+                getPageTextBoxes = function(_self, p) return require("tests.lib.mock_pdf").boxes(pages[p]) end },
                 view = { state = { page = here or #pages } } }
             ui.getCurrentPage = function() return here or #pages end
             return ui
@@ -9657,7 +9658,14 @@ local function runAll()
                 start(state, book or "/a.pdf", with_ui or ui, features, wanted)
                 return state.search, state.search_na
             end
-            TestRunner:assertEquals(started({ provider = "anthropic" }), false, "Text Search is off as shipped")
+            local Constants = require("koassistant.core.constants")
+            local shipped = Constants.TEXT_SEARCH_DEFAULT
+            for _idx, on in ipairs({ false, true }) do
+                Constants.TEXT_SEARCH_DEFAULT = on
+                local got = started({ provider = "anthropic" })
+                Constants.TEXT_SEARCH_DEFAULT = shipped
+                TestRunner:assertEquals(got, false, "nobody picked it: a picture's search is always a request more")
+            end
             TestRunner:assertEquals(started({ provider = "anthropic", enable_book_tools = true }), true)
             TestRunner:assertEquals(started({ provider = "anthropic", enable_book_tools = true }, false), false, "Text off in the window")
             TestRunner:assertEquals(started({ provider = "anthropic" }, true), true, "Text on in the window")

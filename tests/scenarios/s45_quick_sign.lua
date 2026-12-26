@@ -267,9 +267,9 @@ went = run("explain")
 S.check(went == "no web", "Explain takes it: " .. went)
 viewer = function() return _G.ActiveChatViewer end
 replyBox()
-says("Web OFF* | Text OFF | Quick ON", "its Reply box: Quick is why the web is off, an action's chat has no text search")
+says("Web OFF* | Text OFF* | Quick ON", "its Reply box: Quick is why the web and the search are off, in an action's chat too")
 S.tap("Quick ON", box())
-says("Web ON | Text OFF | Quick", "Quick off: the web is back")
+says("Web ON | Text ON | Quick", "Quick off: both are back")
 
 -- ── The domain, where the preset leaves it out ──────────────────────────────
 

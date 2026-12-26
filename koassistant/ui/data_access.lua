@@ -1138,10 +1138,15 @@ end
 ---
 --- A reply that SEARCHES the book (spec.search: Text Search is on for it) is
 --- asked about the book's text too while that is on Ask, as the input window's
---- Send asks (B964); with something of the above to ask, both in one question.
+--- Send asks (B964; spec.search: only one that searches in two steps,
+--- BookToolRunner.asksFirst); with something of the above to ask, both in one question.
+--- One that searches on the way to its answer is asked at its first lookup, unless the
+--- book's text the chat was given is asked about here: that answer holds for what is looked
+--- up as well, so the question names both (spec.looks_up).
 --- So is one with something attached that is not allowed yet (B1025).
 --- spec: history (its data_kinds and provider), features (the chat's own),
----   provider (where the reply goes), path, ui, on_cancel, resumed, search.
+---   provider (where the reply goes), path, ui, on_cancel, resumed, search,
+---   looks_up.
 --- @return boolean true when a question or a refusal is up (go runs after an
 ---   Allow or a Continue, spec.on_cancel after anything else), false when
 ---   nothing needs asking (the caller sends)
@@ -1201,17 +1206,15 @@ function DataAccess.beforeReply(plugin, spec, go)
     local asked, stored = needs.asked, #needs.asked > 0
     local amounts = stored and DataAccess.chatAmounts(history.getMessages and history:getMessages()) or {}
     local other = stored or (answered ~= nil and not same_provider)
-    if spec.search and Gates.resolve("book_text", Gates.context(other and standing or features or {},
+    local given = false
+    for _idx, kind in ipairs(asked) do given = given or kind == "book_text" end
+    if given and (spec.search or spec.looks_up) then
+        amounts.book_text = _("the book text this chat was given, and the passages it looks up in this book")
+    elseif spec.search and not given and Gates.resolve("book_text", Gates.context(other and standing or features or {},
             spec.provider, { path = spec.path, ui = spec.ui })) ~= "allow" then
-        local given = false
-        for _idx, kind in ipairs(asked) do given = given or kind == "book_text" end
-        if given then
-            amounts.book_text = _("the book text this chat was given, and the passages it looks up in this book")
-        else
-            asked = { "book_text" }
-            for _idx, kind in ipairs(needs.asked) do asked[#asked + 1] = kind end
-            amounts.book_text = _("the passages it looks up in this book")
-        end
+        asked = { "book_text" }
+        for _idx, kind in ipairs(needs.asked) do asked[#asked + 1] = kind end
+        amounts.book_text = _("the passages it looks up in this book")
     end
     spec.attached = spec.attached or require("koassistant.request.attachments").getList() or {}
     spec.judged, spec.action_name = other and standing or nil, _("Reply")
@@ -1219,7 +1222,12 @@ function DataAccess.beforeReply(plugin, spec, go)
         if not DataAccess.beforeReply(plugin, spec, go) then go() end
     end)
     if not own then return true end
-    if #asked == 0 and #own == 0 then return false end
+    if #asked == 0 and #own == 0 then
+        -- (a search that is part of the answer asks at its first lookup, and what
+        -- was allowed for the earlier provider does not answer that)
+        if features and other then features._data_once = nil end
+        return false
+    end
     -- The earlier provider's allowance comes off for the question (it would
     -- answer it) and is replaced by this one's; a Cancel puts it back. The same
     -- provider's stays, and this answer joins it

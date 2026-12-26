@@ -1272,6 +1272,32 @@ TestRunner:test("the window's button sends the run away: the task first, then th
     TestRunner:assertEqual(spec.calls.resend, 0, "nothing is sent again by the tap")
 end)
 
+TestRunner:test("a run with something left to ask asks it before it leaves", function()
+    fresh()
+    local _spec, offer = offered()
+    local w, leave = window(), nil
+    offer.ask_first = function(go) leave = go end
+    TestRunner:assertEqual(offer:send(w.controls), nil, "it waits for the answer")
+    TestRunner:assertEqual(w.closes, 0)
+    TestRunner:assertFalse(offer:away())
+    TestRunner:assertFalse(BackgroundTasks.any(), "and stands in no list yet")
+    offer.ask_first = nil  -- (its maker's, once it is answered)
+    leave()
+    TestRunner:assertTrue(offer:away())
+    TestRunner:assertEqual(w.closes, 1)
+    leave()
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 1, "once")
+
+    -- the run ended while the question stood
+    fresh()
+    local _spec2, ended = offered()
+    ended.ask_first = function(go) leave = go end
+    ended:send(window().controls)
+    ended:finish({ view = function() end })
+    leave()
+    TestRunner:assertFalse(BackgroundTasks.any(), "nothing is left to send away")
+end)
+
 TestRunner:test("with no room in the list the run stays in its window", function()
     fresh()
     fill()

@@ -1751,6 +1751,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
     -- each send); a stale _spoiler_live would drag another chat's ELIGIBILITY onto
     -- this one (its own comes back from control_state / the book-chat default).
     config.features._tools_active = nil
+    config.features._no_search_yet = nil
     config.features._spoiler_free_active = nil
     config.features._spoiler_live = nil
     config.features._web_search_active = nil
@@ -1995,8 +1996,6 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
         -- Use callback pattern for streaming support
         logger.dbg("KOAssistant: Calling queryChatGPT with " .. #history:getMessages() .. " messages")
         local saved = false
-        -- (a reply that searches the book was given its text: the chat's record)
-        local searches = BookToolRunner.shouldUse(send_cfg, searchUi())
         local function answered(success, answer, err, reasoning, web_search_used)
             logger.dbg("KOAssistant: queryChatGPT callback - success: " .. tostring(success) .. ", answer length: " .. tostring(answer and #answer or 0) .. ", err: " .. tostring(err))
             -- Only save if we got a non-empty answer
@@ -2004,9 +2003,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- Reasoning only passed for non-streaming responses when model actually used it
                 history:addAssistantMessage(answer, ConfigHelper:getModelInfo(send_cfg), reasoning, ConfigHelper:buildDebugInfo(send_cfg), web_search_used)
                 answered_provider = config.provider or config.default_provider or answered_provider
-                if searches then
-                    chat.data_kinds = require("koassistant.ui.data_access").joinKinds(chat.data_kinds, { "book_text" })
-                end
+                BookToolRunner.recordRead(chat, web_search_used)
 
                 -- Auto-save continued chats
                 if config.features.auto_save_all_chats ~= false or config.features.auto_save_chats ~= false then
@@ -2219,6 +2216,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 require("koassistant.ui.dialogs").applyQuickReplyOverrides(config, ui and ui.koassistant)
                 -- The Reply box's own Web and Text buttons, before the question
                 -- below, which asks for the book's text when this reply searches it
+                -- in two steps
                 if viewer_web_search ~= nil then
                     config.enable_web_search = viewer_web_search
                 end
@@ -2230,8 +2228,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 -- The first reply of a reopened chat, and any reply that goes to
                 -- another provider than the one that answered this chat last,
                 -- is asked first (B395 slice 5, B806): what the chat was given
-                -- is about to go out again. So is one that searches the book
-                -- (B964). Cancel keeps the typed reply.
+                -- is about to go out again. So is one that searches the book in two
+                -- steps (B964). Cancel keeps the typed reply.
                 local reply_book = (document_path ~= "__GENERAL_CHATS__" and document_path ~= "__LIBRARY_CHATS__")
                     and document_path or nil
                 if not access_ok and require("koassistant.ui.data_access").beforeReply(ui and ui.koassistant, {
@@ -2245,7 +2243,8 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                         path = reply_book,
                         ui = ui,
                         resumed = resume_pending,
-                        search = not (without and without.tools)
+                        search = not (without and without.tools) and BookToolRunner.asksFirst(config, searchUi()),
+                        looks_up = not (without and without.tools)
                             and BookToolRunner.shouldUse(config, searchUi(), { offer = true }),
                         on_cancel = function() self_viewer.reply_draft = question end,
                     }, function() self_viewer.onAskQuestion(self_viewer, question, "given", without) end) then

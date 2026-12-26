@@ -3581,16 +3581,16 @@ function ChatGPTViewer:askAnotherQuestion()
   -- A long press on Web, Text or Quick opens the picker of its default, as in
   -- the input window. What is picked there counts for this chat from its next
   -- reply on (B964): `put(config, on)` writes the button's own part of it
-  -- (`by_quick` = Quick has changed the button: the picker says what its
-  -- asterisk means)
-  local function defaultPicker(kind, put, by_quick, preset_settings)
+  -- (`note` = a line under the picker's title: what the asterisk of a button
+  -- that Quick has changed means, or why Text is off here)
+  local function defaultPicker(kind, put, note, preset_settings)
     local plugin = self._plugin
     if not plugin then return nil end
     return function()
       require("koassistant.books.book_settings").showChatDefault(kind, {
         plugin = plugin, ui = of_a_book and self._ui or nil, document_path = own_book,
         provider = send_cfg.provider or send_cfg.default_provider,
-        note = QuickPreset.note(by_quick),
+        note = note,
         preset_settings = preset_settings,
         on_close = function(change)
           local own = change and require("koassistant.ui.dialogs").privateChatConfig(current_instance)
@@ -3608,18 +3608,31 @@ function ChatGPTViewer:askAnotherQuestion()
     return defaultPicker("web", function(own, on)
       QuickPreset.setOwn(own, "web", on)
       current_instance.session_web_search_override = nil
-    end, by_quick)
+    end, QuickPreset.note(by_quick))
   end
-  local function toolsHold(by_quick)
-    return defaultPicker("text", function(own, on)
-      QuickPreset.setOwn(own, "tools", on)
+  local function toolsHold(note)
+    return defaultPicker("text", function(own)
+      -- (from here on the chat follows the settings, the pick just made among them)
+      QuickPreset.setOwn(own, "tools", nil)
       current_instance.session_tools_override = nil
-    end, by_quick)
+    end, note)
+  end
+
+  -- What the next reply does about the text, as the input window asks it
+  -- (BookToolRunner.inNextMessage); web_now: the reply searches the web
+  local BookToolRunner = require("koassistant.tools.book_tool_runner")
+  local function searchOfText(web_now)
+    return BookToolRunner.inNextMessage({ provider = send_cfg.provider or send_cfg.default_provider,
+        model = require("koassistant.request.model_constraints").dispatchModel(send_cfg),
+        features = send_cfg.features },
+      self._ui, { own = own_tools, web = own_web, quick = quick_on, web_now = web_now })
   end
 
   -- Web toggle (state logic mirrors the viewer's row-2 web button)
   local ConfigHelper = require("koassistant.core.config_helper")
   local web_btn
+  local web_now = false  -- (whether the next reply searches the web)
+  local tools_btn_shown = false  -- (the Text button can be on or off: below)
   if ConfigHelper:supportsWebSearch(send_cfg) then
     -- This box's own tap, else the chat's own value, which the preset can hold
     -- off (unless it was PINNED in the input dialog, A9 (b) touch mark)
@@ -3627,13 +3640,20 @@ function ChatGPTViewer:askAnotherQuestion()
     if web_state == nil then
       web_state, web_by_quick = QuickPreset.shown("web", own_web, quick_on, cfg_features)
     end
+    web_now = web_state == true
     web_btn = {
       text = QuickPreset.signed(enable_emoji and ("\u{1F310} " .. (web_state and _("ON") or _("OFF")))
         or (web_state and _("Web ON") or _("Web OFF")), web_by_quick),
       font_bold = false,
       callback = function()
         current_instance.session_web_search_override = not web_state
+        -- (with a provider that cannot do both in one answer, Web can take Text away)
+        local text_gone = self.session_tools_override == nil and tools_btn_shown
+          and BookToolRunner.offForWeb(searchOfText(web_now), searchOfText(not web_now))
         reopenWithDraft()
+        if text_gone then
+          UIManager:show(Notification:new{ text = text_gone, timeout = 4 })
+        end
       end,
       hold_callback = webHold(web_by_quick),
     }
@@ -3658,7 +3678,6 @@ function ChatGPTViewer:askAnotherQuestion()
   -- with the specific reason. The override is viewer-session-sticky, like web.
   local tools_btn
   if not (cfg_features.is_general_context or cfg_features.is_library_context) then
-    local BookToolRunner = require("koassistant.tools.book_tool_runner")
     if cfg_features._xray_chat_active then
       local function explainXray()
         UIManager:show(InfoMessage:new{ text = BookToolRunner.unavailableText("xray") })
@@ -3670,9 +3689,11 @@ function ChatGPTViewer:askAnotherQuestion()
         hold_callback = explainXray,
       }
     else
-      -- Offered while book text is on Ask, as in the input window: the reply
-      -- asks (DataAccess.beforeReply, spec.search)
-      local eligible, reason = BookToolRunner.sessionEligible(send_cfg, self._ui, { offer = true })
+      -- Offered while book text is on Ask, as in the input window: the answer
+      -- asks when it first wants to look something up, or the reply before it is
+      -- sent (DataAccess.beforeReply, spec.search)
+      local search = searchOfText(web_now)
+      local eligible, reason = search.eligible, search.reason
       -- (a part of the text that goes with this reply leaves nothing to look up)
       if eligible and require("koassistant.request.attachments").hasType("book_text") then
         eligible, reason = false, "attached"
@@ -3693,30 +3714,22 @@ function ChatGPTViewer:askAnotherQuestion()
           }
         end
       else
-        -- Binary tools model (2026-08-12 collapse): the old posture-off locked
-        -- branch is gone — Off is just a default and the button always toggles.
         -- What it shows is what the reply will do: this box's own tap, else the
-        -- runner's own answer on the config the reply goes out with (the Quick
-        -- preset's say is in it). Where the preset is why, the asterisk: the
-        -- same question about the chat's own value
-        local tools_effective, tools_by_quick = self.session_tools_override, false
-        if tools_effective == nil then
-          tools_effective = BookToolRunner.isOn(send_cfg.features, self._ui)
-          if own_tools == nil then
-            own_tools = require("koassistant.books.book_settings").resolveBookTools(
-              self._ui and self._ui.doc_settings, cfg_features)
-          end
-          tools_by_quick = select(2, QuickPreset.shown("tools", own_tools, quick_on, cfg_features))
-        end
+        -- runner's own answer (the Quick preset's say is in it)
+        local tapped = self.session_tools_override
+        local tools_effective = search.on
+        if tapped ~= nil then tools_effective = tapped end
+        tools_btn_shown = true
         tools_btn = {
           text = QuickPreset.signed(BookToolRunner.buttonLabel(tools_effective == true, enable_emoji),
-            tools_by_quick),
+            tapped == nil and search.by_quick),
           font_bold = false,
           callback = function()
             current_instance.session_tools_override = not tools_effective
             reopenWithDraft()
           end,
-          hold_callback = toolsHold(tools_by_quick),
+          hold_callback = toolsHold(tapped == nil
+            and (QuickPreset.note(search.by_quick) or BookToolRunner.heldNote(search.held)) or nil),
         }
       end
     end

@@ -117,7 +117,9 @@ TestRunner:test("a pick is this chat's from now on, for this book and for all of
         local state = {}
         local on, handed = visit(kind, state, function(ui) ui:tap("○ " .. label) end)
         TestRunner:assertEqual(on, value, kind .. ": for all books")
-        TestRunner:assertEqual(line(handed), "", kind .. ": and nothing beside it")
+        -- (a chat with no On or Off of its own for Text follows the setting, on its copy)
+        TestRunner:assertEqual(line(handed), kind == "text" and "enable_book_tools=true" or "",
+            kind .. ": and nothing beside it")
         TestRunner:assertEqual(state.features[field], value, kind .. ": it is saved")
         state = {}
         on = visit(kind, state, function(ui)
@@ -139,12 +141,18 @@ TestRunner:test("the value that holds already, picked again, is still a pick", f
 end)
 
 TestRunner:test("a default for all books is not this chat's while its book has its own", function()
-    local state = { features = { enable_book_tools = true }, book = { [BookSettings.KEY_TOOLS] = true } }
-    TestRunner:assertEqual(visit("text", state, function(ui)
+    local state = { features = { enable_web_search = true }, book = { [BookSettings.KEY_WEB_SEARCH] = true } }
+    TestRunner:assertEqual(visit("web", state, function(ui)
         ui:tap("○ Global")
         ui:tap("○ Off")
     end), "nothing", "the book's own On holds here")
-    TestRunner:assertEqual(state.features.enable_book_tools, false, "the other books have the new one")
+    TestRunner:assertEqual(state.features.enable_web_search, false, "the other books have the new one")
+    state = { features = { enable_book_tools = true }, book = { [BookSettings.KEY_TOOLS] = true } }
+    TestRunner:assertEqual(visit("text", state, function(ui)
+        ui:tap("○ Global")
+        ui:tap("○ Off")
+    end), nil, "the same for Text: the chat's own On or Off is left alone")
+    TestRunner:assertEqual(state.features.enable_book_tools, false)
     -- the book told to follow again: what it follows is this chat's
     TestRunner:assertEqual(visit("text", state, function(ui) ui:tap("○ Follow global (Off)") end), false)
     TestRunner:assertEqual(state.book[BookSettings.KEY_TOOLS], nil)
@@ -214,7 +222,7 @@ TestRunner:test("the settings behind All Settings…: whatever changed there", f
         doors[1].on_close()
     end)
     TestRunner:assertEqual(on, true, "the switch")
-    TestRunner:assertEqual(line(handed), "tool_whole_text=large", "and a row under it")
+    TestRunner:assertEqual(line(handed), "enable_book_tools=true tool_whole_text=large", "and a row under it")
     TestRunner:assertEqual(visit("web", {}, function(ui, doors)
         ui:tap("All Settings…")
         doors[1].on_close()

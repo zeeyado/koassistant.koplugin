@@ -35,6 +35,10 @@ local function makeUi()
             getPageText = function(_self, page)
                 return pages[page] or ""
             end,
+            configurable = {},
+            getPageTextBoxes = function(_self, page)
+                return require("mock_pdf").boxes(pages[page])
+            end,
         },
         view = {
             state = {
@@ -42,6 +46,13 @@ local function makeUi()
             },
         },
     }
+end
+
+-- A run with the book's text allowed. Where it is still on Ask the run asks for it:
+-- test_search_conversation.lua.
+local function runAllowed(params)
+    params.config.features.enable_book_text_extraction = true
+    return BookToolRunner.run(params)
 end
 
 print("")
@@ -101,7 +112,7 @@ TestRunner:test("formats tool results as plain text and appends token usage", fu
         end
     end
 
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = {
             { role = "user", content = "Where is Daisy?" },
@@ -140,7 +151,7 @@ TestRunner:test("spoiler protection off → tools get full-document reading scop
         scope_message = messages[#messages].content
         callback(true, "ok")
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         -- §4.3 flip: opting out now takes an explicit false
@@ -158,7 +169,7 @@ TestRunner:test("nothing set → tools clamp by default (the §4.3 flip)", funct
         scope_message = messages[#messages].content
         callback(true, "ok")
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
@@ -175,7 +186,7 @@ TestRunner:test("spoiler-free on → tools are clamped to the current page", fun
         scope_message = messages[#messages].content
         callback(true, "ok")
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = { provider = "gemini", features = { is_book_context = true, spoiler_free_chat = true, tool_whole_text = false } },
@@ -190,7 +201,7 @@ TestRunner:test("session spoiler checkbox overrides global for tool scope", func
     local function scope_msg_for(features)
         local captured
         features.tool_whole_text = false
-        BookToolRunner.run({
+        runAllowed({
             query_fn = function(messages, _c, cb) captured = messages[#messages].content; cb(true, "ok") end,
             messages = { { role = "user", content = "hi" } },
             config = { provider = "gemini", features = features },
@@ -227,7 +238,7 @@ TestRunner:test("runner serializes tool turns with the provider's adapter (anthr
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "where is daisy?" } },
         config = { provider = "anthropic", model = "claude-sonnet-4-6",
@@ -263,7 +274,7 @@ TestRunner:test("runner serializes tool turns with the provider's adapter (opena
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "where is daisy?" } },
         config = { provider = "openai", model = "gpt-5.5",
@@ -300,7 +311,7 @@ TestRunner:test("every tool call in a turn is answered (no mid-turn drop past th
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
@@ -374,13 +385,22 @@ end)
 TestRunner:test("shouldUse respects the text-extraction consent gate", function()
     local cfg = {
         provider = "gemini",
-        features = { is_book_context = true, tools_posture = "auto" },
+        features = { is_book_context = true, tools_posture = "auto", enable_web_search = true },
     }
+    -- (with the web search on, Gemini searches the text in two steps: the first request
+    -- reads the text already)
     TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi()),
         "no tools when book-text extraction is not allowed")
+    TestRunner:assertTrue(BookToolRunner.asksFirst(cfg, makeUi()), "so it is asked for before the send")
     cfg.features.enable_book_text_extraction = true
     TestRunner:assertTrue(BookToolRunner.shouldUse(cfg, makeUi()),
         "tools allowed once extraction consent is granted")
+    -- part of the answer: nothing of the text goes out before the first lookup, which asks
+    cfg.features.enable_book_text_extraction, cfg.features.enable_web_search = nil, nil
+    TestRunner:assertTrue(BookToolRunner.shouldUse(cfg, makeUi()), "one conversation starts while the text is on Ask")
+    TestRunner:assertFalse(BookToolRunner.asksFirst(cfg, makeUi()), "and nothing is asked before the send")
+    cfg.features.enable_book_text_extraction = "never"
+    TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi()), "Never is Never")
 end)
 
 TestRunner:test("shouldUse lets a trusted provider bypass the extraction gate", function()
@@ -455,7 +475,7 @@ TestRunner:test("diagnostics are suppressed unless tool_workflow_diagnostics is 
         end
     end
     local final_answer
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } }, -- no show_debug_in_chat
@@ -593,7 +613,7 @@ twoSteps("gather: done triggers a fresh generate call with bundle, no tools", fu
             callback(true, "The generated answer.")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = gatherConfig(),
@@ -648,7 +668,7 @@ twoSteps("gather: immediate done (zero lookups) → plain generate, no bundle/in
             callback(true, "Plain answer.")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "What do you think of the title?" } },
         config = gatherConfig(),
@@ -693,7 +713,7 @@ twoSteps("gather: empty bundle note mentions web search when available", functio
         local features = { is_book_context = true, tool_whole_text = false,
             enable_streaming = false }
         for k, v in pairs(features_extra or {}) do features[k] = v end
-        BookToolRunner.run({
+        runAllowed({
             query_fn = query_fn,
             messages = { { role = "user", content = "who were his parents?" } },
             config = { provider = provider or "anthropic", features = features },
@@ -747,7 +767,7 @@ twoSteps("gather: done alongside lookups in one turn executes the lookups first"
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = gatherConfig(),
@@ -776,7 +796,7 @@ twoSteps("gather: budget exhaustion generates from what was gathered", function(
             callback(true, "capped answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "everything about everything" } },
         config = gatherConfig(),
@@ -810,7 +830,7 @@ twoSteps("gather: duplicate lookups deduplicate in the bundle", function()
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = gatherConfig(),
@@ -843,7 +863,7 @@ twoSteps("gather: tool notes ride the phase-2 context block as lookup limits", f
     end
     local ui = makeUi()
     ui.view.state.page = 1  -- reader on page 1 of 2, spoiler protection on by default
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = gatherConfig(),
@@ -948,7 +968,7 @@ twoSteps("gather: prose response in gather phase is accepted as the answer", fun
         calls = calls + 1
         callback(true, "I ignored the gather protocol and just answered.")
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = gatherConfig(),
@@ -973,7 +993,7 @@ twoSteps("gather: gather rounds declare the done tool; instructions injected", f
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = gatherConfig(),
@@ -1012,7 +1032,7 @@ TestRunner:test("scope message names the book language and outlines the contents
         { title = "Kapitel 1", page = 1, depth = 2 },
         { title = "Zweiter Teil", page = 2, depth = 1 },
     } }
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "what happens in the garden?" } },
         config = gatherConfig({ book_text_language = "metadata" }),
@@ -1037,7 +1057,7 @@ TestRunner:test("scope message names the book language and outlines the contents
     local plain = makeUi()
     first_messages = nil
     calls = 0
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = gatherConfig(),
@@ -1074,7 +1094,7 @@ TestRunner:test("book text language: off by default, per-book override wins over
         if doc_values then
             ui.doc_settings = { readSetting = function(_self, key) return doc_values[key] end }
         end
-        BookToolRunner.run({
+        runAllowed({
             query_fn = query_fn,
             messages = { { role = "user", content = "hi" } },
             config = gatherConfig(extra_features),
@@ -1110,7 +1130,7 @@ twoSteps("gather: a readable text that fits is sent whole, no rounds", function(
     end
     local ui = makeUi()
     ui.view.state.page = 1  -- protection on: page 1 of 2 readable
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "who is mentioned in a letter?" } },
         config = gatherConfig({ tool_whole_text = true }),
@@ -1140,7 +1160,7 @@ twoSteps("gather: a readable text that fits is sent whole, no rounds", function(
 
     -- Full reach: the range line says so and both pages ride.
     calls = 0
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = gatherConfig({ tool_whole_text = true, spoiler_free_chat = false }),
@@ -1164,7 +1184,7 @@ twoSteps("gather: a readable text that fits is sent whole, no rounds", function(
         calls = calls + 1
         if calls == 1 then callback(true, doneAnswer()) else callback(true, "answer") end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = rounds_fn,
         messages = { { role = "user", content = "hi" } },
         config = gatherConfig({ tool_whole_text = true, tool_lookup_effort = "quick", spoiler_free_chat = false }),
@@ -1186,7 +1206,7 @@ twoSteps("gather: the whole-text check stops extracting as soon as the budget is
     end
     ui.view.state.page = 300
     local calls = 0
-    BookToolRunner.run({
+    runAllowed({
         query_fn = function(_m, _c, cb)
             calls = calls + 1
             if calls == 1 then cb(true, doneAnswer()) else cb(true, "answer") end
@@ -1204,7 +1224,7 @@ twoSteps("gather: the whole-text check stops extracting as soon as the budget is
     ui.document.info.number_of_pages = 5000
     ui.view.state.page = 5000
     calls = 0
-    BookToolRunner.run({
+    runAllowed({
         query_fn = function(_m, _c, cb)
             calls = calls + 1
             if calls == 1 then cb(true, doneAnswer()) else cb(true, "answer") end
@@ -1265,7 +1285,7 @@ end
 
 local function wholeTextSent(config, ui)
     local calls, sent = 0, false
-    BookToolRunner.run({
+    runAllowed({
         query_fn = function(messages, _c, cb)
             calls = calls + 1
             for _i, m in ipairs(messages) do
@@ -1283,7 +1303,7 @@ local function wholeTextSent(config, ui)
     return sent, calls
 end
 
-TestRunner:test("a text the model's known limits cannot take is searched instead (B402)", function()
+twoSteps("a text the model's known limits cannot take is searched instead (B402)", function()
     local ModelConstraints = require("koassistant.request.model_constraints")
     local RateLimits = require("koassistant.request.rate_limits")
     local cfg = gatherConfig({ tool_whole_text = true, spoiler_free_chat = false })
@@ -1311,13 +1331,13 @@ TestRunner:test("a text the model's known limits cannot take is searched instead
         "restored")
 end)
 
-TestRunner:test("the readable text sits right after the opening context, the same place every turn (B402)", function()
+twoSteps("the readable text sits right after the opening context, the same place every turn (B402)", function()
     local seen
     local function query_fn(messages, _c, cb) seen = messages; cb(true, "answer") end
     local opening = { role = "user", content = "[Context]\nBook: A\n\n[User Question]\nwho writes letters?", is_context = true }
     local spoiler = { role = "user", content = "The reader is currently at 50%.", is_context = true }
     local function run(messages)
-        BookToolRunner.run({ query_fn = query_fn, messages = messages,
+        runAllowed({ query_fn = query_fn, messages = messages,
             config = gatherConfig({ tool_whole_text = true }), ui = makeUi(), on_complete = function() end })
         return seen
     end
@@ -1341,13 +1361,13 @@ TestRunner:test("the readable text sits right after the opening context, the sam
     TestRunner:assertEqual(plain[2].content, "hi", "the question after it")
 end)
 
-TestRunner:test("a page turn changes only the end of the text, so its start stays cached (B402)", function()
+twoSteps("a page turn changes only the end of the text, so its start stays cached (B402)", function()
     local seen
     local function query_fn(messages, _c, cb) seen = messages; cb(true, "answer") end
     local function blockAt(page)
         local ui = makeUi()
         ui.view.state.page = page  -- protection on: the text ends at the reader's page
-        BookToolRunner.run({ query_fn = query_fn, messages = { { role = "user", content = "hi" } },
+        runAllowed({ query_fn = query_fn, messages = { { role = "user", content = "hi" } },
             config = gatherConfig({ tool_whole_text = true }), ui = ui, on_complete = function() end })
         for _i, m in ipairs(seen) do
             if type(m.content) == "string" and m.content:find("[The readable text, in full]", 1, true) then
@@ -1378,7 +1398,7 @@ twoSteps("gather: zero lookups leave a note saying the book was not consulted", 
     end
     local ui = makeUi()
     ui.view.state.page = 1  -- reader on page 1 of 2, protection on: one page within reach
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "what does this book say about gardens?" } },
         config = gatherConfig(),
@@ -1399,7 +1419,7 @@ twoSteps("gather: zero lookups leave a note saying the book was not consulted", 
     -- Full reach: the note still says the text was not consulted, without a range clause.
     calls, gen_messages = 0, nil
     local full = makeUi()
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "what does this book say about gardens?" } },
         config = gatherConfig({ spoiler_free_chat = false }),
@@ -1467,7 +1487,8 @@ end)
 
 TestRunner:test("offered while book text is on Ask, also after a 'Continue without' (B964)", function()
     local offer = { offer = true }
-    local cfg = { provider = "gemini", features = { is_book_context = true, _tools_active = true } }
+    -- (a search in two steps: the web search is on)
+    local cfg = { provider = "gemini", features = { is_book_context = true, _tools_active = true, enable_web_search = true } }
     TestRunner:assertFalse(BookToolRunner.sessionEligible(cfg, makeUi()), "on Ask a search does not run")
     TestRunner:assertTrue(BookToolRunner.sessionEligible(cfg, makeUi(), offer), "and is offered")
     TestRunner:assertFalse(BookToolRunner.shouldUse(cfg, makeUi()), "the request itself: not without the answer")
@@ -1512,16 +1533,20 @@ end)
 
 TestRunner:test("isOn: the chat's own On or Off, else the open book's default", function()
     local function ds(value) return { doc_settings = { readSetting = function() return value end } } end
-    TestRunner:assertFalse(BookToolRunner.isOn({}, nil), "off as shipped")
-    TestRunner:assertTrue(BookToolRunner.isOn({ enable_book_tools = true }, nil))
-    TestRunner:assertFalse(BookToolRunner.isOn({ enable_book_tools = true }, ds(false)), "the book's own value")
-    TestRunner:assertTrue(BookToolRunner.isOn({ _tools_active = true }, ds(false)), "the chat's")
-    TestRunner:assertFalse(BookToolRunner.isOn({ enable_book_tools = true, _tools_active = false }, nil))
+    local function on(features, ui)
+        return BookToolRunner.isOn({ provider = "anthropic", model = "claude-sonnet-5-6", features = features }, ui)
+    end
+    TestRunner:assertTrue(on({ enable_book_tools = true }, nil))
+    TestRunner:assertFalse(on({ enable_book_tools = false }, nil))
+    TestRunner:assertFalse(on({ enable_book_tools = true }, ds(false)), "the book's own value")
+    TestRunner:assertTrue(on({ _tools_active = true }, ds(false)), "the chat's")
+    TestRunner:assertFalse(on({ enable_book_tools = true, _tools_active = false }, nil))
     TestRunner:assertFalse(BookToolRunner.isOn(nil, nil))
 end)
 
 TestRunner:test("isOn: an action whose request looks things up itself, whatever the switches say", function()
-    TestRunner:assertTrue(BookToolRunner.isOn({ _tool_task = { scope = "full" }, _tools_active = false }, nil))
+    TestRunner:assertTrue(BookToolRunner.isOn({ features = { _tool_task = { scope = "full" }, _tools_active = false,
+        _no_search_yet = true } }, nil))
 end)
 
 TestRunner:test("oneConversation: where a search is one conversation, and where it takes two steps", function()
@@ -1574,7 +1599,7 @@ TestRunner:test("one conversation: what its requests keep of the chat's own, and
     local config = { provider = "anthropic", model = "claude-haiku-5-5", enable_web_search = true, _background = offer,
         system = { text = "Be brief.", one_shot = true },
         features = { is_book_context = true, tool_whole_text = false, enable_streaming = true, spoiler_free_chat = false } }
-    BookToolRunner.run({ query_fn = query_fn, messages = { { role = "user", content = "How many parts?" } },
+    runAllowed({ query_fn = query_fn, messages = { { role = "user", content = "How many parts?" } },
         config = config, ui = makeUi(), on_complete = function() end })
     TestRunner:assertEqual(#seen, 2)
     for i, sent in ipairs(seen) do
@@ -1592,7 +1617,7 @@ end)
 TestRunner:test("a book that was closed meanwhile: the lookup says so, and the model answers", function()
     local ui, results = makeUi(), nil
     local calls = 0
-    BookToolRunner.run({
+    runAllowed({
         query_fn = function(messages, _config, callback)
             calls = calls + 1
             if calls == 1 then
@@ -1620,7 +1645,7 @@ TestRunner:test("cancel method sets cancelled flag", function()
     local function query_fn(_messages, _config, callback)
         callback(true, "ok")
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "test" } },
         config = { provider = "gemini", features = { is_book_context = true } },
@@ -1666,7 +1691,7 @@ twoSteps("gather instructions state the total lookup budget", function()
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
@@ -1678,7 +1703,7 @@ twoSteps("gather instructions state the total lookup budget", function()
         "standard budget stated in the gather instructions")
 
     first_config = nil
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = { provider = "gemini",
@@ -1725,7 +1750,7 @@ twoSteps("the round's last tool result carries the remaining lookup budget", fun
             callback(true, "answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
@@ -1764,7 +1789,7 @@ twoSteps("quick effort caps the gather loop at 2 turns", function()
             callback(true, "capped answer")
         end
     end
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
         config = { provider = "gemini",
@@ -2589,7 +2614,7 @@ TestRunner:test("one conversation: the final pass only appends (system text and 
         end
     end
     local ok
-    BookToolRunner.run({
+    runAllowed({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
         config = { provider = "anthropic", features = { is_book_context = true, tool_whole_text = false,

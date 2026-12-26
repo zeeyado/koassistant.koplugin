@@ -22,6 +22,11 @@ local QuickPreset = {}
 -- again for this chat: the preset stands down for it (pin-beats-preset)
 local TOUCHED = { web = "_session_web_touched", tools = "_session_tools_touched" }
 
+--- On record in _before_quick for a chat with no On or Off of its own for Text:
+--- it follows the settings (BookToolRunner.isOn), and does so again once Quick is
+--- off. (nil there says that nothing is on record.)
+QuickPreset.FOLLOWS = "follows"
+
 --- Whether the preset turns a facet off, ONE rule for every request, label and
 --- notice. `quick_on` is passed by the caller because two signals exist: the
 --- bake reads the dispatch consumable _quick_answer_active, the buttons and the
@@ -90,7 +95,11 @@ function QuickPreset.own(config)
     local before = f._before_quick or {}
     local web, tools = before.web, before.tools
     if web == nil then web = config and config.enable_web_search end
-    if tools == nil then tools = f._tools_active end
+    if tools == nil then
+        tools = f._tools_active
+    elseif tools == QuickPreset.FOLLOWS then
+        tools = nil
+    end
     return web, tools
 end
 
@@ -99,6 +108,7 @@ end
 --- before Quick was turned on).
 --- @param config table the chat's own, its features included
 --- @param facet string "web" | "tools"
+--- @param on boolean|nil nil for Text: the chat follows the settings from here on
 function QuickPreset.setOwn(config, facet, on)
     local f = config.features
     local orig, before = f._quick_reply_orig, f._before_quick
@@ -113,6 +123,7 @@ function QuickPreset.setOwn(config, facet, on)
     if before then
         local now = { web = before.web, tools = before.tools }
         now[facet] = on
+        if facet == "tools" and on == nil then now.tools = QuickPreset.FOLLOWS end
         f._before_quick = now
     end
     f[TOUCHED[facet]] = nil

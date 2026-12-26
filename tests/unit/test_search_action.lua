@@ -108,7 +108,8 @@ local PAGES = {
 }
 local ui = {
     document = { file = TEXT, info = { has_pages = true, number_of_pages = #PAGES },
-        getPageText = function(_self, page) return PAGES[page] or "" end },
+        getPageText = function(_self, page) return PAGES[page] or "" end, configurable = {},
+        getPageTextBoxes = function(_self, page) return require("mock_pdf").boxes(PAGES[page]) end },
     doc_props = { title = "A Text" },
     view = { view_mode = "page", state = { page = 6 } },
 }

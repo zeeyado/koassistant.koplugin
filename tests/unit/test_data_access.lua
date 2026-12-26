@@ -348,6 +348,25 @@ TestRunner:test("a reply that searches the book asks for its text", function()
     TestRunner:assertTrue(ask({ provider = "openai", data_kinds = { "book_text" } }, {}))
     TestRunner:assertTrue(says("the book text this chat was given, and the passages it looks up in this book"),
         tostring(shown[1].title))
+    -- a search on the way to the answer asks at its first lookup; but where the text the chat was
+    -- given is asked about anyway, that answer is the search's too, and the question says so
+    local function on_the_way(history, looks_up)
+        shown = {}
+        history.getMessages = function() return { {}, {} } end
+        return DataAccess.beforeReply(nil, { history = history, features = {}, provider = "anthropic",
+            path = BOOK, search = false, looks_up = looks_up }, go)
+    end
+    TestRunner:assertFalse(on_the_way({ provider = "anthropic" }, true), "nothing to ask before it is sent")
+    TestRunner:assertFalse(on_the_way({ provider = "openai" }, true), "nor for another provider")
+    TestRunner:assertEqual(#shown, 0)
+    TestRunner:assertTrue(on_the_way({ provider = "openai", data_kinds = { "book_text" } }, true))
+    TestRunner:assertTrue(says("the book text this chat was given, and the passages it looks up in this book"),
+        tostring(shown[1].title))
+    TestRunner:assertTrue(on_the_way({ provider = "openai", data_kinds = { "book_text" } }, false))
+    TestRunner:assertTrue(says("the book text this chat was given") and not says("the passages it looks up"),
+        "no search: only what it was given")
+    TestRunner:assertTrue(on_the_way({ provider = "openai", data_kinds = { "highlights" } }, true))
+    TestRunner:assertFalse(says("the passages it looks up"), "the text is not asked about here: its first lookup asks")
     -- what was allowed for the earlier provider does not answer for this one,
     -- and is there again after a Cancel
     local once = { book = BOOK, kinds = { book_text = true } }
@@ -375,16 +394,17 @@ TestRunner:test("a reply that searches the book asks for its text", function()
 end)
 
 -- The two reply sends hand the question what it needs: the reader's own Web
--- and Text buttons first, then whether this reply searches (never for "Try
--- again without …"), and a reply that searched is on the chat's record.
-TestRunner:test("both reply sends settle the Reply box's buttons before they ask, and record a search", function()
+-- and Text buttons first, then whether this reply starts with a search (never
+-- for "Try again without …"), and a reply that read something in the text is on
+-- the chat's record.
+TestRunner:test("both reply sends settle the Reply box's buttons before they ask, and record what was read", function()
     for _i, c in ipairs({
         { "koassistant/ui/dialogs.lua", "cfg.features._tools_active = viewer.session_tools_override",
-            "and BookToolRunner.shouldUse(cfg, ui_instance, { offer = true })",
-            "history.data_kinds, { \"book_text\" })" },
+            "and BookToolRunner.asksFirst(cfg, ui_instance)",
+            "BookToolRunner.recordRead(history, web_search_used)" },
         { "koassistant/chat/chat_history_dialog.lua", "config.features._tools_active = viewer_tools",
-            "and BookToolRunner.shouldUse(config, searchUi(), { offer = true })",
-            "joinKinds(chat.data_kinds, { \"book_text\" })" },
+            "and BookToolRunner.asksFirst(config, searchUi())",
+            "BookToolRunner.recordRead(chat, web_search_used)" },
     }) do
         local h = assert(io.open(c[1], "r"))
         local src = h:read("*a")
@@ -399,6 +419,8 @@ TestRunner:test("both reply sends settle the Reply box's buttons before they ask
         TestRunner:assertTrue(buttons < asks and asks < searches, c[1] .. ": its buttons, then the question")
         TestRunner:assertTrue(src:sub(asks, searches):find("search = not (without and without.tools)", 1, true) ~= nil,
             c[1] .. ": tried again without the search, it is not asked about")
+        TestRunner:assertTrue(src:sub(searches, searches + 260):find("looks_up = not %(without and without%.tools%)%s+and BookToolRunner%.shouldUse%(")
+            ~= nil, c[1] .. ": nor said to look anything up")
         TestRunner:assertTrue(src:find(c[4], 1, true) ~= nil, c[1] .. ": the chat's record")
         local _s, times = src:gsub("_tools_active = viewer[%._]", "")
         TestRunner:assertEqual(times, 1, c[1] .. ": the button is applied once")

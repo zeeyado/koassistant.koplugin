@@ -3874,7 +3874,7 @@ local SettingsSchema = {
                             text = _("Enable Text Search"),
                             help_text = _("The AI can search the text and read what it needs. Only those parts are sent, so it works on long books too. A short text is sent whole (Read Short Texts Whole).\n\nIt is for what you ask in a chat about the open book, and for a picture in your own words (Generate Image). Explain in Context and Analyze in Context ask you when they start, whether this is on or off.\n\nThis sets how new chats start. The Text button changes one chat, Book Settings one book.\n\nIt needs a model that can use tools, and your permission to send the book's text. With spoiler protection on, it reads up to your place."),
                             path = "features.enable_book_tools",
-                            default = false,
+                            default = Constants.TEXT_SEARCH_DEFAULT,
                         },
                         {
                             -- (features.action_sources: koassistant/ui/kept_source.lua)
@@ -3916,7 +3916,7 @@ local SettingsSchema = {
                                 return T(_("Read Short Texts Whole: %1"),
                                     require("koassistant.books.book_settings").wholeTextLabel(f.tool_whole_text))
                             end,
-                            help_text = _("When the readable text (up to your position while spoiler protection is on) is no longer than this, the AI gets it in one piece instead of searching it. Small: about 16,000 characters (some 4,000 tokens). Medium: 64,000, the default. Large: 128,000. Non-Latin scripts count two to three bytes per character. The text goes with every message of a chat, placed so that providers which cache prompts charge the repeats at a fraction; when the model's known limits cannot take it, the text is searched instead. Off: always search, whatever the length."),
+                            help_text = _("When the readable text (up to your position while spoiler protection is on) is no longer than this, the AI gets it in one piece instead of searching it. Small: about 16,000 characters (some 4,000 tokens). Medium: 64,000, the default. Large: 128,000. Non-Latin scripts count two to three bytes per character.\n\nIt goes along from the first message of a chat that needs it, and with every one after it; providers that cache prompts charge the repeats at a fraction. When the model's known limits cannot take it, the text is searched instead. Off: always search, whatever the length."),
                             path = "features.tool_whole_text",
                             -- false and true are the old on/off switch's values, kept as Off and
                             -- Medium so a stored choice reads right (B402; koassistant/tools/book_tool_runner.lua wholeTextLimit)
