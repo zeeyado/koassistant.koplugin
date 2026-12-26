@@ -8837,18 +8837,15 @@ end
 --- DocSettings only while that instance still has a document.
 function AskGPT:_installGroupSeedingHooks()
   -- Nearness rank for the carried-list fold (#90, 2026-09-09): a stub's
-  -- book index in its ordered group; every carried stub comes from a book
-  -- before the reader's, so a higher index is the nearer book
-  require("koassistant.xray.xray_parser").setStubRankResolver(function(stub)
+  -- book index in the series the reader's book goes by (its own series', where
+  -- the fold does not know that book); every carried stub of a series comes
+  -- from a book before the reader's, so a higher index is the nearer book
+  require("koassistant.xray.xray_parser").setStubRankResolver(function(stub, target_file)
     local file = type(stub) == "table" and stub.file
     if type(file) ~= "string" or file == "" then return nil end
     local BookGroups = require("koassistant.books.book_groups")
-    local group = BookGroups.sharingGroupOf(file)
-    if not group or not BookGroups.isOrdered(group) then return nil end
-    for i, p in ipairs(group.books) do
-      if p == file then return i end
-    end
-    return nil
+    local series = BookGroups.seriesOf(target_file or file)
+    return series and BookGroups.positionOf(series, file) or nil
   end)
   local self_ref = self
   local ActionCache = require("koassistant.artifacts.action_cache")

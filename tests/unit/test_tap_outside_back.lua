@@ -213,7 +213,7 @@ TestRunner:suite("the merge picker hands its reopen to the shared confirms (B394
 TestRunner:test("the picker's fold and chain rows come back to the picker", function()
     local src = read("koassistant/xray/xray_merge.lua")
     TestRunner:assertTrue(src:find("confirmFanIn(opts, mates, main_entry, tgt_group,\n"
-        .. "                            function() XrayMerge.startCrossBookFlow(opts) end)", 1, true),
+        .. "                        function() XrayMerge.startCrossBookFlow(opts) end)", 1, true),
         "the project fold's confirm reopens the picker on Back and on a tap outside")
     TestRunner:assertTrue(src:find("-- Back one step to the book list, not abandon\n"
         .. "                    function() XrayMerge.startCrossBookFlow(opts) end)", 1, true),

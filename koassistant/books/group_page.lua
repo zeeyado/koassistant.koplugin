@@ -287,6 +287,11 @@ local function hubBuild(ctx)
         }
         for path in pairs(BookGroups.takeNew(ctx.group_id)) do ctx.new_books[path] = true end
     end
+    -- Another series counts for books of this one (B419)
+    local order_label = GroupsUI.orderRowLabel(group)
+    if order_label then
+        row(order_label, function() GroupsUI.showOrderDialog(ctx.group_id, flow_opts) end)
+    end
     -- Gone from where the group's books come from, as far as that is known:
     -- never while the place cannot be read or was not looked at yet
     local function isGone(path)

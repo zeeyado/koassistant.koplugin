@@ -86,7 +86,12 @@ stub("ui/size", { padding = { default = 0, large = 0, fullscreen = 0 }, margin =
 -- The group the open book is in, and the dial's value, set per test
 local group_kind = "series"
 local GROUP_BOOKS = { "/b/vol1.epub", "/b/vol2.epub", "/b/vol3.epub" }
-local function stubGroups() return { { id = "g1", name = "The Saga", kind = group_kind, books = GROUP_BOOKS } } end
+local second_kind -- a second group of the book's (B419)
+local function stubGroups()
+    local list = { { id = "g1", name = "The Saga", kind = group_kind, books = GROUP_BOOKS } }
+    if second_kind then list[2] = { id = "g2", name = "Harbour Papers", kind = second_kind, books = GROUP_BOOKS } end
+    return list
+end
 stub("koassistant.books.book_groups", {
     KIND_SERIES = "series", KIND_PROJECT = "project", KIND_PLAIN = "plain",
     groupsFor = stubGroups,
@@ -777,6 +782,16 @@ TestRunner:test("its label is the list's title with the count, and nothing carri
         group_kind = "project"
         TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "Carried from group (6)")
         TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "Carried from group (4)")
+        -- in a series and a project they are from both: neither "earlier" nor one group
+        for _idx, kinds in ipairs({ { "series", "project" }, { "project", "series" } }) do
+            group_kind, second_kind = kinds[1], kinds[2]
+            TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), "Carried from other books (6)", kinds[1] .. " first")
+            TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub"), "Carried from other books")
+        end
+        group_kind, second_kind = "series", "plain"
+        TestRunner:assertEqual(XrayBrowser.carriedListTitle("/b/vol3.epub", 4), "Carried from earlier books (4)",
+            "a plain list beside the series says nothing")
+        second_kind = nil
         data[XrayParser.DORMANT_KEY] = {}
         TestRunner:assertEqual(XrayBrowser.carriedListLabel("/b/vol3.epub"), nil, "nothing carried")
         ActionCache.parsedXrayFor = function() return nil end
@@ -791,7 +806,7 @@ TestRunner:test("its label is the list's title with the count, and nothing carri
             "Carried from earlier books (6)", "a text with one is counted from the parsed X-Ray")
     end)
     ActionCache.parsedXrayFor = saved_parsed
-    group_kind = "series"
+    group_kind, second_kind = "series", nil
     if not ok then error(err, 0) end
 end)
 
@@ -1072,6 +1087,35 @@ TestRunner:test("a project has no earlier books: its own wording, titles as sour
     local n = namesBrowser()
     n:showCategoryItems(categoryOf(n, "characters"))
     TestRunner:assertEqual(right(n.menu.item_table[6]), "Netmender · Volume One")
+end)
+
+TestRunner:test("in a series and a project: other books, over a category's rows and over a row's lines (B419)", function()
+    local shown
+    stub("koassistant.ui.chatgptviewer", { new = function(_self, o) shown = o; o.onClose = function() end return o end })
+    local function pageOf(kind, second)
+        dial, group_kind, second_kind = "categories", kind, second
+        local data = xray()
+        data[XrayParser.DORMANT_KEY][1].background = { { source = "A Companion", text = "Knots." } }
+        local b = browser(data)
+        b.metadata.plugin = nil -- no "Open in <book>'s X-Ray" row: nothing to read here
+        b:showDormantDetail(1, data[XrayParser.DORMANT_KEY][1])
+        local text = shown.text
+        b = browser()
+        b:showCategoryItems(categoryOf(b, "characters"))
+        return text, b.menu.item_table[3].text
+    end
+    local ok, err = pcall(function()
+        local text, heading = pageOf("series", "project")
+        TestRunner:assertEqual(heading, "From other books (3)")
+        TestRunner:assertTrue(text:find("In other books:\nA Companion: Knots.", 1, true) ~= nil, text)
+        text, heading = pageOf("series")
+        TestRunner:assertEqual(heading, "From earlier books (3)")
+        TestRunner:assertTrue(text:find("From earlier books:\nA Companion: Knots.", 1, true) ~= nil, text)
+        text = pageOf("project")
+        TestRunner:assertTrue(text:find("In other books:\nA Companion: Knots.", 1, true) ~= nil, "a project has no earlier books: " .. text)
+    end)
+    group_kind, second_kind = "series", nil
+    if not ok then error(err, 0) end
 end)
 
 print("")

@@ -150,6 +150,22 @@ TestRunner:test("the open book, else the last one begun, else the first", functi
     TestRunner:eq(SeriesXray.anchorOf({ books = {} }, ONE, readTo), nil, "a group without books")
 end)
 
+TestRunner:test("in a project with volumes of a series in it: the last of those begun (B419)", function()
+    local mixed = BookGroups.create("All About The Road")
+    BookGroups.setKind(mixed.id, BookGroups.KIND_PROJECT)
+    for _idx, path in ipairs({ THREE, STUDY, ONE }) do BookGroups.addBook(mixed.id, path) end
+    local read = { [STUDY] = 1, [ONE] = 1, [THREE] = 0.4 }
+    local function readTo(file) return read[file] end
+    local at = SeriesXray.anchorOf(group(mixed.id), nil, readTo)
+    read[THREE] = 0.02
+    local before = SeriesXray.anchorOf(group(mixed.id), nil, readTo)
+    local open = SeriesXray.anchorOf(group(mixed.id), STUDY, readTo)
+    BookGroups.remove(mixed.id)
+    TestRunner:eq(at, THREE, "by the series' order, not the project's: what comes later there is held back here too")
+    TestRunner:eq(before, ONE, "a look into the next volume is not a beginning")
+    TestRunner:eq(open, STUDY, "an open book of the project is where the reader is")
+end)
+
 TestRunner:test("none begun and the first books gone: the first one that is there", function()
     local saved = BookGroups.fileExists
     BookGroups.fileExists = function(file) return file == THREE or file == FOUR end
@@ -212,12 +228,29 @@ TestRunner:test("a project shows every book, whichever is open", function()
     TestRunner:ok(not v.ordered, "no order")
 end)
 
-TestRunner:test("a book of two groups is read in the one that is asked for", function()
-    -- (TWO is in the series first: lookups from it read the series)
+TestRunner:test("a project holds a later volume of a series back too, and offers it (B419)", function()
+    local mixed = BookGroups.create("All About The Road")
+    BookGroups.setKind(mixed.id, BookGroups.KIND_PROJECT)
+    for _idx, path in ipairs({ THREE, STUDY, ONE }) do BookGroups.addBook(mixed.id, path) end
+    local v = SeriesXray.booksInView(group(mixed.id), ONE)
+    local more = SeriesXray.booksInView(group(mixed.id), ONE, 1)
+    local from_study = SeriesXray.booksInView(group(mixed.id), STUDY)
+    BookGroups.remove(mixed.id)
+    TestRunner:eq(#v.books .. v.books[1].file .. v.books[2].file, "2" .. STUDY .. ONE, "from the first volume: it and the study")
+    TestRunner:eq(v.next and v.next.file, THREE, "the later volume is offered")
+    TestRunner:ok(not v.ordered, "it stays a project")
+    TestRunner:eq(#more.books .. tostring(more.next), "3nil", "one confirm brings it")
+    TestRunner:eq(#from_study.books, 3, "a book that is in no series holds nothing back")
+end)
+
+TestRunner:test("a book of a series and a project: a lookup reads both, a page the group it is of (B419)", function()
     local list = ActionCache.groupXrays(TWO)
-    TestRunner:eq(#list .. list[1].file, "1" .. ONE, "a lookup's books")
+    TestRunner:eq(#list, 2)
+    TestRunner:eq(list[1].file .. list[2].file, ONE .. STUDY, "the volume before it, then the project's other book")
     local v = SeriesXray.booksInView(group(project.id), TWO)
-    TestRunner:eq(#v.books .. v.books[1].file, "1" .. STUDY, "the project's")
+    TestRunner:eq(#v.books .. v.books[1].file, "1" .. STUDY, "the project's page")
+    v = SeriesXray.booksInView(group(series.id), TWO)
+    TestRunner:eq(#v.books .. v.books[1].file, "1" .. ONE, "the series' page")
 end)
 
 -- ---------------------------------------------------------------- the join

@@ -1110,6 +1110,56 @@ TestRunner:test("foldLedger: with a rank the nearer book's row leads and keeps t
     TestRunner:eq(L[2].name, "ナオ", "the other row keeps its slot")
 end)
 
+TestRunner:test("foldLedger: the book whose list it is goes along to the rank (B419)", function()
+    local d = { type = "fiction", characters = {}, __dormant = {
+        { name = "Mira", category = "characters", source = "A Guide", file = "/guide", description = "of the guide" },
+        { name = "Mira Thorn", aliases = { "Mira" }, category = "characters", source = "Vol 1", file = "/1", description = "of the series" },
+    } }
+    -- (a series' book has a rank in the lists of its series alone)
+    XrayParser.setStubRankResolver(function(stub, target_file)
+        return target_file == "/2" and stub.file == "/1" and 1 or nil
+    end)
+    local saved = require("json").encode(d)
+    XrayParser.foldLedger(d, nil, "/2")
+    local elsewhere = require("json").decode(saved)
+    XrayParser.foldLedger(elsewhere, nil, "/other")
+    XrayParser.setStubRankResolver(nil)
+    TestRunner:eq(#d.__dormant .. d.__dormant[1].description, "1of the series", "in a list of its series the series' row stands")
+    TestRunner:eq(#elsewhere.__dormant .. elsewhere.__dormant[1].description, "1of the guide", "in another book's the first row does")
+end)
+
+TestRunner:test("foldLedger: a text stays with the book it is from, and a row does not say it twice", function()
+    local function told(rows)
+        local d = { type = "fiction", characters = {}, __dormant = rows }
+        XrayParser.foldLedger(d)
+        local out = {}
+        for i, s in ipairs(d.__dormant) do
+            local bg = {}
+            for k, b in ipairs(s.background or {}) do bg[k] = b.source .. "=" .. b.text end
+            out[i] = s.name .. "/" .. tostring(s.source) .. tostring(s.file) .. "=" .. tostring(s.description) .. " [" .. table.concat(bg, ", ") .. "]"
+        end
+        return table.concat(out, " ")
+    end
+    -- the first row has lines alone (its entry left with a rebuild): the other's text brings its book along
+    TestRunner:eq(told({
+        { name = "Mira", category = "characters", source = "Vol 2", file = "/2", background = {
+            { source = "Vol 1", text = "seen", file = "/1" }, { source = "Vol 2", text = "taught", file = "/2" } } },
+        { name = "Mira Thorn", aliases = { "Mira" }, category = "characters", source = "Vol 3", file = "/3", description = "master" },
+    }), "Mira/Vol 3/3=master [Vol 1=seen, Vol 2=taught]")
+    -- the other row has a line of the first one's own book
+    TestRunner:eq(told({
+        { name = "Mira", category = "characters", source = "Vol 1", file = "/1", description = "young mage" },
+        { name = "Mira Thorn", aliases = { "Mira" }, category = "characters", source = "Vol 2", file = "/2", description = "master",
+          background = { { source = "Vol 1", text = "young mage", file = "/1" }, { source = "Vol 1", text = "of another book so called", file = "/x" } } },
+    }), "Mira/Vol 1/1=young mage [Vol 2=master, Vol 1=of another book so called]")
+    -- a row filed under one of its lines' books, then that book's own row, which adds no line
+    TestRunner:eq(told({
+        { name = "Mira", category = "characters", source = "Vol 2", file = "/2", background = {
+            { source = "Vol 2", text = "master", file = "/2" } } },
+        { name = "Mira Thorn", aliases = { "Mira" }, category = "characters", source = "Vol 2", file = "/2", description = "master" },
+    }), "Mira/Vol 2/2=master []")
+end)
+
 TestRunner:test("parse folds the carried list on read: two stored rows show as one, ranked when a resolver is installed", function()
     local json = [[{"type":"fiction","characters":[{"name":"Hero"}],"__dormant":[
         {"name":"ミラ","aliases":["ミラ・エル・ソーン"],"category":"characters","source":"Vol 1","file":"/1","description":"young mage"},

@@ -135,7 +135,7 @@ function GroupsUI.kindDescription(kind)
     -- project has seeded every member's carried list from every other member
     -- since 2026-09-02.
     if kind == BookGroups.KIND_PROJECT then
-        return _("Books on one subject, in no order. What each book's X-Ray knows is carried into every other book on its own. Nothing is held back.")
+        return _("Books on one subject, in no order. What each book's X-Ray knows is carried into every other book on its own. Nothing is held back, except the later books of a series you are reading.")
     end
     if kind == BookGroups.KIND_PLAIN then
         return _("Just a list. The books share a hub, a group chat and group settings. Nothing is carried between their X-Rays; an AI merge between any two is still available.")
@@ -1224,6 +1224,57 @@ function GroupsUI.chooseGroup(list, on_pick)
     end
     rows[#rows + 1] = {{ text = _("Cancel"), callback = function() UIManager:close(dialog) end }}
     dialog = require("ui/widget/buttondialog"):new{ title = _("Which group?"), buttons = rows }
+    UIManager:show(dialog)
+end
+
+-- A book of two series goes by the order of the one that stands higher in the
+-- Groups list (BookGroups.seriesOf, B419). The lower one says so in its hub.
+
+--- The hub's row for it, or nil when this group's order counts for all of its
+--- books.
+--- @param group table
+--- @return string|nil
+function GroupsUI.orderRowLabel(group)
+    local above = groups().seriesAbove(group)
+    if #above == 0 then return nil end
+    if #above > 1 then return _("X-Rays go by the order of other series…") end
+    return T(_("X-Rays go by the order of \"%1\"…"), groups().shortName(displayName(above[1].group), 24))
+end
+
+--- What that means, and the way to turn it round.
+--- @param opts table the hub's: { plugin, ui, on_close }
+function GroupsUI.showOrderDialog(group_id, opts)
+    local BookGroups = groups()
+    local group = BookGroups.byId(group_id)
+    local above = group and BookGroups.seriesAbove(group) or {}
+    if #above == 0 then return end
+    local dialog
+    local names, count, top = {}, 0, nil
+    for i, row in ipairs(above) do
+        names[i] = "\"" .. displayName(row.group) .. "\""
+        count = count + row.count
+        local at = BookGroups.groupIndex(row.group.id)
+        top = math.min(top or at, at)
+    end
+    local rows = { {{ text = _("Go by this order instead"), callback = function()
+        UIManager:close(dialog)
+        BookGroups.moveGroupTo(group_id, top)
+        GroupsUI.showGroup(group_id, opts)
+        notify(T(_("X-Rays now go by the order of \"%1\"."), displayName(group)))
+    end }} }
+    for i, row in ipairs(above) do
+        rows[#rows + 1] = {{ text = T(_("Open %1"), names[i]), callback = function()
+            UIManager:close(dialog)
+            GroupsUI.showGroup(row.group.id, { plugin = opts.plugin, ui = opts.ui, on_close = opts.on_close, front = true })
+        end }}
+    end
+    rows[#rows + 1] = {{ text = _("Close"), callback = function() UIManager:close(dialog) end }}
+    dialog = require("ui/widget/buttondialog"):new{
+        title = T(_("%1 book(s) here are also in %2, which stands higher in the Groups list."),
+                count, table.concat(names, ", "))
+            .. "\n\n" .. _("Two series can tell their books in two orders, so the higher one counts: what is carried into a book, and which later books wait, go by it."),
+        buttons = rows,
+    }
     UIManager:show(dialog)
 end
 

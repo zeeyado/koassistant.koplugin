@@ -249,6 +249,39 @@ TestRunner:test("the group deleted: its books stop carrying each other", functio
     TestRunner:assertEqual(count(lines(B, "Shared One")) + count(lines(C, "Shared One")), 0, "and every history line")
 end)
 
+TestRunner:test("a project: who is an entry here is on no list, a row says what its own book says, and a second run writes nothing", function()
+    local g = reset(BookGroups.KIND_PROJECT)
+    -- the other two know one more person, whom one of them calls by a short name
+    caches[B].result = [[{"type":"fiction","characters":[
+        {"name":"Shared One","description":"B's Shared."},
+        {"name":"Dell Orme","aliases":["Dell"],"role":"Pilot","description":"B's Dell."}]}]]
+    caches[C].result = [[{"type":"fiction","characters":[
+        {"name":"Shared One","description":"C's Shared."},
+        {"name":"Dell","description":"C's Dell."}]}]]
+    local function told(file)
+        local out = {}
+        for i, s in ipairs(parsed(file)[XrayParser.DORMANT_KEY] or {}) do
+            local bg = {}
+            for k, b in ipairs(s.background or {}) do bg[k] = b.source .. ": " .. b.text end
+            out[i] = s.name .. " / " .. tostring(s.source) .. ": " .. tostring(s.description) .. " / " .. table.concat(bg, ", ")
+        end
+        return table.concat(out, " | ")
+    end
+    TestRunner:assertEqual(run(g.id, true), 3)
+    TestRunner:assertEqual(told(A), "Dell Orme / b: B's Dell. / c: C's Dell.", "one row for the two of one person, each text once and with its book")
+    TestRunner:assertTrue(lines(A, "Shared One")[B] and lines(A, "Shared One")[C], "whom all three have gets the others' lines")
+    TestRunner:assertEqual(told(B), "Arlen Voss / a: A's Arlen. /  | Amber Hall / a: A's hall. / ")
+    TestRunner:assertEqual(run(g.id, true), 0, "two of its sources take turns at the row, and the X-Ray says the same")
+    -- One left on the list by an earlier refresh goes to its entry at the next
+    local data = parsed(A)
+    table.insert(data[XrayParser.DORMANT_KEY], { name = "Arlen Voss", category = "characters", source = "c", file = C,
+        background = { { source = "b", text = "B's Arlen.", file = B } } })
+    caches[A].result = json.encode(data)
+    TestRunner:assertEqual(run(g.id, true), 2, "that book, and the one whose row of him now has the line too")
+    TestRunner:assertEqual(told(A), "Dell Orme / b: B's Dell. / c: C's Dell.")
+    TestRunner:assertTrue(lines(A, "Arlen Voss")[B], "with what the row had to say")
+end)
+
 print("")
 print("  [what stays]")
 
@@ -342,9 +375,14 @@ TestRunner:test("a shared nickname joins nobody; a main name does, the reader sa
         TestRunner:assertEqual(table.concat(elias().aliases, "|"), "the Captain|Captain Voss|Old Voss",
             "a main name joins them by itself")
         TestRunner:assertTrue(lines(C, "Elias Marsh")[A], "with the dead man's history")
-        TestRunner:assertEqual(offered(), "Captain Voss~Elias Marsh", "the pair is still there to say Never to")
+        TestRunner:assertEqual(offered(), "", "he is an entry here now and on no list: that entry's page is where the reader parts them")
         never[1] = { "Captain Voss", "Elias Marsh" }
-        TestRunner:assertTrue(WriteBack.editLiveXray(C, function(data) return XrayParser.giveBack(data, never) > 0 end))
+        -- "Not the same as in another book…" on his page: that one is on the list again
+        TestRunner:assertTrue(WriteBack.editLiveXray(C, function(data)
+            local row = XrayParser.rowsOfLines(data.characters[1], "characters", parsed)[1]
+            TestRunner:assertEqual(row.name, "Captain Voss")
+            return XrayParser.partFrom(data, row, never)
+        end))
         for _round = 1, 2 do
             TestRunner:assertEqual(table.concat(elias().aliases, "|"), "the Captain")
             TestRunner:assertEqual(count(lines(C, "Elias Marsh")), 0)
@@ -393,6 +431,22 @@ TestRunner:test("what a source AI merged rides on; a book in two groups keeps wh
     TestRunner:assertTrue(keep(Y, "y") and keep(A, "a"), "both groups' books")
     keep = XrayMerge.carryRule(A, { entry_of = function(q) return caches[q] end })
     TestRunner:assertTrue(not keep(Y, "y"), "never through a book that comes after it in its series")
+    BookGroups.remove(g.id)
+end)
+
+TestRunner:test("two series that tell two books in two orders: the higher one says which comes later (B419)", function()
+    local g = reset() -- A, B, C
+    local other = BookGroups.create("By date of print")
+    BookGroups.addBook(other.id, C)
+    BookGroups.addBook(other.id, A)
+    local function may(file, from) return XrayMerge.carryRule(file, { entry_of = function(q) return caches[q] end })(from, "?") end
+    TestRunner:assertTrue(not may(A, C), "the first in the list tells C after A")
+    TestRunner:assertTrue(may(C, A) and may(C, B))
+    BookGroups.moveGroupTo(other.id, 1)
+    TestRunner:assertTrue(may(A, C), "turned round, C is an earlier book of A's")
+    TestRunner:assertTrue(not may(C, A), "and A a later one of C's")
+    TestRunner:assertTrue(may(C, B) and not may(A, B), "B is in the other series alone, which says it")
+    BookGroups.remove(other.id)
     BookGroups.remove(g.id)
 end)
 

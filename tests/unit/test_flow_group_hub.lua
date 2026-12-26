@@ -6,8 +6,9 @@
 -- hub (the Groups list) nothing is held back; the open book stands in. And the
 -- hub's rows (B1056): the group's X-Ray first where its kind shares, and how far
 -- each book's X-Ray goes, learned a moment later where the results' index does
--- not say it. Driven through group_page.lua's real code with the dialogs
--- recorded (tests/lib/ui_recorder.lua); the series' hold-back set and the
+-- not say it; a series whose books another series counts for says so, with the
+-- way to turn it round (B419). Driven through group_page.lua's real code with the
+-- dialogs recorded (tests/lib/ui_recorder.lua); the series' hold-back set and the
 -- index's word are stubbed (their rules have their own tests) and the Book Hub
 -- is recorded.
 --
@@ -115,11 +116,11 @@ local function rowFor(menu, head)
     for _idx, it in ipairs(menu.item_table or {}) do texts[#texts + 1] = it.text end
     error("no row " .. head .. " in: " .. table.concat(texts, " | "))
 end
-local function hub(opts)
+local function hub(opts, group_id)
     GroupPage.close({ silent = true })
     ui.stack = {}
     opened = {}
-    opts.group_id, opts.plugin, opts.front = g.id, plugin, true
+    opts.group_id, opts.plugin, opts.front = group_id or g.id, plugin, true
     GroupPage.show(opts)
     local menu = ui:top()
     TestRunner:assertTrue(menu and menu.item_table ~= nil, "the hub is a Menu with rows")
@@ -254,6 +255,54 @@ TestRunner:test("asked for from over the group's X-Ray, the hub is what shows", 
     hub({})
     SeriesPage.close = saved_close
     TestRunner:assertEqual(closed, 1)
+end)
+
+print("")
+print("  [a book in two series: the one that stands higher counts, the other says so (B419)]")
+
+local function rowsOf(menu)
+    local texts = {}
+    for i, it in ipairs(menu.item_table) do texts[i] = it.text end
+    return table.concat(texts, " | ")
+end
+local ORDER = "X-Rays go by the order of"
+
+TestRunner:test("the row stands on the lower one alone; the popup says why and turns it round", function()
+    local other = BookGroups.create("By Date Of Print")
+    BookGroups.addBook(other.id, "/v3.epub")
+    BookGroups.addBook(other.id, "/v1.epub")
+    TestRunner:assertTrue(rowsOf(hub({})):find(ORDER, 1, true) == nil, "the first in the list counts: nothing to say")
+    local menu = hub({}, other.id)
+    TestRunner:assertEqual(rowFor(menu, ORDER).text, "X-Rays go by the order of \"Mock Series\"…")
+    rowFor(menu, ORDER).callback()
+    local asked = ui:top()
+    TestRunner:assertTrue(tostring(asked.title):find('2 book(s) here are also in "Mock Series", which stands higher in the Groups list.', 1, true) ~= nil,
+        tostring(asked.title))
+    TestRunner:assertTrue(ui:has('Open "Mock Series"') and ui:has("Close"), table.concat(ui:texts(), " | "))
+    local saved_dirty = ui.UIManager.setDirty
+    ui.UIManager.setDirty = function() end
+    ui:tap("Go by this order instead")
+    ui.UIManager.setDirty = saved_dirty
+    TestRunner:assertEqual(BookGroups.groupIndex(other.id), 1, "it stands first now")
+    menu:paintTo()
+    TestRunner:assertTrue(rowsOf(menu):find(ORDER, 1, true) == nil, "the open hub says so at once")
+    TestRunner:assertTrue(rowsOf(hub({}, other.id)):find(ORDER, 1, true) == nil, "its own order counts: the row is gone")
+    TestRunner:assertEqual(rowFor(hub({}), ORDER).text, "X-Rays go by the order of \"By Date Of Print\"…", "and stands in the other's hub")
+    BookGroups.remove(other.id)
+    TestRunner:assertTrue(rowsOf(hub({})):find(ORDER, 1, true) == nil, "one series again")
+end)
+
+TestRunner:test("its popup leads to the other series; a project or a plain list beside it has no such row", function()
+    local other = BookGroups.create("By Date Of Print")
+    BookGroups.addBook(other.id, "/v2.epub")
+    rowFor(hub({}, other.id), ORDER).callback()
+    ui:tap('Open "Mock Series"')
+    TestRunner:assertEqual(ui:top().title, "Mock Series", "that hub is what shows")
+    for _idx, kind in ipairs({ BookGroups.KIND_PROJECT, BookGroups.KIND_PLAIN }) do
+        BookGroups.setKind(other.id, kind)
+        TestRunner:assertTrue(rowsOf(hub({}, other.id)):find(ORDER, 1, true) == nil, kind .. " has no order")
+    end
+    BookGroups.remove(other.id)
 end)
 
 -- ------------------------------------------------------------------ cleanup

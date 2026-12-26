@@ -198,6 +198,30 @@ local function notify(group_id)
     end
 end
 
+-- Which series counts for each book that is in more than one (seriesOf), by
+-- the list's order as it stands
+local function seriesPicks(data)
+    local first, picks = {}, {}
+    for _idx, group in ipairs(data.groups) do
+        for _idx2, path in ipairs(BookGroups.isOrdered(group) and group.books or {}) do
+            if first[path] then picks[path] = first[path] else first[path] = group.id end
+        end
+    end
+    return picks
+end
+
+-- The list was put in another order: a series that now counts in place of
+-- another one gives its books their carried lists anew
+local function notifyPicks(before, data)
+    local told = {}
+    for path, id in pairs(seriesPicks(data)) do
+        if before[path] ~= id and not told[id] then
+            told[id] = true
+            notify(id)
+        end
+    end
+end
+
 --- Set the group's kind (round 30).
 --- @param id string
 --- @param kind string One of KIND_SERIES / KIND_PROJECT / KIND_PLAIN
@@ -313,8 +337,9 @@ function BookGroups.groupIndex(id)
     return nil, #list
 end
 
---- Move a group to an absolute 1-based position in the list, clamped.
---- Display order only: nothing about the books changes, so no on_change.
+--- Move a group to an absolute 1-based position in the list, clamped. The
+--- books stay as they are; a series that now counts for a book of two
+--- (seriesOf) fires on_change.
 --- @return boolean moved
 function BookGroups.moveGroupTo(id, pos)
     local n = tonumber(pos)
@@ -324,9 +349,11 @@ function BookGroups.moveGroupTo(id, pos)
         if group.id == id then
             local j = math.max(1, math.min(#data.groups, math.floor(n)))
             if j == i then return false end
+            local picks = seriesPicks(data)
             table.remove(data.groups, i)
             table.insert(data.groups, j, group)
             save(data)
+            notifyPicks(picks, data)
             return true
         end
     end
@@ -345,11 +372,12 @@ end
 --- the stored order, not a second state — groups can still be moved by hand
 --- afterwards). mode "name" = by name; "kind" = series, project, plain, then
 --- name. Case-insensitive, ties by id so the result is stable. name_fn(group)
---- → the display name (the UI's canon; nil = raw name). Display order only:
---- no on_change.
+--- → the display name (the UI's canon; nil = raw name). on_change as for
+--- moveGroupTo.
 function BookGroups.sortGroups(mode, name_fn)
     local rank = { [BookGroups.KIND_SERIES] = 1, [BookGroups.KIND_PROJECT] = 2, [BookGroups.KIND_PLAIN] = 3 }
     local data = load()
+    local picks = seriesPicks(data)
     table.sort(data.groups, function(a, b)
         if mode == "kind" then
             local ra, rb = rank[BookGroups.kindOf(a)] or 9, rank[BookGroups.kindOf(b)] or 9
@@ -361,6 +389,7 @@ function BookGroups.sortGroups(mode, name_fn)
         return tostring(a.id) < tostring(b.id)
     end)
     save(data)
+    notifyPicks(picks, data)
 end
 
 --- One line's worth of a name for a dialog title (ButtonDialog titles WRAP,
@@ -904,19 +933,48 @@ function BookGroups.groupsFor(path)
     return out
 end
 
---- THE group a book shares through: its earlier books, its carried list and
---- its lookups come from here. The first of its groups in the Groups list
---- that shares anything; a plain group is just a list and is passed over
---- wherever it stands (B419: standing above a series, it switched all of
---- that off for the book). With plain groups alone the first of them, which
---- shares nothing but can be named.
+--- THE series a book goes by: the first in the Groups list of those it is in,
+--- whatever other groups stand above it. What came before it, where its
+--- carried list starts from and which later books its lookups may open are
+--- read there. A second series of the same book counts for none of it: the
+--- two may tell their books in two orders (B419).
 --- @return table|nil group
-function BookGroups.sharingGroupOf(path)
-    local list = BookGroups.groupsFor(path)
-    for _idx, group in ipairs(list) do
-        if BookGroups.sharesKnowledge(group) then return group end
+function BookGroups.seriesOf(path)
+    for _idx, group in ipairs(BookGroups.groupsFor(path)) do
+        if BookGroups.isOrdered(group) then return group end
     end
-    return list[1]
+    return nil
+end
+
+--- The projects a book is in, in the Groups list's order: EVERY one of them
+--- gives it the X-Rays of its other books, beside a series too (B419).
+--- @return table groups
+function BookGroups.projectsOf(path)
+    local out = {}
+    for _idx, group in ipairs(BookGroups.groupsFor(path)) do
+        if BookGroups.kindOf(group) == BookGroups.KIND_PROJECT then out[#out + 1] = group end
+    end
+    return out
+end
+
+--- The series that count in place of this one for books it holds: they stand
+--- above it in the Groups list (seriesOf).
+--- @return table list { { group, count = how many of its books }, ... }
+function BookGroups.seriesAbove(group)
+    local out, at = {}, {}
+    for _idx, path in ipairs(BookGroups.isOrdered(group) and group.books or {}) do
+        local series = BookGroups.seriesOf(path)
+        if series and series.id ~= group.id then
+            local row = at[series.id]
+            if not row then
+                row = { group = series, count = 0 }
+                at[series.id] = row
+                out[#out + 1] = row
+            end
+            row.count = row.count + 1
+        end
+    end
+    return out
 end
 
 --- Is another book earlier or later than this one? A series that holds both
@@ -972,18 +1030,16 @@ function BookGroups.neighbors(path)
     return group.books[i - 1], group.books[i + 1], group
 end
 
---- Paths BEFORE the book in the group it shares through (sharingGroupOf), in
---- group order (book 1 first) — the "fold in all earlier books" input.
---- THE sequence chokepoint (round 27): an unordered group has no "earlier",
+--- Paths BEFORE the book in the series it goes by (seriesOf), in the series'
+--- order (book 1 first) — the "fold in all earlier books" input.
+--- THE sequence chokepoint (round 27): a book in no series has no "earlier",
 --- so this returns nothing and every sequence feature downstream — the carry
 --- seed, the pre-create fold ask, the series chain, the predecessor-gap note
---- — stands down without needing its own gate. The group is still returned
---- so callers can name it.
---- @return table paths, table|nil group
+--- — stands down without needing its own gate.
+--- @return table paths, table|nil the series
 function BookGroups.predecessorsOf(path)
-    local group = BookGroups.sharingGroupOf(path)
+    local group = BookGroups.seriesOf(path)
     if not group then return {}, nil end
-    if not BookGroups.isOrdered(group) then return {}, group end
     local out = {}
     for _idx, p in ipairs(group.books) do
         if p == path then break end
@@ -992,37 +1048,69 @@ function BookGroups.predecessorsOf(path)
     return out, group
 end
 
---- Books whose X-Rays may answer a lookup for this book, in rank order
---- (S4, ref #90): ordered group = earlier books nearest first, then — only
---- when `both_ways` (the current book is not under spoiler protection) —
---- later books nearest first; unordered knowledge-sharing group (project) =
---- every other member in list order; plain group = none. The group is the one
---- the book shares through (sharingGroupOf), like predecessorsOf, or the one
---- handed in.
---- @param path string
---- @param both_ways boolean|nil
---- @param in_group table|nil one of the book's groups, read in place of that one
---- @return table rows { { file, direction = "earlier"|"later"|nil }, ... }, table|nil group
-function BookGroups.lookupBooksFor(path, both_ways, in_group)
-    local group = in_group or BookGroups.sharingGroupOf(path)
-    local i = group and indexOf(group, path)
-    if not i then return {}, nil end
-    local out = {}
-    if BookGroups.isOrdered(group) then
-        for j = i - 1, 1, -1 do
-            out[#out + 1] = { file = group.books[j], direction = "earlier" }
-        end
-        if both_ways then
-            for j = i + 1, #group.books do
-                out[#out + 1] = { file = group.books[j], direction = "later" }
+--- The books that come after this one in its series: a book two of them hold
+--- is judged by the first in the Groups list, as directionOf does.
+--- @return table set { [file] = true }
+function BookGroups.laterThan(path)
+    local judged, later = { [path] = true }, {}
+    for _idx, group in ipairs(BookGroups.groupsFor(path)) do
+        if BookGroups.isOrdered(group) then
+            local past = false
+            for _idx2, p in ipairs(group.books) do
+                if p == path then past = true end
+                if not judged[p] then
+                    judged[p] = true
+                    if past then later[p] = true end
+                end
             end
         end
-    elseif BookGroups.sharesKnowledge(group) then
-        for _idx, p in ipairs(group.books) do
-            if p ~= path then out[#out + 1] = { file = p } end
+    end
+    return later
+end
+
+--- Books whose X-Rays may answer a lookup for this book, each once, in rank
+--- order (S4, ref #90; B419): the earlier books of the series it goes by
+--- (seriesOf), nearest first; the other books of every project it is in
+--- (projectsOf), in the list's order; then, only when `both_ways`, the later
+--- books of that series, nearest first, and last those a project holds that
+--- come later in any series of this book. A plain group gives none.
+--- @param path string
+--- @param both_ways boolean|nil
+--- @param in_group table|nil one of the book's groups, read in place of them all
+--- @return table rows { { file, direction = "earlier"|"later"|nil }, ... }, the later ones at the end
+function BookGroups.lookupBooksFor(path, both_ways, in_group)
+    local series, projects
+    if in_group then
+        if not indexOf(in_group, path) then return {} end
+        local kind = BookGroups.kindOf(in_group)
+        series = kind == BookGroups.KIND_SERIES and in_group or nil
+        projects = kind == BookGroups.KIND_PROJECT and { in_group } or {}
+    else
+        series, projects = BookGroups.seriesOf(path), BookGroups.projectsOf(path)
+    end
+    local out, listed = {}, { [path] = true }
+    local function add(file, direction)
+        if not file or listed[file] then return end
+        listed[file] = true
+        out[#out + 1] = { file = file, direction = direction }
+    end
+    local i = series and indexOf(series, path) or 1
+    for j = i - 1, 1, -1 do add(series.books[j], "earlier") end
+    local later = #projects > 0 and BookGroups.laterThan(path) or {}
+    for _idx, project in ipairs(projects) do
+        for _idx2, p in ipairs(project.books) do
+            if not later[p] then add(p) end
         end
     end
-    return out, group
+    if both_ways then
+        for j = i + 1, series and #series.books or 0 do add(series.books[j], "later") end
+        for _idx, project in ipairs(projects) do
+            for _idx2, p in ipairs(project.books) do
+                if later[p] then add(p, "later") end
+            end
+        end
+    end
+    return out
 end
 
 --- updateLocation hook (main.lua patch): MOVE re-keys memberships; COPY does

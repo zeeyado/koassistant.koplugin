@@ -793,16 +793,26 @@ TestRunner:test("provenanceGap: exact-title identity over the ledger", function(
         "whitespace-tolerant, all present -> none missing")
 end)
 
-local function withSeedStubs(preds_by_file, caches_by_file, fn)
+-- The real groups over a store in memory: a series for each book that has books
+-- before it, and whatever `more(BookGroups)` makes beside them
+local function withSeedStubs(preds_by_file, caches_by_file, fn, more)
     local orig_groups = package.loaded["koassistant.books.book_groups"]
-    package.loaded["koassistant.books.book_groups"] = {
-        predecessorsOf = function(file)
-            return preds_by_file[file] or {}, nil
-        end,
-        displayTitle = function(file)
-            return file:match("([^/]+)%.epub$") or file
-        end,
-    }
+    package.loaded["koassistant.books.book_groups"] = nil
+    local BookGroups = require("koassistant.books.book_groups")
+    local mem = {}
+    BookGroups._setStoreForTests({
+        readSetting = function(_self, key) return mem[key] end,
+        saveSetting = function(_self, key, value) mem[key] = value end,
+        flush = function() end,
+    })
+    BookGroups.fileExists = function() return true end
+    BookGroups.displayTitle = function(file) return file:match("([^/]+)%.epub$") or file end
+    for file, preds in pairs(preds_by_file) do
+        local id = BookGroups.create("Series of " .. file).id
+        for _idx, p in ipairs(preds) do BookGroups.addBook(id, p) end
+        BookGroups.addBook(id, file)
+    end
+    if more then more(BookGroups) end
     local ActionCache = require("koassistant.artifacts.action_cache")
     local orig_get = ActionCache.getXrayCache
     ActionCache.getXrayCache = function(file) return caches_by_file[file] end
@@ -1025,6 +1035,114 @@ TestRunner:test("seedDormant: walks past X-Ray-less predecessors and those whose
             TestRunner:assertEqual(src, "vol2", "Ask does not block the free carry")
             TestRunner:assertEqual(added, 1)
         end)
+end)
+
+-- A series of two volumes and a guide to them, in one project
+local function volumesAndGuide(BookGroups)
+    local id = BookGroups.create("All of it").id
+    BookGroups.setKind(id, BookGroups.KIND_PROJECT)
+    for _idx, p in ipairs({ "/b/vol1.epub", "/b/vol2.epub", "/b/guide.epub" }) do BookGroups.addBook(id, p) end
+end
+
+local function carriedTold(parsed)
+    local out = {}
+    for i, s in ipairs(parsed[require("koassistant.xray.xray_parser").DORMANT_KEY] or {}) do
+        out[i] = s.name .. " (" .. tostring(s.source) .. "): " .. tostring(s.description)
+    end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("seedDormant: a new X-Ray takes from its series and from every project, each person from the book they are of, and nothing of a later volume (B419)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local guide = [[{ "type": "nonfiction",
+      "key_figures": [{"name": "Editor Holt", "description": "Made the guide."}, {"name": "Kell", "description": "Kell, says the guide."}],
+      "__dormant": [
+        {"name": "Kell", "category": "characters", "description": "An old text of vol 1.", "source": "vol1", "file": "/b/vol1.epub"},
+        {"name": "Tove", "category": "characters", "description": "Dies in vol 2.", "source": "vol2", "file": "/b/vol2.epub"} ] }]]
+    local caches = {
+        ["/b/vol1.epub"] = { result = [[{ "type": "fiction", "characters": [{"name": "Kell", "description": "The harbormaster."}] }]] },
+        ["/b/vol2.epub"] = { result = [[{ "type": "fiction", "characters": [{"name": "Tove", "description": "Dies."}] }]] },
+        ["/b/guide.epub"] = { result = guide },
+    }
+    withSeedStubs({ ["/b/vol2.epub"] = { "/b/vol1.epub" } }, caches, function()
+        local parsed = XrayParser.parse(SEED_FRESH_JSON)
+        local _added, src = XrayMerge.seedDormant("/b/vol2.epub", parsed, {}, nil, nil)
+        TestRunner:assertEqual(src, "guide, vol1", "the project's book first, so that the volume's word stands")
+        TestRunner:assertEqual(carriedTold(parsed), "Editor Holt (guide): Made the guide. | Kell (vol1): The harbormaster.")
+        parsed = XrayParser.parse(SEED_FRESH_JSON)
+        _added, src = XrayMerge.seedDormant("/b/vol1.epub", parsed, {}, nil, nil)
+        TestRunner:assertEqual(src, "guide")
+        TestRunner:assertEqual(carriedTold(parsed), "Editor Holt (guide): Made the guide. | Kell (guide): Kell, says the guide.",
+            "vol 1 hears nothing of vol 2, which the guide carries from")
+    end, volumesAndGuide)
+end)
+
+TestRunner:test("the naming canon goes along the series: whom an earlier volume has from a project alone stays out of it (B419)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local vol2 = [[{ "type": "fiction", "characters": [{"name": "Tove", "description": "Dies."}], "__dormant": [
+        {"name": "Kell", "category": "characters", "source": "vol1", "file": "/b/vol1.epub"},
+        {"name": "Editor Holt", "category": "characters", "source": "guide", "file": "/b/guide.epub"},
+        {"name": "Aunt Bree", "category": "characters", "source": "aside", "file": "/b/aside.epub"},
+        {"name": "Of No Group", "category": "characters", "source": "loose", "file": "/b/loose.epub"},
+        {"name": "Of No File", "category": "characters", "source": "gone"} ] }]]
+    local caches = {
+        ["/b/vol2.epub"] = { result = vol2, merged_from = { { file = "/b/aside.epub", title = "aside", at = 1 } } },
+    }
+    withSeedStubs({ ["/b/vol3.epub"] = { "/b/vol1.epub", "/b/vol2.epub" } }, caches, function()
+        local src = XrayMerge.seedSource("/b/vol3.epub", {}, nil, nil)
+        local function left(features)
+            local out = {}
+            for file in pairs(XrayMerge.canonLeavesOut("/b/vol3.epub", src, features, nil, nil)) do out[#out + 1] = file end
+            table.sort(out)
+            return table.concat(out, " ")
+        end
+        TestRunner:assertEqual(left({}), "/b/guide.epub",
+            "an earlier volume, a book AI merged into it and one of no group stay")
+        TestRunner:assertEqual(left({ enable_book_text_extraction = "never" }),
+            "/b/aside.epub /b/guide.epub /b/loose.epub /b/vol1.epub", "and a Never book's names stay out as before")
+        local canon = XrayMerge.namingCanonBlock(src.parsed, "vol2", XrayMerge.canonLeavesOut("/b/vol3.epub", src, {}, nil, nil))
+        TestRunner:assertTrue(canon:find("Kell", 1, true) and canon:find("Aunt Bree", 1, true) and not canon:find("Editor Holt", 1, true))
+        TestRunner:assertTrue(XrayParser.parse(vol2).__dormant[2].name == "Editor Holt", "the list itself keeps them")
+    end, function(BookGroups)
+        for _idx, books in ipairs({ { "/b/vol2.epub", "/b/guide.epub" }, { "/b/aside.epub", "/b/else.epub" } }) do
+            local id = BookGroups.create("Project " .. books[2]).id
+            BookGroups.setKind(id, BookGroups.KIND_PROJECT)
+            for _i, p in ipairs(books) do BookGroups.addBook(id, p) end
+        end
+    end)
+end)
+
+TestRunner:test("withoutBooks: an X-Ray without what some books gave to it, as a copy; one they gave nothing is itself (B419)", function()
+    local XrayParser = require("koassistant.xray.xray_parser")
+    withSeedStubs({}, {}, function()
+        local data = XrayParser.parse([[{ "type": "fiction",
+          "characters": [{"name": "Mira", "description": "Here.", "background": [
+            {"source": "vol1", "text": "Before.", "file": "/b/vol1.epub"}, {"source": "vol3", "text": "After.", "file": "/b/vol3.epub"},
+            {"source": "vol3", "text": "After, from before files were kept."}]}],
+          "__dormant": [
+            {"name": "Tove", "category": "characters", "description": "Later.", "source": "vol3", "file": "/b/vol3.epub"},
+            {"name": "Kell", "category": "characters", "description": "Before.", "source": "vol1", "file": "/b/vol1.epub",
+             "background": [{"source": "vol3", "text": "Later.", "file": "/b/vol3.epub"}]} ] }]])
+        TestRunner:assertTrue(XrayMerge.withoutBooks(data, { ["/b/other.epub"] = true }) == data)
+        local without = XrayMerge.withoutBooks(data, { ["/b/vol3.epub"] = true })
+        TestRunner:assertEqual(carriedTold(without), "Kell (vol1): Before.")
+        TestRunner:assertEqual(without.__dormant[1].background, nil)
+        TestRunner:assertEqual(#without.characters[1].background .. without.characters[1].background[1].text, "1Before.")
+        TestRunner:assertEqual(#data.__dormant .. #data.characters[1].background, "23", "the parse is everybody's: untouched")
+    end)
+end)
+
+TestRunner:test("a row that says nothing of its own keeps the line of the book it is filed under (a refresh of it)", function()
+    local base = { type = "fiction", characters = { { name = "Mira", description = "m" } }, __dormant = {
+        { name = "Kell", category = "characters", source = "vol1", file = "/b/vol1.epub", background = {
+            { source = "vol1", text = "Kept the harbor.", file = "/b/vol1.epub" } } } } }
+    -- vol 2 lost its own entry of him in a rebuild: its row is lines alone (carryActiveBackground)
+    local vol2 = { type = "fiction", characters = { { name = "Tove", description = "t" } }, __dormant = {
+        { name = "Kell", category = "characters", source = "vol1", file = "/b/vol1.epub", background = {
+            { source = "vol1", text = "Kept the harbor.", file = "/b/vol1.epub" } } } } }
+    XrayMerge.populateDormant(base, nil, vol2, "vol2", "/b/vol2.epub", nil, "/b/vol3.epub", nil, true)
+    TestRunner:assertEqual(#(base.__dormant[1].background or {}), 1)
+    TestRunner:assertEqual(base.__dormant[1].background[1].text, "Kept the harbor.")
 end)
 
 TestRunner:test("carryOk: the carry's rule is not-Never; consentOk's is Allow", function()

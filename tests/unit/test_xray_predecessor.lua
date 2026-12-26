@@ -332,7 +332,7 @@ TestRunner:test("groupXrays + the card follow the injected chain resolver", func
     ActionCache.setLookupChainResolver(function(_file) return both end)
     local list, stamp = ActionCache.groupXrays(VOL2)
     TestRunner:eq(#list, 1, "protected: the earlier book only")
-    TestRunner:ok(stamp:find("^chain:0"), "stamp carries the reach")
+    TestRunner:ok(stamp:find("held:" .. VOL3 .. "|", 1, true) == 1, "the stamp names what is held back")
     both = true
     local list2, stamp2 = ActionCache.groupXrays(VOL2)
     TestRunner:eq(#list2, 2, "unprotected: vol 1 and vol 3")
@@ -506,7 +506,7 @@ TestRunner:test("groupXrays include_later walks past the rule; heldBackLaterXray
     TestRunner:eq(#all, 2, "the confirmed reveal walks both directions")
     TestRunner:eq(all[1].direction, "earlier")
     TestRunner:eq(all[2].direction, "later")
-    TestRunner:ok(stamp:find("^both"), "and says so in the stamp")
+    TestRunner:ok(stamp:find("^held:|"), "and holds nothing back")
     TestRunner:eq(ActionCache.heldBackLaterXrays(VOL1), 2, "first volume: both later X-Rays held back")
     TestRunner:eq(ActionCache.heldBackLaterXrays(VOL2), 1, "middle volume: one")
     TestRunner:eq(ActionCache.heldBackLaterXrays(VOL3), 0, "last volume: nothing later")
@@ -532,7 +532,7 @@ TestRunner:test("a later volume answers only when every book before it is read o
     TestRunner:eq(#list, 1, "vol 1 read: vol 2 answers")
     TestRunner:eq(list[1].file, VOL2)
     TestRunner:eq(list[1].direction, "later")
-    TestRunner:ok(stamp:find("^chain:1"), "the stamp carries the reach")
+    TestRunner:ok(stamp:find("held:" .. VOL3 .. "|", 1, true) == 1, "the stamp names what is held back")
     TestRunner:eq(ActionCache.heldBackLaterXrays(VOL1), 1, "vol 3 still behind unread vol 2")
     open[VOL3] = true
     TestRunner:eq(#ActionCache.groupXrays(VOL1), 1, "vol 3's own state never opens it")
@@ -640,6 +640,137 @@ TestRunner:test("heldBackLaterFiles asks every series the book is in, not the fi
     TestRunner:ok(held[VOL3], "vol 3 is in the second series alone")
     BookGroups.remove(other.id)
     ActionCache.setLookupChainResolver(nil)
+end)
+
+-- A guide to the three volumes, in one project with them: it has a line of
+-- vol 3 on an entry of its own and on a row it carries from vol 2, and a row
+-- from vol 3 that says only the title
+local GUIDE = TMP_ROOT .. "/guide.epub"
+os.execute(string.format("mkdir -p %q", GUIDE .. ".sdr"))
+local GUIDE_JSON = '{"characters":[{"name":"Zara Flint","description":"As the guide has her.","background":['
+    .. '{"source":"Volume One","text":"Dives.","file":"' .. VOL1 .. '"},{"source":"Volume Three","text":"Buried inland.","file":"' .. VOL3 .. '"}]}],'
+    .. '"__dormant":[{"name":"Petra Lund","category":"characters","description":"Keeps the inn.","source":"Volume Two","file":"' .. VOL2 .. '",'
+    .. '"background":[{"source":"Volume Three","text":"Moved inland.","file":"' .. VOL3 .. '"}]},'
+    .. '{"name":"Mira Voss","category":"characters","description":"Minds the orchard.","source":"vol3"}]}'
+local function plantGuide()
+    assert(ActionCache.set(GUIDE, "xray", GUIDE_JSON, 1.0, { model = "m", used_book_text = true }))
+    assert(ActionCache.setXrayCache(GUIDE, GUIDE_JSON, 1.0, { model = "m", used_book_text = true }))
+end
+local function projectWithGuide()
+    plantGuide()
+    local project = BookGroups.create("All of it")
+    BookGroups.setKind(project.id, BookGroups.KIND_PROJECT)
+    for _idx, p in ipairs({ VOL1, GUIDE, VOL2, VOL3 }) do BookGroups.addBook(project.id, p) end
+    return BookGroups.byId(project.id)
+end
+local function filesOf(list)
+    local out = {}
+    for i, g in ipairs(list) do out[i] = g.file:match("([^/]+)%.epub$") end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("a later volume waits inside a project too, with all it gave to the other books there; one reveal opens both (B419)", function()
+    local open = {}
+    ActionCache.setLookupChainResolver(function(file) return open[file] == true end)
+    local project = projectWithGuide()
+    -- What the guide says, as each look has it: its entry with its lines' books, its rows with theirs
+    local function told(list)
+        for _idx, g in ipairs(list) do
+            if g.file == GUIDE then
+                local out = {}
+                for _j, key in ipairs({ "characters", XrayParser.DORMANT_KEY }) do
+                    for _k, it in ipairs(g.data[key] or {}) do
+                        local lines = {}
+                        for l, line in ipairs(it.background or {}) do lines[l] = line.source end
+                        out[#out + 1] = it.name .. "(" .. table.concat(lines, ", ") .. ")"
+                    end
+                end
+                return table.concat(out, " ")
+            end
+        end
+    end
+    local list, stamp = ActionCache.groupXrays(VOL1)
+    TestRunner:eq(filesOf(list), "guide", "vol 1 unread: the project does not open the later volumes")
+    TestRunner:eq(list[1].direction, nil)
+    TestRunner:eq(told(list), "Zara Flint(Volume One)", "nor by what they gave to the guide")
+    TestRunner:ok(ActionCache.groupXrays(VOL1)[1].data == list[1].data, "made once while the same books wait")
+    TestRunner:eq(ActionCache.heldBackLaterXrays(VOL1), 2)
+    TestRunner:eq(filesOf(ActionCache.groupXrays(VOL1, { group = project })), "guide", "the project's own page the same")
+    TestRunner:eq(filesOf(ActionCache.groupXrays(VOL1, { group = group })), "", "the series' page has nothing yet")
+    -- One confirm: vol 2, and what it gave
+    TestRunner:eq(ActionCache.nextHeldBackLaterXray(VOL1, 0).file, VOL2)
+    list = ActionCache.groupXrays(VOL1, { reveal = 1 })
+    TestRunner:eq(filesOf(list), "guide vol2")
+    TestRunner:eq(told(list), "Zara Flint(Volume One) Petra Lund()", "vol 3's line and row still wait")
+    TestRunner:eq(tostring(list[1].revealed) .. " " .. tostring(list[2].revealed), "nil true")
+    -- Read: everything
+    open[VOL1], open[VOL2] = true, true
+    local all, stamp2 = ActionCache.groupXrays(VOL1)
+    TestRunner:eq(filesOf(all), "guide vol2 vol3")
+    TestRunner:eq(told(all), "Zara Flint(Volume One, Volume Three) Petra Lund(Volume Three) Mira Voss()")
+    TestRunner:ok(all[1].data == ActionCache.parsedXrayFor(GUIDE).data, "the parse itself, which no look has changed")
+    TestRunner:ok(stamp ~= stamp2, "and the name index follows")
+    -- From vol 2, and from the guide, which comes before and after nobody
+    open = {}
+    list = ActionCache.groupXrays(VOL2)
+    TestRunner:eq(filesOf(list), "vol1 guide", "the series' earlier book first")
+    TestRunner:eq(told(list), "Zara Flint(Volume One) Petra Lund()")
+    list = ActionCache.groupXrays(GUIDE)
+    TestRunner:eq(filesOf(list), "vol1 vol2 vol3", "a book in the project alone reads them all")
+    TestRunner:eq(ActionCache.heldBackLaterXrays(GUIDE), 0)
+    BookGroups.remove(project.id)
+    ActionCache.setLookupChainResolver(nil)
+end)
+
+TestRunner:test("the carried list is filled by every project and by the series, whichever stands first; nothing from a later volume (B419)", function()
+    local XrayMerge = require("koassistant.xray.xray_merge")
+    local features = { enable_book_text_extraction = true }
+    local project = projectWithGuide()
+    local function sources(file) return filesOf(XrayMerge.seedSources(file, features, nil, nil)) end
+    TestRunner:eq(sources(VOL3), "guide vol1 vol2",
+        "a volume the project holds too is read first hand; the series' nearest earlier book last: its row stands")
+    TestRunner:eq(sources(VOL2), "guide vol1")
+    TestRunner:eq(sources(VOL1), "guide", "no later volume")
+    TestRunner:eq(sources(GUIDE), "vol1 vol2 vol3", "in the project alone: every other book")
+    BookGroups.moveGroupTo(project.id, 1)
+    TestRunner:eq(sources(VOL3), "guide vol1 vol2", "the project first in the list changes nothing")
+    -- A second project adds its books, a book of both counts once
+    local ATLAS = TMP_ROOT .. "/atlas.epub"
+    os.execute(string.format("mkdir -p %q", ATLAS .. ".sdr"))
+    local js = '{"characters":[{"name":"Dell","description":"Draws the coast."}]}'
+    assert(ActionCache.set(ATLAS, "xray", js, 1.0, { model = "m", used_book_text = true }))
+    assert(ActionCache.setXrayCache(ATLAS, js, 1.0, { model = "m", used_book_text = true }))
+    local second = BookGroups.create("Maps")
+    BookGroups.setKind(second.id, BookGroups.KIND_PROJECT)
+    for _idx, p in ipairs({ GUIDE, ATLAS, VOL3 }) do BookGroups.addBook(second.id, p) end
+    TestRunner:eq(sources(VOL3), "guide atlas vol1 vol2")
+    -- The lists as a refresh of the project leaves them
+    local function rows(file)
+        local out = {}
+        for i, stub in ipairs(XrayParser.parse(ActionCache.getXrayCache(file).result)[XrayParser.DORMANT_KEY] or {}) do
+            out[i] = stub.name .. ":" .. tostring(stub.file and stub.file:match("([^/]+)%.epub$"))
+        end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    TestRunner:ok((XrayMerge.reseedGroup(BookGroups.byId(project.id), features, nil, nil)) >= 3)
+    TestRunner:eq(rows(VOL1), "", "vol 1 holds nobody of the later volumes, not even through the guide")
+    TestRunner:eq(rows(VOL3), "Dell:atlas Petra Lund:vol2 Wick:vol1 Zara Flint:vol1 salt road:vol2",
+        "each from the book it is of, the series before the guide")
+    -- (vol 1 came before the guide in that run: what the guide has from the
+    -- second project reaches it with the next one)
+    XrayMerge.reseedGroup(BookGroups.byId(project.id), features, nil, nil)
+    TestRunner:eq(rows(VOL1), "Dell:atlas")
+    TestRunner:eq((XrayMerge.reseedGroup(BookGroups.byId(project.id), features, nil, nil)), 0, "and then nothing is written")
+    -- (the X-Rays of the project's four books and the atlas: each parsed once, whoever reads them)
+    local parses, parse = 0, XrayParser.parse
+    XrayParser.parse = function(...) parses = parses + 1 return parse(...) end
+    local ok, written = pcall(XrayMerge.reseedGroup, BookGroups.byId(project.id), features, nil, nil)
+    XrayParser.parse = parse
+    TestRunner:ok(ok, tostring(written))
+    TestRunner:eq(parses, 5, "one parse a book")
+    BookGroups.remove(second.id)
+    BookGroups.remove(project.id)
 end)
 
 TestRunner:test("alsoInGroup: active entries in the allowed books only; stubs never; later books as the chain allows", function()

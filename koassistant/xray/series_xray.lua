@@ -36,8 +36,10 @@ local NEUTRAL = {
 }
 
 --- Where the reader is in a group: in the open book when it is one of its
---- books, else in the last book of a series they have begun, else at the first
---- one that is on the device (the ones before it may be read and deleted).
+--- books, else in the last book of a series they have begun (in a project, of
+--- the series its books are in: what comes later there is held back too), else
+--- at the first one that is on the device (the ones before it may be read and
+--- deleted).
 --- @param group table
 --- @param open_file string|nil the open book
 --- @param read_to function(file) -> number|nil how far a book was read (0..1)
@@ -46,12 +48,14 @@ function SeriesXray.anchorOf(group, open_file, read_to)
     local BookGroups = require("koassistant.books.book_groups")
     local books = group.books or {}
     if open_file and BookGroups.positionOf(group, open_file) then return open_file end
-    if BookGroups.isOrdered(group) then
-        for i = #books, 1, -1 do
-            local place = read_to(books[i])
-            if type(place) == "number" and place >= STARTED then return books[i] end
-        end
+    local last, last_at = nil, 0
+    for i = #books, 1, -1 do
+        local series = BookGroups.isOrdered(group) and group or BookGroups.seriesOf(books[i])
+        local at = series and BookGroups.positionOf(series, books[i]) or 0
+        local place = at > last_at and read_to(books[i])
+        if type(place) == "number" and place >= STARTED then last, last_at = books[i], at end
     end
+    if last then return last end
     for _idx, path in ipairs(books) do
         if BookGroups.fileExists(path) then return path end
     end

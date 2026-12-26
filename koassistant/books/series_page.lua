@@ -276,12 +276,14 @@ local function askSearch(page)
     input:onShowKeyboard()
 end
 
--- The row that offers the next book the series holds back
+-- The row that offers the next book the series holds back (a project's books
+-- have no number)
 local function addNextBook(page, items)
     local held = page.view.next
     if not held then return end
+    local title = groups().shortName(held.title)
     items[#items + 1] = {
-        text = T(_("Include Book %1: %2…"), held.number, groups().shortName(held.title)),
+        text = page.view.ordered and T(_("Include Book %1: %2…"), held.number, title) or T(_("Include %1…"), title),
         mandatory = _("may contain spoilers"),
         callback = function()
             groupsUI().confirmLaterVolume(held.title, function()

@@ -3335,8 +3335,9 @@ end
 --- them after the earlier ones) the chain reaches from this book: the
 --- current book must clear for the first, each reached book for the next.
 --- A book without an X-Ray still clears or blocks — it has nothing to show,
---- but reading state is reading state. Zero without any later row, so the
---- predicate is never consulted for projects or last volumes.
+--- but reading state is reading state. The rows are ONE series' own; zero
+--- without any later row, so the predicate is never consulted for a last
+--- volume.
 local function laterReach(document_path, rows)
     if #rows == 0 or rows[#rows].direction ~= "later" then return 0 end
     local n = 0
@@ -3351,24 +3352,68 @@ local function laterReach(document_path, rows)
     return n
 end
 
+--- THE books held back from this one: those that come later in a series it
+--- is in and that the chain does not reach. Every series is asked, whichever
+--- of them lookups go by and whatever project holds the book too (B419: a
+--- project, or a second series, opened a later volume with no question); a
+--- book two series hold is judged by the first of them, as directionOf does.
+--- With `in_group` a series, that one alone is asked.
+--- @return table held { [file] = true }, table judged (every book of the series asked)
+local function heldBack(BookGroups, document_path, in_group)
+    local held, judged = {}, {}
+    local groups = in_group and BookGroups.isOrdered(in_group) and { in_group }
+        or BookGroups.groupsFor(document_path)
+    for _idx, group in ipairs(groups) do
+        if BookGroups.isOrdered(group) then
+            local rows = BookGroups.lookupBooksFor(document_path, true, group)
+            local reach = laterReach(document_path, rows)
+            for _j, row in ipairs(rows) do
+                local later = row.direction == "later"
+                if later and reach == 0 and not judged[row.file] then held[row.file] = true end
+                if later and reach > 0 then reach = reach - 1 end
+            end
+            for _j, row in ipairs(rows) do judged[row.file] = true end
+        end
+    end
+    return held, judged
+end
+
+--- A group book's X-Ray without what the held-back books gave to it (its
+--- carried rows from them, their lines on its entries and rows): what a
+--- later volume says comes no nearer through a book both are in a project
+--- with. The parse itself when they gave nothing; else a copy, kept beside
+--- the parse for as long as the same books are held back.
+--- @param px table parsedXrayFor's
+--- @param held table heldBack's
+--- @param key string names the held-back books
+local function withoutHeldBack(px, held, key)
+    if next(held) == nil then return px.data end
+    local kept = parsed_xray_memo[px.file]
+    if kept and kept.view and kept.view.key == key then return kept.view.data end
+    local data = require("koassistant.xray.xray_merge").withoutBooks(px.data, held)
+    if kept then kept.view = { key = key, data = data } end
+    return data
+end
+
 --- Every group book whose X-Ray may answer a lookup for this book, in rank
---- order (S4, ref #90): ordered group = earlier books nearest first, then
---- the later books the chain reaches (S6, nearest first); unordered
---- knowledge-sharing group (project) = every other member; plain group =
---- none. Entries are parsedXrayFor's shape plus `direction` ("earlier" |
---- "later" | nil for unordered groups). Each book parses once per stamp;
---- the walk itself is a stat per book plus the chain predicate.
+--- order (S4, ref #90; B419): BookGroups.lookupBooksFor's (the earlier books
+--- of its series, the other books of all its projects, the later books of the
+--- series), without the later ones the chain does not reach (heldBack).
+--- Entries are parsedXrayFor's shape plus `direction` ("earlier" | "later" |
+--- nil for a project's book); `data` is without what a held-back book gave to
+--- it. Each book parses once per stamp; the walk itself is a stat per book
+--- plus the chain predicate.
 --- @param document_path string
 --- @param opts table|nil { reveal = k } — the reader's confirmed reveals
 ---   (S5; ONE book per confirm since S7, 2026-09-04): past the chain's
 ---   reach, the first k X-Rayed later books join, flagged `revealed`
 ---   (books without an X-Ray have nothing to show and cost no confirm);
----   { group = one of the book's groups } = that group's books, in place of
----   the one the book shares through (the series page, series_xray.lua);
+---   { group = one of the book's groups } = that group's books alone (the
+---   series page, series_xray.lua);
 ---   { include_later = true } = every later book regardless (tests)
---- @return table list (possibly empty), string stamp (the reach + the
----   reveal count + every listed book's stamp — memo keys carry it, so a
----   status or protection change anywhere in the chain re-indexes)
+--- @return table list (possibly empty), string stamp (the books held back +
+---   every listed book's stamp — memo keys carry it, so a status or
+---   protection change anywhere in the chain re-indexes)
 --- @return table bare The books in reach that have no X-Ray to answer with
 function ActionCache.groupXrays(document_path, opts)
     local out, bare = {}, {}
@@ -3379,30 +3424,29 @@ function ActionCache.groupXrays(document_path, opts)
     if #rows == 0 then return out, "-", bare end
     parsed_xray_memo_walk = { [document_path] = true }
     for _idx, row in ipairs(rows) do parsed_xray_memo_walk[row.file] = true end
-    local all_later = (opts and opts.include_later) and true or false
-    local reveal_left = (opts and tonumber(opts.reveal)) or 0
-    local reach = all_later and #rows or laterReach(document_path, rows)
-    local parts = { all_later and "both" or ("chain:" .. reach .. "+" .. reveal_left) }
-    local seen_later = 0
+    local held = opts and opts.include_later and {} or heldBack(BookGroups, document_path, opts and opts.group)
+    -- Which of them were confirmed is settled first: what an opened book gave
+    -- to the others shows too
+    local reveal_left, revealed = (opts and tonumber(opts.reveal)) or 0, {}
     for _idx, row in ipairs(rows) do
-        local take, revealed = true, false
-        if row.direction == "later" then
-            seen_later = seen_later + 1
-            if seen_later > reach and not all_later then
-                take = reveal_left > 0 and ActionCache.parsedXrayFor(row.file) ~= nil
-                if take then
-                    reveal_left = reveal_left - 1
-                    revealed = true
-                end
-            end
+        if reveal_left > 0 and held[row.file] and ActionCache.parsedXrayFor(row.file) then
+            reveal_left = reveal_left - 1
+            held[row.file], revealed[row.file] = nil, true
         end
-        if take then
+    end
+    local names = {}
+    for file in pairs(held) do names[#names + 1] = file end
+    table.sort(names)
+    local parts = { "held:" .. table.concat(names, ";") }
+    for _idx, row in ipairs(rows) do
+        if not held[row.file] then
             local px = ActionCache.parsedXrayFor(row.file)
             if px then
                 local e = {}
                 for k, v in pairs(px) do e[k] = v end
+                e.data = withoutHeldBack(px, held, parts[1])
                 e.direction = row.direction
-                e.revealed = revealed or nil
+                e.revealed = revealed[row.file]
                 out[#out + 1] = e
                 parts[#parts + 1] = (row.direction or "any") .. ":" .. px.stamp
             else
@@ -3414,24 +3458,10 @@ function ActionCache.groupXrays(document_path, opts)
     return out, table.concat(parts, "|"), bare
 end
 
---- The later books among one group's rows that the chain does not reach from
---- this book, nearest first (paths).
-local function pastReach(document_path, rows)
-    local out = {}
-    local reach, seen = laterReach(document_path, rows), 0
-    for _idx, row in ipairs(rows) do
-        if row.direction == "later" then
-            seen = seen + 1
-            if seen > reach then out[#out + 1] = row.file end
-        end
-    end
-    return out
-end
-
---- The X-Rayed later books the chain does not reach from this book,
---- nearest first, minus the first `reveal` of them (the confirms already
---- given on this search). parsedXrayFor's shape. In the group lookups read,
---- or the one handed in: the search's offer names the book its next confirm
+--- The X-Rayed later books held back from this book among those a lookup
+--- would read (or the group handed in), nearest first, minus the first
+--- `reveal` of them (the confirms already given on this search).
+--- parsedXrayFor's shape: the search's offer names the book its next confirm
 --- reads. `most` = stop once that many are found (each one is a parse).
 local function heldBackLater(document_path, reveal, in_group, most)
     local out = {}
@@ -3442,9 +3472,10 @@ local function heldBackLater(document_path, reveal, in_group, most)
     if #rows == 0 or rows[#rows].direction ~= "later" then return out end
     parsed_xray_memo_walk = {}
     for _idx, row in ipairs(rows) do parsed_xray_memo_walk[row.file] = true end
+    local held = heldBack(BookGroups, document_path, in_group)
     local skip = tonumber(reveal) or 0
-    for _idx, file in ipairs(pastReach(document_path, rows)) do
-        local px = ActionCache.parsedXrayFor(file)
+    for _idx, row in ipairs(rows) do
+        local px = held[row.file] and ActionCache.parsedXrayFor(row.file)
         if px then
             if skip > 0 then skip = skip - 1 else out[#out + 1] = px end
             if most and #out >= most then break end
@@ -3457,10 +3488,8 @@ end
 --- { [file] = title } (G2, group hub plan 2026-09-06): the group members
 --- popup lists them WITHOUT probing for the entity — knowing that a
 --- character returns in a later volume is itself a spoiler — and probes
---- only after the named confirm. Asked of every series the book is in, since
---- those surfaces list every group (B419: a plain list or another series
---- standing above it opened a later volume with no question); a book two
---- series hold is judged by the first of them, as directionOf does.
+--- only after the named confirm. Of every series the book is in (heldBack),
+--- since those surfaces list every group.
 --- @param document_path string
 --- @return table set (possibly empty)
 function ActionCache.heldBackLaterFiles(document_path)
@@ -3468,28 +3497,19 @@ function ActionCache.heldBackLaterFiles(document_path)
     if not document_path then return set end
     local ok_bg, BookGroups = pcall(require, "koassistant.books.book_groups")
     if not ok_bg or type(BookGroups.groupsFor) ~= "function" then return set end
-    local judged, later = {}, {}
-    for _idx, group in ipairs(BookGroups.groupsFor(document_path)) do
-        if BookGroups.isOrdered(group) then
-            local rows = BookGroups.lookupBooksFor(document_path, true, group)
-            for _j, file in ipairs(pastReach(document_path, rows)) do
-                if not judged[file] then later[#later + 1] = file end
-            end
-            for _j, row in ipairs(rows) do judged[row.file] = true end
-        end
-    end
-    if #later == 0 then return set end
+    local held, judged = heldBack(BookGroups, document_path)
+    if next(held) == nil then return set end
     parsed_xray_memo_walk = judged
-    for _idx, file in ipairs(later) do
+    for file in pairs(held) do
         local px = ActionCache.parsedXrayFor(file)
         if px then set[file] = px.title or file end
     end
     return set
 end
 
---- What the other books of the group say about ONE entity (G2, group hub
+--- What the other books of its groups say about ONE entity (G2, group hub
 --- plan 2026-09-06): every book `groupXrays` allows — earlier books, later
---- books only as far as the chain reaches, every member of a project —
+--- books only as far as the chain reaches, every member of its projects —
 --- holding an ACTIVE entry under any of the identity handles. The same walk
 --- the lookups run on a miss, run on a hit; under protection nothing about
 --- later books comes back, not even that one exists. Read-only, memoized
@@ -3519,7 +3539,7 @@ end
 --- How many later books in the series have an X-Ray neither the chain nor
 --- the `reveal` confirms so far reach from this book (S5/S6/S7, ref #90) —
 --- 0 whenever the walk already reaches them all (every book before them
---- read or unprotected, project) and for the last volume. The offer it
+--- read or unprotected, no series) and for the last volume. The offer it
 --- drives is shown regardless of hits, so the offer itself reveals nothing
 --- about the query.
 --- @param document_path string

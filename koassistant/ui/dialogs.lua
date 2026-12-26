@@ -7512,11 +7512,11 @@ if prune_book_text then
         local src = XrayMerge.seedSource(cache_file, config.features,
             temp_config and temp_config.provider, ui)
         -- the source itself is not Never (seedSource); its own carried names
-        -- from a Never book stay out (B395 slice 5). Book info on None names
-        -- no book, the earlier volume included (B1003)
+        -- from a Never book (B395 slice 5) or a project's stay out. Book info
+        -- on None names no book, the earlier volume included (B1003)
         local canon = src and XrayMerge.namingCanonBlock(src.parsed,
             message_data._book_info_level ~= "none" and src.title or nil,
-            XrayMerge.neverSourceFiles(src.parsed, config.features, temp_config and temp_config.provider, ui))
+            XrayMerge.canonLeavesOut(cache_file, src, config.features, temp_config and temp_config.provider, ui))
         if not canon then return end
         local msgs = history:getMessages()
         for i = 1, #msgs do
@@ -13292,7 +13292,7 @@ local function showCrossSectionResults(grouped_results, query, ui, config, plugi
     -- Carried group (S1, ref #90): the main ledger's matches, one section
     -- like the artifact groups; a row opens the stub's carried-detail page
     if carried and carried.hits and #carried.hits > 0 then
-        table.insert(items, XrayBrowser.headingRow(_("Carried from earlier books"), described))
+        table.insert(items, XrayBrowser.headingRow(XrayBrowser.carriedListTitle(document_path), described))
         -- With a line of description the row's end names the source as the
         -- carried lists do ("Book 2" in a series, the title otherwise)
         local src_label = described
@@ -13513,7 +13513,7 @@ local function showAliasTargetPicker(ctx)
         end
         if main_ledger and #main_ledger > 0 then
             rows[#rows + 1] = { {
-                text = T(_("Carried from earlier books (%1)"), #main_ledger),
+                text = require("koassistant.xray.xray_browser").carriedListTitle(document_path, #main_ledger),
                 callback = function()
                     UIManager:close(pd)
                     show_stub_page(1)

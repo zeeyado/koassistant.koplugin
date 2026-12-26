@@ -752,7 +752,8 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
                         text = old.description, file = old.file }
                 end
             end
-            if type(stub.background) == "table" then
+            -- (one that says nothing of its own is told by its lines)
+            if type(stub.background) == "table" and stub.description then
                 local kept = {}
                 for _idx, b in ipairs(stub.background) do
                     if not (type(b) == "table" and sameBook(b.source, b.file)) then
@@ -886,9 +887,8 @@ function XrayMerge.populateDormant(base_parsed, delta, source_parsed, source_tit
     -- #90 (2026-09-09): two sources naming one entity differently (the short
     -- name in one volume, the dotted full name in the next, each the other's
     -- alias) landed as two stubs because the ledger was keyed by exact name. Fold by name identity
-    -- here as well as in the wake-pass: the reseed dry-run only writes when
-    -- this function reports a change, and editLiveXray runs no wake-pass
-    refreshed = refreshed + XrayParser.foldLedger(base_parsed, never_pairs)
+    -- here as well as in the wake-pass
+    refreshed = refreshed + XrayParser.foldLedger(base_parsed, never_pairs, target_file)
     if ledgerFingerprint(ledger) == before then return 0, enriched end
     return added, refreshed + enriched
 end
@@ -1262,8 +1262,41 @@ function XrayMerge.reconcileBackground(parsed, file, ui)
     return changed
 end
 
---- Nearest eligible carry source: walks the group's predecessors nearest→
---- farthest and returns the FIRST with a valid JSON main X-Ray AND
+-- A book's saved X-Ray and its entries, read once in a run (a refresh of a
+-- project asks every book's for each of the others: `memo.reads`, dropped for
+-- a book the run writes). The entries are handed out as copies: what takes
+-- them prunes them by its own rule and keeps their tables.
+-- @return table|nil entry, function|nil copy() -> table parsed (nil: no X-Ray
+--   to read)
+local function readXray(file, memo)
+    local reads = memo.reads or {}
+    memo.reads = reads
+    local read = reads[file]
+    if not read then
+        local XrayParser = require("koassistant.xray.xray_parser")
+        local entry = require("koassistant.artifacts.action_cache").getXrayCache(file)
+        local parsed = entry and entry.result and XrayParser.isJSON(entry.result) and XrayParser.parse(entry.result)
+        read = { entry = entry, parsed = parsed and not parsed.error and parsed or nil }
+        reads[file] = read
+    end
+    if not read.parsed then return nil end
+    return read.entry, function()
+        return require("koassistant.core.config_helper"):deepCopy(read.parsed)
+    end
+end
+
+--- A book's X-Ray as something to carry from, or nil: one that may be read
+--- into another book's list (carryOk).
+--- @return table|nil src { file, title, entry, parsed = a copy of its own }
+local function carrySource(file, features, provider, ui, memo)
+    local entry, copy = readXray(file, memo)
+    if not (entry and XrayMerge.carryOk(entry, features, provider, file, ui)) then return nil end
+    return { file = file, title = require("koassistant.books.book_groups").displayTitle(file, ui),
+        entry = entry, parsed = copy() }
+end
+
+--- Nearest eligible carry source of a series: walks the book's predecessors
+--- nearest→farthest and returns the FIRST with a valid JSON main X-Ray AND
 --- text-extraction consent (its own ledger rides along, so one eligible
 --- predecessor carries everything it knows — transitive). Shared by the
 --- create-time seed and the naming canon (carry layer 3(iii)).
@@ -1271,24 +1304,14 @@ end
 --- @param features table|nil Current settings features (consent resolution)
 --- @param provider string|nil Provider id (trusted-provider consent)
 --- @param ui table|nil
+--- @param memo table|nil one run's shared reads
 --- @return table|nil src { file, title, entry, parsed }
-function XrayMerge.seedSource(file, features, provider, ui)
+function XrayMerge.seedSource(file, features, provider, ui, memo)
     if type(file) ~= "string" or file == "" then return nil end
-    local BookGroups = require("koassistant.books.book_groups")
-    local preds = BookGroups.predecessorsOf(file)
-    if #preds == 0 then return nil end
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local XrayParser = require("koassistant.xray.xray_parser")
+    local preds = require("koassistant.books.book_groups").predecessorsOf(file)
     for i = #preds, 1, -1 do
-        local entry = ActionCache.getXrayCache(preds[i])
-        if entry and entry.result and XrayParser.isJSON(entry.result)
-            and XrayMerge.carryOk(entry, features, provider, preds[i], ui) then
-            local source_parsed = XrayParser.parse(entry.result)
-            if source_parsed and not source_parsed.error then
-                return { file = preds[i], title = BookGroups.displayTitle(preds[i], ui),
-                    entry = entry, parsed = source_parsed }
-            end
-        end
+        local src = carrySource(preds[i], features, provider, ui, memo or {})
+        if src then return src end
     end
     return nil
 end
@@ -1305,41 +1328,40 @@ end
 --- @param provider string|nil Provider id (trusted-provider consent)
 --- @param ui table|nil
 --- @return number added, string|nil source_title
---- Books this X-Ray's carried list is seeded from (S4, ref #90): an ordered
---- group gives the nearest consented X-Rayed EARLIER book (its own carried
---- list brings the rest along transitively); an unordered knowledge-sharing
---- group (project) gives EVERY other consented X-Rayed member; a plain group
---- none. Fresh parses — safe to mutate downstream.
---- @return table sources { { file, title, entry, parsed }, ... }
-function XrayMerge.seedSources(file, features, provider, ui)
+--- Books this X-Ray's carried list is seeded from (S4, ref #90; B419): EVERY
+--- other consented X-Rayed book of every project it is in, then the nearest
+--- consented X-Rayed EARLIER book of its series, whose own carried list
+--- brings the rest along transitively. That one stands last, after the
+--- earlier volumes a project holds too: of two books that know somebody by
+--- one name, the row of the last one stands and what the other says becomes
+--- its line (populateDormant).
+--- @param memo table|nil one run's shared reads
+--- @return table sources { { file, title, entry, parsed }, ... } (parsed: this
+---   book's own copy, safe to mutate downstream)
+function XrayMerge.seedSources(file, features, provider, ui, memo)
     local out = {}
     if type(file) ~= "string" or file == "" then return out end
-    local one = XrayMerge.seedSource(file, features, provider, ui)
-    if one then
-        out[1] = one
-        return out
-    end
+    memo = memo or {}
     local BookGroups = require("koassistant.books.book_groups")
-    local group = type(BookGroups.sharingGroupOf) == "function" and BookGroups.sharingGroupOf(file) or nil
-    if not group or BookGroups.isOrdered(group) or not BookGroups.sharesKnowledge(group) then
-        return out
+    local nearest = XrayMerge.seedSource(file, features, provider, ui, memo)
+    local in_project = {}
+    for _idx, project in ipairs(BookGroups.projectsOf(file)) do
+        for _idx2, path in ipairs(project.books) do in_project[path] = true end
     end
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local XrayParser = require("koassistant.xray.xray_parser")
-    for _idx, p in ipairs(group.books) do
-        if p ~= file then
-            local entry = ActionCache.getXrayCache(p)
-            if entry and entry.result and entry.source_mode ~= "ai_knowledge"
-                and XrayParser.isJSON(entry.result)
-                and XrayMerge.carryOk(entry, features, provider, p, ui) then
-                local parsed = XrayParser.parse(entry.result)
-                if parsed and not parsed.error then
-                    out[#out + 1] = { file = p, title = BookGroups.displayTitle(p, ui),
-                        entry = entry, parsed = parsed }
-                end
-            end
-        end
+    local function add(path)
+        local src = not (nearest and path == nearest.file) and carrySource(path, features, provider, ui, memo)
+        if src and src.entry.source_mode ~= "ai_knowledge" then out[#out + 1] = src end
     end
+    local rows = BookGroups.lookupBooksFor(file)
+    for _idx, row in ipairs(rows) do
+        if not row.direction then add(row.file) end
+    end
+    -- (first hand too: the nearest volume may have nothing of them, where
+    -- another series tells the two the other way round)
+    for i = #rows, 1, -1 do
+        if rows[i].direction and in_project[rows[i].file] then add(rows[i].file) end
+    end
+    out[#out + 1] = nearest
     return out
 end
 
@@ -1361,9 +1383,26 @@ local function neverPairsFor(file)
     return ok and never_pairs or nil
 end
 
+-- The sources a book may take from by its rule (carryRule), each without what
+-- the book may not hold; and without the rows of a book that is a source
+-- itself: it gives them first hand, as they are now
+local function sourcesFor(keep, sources)
+    local direct, out = {}, {}
+    for _idx, src in ipairs(sources) do direct[src.file] = true end
+    for _idx, src in ipairs(sources) do
+        if keep(src.file, src.title) then
+            XrayMerge.pruneCarried(src.parsed, keep, nil, { source_copy = true, direct = direct })
+            out[#out + 1] = src
+        end
+    end
+    return out
+end
+
 function XrayMerge.seedDormant(file, parsed, features, provider, ui)
     if type(parsed) ~= "table" then return 0, nil end
-    local sources = XrayMerge.seedSources(file, features, provider, ui)
+    -- (a new X-Ray has AI merged nothing yet, whatever the one before it had)
+    local sources = sourcesFor(XrayMerge.carryRule(file, { ui = ui, own = {} }),
+        XrayMerge.seedSources(file, features, provider, ui))
     if #sources == 0 then return 0, nil end
     local skip, never_pairs = removedStubsFor(file), neverPairsFor(file)
     local added, titles = 0, {}
@@ -1842,6 +1881,31 @@ function XrayMerge.neverSourceFiles(parsed, features, provider, ui)
         XrayParser.lineBooks(stub, books)
     end
     return require("koassistant.request.privacy_gates").heldBack(books, features, provider, ui)
+end
+
+--- The books whose names the naming canon of a new X-Ray leaves out of the
+--- earlier book's carried list (namingCanonBlock's exclude_files): those whose
+--- text is Never (neverSourceFiles), and those that list has from a project
+--- alone. The canon links a series' names from volume to volume; a project's
+--- other books answer by themselves, and their names in every new X-Ray's
+--- request would only make it longer (B419).
+--- @param file string the book the new X-Ray is for
+--- @param src table seedSource's: the earlier book
+--- @return table files { [file] = true }
+function XrayMerge.canonLeavesOut(file, src, features, provider, ui)
+    local out = XrayMerge.neverSourceFiles(src.parsed, features, provider, ui)
+    local BookGroups = require("koassistant.books.book_groups")
+    local own = {}
+    for _idx, path in ipairs(BookGroups.predecessorsOf(file)) do own[path] = true end
+    for _idx, rec in ipairs(XrayMerge.ledgerOf(src.entry)) do
+        if rec.file then own[rec.file] = true end
+    end
+    local ledger = src.parsed[require("koassistant.xray.xray_parser").DORMANT_KEY]
+    for _idx, stub in ipairs(type(ledger) == "table" and ledger or {}) do
+        local from = type(stub) == "table" and stub.file
+        if type(from) == "string" and not own[from] and #BookGroups.projectsOf(from) > 0 then out[from] = true end
+    end
+    return out
 end
 
 --- One entry standing for several (a section merge's inputs): stamped with
@@ -3891,31 +3955,34 @@ function XrayMerge.startCrossBookFlow(opts)
     end
     table.sort(predecessors, function(a, b) return a.group_pos < b.group_pos end)
     local fold_rows = {}
+    -- The group this is about: the one the reader picked above, or the only
+    -- one the book is in
+    local tgt_group
+    if opts.group_id then
+        tgt_group = BookGroups.byId(opts.group_id)
+    else
+        for _idx, g in ipairs(BookGroups.groupsFor(opts.file)) do tgt_group = g end
+    end
     -- Round 30 — PROJECT groups get the order-free counterpart: fan-in. A
     -- project has no predecessors (predecessorsOf is series-only), so the chain
     -- row below never appears for one; instead offer to fold every other member
     -- INTO this book (confirmFanIn above). Group-mates are identifiable by
     -- group_name, which orderCandidates sets for unordered groups too (only
     -- pos/direction drop).
-    do
-        local BG = require("koassistant.books.book_groups")
-        local tgt_group = (opts.group_id and BG.byId(opts.group_id))
-            or BG.sharingGroupOf(opts.file)
-        if tgt_group and BG.kindOf(tgt_group) == BG.KIND_PROJECT then
-            local mates = {}
-            for _idx, cand in ipairs(candidates) do
-                if cand.group_name then mates[#mates + 1] = cand end
-            end
-            if #mates >= 2 then
-                table.insert(fold_rows, {{
-                    text = T(_("AI merge the other books (up to %1 requests)…"), #mates),
-                    callback = function()
-                        UIManager:close(picker)
-                        confirmFanIn(opts, mates, main_entry, tgt_group,
-                            function() XrayMerge.startCrossBookFlow(opts) end)
-                    end,
-                }})
-            end
+    if tgt_group and BookGroups.kindOf(tgt_group) == BookGroups.KIND_PROJECT then
+        local mates = {}
+        for _idx, cand in ipairs(candidates) do
+            if cand.group_name then mates[#mates + 1] = cand end
+        end
+        if #mates >= 2 then
+            table.insert(fold_rows, {{
+                text = T(_("AI merge the other books (up to %1 requests)…"), #mates),
+                callback = function()
+                    UIManager:close(picker)
+                    confirmFanIn(opts, mates, main_entry, tgt_group,
+                        function() XrayMerge.startCrossBookFlow(opts) end)
+                end,
+            }})
         end
     end
     if #predecessors >= 2 then
@@ -3923,11 +3990,8 @@ function XrayMerge.startCrossBookFlow(opts)
             text = T(_("AI merge the series (%1 earlier books)…"), #predecessors),
             callback = function()
                 UIManager:close(picker)
-                local BG = require("koassistant.books.book_groups")
-                local group = (opts.group_id and BG.byId(opts.group_id))
-                    or BG.sharingGroupOf(opts.file)
                 confirmSeriesChain(opts, predecessors, main_entry,
-                    group or predecessors[1].group_name,
+                    tgt_group or predecessors[1].group_name,
                     -- Back one step to the book list, not abandon
                     function() XrayMerge.startCrossBookFlow(opts) end)
             end,
@@ -3937,8 +4001,6 @@ function XrayMerge.startCrossBookFlow(opts)
     -- behind one row
     local rows = {}
     for _i, r in ipairs(fold_rows) do rows[#rows + 1] = r end
-    local tgt_group = (opts.group_id and BookGroups.byId(opts.group_id))
-        or BookGroups.sharingGroupOf(opts.file)
     if tgt_group and #predecessors == 0 and BookGroups.isOrdered(tgt_group) then
         -- Discoverability (device 2026-08-05): the fold-in machinery is
         -- invisible until earlier group-mates HAVE X-Rays — say why.
@@ -4300,11 +4362,13 @@ end
 --- series' earlier books, a project's other members, a plain group nothing),
 --- what was AI merged into it, and the same of every book reached that way (a
 --- source's own carried list rides on), never a book that comes after it in
---- one of its series unless it AI merged that book itself. A book in several
---- groups keeps what any of them gives. A path this device does not have (a
---- copy synced from another device, a book gone from disk) cannot be judged
---- and is kept; a line from before files were recorded is judged by its
---- book's title, and kept when the title names no book a group here holds.
+--- its series (BookGroups.laterThan) unless it AI merged that book itself. A
+--- book in several groups keeps what any of them gives, a second series
+--- included: which of them it takes from is seedSources'. A path this device
+--- does not have (a copy synced from another device, a book gone from disk)
+--- cannot be judged and is kept; a line from before files were recorded is
+--- judged by its book's title, and kept when the title names no book a group
+--- here holds.
 --- @param file string The book
 --- @param opts table|nil { ui, memo = one run's shared reads ({ titles,
 ---   exists }), own = this book's merge record when already read, own_extra =
@@ -4344,15 +4408,7 @@ function XrayMerge.carryRule(file, opts)
         return list
     end
     -- In a series nothing comes from a later book
-    local later = {}
-    for _idx, g in ipairs(BookGroups.groupsFor(file)) do
-        if BookGroups.isOrdered(g) then
-            local past = false
-            for _j, p in ipairs(g.books or {}) do
-                if past then later[p] = true elseif p == file then past = true end
-            end
-        end
-    end
+    local later = BookGroups.laterThan(file)
     -- What this book AI merged itself stays, a later book included
     local own_files, own_titles = {}, {}
     local function addOwn(list)
@@ -4452,12 +4508,14 @@ end
 --- @param hand table|nil Lowercased name -> spelling: the entries added by
 ---   hand from the carried list (ActionCache.getPromotedStubs)
 --- @param opts table|nil { source_copy = a seed source's copy: its own
----   hand-carried rows are not the target's }
+---   hand-carried rows are not the target's; direct = { [file] = true }: rows
+---   from these books go whole (sourcesFor) }
 --- @return number removed Rows and lines dropped (a row re-filed counts one)
 function XrayMerge.pruneCarried(data, keep, hand, opts)
     if type(data) ~= "table" or type(keep) ~= "function" then return 0 end
     local XrayParser = require("koassistant.xray.xray_parser")
     local mine = not (opts and opts.source_copy)
+    local direct = opts and opts.direct or {}
     local removed = 0
     local function isHand(name, aliases)
         if type(hand) ~= "table" then return false end
@@ -4497,6 +4555,8 @@ function XrayMerge.pruneCarried(data, keep, hand, opts)
         for _idx, stub in ipairs(ledger) do
             if type(stub) ~= "table" or (mine and (stub.by_hand or isHand(stub.name, stub.aliases))) then
                 out[#out + 1] = stub
+            elseif stub.file and direct[stub.file] then
+                removed = removed + 1
             elseif keep(stub.file, stub.source) then
                 stub.background = keptLines(stub.background)
                 out[#out + 1] = stub
@@ -4516,13 +4576,51 @@ function XrayMerge.pruneCarried(data, keep, hand, opts)
     return removed
 end
 
+--- A parsed X-Ray without what these books gave to it: their carried rows and
+--- their lines on its entries and rows. The same table when they gave nothing,
+--- else a copy, since a parse is shared by everybody who reads that book. A
+--- line from before files were recorded is judged by its book's title.
+--- @param data table Parsed X-Ray (not mutated)
+--- @param files table { [file] = true }
+--- @return table
+function XrayMerge.withoutBooks(data, files)
+    local titles
+    local function keep(file, source)
+        if type(file) == "string" and file ~= "" then return not files[file] end
+        if not titles then
+            titles = {}
+            for path in pairs(files) do
+                for _idx, title in ipairs(titleNorms(path)) do titles[title] = true end
+            end
+        end
+        return not titles[normTitle(source) or ""]
+    end
+    local copy = require("koassistant.core.config_helper"):deepCopy(data)
+    return XrayMerge.pruneCarried(copy, keep, nil, { source_copy = true }) > 0 and copy or data
+end
+
+-- Do two parsed X-Rays say the same?
+local function same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do
+        if not same(v, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
+end
+
 --- One book's share of the free carry made current (B536): what it may no
 --- longer hold goes, then the seed adds what its sources give, their copies
 --- pruned by the same rule first and a source the rule refuses skipped, so
 --- nothing it may not hold comes back in through a source that has not caught
---- up yet. Before anything goes, the AI merges an earlier update dropped from
---- the record are read back from the book's archived versions and
---- checkpoints. Zero tokens. Writes only when something changed, through
+--- up yet; and a row of the list who is an entry here gives it its lines and
+--- leaves (wakeDormant, as at every other write). Before anything goes, the AI
+--- merges an earlier update dropped from the record are read back from the
+--- book's archived versions and checkpoints. Zero tokens. Writes only when
+--- the X-Ray would then say something else (its steps alone tell nothing: two
+--- sources that know one person take turns at the row in every run), through
 --- editLiveXray (the version before archived once per session, like every
 --- automatic seed).
 --- @param file string
@@ -4542,27 +4640,24 @@ function XrayMerge.refreshCarried(file, features, provider, ui, opts)
         opts.done[file] = true
     end
     local ActionCache = require("koassistant.artifacts.action_cache")
-    local XrayParser = require("koassistant.xray.xray_parser")
-    local entry = ActionCache.getXrayCache(file)
-    if not (entry and entry.result and entry.source_mode ~= "ai_knowledge"
-            and XrayParser.isJSON(entry.result)) then
-        return false, false
-    end
+    local memo = opts.memo or {}
+    local entry, copy = readXray(file, memo)
+    if not entry or entry.source_mode == "ai_knowledge" then return false, false end
     local prune = opts.explicit or #require("koassistant.books.book_groups").all() > 0
-    local sources = XrayMerge.seedSources(file, features, provider, ui)
+    local sources = XrayMerge.seedSources(file, features, provider, ui, memo)
     -- Nothing to seed from, and nothing carried or nothing to prune: nothing to read
     if #sources == 0 and (not prune or (not entry.result:find('"__dormant"', 1, true)
             and not entry.result:find('"background"', 1, true))) then
         return false, false
     end
-    local memo = opts.memo or {}
     local own = XrayMerge.ledgerOf(entry)
     local keep = XrayMerge.carryRule(file, { ui = ui, memo = memo, own = own })
     local ok_h, hand = pcall(ActionCache.getPromotedStubs, file)
     if not ok_h then hand = nil end
+    local probe = copy()
     if prune then
-        local probe = XrayParser.parse(entry.result)
-        if probe and not probe.error and XrayMerge.pruneCarried(probe, keep, hand) > 0 then
+        if XrayMerge.pruneCarried(probe, keep, hand) > 0 then
+            probe = copy()
             local extra = {}
             for _idx, getter in ipairs({ ActionCache.getXrayCheckpoints, ActionCache.getXrayLadder }) do
                 local ok_v, versions = pcall(getter, file)
@@ -4575,29 +4670,24 @@ function XrayMerge.refreshCarried(file, features, provider, ui, opts)
             end
         end
     end
-    local usable = {}
-    for _idx, src in ipairs(sources) do
-        if keep(src.file, src.title) then
-            XrayMerge.pruneCarried(src.parsed, keep, nil, { source_copy = true })
-            usable[#usable + 1] = src
-        end
-    end
+    local usable = sourcesFor(keep, sources)
     local skip, never_pairs = removedStubsFor(file), neverPairsFor(file)
     local function apply(data)
-        local changed = prune and XrayMerge.pruneCarried(data, keep, hand) > 0 or false
+        if prune then XrayMerge.pruneCarried(data, keep, hand) end
         for _idx, src in ipairs(usable) do
-            local added, refreshed = XrayMerge.populateDormant(data, nil, src.parsed,
-                src.title, src.file, nil, file, skip, true, never_pairs)
-            if added > 0 or (refreshed or 0) > 0 then changed = true end
+            XrayMerge.populateDormant(data, nil, src.parsed, src.title, src.file, nil, file, skip, true, never_pairs)
         end
-        return changed
+        require("koassistant.xray.xray_parser").wakeDormant(data, { never_pairs = never_pairs })
+        return true
     end
-    local probe = XrayParser.parse(entry.result)
-    if not (probe and not probe.error and apply(probe)) then return false, true end
+    apply(probe)
+    if same(probe, memo.reads[file].parsed) then return false, true end
     local ok = require("koassistant.xray.artifact_writeback").editLiveXray(file, apply, {
         features = features,
         limit = reseed_archived[file] and 0 or nil,
     })
+    -- (what this book holds now is what the next one takes from it)
+    memo.reads[file] = nil
     if ok then reseed_archived[file] = true end
     return ok == true, true
 end

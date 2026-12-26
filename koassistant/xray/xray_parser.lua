@@ -6009,22 +6009,24 @@ end
 --- @param data table Parsed X-Ray (mutated)
 --- @param never_pairs table|nil The book's Never pairs, written on the rows
 ---   first (markNever); nil = a read, which goes by what the rows say
+--- @param target_file string|nil The book this X-Ray is of, where it is known:
+---   a row of its series then beats one a project gave (B419)
 --- @return number folded
 local stub_rank_resolver = nil
 --- Install the nearness rank the fold uses (main.lua at plugin init):
---- stub -> number|nil, higher = nearer. Every carried stub comes from a
---- book BEFORE the reader's, so the stub's book index in its ordered group
---- orders them without knowing the target. nil = unknown (pure callers,
---- tests, no group): the earlier row wins.
+--- (stub, target_file|nil) -> number|nil, higher = nearer. Every carried stub
+--- of a series comes from a book BEFORE the reader's, so the stub's book index
+--- in it orders them. nil = unknown (pure callers, tests, no series): the
+--- earlier row wins.
 function XrayParser.setStubRankResolver(fn)
     stub_rank_resolver = type(fn) == "function" and fn or nil
 end
-local function stubRank(stub)
+local function stubRank(stub, target_file)
     if not stub_rank_resolver then return nil end
-    local ok, r = pcall(stub_rank_resolver, stub)
+    local ok, r = pcall(stub_rank_resolver, stub, target_file)
     return ok and tonumber(r) or nil
 end
-function XrayParser.foldLedger(data, never_pairs)
+function XrayParser.foldLedger(data, never_pairs, target_file)
     if type(data) ~= "table" then return 0 end
     local ledger = data[XrayParser.DORMANT_KEY]
     XrayParser.markNever(data, never_pairs)
@@ -6119,10 +6121,10 @@ function XrayParser.foldLedger(data, never_pairs)
         if #g > 1 then
             -- Winner: the nearest book's row (highest rank); ties and no
             -- ranks → the earliest row
-            local win, win_rank = g[1], stubRank(ledger[g[1]])
+            local win, win_rank = g[1], stubRank(ledger[g[1]], target_file)
             if stub_rank_resolver then
                 for gi = 2, #g do
-                    local rk = stubRank(ledger[g[gi]])
+                    local rk = stubRank(ledger[g[gi]], target_file)
                     if rk and (not win_rank or rk > win_rank) then win, win_rank = g[gi], rk end
                 end
             end
@@ -6145,7 +6147,9 @@ function XrayParser.foldLedger(data, never_pairs)
                     for _a, a in ipairs(ensure_array(drop.aliases) or {}) do addAlias(a) end
                     if type(drop.description) == "string" and drop.description ~= "" then
                         if type(keep.description) ~= "string" or keep.description == "" then
+                            -- (a text stays with the book it is from)
                             keep.description = drop.description
+                            keep.source, keep.file = drop.source or keep.source, drop.file or keep.file
                         elseif type(drop.source) == "string" and drop.source ~= ""
                                 and drop.source ~= keep.source then
                             additions[#additions + 1] = { source = drop.source,
@@ -6175,6 +6179,16 @@ function XrayParser.foldLedger(data, never_pairs)
             if #aliases > 0 then keep.aliases = aliases end
             if #additions > 0 then
                 keep.background = XrayParser.mergeBackground(keep.background, additions)
+            end
+            -- What its own book says is the row's text, not a line too
+            if keep.description and keep.background then
+                local others = {}
+                for _b, b in ipairs(ensure_array(keep.background) or {}) do
+                    local own = b.source == keep.source
+                    if b.file and keep.file then own = b.file == keep.file end
+                    if not own then others[#others + 1] = b end
+                end
+                keep.background = #others > 0 and others or nil
             end
             -- The winner takes the group's earliest slot; the rest go
             ledger[g[1]] = keep

@@ -1275,32 +1275,37 @@ end
 
 --- Build item table for the top-level category menu
 --- @return table items Menu item table
---- Carried-list wording follows the group kind: "earlier" implies a reading
---- order, which only series groups have. Project/plain folds still fill the
---- ledger (fan-in / manual merges), so their label says "related books" —
---- the wording the entity index already uses model-side. (2026-08-09)
+--- Whom a book's carried entries are from, for the words over them: "earlier"
+--- implies a reading order, which only a series has (2026-08-09). A book of a
+--- series that is also in a project has them from both (B419).
 --- @param book_file string|nil
---- @param n number|nil Count for the titled form; nil = bare row label
---- @return string
-local function inSeriesGroup(book_file)
+--- @return string "earlier" | "other" | "group"
+local function carriedFrom(book_file)
     local BookGroups = require("koassistant.books.book_groups")
+    local series, project
     for _idx, g in ipairs(BookGroups.groupsFor(book_file or "") or {}) do
-        if BookGroups.kindOf(g) == BookGroups.KIND_SERIES then return true end
+        series = series or BookGroups.kindOf(g) == BookGroups.KIND_SERIES
+        project = project or BookGroups.kindOf(g) == BookGroups.KIND_PROJECT
     end
-    return false
+    return series and (project and "other" or "earlier") or "group"
 end
 
+--- @param n number|nil Count for the titled form; nil = bare row label
 local function dormantListTitle(book_file, n)
-    local series = inSeriesGroup(book_file)
+    local from = carriedFrom(book_file)
     if n then
-        return series and T(_("Carried from earlier books (%1)"), n)
-            or T(_("Carried from group (%1)"), n)
+        return T(from == "earlier" and _("Carried from earlier books (%1)")
+            or from == "other" and _("Carried from other books (%1)")
+            or _("Carried from group (%1)"), n)
     end
-    return series and _("Carried from earlier books") or _("Carried from group")
+    return from == "earlier" and _("Carried from earlier books")
+        or from == "other" and _("Carried from other books")
+        or _("Carried from group")
 end
 
 --- The carried list's title for a count the caller holds (the shared
---- "Link and merge…" rows, koassistant/xray/xray_rows.lua).
+--- "Link and merge…" rows, koassistant/xray/xray_rows.lua; the lookup's
+--- lists), or without one.
 function XrayBrowser.carriedListTitle(book_file, n)
     return dormantListTitle(book_file, n)
 end
@@ -1355,8 +1360,10 @@ end
 --- The header over the carried entries inside a category page and in
 --- Mentions (#116, B393): same kind rule as the carried list's own title.
 local function carriedSectionTitle(book_file, n)
-    return inSeriesGroup(book_file) and T(_("From earlier books (%1)"), n)
-        or T(_("From the group (%1)"), n)
+    local from = carriedFrom(book_file)
+    return T(from == "earlier" and _("From earlier books (%1)")
+        or from == "other" and _("From other books (%1)")
+        or _("From the group (%1)"), n)
 end
 
 --- Whether this view lists carried entries at all: main live views only (a
@@ -1953,7 +1960,7 @@ end
 --- and the lines earlier books left on it. The page adds its status line; the
 --- review of likely matches shows two of these one above the other.
 --- @return table blocks
-local function carriedBlocks(stub)
+local function carriedBlocks(stub, book_file)
     local role = type(stub.role) == "string" and stub.role ~= "" and stub.role or nil
     local blocks = { { kind = "name", text = stub.name, note = role,
         line = role and (stub.name .. " (" .. role .. ")") or stub.name } }
@@ -1971,7 +1978,8 @@ local function carriedBlocks(stub)
             lines[#lines + 1] = { kind = "book", title = b.source, text = b.text, file = b.file }
         end
     end
-    local _own, books = XrayPage.splitBooks(lines, nil, _("From earlier books:"))
+    local _own, books = XrayPage.splitBooks(lines, nil,
+        carriedFrom(book_file) == "earlier" and _("From earlier books:") or _("In other books:"))
     for _idx, block in ipairs(books) do blocks[#blocks + 1] = block end
     return blocks
 end
@@ -2108,11 +2116,11 @@ function XrayBrowser:showCarriedMatch(pair)
         callback = function()
             local second = pair.kind == "entry"
                 and XrayParser.formatItemDetail(pair.item, pair.cat_key)
-                or XrayPage.text(carriedBlocks(pair.other))
+                or XrayPage.text(carriedBlocks(pair.other, self.metadata.book_file))
             local title = T(_("%1 ↔ %2"), stub.name, other_name)
             UIManager:show(TextViewer:new{
                 title = title,
-                text = XrayPage.text(carriedBlocks(stub))
+                text = XrayPage.text(carriedBlocks(stub, self.metadata.book_file))
                     .. "\n\n――――――――\n\n" .. second,
                 -- (the text is of two books: a request about words selected
                 -- here takes the words alone)
@@ -2244,7 +2252,7 @@ function XrayBrowser:showDormantDetail(stub_idx, stub, nav_context, place)
     local ledger = self.xray_data and self.xray_data[XrayParser.DORMANT_KEY]
     local now = type(ledger) == "table" and ledger[stub_idx]
     if type(now) == "table" and now.name == stub.name then stub = now end
-    local blocks = carriedBlocks(stub)
+    local blocks = carriedBlocks(stub, self.metadata.book_file)
     -- (what the page says of its place in this book closes it: content first)
     blocks[#blocks + 1] = { kind = "quiet",
         text = _("Not seen in this book yet. It is linked on its own when an update names it.") }
