@@ -1267,6 +1267,55 @@ TestRunner:test("the emoji font where KOReader cannot restart itself (Android, a
     end
 end)
 
+-- The setup comes up over the first thing of ours that is opened, often a panel: that
+-- one was drawn before anything was set (B1111). (What refresh does: test_panels.)
+TestRunner:test("a panel that stands under the setup is drawn again: when the setup is over, and after each answer from the list of topics", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local kept_panels, run, drawn = package.loaded["koassistant.ui.panels"], nil, {}
+    package.loaded["koassistant.ui.panels"] = { refresh = function()
+        drawn[#drawn + 1] = #run.ui.stack .. " over it, icons " .. tostring(run.stored.features.enable_emoji_panel_icons)
+    end }
+    local ok, err = pcall(function()
+        -- the look at the icons alone, with the first thing opened after the font's restart
+        run = freshStart({})
+        SetupWizard.stepIcons(run.plugin, { force = true, single = true }, function() end)
+        run.answer({ "○ Show icons" })
+        run.ui:tap("Restart later")
+        run.restarted()
+        TestRunner:assertTrue(SetupWizard.resumePending(run.plugin))
+        TestRunner:assertEqual(#drawn, 0, "not while it asks")
+        run.ui:tap("Yes, turn the icons on")
+        TestRunner:assertEqual(table.concat(drawn, "; "), "0 over it, icons true")
+        run.restore()
+        -- the end of a setup, by each way out of its last window
+        for _i, way in ipairs({ "Done", "beside", "Open Quick Settings", "More choices…" }) do
+            run, drawn = freshStart({}), {}
+            local opened_after
+            run.plugin.onKOAssistantAISettings = function() opened_after = #drawn end
+            SetupWizard.stepFinish(run.plugin, { topics = {}, page = aPage() })
+            TestRunner:assertEqual(#drawn, 0)
+            if way == "beside" then run.ui:tapOutside() else run.ui:tap(way) end
+            TestRunner:assertEqual(#drawn, 1, way)
+            -- (KOReader closes a window after it has run what a tap beside it does)
+            TestRunner:assertTrue(drawn[1]:find(way == "beside" and "^1 over it" or "^0 over it") ~= nil, way .. ": " .. drawn[1])
+            if way == "Open Quick Settings" then TestRunner:assertEqual(opened_after, 1, "before the other panel comes") end
+            run.restore()
+        end
+        -- a topic answered from the list, which comes back over the panel
+        run, drawn = freshStart({}), {}
+        SetupWizard.showTopicMenu(run.plugin)
+        for _i, text in ipairs(run.ui:texts()) do
+            if text:find("^Icons: ") then run.ui:tap(text) break end
+        end
+        run.answer({ "● No icons" })
+        TestRunner:assertEqual(table.concat(drawn, "; "), "0 over it, icons false")
+        TestRunner:assertTrue(run.ui:has("Run everything"), "the topics are back")
+        run.restore()
+    end)
+    package.loaded["koassistant.ui.panels"] = kept_panels
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("the Emoji Font row in Settings: the offer, the restart, the look; never a setup that was not started", function()
     local SetupWizard = require("koassistant.ui.setup_wizard")
     -- no font: the offer, with the words for icons that are off

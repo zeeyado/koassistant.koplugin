@@ -20,6 +20,10 @@ A tile:
     shown   function(ctx): false while it has nothing to show
     usable  function(ctx): false while a tap on it could change nothing (grey)
     tap     function(ctx)
+    window  in place of `tap`: a tap opens a small window over the panel, shaped as
+            the one of the long press: { rows = where they are not the tile's own,
+            place = function(ctx, win) -> the row above its foot, bare = true: without
+            the sentence }
     path    the setting it stands for, by its path in the Settings menu: a row of
             that menu for the same setting is this tile (PanelTiles.idOfSetting)
     gesture its name in KOReader's list of actions, where that has it anyway
@@ -104,10 +108,12 @@ local function save(ctx, change)
     return f
 end
 
--- Closes the panel and opens a list of the Settings menu's in its place
-local function openList(ctx, title, items)
-    ctx.plugin:showQuickSettingsPopup(title, items, true, ctx.reopen)
+-- A list of the Settings menu's in the place of the panel, or of a window over it:
+-- `done` shows that again
+local function showList(ctx, title, items, done)
+    require("koassistant.ui.quick_panel").list(ctx.plugin, title, items, done)
 end
+local function openList(ctx, title, items) showList(ctx, title, items, ctx.reopen) end
 
 -- A tile that opens a page or runs something, in the panel's place
 local function opens(run)
@@ -121,9 +127,9 @@ end
 
 local function languageName(ctx, id) return ctx.plugin:getLanguageDisplay(id) end
 
+-- (with none set, and none known from KOReader's own, the AI is told English)
 local function primaryName(ctx)
-    local id = ctx.plugin:getEffectivePrimaryLanguage()
-    return id and languageName(ctx, id) or _("Default")
+    return languageName(ctx, ctx.plugin:getEffectivePrimaryLanguage() or "English")
 end
 
 -- The open book's own choice of a language, or nil
@@ -133,11 +139,44 @@ local function bookLanguage(ctx, key)
     if own and own ~= "" then return own end
 end
 
--- The translation language's name, and whether it follows the primary one
+-- The language answers come in. With Answer in the Book's Language on, the open
+-- book in one of Your Languages is answered in its own, and that one is named
+local function answersIn(ctx)
+    local BS = BookSettings()
+    local own, ds, features = bookLanguage(ctx, BS.KEY_RESPONSE_LANG), bookOf(ctx), ctx.features
+    if not own and ds and features.answer_in_book_language == true then
+        own = BS.responseLanguageFor(nil, true, function()
+            return BS.bookLanguage(ds, nil, ctx.plugin.ui)
+        end, features.interaction_languages or features.user_languages)
+    end
+    return own and forBook(languageName(ctx, own)) or primaryName(ctx)
+end
+
+-- The one for all books that Translate writes in, and whether it follows the primary one
 local function translationName(ctx)
-    local lang = ctx.features.translation_language
-    if lang == nil or lang == "" or lang == "__PRIMARY__" then return primaryName(ctx), true end
-    return languageName(ctx, lang), false
+    if require("koassistant.prompts.system_prompts").translationFollowsPrimary(ctx.features) then
+        return primaryName(ctx), true
+    end
+    return languageName(ctx, ctx.features.translation_language), false
+end
+
+-- The language Translate writes in, and the sign of the one it follows
+local function translatesInto(ctx)
+    local own = bookLanguage(ctx, BookSettings().KEY_TRANSLATION_LANG)
+    if own then return forBook(languageName(ctx, own)), "" end
+    local name, follows = translationName(ctx)
+    return name, follows and " ↵" or ""
+end
+
+-- The language the AI explains a word in, and the same sign (T: it follows the
+-- translation language, not the primary one)
+local function explainsIn(ctx)
+    local own = bookLanguage(ctx, BookSettings().KEY_DICTIONARY_LANG)
+    if own then return forBook(languageName(ctx, own)), "" end
+    local lang = ctx.features.dictionary_language
+    if lang == "__FOLLOW_PRIMARY__" then return primaryName(ctx), " ↵" end
+    if lang == nil or lang == "" or lang == "__FOLLOW_TRANSLATION__" then return (translationName(ctx)), " ↵T" end
+    return languageName(ctx, lang), ""
 end
 
 -- ── What a long press lets one change: a tile's `rows` ─────────────────────
@@ -169,11 +208,17 @@ end
 -- @param pick function(ctx, done)
 local function dial(name, value, pick)
     return function(ctx, win)
-        return { { text = T(_("%1: %2"), name, value(ctx)) .. " ▾", callback = function()
+        return { { text = T(_("%1: %2"), name, (value(ctx))) .. " ▾", callback = function()
             win.close()
             pick(ctx, win.redraw)
         end } }
     end
+end
+
+-- The same for a value that is picked from a list of the Settings menu's
+-- @param build string the plugin's method that makes the list
+local function listDial(name, value, title, build)
+    return dial(name, value, function(ctx, done) showList(ctx, title, ctx.plugin[build](ctx.plugin), done) end)
 end
 
 -- Something that opens in the place of the window and of the panel.
@@ -187,6 +232,16 @@ local function door(text, run, shown)
     end
 end
 
+-- Several of them in one row
+local function doors(...)
+    local all = { ... }
+    return function(ctx, win)
+        local row = {}
+        for i, one in ipairs(all) do row[i] = one(ctx, win)[1] end
+        return row
+    end
+end
+
 local function bookIsOpen(ctx) return ctx.ui ~= nil end
 local function bookHasResults(ctx)
     return ctx.ui ~= nil
@@ -195,6 +250,31 @@ end
 local function bookHasGroup(ctx) return ctx.ui ~= nil and ctx.plugin:_inBookGroup(ctx.ui.document.file) end
 
 local keysRow = door(_("API Keys & Auth…"), function(plugin, ctx) plugin:onKOAssistantSettings("api_keys", ctx.reopen) end)
+
+local function bookLanguagesRow(ctx, win)
+    if not ctx.ui then return nil end
+    return { { text = _("This Book's Languages…"), callback = function()
+        win.close()
+        BookSettings().showLanguageConfig({ plugin = ctx.plugin, ui = ctx.ui, on_close = win.redraw })
+    end } }
+end
+
+local function providerName(ctx) return ctx.plugin:getProviderDisplayName((target(ctx))) end
+
+-- The provider's list, and the one of its models, which another provider leads to
+local function showProviders(ctx, done)
+    showList(ctx, _("Provider"), ctx.plugin:buildProviderMenu(true), done)
+end
+local function showModels(ctx, done)
+    local plugin = ctx.plugin
+    local items = plugin:buildModelMenu(true)
+    table.insert(items, 1, {
+        text = T(_("%1: %2"), _("Provider"), plugin:getProviderDisplayName(plugin:getCurrentProvider())) .. " ▾",
+        opens_dialog = true,
+        callback = function() showProviders(ctx, function() showModels(ctx, done) end) end,
+    })
+    showList(ctx, _("Model"), items, done)
+end
 
 -- The reasoning in effect for the model in use
 local function reasoningNow(ctx)
@@ -230,7 +310,113 @@ local function bypass(o)
     }
 end
 
+-- ── What a long press on text does ──────────────────────────────────────────
+
+-- A word or a passage as a row: what a long press on it brings up now, and the list
+-- that is picked from. First what KOReader does with it, then the actions: one of
+-- those runs at once, by the bypass, which picking it turns on.
+-- @param o { name, title = the list's, kind = the bypass ("dictionary" | "highlight"),
+--   sync, on = function(features) turns the bypass on, others = function(ctx) ->
+--   { { text, now = whether it is that one without the bypass, pick = function(features) }, ... } }
+local function press(o)
+    local bypass_key, action_key = o.kind .. "_bypass_enabled", o.kind .. "_bypass_action"
+    local function value(ctx)
+        local text
+        if ctx.features[bypass_key] then
+            local QuickPanel = require("koassistant.ui.quick_panel")
+            local entry = QuickPanel.entry(ctx.plugin, action_key)
+            text = select(2, QuickPanel.words(entry.item, entry.menu_item))
+        else
+            for _idx, other in ipairs(o.others(ctx)) do
+                if other.now then text = other.text end
+            end
+        end
+        -- (KOReader's Long-press action is "Do nothing")
+        return ctx.plugin:_longPressBlocks(o.kind) and T(_("%1 (not running)"), text) or text
+    end
+    return dial(o.name, value, function(ctx, done)
+        local plugin, items, turned_on = ctx.plugin, {}, false
+        local on = ctx.features[bypass_key] == true
+        local function set(change)
+            local f = save(ctx, change)
+            plugin:updateConfigFromSettings()
+            if (f[bypass_key] == true) ~= on then plugin[o.sync](plugin) end
+        end
+        for i, other in ipairs(o.others(ctx)) do
+            items[i] = {
+                text = other.text, radio = true, checked_func = function() return not on and other.now end,
+                callback = function() set(other.pick) end,
+            }
+        end
+        items[#items + 1] = { text = _("One of these at once, with no menu:") }
+        local entry = require("koassistant.ui.quick_panel").entry(plugin, action_key)
+        for _idx, action in ipairs(entry.menu_item.sub_item_table_func()) do
+            items[#items + 1] = {
+                text = action.text, radio = true, checked_func = function() return on and action.checked_func() end,
+                callback = function()
+                    turned_on = true
+                    set(function(f)
+                        f[action_key] = action.action_id
+                        o.on(f)
+                    end)
+                end,
+            }
+        end
+        showList(ctx, o.title, items, function()
+            if turned_on then plugin:warnIfLongPressBlocks(o.kind, done) else done() end
+        end)
+    end)
+end
+
+local pressOnWord = press{
+    name = _("A Word"), title = _("Long Press on a Word"), kind = "dictionary", sync = "syncDictionaryBypass",
+    on = function(f) require("koassistant.core.long_press").setWordPlace(f, "ai") end,
+    others = function(ctx)
+        local LongPress = require("koassistant.core.long_press")
+        if LongPress.wordIsPassage(LongPress.read(G_reader_settings), LongPress.switches(ctx.features)) then
+            return { { text = _("Like a passage, as set in KOReader"), now = true,
+                pick = function(f) f.dictionary_bypass_enabled = false end } }
+        end
+        local others = {}
+        for i, place in ipairs({ "window", "popup" }) do
+            others[i] = {
+                text = LongPress.WORD_PLACES[place], now = LongPress.wordPlace(ctx.features) == place,
+                pick = function(f) LongPress.setWordPlace(f, place) end,
+            }
+        end
+        return others
+    end,
+}
+
+local pressOnPassage = press{
+    name = _("A Passage"), title = _("Long Press on a Passage"), kind = "highlight", sync = "syncHighlightBypass",
+    on = function(f) f.highlight_bypass_enabled = true end,
+    others = function()
+        local LongPress = require("koassistant.core.long_press")
+        local action = LongPress.read(G_reader_settings).action
+        return { { text = action == "ask" and _("The highlight menu") or LongPress.actionLabel(action), now = true,
+            pick = function(f) f.highlight_bypass_enabled = false end } }
+    end,
+}
+
+-- Select from Page on Long-Press, by what it is for: a book's own value counts in a
+-- PDF or a DjVu alone
+local pressOnScan = dial(_("A Scanned Page"), function(ctx)
+    local value, layer = BookSettings().resolvePageHold(bookOf(ctx), ctx.features)
+    local text
+    for _idx, choice in ipairs(require("koassistant.ui.page_hold").CHOICES) do
+        if choice.value == value then text = choice.label end
+    end
+    if layer == "book" then text = forBook(text) end
+    return value ~= "off" and ctx.plugin:_longPressBlocks("page") and T(_("%1 (not running)"), text) or text
+end, function(ctx, done)
+    BookSettings().showPageHoldPicker({ plugin = ctx.plugin,
+        ui = BookSettings().isPageBased(ctx.ui) and ctx.ui or nil, on_close = done })
+end)
+
 -- ── The settings ────────────────────────────────────────────────────────────
+
+local BY_ID, BY_PATH, BY_PANEL = {}, {}, {}
 
 local SETTINGS = {
     {
@@ -238,23 +424,20 @@ local SETTINGS = {
         about = _("The company or server whose models answer you."),
         rows = { keysRow, setting("test_connection") },
         settings = "provider_model",
-        value = function(ctx) return ctx.plugin:getProviderDisplayName((target(ctx))) end,
-        tap = opens(function(plugin, ctx) openList(ctx, _("Provider"), plugin:buildProviderMenu(true)) end),
+        value = providerName,
+        tap = opens(function(_plugin, ctx) showProviders(ctx, ctx.reopen) end),
     },
     {
         id = "model", name = _("Model"), emoji = "\u{1F916}", short = true,
         about = _("The AI model that answers you. An action with a model of its own keeps it."),
         rows = {
-            dial(_("Provider"), function(ctx) return ctx.plugin:getProviderDisplayName((target(ctx))) end,
-                function(ctx, done)
-                    ctx.plugin:showQuickSettingsPopup(_("Provider"), ctx.plugin:buildProviderMenu(true), true, done)
-                end),
+            dial(_("Provider"), providerName, showProviders),
             dial(_("Reasoning"), reasoningNow, function(ctx, done) ctx.plugin:showReasoningQuickPopup(done) end),
             keysRow,
         },
         settings = "provider_model",
         value = function(ctx) return select(2, target(ctx)) end,
-        tap = opens(function(plugin, ctx) openList(ctx, _("Model"), plugin:buildModelMenu(true)) end),
+        tap = opens(function(_plugin, ctx) showModels(ctx, ctx.reopen) end),
     },
     {
         id = "behavior", name = _("Behavior"), emoji = "\u{1F3AD}", short = true,
@@ -471,6 +654,14 @@ local SETTINGS = {
             ctx.redraw()
         end,
     },
+    {
+        id = "long_press", name = _("Long Press on Text"), emoji = "\u{1F446}",
+        about = _("What a long press on a word or a passage does."),
+        rows = { pressOnWord, pressOnPassage, pressOnScan, setting("short_selection_words") },
+        settings = "highlight_settings",
+        window = {},
+    },
+    -- (the two switches behind it can still have tiles of their own)
     bypass{ id = "h_bypass", name = _("H.Bypass"), title = _("Highlight Bypass"), kind = "highlight",
         about = _("Selecting a passage runs an action at once, in place of the highlight menu."),
         key = "highlight_bypass_enabled", sync = "syncHighlightBypass", settings = "highlight_settings" },
@@ -478,31 +669,28 @@ local SETTINGS = {
         about = _("Holding a word runs an action at once, in place of KOReader's dictionary."),
         key = "dictionary_bypass_enabled", sync = "syncDictionaryBypass", settings = "dictionary_settings" },
     {
-        id = "language", name = _("Language"), emoji = "\u{1F30D}",
-        about = _("The language the AI answers in."),
+        id = "languages", name = _("Languages"), emoji = "\u{1F30D}",
+        about = _("The languages the AI writes in."),
         rows = {
-            setting("answer_in_book_language"),
-            function(ctx, win)
-                if not ctx.ui then return nil end
-                return { { text = _("This Book's Languages…"), callback = function()
-                    win.close()
-                    BookSettings().showLanguageConfig({ plugin = ctx.plugin, ui = ctx.ui, on_close = win.redraw })
-                end } }
-            end,
+            listDial(_("Answers"), answersIn, _("Primary Language"), "quickLanguageItems"),
+            listDial(_("Translations"), translatesInto, _("Translation Language"), "buildTranslationLanguageMenu"),
+            listDial(_("Dictionary"), explainsIn, _("Dictionary Language"), "buildDictionaryLanguageMenu"),
+            bookLanguagesRow,
         },
         settings = "ai_language_settings",
-        value = function(ctx)
-            local BS = BookSettings()
-            local own, ds, features = bookLanguage(ctx, BS.KEY_RESPONSE_LANG), bookOf(ctx), ctx.features
-            -- With Answer in the Book's Language on, the open book in one of Your
-            -- Languages is answered in its own, and the tile names that one
-            if not own and ds and features.answer_in_book_language == true then
-                own = BS.responseLanguageFor(nil, true, function()
-                    return BS.bookLanguage(ds, nil, ctx.plugin.ui)
-                end, features.interaction_languages or features.user_languages)
-            end
-            return own and forBook(languageName(ctx, own)) or primaryName(ctx)
-        end,
+        value = answersIn,
+        window = { place = doors(
+            door(_("Translate Settings…"), function(plugin, ctx) plugin:onKOAssistantSettings("translate_settings", ctx.reopen) end),
+            door(_("Dictionary Settings…"), function(plugin, ctx) plugin:onKOAssistantSettings("dictionary_settings", ctx.reopen) end)
+        ) },
+    },
+    -- (each of the three can still have a tile of its own)
+    {
+        id = "language", name = _("Language"), emoji = "\u{1F30D}",
+        about = _("The language the AI answers in."),
+        rows = { setting("answer_in_book_language"), bookLanguagesRow },
+        settings = "ai_language_settings",
+        value = answersIn,
         tap = opens(function(plugin, ctx) openList(ctx, _("Primary Language"), plugin:quickLanguageItems()) end),
     },
     {
@@ -510,10 +698,8 @@ local SETTINGS = {
         about = _("The language Translate writes in, and who translates."),
         panel = "translate_settings",
         value = function(ctx)
-            local own = bookLanguage(ctx, BookSettings().KEY_TRANSLATION_LANG)
-            if own then return forBook(languageName(ctx, own)) end
-            local name, follows = translationName(ctx)
-            return follows and name .. " ↵" or name
+            local name, follows = translatesInto(ctx)
+            return name .. follows
         end,
         tap = opens(function(plugin, ctx) openList(ctx, _("Translation Language"), plugin:buildTranslationLanguageMenu()) end),
     },
@@ -522,13 +708,8 @@ local SETTINGS = {
         about = _("The language the AI explains a word in."),
         panel = "dictionary_settings",
         value = function(ctx)
-            local own = bookLanguage(ctx, BookSettings().KEY_DICTIONARY_LANG)
-            if own then return forBook(languageName(ctx, own)) end
-            local lang = ctx.features.dictionary_language
-            if lang == "__FOLLOW_PRIMARY__" then return primaryName(ctx) .. " ↵" end
-            -- (T: it follows the translation language, not the primary one)
-            if lang == nil or lang == "" or lang == "__FOLLOW_TRANSLATION__" then return (translationName(ctx)) .. " ↵T" end
-            return languageName(ctx, lang)
+            local name, follows = explainsIn(ctx)
+            return name .. follows
         end,
         tap = opens(function(plugin, ctx) openList(ctx, _("Dictionary Language"), plugin:buildDictionaryLanguageMenu()) end),
     },
@@ -546,8 +727,26 @@ local SETTINGS = {
 
 -- ── The pages and the chats, and the two panels ─────────────────────────────
 
+-- The lists Browse… leads to: a tile each, whose sign, name and tap these rows are
+local LISTS = {}
+for i, id in ipairs({ "chat_history", "browse_notebooks", "browse_artifacts", "browse_images", "book_groups" }) do
+    LISTS[i] = function(ctx, win)
+        local tile = BY_ID[id]
+        return { { text = PanelTiles.words(tile, ctx), callback = function()
+            -- (its tap takes the panel away itself)
+            win.close()
+            tile.tap(ctx)
+        end } }
+    end
+end
+
 local PAGES = {
     -- What crosses all books
+    {
+        id = "browse", name = _("Browse…"), title = _("Browse"), emoji = "\u{1F5C3}\u{FE0F}",
+        about = _("Lists of what you have saved."),
+        window = { rows = LISTS, bare = true },
+    },
     {
         -- every book's chats, with a book open too (this book's: book_chats)
         id = "chat_history", name = _("Chat History"), emoji = "\u{1F4DC}",
@@ -561,20 +760,26 @@ local PAGES = {
         tap = opens(function(plugin) plugin:showChatHistory({ all_books = true }) end),
     },
     {
-        id = "browse_notebooks", name = _("Browse Notebooks"), emoji = "\u{1F4D3}",
+        id = "browse_notebooks", name = _("Notebooks"), emoji = "\u{1F4D3}",
         about = _("The notebooks of all your books."),
         rows = { door(_("This Book's Notebook"), function(plugin) plugin:onKOAssistantNotebook() end, bookIsOpen) },
         settings = "notebooks",
         tap = opens(function(plugin) plugin:onKOAssistantBrowseNotebooks() end),
     },
     {
-        id = "browse_artifacts", name = _("Browse Artifacts"), emoji = "\u{1F4E6}",
+        id = "browse_artifacts", name = _("Artifacts"), emoji = "\u{1F4E6}",
         about = _("What the AI has made for all your books."),
         rows = {
             door(_("This Book's Artifacts"), function(plugin) plugin:viewCache() end, bookHasResults),
             door(_("Generated Images"), function(plugin) plugin:showImageBrowser() end),
         },
         tap = opens(function(plugin) plugin:onKOAssistantBrowseArtifacts() end),
+    },
+    {
+        id = "browse_images", name = _("Generated Images"), emoji = "\u{1F5BC}\u{FE0F}",
+        about = _("Every picture the AI has made for you."),
+        settings = "image_generation_submenu",
+        tap = opens(function(plugin) plugin:showImageBrowser() end),
     },
     {
         id = "background_tasks", name = _("Background tasks"), emoji = require("koassistant.ui.background_tasks").EMOJI,
@@ -621,14 +826,14 @@ local PAGES = {
         tap = opens(function(plugin) plugin:showPromptsManager() end),
     },
     {
-        id = "quick_actions", name = _("Quick Actions..."), emoji = Constants.SIGNS.other_panel, needs = "book",
+        id = "quick_actions", name = _("Quick Actions…"), emoji = Constants.SIGNS.other_panel, needs = "book",
         kind = "panel", panel_id = "quick_actions",
         title = _("Quick Actions"),
         about = _("Your actions and pages for the book you are reading."),
         tap = opens(function(plugin) plugin:onKOAssistantQuickActions() end),
     },
     {
-        id = "more_settings", name = _("More Settings..."), emoji = "\u{2699}\u{FE0F}",
+        id = "more_settings", name = _("More Settings…"), emoji = "\u{2699}\u{FE0F}",
         title = _("More Settings"), gesture = "koassistant_settings",
         about = _("The whole Settings menu."),
         rows = { door(_("Search Settings…"), function(plugin, ctx)
@@ -707,14 +912,14 @@ local PAGES = {
         tap = opens(function(plugin) plugin:onKOAssistantBookSettings() end),
     },
     {
-        id = "ai_quick_settings", name = _("Quick Settings"), emoji = Constants.SIGNS.other_panel,
+        id = "ai_quick_settings", name = _("Quick Settings…"), emoji = Constants.SIGNS.other_panel,
         kind = "panel", panel_id = "quick_settings",
+        title = _("Quick Settings"),
         about = _("The settings you change while reading."),
         tap = opens(function(plugin) plugin:onKOAssistantAISettings() end),
     },
 }
 
-local BY_ID, BY_PATH, BY_PANEL = {}, {}, {}
 for kind, tiles in pairs({ setting = SETTINGS, page = PAGES }) do
     for _idx, tile in ipairs(tiles) do
         tile.kind = tile.kind or kind
@@ -804,7 +1009,7 @@ local function panelTile(plugin, panel_id)
     if not name then return nil end
     return {
         id = PanelStore.panelId(panel_id), kind = "panel", panel_id = panel_id,
-        name = name .. "...", title = name, emoji = Constants.SIGNS.other_panel,
+        name = name .. "…", title = name, emoji = Constants.SIGNS.other_panel,
         about = _("A panel of your own."),
         tap = opens(function() plugin:onKOAssistantPanel(panel_id) end),
     }
@@ -1048,25 +1253,54 @@ function PanelTiles.run(plugin, tile_id)
     return true
 end
 
---- A long press on a tile: an action's own window, or the one every other tile
---- has. It stands over the panel, which is drawn again once something was changed.
-function PanelTiles.hold(tile, ctx)
-    if tile.hold then return tile.hold(ctx) end
+-- A tile's window, over the panel, which is drawn again once something was changed:
+-- the one of its long press, or the one a tap opens
+-- @param o { rows, place = function(win)|nil, and what else the long press has: about,
+--   layered, gesture }
+local function showWindow(tile, ctx, o)
     local plugin = ctx.plugin
     require("koassistant.ui.hold_window").show{
         plugin = plugin,
         name = tile.title or tile.name,
-        about = tile.about,
-        layered = tile.layered and { spec = tile.layered(ctx), opts = { plugin = plugin, ui = ctx.ui } },
+        about = o.about, layered = o.layered, gesture = o.gesture,
         rows = function(win)
             -- (what the panel has read by now may be what was changed)
             ctx.features = plugin.settings:readSetting("features") or {}
             ctx._provider, ctx._model, ctx._book = nil, nil, nil
             local rows = tile.panel and require("koassistant.ui.quick_panel").rows(plugin, tile.panel, win,
                 plugin:featurePanelRows(tile.panel)) or {}
-            for _idx, row in ipairs(tile.rows or {}) do rows[#rows + 1] = row(ctx, win) end
+            for _idx, row in ipairs(o.rows or {}) do rows[#rows + 1] = row(ctx, win) end
             return rows
         end,
+        place = o.place,
+        settings = tile.panel or tile.settings,
+        page = tile.page and function() tile.page(plugin) end or nil,
+        leave = ctx.close, back = ctx.reopen,
+        on_close = function(changed) if changed then ctx.redraw() end end,
+    }
+end
+
+for _idx, tile in pairs(BY_ID) do
+    local window = tile.window
+    if window then
+        tile.tap = function(ctx)
+            showWindow(tile, ctx, {
+                about = not window.bare and tile.about or nil, rows = window.rows or tile.rows,
+                place = window.place and function(win) return window.place(ctx, win) end or nil,
+            })
+        end
+    end
+end
+
+--- A long press on a tile: an action's own window, or the one every other tile
+--- has.
+function PanelTiles.hold(tile, ctx)
+    if tile.hold then return tile.hold(ctx) end
+    local plugin = ctx.plugin
+    showWindow(tile, ctx, {
+        about = tile.about,
+        layered = tile.layered and { spec = tile.layered(ctx), opts = { plugin = plugin, ui = ctx.ui } },
+        rows = tile.rows,
         place = function(win)
             return {
                 { text = _("Move"), callback = function()
@@ -1084,11 +1318,7 @@ function PanelTiles.hold(tile, ctx)
             }
         end,
         gesture = GestureTargets().offered() and GestureTargets().forTile(plugin, tile) or nil,
-        settings = tile.panel or tile.settings,
-        page = tile.page and function() tile.page(plugin) end or nil,
-        leave = ctx.close, back = ctx.reopen,
-        on_close = function(changed) if changed then ctx.redraw() end end,
-    }
+    })
 end
 
 --- The sentence of the tile whose long press is a Settings page's short panel,

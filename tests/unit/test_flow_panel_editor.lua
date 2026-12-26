@@ -388,7 +388,7 @@ TestRunner:test("pages, chats and the other panel; what comes and goes says so",
     TestRunner:assertEqual(row("Notebook").text, TICK .. "Notebook")
     TestRunner:assertEqual(row("Notebook").list_row.right, "in a book")
     TestRunner:assertEqual(row("Background tasks").list_row.right, "comes and goes")
-    TestRunner:assertEqual(row("Browse Artifacts").list_row.right, nil)
+    TestRunner:assertEqual(row("Artifacts").list_row.right, nil)
     -- the ☰: the other lists, the list that sorts, and the settings as on every page of ours
     page().onLeftButtonTap()
     TestRunner:assertEqual(rows(), "A Setting… / An Action… / (A Page or a Chat…) / Another Panel… / = / Sort Tiles… / = / Quick Settings")
@@ -429,8 +429,9 @@ TestRunner:test("Sort Tiles…: a tap takes a tile out and puts it back, a long 
     TestRunner:assertEqual(#ui.stack, 1, "the page has the screen to itself")
     TestRunner:assertEqual(page().title, "Quick Settings (3 tiles)", "a line is no tile")
     TestRunner:assertEqual(names():find("✓ = in the panel | Tap = take out | Hold = move | Add a Tile… | ✓ [1] Provider | ✓ [2] Model | "
-        .. "✓ [3] ────── | ✓ [4] Web Search |   Behavior | ", 1, true), 1,
+        .. "✓ [3] ────── | ✓ [4] Web Search |   Reasoning |   Behavior | ", 1, true), 1,
         "what it ships with stands under them, not ticked: " .. names())
+    TestRunner:assertEqual(select(2, names():gsub("──────", "")), 1, "but for the line it ships with: " .. names())
     TestRunner:assertEqual(row("Web Search").mandatory, "setting")
     tap("Model")
     TestRunner:assertEqual(tiles(p, QS), "provider line:1 web_search")
@@ -508,7 +509,7 @@ TestRunner:test("All Panels…: every panel with what it holds; a tap opens one 
     ui:tap("All Panels…")
     TestRunner:assertEqual(#ui.stack, 1, "the panel makes room")
     TestRunner:assertEqual(page().title .. ": " .. names(), "Panels: New Panel… | Quick Settings | Quick Actions")
-    TestRunner:assertEqual(row("Quick Settings").list_row.right, #PanelStore.shipped(QS) .. " tiles")
+    TestRunner:assertEqual(row("Quick Settings").list_row.right, #PanelStore.shipped(QS) - 1 .. " tiles", "its line is none")
     TestRunner:assertEqual(row("Quick Actions").list_row.right, "1 tile")
     TestRunner:assertEqual(row("Quick Actions").list_row.detail, "No gesture yet")
     tap("Quick Actions")
@@ -669,7 +670,7 @@ TestRunner:test("its gear has two rows more: Rename…, and Delete Panel…, whi
     TestRunner:assertEqual(#ui.stack .. " " .. ui:top().title, "1 Night", "drawn again under its new name")
     TestRunner:assertEqual(registered[target].title, "KOAssistant: Night", "in KOReader's list too")
     TestRunner:assertEqual(bound(p, "gesture_reader", "tap_top_left_corner"), target, "and its gesture is the same")
-    TestRunner:assertEqual(PanelTiles.get(p, PanelStore.panelId(id)).name, "Night...")
+    TestRunner:assertEqual(PanelTiles.get(p, PanelStore.panelId(id)).name, "Night…")
     gear()
     ui:tap("Delete Panel…")
     TestRunner:assertEqual(ui:top().text, "Delete the panel Night?\n\nWhat its tiles change or open stays as it is.\n\n"

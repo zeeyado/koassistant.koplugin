@@ -6307,9 +6307,9 @@ function AskGPT:buildPrimaryLanguageMenu()
   return menu_items
 end
 
---- The list the Quick Settings Language button opens: the primary language's
+--- The list behind the panels' language of the answers: the primary language's
 --- choices, led by the switch Answer in the Book's Language. With it on the
---- button names the book's language while the list ticks the primary, so the
+--- tile names the book's language while the list ticks the primary, so the
 --- two are read together. Worded as a quick panel words a switch.
 function AskGPT:quickLanguageItems()
   local self_ref = self
@@ -6403,13 +6403,19 @@ function AskGPT:buildTranslationLanguageMenu()
   table.insert(menu_items, {
     text = _("Custom..."),
     opens_dialog = true, -- quick settings: close the popup, don't reopen over the input dialog
-    callback = function()
+    keep_menu_open = true,
+    callback = function(touchmenu_instance)
       local InputDialog = require("ui/widget/inputdialog")
       local f = self_ref.settings:readSetting("features") or {}
       -- Never prefill the __PRIMARY__ sentinel — it's an internal value
       local current = f.translation_language
       if current == "__PRIMARY__" then current = nil end
       local input_dialog
+      -- (every way out leads back to the menu, or the window, it was opened from)
+      local function leave()
+        UIManager:close(input_dialog)
+        if touchmenu_instance then touchmenu_instance:updateItems() end
+      end
       input_dialog = InputDialog:new{
         title = _("Custom Translation Language"),
         input = current or "",
@@ -6420,9 +6426,7 @@ function AskGPT:buildTranslationLanguageMenu()
             {
               text = _("Cancel"),
               id = "close",
-              callback = function()
-                UIManager:close(input_dialog)
-              end,
+              callback = leave,
             },
             {
               text = _("Save"),
@@ -6442,7 +6446,7 @@ function AskGPT:buildTranslationLanguageMenu()
                     timeout = 1.5,
                   })
                 end
-                UIManager:close(input_dialog)
+                leave()
               end,
             },
           },
@@ -20655,7 +20659,8 @@ function AskGPT:buildDictionaryLanguageMenu()
   table.insert(items, {
     text = _("Custom..."),
     opens_dialog = true, -- quick settings: close the popup, don't reopen over the input dialog
-    callback = function()
+    keep_menu_open = true,
+    callback = function(touchmenu_instance)
       local InputDialog = require("ui/widget/inputdialog")
       local f = self_ref.settings:readSetting("features") or {}
       -- Never prefill the internal __FOLLOW_*__ sentinels
@@ -20664,6 +20669,11 @@ function AskGPT:buildDictionaryLanguageMenu()
         current = nil
       end
       local input_dialog
+      -- (every way out leads back to the menu, or the window, it was opened from)
+      local function leave()
+        UIManager:close(input_dialog)
+        if touchmenu_instance then touchmenu_instance:updateItems() end
+      end
       input_dialog = InputDialog:new{
         title = _("Custom Dictionary Language"),
         input = current or "",
@@ -20674,9 +20684,7 @@ function AskGPT:buildDictionaryLanguageMenu()
             {
               text = _("Cancel"),
               id = "close",
-              callback = function()
-                UIManager:close(input_dialog)
-              end,
+              callback = leave,
             },
             {
               text = _("Save"),
@@ -20693,7 +20701,7 @@ function AskGPT:buildDictionaryLanguageMenu()
                     timeout = 1.5,
                   })
                 end
-                UIManager:close(input_dialog)
+                leave()
               end,
             },
           },
@@ -22515,6 +22523,7 @@ function AskGPT:buildHighlightBypassActionMenu()
         return current == action_id
       end,
       radio = true,
+      action_id = action_id,
       callback = function()
         local f = self_ref.settings:readSetting("features") or {}
         f.highlight_bypass_action = action_id
@@ -22574,6 +22583,7 @@ function AskGPT:buildDictionaryBypassActionMenu()
         return current == action_id
       end,
       radio = true,
+      action_id = action_id,
       callback = function()
         local f = self_ref.settings:readSetting("features") or {}
         f.dictionary_bypass_action = action_id

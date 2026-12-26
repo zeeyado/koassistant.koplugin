@@ -53,6 +53,16 @@ local Device = require("device")
 local kept_touch = Device.isTouchDevice
 Device.isTouchDevice = function() return false end
 
+-- KOReader's own settings, as a test sets them (what it does with a long press)
+local koreader = {}
+local kept_reader_settings = rawget(_G, "G_reader_settings")
+_G.G_reader_settings = {
+    readSetting = function(_self, key) return koreader[key] end,
+    isTrue = function(_self, key) return koreader[key] == true end,
+    nilOrTrue = function(_self, key) return koreader[key] ~= false end,
+    has = function(_self, key) return koreader[key] ~= nil end,
+}
+
 local UIManager = require("ui/uimanager")
 local ActionService = require("koassistant.prompts.action_service")
 local Constants = require("koassistant.core.constants")
@@ -71,7 +81,8 @@ end
 
 local shown = {}
 local ActionCache = require("koassistant.artifacts.action_cache")
-local real = { show = UIManager.show, close = UIManager.close, tick = UIManager.nextTick, new = Panels.Window.new,
+local real = { show = UIManager.show, close = UIManager.close, tick = UIManager.nextTick, dirty = UIManager.setDirty,
+    new = Panels.Window.new,
     results = ActionCache.getAvailableArtifactsWithPinned }
 -- the open book has no saved results unless a test says so
 ActionCache.getAvailableArtifactsWithPinned = function() return {} end
@@ -80,17 +91,33 @@ UIManager.close = function(_self, w)
     for i = #shown, 1, -1 do
         if shown[i] == w then table.remove(shown, i) end
     end
+    if w.onCloseWidget then w:onCloseWidget() end
 end
 UIManager.nextTick = function(_self, run) run() end
+UIManager.setDirty = function() end
 -- the window as its caller fills it, without the widgets it would lay out
 Panels.Window.new = function(cls, o) return setmetatable(o, { __index = cls }) end
 local function top() return shown[#shown] end
+
+-- main.lua's own two lists of the actions a bypass can run
+local Lists = {}
+do
+    local main = read("main.lua")
+    local function cut(name)
+        local s = assert(main:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
+        return main:sub(s, (assert(main:find("\nend\n", s, true))) + 4)
+    end
+    assert(load("local AskGPT, ActionService, UIManager, Notification, T, _ = ...\n"
+        .. cut("buildHighlightBypassActionMenu") .. cut("buildDictionaryBypassActionMenu"), "=main.lua (cut)"))(
+        Lists, ActionService, UIManager, require("ui/widget/notification"), require("ffi/util").template,
+        require("koassistant.core.gettext"))
+end
 
 -- A plugin whose methods are recorded: `calls` holds what was asked, in order.
 -- `answers` = what a method gives back
 local function plugin(o)
     o = o or {}
-    shown = {}
+    shown, koreader = {}, o.koreader or {}
     local store = { features = o.features or {} }
     for k, v in pairs(o.settings or {}) do store[k] = v end
     local p = { calls = {}, args = {} }
@@ -117,6 +144,8 @@ local function plugin(o)
             p.args[name] = { ... }
             if name == "getLanguageDisplay" then return (...) end
             if name == "_openBookDS" then return o.ds end
+            if Lists[name] then return Lists[name](p) end
+            if name:find("^build.*Menu$") or name == "quickLanguageItems" then return {} end
             return answers[name]
         end
     end }), store
@@ -149,6 +178,27 @@ local function button(pattern, w)
     error("no tile " .. pattern .. " among: " .. words(w), 2)
 end
 
+-- A list as AskGPT:showQuickSettingsPopup is handed it, the picked one marked; and a
+-- tap on one of its rows: it closes and says so, but for one that leads on
+local function listed(p)
+    local out = {}
+    for i, item in ipairs(p.args.showQuickSettingsPopup[2]) do
+        out[i] = (item.checked_func and item.checked_func() and "● " or "") .. item.text
+    end
+    return table.concat(out, " | ")
+end
+local function pick(p, text)
+    local items, on_close = p.args.showQuickSettingsPopup[2], p.args.showQuickSettingsPopup[4]
+    for _idx, item in ipairs(items) do
+        if item.text == text then
+            item.callback()
+            if not item.opens_dialog then on_close() end
+            return
+        end
+    end
+    error("no choice " .. text .. " among: " .. listed(p), 2)
+end
+
 local BOOK = "/books/a novel.epub"
 local QS = "quick_settings"
 local QA = "quick_actions"
@@ -168,10 +218,9 @@ end
 
 TestRunner:test("Quick Settings as shipped: its tiles and their order", function()
     TestRunner:assertEqual(kept(plugin(), QS),
-        "provider model behavior domain extended_thinking web_search book_tools quick_answer spoiler minimal_popup "
-        .. "h_bypass d_bypass language translation_language dictionary_language text_extraction chat_history "
-        .. "browse_notebooks browse_artifacts background_tasks book_groups library_actions general_chat "
-        .. "continue_last_chat manage_actions quick_actions more_settings")
+        "model extended_thinking behavior domain web_search book_tools quick_answer spoiler minimal_popup long_press "
+        .. "languages text_extraction line:1 general_chat continue_last_chat library_actions browse background_tasks "
+        .. "quick_actions more_settings")
 end)
 
 TestRunner:test("Quick Actions as shipped: the actions, then the other tiles", function()
@@ -182,19 +231,33 @@ TestRunner:test("Quick Actions as shipped: the actions, then the other tiles", f
         .. "book_chats notebook view_caches background_tasks book_group book_overview book_settings ai_quick_settings")
 end)
 
+-- Every tile of our own there is, on a panel as shipped or not: { { id, tile }, ... }
+local function everyTile(p)
+    local out, seen = {}, {}
+    local function add(id)
+        if not seen[id] and not PanelStore.isLine(id) then out[#out + 1] = { id = id, tile = PanelTiles.get(p, id) } end
+        seen[id] = true
+    end
+    for _idx, id in ipairs({ QS, QA }) do
+        for _j, tile_id in ipairs(PanelStore.shipped(id)) do add(tile_id) end
+    end
+    for _idx, kind in ipairs({ "setting", "page", "panel" }) do
+        for _j, tile in ipairs(PanelTiles.groups(p, kind)[1].tiles) do add(tile.id) end
+    end
+    return out
+end
+
 TestRunner:test("every tile a panel ships with is there, and every one has its name and its tap", function()
     local p = plugin()
     local missing, seen = {}, 0
-    for _idx, id in ipairs({ QS, QA }) do
-        for _j, tile_id in ipairs(PanelStore.shipped(id)) do
-            seen = seen + 1
-            local tile = PanelTiles.get(p, tile_id)
-            if not (tile and tile.id == tile_id and type(tile.name) == "string" and type(tile.tap) == "function") then
-                missing[#missing + 1] = tile_id
-            end
+    for _idx, one in ipairs(everyTile(p)) do
+        seen = seen + 1
+        local tile = one.tile
+        if not (tile and tile.id == one.id and type(tile.name) == "string" and type(tile.tap) == "function") then
+            missing[#missing + 1] = one.id
         end
     end
-    TestRunner:assertTrue(seen >= 45, "tiles walked: " .. seen)
+    TestRunner:assertTrue(seen >= 50, "tiles walked: " .. seen)
     TestRunner:assertEqual(table.concat(missing, ", "), "", "ids without a whole tile")
     TestRunner:assertTrue(PanelTiles.get(p, "no_such_tile") == nil, "an id nobody knows")
     TestRunner:assertTrue(PanelTiles.get(p, "action:no_such_action") == nil, "an action that is gone")
@@ -209,17 +272,17 @@ TestRunner:test("Quick Settings with no book open: the tiles that need one are l
     TestRunner:assertEqual(top().title, "Quick Settings")
     TestRunner:assertTrue(words():find("Quick Actions", 1, true) == nil, words())
     TestRunner:assertTrue(words():find("Background tasks", 1, true) == nil, "nothing runs behind the page: " .. words())
-    TestRunner:assertEqual(#buttons(), 25)
+    TestRunner:assertEqual(#buttons(), 17)
     -- with one
     Panels.show(plugin{ book = BOOK }, QS)
-    TestRunner:assertEqual(#buttons(), 26)
-    TestRunner:assertTrue(words():find("Quick Actions...", 1, true) ~= nil, words())
+    TestRunner:assertEqual(#buttons(), 18)
+    TestRunner:assertTrue(words():find("Quick Actions…", 1, true) ~= nil, words())
 end)
 
 TestRunner:test("Quick Actions with no book open: the tiles that need none; and what a panel says that shows nothing", function()
     Panels.show(plugin(), QA)
     TestRunner:assertEqual(top().title, "Quick Actions")
-    TestRunner:assertEqual(words(), "Continue Last Chat | General Chat/Action | Quick Settings")
+    TestRunner:assertEqual(words(), "Continue Last Chat | General Chat/Action | Quick Settings…")
     -- (its sign beside an action's name is the web's)
     local p = plugin{ features = arranged(QA, { "action:recap", "action:general:news_update", "notebook" }) }
     Panels.show(p, QA)
@@ -261,17 +324,33 @@ TestRunner:test("Quick Actions: what comes and goes shows only while there is so
 end)
 
 TestRunner:test("the words on a tile: name and value, a sign before them, and the three that need no name beside theirs", function()
-    Panels.show(plugin{ features = { selected_behavior = "claude_style_full" } }, QS)
+    -- (the ones that Quick Settings shipped with before, and that can stand on any panel)
+    local function shows(features, answers)
+        features.panels = arranged(QS, { "provider", "model", "behavior", "domain", "h_bypass", "d_bypass", "language",
+            "translation_language", "dictionary_language", "web_search" }).panels
+        Panels.show(plugin{ features = features, answers = answers }, QS)
+    end
+    shows({ selected_behavior = "claude_style_full" })
     TestRunner:assertTrue(words():find("^Provider: Anthropic | Model: claude%-sonnet%-5%-6 | Behavior: ") ~= nil, words())
     TestRunner:assertTrue(words():find("| Domain: None |", 1, true) ~= nil, words())
     TestRunner:assertTrue(words():find("| H.Bypass: Off | D.Bypass: Off |", 1, true) ~= nil, words())
     TestRunner:assertTrue(words():find("| Language: English | Translate: English ↵ | Dictionary: English ↵T |", 1, true) ~= nil, words())
-    Panels.show(plugin{ features = { enable_emoji_panel_icons = true } }, QS)
+    shows({ enable_emoji_panel_icons = true })
     TestRunner:assertTrue(words():find("^\u{1F517} Anthropic | \u{1F916} claude%-sonnet%-5%-6 | \u{1F3AD} ") ~= nil, words())
     TestRunner:assertTrue(words():find("\u{1F310} Web Search: Off", 1, true) ~= nil, words())
+    -- (a language that is stored and not in use is not named: SystemPrompts.translationFollowsPrimary)
+    shows({ translation_language = "French", translation_use_primary = true })
+    TestRunner:assertTrue(words():find("| Translate: English ↵ | Dictionary: English ↵T |", 1, true) ~= nil, words())
+    shows({ translation_language = "French", translation_use_primary = false, dictionary_language = "__FOLLOW_PRIMARY__" })
+    TestRunner:assertTrue(words():find("| Translate: French | Dictionary: English ↵ |", 1, true) ~= nil, words())
     -- a bypass that is on while KOReader's own setting stops it
-    Panels.show(plugin{ features = { highlight_bypass_enabled = true }, answers = { _longPressBlocks = true } }, QS)
+    shows({ highlight_bypass_enabled = true }, { _longPressBlocks = true })
     TestRunner:assertTrue(words():find("| H.Bypass: On (not running) |", 1, true) ~= nil, words())
+    -- the three that lead to a window of their own say so, or say the value most ask about
+    -- (no language set, and none known from KOReader's: the AI is told English)
+    Panels.show(plugin{ answers = { getEffectivePrimaryLanguage = false } }, QS)
+    TestRunner:assertTrue(words():find("| Long Press on Text | Languages: English | Privacy & Data |", 1, true) ~= nil
+        and words():find("| Browse… |", 1, true) ~= nil, words())
 end)
 
 -- The rows of a panel, "==" for a line
@@ -303,14 +382,15 @@ end)
 TestRunner:test("two to a row; at the left, a last one alone stands in the middle", function()
     Panels.show(plugin(), QS)
     local rows = top().buttons
-    TestRunner:assertEqual(#rows, 13)
+    TestRunner:assertEqual(#rows, 10)
     TestRunner:assertEqual(#rows[1], 2)
     TestRunner:assertEqual(rows[1][1].align, "left", "Quick Settings is at the left as shipped")
-    TestRunner:assertEqual(#rows[13], 1)
-    TestRunner:assertEqual(rows[13][1].align, "center")
+    TestRunner:assertEqual(#rows[7], 0, "a line between what is set and what is opened")
+    TestRunner:assertEqual(#rows[10], 1)
+    TestRunner:assertEqual(rows[10][1].align, "center")
     Panels.show(plugin{ features = { panels = { { id = QS, left = false } } } }, QS)
     TestRunner:assertTrue(top().buttons[1][1].align == nil)
-    TestRunner:assertTrue(top().buttons[13][1].align == nil)
+    TestRunner:assertTrue(top().buttons[10][1].align == nil)
     Panels.show(plugin{ book = BOOK }, QA)
     TestRunner:assertTrue(top().buttons[1][1].align == nil, "Quick Actions is not")
     Panels.show(plugin{ book = BOOK, features = { panels = { { id = QA, left = true } } } }, QA)
@@ -342,7 +422,7 @@ TestRunner:test("a switch: a tap turns it over for all books and the panel shows
 end)
 
 TestRunner:test("a bypass: turned on it is put to work, and what stops it is said before the panel is back", function()
-    local p, store = plugin()
+    local p, store = plugin{ features = arranged(QS, { "h_bypass", "d_bypass" }) }
     Panels.show(p, QS)
     button("^H%.Bypass: Off").callback()
     TestRunner:assertEqual(store.features.highlight_bypass_enabled, true)
@@ -372,8 +452,26 @@ TestRunner:test("a tile that opens something closes the panel first, and is hand
     TestRunner:assertEqual(#shown, 0)
 end)
 
+TestRunner:test("Model: its list begins with the provider, whose list leads back to that one's models", function()
+    local answers = { getProviderDisplayName = "Anthropic" }
+    local p = plugin{ answers = answers }
+    Panels.show(p, QS)
+    button("^Model: ").callback()
+    TestRunner:assertEqual(listed(p), "Provider: Anthropic ▾")
+    pick(p, "Provider: Anthropic ▾")
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Provider")
+    TestRunner:assertEqual(called(p, "buildProviderMenu"), 1)
+    -- (another one was picked)
+    p.getProviderDisplayName = function() return "OpenAI" end
+    p.args.showQuickSettingsPopup[4]()
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1] .. ": " .. listed(p), "Model: Provider: OpenAI ▾")
+    TestRunner:assertEqual(#shown, 0, "one list at a time")
+    p.args.showQuickSettingsPopup[4]()
+    TestRunner:assertEqual(top().title, "Quick Settings", "and from there back to the panel")
+end)
+
 TestRunner:test("Chat History is every book's in Quick Settings and the open book's in Quick Actions", function()
-    local p = plugin{ book = BOOK }
+    local p = plugin{ book = BOOK, features = arranged(QS, { "chat_history" }) }
     Panels.show(p, QS)
     button("^Chat History$").callback()
     TestRunner:assertEqual(p.args.showChatHistory[1].all_books, true)
@@ -404,34 +502,32 @@ TestRunner:test("every tile has a long press: its name, one sentence, its page w
     local seen, sentences = 0, {}
     for _idx, open_book in ipairs({ false, BOOK }) do
         local p = plugin{ book = open_book or nil, answers = { _inBookGroup = true, featurePanelRows = false } }
-        for _j, panel in ipairs({ QS, QA }) do
-            for _k, id in ipairs(PanelStore.shipped(panel)) do
-                local tile = PanelTiles.get(p, id)
-                if not tile.hold and (open_book or tile.needs ~= "book") then
-                    shown = {}
-                    PanelTiles.hold(tile, { plugin = p, ui = open_book and p.ui or nil, features = p.settings.data.features,
-                        close = function() end, reopen = function() end, redraw = function() end })
-                    local w = top()
-                    TestRunner:assertTrue(w ~= nil and #shown == 1, id .. ": one window")
-                    TestRunner:assertEqual(w.title, (tile.title or tile.name) .. "\n" .. tile.about, id)
-                    local about = tile.about
-                    TestRunner:assertTrue(#about >= 20 and #about <= 110 and about:find("%.$") ~= nil, id .. ": one short sentence (" .. about .. ")")
-                    TestRunner:assertTrue(about:find("\226\128\148", 1, true) == nil, id .. ": no em dash")
-                    sentences[about] = sentences[about] or id
-                    TestRunner:assertEqual(sentences[about], id, "a sentence of its own")
-                    local rows = rowsOf(w)
-                    local page = tile.panel or tile.settings
-                    local foot = "Move %+ Remove from Panel / " .. ((page or tile.page) and "All Settings… %+ Close$" or "Close$")
-                    TestRunner:assertTrue(rows:find("^" .. foot) ~= nil or rows:find(" / == / " .. foot) ~= nil, id .. ": " .. rows)
-                    if page then TestRunner:assertTrue(settingsPage(page) ~= nil, id .. ": no page " .. page) end
-                    TestRunner:assertTrue(#w.buttons <= 13, id .. ": short (" .. #w.buttons .. ")")
-                    seen = seen + 1
-                end
+        for _j, one in ipairs(everyTile(p)) do
+            local id, tile = one.id, one.tile
+            if not tile.hold and (open_book or tile.needs ~= "book") then
+                shown = {}
+                PanelTiles.hold(tile, { plugin = p, ui = open_book and p.ui or nil, features = p.settings.data.features,
+                    close = function() end, reopen = function() end, redraw = function() end })
+                local w = top()
+                TestRunner:assertTrue(w ~= nil and #shown == 1, id .. ": one window")
+                TestRunner:assertEqual(w.title, (tile.title or tile.name) .. "\n" .. tile.about, id)
+                local about = tile.about
+                TestRunner:assertTrue(#about >= 20 and #about <= 110 and about:find("%.$") ~= nil, id .. ": one short sentence (" .. about .. ")")
+                TestRunner:assertTrue(about:find("\226\128\148", 1, true) == nil, id .. ": no em dash")
+                sentences[about] = sentences[about] or id
+                TestRunner:assertEqual(sentences[about], id, "a sentence of its own")
+                local rows = rowsOf(w)
+                local page = tile.panel or tile.settings
+                local foot = "Move %+ Remove from Panel / " .. ((page or tile.page) and "All Settings… %+ Close$" or "Close$")
+                TestRunner:assertTrue(rows:find("^" .. foot) ~= nil or rows:find(" / == / " .. foot) ~= nil, id .. ": " .. rows)
+                if page then TestRunner:assertTrue(settingsPage(page) ~= nil, id .. ": no page " .. page) end
+                TestRunner:assertTrue(#w.buttons <= 13, id .. ": short (" .. #w.buttons .. ")")
+                seen = seen + 1
             end
         end
     end
     ActionCache.getAvailableArtifactsWithPinned = kept
-    TestRunner:assertTrue(seen >= 60, "windows looked at: " .. seen)
+    TestRunner:assertTrue(seen >= 65, "windows looked at: " .. seen)
 end)
 
 TestRunner:test("a long press stands over the panel, which shows the new value once it is closed", function()
@@ -494,7 +590,7 @@ TestRunner:test("a long press on Reasoning: how much for every model, and this o
 end)
 
 TestRunner:test("a long press on a bypass: on or off, and the action it runs", function()
-    local p, store = plugin()
+    local p, store = plugin{ features = arranged(QS, { "d_bypass" }) }
     Panels.show(p, QS)
     hold("^D%.Bypass: ")
     TestRunner:assertEqual(top().title:match("^[^\n]+"), "Dictionary Bypass", "its whole name")
@@ -555,7 +651,8 @@ TestRunner:test("with a book open: its own value beside the one for all, and its
 end)
 
 TestRunner:test("the pages: a long press leads to the parts of what a tap opens whole", function()
-    local p = plugin{ book = BOOK }
+    local pages = { "chat_history", "browse_notebooks", "browse_artifacts", "continue_last_chat", "more_settings" }
+    local p = plugin{ book = BOOK, features = arranged(QS, pages) }
     local function open(tile, row)
         Panels.show(p, QS)
         hold(tile)
@@ -568,21 +665,256 @@ TestRunner:test("the pages: a long press leads to the parts of what a tap opens 
     TestRunner:assertEqual(p.args.showChatHistoryForFile[1], "__GENERAL_CHATS__")
     open("^Chat History$", "^Starred Chats$")
     TestRunner:assertEqual(p.args.showChatHistory[1].starred, true)
-    open("^Browse Notebooks$", "^This Book's Notebook$")
+    open("^Notebooks$", "^This Book's Notebook$")
     TestRunner:assertEqual(called(p, "onKOAssistantNotebook"), 1)
-    open("^Browse Artifacts$", "^Generated Images$")
+    open("^Artifacts$", "^Generated Images$")
     TestRunner:assertEqual(called(p, "showImageBrowser"), 1)
     open("^Continue Last Chat$", "^Last Saved Chat$")
     TestRunner:assertEqual(called(p, "onKOAssistantContinueLast"), 1)
     open("^More Settings", "^Search Settings…$")
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "search_settings")
     -- no book open: nothing of a book's
-    Panels.show(plugin(), QS)
+    Panels.show(plugin{ features = arranged(QS, pages) }, QS)
     hold("^Chat History$")
     TestRunner:assertEqual(rowsOf(), "General Chats / Starred Chats" .. BARE)
     button("^Close$").callback()
-    hold("^Browse Artifacts$")
+    hold("^Artifacts$")
     TestRunner:assertEqual(rowsOf(), "Generated Images" .. BARE)
+end)
+
+-- ── A tile with a window of its own: the three that stand for several ───────
+
+-- How the window that a tap opens ends
+local TAP_FOOT = " / == / All Settings… + Close"
+
+TestRunner:test("Long Press on Text: a tap shows what a word, a passage and a scanned page do, and its long press the same", function()
+    local p = plugin()
+    Panels.show(p, QS)
+    local panel = top()
+    button("^Long Press on Text$").callback()
+    TestRunner:assertEqual(#shown, 2, "over the panel")
+    TestRunner:assertEqual(top().title, "Long Press on Text\nWhat a long press on a word or a passage does.")
+    local ROWS = "A Word: KOReader's dictionary window ▾ / A Passage: The highlight menu ▾ / A Scanned Page: Off ▾"
+        .. " / Short Selections as a Word: Off ▾"
+    TestRunner:assertEqual(rowsOf(), ROWS .. TAP_FOOT)
+    button("^Close$").callback()
+    TestRunner:assertTrue(top() == panel, "a look draws nothing again")
+    hold("^Long Press on Text$")
+    TestRunner:assertEqual(rowsOf(), ROWS .. FOOT)
+    button("^All Settings…$").callback()
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "highlight_settings")
+    TestRunner:assertEqual(#shown, 0)
+end)
+
+TestRunner:test("A Word: KOReader's dictionary, the small popup, or an action at once, which turns the bypass on", function()
+    local p, store = plugin()
+    Panels.show(p, QS)
+    button("^Long Press on Text$").callback()
+    button("^A Word: ").callback()
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Long Press on a Word")
+    TestRunner:assertEqual(#shown, 1, "the list stands in the window's place")
+    local list = listed(p)
+    TestRunner:assertTrue(list:find("● KOReader's dictionary window | The dictionary in a small popup | One of these at once, with no menu: | ", 1, true) == 1, list)
+    TestRunner:assertTrue(select(2, list:gsub("● ", "")) == 1, "one is picked: " .. list)
+    TestRunner:assertTrue(p.args.showQuickSettingsPopup[2][3].callback == nil, "the line between them is no choice")
+    pick(p, "The dictionary in a small popup")
+    TestRunner:assertEqual(store.features.dictionary_in_popup, true)
+    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 0, "no bypass was turned over")
+    TestRunner:assertTrue(rowsOf():find("^A Word: The dictionary in a small popup ▾ / ") ~= nil, rowsOf())
+    -- an action: by the bypass, whose own words nobody has to know
+    button("^A Word: ").callback()
+    pick(p, "Explain")
+    TestRunner:assertEqual(store.features.dictionary_bypass_action, "explain")
+    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, true)
+    TestRunner:assertEqual(store.features.dictionary_in_popup, true, "a word that still goes to a dictionary goes where it went")
+    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 1)
+    TestRunner:assertEqual(p.args.warnIfLongPressBlocks[1], "dictionary", "what keeps it from running is said")
+    TestRunner:assertEqual(#shown, 1, "before the window is back")
+    p.args.warnIfLongPressBlocks[2]()
+    TestRunner:assertTrue(rowsOf():find("^A Word: Explain ▾ / ") ~= nil, rowsOf())
+    -- another action: nothing is turned over
+    button("^A Word: ").callback()
+    TestRunner:assertTrue(listed(p):find("● Explain |", 1, true) ~= nil and listed(p):find("● KOReader", 1, true) == nil, listed(p))
+    pick(p, "ELI5")
+    p.args.warnIfLongPressBlocks[2]()
+    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 1)
+    -- and back
+    button("^A Word: ").callback()
+    pick(p, "KOReader's dictionary window")
+    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, false)
+    TestRunner:assertEqual(store.features.dictionary_in_popup, false)
+    TestRunner:assertEqual(called(p, "syncDictionaryBypass"), 2)
+    TestRunner:assertEqual(called(p, "warnIfLongPressBlocks"), 2, "nothing to say about KOReader's own")
+    TestRunner:assertTrue(rowsOf():find("^A Word: KOReader's dictionary window ▾ / ") ~= nil, rowsOf())
+    button("^Close$").callback()
+    TestRunner:assertEqual(#shown, 1, "the panel, drawn again")
+    -- where KOReader treats a held word like a passage, that is what the row says
+    p = plugin{ koreader = { highlight_action_on_single_word = true } }
+    Panels.show(p, QS)
+    button("^Long Press on Text$").callback()
+    TestRunner:assertTrue(rowsOf():find("^A Word: Like a passage, as set in KOReader ▾ / ") ~= nil, rowsOf())
+    button("^A Word: ").callback()
+    TestRunner:assertTrue(listed(p):find("● Like a passage, as set in KOReader | One of these at once, with no menu: | ", 1, true) == 1, listed(p))
+    -- (but for a word that Short Selections as a Word sends to the dictionary)
+    p = plugin{ koreader = { highlight_action_on_single_word = true }, features = { short_selection_words = 3, dictionary_in_popup = true } }
+    Panels.show(p, QS)
+    button("^Long Press on Text$").callback()
+    TestRunner:assertTrue(rowsOf():find("^A Word: The dictionary in a small popup ▾ / .* / Short Selections as a Word: Up to 3 words ▾ / ") ~= nil, rowsOf())
+end)
+
+TestRunner:test("A Passage: what KOReader does with it, by the name of its own menu, or an action at once", function()
+    local p, store = plugin()
+    Panels.show(p, QS)
+    button("^Long Press on Text$").callback()
+    button("^A Passage: ").callback()
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Long Press on a Passage")
+    TestRunner:assertTrue(listed(p):find("● The highlight menu | One of these at once, with no menu: | ", 1, true) == 1, listed(p))
+    pick(p, "Translate")
+    TestRunner:assertEqual(store.features.highlight_bypass_action, "translate")
+    TestRunner:assertEqual(store.features.highlight_bypass_enabled, true)
+    TestRunner:assertEqual(called(p, "syncHighlightBypass"), 1)
+    TestRunner:assertEqual(p.args.warnIfLongPressBlocks[1], "highlight")
+    p.args.warnIfLongPressBlocks[2]()
+    TestRunner:assertTrue(rowsOf():find(" / A Passage: Translate ▾ / ") ~= nil, rowsOf())
+    button("^A Passage: ").callback()
+    pick(p, "The highlight menu")
+    TestRunner:assertEqual(store.features.highlight_bypass_enabled, false)
+    TestRunner:assertEqual(called(p, "syncHighlightBypass"), 2)
+    -- another choice of KOReader's
+    Panels.show(plugin{ koreader = { default_highlight_action = "select" } }, QS)
+    button("^Long Press on Text$").callback()
+    TestRunner:assertTrue(rowsOf():find(" / A Passage: Select and highlight ▾ / ") ~= nil, rowsOf())
+    -- the one that stops every long press: said beside each value
+    Panels.show(plugin{ koreader = { default_highlight_action = "nothing" }, answers = { _longPressBlocks = true },
+        features = { dictionary_bypass_enabled = true, dictionary_bypass_action = "explain" } }, QS)
+    button("^Long Press on Text$").callback()
+    TestRunner:assertTrue(rowsOf():find("^A Word: Explain %(not running%) ▾ / A Passage: Do nothing %(not running%) ▾ / A Scanned Page: Off ▾ / ") ~= nil,
+        rowsOf())
+end)
+
+TestRunner:test("A Scanned Page: Select from Page on a long press, this book's own where the open one has pages", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local kept_picker, asked = BookSettings.showPageHoldPicker, nil
+    BookSettings.showPageHoldPicker = function(o) asked = o end
+    local p, store = plugin{ book = BOOK }
+    Panels.show(p, QS)
+    button("^Long Press on Text$").callback()
+    button("^A Scanned Page: Off ▾$").callback()
+    TestRunner:assertTrue(asked.plugin == p and asked.ui == nil, "an EPUB has no scanned pages: for all books alone")
+    store.features.page_hold = require("koassistant.ui.page_hold").CHOICES[2].value
+    asked.on_close()
+    TestRunner:assertTrue(rowsOf():find(" / A Scanned Page: " .. require("koassistant.ui.page_hold").CHOICES[2].label .. " ▾ / ", 1, true) ~= nil,
+        rowsOf())
+    -- a PDF
+    p = plugin{ book = "/books/a scan.pdf" }
+    p.ui.document.info = { has_pages = true }
+    p.ui.paging = {}
+    Panels.show(p, QS)
+    button("^Long Press on Text$").callback()
+    button("^A Scanned Page: ").callback()
+    BookSettings.showPageHoldPicker = kept_picker
+    TestRunner:assertTrue(asked.ui == p.ui, "this book beside all books")
+end)
+
+TestRunner:test("Languages: one tile for the three, each with its list; the settings of two of them one tap away", function()
+    local p, store = plugin()
+    Panels.show(p, QS)
+    button("^Languages: English$").callback()
+    TestRunner:assertEqual(top().title, "Languages\nThe languages the AI writes in.")
+    TestRunner:assertEqual(rowsOf(), "Answers: English ▾ / Translations: English ▾ / Dictionary: English ▾"
+        .. " / == / Translate Settings… + Dictionary Settings… / All Settings… + Close")
+    for _idx, one in ipairs({ { "^Answers: ", "Primary Language", "quickLanguageItems" },
+        { "^Translations: ", "Translation Language", "buildTranslationLanguageMenu" },
+        { "^Dictionary: ", "Dictionary Language", "buildDictionaryLanguageMenu" } }) do
+        button(one[1]).callback()
+        TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], one[2])
+        TestRunner:assertEqual(called(p, one[3]), 1, one[3])
+        TestRunner:assertEqual(#shown, 1, "in the window's place")
+        -- (what a pick in the second one does; the dictionary follows it)
+        if one[2] == "Translation Language" then
+            store.features.translation_language, store.features.translation_use_primary = "Dutch", false
+        end
+        p.args.showQuickSettingsPopup[4]()
+        TestRunner:assertEqual(#shown, 2, "and back")
+    end
+    TestRunner:assertTrue(rowsOf():find("^Answers: English ▾ / Translations: Dutch ▾ / Dictionary: Dutch ▾ / ") ~= nil, rowsOf())
+    button("^Dictionary Settings…$").callback()
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "dictionary_settings")
+    TestRunner:assertEqual(#shown, 0, "a whole page takes the place of both")
+    p.args.onKOAssistantSettings[2]()
+    TestRunner:assertEqual(top().title, "Quick Settings")
+    button("^Languages: ").callback()
+    button("^Translate Settings…$").callback()
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "translate_settings")
+    -- with a book open its own languages are there too; a long press has them, and the tile's place
+    p = plugin{ book = BOOK, ds = { readSetting = function(_self, key)
+        if key == require("koassistant.books.book_settings").KEY_RESPONSE_LANG then return "French" end
+    end } }
+    Panels.show(p, QS)
+    hold("^Languages: French %(book%)$")
+    TestRunner:assertEqual(rowsOf(), "Answers: French (book) ▾ / Translations: English ▾ / Dictionary: English ▾ / This Book's Languages…" .. FOOT)
+end)
+
+TestRunner:test("Browse…: the lists of what is saved, each by its own tile's name, sign and tap", function()
+    local p = plugin{ features = { enable_emoji_panel_icons = true } }
+    Panels.show(p, QS)
+    button("Browse…$").callback()
+    TestRunner:assertEqual(top().title, "Browse")
+    TestRunner:assertEqual(rowsOf(), "\u{1F4DC} Chat History / \u{1F4D3} Notebooks / \u{1F4E6} Artifacts"
+        .. " / \u{1F5BC}\u{FE0F} Generated Images / \u{1F5C2}\u{FE0F} Groups / == / Close")
+    button("^Close$").callback()
+    for _idx, one in ipairs({ { "Chat History$", "showChatHistory" }, { "Notebooks$", "onKOAssistantBrowseNotebooks" },
+        { "Artifacts$", "onKOAssistantBrowseArtifacts" }, { "Generated Images$", "showImageBrowser" },
+        { "Groups$", "showBookGroupsManager" } }) do
+        Panels.show(p, QS)
+        button("Browse…$").callback()
+        button(one[1]).callback()
+        TestRunner:assertEqual(called(p, one[2]), 1, one[2])
+        TestRunner:assertEqual(#shown, 0, one[1] .. " takes the place of both")
+    end
+    TestRunner:assertEqual(p.args.showChatHistory[1].all_books, true)
+    -- the long press explains it
+    Panels.show(p, QS)
+    hold("Browse…$")
+    TestRunner:assertEqual(top().title, "Browse\nLists of what you have saved.")
+    TestRunner:assertEqual(rowsOf(), "Move + Remove from Panel / Close")
+end)
+
+TestRunner:test("a gesture for one of the three: its window with no panel under it, and what was changed is said", function()
+    local p, store = plugin()
+    PanelTiles.run(p, "languages")
+    TestRunner:assertEqual(#shown, 1)
+    button("^Answers: ").callback()
+    store.features.primary_language = "Dutch"
+    p.getEffectivePrimaryLanguage = function() return "Dutch" end
+    p.args.showQuickSettingsPopup[4]()
+    TestRunner:assertTrue(rowsOf():find("^Answers: Dutch ▾") ~= nil, rowsOf())
+    button("^Close$").callback()
+    TestRunner:assertEqual(#shown, 1)
+    TestRunner:assertEqual(top().text, "Languages: Dutch")
+end)
+
+-- ── A panel under a window that came by itself ──────────────────────────────
+
+TestRunner:test("the panel under the Setup Wizard: drawn again when that is over, and never two of them", function()
+    local p, store = plugin{ book = BOOK }
+    local closed = 0
+    Panels.show(p, QA, function() closed = closed + 1 end)
+    local first = top()
+    TestRunner:assertTrue(words():find("\u{1F4D3} Notebook", 1, true) == nil, words())
+    store.features.enable_emoji_panel_icons = true
+    Panels.refresh()
+    TestRunner:assertTrue(top() ~= first and #shown == 1, "drawn again, once")
+    TestRunner:assertTrue(words():find("\u{1F4D3} Notebook", 1, true) ~= nil, words())
+    TestRunner:assertEqual(closed, 0, "the reader has not closed it")
+    -- the setup's last window can open Quick Settings over it
+    Panels.show(p, QS)
+    TestRunner:assertEqual(#shown, 1, "in its place")
+    TestRunner:assertEqual(top().title, "Quick Settings")
+    top():onClose()
+    TestRunner:assertEqual(#shown, 0)
+    Panels.refresh()
+    TestRunner:assertEqual(#shown, 0, "none open: none comes")
 end)
 
 TestRunner:test("an action: a tap runs it, a long press opens its own window with that panel's place", function()
@@ -686,10 +1018,10 @@ TestRunner:test("a switch of the Settings menu as a tile: its name and value, a 
     local p, store = plugin{ features = arranged(QA, { "setting:show_debug_in_chat", "ai_quick_settings" }) }
     Panels.show(p, QA)
     local name = require("koassistant.ui.settings_schema"):getItemById("show_debug_in_chat").text
-    TestRunner:assertEqual(words(), name .. ": Off | Quick Settings", "the menu's own name")
+    TestRunner:assertEqual(words(), name .. ": Off | Quick Settings…", "the menu's own name")
     button(": Off$").callback()
     TestRunner:assertEqual(store.features.show_debug_in_chat, true)
-    TestRunner:assertEqual(words(), name .. ": On | Quick Settings", "drawn again in place")
+    TestRunner:assertEqual(words(), name .. ": On | Quick Settings…", "drawn again in place")
     TestRunner:assertEqual(#shown, 1)
     hold(": On$")
     TestRunner:assertEqual(rowsOf(), "● On + ○ Off" .. FOOT)
@@ -805,9 +1137,11 @@ TestRunner:test("main.lua's two names are doors to the one way", function()
     TestRunner:assertTrue(main:find('require("koassistant.ui.panels").show(self, "quick_actions")', 1, true) ~= nil)
 end)
 
-UIManager.show, UIManager.close, UIManager.nextTick, Panels.Window.new = real.show, real.close, real.tick, real.new
+UIManager.show, UIManager.close, UIManager.nextTick, UIManager.setDirty = real.show, real.close, real.tick, real.dirty
+Panels.Window.new = real.new
 ActionCache.getAvailableArtifactsWithPinned = real.results
 Device.isTouchDevice = kept_touch
+_G.G_reader_settings = kept_reader_settings
 for name in pairs(package.loaded) do
     if type(name) == "string" and name:find("^koassistant%.") and not loaded_before[name] then package.loaded[name] = nil end
 end

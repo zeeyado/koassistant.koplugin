@@ -661,12 +661,17 @@ local function addPairs(rows, items)
     return require("koassistant.ui.question_window").addPairs(rows, items)
 end
 
+-- A panel can stand under the setup, which comes up with the first thing of ours that is
+-- opened: it shows what has been set by now (its icons, the provider, the language)
+local function refreshPanel() require("koassistant.ui.panels").refresh() end
+
 -- A chain stands on a page of its own (runChain): it goes when the chain ends
 -- (or went at a tap that reached it)
 local function leave(ctx)
     local UIManager = require("ui/uimanager")
     if ctx.page and UIManager:isWidgetShown(ctx.page) then UIManager:close(ctx.page) end
     ctx.page = nil
+    refreshPanel()
 end
 
 -- The way past a question, one word in every window: on to the next one, or
@@ -1444,34 +1449,27 @@ function SetupWizard.stepDictionary(plugin, ctx, next_step)
     if not ctx.force and SetupWizard.probe(plugin, "dictionary") then
         return next_step()
     end
-    local features = feats(plugin)
-    local now = features.dictionary_bypass_enabled == true and "ai"
-        or features.dictionary_in_popup == true and "popup" or "window"
-    -- The popup's switch is left alone by "ai": it decides about the words that
-    -- still go to KOReader's dictionary.
+    local LongPress = require("koassistant.core.long_press")
+    local now = LongPress.wordPlace(feats(plugin))
     local function pick(place)
         local f = feats(plugin)
-        local ai = place == "ai"
-        local switched = (f.dictionary_bypass_enabled == true) ~= ai
-        f.dictionary_bypass_enabled = ai
-        if not ai then f.dictionary_in_popup = place == "popup" end
-        f._dictionary_popup_decided = true
+        local switched = LongPress.setWordPlace(f, place)
         saveFeats(plugin, f)
         plugin:updateConfigFromSettings()
         logger.dbg("KOAssistant wizard: a long-pressed word goes to", place)
         if switched then plugin:syncDictionaryBypass() end
         -- (KOReader's own Long-press action can keep the answer from coming)
-        if ai then return plugin:warnIfLongPressBlocks("dictionary", next_step) end
+        if place == "ai" then return plugin:warnIfLongPressBlocks("dictionary", next_step) end
         next_step()
     end
-    local function choice(text, place)
-        return { { text = text, on = now == place, run = function() pick(place) end } }
+    local function choice(place)
+        return { { text = LongPress.WORD_PLACES[place], on = now == place, run = function() pick(place) end } }
     end
     local text = { _("What should it bring up?") }
-    local rows = { choice(_("KOReader's dictionary window"), "window") }
+    local rows = { choice("window") }
     if (SetupWizard.dictionariesInUse(plugin) or 0) >= 1 then
         table.insert(text, _("KOReader's dictionary sends nothing to an AI."))
-        table.insert(rows, choice(_("The dictionary in a small popup"), "popup"))
+        table.insert(rows, choice("popup"))
     else
         table.insert(text, _("No dictionary is in use in KOReader yet: its Search menu adds one (Settings, then Dictionary settings)."))
     end
@@ -1480,7 +1478,7 @@ function SetupWizard.stepDictionary(plugin, ctx, next_step)
         table.insert(text, SetupWizard.sendsSentence(plugin)
             and T(_("An AI answer (%1) explains the word as it is used there. Each word is one request, with its sentence."), name)
             or T(_("An AI answer (%1) explains the word. Each word is one request."), name))
-        table.insert(rows, choice(_("An AI answer"), "ai"))
+        table.insert(rows, choice("ai"))
     else
         table.insert(text, _("For an AI answer, connect an AI provider first."))
     end
@@ -1550,7 +1548,7 @@ function SetupWizard.stepGestures(plugin, ctx, next_step)
         end
         ask(ctx, {
             title = _("Open it with a gesture"),
-            text = _("KOAssistant has two panels: Quick Actions while you read, Quick Settings in the file browser. Tap one to pick its gesture; one that is in use can be replaced."),
+            text = _("KOAssistant comes with two panels: Quick Actions while you read, Quick Settings in the file browser. Tap one to pick its gesture; one that is in use can be replaced."),
             rows = rows,
             outside = next_step,
         })
@@ -1742,7 +1740,7 @@ function SetupWizard.resumePending(plugin)
     if f._wizard_font_pending_confirm and SetupWizard.readFontState() == "installed" then
         logger.dbg("KOAssistant wizard: the look at the icons after the font's restart")
         UIManager:nextTick(function()
-            SetupWizard.stepIcons(plugin, { force = true, single = true }, function() end)
+            SetupWizard.stepIcons(plugin, { force = true, single = true }, refreshPanel)
         end)
         return true
     end
@@ -1766,7 +1764,10 @@ function SetupWizard.showTopicMenu(plugin)
                 text = topicLabel(step.key) .. ": " .. state,
                 align = "left",
                 run = function()
-                    step.fn(plugin, { force = true, single = true }, function() SetupWizard.showTopicMenu(plugin) end)
+                    step.fn(plugin, { force = true, single = true }, function()
+                        refreshPanel()
+                        SetupWizard.showTopicMenu(plugin)
+                    end)
                 end,
             } }
         end

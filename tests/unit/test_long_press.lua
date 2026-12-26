@@ -304,6 +304,32 @@ TestRunner:test("the plan: which switch takes a touch, and when KOReader must be
     TestRunner:assertEqual(plan.lift, false, "nothing of ours on: KOReader's action")
 end)
 
+-- The Setup Wizard and the panels' Long Press on Text ask the same question
+TestRunner:test("what a held word brings up: read and set in one place", function()
+    local function now(features) return LongPress.wordPlace(features) end
+    TestRunner:assertEqual(now({}), "window", "as shipped")
+    TestRunner:assertEqual(now({ dictionary_in_popup = true }), "popup")
+    TestRunner:assertEqual(now({ dictionary_in_popup = true, dictionary_bypass_enabled = true }), "ai", "the bypass is asked first")
+    local features = {}
+    for _idx, step in ipairs({ { "popup", false }, { "ai", true }, { "ai", false }, { "window", true }, { "window", false }, { "popup", false } }) do
+        TestRunner:assertEqual(LongPress.setWordPlace(features, step[1]), step[2], step[1] .. ": the bypass was turned over")
+        TestRunner:assertEqual(now(features), step[1])
+        TestRunner:assertEqual(features._dictionary_popup_decided, true, "the wizard has nothing left to ask")
+        TestRunner:assertTrue(type(LongPress.WORD_PLACES[step[1]]) == "string", "with its words")
+    end
+    features = { dictionary_in_popup = true }
+    LongPress.setWordPlace(features, "ai")
+    TestRunner:assertEqual(features.dictionary_in_popup, true, "a word that still goes to a dictionary goes where it went")
+    -- KOReader's own setting that makes a held word a passage; a word by our count stays one
+    local function passage(data, on) return LongPress.wordIsPassage(LongPress.read(settings(data)), LongPress.switches(on)) end
+    TestRunner:assertEqual(passage({}, {}), false)
+    TestRunner:assertEqual(passage({ highlight_action_on_single_word = true }, {}), true)
+    TestRunner:assertEqual(passage({ highlight_action_on_single_word = true }, { short_selection_words = 3 }), false)
+    -- its Long-press actions by the names of its own menu
+    TestRunner:assertEqual(LongPress.actionLabel("select"), LongPress.ACTION_NAMES.select)
+    TestRunner:assertEqual(LongPress.actionLabel("one_of_a_later_koreader"), "one_of_a_later_koreader")
+end)
+
 TestRunner:test("Do nothing is the one setting no switch takes over, and the only one that is said", function()
     local cases = 0
     for _i, action in ipairs(ACTIONS) do

@@ -86,4 +86,30 @@ S.note("quick actions:", table.concat(S.texts(), " | "))
 S.wiki("quick-actions-panel.png")
 S.closeAll()
 
+-- A panel of the reader's own over the same page, opened by a corner of its own,
+-- and the page with all three
+do
+    local PanelStore = require("koassistant.ui.panel_store")
+    local id
+    PanelStore.change(S.plugin.settings, function(f)
+        id = PanelStore.create(f, "Evening Reading")
+        PanelStore.setTiles(f, id, { "model", "spoiler", "web_search", "minimal_popup", PanelStore.newLine(f, id),
+            PanelStore.actionId("recap"), PanelStore.actionId("xray"), "translate_page", "new_book_chat",
+            "book_overview", "notebook" })
+        PanelStore.setLeft(f, id, true)
+    end)
+    local gestures = require("koassistant.ui.gesture_picker").access(S.plugin)
+    gestures.gesture_reader.tap_left_bottom_corner = { [require("koassistant.ui.gesture_targets").forPanel(S.plugin, id).id] = true }
+    S.plugin:onKOAssistantPanel(id)
+    S.settle()
+    S.note("a panel of one's own:", table.concat(S.texts(), " | "))
+    S.wiki("own-panel.png")
+    S.closeAll()
+    S.plugin:showPanels()
+    S.settle()
+    S.note("all panels:", table.concat(S.texts(), " | "))
+    S.wiki("all-panels.png")
+    S.closeAll()
+end
+
 S.finish()

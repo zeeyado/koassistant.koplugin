@@ -8,7 +8,7 @@ By default every chat is saved, except dictionary lookups and translations ([Dic
 
 ## Chat History
 
-**Settings → Chat History**: with a book open that has saved chats, it opens that book's chats, and the bottom-left up-arrow leads to the full list; the Chat History tile in Quick Settings always opens the full list. Its ☰ menu goes to the notebooks, the artifacts and your [generated images](Image-Generation#the-gallery), [searches](#searching-your-chats) and [filters](#filtering-your-chats) your chats, groups the chats by domain (**View by Domain**) or by tag (**View by Tag**), and holds **Delete all chats** and **Quick Settings**.
+**Settings → Chat History**: with a book open that has saved chats, it opens that book's chats, and the bottom-left up-arrow leads to the full list; **Browse… → Chat History** on the Quick Settings panel always opens the full list. Its ☰ menu goes to the notebooks, the artifacts and your [generated images](Image-Generation#the-gallery), [searches](#searching-your-chats) and [filters](#filtering-your-chats) your chats, groups the chats by domain (**View by Domain**) or by tag (**View by Tag**), and holds **Delete all chats** and **Quick Settings**.
 
 The document view lists, in order: a **Starred** folder with every starred chat across all documents (shown when any chat is starred), General AI Chats, Library Chats (comparisons and analyses across several books), then the books, the one with the newest chat first. With emoji menu icons on, entries carry a type prefix (💬 general, 📚 library, 📖 book); a starred chat carries a ★ in its list either way. Tap a document for its chat list; hold it for Open Book (books only), Delete All Chats, Cancel.
 

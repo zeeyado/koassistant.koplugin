@@ -2,7 +2,8 @@
 The window of a long press on a button that stands for a setting, a page or a
 feature (B501, B1077): one shape for all of them. A panel's tile
 (koassistant/ui/panel_tiles.lua) and a Settings screen's short panel
-(koassistant/ui/quick_panel.lua) are drawn by it.
+(koassistant/ui/quick_panel.lua) are drawn by it, and the window that a tap on
+some of those tiles opens.
 
 From top to bottom:
 
@@ -53,8 +54,8 @@ end
 --             and its values, the first rows
 --   rows      function(win)|nil -> a list of button rows, built anew at every
 --             drawing; an empty one ({}) is a double line
---   place     function(win)|nil -> a row of buttons about where the button
---             itself stands, right above the foot
+--   place     function(win)|nil -> a row of buttons right above the foot: about
+--             where the button itself stands, or where else to go from here
 --   gesture   table|nil: its target (koassistant/ui/gesture_targets.lua), where
 --             a gesture can do what a tap on it does: the foot's Gesture…
 --   settings  string|nil: the id of its page in the Settings menu, which the

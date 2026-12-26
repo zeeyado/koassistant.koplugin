@@ -443,7 +443,7 @@ local SettingsSchema = {
                             text = _("Emoji Panel Icons"),
                             path = "features.enable_emoji_panel_icons",
                             default = false,
-                            help_text = _("Show emoji icons on the tiles of your panels, Quick Settings and Quick Actions among them (🔗 Provider, 🎭 Behavior, 📜 Chat History, etc.). Needs the emoji font (the Emoji Font row above installs it)."),
+                            help_text = _("Show emoji icons on the tiles of your panels, Quick Settings and Quick Actions among them (🤖 Model, 🎭 Behavior, 🌍 Languages, etc.). Needs the emoji font (the Emoji Font row above installs it)."),
                         },
                         {
                             id = "enable_data_access_indicators",
@@ -1664,7 +1664,7 @@ local SettingsSchema = {
             id = "ai_language_settings",
             type = "submenu",
             text = _("AI Language Settings"),
-            -- 🌍 as on Quick Settings' Language button; 🌐 is the web-search glyph
+            -- 🌍 as on the panels' Languages tile; 🌐 is the web-search glyph
             -- (action indicators, Web chip) and must not double as language
             emoji = "🌍",
             items = {

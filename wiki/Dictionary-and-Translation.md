@@ -120,7 +120,7 @@ Any highlight action, built-in or custom, can be the bypass action. Quick Define
 
 > **Tip:** set the bypass action to **Look up in X-Ray**. A tapped word the X-Ray knows then opens its entry (or a list of entries when it matches only part of their names), and any other word, like every word in a book without an X-Ray, falls through to KOReader's normal dictionary.
 
-- **Quick switching:** assign **KOAssistant: Toggle Dictionary Bypass** to a gesture ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gesture-toggles)); a brief notification confirms the new state. The Quick Settings panel has the same switch as its **D.Bypass** tile; hold the tile to pick the bypass action.
+- **Quick switching:** assign **KOAssistant: Toggle Dictionary Bypass** to a gesture ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gesture-toggles)); a brief notification confirms the new state. On the Quick Settings panel, **Long Press on Text → A Word** turns it on and picks its action in one tap ([Long Press on Text](Setup-Gestures-and-Panels#long-press-on-text)). The switch alone can be a tile too, **D.Bypass** ([Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel)); hold it to pick the action.
 - **Where the answer appears:** short bypass answers land in the [Minimal Popup](Chat-Windows#minimal-popup), next to the word or in a panel at the foot of the screen by its Popup Style (Quick Define is one of its actions by default: **Settings → Minimal Popup → Actions Using Minimal Popup**). Longer answers under When it fits, and lookups started from the buttons of KOReader's own dictionary window, open the compact dictionary window. Deep Analysis uses the full-size dictionary window ([Dictionary windows](#dictionary-windows)).
 - **Words inside windows:** a single word you select inside a KOAssistant window (chat, artifact, X-Ray browser, quiz), or inside KOReader's own viewers with Enhance text selection on, goes through the bypass too, and a short answer comes in the Minimal Popup beside the word, in that window. Such a lookup gets the sentence the word stands in from that window's text ([Context mode](#context-mode)); **Ctx** is grayed out only where the window holds no text around the word.
 - **Whatever KOReader's long-press settings say:** with the bypass on, a single selected word runs the bypass action, also when you turned KOReader's **Dictionary on single word selection** off (which otherwise treats a single word like any other selection). Turn the bypass off and KOReader does its own thing with the word again; nothing of KOReader's is changed. The one exception is KOReader's long-press action **Do nothing**, under which no long-press starts anything: see [Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear).
@@ -219,7 +219,7 @@ Translations are not auto-saved by default: like dictionary lookups, they are me
 - **For Anki:** the translations and definitions you saved in a book can be written as a file Anki imports, one card per highlight: the book's Book Hub, its ☰ menu, **Export saved answers for Anki** ([Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)).
 - **Original text:** **Original Text** decides whether the text you translated shows above the translation: **Hide Long** (the default; hidden when longer than **Long Text Threshold**, 280 characters by default), **Always Hide**, **Never Hide**, or **Follow Global**, which uses the quote settings of **Settings → Display Settings → Highlights** ([Chat Windows](Chat-Windows#quotes)). **Hide for Full Page Translate** (on) always hides it for Translate Page, whatever the other rows say. **Show Original** in the window changes it for one translation.
 
-**What you change most, at hand:** hold the **Translate** tile of the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) for a short panel (who translates, the language, Take Over KOReader's Translate, the text around the selection, saving translations as notes), and the **Dictionary** tile for the dictionary's (the language, the bypass and its action, short selections, KOReader's dictionary in the Minimal Popup, the context, saving answers as notes). **All Settings…** in either opens the full screen. Each panel also opens from the [Minimal Popup](Chat-Windows#minimal-popup) that shows a translation or a definition ([KOReader's dictionary there](#koreaders-dictionary-in-the-minimal-popup) too): long-press its **+** (or tap its menu sign) and tap **Translate Settings…** or **Dictionary Settings…**.
+**What you change most, at hand:** the **Languages** tile of the [Quick Settings panel](Setup-Gestures-and-Panels#quick-settings) has the translation and the dictionary language, and opens Translate Settings and Dictionary Settings. Two more tiles are there to [add to a panel](Setup-Gestures-and-Panels#arranging-a-panel), **Translate** and **Dictionary**; hold one for a short panel. Translate's has who translates, the language, Take Over KOReader's Translate, the text around the selection and saving translations as notes; Dictionary's has the language, the bypass and its action, short selections, KOReader's dictionary in the Minimal Popup, the context and saving answers as notes. **All Settings…** in either opens the full screen. Each short panel also opens from the [Minimal Popup](Chat-Windows#minimal-popup) that shows a translation or a definition ([KOReader's dictionary there](#koreaders-dictionary-in-the-minimal-popup) too): long-press its **+** (or tap its menu sign) and tap **Translate Settings…** or **Dictionary Settings…**.
 
 ### Translate with Google instead of AI
 
@@ -283,7 +283,7 @@ What stays KOReader's:
 
 ## Language indicators
 
-The dictionary and translation languages can follow other settings. On the [Quick Settings](Setup-Gestures-and-Panels#quick-settings) panel, their tiles show return symbols when they do (tap a tile to change the language):
+The dictionary and translation languages can follow other settings. Their own tiles, **Translate** and **Dictionary**, which you can [add to a panel](Setup-Gestures-and-Panels#arranging-a-panel), show return symbols when they do (tap a tile to change the language):
 
 - `↵` = following your primary language (for example "Translate: English ↵")
 - `↵T` = following your translation language (for example "Dictionary: English ↵T")
@@ -418,7 +418,7 @@ Translations work the same way with **Settings → Translate Settings → Disabl
 
 ## Related
 
-- [Setup, Gestures and Panels](Setup-Gestures-and-Panels): the highlight bypass, the bypass gestures and the Quick Settings tiles.
+- [Setup, Gestures and Panels](Setup-Gestures-and-Panels): Long Press on Text, the highlight bypass, the bypass gestures and the tiles of the panels.
 - [Languages](Languages): your languages, the dictionary and translation targets, and per-book languages.
 - [Chat Windows](Chat-Windows): the full chat window behind → Chat, the Minimal Popup, and selecting text inside windows.
 - [Using X-Ray](Using-X-Ray): marks, entity cards and Look up in X-Ray.

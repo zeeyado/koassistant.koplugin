@@ -277,7 +277,9 @@ function PanelEditor.sort(plugin, id, on_close)
             local ids, have = {}, {}
             for _idx, list in ipairs({ PanelStore.shipped(id), known }) do
                 for _j, tile_id in ipairs(list) do
-                    if not have[tile_id] and not gone(kept[tile_id] or tile_id) then
+                    -- (a line it ships with is no tile to be put back: Add a Tile… has lines)
+                    local ours = kept[tile_id] or not PanelStore.isLine(tile_id)
+                    if not have[tile_id] and ours and not gone(kept[tile_id] or tile_id) then
                         have[tile_id] = true
                         ids[#ids + 1] = tile_id
                     end

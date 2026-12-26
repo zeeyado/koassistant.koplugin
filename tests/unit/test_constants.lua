@@ -527,7 +527,7 @@ function TestConstants:runAll()
             { "browse_notebooks", "browse_notebooks", "notebook" },
             { "browse_artifacts", "browse_artifacts", "view_caches" },
             { "book_groups", "book_groups", "book_group" },
-            { "ai_language_settings", "language" },
+            { "ai_language_settings", "languages", "language" },
             { "translate_settings", "translation_language" },
             { "dictionary_settings", "dictionary_language" },
             { "minimal_popup_settings", "minimal_popup" },

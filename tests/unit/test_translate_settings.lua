@@ -282,6 +282,7 @@ local chunk = table.concat({
     "local UIManager, Notification, T, _, getLanguageDisplay = ...",
     "local AskGPT = {}",
     cut("buildTranslationLanguageMenu"),
+    cut("buildDictionaryLanguageMenu"),
     "return AskGPT",
 }, "\n")
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(
@@ -326,6 +327,44 @@ TestRunner:test("a pick in the list is the whole change: the language, then back
     TestRunner:assertEqual(store.features.translation_use_primary, true)
     TestRunner:assertEqual(ticked(items), "Follow Primary (English)")
     TestRunner:assertEqual(SystemPrompts.translationFollowsPrimary(store.features), true)
+end)
+
+-- "Custom..." closes the list it is picked from and opens a box to type in: what the list
+-- was opened from (a menu, the panels' Languages) is told however the box is left
+TestRunner:test("Custom...: a typed language is stored, and every way out of its box leads back", function()
+    local kept_box, typed = package.loaded["ui/widget/inputdialog"], nil
+    package.loaded["ui/widget/inputdialog"] = { new = function(_self, o)
+        o.getInputText = function() return typed end
+        o.onShowKeyboard = function() end
+        return o
+    end }
+    local ok, err = pcall(function()
+        for name, key in pairs({ buildTranslationLanguageMenu = "translation_language", buildDictionaryLanguageMenu = "dictionary_language" }) do
+            local p, store = plugin({}, { [name] = AskGPT[name], updateConfigFromSettings = function() end })
+            local items, back = p[name](p), 0
+            local custom = items[#items]
+            TestRunner:assertTrue(custom.text == "Custom..." and custom.opens_dialog and custom.keep_menu_open, name)
+            -- @param way "close" (Cancel, Back) or the text of a button
+            local function leave(way, text)
+                typed = text
+                custom.callback({ updateItems = function() back = back + 1 end })
+                for _idx, b in ipairs(shown[#shown].buttons[1]) do
+                    if b.id == way or b.text == way then b.callback() end
+                end
+            end
+            leave("close", "Frisian")
+            TestRunner:assertEqual(store.features[key], nil, name .. ": nothing is stored")
+            TestRunner:assertEqual(back, 1, name .. ": Cancel leads back")
+            leave("Save", "")
+            TestRunner:assertEqual(store.features[key], nil)
+            TestRunner:assertEqual(back, 2)
+            leave("Save", "Frisian")
+            TestRunner:assertEqual(store.features[key], "Frisian")
+            TestRunner:assertEqual(back, 3)
+        end
+    end)
+    package.loaded["ui/widget/inputdialog"] = kept_box
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("nobody but the rule compares the stored switch", function()

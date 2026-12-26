@@ -42,6 +42,11 @@ local function without(list, ...)
     end
     return out
 end
+-- What Quick Settings shipped with until v0.27
+local BEFORE = { "provider", "model", "behavior", "domain", "extended_thinking", "web_search", "book_tools", "quick_answer",
+    "spoiler", "minimal_popup", "h_bypass", "d_bypass", "language", "translation_language", "dictionary_language",
+    "text_extraction", "chat_history", "browse_notebooks", "browse_artifacts", "background_tasks", "book_groups",
+    "library_actions", "general_chat", "continue_last_chat", "manage_actions", "quick_actions", "more_settings" }
 -- A panel the reader arranged with today's version
 local function arranged(...) return { panels = { { id = QS, tiles = { ... }, seen = PanelStore.shipped(QS) } } } end
 
@@ -105,16 +110,32 @@ end)
 TestRunner:test("a shipped tile the reader's list has never seen stands beside the one it ships next to", function()
     local shipped = PanelStore.shipped(QS)
     local function with(list, ...) return tiles({ panels = { { id = QS, tiles = list, seen = without(shipped, ...) } } }, QS) end
-    TestRunner:assertEqual(with({ "model", "provider", "more_settings" }, "web_search"), "model web_search provider more_settings",
+    TestRunner:assertEqual(with({ "domain", "model", "more_settings" }, "web_search"), "domain web_search model more_settings",
         "after the nearest before it that is there")
-    TestRunner:assertEqual(with({ "more_settings", "model" }, "provider"), "more_settings provider model", "none before it: before the nearest after")
+    TestRunner:assertEqual(with({ "more_settings", "domain" }, "model"), "more_settings model domain", "none before it: before the nearest after")
     TestRunner:assertEqual(with({ "action:recap" }, "web_search"), "action:recap web_search", "none at all: last")
     TestRunner:assertEqual(with({ "model" }, "web_search", "book_tools"), "model web_search book_tools", "two of them in their order")
     TestRunner:assertEqual(with({ "model", "web_search" }, "web_search"), "model web_search", "one that is there is not there twice")
     -- one the reader took off is known, and stays off
     TestRunner:assertEqual(with({ "model" }), "model")
     -- a list with no record of what it knew is a list of today's names
-    TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = { "model" } } } }, QS):find("^provider model behavior ") ~= nil, true)
+    local now = tiles({ panels = { { id = QS, tiles = { "model" } } } }, QS)
+    TestRunner:assertTrue(now:find("^model extended_thinking behavior ") ~= nil, now)
+    TestRunner:assertTrue(now:find("line:", 1, true) == nil, "a line is no tile that comes with an update: " .. now)
+end)
+
+TestRunner:test("Quick Settings arranged while it shipped with more tiles: it stays as it is, without the three that now stand for several", function()
+    local mine = { "web_search", "model", "translation_language", "action:recap" }
+    TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = mine, seen = BEFORE } } }, QS), line(mine))
+    -- all of them taken off, and still nothing in their place
+    TestRunner:assertEqual(tiles({ panels = { { id = QS, tiles = { "model" }, seen = BEFORE } } }, QS), "model")
+    -- put back as it ships, it has today's
+    local features = { panels = { { id = QS, tiles = mine, seen = BEFORE } } }
+    PanelStore.reset(features, QS)
+    TestRunner:assertEqual(tiles(features, QS), line(PanelStore.shipped(QS)))
+    for _idx, id in ipairs({ "long_press", "languages", "browse" }) do
+        TestRunner:assertTrue(PanelStore.holds(features, QS, id), id)
+    end
 end)
 
 -- ── Changing ────────────────────────────────────────────────────────────────
@@ -302,7 +323,7 @@ TestRunner:test("a reader who arranged nothing has nothing arranged after the mo
     TestRunner:assertEqual(next(moved({})), nil)
     -- a list that was only looked at was stored whole, in the shipped order
     local features = moved({
-        qs_items_order = PanelStore.shipped(QS),
+        qs_items_order = without(BEFORE),
         quick_actions_list = { "xray", "recap", "book_info", "summarize_full_document", "main_points", "analyze_highlights",
             "extract_insights", "key_arguments", "discussion_questions", "quiz", "suggest_from_library" },
         qa_utilities_order = { "translate_page", "select_from_page", "new_book_chat", "continue_last_chat", "general_chat",
@@ -311,6 +332,7 @@ TestRunner:test("a reader who arranged nothing has nothing arranged after the mo
         features = { qs_left_align = true, qa_left_align = false, qs_show_model = true },
     })
     TestRunner:assertEqual(features.panels, nil, "so the panels of a later version reach them")
+    TestRunner:assertEqual(tiles(features, QS), line(PanelStore.shipped(QS)), "today's shorter Quick Settings is the first one")
 end)
 
 TestRunner:test("Quick Settings: the reader's order, without what they had hidden; what is missing in it comes beside its neighbour", function()
@@ -320,7 +342,7 @@ TestRunner:test("Quick Settings: the reader's order, without what they had hidde
     })
     local now = tiles(features, QS)
     TestRunner:assertTrue(now:find("^web_search book_tools quick_answer spoiler .* model behavior domain extended_thinking$") ~= nil, now)
-    TestRunner:assertEqual(#PanelStore.tiles(features, QS), #PanelStore.shipped(QS) - 2)
+    TestRunner:assertEqual(#PanelStore.tiles(features, QS), #BEFORE - 2, "the tiles they knew, no fewer and no others")
     TestRunner:assertTrue(not PanelStore.holds(features, QS, "provider") and not PanelStore.holds(features, QS, "chat_history"), now)
     TestRunner:assertEqual(PanelStore.isLeft(features, QS), false)
     TestRunner:assertEqual(PanelStore.isArranged(features, QA), false, "the other panel was as shipped")
@@ -344,7 +366,7 @@ TestRunner:test("Quick Actions: the actions, then the rest, each in the reader's
     -- a book's own chats were hidden under the name both panels had for theirs
     features = moved({ features = { qa_show_chat_history = false } })
     TestRunner:assertEqual(PanelStore.holds(features, QA, "book_chats"), false)
-    TestRunner:assertEqual(PanelStore.holds(features, QS, "chat_history"), true)
+    TestRunner:assertEqual(PanelStore.isArranged(features, QS), false, "every book's, on the other panel, were not")
 end)
 
 TestRunner:test("the old lists stay in the file, unread", function()

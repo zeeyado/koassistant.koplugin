@@ -44,7 +44,7 @@ Four settings work together:
 
 Following the primary means your global Primary Language: neither a book's AI response language nor Answer in the Book's Language changes the translation or dictionary language, so an English book is not translated "into English". A book's own Translation language and Dictionary language set those per book ([Per book](#per-book)).
 
-The Translate and Dictionary buttons of Quick Settings show the symbols: `↵` after a language means it follows the primary language, `↵T` that the dictionary follows the translation language. Two example setups:
+The **Languages** tile of [Quick Settings](Setup-Gestures-and-Panels#quick-settings) has the three languages in one window. The tiles **Translate** and **Dictionary**, which you can [add to a panel](Setup-Gestures-and-Panels#arranging-a-panel), also show what they follow: `↵` after a language means it follows the primary language, `↵T` that the dictionary follows the translation language. Two example setups:
 
 - Your Languages English and Spanish, primary English, additional Latin, translation `↵`, dictionary `↵T`: the AI knows you understand English and Spanish, answers in English, translates into English, defines words in English, and Latin is available in the pickers for scholarly texts.
 - Your Languages English, primary English, additional Spanish and Latin, translation Spanish, dictionary `↵T`: the AI answers in English, translates into Spanish, defines words in Spanish (useful while reading Spanish), and Latin is there for translation when needed.

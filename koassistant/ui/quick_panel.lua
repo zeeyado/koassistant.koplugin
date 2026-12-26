@@ -150,11 +150,14 @@ local function standIn(redraw)
         { __index = function() return function() end end })
 end
 
--- A row's list of choices, titled with the row's name without its value; a
--- list of boxes to tick stays open until it is closed. `anchor` = the button
--- it hangs from (nil: the middle of the screen)
-local function openList(plugin, item, menu_item, on_done, anchor)
-    local items = QuickPanel.popupItems(menu_item.sub_item_table or menu_item.sub_item_table_func())
+--- A list of the Settings menu's in the quick list popup; one of boxes to tick
+--- stays open until it is closed.
+-- @param items as a builder of the menu's makes them (AskGPT:build…Menu)
+-- @param on_done function|nil runs at every exit of the list, and once a choice
+--   that leads on (a box to type in, the full list of models) made its pick
+-- @param anchor function|nil the button it hangs from (nil: the middle of the screen)
+function QuickPanel.list(plugin, title, items, on_done, anchor)
+    items = QuickPanel.popupItems(items)
     local ticks = false
     for _idx, it in ipairs(items) do
         if it.checked_func and not it.radio then ticks = true end
@@ -165,9 +168,14 @@ local function openList(plugin, item, menu_item, on_done, anchor)
             it.callback = function() lead_on(standIn(on_done)) end
         end
     end
+    plugin:showQuickSettingsPopup(title, items, not ticks, on_done, anchor)
+end
+
+-- A row's list of choices, titled with the row's name without its value
+local function openList(plugin, item, menu_item, on_done, anchor)
     local label = labelOf(menu_item)
-    plugin:showQuickSettingsPopup(item.text or label:match("^(.-): ") or label,
-        items, not ticks, on_done, anchor)
+    QuickPanel.list(plugin, item.text or label:match("^(.-): ") or label,
+        menu_item.sub_item_table or menu_item.sub_item_table_func(), on_done, anchor)
 end
 
 --- One Settings row by its id, for a menu elsewhere (QuickPanel.buttons)

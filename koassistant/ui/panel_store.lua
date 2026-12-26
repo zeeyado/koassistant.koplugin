@@ -80,7 +80,24 @@ function PanelStore.idOf(entry) return type(entry) == "table" and entry.id or en
 
 -- ── What a panel ships with ─────────────────────────────────────────────────
 
+-- What is changed while reading has a tile; what is set once, and the lists of
+-- what was saved, share one
 local QUICK_SETTINGS = {
+    "model", "extended_thinking",
+    "behavior", "domain",
+    "web_search", "book_tools",
+    "quick_answer", "spoiler",
+    "minimal_popup", "long_press",
+    "languages", "text_extraction",
+    "line:1",
+    "general_chat", "continue_last_chat",
+    "library_actions", "browse",
+    "background_tasks",
+    "quick_actions", "more_settings",
+}
+
+-- Until v0.27 (`adoptOldLists`): never changed again
+local QUICK_SETTINGS_BEFORE = {
     "provider", "model", "behavior", "domain",
     "extended_thinking", "web_search",
     "book_tools", "quick_answer", "spoiler",
@@ -94,6 +111,10 @@ local QUICK_SETTINGS = {
     "manage_actions", "quick_actions",
     "more_settings",
 }
+
+-- A shipped tile that took the place of others, with one of those: it is nothing
+-- new to a list that was arranged while those came with the panel
+local IN_PLACE_OF = { long_press = "h_bypass", languages = "language", browse = "chat_history" }
 
 -- (after the actions)
 local QUICK_ACTIONS = {
@@ -167,7 +188,7 @@ end
 -- it, else at the end
 local function withNew(entries, shipped, known)
     for i, tile_id in ipairs(shipped) do
-        if not known[tile_id] and not PanelStore.isLine(tile_id) then
+        if not (known[tile_id] or known[IN_PLACE_OF[tile_id]] or PanelStore.isLine(tile_id)) then
             local at
             for j = i - 1, 1, -1 do
                 local before = placeOf(entries, shipped[j])
@@ -420,14 +441,16 @@ end
 --- Quick Settings one, and each tile but an action a switch of its own that hid
 --- it. Their one move into the panels' lists: what a reader has on a panel stays
 --- on it, in its order, and what they had taken off stays off. A panel that is as
---- it shipped then stays unarranged. The old keys are left as they are, unread
---- (whoever goes back a version finds them). Main.lua's initSettings runs it once.
+--- it shipped then stays unarranged, so it shows what it ships with now. The old
+--- keys are left as they are, unread (whoever goes back a version finds them).
+--- Main.lua's initSettings runs it once.
 -- @param settings the plugin's settings (some of the lists are keys of their own there)
 -- @param features the stored features
 function PanelStore.adoptOldLists(settings, features)
     -- what a list held, then what is missing in it, without what was taken off
-    local function adopt(id, stored, off)
-        local shipped, have, entries = PanelStore.shipped(id), {}, {}
+    -- @param shipped the tiles the panel came with then
+    local function adopt(id, shipped, stored, off)
+        local have, entries = {}, {}
         local ships = setOf(shipped)
         for _idx, tile_id in ipairs(stored) do
             -- (a tile of before that is none any more is dropped; an action may be the reader's own)
@@ -449,10 +472,10 @@ function PanelStore.adoptOldLists(settings, features)
 
     -- Quick Settings
     local off = {}
-    for _idx, tile_id in ipairs(QUICK_SETTINGS) do
+    for _idx, tile_id in ipairs(QUICK_SETTINGS_BEFORE) do
         if features["qs_show_" .. tile_id] == false then off[tile_id] = true end
     end
-    adopt("quick_settings", listAt("qs_items_order") or QUICK_SETTINGS, off)
+    adopt("quick_settings", QUICK_SETTINGS_BEFORE, listAt("qs_items_order") or QUICK_SETTINGS_BEFORE, off)
     if features.qs_left_align == false then PanelStore.setLeft(features, "quick_settings", false) end
 
     -- Quick Actions: the actions, then the rest. What this panel called
@@ -477,7 +500,7 @@ function PanelStore.adoptOldLists(settings, features)
         if features["qa_show_" .. old] == false then off[tile_id] = true end
     end
     for _idx, old in ipairs(listAt("qa_utilities_order") or QUICK_ACTIONS) do stored[#stored + 1] = names[old] or old end
-    adopt("quick_actions", stored, off)
+    adopt("quick_actions", PanelStore.shipped("quick_actions"), stored, off)
     if features.qa_left_align == true then PanelStore.setLeft(features, "quick_actions", true) end
 end
 

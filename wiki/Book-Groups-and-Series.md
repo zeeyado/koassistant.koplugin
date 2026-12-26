@@ -43,7 +43,7 @@ What a book has already carried stays for as long as any of its groups would giv
 
 ## Creating a group
 
-Open the Groups list from Settings → Groups. Its create rows sit at the bottom of the list and in its ☰ menu:
+Open the Groups list from Settings → Groups, or from **Browse…** on the Quick Settings panel. Its create rows sit at the bottom of the list and in its ☰ menu:
 
 - **New group…**: name it, then pick its kind.
 - **New group with this book…** (with a book open): the book's title is prefilled.

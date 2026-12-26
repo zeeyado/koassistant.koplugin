@@ -37,8 +37,8 @@ After the wizard, complete these steps for the best experience:
 - [ ] **Decide what you share:** your highlights, notes, notebook, book text, library scan and reading habits are on Ask by default, so you can simply answer when an action asks; **Settings → Privacy & Data** sets a kind to Allow or Never for all books. See [Privacy and Data](Privacy-and-Data).
 - [ ] **Set up gestures** (if you skipped the wizard). See [Gestures](#gestures).
 - [ ] **Explore the highlight menu:** 10 buttons are included by default: the model button, then Translate, Explain, Quick Explain, Summarize, Quick Define, Dictionary, Look up in X-Ray, Generate Image and Chat/Action. Look up in X-Ray shows only when the book has an X-Ray. Add more (Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint and others) in **Settings → Actions & Prompts → Manage Actions** (hold an action, then **In menus → Highlight menu**), or in **Settings → Menus & Buttons → Highlight Menu Actions**. See [Actions and Menus](Actions-and-Menus).
-- [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**Settings → Dictionary Settings → Bypass KOReader Dictionary**). See [Bypass Modes](#bypass-modes).
-- [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**Settings → Highlight Settings → Enable Highlight Bypass**).
+- [ ] **Try Dictionary Bypass** (the wizard's **An AI answer**): single-word selections go straight to the AI dictionary (**Quick Settings → Long Press on Text → A Word**). See [Bypass Modes](#bypass-modes).
+- [ ] **Try Highlight Bypass:** multi-word selections trigger an instant translation (**Quick Settings → Long Press on Text → A Passage**).
 - [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your primary one in **Settings → AI Language Settings**. See [Languages](Languages).
 - [ ] **Give what you use most a gesture:** any tile of a panel, an action or a setting (hold it, then **Gesture…**). See [Gestures for actions](#gestures-for-actions) and [A gesture for a tile](#a-gesture-for-a-tile).
 - [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **In menus → File browser**).
@@ -66,32 +66,30 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-settings-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/quick-settings-panel.png" width="360" alt="Quick Settings in the file browser"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-- **Provider and Model:** switch between AI providers and models.
+- **Model:** the model that answers you, by its name. The list it opens begins with **Provider: … ▾**, for the models of another provider.
+- **Reasoning:** set the reasoning stance (Minimal, Default or Maximum) or override the current model's reasoning. Reasoning is per model: the stance is a global preference each model honors as far as it can.
 - **Behavior and Domain:** change the communication style and the knowledge context (the Domain tile opens the Domain & Type picker, where you can also say [what the text is](Types-of-Text)).
-- **Reasoning:** set the reasoning stance (Minimal, Default or Maximum) or override the current model's reasoning. Reasoning is per model: the stance is a global preference each model honors as far as it can. Temperature is no longer a tile; it lives in **Settings → Advanced → Temperature**.
 - **Web Search:** turn AI web search on or off. This sets the global default; per-chat control is the input dialog's Web chip. Marked "N/A" when the active provider can't search.
 - **Text Search:** whether the AI can search the text you are reading and read what it needs (off by default). A tap changes the global default. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
 - **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
 - **Spoiler Protection:** turn it on or off globally.
 - **Minimal Popup:** turn the small popup beside your text on or off ([Minimal Popup](Chat-Windows#minimal-popup)).
-- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off. A bypass runs whatever KOReader's own long-press action is set to, so the tile is all you flip. Only under KOReader's **Do nothing** a tile reads **On (not running)**, and turning it on then shows a notice that offers to change that setting ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
-- **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. The **Language** list starts with the switch **Answer in the Book's Language** ([Languages](Languages#the-ais-languages)).
+- **Long Press on Text:** what a long press on a word and on a passage brings up, each changed in one tap ([Long Press on Text](#long-press-on-text)).
+- **Languages:** the language the AI answers in, the one it translates into and the one it explains words in, with the way to the open book's own languages, to Translate Settings and to Dictionary Settings. The list behind **Answers** starts with the switch **Answer in the Book's Language** ([Languages](Languages#the-ais-languages)).
 - **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). It opens on the open book's tab, or on the values for all books when no book is open. See [Privacy and Data](Privacy-and-Data#per-book-values).
-- **Chat History, Browse Notebooks and Browse Artifacts:** quick access to saved chats (all books), notebooks and cached artifacts.
-- **Groups:** the Groups list (every group's hub, settings and management).
-- **Library Chat/Action:** run library actions on books you select from your reading history.
 - **General Chat/Action:** start a context-free conversation or run a general action.
 - **Continue Last Chat:** resume your most recent conversation.
-- **Manage Actions:** edit and configure your actions.
-- **More Settings...:** open the full settings menu.
+- **Library Chat/Action:** run library actions on books you select from your reading history.
+- **Browse…:** the lists of what you have saved: **Chat History** (the chats of all books), **Notebooks**, **Artifacts**, **Generated Images** and **Groups**.
+- **More Settings…:** open the full settings menu.
 
-While a book is open there is one more tile: **Quick Actions...** switches to the Quick Actions panel.
+While a book is open there is one more tile: **Quick Actions…** switches to the Quick Actions panel.
 
 While something runs in the background or waits to be opened, a **Background tasks (N)** tile is there too, in the reader and in the file browser: it opens the list of those tasks ([Background tasks](Chat-Windows#background-tasks)).
 
-With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Language, Translate, Dictionary, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(Type: Paper)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
+With a book open, a tile shows that book's own setting when it has one, marked "(book)": Domain, Languages, Text Search, Quick Answer and Web Search (the Privacy & Data tile opens the book's screen instead of showing a value). The Spoiler Protection tile names what overrides the global setting for the book ("(book)", "(Type: Paper)" or "(book finished)"). A tap on an on/off tile still changes the global default; where this book goes by something else, a line then says that the tap changed your other books.
 
-The panel's gear icon adds tiles, sorts them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel).
+The panel's gear icon adds tiles, sorts them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel). What stands behind one of these tiles can have a tile of its own there too: **Provider**, **H.Bypass** and **D.Bypass** (the two [bypasses](#bypass-modes) as switches), **Language**, **Translate**, **Dictionary**, **Chat History**, **Notebooks**, **Artifacts**, **Generated Images** and **Groups**. **Manage Actions** can stand there as well.
 
 ### Quick Actions
 
@@ -135,7 +133,10 @@ Make a panel for what you need together: the switches you change in the evening,
 
 It works like the other two, in a book and in the file browser: the same gear, the same long press on every tile, and the tiles that need an open book are left out when there is none. Behind its gear are two more rows, **Rename…** and **Delete Panel…**. Deleting a panel frees its gestures; what its tiles change or open stays as it is.
 
-An update can bring new tiles to Quick Settings and Quick Actions, never to a panel you made. Your panels are part of a [backup](Backups-and-Updates).
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-panel.png" width="300" alt="A panel called Evening Reading over a page of a book: the model, Spoiler Protection, Web Search and Minimal Popup, then Recap, X-Ray, Translate Page, Book Chat/Action, Book Hub and Notebook"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/all-panels.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/all-panels.png" width="300" alt="The page Panels: New Panel…, then Quick Settings, Quick Actions and Evening Reading, each with its gesture and how many tiles it has"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
+An update can bring new tiles to Quick Settings and Quick Actions, never to a panel you made, and it takes no tile off a panel you have arranged. Your panels are part of a [backup](Backups-and-Updates).
 
 ### A long press on a tile
 
@@ -155,15 +156,17 @@ Where a book can have a value of its own, the window begins with **For this book
 | **Quick Answer** | For this book or for all: On or Off; **What It Turns Off…** |
 | **Spoiler Protection** | For this book or for all: On or Off |
 | **Minimal Popup** | When it is used (Off, When it fits, Always), its shape, its font size, the actions that use it |
+| **Long Press on Text** | What a long press brings up on a word, on a passage and on a scanned page; how many words still count as one word |
 | **H.Bypass, D.Bypass** | On or Off, and the action it runs |
+| **Languages** | The three languages, this book's own ones, and the ways to Translate Settings and Dictionary Settings |
 | **Language** | **Answer in the Book's Language**; this book's own languages |
 | **Translate** | Who translates (AI model or Google Translate), the language, this book's own languages, Take Over KOReader's Translate, the text around the selection, saving translations as notes |
 | **Dictionary** | The language, this book's own languages, the bypass and its action, short selections as a word, KOReader's dictionary in the Minimal Popup, the context, saving answers as notes |
 | **Privacy & Data** | The preset, and the providers you trust |
-| **Chat History** (Quick Settings) | **This Book's Chats**, **General Chats**, **Starred Chats** |
-| **Browse Notebooks, Browse Artifacts, Groups** | This book's own notebook, artifacts or group; **Generated Images**; **New Group…** |
+| **Chat History** (of all books) | **This Book's Chats**, **General Chats**, **Starred Chats** |
+| **Notebooks, Artifacts, Groups** | This book's own notebook, artifacts or group; **Generated Images**; **New Group…** |
 | **Continue Last Chat** | **Last Saved Chat**: the one saved last, in place of the one you had open last |
-| **More Settings...** | **Search Settings…** |
+| **More Settings…** | **Search Settings…** |
 | **Translate Page** | Who translates, and the language |
 | **Select from Page** | Whether a long-press on this book's page picks from it too, and which model gets what you pick ([its settings](Select-from-Page#its-settings)) |
 | **Group Hub** | **Group Settings…** |
@@ -303,6 +306,17 @@ Actions in KOReader's list show a `[gesture]` indicator in the Manage Actions li
 
 Bypass modes let you skip the menus and run an AI action at once.
 
+### Long Press on Text
+
+The **Long Press on Text** tile of [Quick Settings](#quick-settings) says what a long press on text does now, and changes it, in one window:
+
+- **A Word:** KOReader's dictionary window, [the dictionary in a small popup](Dictionary-and-Translation#koreaders-dictionary-in-the-minimal-popup) beside the word, or one of your actions at once.
+- **A Passage:** what KOReader does with selected text (its highlight menu, unless you chose something else there), or one of your actions at once.
+- **A Scanned Page:** whether a long press picks from the picture of a page that has no text ([Select from Page](Select-from-Page#a-long-press-on-the-page)).
+- **Short Selections as a Word:** up to how many selected words are still looked up like one.
+
+Picking an action turns that bypass on, with the action it runs; picking one of KOReader's own turns it off again. The window has no settings of its own: it shows the same ones as Dictionary Settings and Highlight Settings. A line that ends with **(not running)** means that KOReader's long-press action is set to **Do nothing**; a pick there offers to change it ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
+
 ### Highlight Bypass
 
 Skip the highlight menu when you select text. Useful when you always want the same action (for example translation).
@@ -311,9 +325,9 @@ Skip the highlight menu when you select text. Useful when you always want the sa
 2. Instead of the highlight menu, the AI action runs immediately.
 3. The response appears in the action's own view: translations land in the minimal popup next to your selection (a long one scrolls there, and a tap opens Translate View), and most other actions use the full chat viewer. See [Chat Windows](Chat-Windows).
 
-Turn it on in **Settings → Highlight Settings → Enable Highlight Bypass**.
+Turn it on with **Quick Settings → [Long Press on Text](#long-press-on-text) → A Passage**, or in **Settings → Highlight Settings → Enable Highlight Bypass**.
 
-It takes over whatever KOReader does with selected text: its highlight menu under the default long-press action (**Ask with popup dialog**), or the action you chose there, such as Highlight, Translate or Wikipedia (KOReader's gear menu → Taps and gestures → Long-press on text). KOReader's setting is not changed. Turn the bypass off and KOReader does its own thing again, so if you like KOReader to highlight on a long-press and only sometimes want translations, the bypass's tile or gesture is all you flip. Only under **Do nothing**, where no long-press starts a selection, the bypass cannot run: turning it on then shows a notice with one button that sets KOReader's action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
+It takes over whatever KOReader does with selected text: its highlight menu under the default long-press action (**Ask with popup dialog**), or the action you chose there, such as Highlight, Translate or Wikipedia (KOReader's gear menu → Taps and gestures → Long-press on text). KOReader's setting is not changed. Turn the bypass off and KOReader does its own thing again, so if you like KOReader to highlight on a long-press and only sometimes want translations, a gesture for the bypass is all you need ([Gesture Toggles](#gesture-toggles)), or its own tile, **H.Bypass**, on a panel. Only under **Do nothing**, where no long-press starts a selection, the bypass cannot run: turning it on then shows a notice with one button that sets KOReader's action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
 
 The bypass steps aside in four cases:
 
@@ -324,7 +338,7 @@ The bypass steps aside in four cases:
 
 ### Dictionary Bypass
 
-Selecting a word skips KOReader's dictionary popup and runs your chosen AI action instead. Turn it on in **Settings → Dictionary Settings → Bypass KOReader Dictionary**. It is documented with the rest of the dictionary features in [Dictionary and Translation](Dictionary-and-Translation).
+Selecting a word skips KOReader's dictionary popup and runs your chosen AI action instead. Turn it on with **Quick Settings → [Long Press on Text](#long-press-on-text) → A Word**, or in **Settings → Dictionary Settings → Bypass KOReader Dictionary**. It is documented with the rest of the dictionary features in [Dictionary and Translation](Dictionary-and-Translation).
 
 ### Choosing the Bypass Action
 

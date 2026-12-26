@@ -43,7 +43,7 @@ In a scanned book you may want this for every word you look up. Turn on **Select
 It is for PDF, DjVu and comics, and off until you turn it on. With the book open, hold **Select from Page** in Quick Actions and tap **On long-press**: the list has a tab for this book and one for all books (**Global**). The same choice is in other places too:
 
 - **For one book:** [Book Settings](Book-Settings-and-Book-Hub) → **Select from Page on long-press**. In a scanned book, the message that your selection holds no text turns it on too, with its button **Always do this in this book**.
-- **For all books:** **Settings → Highlight Settings → Select from Page → Select from Page on Long-Press**.
+- **For all books:** **Settings → Highlight Settings → Select from Page → Select from Page on Long-Press**, or **A Scanned Page** behind [Long Press on Text](Setup-Gestures-and-Panels#long-press-on-text) on the Quick Settings panel.
 
 **On pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **On every page** is for a book whose text comes out as the wrong letters.
 

@@ -51,6 +51,41 @@ local function koLabel(msgid)
     return type(text) == "string" and text or msgid
 end
 
+--- One of KOReader's long-press actions by the name its menu shows
+function LongPress.actionLabel(action)
+    return koLabel(LongPress.ACTION_NAMES[action] or tostring(action))
+end
+
+--- What a long press on a word can bring up, in the words of every place that
+--- asks (the Setup Wizard, the panels' Long Press on Text)
+LongPress.WORD_PLACES = {
+    window = _("KOReader's dictionary window"),
+    popup = _("The dictionary in a small popup"),
+    ai = _("An AI answer"),
+}
+
+--- Which of them it is now, pure.
+-- @param features the plugin's settings
+-- @return string "ai" | "popup" | "window"
+function LongPress.wordPlace(features)
+    if features.dictionary_bypass_enabled == true then return "ai" end
+    return features.dictionary_in_popup == true and "popup" or "window"
+end
+
+--- Puts it on one of them, pure. "ai" leaves the popup's switch alone: it
+--- decides about the words that still go to KOReader's dictionary.
+-- @param features the plugin's settings, written to
+-- @return boolean whether the dictionary bypass was turned over by it
+function LongPress.setWordPlace(features, place)
+    local ai = place == "ai"
+    local switched = (features.dictionary_bypass_enabled == true) ~= ai
+    features.dictionary_bypass_enabled = ai
+    if not ai then features.dictionary_in_popup = place == "popup" end
+    -- (the wizard has nothing left to ask)
+    features._dictionary_popup_decided = true
+    return switched
+end
+
 --- What KOReader's settings say now. Nothing is written: a missing value is
 --- read as KOReader reads it.
 -- @param settings KOReader's settings object (G_reader_settings)
@@ -91,6 +126,15 @@ function LongPress.takes(touch, on)
     if (on.short_words or 1) > 1 and touch.as_word then return "lookup" end
     if on.highlight_bypass then return "bypass" end
     return nil
+end
+
+--- Whether a held word that the dictionary bypass does not take goes where a
+--- selected passage goes, pure: KOReader's "Dictionary on single word selection"
+--- is off, and Short Selections as a Word does not stand over it.
+-- @param state table LongPress.read's result
+-- @param on table LongPress.switches' result
+function LongPress.wordIsPassage(state, on)
+    return state.single_word and (on.short_words or 1) <= 1
 end
 
 --- Which switch takes what a long press picked from the picture of a page
@@ -149,8 +193,7 @@ local HEADS = {
 --- `apply`. KOReader's own labels are named as its menu shows them.
 function LongPress.notice(kind, block)
     local path = koLabel("Taps and gestures") .. " → " .. koLabel("Long-press on text")
-    local name = koLabel(LongPress.ACTION_NAMES[block.action] or tostring(block.action))
-    local ask = koLabel(LongPress.ACTION_NAMES.ask)
+    local name, ask = LongPress.actionLabel(block.action), LongPress.actionLabel("ask")
     return (HEADS[kind] or HEADS.highlight)() .. "\n\n"
         .. T(_("KOReader's own setting %1 is on \"%2\", so a long-press on text does nothing."), path, name) .. "\n\n"
         .. T(_("Set it to \"%1\"?"), ask)

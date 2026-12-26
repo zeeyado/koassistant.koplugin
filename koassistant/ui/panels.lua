@@ -42,6 +42,9 @@ local Screen = Device.screen
 
 local Panels = {}
 
+-- The panel on the screen: { window, close, redraw }, or nil
+local on_screen
+
 -- ── The window ──────────────────────────────────────────────────────────────
 
 -- KOReader's button popup with a title bar (a gear and an X). `close_callback`
@@ -153,6 +156,7 @@ function PanelWindow:onShow()
 end
 
 function PanelWindow:onCloseWidget()
+    if on_screen and on_screen.window == self then on_screen = nil end
     UIManager:setDirty(nil, function()
         return "flashui", self.movable.dimen
     end)
@@ -234,6 +238,9 @@ function Panels.show(plugin, id, on_close, placing)
         UIManager:show(require("ui/widget/infomessage"):new{ text = _("This panel no longer exists.") })
         return true
     end
+    -- (one at a time: the last window of the Setup Wizard opens Quick Settings, also over
+    -- the panel the wizard came up on)
+    if on_screen then on_screen.close() end
     local dialog
     local left_by_a_tile = false
     function ctx.dialog() return dialog end
@@ -301,8 +308,15 @@ function Panels.show(plugin, id, on_close, placing)
             if moved then ctx.reopen() elseif on_close then on_close() end
         end,
     }
+    on_screen = { window = dialog, close = ctx.close, redraw = ctx.redraw }
     UIManager:show(dialog)
     return true
+end
+
+--- Draws the panel on the screen again, for a window that came up over it by itself and
+--- has changed settings (the Setup Wizard). Where no panel is open it does nothing.
+function Panels.refresh()
+    if on_screen then on_screen.redraw() end
 end
 
 return Panels
