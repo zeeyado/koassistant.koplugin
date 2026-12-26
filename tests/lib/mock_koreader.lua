@@ -284,7 +284,7 @@ local function uiClassStub(name)
 end
 
 for _idx, name in ipairs({
-    "ui/widget/buttontable", "ui/widget/checkbutton", "ui/widget/infomessage",
+    "ui/widget/buttontable", "ui/widget/checkbutton", "ui/widget/focusmanager", "ui/widget/infomessage",
     "ui/widget/notification", "ui/widget/scrolltextwidget", "ui/widget/scrollhtmlwidget",
     "ui/widget/spinwidget", "ui/widget/textboxwidget", "ui/widget/titlebar", "ui/widget/verticalgroup",
     "ui/widget/container/centercontainer", "ui/widget/container/framecontainer",

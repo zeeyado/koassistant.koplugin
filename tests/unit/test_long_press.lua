@@ -546,15 +546,32 @@ TestRunner:test("the Settings rows ask when turned on, and never when turned off
     TestRunner:assertEqual(#asked, 4, "turning one off asks nothing")
 end)
 
-TestRunner:test("the two Quick Settings tiles say when they are on and not running, and ask at the tap", function()
-    for _i, tile in ipairs({ { "h_bypass", "highlight", "H.Bypass" }, { "d_bypass", "dictionary", "D.Bypass" } }) do
-        local from = assert(main_src:find('button_defs["' .. tile[1] .. '"] = {', 1, true))
-        local to = assert(main_src:find("\n  }\n", from, true))
-        local def = main_src:sub(from, to)
-        TestRunner:assertTrue(def:find('self:_longPressBlocks("' .. tile[2] .. '") and _("' .. tile[3] .. ': ON (not running)")', 1, true) ~= nil,
-            tile[1] .. ": the label")
-        TestRunner:assertTrue(def:find('self_ref:warnIfLongPressBlocks("' .. tile[2] .. '", reopenQuickSettings)', 1, true) ~= nil,
-            tile[1] .. ": the tap, the panel shown again after the answer")
+TestRunner:test("the panels' two bypass tiles say when they are on and not running, and ask at the tap", function()
+    -- (what a tap does then is run in tests/unit/test_panels.lua)
+    local PanelTiles = require("koassistant.ui.panel_tiles")
+    for _i, tile in ipairs({ { "h_bypass", "highlight", "highlight_bypass_enabled", "syncHighlightBypass" },
+        { "d_bypass", "dictionary", "dictionary_bypass_enabled", "syncDictionaryBypass" } }) do
+        local def, asked, warned = PanelTiles.get(nil, tile[1]), nil, nil
+        local stored = { features = {} }
+        local fake = {
+            settings = {
+                readSetting = function(_self, key) return stored[key] end,
+                saveSetting = function(_self, key, value) stored[key] = value end,
+                flush = function() end,
+            },
+            _longPressBlocks = function(_self, kind) asked = kind return true end,
+            warnIfLongPressBlocks = function(_self, kind, after) warned = kind after() end,
+            [tile[4]] = function() end,
+        }
+        local reopened = 0
+        local ctx = { plugin = fake, features = stored.features, close = function() end, reopen = function() reopened = reopened + 1 end }
+        TestRunner:assertEqual(PanelTiles.words(def, ctx), def.name .. ": OFF")
+        def.tap(ctx)
+        TestRunner:assertEqual(stored.features[tile[3]], true, tile[1] .. ": turned on")
+        TestRunner:assertEqual(warned, tile[2], tile[1] .. ": the tap asks")
+        TestRunner:assertEqual(reopened, 1, tile[1] .. ": the panel is shown again after the answer")
+        TestRunner:assertEqual(PanelTiles.words(def, ctx), def.name .. ": ON (not running)")
+        TestRunner:assertEqual(asked, tile[2], tile[1] .. ": the label")
     end
 end)
 

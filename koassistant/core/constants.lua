@@ -133,14 +133,11 @@ Constants.LARGE_EXTRACTION_THRESHOLD = 500000
 -- Quick Actions Panel Utilities
 -- Non-action items shown in the Quick Actions panel (below the actions)
 -- Each utility has: id (settings key suffix), callback (method name), default (enabled by default)
--- and, where a long press opens the small panel of its settings: settings (that Settings
--- screen's id), about (the line under the panel's title)
 -- Display text is handled by consumers using gettext
 -- Settings path: features.qa_show_{id}
 Constants.QUICK_ACTION_UTILITIES = {
     { id = "translate_page",     callback = "onKOAssistantTranslatePage",       default = true },
-    { id = "select_from_page",   callback = "onKOAssistantSelectFromPage",      default = true,
-      settings = "select_from_page_settings", about = _("Pick a word, a passage or a drawing from the picture of the page.") },
+    { id = "select_from_page",   callback = "onKOAssistantSelectFromPage",      default = true },
     { id = "new_book_chat",      callback = "onKOAssistantBookChat",            default = true },
     { id = "continue_last_chat", callback = "onKOAssistantContinueLastOpened",  default = true },
     { id = "general_chat",       callback = "startGeneralChat",                 default = true },

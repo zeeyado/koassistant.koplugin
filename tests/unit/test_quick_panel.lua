@@ -324,31 +324,22 @@ TestRunner:test("Select from Page's own row: the open book's long press, for a b
         and opener:find("self_ref:_pagePickPanelRows(redraw, close)", 1, true) ~= nil and opener:find("about = opts.about", 1, true) ~= nil)
 end)
 
-TestRunner:test("a hold in Quick Actions: a utility with settings of its own opens their panel, and closing it comes back", function()
-    local Constants = require("koassistant.core.constants")
-    local with = {}
-    for _i, u in ipairs(Constants.QUICK_ACTION_UTILITIES) do
-        if u.settings then
-            with[#with + 1] = u.id
-            TestRunner:assertTrue(Schema:getItemById(u.settings) ~= nil and Schema:getItemById(u.settings).type == "submenu", u.settings .. " is a screen of the Settings")
-            TestRunner:assertTrue(#(QuickPanel.groups(plugin(), u.settings)) > 0, u.settings .. " has a panel")
-            TestRunner:assertTrue(type(u.about) == "string" and #u.about < 80, "one line that says what it is")
-        end
-    end
-    TestRunner:assertEqual(table.concat(with, " "), "select_from_page")
-    local main = read("main.lua")
-    local body = main:match("\nfunction AskGPT:onKOAssistantQuickActions%(%)\n(.-)\nend\n")
-    local hold = body:match("hold_callback = qa_util%.settings and function%(%)\n(.-)\n            end or nil,")
-    TestRunner:assertTrue(hold ~= nil, "the standard utility's button has it")
+TestRunner:test("a hold on the Select from Page tile opens its settings' panel, and closing it comes back", function()
+    local screen = Schema:getItemById("select_from_page_settings")
+    TestRunner:assertTrue(screen ~= nil and screen.type == "submenu", "a screen of the Settings")
+    TestRunner:assertTrue(#(QuickPanel.groups(plugin(), "select_from_page_settings")) > 0, "which has a panel")
+    local tile = require("koassistant.ui.panel_tiles").get(nil, "select_from_page")
     local order = {}
-    assert((loadstring or load)("local UIManager, dialog, self_ref, qa_util = ...\n" .. hold))(
-        { close = function(_self, d) order[#order + 1] = "closed " .. d end }, "the panel",
-        { showFeaturePanel = function(_self, id, opts)
+    tile.hold({
+        close = function() order[#order + 1] = "closed the panel" end,
+        reopen = function() order[#order + 1] = "Quick Actions" end,
+        plugin = { showFeaturePanel = function(_self, id, opts)
             order[#order + 1] = id .. " (" .. opts.about .. ")"
             opts.on_close()
-        end, onKOAssistantQuickActions = function() order[#order + 1] = "Quick Actions" end },
-        { settings = "some_settings", about = "what it is" })
-    TestRunner:assertEqual(table.concat(order, " | "), "closed the panel | some_settings (what it is) | Quick Actions")
+        end },
+    })()
+    TestRunner:assertEqual(table.concat(order, " | "),
+        "closed the panel | select_from_page_settings (Pick a word, a passage or a drawing from the picture of the page.) | Quick Actions")
 end)
 
 TestRunner:test("each panel holds the rows the schema marks, in their groups, and stays short", function()
@@ -680,9 +671,10 @@ end)
 
 TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Settings window on a screen", function()
     local main = read("main.lua")
-    TestRunner:assertTrue(main:find('hold_callback = holdPanel("translate_settings")', 1, true) ~= nil,
+    local panel_tiles = read("koassistant/ui/panel_tiles.lua")
+    TestRunner:assertTrue(panel_tiles:find('hold = holdPanel("translate_settings")', 1, true) ~= nil,
         "a hold on the Translate tile opens Translate Settings' panel")
-    TestRunner:assertTrue(main:find('hold_callback = holdPanel("dictionary_settings")', 1, true) ~= nil,
+    TestRunner:assertTrue(panel_tiles:find('hold = holdPanel("dictionary_settings")', 1, true) ~= nil,
         "a hold on the Dictionary tile opens Dictionary Settings' panel")
     -- one opener for a feature's panel, whatever the door (the tile, the dictionary popup's menu)
     local opener = main:match("function AskGPT:showFeaturePanel%(screen_id, opts%)(.-)\nend\n")
@@ -690,8 +682,8 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
     TestRunner:assertTrue(opener:find('require("koassistant.ui.quick_panel").show(self, screen_id, {', 1, true) ~= nil)
     TestRunner:assertTrue(opener:find("This Book's Languages…", 1, true) ~= nil, "with the book's own languages while a book is open")
     TestRunner:assertTrue(opener:find("on_settings = opts.on_settings", 1, true) ~= nil)
-    local hold = main:match("local function holdPanel%(screen_id%)(.-)\n  end\n")
-    TestRunner:assertTrue(hold ~= nil and hold:find("self_ref:showFeaturePanel(screen_id, { on_close = reopenQuickSettings })", 1, true) ~= nil,
+    local hold = panel_tiles:match("local function holdPanel%(screen_id, about%)(.-)\nend\n")
+    TestRunner:assertTrue(hold ~= nil and hold:find("ctx.plugin:showFeaturePanel(screen_id, { about = about, on_close = ctx.reopen })", 1, true) ~= nil,
         "the tiles' hold goes through it")
     local _n, panels = main:gsub("This Book's Languages…", "")
     TestRunner:assertEqual(panels, 1, "the book's row is written once")
@@ -731,8 +723,8 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
         and list:find('getPictureActions()', 1, true) ~= nil and list:find('key = "picture_popup_actions"', 1, true) ~= nil)
     local _q, shows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.show%(', "")
     TestRunner:assertEqual(shows, 1, "a panel is shown from one place in main.lua")
-    local _s, help_rows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.helpRow%(', "")
-    TestRunner:assertEqual(help_rows, 2, "the Quick Settings gear and the Quick Actions gear")
+    local _s, help_rows = read("koassistant/ui/panels.lua"):gsub('require%("koassistant%.ui%.quick_panel"%)%.helpRow%(', "")
+    TestRunner:assertEqual(help_rows, 1, "every panel's gear, built in one place")
     TestRunner:assertTrue(main:find("function AskGPT:onKOAssistantSettings(open_id, on_close)", 1, true) ~= nil
         and main:find("main_menu:onMenuSelect(open_item)", 1, true) ~= nil, "the Settings window opens on a named screen")
     -- the three screens are top-level rows of the schema, which is what that opening needs

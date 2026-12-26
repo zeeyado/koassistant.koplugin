@@ -113,14 +113,14 @@ TestRunner:test("every Dispatcher event registered in main.lua has its handler",
     assert(missing == "", "events with no handler: " .. missing)
 end)
 
-TestRunner:test("every Quick Settings tile id has a button in the panel", function()
-    local missing = {}
-    local ids = require("koassistant.core.constants").QS_ITEMS_DEFAULT_ORDER
-    assert(#ids >= 20, "tile ids walked: " .. #ids)
-    for _idx, id in ipairs(ids) do
-        if not MAIN:find('button_defs%["' .. id .. '"%]%s*=') then missing[#missing + 1] = id end
-    end
-    assert(#missing == 0, "tiles the panel never draws: " .. table.concat(missing, ", "))
+TestRunner:test("every plugin method a panel's tile calls exists", function()
+    local names = {}
+    local src = source("koassistant/ui/panel_tiles.lua")
+    for name in src:gmatch("plugin:([%w_]+)%(") do names[#names + 1] = { name = name, where = "a tile" } end
+    for name in src:gmatch('sync = "([%w_]+)"') do names[#names + 1] = { name = name, where = "a bypass tile" } end
+    assert(#names >= 40, "calls walked: " .. #names)
+    local missing = missingOf(names)
+    assert(missing == "", "tiles that call a method that is not there: " .. missing)
 end)
 
 TestRunner:test("the hold menu's surfaces name ActionService methods", function()

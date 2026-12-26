@@ -253,7 +253,7 @@ end)
 
 TestRunner:test("no surface reads the provider as features.provider or anthropic (the main provider is one read)", function()
     local offenders = {}
-    for _idx, rel in ipairs({ "main.lua", "koassistant/ui/settings_schema.lua" }) do
+    for _idx, rel in ipairs({ "main.lua", "koassistant/ui/settings_schema.lua", "koassistant/ui/panel_tiles.lua" }) do
         local n = 0
         for line in read(rel):gmatch("[^\n]+") do
             n = n + 1
@@ -265,7 +265,7 @@ TestRunner:test("no surface reads the provider as features.provider or anthropic
     end
     TestRunner:assertEqual(table.concat(offenders, ", "), "", "every read goes through getCurrentProvider or ConfigHelper.mainProvider")
     TestRunner:assertTrue(main:find("local provider = provider_arg or self:getCurrentProvider()", 1, true) ~= nil, "the reasoning popup")
-    TestRunner:assertTrue(fnBody(main, "onKOAssistantAISettings"):find("local provider = self:getCurrentProvider()", 1, true) ~= nil, "Quick Settings")
+    TestRunner:assertTrue(read("koassistant/ui/panel_tiles.lua"):find("ctx._provider = ctx.plugin:getCurrentProvider()", 1, true) ~= nil, "the panels' tiles")
 end)
 
 TestRunner:test("a restore reloads this instance's settings in place, the object and the features table kept", function()

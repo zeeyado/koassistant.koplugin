@@ -2302,11 +2302,13 @@ TestRunner:test("the panels show the row only while the list holds something, by
         "Background tasks", "its name in Panel Utilities")
     TestRunner:assertEqual(Constants.getQsItemText("background_tasks", function(s) return s end),
         "Background tasks", "and in the Quick Settings manager")
-    local main = source("main.lua")
-    local _a, guarded = main:gsub("if BackgroundTasks%.any%(%) then", "")
-    TestRunner:assertEqual(guarded, 2, "both panels ask the list first")
-    local _b, labelled = main:gsub("BackgroundTasks%.label%(%)", "")
-    TestRunner:assertEqual(labelled, 2, "and take its label with the count")
+    -- (one tile for both panels: koassistant/ui/panel_tiles.lua)
+    local tiles = source("koassistant/ui/panel_tiles.lua")
+    local tile = tiles:match('id = "background_tasks".-\n    },')
+    TestRunner:assertTrue(tile and tile:find('shown = function() return require("koassistant.ui.background_tasks").any() end', 1, true) ~= nil,
+        "the panels ask the list first")
+    TestRunner:assertTrue(tile and tile:find('text = function() return require("koassistant.ui.background_tasks").label() end', 1, true) ~= nil,
+        "and take its label with the count")
 end)
 
 BackgroundTasks.pluginInstance = real_instance

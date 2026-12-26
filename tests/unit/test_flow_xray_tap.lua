@@ -282,8 +282,11 @@ TestRunner:test("the two surfaces that run X-Ray hand the long press's popup on 
     local _s, runs = dialogs:gsub("run = available and function%(variant, label, popup%)", "")
     TestRunner:assertEqual(runs, 2, "the input window's buttons")
     TestRunner:assertTrue(dialogs:find("from_window = from_window, popup = popup }", 1, true) ~= nil)
-    TestRunner:assertTrue(main_src:find("self_ref:executeBookLevelAction(action_id, variant, label, popup)", 1, true) ~= nil,
-        "the Quick Actions tile")
+    local t = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/panel_tiles.lua", "r"))
+    local tiles = t:read("*a")
+    t:close()
+    TestRunner:assertTrue(tiles:find("plugin:executeBookLevelAction(action_id, variant, label, popup)", 1, true) ~= nil,
+        "an action's tile on a panel")
     TestRunner:assertTrue(main_src:find("popup and { popup = true, run_variant = run_variant } or rv_opts)", 1, true) ~= nil)
 end)
 

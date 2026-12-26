@@ -599,6 +599,11 @@ TestRunner:test("whatever a gesture of ours opens first brings what the wizard l
     local SWITCHES = { KOAssistantToggleDictionaryBypass = true, KOAssistantToggleHighlightBypass = true }
     -- a door whose next function holds the call
     local THROUGH = { KOAssistantBookChat = "showKOAssistantDialogForFile", KOAssistantLibraryActions = "openLibraryDialog" }
+    -- the panels are shown by their own file, which makes the same call
+    local p = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/panels.lua", "r"))
+    local panels = p:read("*a"); p:close()
+    TestRunner:assertTrue((panels:match("\nfunction Panels%.show%(.-%)\n(.-)\nend\n") or ""):find("plugin:ensureInitialized()", 1, true) ~= nil,
+        "a panel brings it")
     local register = body("onDispatcherRegisterActions")
     local doors, missing = 0, {}
     for event in register:gmatch('event = "(%w+)"') do
@@ -610,7 +615,10 @@ TestRunner:test("whatever a gesture of ours opens first brings what the wizard l
                 TestRunner:assertTrue(run:find("self:" .. through .. "(", 1, true) ~= nil, event .. " runs " .. through)
                 run = body(through)
             end
-            if not run:find("\n?%s*self:ensureInitialized%(%)") then missing[#missing + 1] = event end
+            if not (run:find("\n?%s*self:ensureInitialized%(%)")
+                    or run:find('require("koassistant.ui.panels").show(self, ', 1, true)) then
+                missing[#missing + 1] = event
+            end
         end
     end
     TestRunner:assertTrue(doors >= 12, doors .. " gestures read")

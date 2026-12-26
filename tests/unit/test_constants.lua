@@ -510,30 +510,20 @@ function TestConstants:runAll()
         self:assert(#offenders == 0, table.concat(offenders, ", "))
     end)
 
-    self:test("a page has one sign wherever it is named: the Settings menu, Quick Settings, Quick Actions", function()
-        local fh = assert(io.open("main.lua", "r"))
-        local source = fh:read("*a")
-        fh:close()
-        local function value(expression)
-            return assert(load("local Constants = ... return " .. expression))(Constants)
-        end
-        -- the first argument of a tile's E(sign, text), and of a line of the actions panel's map
+    self:test("a page has one sign wherever it is named: the Settings menu and the panels", function()
+        local PanelTiles = require("koassistant.ui.panel_tiles")
         local function tile(id)
-            local at = assert(source:find('button_defs["' .. id .. '"] = {', 1, true), "no tile " .. id)
-            return value(assert(source:match("E%(([^,]+),", at), id))
-        end
-        local function utility(id)
-            local map = assert(source:match("local qa_emoji_map = (%b{})"))
-            return value(assert(map:match("\n%s+" .. id .. " = ([^,]+),"), id))
+            return assert(PanelTiles.get(nil, id), "no tile " .. id).emoji
         end
         local menu = {}
         for _idx, item in ipairs(require("koassistant.ui.settings_schema").items) do menu[item.id] = item.emoji end
         for _idx, page in ipairs({
-            { "chat_about_book", nil, "new_book_chat" },
-            { "book_hub", nil, "book_overview" },
-            { "new_general_chat", "general_chat", "general_chat" },
+            { "chat_about_book", "new_book_chat" },
+            { "book_hub", "book_overview" },
+            { "new_general_chat", "general_chat" },
             { "library_actions", "library_actions" },
-            { "chat_history", "chat_history", "chat_history" },
+            -- (every book's, and the open book's own)
+            { "chat_history", "chat_history", "book_chats" },
             { "browse_notebooks", "browse_notebooks", "notebook" },
             { "browse_artifacts", "browse_artifacts", "view_caches" },
             { "book_groups", "book_groups", "book_group" },
@@ -544,14 +534,13 @@ function TestConstants:runAll()
         }) do
             local sign = menu[page[1]]
             self:assert(type(sign) == "string" and sign ~= "", page[1] .. " has a sign in the Settings menu")
-            if page[2] then self:assertEquals(tile(page[2]), sign, page[1] .. " on Quick Settings") end
-            if page[3] then self:assertEquals(utility(page[3]), sign, page[1] .. " on Quick Actions") end
+            self:assertEquals(tile(page[2]), sign, page[1] .. " as the tile " .. page[2])
+            if page[3] then self:assertEquals(tile(page[3]), sign, page[1] .. " as the tile " .. page[3]) end
         end
-        self:assertEquals(tile("continue_last_chat"), utility("continue_last_chat"))
         self:assertEquals(tile("h_bypass"), tile("d_bypass"))
         -- from one panel to the other: a pair of arrows on both doors, no page's own sign
         self:assertEquals(tile("quick_actions"), Constants.SIGNS.other_panel)
-        self:assertEquals(utility("ai_quick_settings"), Constants.SIGNS.other_panel)
+        self:assertEquals(tile("ai_quick_settings"), Constants.SIGNS.other_panel)
         self:assert(tile("language") ~= tile("translation_language") and tile("language") ~= tile("dictionary_language")
             and tile("translation_language") ~= tile("dictionary_language"), "language, translation and dictionary each have their own")
     end)
