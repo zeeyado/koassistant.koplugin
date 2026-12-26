@@ -166,6 +166,9 @@ Tap **+ Add Action** at the top of Manage Actions.
 2. **Its prompt**, on the whole screen. **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables) lists them all). A placeholder that needs something of the book or of yours, such as `{highlights_section}`, ticks that under **WHAT IT MAY USE**, and a line says so.
 3. **Create** saves the action, turned on and marked ★, and opens [its page](#an-actions-page). It is in no menu yet: tick the ones you want under **In menus**. Everything else on the page is ready to use as it is.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-action.gif" width="360" alt="Manage Actions, + Add Action, a name and a prompt typed, the new action's page and Highlight menu ticked under In menus; then a passage is selected, the new button tapped, and its answer arrives"></a><br>
+<sub>An action made, put in the highlight menu and used. KOAssistant 0.27.0</sub>
+
 **Changing it later:** hold it in Manage Actions, or long-press its button and tap **Edit…**. A change on the page writes that one setting and leaves the others as they were, ones no row shows included (a requirement set in a file, for instance). **Cancel** in the prompt's window asks first when you have changed the text.
 
 ## Tips for custom actions

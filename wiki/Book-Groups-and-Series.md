@@ -55,6 +55,9 @@ Open the Groups list from Settings → Groups. Its create rows sit at the bottom
 
 **From a folder.** Long-press a folder in KOReader's file browser: **New group from folder… (KOA)** makes a group of its books, as the row above does. Once a group keeps in sync with that folder, the button is **Group Hub (KOA)** and opens it. The button above it, **Folder Settings (KOA)**, sets things for every book in the folder without a group ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)). To hide both, turn off **Settings → Menus & Buttons → Show buttons for folders**.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-start.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/series-start.gif" width="360" alt="A folder is long-pressed in KOReader's file browser, then New group from folder…, its name and Series; the Group Hub shows the folder's three volumes in order"></a><br>
+<sub>A series made from a folder. KOAssistant 0.27.0</sub>
+
 **From a book.** The **Group** row of Book Settings and of the [Book Hub](Book-Settings-and-Book-Hub) opens the book's memberships popup when you hold it, or when you tap it while the book is in no group (the Book Hub's row then reads **Add to group…**). The popup lists each group the book is in (**In *group* (book 2 of 5)** for a series, **In *group* (3 books)** otherwise; tap one for its hub), an **Add to *group*** row for every other group, **New group with this book…** and the series suggestion.
 
 ## Adding books and their order

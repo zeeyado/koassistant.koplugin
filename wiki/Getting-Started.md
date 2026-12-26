@@ -43,6 +43,9 @@ KOReader loads plugins when it starts, so restart it once. KOAssistant's menu is
 
 The first time you open KOAssistant (its menu, or one of its actions), the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks six short questions: your provider and its key, what may be sent to it, your language, what a long press on a word brings up, a gesture for its two panels, and its icons. Each can be skipped, and the window for the key says where to get one. After an update it checks only what changed.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/setup-wizard.gif" width="360" alt="KOAssistant is tapped in KOReader's Tools menu and the Setup Wizard asks its six questions: the provider and its key, privacy, the language, a long press on a word, a gesture for the two panels, the icons. After the restart a tap on the corner opens Quick Actions"></a><br>
+<sub>The Setup Wizard, from KOReader's menu to the panel on a corner. KOAssistant 0.27.0</sub>
+
 ## 3. Get an API Key
 
 You need an API key from at least one AI provider, or a ChatGPT account ([Option C](#option-c-openai-subscription-device-login)). Some places to start:
@@ -73,6 +76,9 @@ There are three ways. Use whichever suits you.
    - **From a file** (the easy way, a key is long): on a computer, save the key in a text file and copy that file to the reader, next to your books. Tap **From a file…**, long-press the file, then **Choose**: the key stands in the window. A file with several keys asks which one.
    - **Pasted from a file opened in KOReader:** start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
 3. Tap **Save**. KOAssistant keeps the key, so the file can go. Saved keys are shown masked: only their first and last few characters.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif" width="360" alt="A provider is tapped in API Keys & Auth, then From a file…; a text file is long-pressed and chosen, its key stands in the window, and Save keeps it"></a><br>
+<sub>A key read from a text file. KOAssistant 0.27.0</sub>
 
 Your first key also selects its provider, so it is ready to use.
 
