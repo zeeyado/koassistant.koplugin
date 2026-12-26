@@ -838,6 +838,36 @@ TestRunner:test("a look read from a picture's prompt: from the prompt alone, NON
     TestRunner:assertEquals(m, '<prompt>An old woman &lt;at&gt; a desk.</prompt>\n'
         .. '<person name="Ilse" type="person">A retired teacher.</person>', "without the no-text line")
 end)
+TestRunner:test("a look read from a picture that was changed since: what was asked for goes along, in its order (B1082)", function()
+    local plain, changed = PromptWriter.lookFromPromptSystemText(), PromptWriter.lookFromPromptSystemText(true)
+    TestRunner:assert(not has(plain, "<changes>"), plain)
+    TestRunner:assert(has(changed, "<changes>: what the reader had changed in that picture afterwards, one after another. "
+        .. "Where they differ from the prompt, the picture looks as they say."), changed)
+    TestRunner:assert(has(changed, "- Take the looks from the prompt and the changes alone."), changed)
+    local entry = { name = "Ilse", type = "person", description = "x" }
+    TestRunner:assertEquals(PromptWriter.lookFromPromptMaterial({ prompt = "An old woman.", entry = entry,
+        changes = { "grey hair", "a <red> scarf" } }), '<prompt>An old woman.</prompt>\n<changes>\n1. grey hair\n'
+        .. '2. a &lt;red&gt; scarf\n</changes>\n<person name="Ilse" type="person">x</person>')
+    TestRunner:assert(not has(PromptWriter.lookFromPromptMaterial({ prompt = "x", entry = entry, changes = {} }), "changes"))
+end)
+TestRunner:test("lookValues: a picture's style line gives back the Style and the Layout it was made with (B1084)", function()
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        for _i, s in ipairs(PromptWriter.STYLES) do
+            local text = PromptWriter.styleText({ image_gen_style = s.value, image_gen_layout = l.value })
+            local v = PromptWriter.lookValues(text)
+            TestRunner:assertEquals(v.layout, l.value, text)
+            TestRunner:assertEquals(PromptWriter.styleText({ image_gen_style = v.style, image_gen_layout = v.layout }), text)
+            -- (a layout alone reads the same for the default style and for None)
+            if l.value == "scene" or not (s.value == "none" or s.value == PromptWriter.DEFAULT_STYLE) then
+                TestRunner:assertEquals(v.style, s.value, text)
+            end
+        end
+        local own = { image_gen_style = "custom", image_gen_style_custom = "chalk, on slate", image_gen_layout = l.value }
+        local v = PromptWriter.lookValues((PromptWriter.styleText(own)))
+        TestRunner:assertEquals(v.style .. "|" .. v.layout .. "|" .. v.custom, "custom|" .. l.value .. "|chalk, on slate")
+    end
+    TestRunner:assertEquals(PromptWriter.lookValues(nil).style, "none", "nothing on record: no look")
+end)
 TestRunner:test("finishLook: the answer as a look, or why it is none", function()
     TestRunner:assertEquals(PromptWriter.finishLook("  " .. LOOK .. "\n"), LOOK)
     TestRunner:assertEquals(PromptWriter.finishLook('"' .. LOOK .. '"'), LOOK, "quotes off")

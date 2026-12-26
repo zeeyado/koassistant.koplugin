@@ -1,7 +1,8 @@
 --[[--
 The picture popup (B537): what one picture is drawn with, on a tap of Generate
-Image, at Illustrate… and from a gallery picture's Image settings…, in the
-shape of the scope and source popup (the button that draws at the foot).
+Image, at Illustrate… and at a picture's Regenerate… (picture_actions.lua: there
+every value is that picture's alone), in the shape of the scope and source popup
+(the button that draws at the foot).
 First the note and the X-Ray entries the prompt writer reads (a passage
 picture: at first the entries the passage and the note name, carried entries
 among them), both gone after the run; a picture in the reader's own words
@@ -70,17 +71,20 @@ local function saveFeature(plugin, key, value)
     plugin:updateConfigFromSettings()
 end
 
--- The box an open provider's model ID is typed in (the Style row's Custom…
--- shape). done(): run when it closes, on Save and on Cancel. An empty Save
--- changes nothing. description = the line under the title.
-local function askModelId(plugin, provider, done, description)
+--- The box an open provider's model ID is typed in (the Style row's Custom…
+--- shape). done(id): run when it closes, on Save (with the ID) and on Cancel
+--- (nil). An empty Save changes nothing. description = the line under the
+--- title; key = the setting the ID is kept in (nil = the one it draws with;
+--- PictureChange.modelKey: the one it changes pictures with).
+function ImageOptions.askModelId(plugin, provider, done, description, key)
     local UIManager = require("ui/uimanager")
     local InputDialog = require("ui/widget/inputdialog")
     local dialog
+    local stored = key and (plugin.settings:readSetting("features") or {})[key]
     dialog = InputDialog:new{
         title = _("Image model ID"),
         description = description or _("The image model's ID, as the server names it."),
-        input = storedModelId(plugin, provider) or "",
+        input = key and (type(stored) == "string" and stored or "") or storedModelId(plugin, provider) or "",
         buttons = { {
             {
                 text = _("Cancel"),
@@ -96,8 +100,8 @@ local function askModelId(plugin, provider, done, description)
                 callback = function()
                     local text = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
                     UIManager:close(dialog)
-                    if text ~= "" then saveFeature(plugin, "image_gen_model_" .. tostring(provider), text) end
-                    if done then done() end
+                    if text ~= "" then saveFeature(plugin, key or "image_gen_model_" .. tostring(provider), text) end
+                    if done then done(text ~= "" and text or nil) end
                 end,
             },
         } },
@@ -131,7 +135,7 @@ function ImageOptions.customModelItems(plugin, provider, after)
             keep_menu_open = true,
             opens_dialog = true,
             callback = function(touchmenu_instance)
-                askModelId(plugin, provider, function()
+                ImageOptions.askModelId(plugin, provider, function()
                     if touchmenu_instance and touchmenu_instance.updateItems then
                         touchmenu_instance:updateItems()
                     end
@@ -265,7 +269,7 @@ function ImageOptions.otherItems(plugin, after, back)
         if storedModelId(plugin, value) then
             done()
         else
-            askModelId(plugin, value, done,
+            ImageOptions.askModelId(plugin, value, done,
                 T(_("The image model's ID, as %1 names it. Cancel leaves it to the server's own default."), name))
         end
     end
@@ -328,9 +332,10 @@ end
 --- Provider and the picture popup's Provider button (the row opens a level in
 --- the menu, sub_item_table_func, and swaps the popup's list, replace_items).
 --- after: run when a box this list opened closes (the popup draws again).
---- Nothing is written or shown before a tap, and no argument is needed: the
---- menu search calls it.
-function ImageOptions.providerItems(plugin, after)
+--- one_picture: for a picture that has its provider by name (Regenerate…),
+--- Follow main provider is no choice. Nothing is written or shown before a
+--- tap, and no argument is needed: the menu search calls it.
+function ImageOptions.providerItems(plugin, after, one_picture)
     local ImageGenerator = require("koassistant.images.image_generator")
     local function features() return plugin.settings:readSetting("features") or {} end
     local function picked()
@@ -345,13 +350,15 @@ function ImageOptions.providerItems(plugin, after)
     local items = {}
     for _idx, o in ipairs(ImageGenerator.providerOptions(features())) do
         local value = o.value
-        items[#items + 1] = {
-            text = o.text,
-            radio = true,
-            checked_func = function() return picked() == value end,
-            callback = function() saveFeature(plugin, "image_gen_provider", value) end,
-            keep_menu_open = true,
-        }
+        if not (one_picture and value == "auto") then
+            items[#items + 1] = {
+                text = o.text,
+                radio = true,
+                checked_func = function() return picked() == value end,
+                callback = function() saveFeature(plugin, "image_gen_provider", value) end,
+                keep_menu_open = true,
+            }
+        end
     end
     local function others() return ImageOptions.otherItems(plugin, after) end
     items[#items + 1] = {
@@ -959,7 +966,10 @@ end
 --- no picks), book (the picture's book, by its path: the Style button then
 --- shows the style in effect for that book and opens the For this book /
 --- Global picker; nil = a picture without a book), ui (the reader's, for the
---- book's settings), subject (Illustrate: { data, item, category_key } = the
+--- book's settings), one_picture (Regenerate…: the values are one picture's),
+--- prompt_dial = function(features, rebuild, picker) (that picture's Prompt
+--- button, an item) and lines = function(features) (grey lines under the
+--- rows, { { id, text, callback }, ... }), subject (Illustrate: { data, item, category_key } = the
 --- X-Ray entry the picture draws, for its kept look), attach =
 --- function(providers, on_change) (the Attach menu on state.attached; a pick
 --- is judged for those providers), state = { note, words,
@@ -1205,6 +1215,9 @@ function ImageOptions.rows(plugin, spec, rebuild)
         rows[#rows + 1] = { id = "prompt", gap = #rows > 0 or nil, kind = "buttons", items = first }
         first = {}
     end
+    if spec.prompt_dial then
+        rows[#rows + 1] = { id = "prompt", kind = "buttons", items = { spec.prompt_dial(features, rebuild, picker) } }
+    end
     local style_mi = menuItem("image_gen_style")
     -- A book's picture (#132): the button names the style in effect for that
     -- book, marked "(book)" where the book or its group has one of its own,
@@ -1295,7 +1308,8 @@ function ImageOptions.rows(plugin, spec, rebuild)
     }
     -- under the Prompt row the two follow at once; without it they start
     -- the dials, below a space
-    rows[#rows + 1] = { id = "style", gap = (not writer_mi and #rows > 0) or nil, kind = "buttons", items = first }
+    rows[#rows + 1] = { id = "style", gap = (not writer_mi and not spec.prompt_dial and #rows > 0) or nil,
+        kind = "buttons", items = first }
     local look = {}
     local shape_mi = menuItem("image_gen_shape")
     if shape_mi then
@@ -1323,7 +1337,7 @@ function ImageOptions.rows(plugin, spec, rebuild)
         -- its choices (B845), Another provider… last (B851)
         local text = ImageGenerator.providerOptionText(features, features.image_gen_provider, plugin)
         drawn[#drawn + 1] = { id = "provider", text = T(_("Provider: %1 ▾"), text), callback = function()
-            picker(titleOf(provider_mi), ImageOptions.providerItems(plugin, rebuild))
+            picker(titleOf(provider_mi), ImageOptions.providerItems(plugin, rebuild, spec.one_picture))
         end }
     end
     local model_id = MODEL_ROW[drawing]
@@ -1354,6 +1368,9 @@ function ImageOptions.rows(plugin, spec, rebuild)
         end }
     end
     rows[#rows + 1] = { id = "drawn", kind = "buttons", items = drawn }
+    for _idx, line in ipairs(spec.lines and spec.lines(features) or {}) do
+        rows[#rows + 1] = { id = line.id, kind = "line", text = line.text, callback = line.callback }
+    end
     return rows
 end
 
@@ -1366,12 +1383,10 @@ end
 --- background_text }, ... } (each closes the popup first; one that needs words
 --- asks for them while there are none, and the popup stays; background_text =
 --- the words of a second button, which draws behind the page: the callback is
---- handed true then), on_close (runs when the popup closes
---- for good: a tap outside, Back, its close mark or one of its actions,
---- never the rebuild after a pick; the gallery's hold view re-reads the
---- settings then) }. plugin = the KOAssistant instance (its settings, the
---- quick-settings popup and the Style and OpenRouter pickers). Returns the
---- shown window.
+--- handed true then) }. plugin = the KOAssistant instance (its settings, the
+--- quick-settings popup and the Style and OpenRouter pickers), or a stand-in
+--- whose settings are one picture's (picture_actions.lua). Returns the shown
+--- window.
 function ImageOptions.show(plugin, spec)
     local UIManager = require("ui/uimanager")
     local Blitbuffer = require("ffi/blitbuffer")
@@ -1394,7 +1409,6 @@ function ImageOptions.show(plugin, spec)
 
     local Device = require("device")
     local current, first_frame_h, scrolled
-    local rebuilding = false
     local function build()
         local screen_w, screen_h = Screen:getWidth(), Screen:getHeight()
         local dialog_w = math.floor(math.min(screen_w, screen_h) * 0.8)
@@ -1407,9 +1421,7 @@ function ImageOptions.show(plugin, spec)
             -- fetch) never reopens a popup the reader closed or drew from
             if not (current and UIManager:isWidgetShown(current)) then return end
             scrolled = current._scroll and current._scroll:getScrolledOffset() or nil
-            rebuilding = true
             UIManager:close(current)
-            rebuilding = false
             build()
         end
         local rows = ImageOptions.rows(plugin, spec, rebuild)
@@ -1576,7 +1588,6 @@ function ImageOptions.show(plugin, spec)
         end
         function window:onCloseWidget()
             UIManager:setDirty(nil, function() return "ui", frame.dimen end)
-            if spec.on_close and not rebuilding then spec.on_close() end
         end
         function window:onShow()
             UIManager:setDirty(self, function() return "ui", frame.dimen end)

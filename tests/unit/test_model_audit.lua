@@ -1072,6 +1072,49 @@ TestRunner:check("filter drift: a model without a filter input, and an entry wit
 TestRunner:check("filter drift: an answer that is no model page says so",
     ModelAudit.replicateFilterDrift({ loosest = { moderation = "low" } }, nil)[1]
         == "the page carries no input schema")
+-- how a listed model takes a picture to change, against its page (B1082)
+local by_list = replicatePage({
+    prompt = { type = "string" },
+    images = { type = "array", items = { type = "string", format = "uri" } },
+    aspect_ratio = { allOf = { { ["$ref"] = "#/components/schemas/aspect_ratio" } } } },
+    { aspect_ratio = { type = "string", enum = { "match_first_image", "1:1" } } })
+TestRunner:check("change drift: a list of pictures and the ratio that keeps the picture's own are in step",
+    #ModelAudit.replicateChangeDrift({ change = { field = "images", list = true, ratio = "match_first_image" } }, by_list) == 0)
+local by_one = replicatePage({ image = { type = "string", format = "uri" }, prompt = { type = "string" } })
+TestRunner:check("change drift: one picture, no ratio of its own",
+    #ModelAudit.replicateChangeDrift({ change = { field = "image" } }, by_one) == 0)
+local lists_now = ModelAudit.replicateChangeDrift({ change = { field = "images" } }, by_list)
+TestRunner:check("change drift: an input that takes a list now",
+    #lists_now == 1 and lists_now[1] == "change.images: takes a list now", lists_now[1])
+local moved = ModelAudit.replicateChangeDrift({ change = { field = "image_input", list = true, ratio = "auto" } }, by_list)
+TestRunner:check("change drift: an input and a ratio that are gone", #moved == 2
+    and moved[1] == "change.image_input: the model has no such input for a picture now"
+    and moved[2] == "change.ratio: \"auto\" is not among the aspect ratios", table.concat(moved, " / "))
+local learned = ModelAudit.replicateChangeDrift({}, by_one)
+TestRunner:check("change drift: a model that takes a picture now, and the entry does not say so",
+    #learned == 1 and learned[1] == "image: takes a picture, and the entry has no change", learned[1])
+TestRunner:check("change drift: a model that only draws, and an answer that is no page, say nothing",
+    #ModelAudit.replicateChangeDrift({}, tolerance) == 0 and #ModelAudit.replicateChangeDrift({}, nil) == 0)
+-- OpenRouter's catalog says it by a parameter (the check reads the plugin's side from
+-- the image generator, which needs luasocket's mime at its load: a stand-in for that,
+-- and the copy loaded under it goes again)
+local function drift(model, params)
+    local names, saved, found = { "mime", "koassistant.images.image_generator" }, {}, nil
+    for _i, n in ipairs(names) do saved[n] = package.loaded[n] end
+    package.loaded["mime"] = { b64 = tostring, unb64 = tostring }
+    package.loaded["koassistant.images.image_generator"] = nil
+    local ok, lines = pcall(ModelAudit.openRouterDrift, model, { supported_parameters = params })
+    for _i, n in ipairs(names) do package.loaded[n] = saved[n] end
+    if not ok then error(lines, 0) end
+    for _i, line in ipairs(lines) do
+        if line:find("^references") then found = line end
+    end
+    return found
+end
+TestRunner:check("change drift: OpenRouter's catalog agrees that the model takes pictures",
+    drift("openai/gpt-image-2.5-flare", { input_references = { type = "range", min = 0, max = 16 } }) == nil)
+TestRunner:check("change drift: the catalog no longer says so", drift("openai/gpt-image-2.5-flare", {})
+    == "references (a picture to change): plugin true, catalog false", drift("openai/gpt-image-2.5-flare", {}))
 -- every listed model's entry is plain data the check can read
 for _i, m in ipairs(require("koassistant.images.replicate_models")) do
     for name, value in pairs(m.loosest or {}) do

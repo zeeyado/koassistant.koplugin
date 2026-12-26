@@ -24,15 +24,22 @@ Each entry:
           off, OpenAI's low moderation), sent unless the Content Filter
           setting says Provider default; a model whose schema has no such
           input has none
+  change  optional: how the model takes a picture it is to change (Change
+          picture…): { field = the input the picture goes in, list = true
+          where that input is a list, ratio = the aspect_ratio value that
+          keeps the picture's own proportions (without one the nearest of
+          `ratios` is sent), first = true for the model a change goes to when
+          the one that drew the picture takes none }. A model whose schema has
+          no such input has none, and draws new pictures only
 
 Source: each model's input schema as Replicate's API served it on
 2026-12-06 (GET /v1/models/<owner>/<name>; FLUX 3.1 Image's on 2026-12-08;
 the filter inputs of those seven on 2026-12-22; Z-Image Turbo's and Seedream
-4.5's whole on 2026-12-24). A field the schema names is sent
+4.5's whole on 2026-12-24; the picture inputs of all nine on 2026-12-25). A field the schema names is sent
 only with a value its enum or its range allows (Replicate refuses a value
 outside them, with a 422 that names the input or a 500 that says nothing:
-`lua tests/model_audit.lua --images replicate` compares each `loosest` with
-the schema); png wherever output_format offers it, so the picture's type
+`lua tests/model_audit.lua --images replicate` compares each `loosest` and
+`change` with the schema); png wherever output_format offers it, so the picture's type
 does not change with the model's default.
 ]]
 
@@ -70,6 +77,7 @@ return {
         input = { output_format = "png" },
         -- as Gemini's own Nano Banana 2.1 is drawn: 2K at Best, 1K otherwise
         detail = { draft = { resolution = "1K" }, standard = { resolution = "1K" }, best = { resolution = "2K" } },
+        change = { field = "image_input", list = true, ratio = "match_input_image" },
     },
     -- The FLUX generation OpenRouter's list carries too (black-forest-labs/flux-3-1-image
     -- there; B884): fast mode at Draft ($0.015 at 1 MP), quality at Standard ($0.03)
@@ -85,6 +93,9 @@ return {
         detail = { draft = { mode = "fast", resolution = "1MP" }, standard = { mode = "quality", resolution = "1MP" },
             best = { mode = "quality", resolution = "2MP" } },
         loosest = { safety_tolerance = 4 },   -- 0 (the strictest) to 4, its default 2
+        -- `first`: five changes one after another took 5 s each and kept the people,
+        -- the framing and the lettering (2026-12-25)
+        change = { field = "images", list = true, ratio = "match_first_image", first = true },
     },
     {
         id = "black-forest-labs/flux-2-pro",
@@ -93,6 +104,7 @@ return {
         input = { output_format = "png" },
         detail = { draft = { resolution = "1 MP" }, standard = { resolution = "1 MP" }, best = { resolution = "2 MP" } },
         loosest = { safety_tolerance = 5 },   -- 1 (the strictest) to 5, its default 2
+        change = { field = "input_images", list = true, ratio = "match_input_image" },
     },
     {
         id = "bytedance/seedream-5-lite",
@@ -101,6 +113,7 @@ return {
         input = { output_format = "png", max_images = 1 },
         -- 2K is its smallest size
         detail = { draft = { size = "2K" }, standard = { size = "2K" }, best = { size = "3K" } },
+        change = { field = "image_input", list = true, ratio = "match_input_image" },
     },
     {
         id = "bytedance/seedream-4.5",
@@ -110,6 +123,7 @@ return {
         -- e-reader shows or opens easily, so it has no Detail. It takes no output_format
         input = { size = "2K", max_images = 1 },
         loosest = { disable_safety_checker = true },
+        change = { field = "image_input", list = true, ratio = "match_input_image" },
     },
     {
         id = "openai/gpt-image-2.6-flare",
@@ -118,10 +132,12 @@ return {
         input = { output_format = "png", number_of_images = 1 },
         detail = { draft = { quality = "low" }, standard = { quality = "medium" }, best = { quality = "high" } },
         loosest = { moderation = "low" },   -- OpenAI's own field: auto (its default) or low
+        change = { field = "input_images", list = true, ratio = "auto" },
     },
     {
         id = "alibaba/qwen-image-3-pro",
         name = "Qwen Image 3 Pro",
         ratios = { "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2" },
+        change = { field = "image" },
     },
 }

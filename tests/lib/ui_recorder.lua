@@ -82,6 +82,7 @@ function Recorder.install(also)
             o._widget = name
             o.getInputText = o.getInputText or function(w) return w._typed or w.input end
             o.onShowKeyboard = o.onShowKeyboard or function() end
+            o.onCloseKeyboard = o.onCloseKeyboard or function() end
             -- (`ui.no_added_widgets` = a KOReader whose dialogs take none)
             if TAKES_WIDGETS[name] and not self.no_added_widgets then
                 o.addWidget = function(w, widget)

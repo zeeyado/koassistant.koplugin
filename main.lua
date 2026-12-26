@@ -3470,6 +3470,7 @@ function AskGPT:removeCustomProvider(provider_id)
       end
       -- Its image model, and the image Provider when it was this one (B845)
       features["image_gen_model_" .. provider_id] = nil
+      features["image_gen_change_model_" .. provider_id] = nil
       if features.image_gen_provider == provider_id then features.image_gen_provider = "auto" end
       -- and the prompt writer's own model when it was one of this provider's (B850)
       if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == provider_id then
@@ -4177,6 +4178,7 @@ function AskGPT:showManageCustomProvidersMenu(on_change)
             end
             -- Its image model, and the image Provider when it was this one (B845)
             features["image_gen_model_" .. cp.id] = nil
+            features["image_gen_change_model_" .. cp.id] = nil
             if features.image_gen_provider == cp.id then features.image_gen_provider = "auto" end
             -- and the prompt writer's own model when it was one of this provider's (B850)
             if type(features.image_gen_writer_pick) == "table" and features.image_gen_writer_pick.provider == cp.id then
@@ -8160,7 +8162,7 @@ function AskGPT:showOpenRouterImagePicker(models, filter, on_pick, on_close)
         UIManager:close(dialog)
         local facts = entry.facts or {}
         on_pick(entry.id, { model = entry.id, ratios = facts.ratios, resolutions = facts.resolutions,
-          qualities = facts.qualities, formats = facts.formats })
+          qualities = facts.qualities, formats = facts.formats, references = facts.references })
       end,
     }}
   end

@@ -327,8 +327,8 @@ S.settle()
 local hold_window = top()
 local hold_rows = table.concat(S.texts(hold_window), " | ")
 S.note("the picture's window:", hold_rows)
-S.check(hold_rows:find("Keep this look for Gil Rook… | Delete image…", 1, true) ~= nil,
-    "a long press on the picture offers Keep this look for Gil Rook…, above Delete image…")
+S.check(hold_rows:find("Keep this look for Gil Rook… | Edit prompt… | Delete image…", 1, true) ~= nil,
+    "a long press on the picture offers Keep this look for Gil Rook…, above the row that ends with Delete image…")
 S.shot("gallery_hold")
 asked, answer = nil, "A wiry man with a grey beard."
 S.tap("Keep this look for Gil Rook…")

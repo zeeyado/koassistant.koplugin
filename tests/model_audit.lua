@@ -3965,12 +3965,46 @@ function ModelAudit.openRouterDrift(model, entry)
                 table.concat(listed[k] or {}, " "), table.concat(served[k] or {}, " "))
         end
     end
+    if listed.references ~= served.references then
+        out[#out + 1] = string.format("references (a picture to change): plugin %s, catalog %s",
+            tostring(listed.references), tostring(served.references))
+    end
     return out
 end
 
 -- The words an input that loosens or tightens a content filter is named or
 -- described with on Replicate's model pages
 local FILTER_WORDS = { "safety", "moderation", "tolerance", "nsfw" }
+
+-- A Replicate model page's inputs by name, and what reads one's allowed
+-- values; nil when the page carries no input schema
+local function replicateInputs(page)
+    local version = type(page) == "table" and type(page.latest_version) == "table" and page.latest_version or {}
+    local schema = type(version.openapi_schema) == "table" and version.openapi_schema or {}
+    local schemas = type(schema.components) == "table" and type(schema.components.schemas) == "table"
+        and schema.components.schemas or {}
+    local props = type(schemas.Input) == "table" and type(schemas.Input.properties) == "table"
+        and schemas.Input.properties or nil
+    if not props then return nil end
+    -- an enum sits on the property or behind a $ref of its allOf
+    return props, function(p)
+        if type(p.enum) == "table" then return p.enum end
+        for _i, part in ipairs(type(p.allOf) == "table" and p.allOf or {}) do
+            local name = type(part) == "table" and type(part["$ref"]) == "string" and part["$ref"]:match("([^/]+)$")
+            if name and type(schemas[name]) == "table" and type(schemas[name].enum) == "table" then
+                return schemas[name].enum
+            end
+        end
+        return nil
+    end
+end
+
+local function listed(list, value)
+    for _i, v in ipairs(list or {}) do
+        if v == value then return true end
+    end
+    return false
+end
 
 --- A listed Replicate model's `loosest` inputs (replicate_models.lua: what
 --- the Content Filter setting sends) against the model's own page (pure):
@@ -3984,24 +4018,8 @@ local FILTER_WORDS = { "safety", "moderation", "tolerance", "nsfw" }
 --- @return table lines, one per difference (empty = in step)
 function ModelAudit.replicateFilterDrift(entry, page)
     local out = {}
-    local version = type(page) == "table" and type(page.latest_version) == "table" and page.latest_version or {}
-    local schema = type(version.openapi_schema) == "table" and version.openapi_schema or {}
-    local schemas = type(schema.components) == "table" and type(schema.components.schemas) == "table"
-        and schema.components.schemas or {}
-    local props = type(schemas.Input) == "table" and type(schemas.Input.properties) == "table"
-        and schemas.Input.properties or nil
+    local props, enumOf = replicateInputs(page)
     if not props then return { "the page carries no input schema" } end
-    -- an enum sits on the property or behind a $ref of its allOf
-    local function enumOf(p)
-        if type(p.enum) == "table" then return p.enum end
-        for _i, part in ipairs(type(p.allOf) == "table" and p.allOf or {}) do
-            local name = type(part) == "table" and type(part["$ref"]) == "string" and part["$ref"]:match("([^/]+)$")
-            if name and type(schemas[name]) == "table" and type(schemas[name].enum) == "table" then
-                return schemas[name].enum
-            end
-        end
-        return nil
-    end
     local loosest = type(entry) == "table" and type(entry.loosest) == "table" and entry.loosest or {}
     local names = {}
     for name in pairs(loosest) do names[#names + 1] = name end
@@ -4023,11 +4041,8 @@ function ModelAudit.replicateFilterDrift(entry, page)
                     tostring(value), tostring(top))
             end
         else
-            local enum, listed = enumOf(p), false
-            for _j, v in ipairs(enum or {}) do
-                if v == value then listed = true end
-            end
-            if not listed then
+            local enum = enumOf(p)
+            if not listed(enum, value) then
                 out[#out + 1] = string.format("loosest.%s: \"%s\" is not among %s", name, tostring(value),
                     enum and table.concat(enum, " ") or "(no list)")
             end
@@ -4049,6 +4064,42 @@ function ModelAudit.replicateFilterDrift(entry, page)
     table.sort(unset)
     for _i, name in ipairs(unset) do
         out[#out + 1] = string.format("%s: a filter input the entry's loosest does not set", name)
+    end
+    return out
+end
+
+--- How a listed Replicate model takes a picture it is to change (`change` in
+--- replicate_models.lua) against the model's own page (pure): the input the
+--- picture goes in, whether that is a list, the aspect_ratio value that keeps
+--- the picture's proportions; and, for an entry without a `change`, an input
+--- that takes a picture after all.
+--- @return table lines, one per difference (empty = in step)
+function ModelAudit.replicateChangeDrift(entry, page)
+    local out = {}
+    local props, enumOf = replicateInputs(page)
+    if not props then return out end   -- (the filter's check says so)
+    -- how an input takes the address of a file: "one", "list" or not at all
+    local function takes(p)
+        if type(p) ~= "table" then return nil end
+        if p.type == "array" then return type(p.items) == "table" and p.items.format == "uri" and "list" or nil end
+        return p.type == "string" and p.format == "uri" and "one" or nil
+    end
+    local change = type(entry) == "table" and entry.change
+    if type(change) ~= "table" then
+        for name, p in pairs(props) do
+            if takes(p) then out[#out + 1] = string.format("%s: takes a picture, and the entry has no change", name) end
+        end
+        table.sort(out)
+        return out
+    end
+    local how = takes(props[change.field])
+    if not how then
+        out[1] = string.format("change.%s: the model has no such input for a picture now", change.field)
+    elseif (how == "list") ~= (change.list == true) then
+        out[1] = string.format("change.%s: takes %s now", change.field, how == "list" and "a list" or "one picture")
+    end
+    if change.ratio and not listed(props.aspect_ratio and enumOf(props.aspect_ratio), change.ratio) then
+        out[#out + 1] = string.format("change.ratio: \"%s\" is not among the aspect ratios", change.ratio)
     end
     return out
 end
@@ -4134,13 +4185,17 @@ local function runImageDiscovery(providers, apikeys, verbose)
                 if code == 200 then
                     there = there + 1
                     if verbose then printf("  %sserved      %s%s", C.dim, id, C.off) end
-                    -- what the Content Filter setting sends this model, against
-                    -- the model's own inputs as its page lists them today
+                    -- what the Content Filter setting sends this model, and how
+                    -- it is sent a picture to change, against the model's own
+                    -- inputs as its page lists them today
                     local okj, page = pcall(json.decode, body or "")
                     local entry = require("koassistant.images.image_generator").replicateModel(id)
-                    for _k, line in ipairs(ModelAudit.replicateFilterDrift(entry, okj and page or nil)) do
-                        printf("  %sDRIFT       %s%s %s", C.yellow, id, C.off, line)
-                        problems = problems + 1
+                    for _k, lines in ipairs({ ModelAudit.replicateFilterDrift(entry, okj and page or nil),
+                            ModelAudit.replicateChangeDrift(entry, okj and page or nil) }) do
+                        for _l, line in ipairs(lines) do
+                            printf("  %sDRIFT       %s%s %s", C.yellow, id, C.off, line)
+                            problems = problems + 1
+                        end
                     end
                 elseif code == 404 then
                     printf("  %sNOT SERVED  %s%s (listed here)", C.red, id, C.off)

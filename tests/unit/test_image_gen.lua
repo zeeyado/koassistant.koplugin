@@ -30,6 +30,9 @@ package.loaded["mime"] = {
 -- decoded their stand-in bytes for real and failed. Load a fresh copy, so the
 -- stub above is the one it holds.
 package.loaded["koassistant.images.image_generator"] = nil
+-- (so do the two that hold it from their own load)
+package.loaded["koassistant.images.picture_change"] = nil
+package.loaded["koassistant.images.picture_actions"] = nil
 
 local ModelLists = require("koassistant.request.model_lists")
 local BaseHandler = require("koassistant.api.base")
@@ -1600,7 +1603,7 @@ local function runAll()
         TestRunner:assertEquals(got.writer_on, false)
         TestRunner:assertEquals(list(got.kinds), "")
     end)
-    print("  [Regenerate in the Style now in effect, and Replace (S9)]")
+    print("  [A prompt drawn again: as it stands, or in another style where the reader says so (S9, B1084)]")
     local PromptWriterT = require("koassistant.images.prompt_writer")
     local INK, WATER, DEFAULT = "an ink drawing", "a watercolor painting", "a book illustration"
     TestRunner:test("restyleFramed: the sentence in front swapped for the new style's, or put there; the rest untouched", function()
@@ -1815,47 +1818,47 @@ local function runAll()
             TestRunner:assertEquals(index["d.png"].place, nil)
         end)
     end)
-    TestRunner:test("Regenerate in another style: a plain prompt's sentence swapped, no request; under None as it stands", function()
+    TestRunner:test("Regenerate: the prompt goes as it stands whatever the Style; with the new one's sentence where the window says so (B1084)", function()
         withApikeys({ openai = "sk-real-key" }, function()
-            withRun("unused", function(cap)
-                local prompt = "An ink drawing.\n\nMara ran."
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                    entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false } },
-                    config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
-                TestRunner:assertEquals(cap.writer, nil, "no request")
-                TestRunner:assertEquals(cap.image.prompt, "A watercolor painting.\n\nMara ran.")
-            end)
-            withRun("unused", function(cap)
-                local prompt = "A watercolor painting.\n\nMara ran."
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                    entry = { prompt = prompt, kinds = {}, style = "a watercolor painting" } },
-                    config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
-                TestRunner:assertEquals(cap.image.prompt, prompt, "the same style: as it stands")
-            end)
-            -- None asks for no look: there is nothing to change the picture to
-            withRun("unused", function(cap)
-                local prompt = "An ink drawing.\n\nMara ran."
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                    entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false } },
-                    config({ image_gen_provider = "openai", image_gen_style = "none" }), mockSettings({}))
-                TestRunner:assertEquals(cap.image.prompt, prompt)
-            end)
-            -- and a picture drawn under None takes the style set since
-            withRun("unused", function(cap)
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "a red fox",
-                    entry = { prompt = "a red fox", kinds = {}, style = "", written = false } },
-                    config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
-                TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\na red fox")
-            end)
+            local INKED = "An ink drawing.\n\nMara ran."
+            local function drawn(features, spec)
+                local got
+                features.image_gen_provider = "openai"
+                spec.name, spec.prompt = "x.jpg", spec.prompt or INKED
+                spec.entry = spec.entry or { prompt = INKED, kinds = {}, style = INK, written = false }
+                withRun("unused", function(cap)
+                    ImageGenerator._regenerateImpl(spec, config(features), mockSettings({}))
+                    TestRunner:assertEquals(cap.writer, nil, "no request to a prompt writer")
+                    got = cap.image.prompt
+                end)
+                return got
+            end
+            TestRunner:assertEquals(drawn({ image_gen_style = "watercolor" }, {}), INKED, "another Style in the settings changes nothing")
+            TestRunner:assertEquals(drawn({ image_gen_style = "watercolor" }, { restyle = "swap" }), "A watercolor painting.\n\nMara ran.")
+            TestRunner:assertEquals(drawn({ image_gen_style = "watercolor" }, { restyle = "swap", features = { image_gen_style = "woodcut" } }),
+                "A woodcut print.\n\nMara ran.", "what was picked for this picture goes before the settings")
+            -- a picture drawn under None takes a style
+            TestRunner:assertEquals(drawn({ image_gen_style = "ink" }, { restyle = "swap", prompt = "a red fox",
+                entry = { prompt = "a red fox", kinds = {}, style = "", written = false } }), "An ink drawing.\n\na red fox")
+            -- and None takes the old style's words out, wherever they stand
+            local none = { image_gen_style = "none" }
+            TestRunner:assertEquals(drawn({}, { restyle = "swap", features = none }), "Mara ran.")
+            TestRunner:assertEquals(drawn({}, { restyle = "swap", features = none, prompt = OLD_FRAME .. "\n\nStyle: an ink drawing." }),
+                OLD_FRAME, "a prompt framed until v0.26.0")
         end)
     end)
-    TestRunner:test("Regenerate in another style: the writer restyles a written prompt; a failure adds a line", function()
+    TestRunner:test("Regenerate, rewritten by AI: the prompt writer gives it the new look; where that fails nothing is drawn (B1084)", function()
         local prompt = "A girl on black rocks. " .. PromptWriterT.NO_TEXT
+        local function spec(more)
+            local s = { name = "x.jpg", prompt = prompt, restyle = "ai", features = { image_gen_style = "watercolor" },
+                entry = { prompt = prompt, kinds = {}, written = true } }
+            for k, v in pairs(more or {}) do s[k] = v end
+            return s
+        end
+        local set = { image_gen_provider = "openai" }
         withApikeys({ openai = "sk-real-key" }, function()
             withRun("A watercolor of a girl on black rocks.", function(cap)
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                    entry = { prompt = prompt, kinds = {}, written = true } },
-                    config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
+                ImageGenerator._regenerateImpl(spec(), config(set), mockSettings({}))
                 local w = cap.writer
                 TestRunner:assert(w, "the writer was asked")
                 TestRunner:assertEquals(w.cfg.provider, "anthropic", "the chat provider's fast model")
@@ -1863,73 +1866,93 @@ local function runAll()
                 TestRunner:assertEquals(w.messages[#w.messages].content, "A girl on black rocks.", "without the no-text line")
                 TestRunner:assertEquals(cap.image.prompt, "A watercolor of a girl on black rocks. " .. PromptWriterT.NO_TEXT)
             end)
+            -- (the old way drew it with the style's sentence in front, in its old style, and said so for a second)
             withRun(false, function(cap)
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                    entry = { prompt = prompt, kinds = {}, written = true } },
-                    config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
-                TestRunner:assertEquals(cap.image.prompt, "A watercolor painting.\n\n" .. prompt, "the writer failed")
-                TestRunner:assert(cap.status_text:find("the style is added as a line", 1, true), cap.status_text)
+                local back = 0
+                ImageGenerator._regenerateImpl(spec({ back = function() back = back + 1 end }), config(set), mockSettings({}))
+                TestRunner:assertEquals(cap.image, nil, "nothing is drawn")
+                TestRunner:assertEquals(cap.closed, true, "its window is gone")
+                local q = cap.shown[#cap.shown]
+                TestRunner:assert(q.title:find("The prompt could not be rewritten for the new style (", 1, true)
+                    and q.title:find("so nothing was drawn.", 1, true), q.title)
+                TestRunner:assertEquals(list(buttonTexts(q)), "Try again,Back to the settings…,Close")
+                q.buttons[2][1].callback()
+                TestRunner:assertEquals(back, 1, "the window again, with what was picked in it")
             end)
-        end)
-    end)
-    TestRunner:test("Regenerate in another style: the writer off adds a line; an edit is drawn as written", function()
-        local prompt = "A girl on black rocks. " .. PromptWriterT.NO_TEXT
-        withApikeys({ openai = "sk-real-key" }, function()
+            -- the reader's edit: as written, and rewritten where they say so
             withRun("unused", function(cap)
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, entry = { prompt = prompt, kinds = {} } },
-                    config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_writer = false }), mockSettings({}))
+                ImageGenerator._regenerateImpl(spec({ prompt = "My own words.", edited = true, restyle = false }), config(set), mockSettings({}))
                 TestRunner:assertEquals(cap.writer, nil)
-                TestRunner:assertEquals(cap.image.prompt, "An ink drawing.\n\n" .. prompt)
-            end)
-            withRun("unused", function(cap)
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "My own words.", edited = true,
-                    entry = { prompt = prompt, kinds = {} } },
-                    config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
-                TestRunner:assertEquals(cap.writer, nil, "an edit is not restyled")
                 TestRunner:assertEquals(cap.image.prompt, "My own words.")
             end)
+            withRun("My own words, in watercolor.", function(cap)
+                ImageGenerator._regenerateImpl(spec({ prompt = "My own words.", edited = true }), config(set), mockSettings({}))
+                TestRunner:assertEquals(cap.writer.messages[#cap.writer.messages].content, "My own words.")
+                TestRunner:assertEquals(cap.image.prompt, "My own words, in watercolor.", "and no line of ours added to an edit that had none")
+            end)
         end)
     end)
-    TestRunner:test("Regenerate in another style: the question names the writer's provider too", function()
+    TestRunner:test("Regenerate, rewritten by AI: the question names the writer's provider too; Cancel brings the window back", function()
         local prompt = "A girl on black rocks. " .. PromptWriterT.NO_TEXT
         withApikeys({ openai = "sk-real-key" }, function()
             withRun("A watercolor of the rocks.", function(cap)
                 local plugin = { getProviderDisplayName = function(_self, id) return id == "anthropic" and "Anthropic" or id end }
-                ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, plugin = plugin,
-                    entry = { prompt = prompt, kinds = { "nearby_text" }, written = true } },
-                    config({ image_gen_provider = "openai", image_gen_style = "watercolor", nearby_text_sharing = "ask" }),
-                    mockSettings({}))
+                local back = 0
+                local function run()
+                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, plugin = plugin, restyle = "ai",
+                        entry = { prompt = prompt, kinds = { "nearby_text" }, written = true },
+                        back = function() back = back + 1 end },
+                        config({ image_gen_provider = "openai", image_gen_style = "watercolor", nearby_text_sharing = "ask" }),
+                        mockSettings({}))
+                    return cap.shown[#cap.shown]
+                end
+                local q = run()
                 TestRunner:assertEquals(cap.writer, nil, "nothing sent before the answer")
-                local q = cap.shown[1]
                 TestRunner:assert(q and q.title:find(
                     "Regenerate will send to Anthropic, to restyle the prompt, and to OpenAI, to draw it:", 1, true), q and q.title)
-                q.buttons[1][1].callback()
-                TestRunner:assert(cap.writer, "after Allow once: the restyle")
+                for _idx, row in ipairs(q.buttons) do
+                    for _j, b in ipairs(row) do if b.text == "Cancel" then b.callback() end end
+                end
+                TestRunner:assertEquals(back .. "," .. tostring(cap.writer), "1,nil")
+                run().buttons[1][1].callback()
+                TestRunner:assert(cap.writer, "after Allow once: the rewriting")
             end)
         end)
     end)
-    TestRunner:test("Regenerate and replace: the old picture goes only once the new one is saved", function()
+    TestRunner:test("Regenerate: the new picture belongs with the one it came from, which stays (B1083)", function()
         local real_run, real_delete = ImageGenerator._run, ImageGenerator.deleteImages
         local got, deleted
         ImageGenerator._run = function(st) got = st end
         ImageGenerator.deleteImages = function(names) deleted = names end
         local ok, err = pcall(function()
             withApikeys({ openai = "sk-real-key" }, function()
-                ImageGenerator._regenerateImpl({ name = "old.jpg", replace = true, prompt = "A lamp.",
-                    entry = { prompt = "A lamp.", kinds = {} } }, config({ image_gen_provider = "openai" }), mockSettings({}))
-                TestRunner:assertEquals(deleted, nil, "nothing deleted before the new picture")
-                got.opts.on_saved("/images/new.jpg")
-                TestRunner:assertEquals(deleted and deleted[1], "old.jpg", "deleted after the save")
-                got = nil
-                ImageGenerator._regenerateImpl({ name = "old.jpg", prompt = "A lamp.", entry = { prompt = "A lamp.", kinds = {} } },
+                local entry = { prompt = "A lamp.", kinds = {} }
+                ImageGenerator._regenerateImpl({ name = "first.jpg", prompt = "A lamp.", entry = entry },
                     config({ image_gen_provider = "openai" }), mockSettings({}))
-                TestRunner:assertEquals(got.opts.on_saved, nil, "Regenerate keeps both")
+                TestRunner:assertEquals(got.from .. "," .. got.stack, "first.jpg,first.jpg")
+                TestRunner:assertEquals(got.opts.on_saved, nil, "nothing waits to be deleted")
+                entry.from, entry.stack = "first.jpg", "first.jpg"
+                ImageGenerator._regenerateImpl({ name = "second.jpg", prompt = "A lamp.", entry = entry },
+                    config({ image_gen_provider = "openai" }), mockSettings({}))
+                TestRunner:assertEquals(got.from .. "," .. got.stack, "second.jpg,first.jpg", "one stack, however long it gets")
+                TestRunner:assertEquals(deleted, nil)
             end)
         end)
         ImageGenerator._run, ImageGenerator.deleteImages = real_run, real_delete
         if not ok then error(err, 0) end
-        TestRunner:assertEquals(ImageGenerator.regeneratedProvenance("Head.", "Restyled.", "Source."),
-            "Head. Restyled. Source.")
+        TestRunner:assertEquals(ImageGenerator.stackOf("a.jpg", nil), "a.jpg", "a picture nothing was made from is a stack of its own")
+        TestRunner:assertEquals(ImageGenerator.stackOf("a.jpg", { stack = 7 }), "a.jpg")
+        TestRunner:assertEquals(ImageGenerator.stackOf("c.jpg", { stack = "a.jpg" }), "a.jpg")
+        withImageIndex(function()
+            ImageGenerator.recordImage("b.png", nil, "p", nil, { from = "a.png", stack = "a.png", changes = { "at night" } })
+            ImageGenerator.recordImage("c.png", nil, "p", nil, { from = 7, stack = {}, changes = {} })
+            local index = ImageGenerator.readIndex()
+            TestRunner:assertEquals(index["b.png"].from .. "," .. index["b.png"].stack .. "," .. index["b.png"].changes[1], "a.png,a.png,at night")
+            TestRunner:assertEquals(index["c.png"].from, nil)
+            TestRunner:assertEquals(index["c.png"].stack, nil)
+            TestRunner:assertEquals(index["c.png"].changes, nil, "none asked for: no list")
+        end)
+        TestRunner:assertEquals(ImageGenerator.regeneratedProvenance("Head.", "Restyled.", "Source."), "Head. Restyled. Source.")
     end)
     TestRunner:test("Regenerate: the text around on Ask asks (required: no Continue without); Allow once draws", function()
         withApikeys({ openai = "sk-real-key" }, function()
@@ -1983,17 +2006,6 @@ local function runAll()
         end)
         Gates.bookOverrides = real_overrides
         if not ok then error(err, 0) end
-    end)
-    TestRunner:test("Regenerate with a chat provider that cannot draw asks which provider first", function()
-        withApikeys({ openai = "sk-real-key" }, function()
-            withRun("unused", function(cap)
-                ImageGenerator._regenerateImpl({ name = "x.jpg", entry = { prompt = "A lamp." }, prompt = "A lamp." },
-                    config({}), mockSettings({}))
-                TestRunner:assert(cap.shown[1] and cap.shown[1].title:find("Make images with:", 1, true),
-                    cap.shown[1] and cap.shown[1].title)
-                TestRunner:assertEquals(cap.image, nil)
-            end)
-        end)
     end)
     TestRunner:test("Regenerate: an empty prompt draws nothing", function()
         withRun("unused", function(cap)
@@ -2537,8 +2549,8 @@ local function runAll()
             end,
         }
         package.loaded["koassistant.request.stream_handler"] = {
-            showToolStatusDialog = function()
-                cap.windows = cap.windows + 1
+            showToolStatusDialog = function(o)
+                cap.windows, cap.window = cap.windows + 1, o
                 return { setText = function(t) cap.status_text = t end, close = function() end }
             end,
             createWaitingAnimation = function()
@@ -4504,7 +4516,7 @@ local function runAll()
                 end)
             end)
         end)
-        TestRunner:test("a picture's record keeps the layout in its style line, and Regenerate restyles after a Layout change (B882)", function()
+        TestRunner:test("a picture's record keeps the layout in its style line, and another Layout is another look for its prompt (B882)", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBookStyles({}, function()
                     -- recorded: the composed line, no field of its own
@@ -4517,44 +4529,25 @@ local function runAll()
                         TestRunner:assertEquals(cap.saved.meta.style, "a map or diagram, drawn as an ink drawing")
                         TestRunner:assertEquals(cap.saved.meta.layout, nil, "the style line says it")
                     end)
-                    -- a plain prompt drawn as one scene, the Layout now Map: its first sentence is put in again
+                    -- a plain prompt drawn as one scene, drawn again as a map: its first sentence is put in again
                     withRun("unused", function(cap)
                         local prompt = "An ink drawing.\n\nMara ran."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, restyle = "swap",
+                            features = { image_gen_style = "ink", image_gen_layout = "map" },
                             entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false,
                                 book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_layout = "map" }),
-                            mockSettings({}))
+                            config({ image_gen_provider = "openai" }), mockSettings({}))
                         TestRunner:assertEquals(cap.writer, nil, "a plain prompt: no request")
                         TestRunner:assertEquals(cap.image.prompt, "A map or diagram, drawn as an ink drawing.\n\nMara ran.")
                     end)
-                    -- drawn as that map already: as it stands
-                    withRun("unused", function(cap)
-                        local prompt = "A map or diagram, drawn as an ink drawing.\n\nMara ran."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                            entry = { prompt = prompt, kinds = {}, style = "a map or diagram, drawn as an ink drawing",
-                                written = false, book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "ink", image_gen_layout = "map" }),
-                            mockSettings({}))
-                        TestRunner:assertEquals(cap.image.prompt, prompt)
-                    end)
-                    -- a picture from before the Layout, recorded as the old Map style: the same words, so no restyle
-                    withRun("unused", function(cap)
-                        local prompt = "Mara ran.\n\nStyle: a map or diagram."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                            entry = { prompt = prompt, kinds = {}, style = "a map or diagram", written = false,
-                                book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_layout = "map" }), mockSettings({}))
-                        TestRunner:assertEquals(cap.image.prompt, prompt, "the old Map style and the Map layout read alike")
-                    end)
-                    -- a written prompt: the writer restyles it to the new layout, with the layout's rule
+                    -- a written prompt: rewritten for the new layout, with the layout's rule
                     withRun("First panel: Mara on the rocks.", function(cap)
                         local prompt = "Mara on the rocks. The picture contains no text, letters, titles or captions."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, restyle = "ai",
+                            features = { image_gen_style = "watercolor", image_gen_layout = "storyboard" },
                             entry = { prompt = prompt, kinds = {}, style = "a watercolor painting", written = true,
                                 book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "watercolor",
-                                image_gen_layout = "storyboard" }), mockSettings({}))
+                            config({ image_gen_provider = "openai" }), mockSettings({}))
                         TestRunner:assert(cap.writer, "the writer is asked")
                         TestRunner:assert(cap.writer.cfg.system.text:find(
                             "a wordless storyboard of three or four panels in reading order, drawn as a watercolor painting", 1, true),
@@ -4563,47 +4556,32 @@ local function runAll()
                 end)
             end)
         end)
-        TestRunner:test("Regenerate restyles a book's picture to the book's style", function()
+        TestRunner:test("a book's own style is for its new pictures: one drawn again keeps its look, or takes the one picked for it", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 withBookStyles({ ["/books/b.epub"] = { "custom", "an etching" } }, function()
-                    -- a plain prompt of the book, drawn in ink before the book had a style
+                    local function entry(prompt, written)
+                        return { prompt = prompt, kinds = {}, style = "an ink drawing", written = written, book_file = "/books/b.epub" }
+                    end
                     withRun("unused", function(cap)
                         local prompt = "An ink drawing.\n\nMara ran."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                            entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false,
-                                book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
-                        TestRunner:assertEquals(cap.writer, nil, "a plain prompt: no request")
-                        TestRunner:assertEquals(cap.image.prompt, "An etching.\n\nMara ran.")
-                    end)
-                    -- drawn in the book's style already: as it stands
-                    withRun("unused", function(cap)
-                        local prompt = "An etching.\n\nMara ran."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                            entry = { prompt = prompt, kinds = {}, style = "an etching", written = false,
-                                book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, entry = entry(prompt, false) },
+                            config({ image_gen_provider = "openai", image_gen_style = "film" }), mockSettings({}))
                         TestRunner:assertEquals(cap.image.prompt, prompt)
                     end)
-                    -- a written prompt: the writer restyles it to the book's style
-                    withRun("Mara on the rocks, etched.", function(cap)
+                    withRun("unused", function(cap)
+                        local prompt = "An ink drawing.\n\nMara ran."
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, entry = entry(prompt, false),
+                            restyle = "swap", features = { image_gen_style = "woodcut" } },
+                            config({ image_gen_provider = "openai" }), mockSettings({}))
+                        TestRunner:assertEquals(cap.image.prompt, "A woodcut print.\n\nMara ran.")
+                    end)
+                    withRun("Mara on the rocks, cut in wood.", function(cap)
                         local prompt = "Mara on the rocks. The picture contains no text, letters, titles or captions."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                            entry = { prompt = prompt, kinds = {}, style = "a watercolor painting", written = true,
-                                book_file = "/books/b.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "watercolor" }), mockSettings({}))
-                        TestRunner:assert(cap.writer, "the writer is asked")
-                        TestRunner:assert(cap.writer.cfg.system.text:find("drawn as an etching.", 1, true),
-                            cap.writer.cfg.system.text)
-                    end)
-                    -- a picture of another book keeps the Style setting
-                    withRun("unused", function(cap)
-                        local prompt = "Mara ran.\n\nStyle: an ink drawing."
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt,
-                            entry = { prompt = prompt, kinds = {}, style = "an ink drawing", written = false,
-                                book_file = "/books/other.epub" } },
-                            config({ image_gen_provider = "openai", image_gen_style = "ink" }), mockSettings({}))
-                        TestRunner:assertEquals(cap.image.prompt, prompt)
+                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = prompt, entry = entry(prompt, true),
+                            restyle = "ai", features = { image_gen_style = "woodcut" } },
+                            config({ image_gen_provider = "openai" }), mockSettings({}))
+                        local system = cap.writer.cfg.system.text
+                        TestRunner:assert(system:find("drawn as a woodcut print", 1, true) and not system:find("etching", 1, true), system)
                     end)
                 end)
             end)
@@ -5621,7 +5599,7 @@ local function runAll()
         end)
     end)
 
-    print("  [Regenerate as the picture was made (B880)]")
+    print("  [Regenerate…: one window, at how the picture was made, each of it the reader's to change (B880, B1084)]")
     do
         local KEYS = { openai = "sk-real-key", xai = "xa-real-key", gemini = "gm-real-key" }
         -- A picture as the index keeps it: drawn by OpenAI's 2.5 model, upright, at Standard, as an ink drawing
@@ -5638,11 +5616,142 @@ local function runAll()
             for k, v in pairs(more or {}) do f[k] = v end
             return f
         end
-        local function texts(ways)
-            local out = {}
-            for _idx, w in ipairs(ways) do out[#out + 1] = w.text end
-            return table.concat(out, " | ")
+        -- (loaded anew for each walk: it keeps what was typed for a picture, by its file name)
+        local Actions = require("koassistant.images.picture_actions")
+        local Change = require("koassistant.images.picture_change")
+        local JPEG = "\255\216\255\224" .. string.rep("j", 60)
+        local PNG = "\137PNG\r\n\26\n" .. string.rep("p", 60)
+
+        -- Functions of main.lua's that these windows call, as the file has them
+        local function fromMain(AskGPT, names)
+            local f = assert(io.open("main.lua", "r"))
+            local src = f:read("*a")
+            f:close()
+            local parts = {}
+            for _idx, name in ipairs(names) do
+                local s = assert(src:find("\nfunction AskGPT:" .. name .. "(", 1, true), name)
+                local e = assert(src:find("\nend\n", s, true))
+                parts[#parts + 1] = src:sub(s + 1, e + 4)
+            end
+            assert(load("local AskGPT, UIManager, Screen, _, T = ...\n" .. table.concat(parts, "\n"), "=main.lua (cut)"))(
+                AskGPT, require("ui/uimanager"), require("device").screen, require("koassistant.core.gettext"),
+                require("ffi/util").template)
         end
+        -- Each provider's answer to a request for a picture
+        local function anyPicture(_n, url)
+            if url:find("googleapis.com", 1, true) then return 200, GEMINI_PICTURE end
+            if url:find("api.replicate.com", 1, true) then
+                return 201, '{"id":"p1","status":"succeeded","output":["https://replicate.delivery/a.png"]}'
+            end
+            if url:find("replicate.delivery", 1, true) then return 200, "PICTURE" end
+            return 200, PICTURE
+        end
+        -- The image settings as they stand, in one line: a walk leaves them as they were
+        local function imageSettings(features)
+            local out = {}
+            for k, v in pairs(features) do
+                if tostring(k):find("^image_gen_") then
+                    out[#out + 1] = k .. "=" .. (type(v) == "table" and tostring(v.model) or tostring(v))
+                end
+            end
+            table.sort(out)
+            return table.concat(out, " ")
+        end
+        -- Pictures on disk with their records, and what a reader does with one of
+        -- them (picture_actions.lua), walked on the real windows: main.lua's own
+        -- list popup and the dials' real rows (ImageOptions.rows; the widget that
+        -- lays them out is KOReader's, so a plain table stands for it). spec =
+        -- { features, entry, name, bytes, more = { [file name] = record },
+        -- respond, writer }; fn(ui, cap, item, ctx, plugin). cap.lines(): the grey
+        -- lines under the rows; cap.new: the file name of the picture that came
+        local function withPicture(spec, fn)
+            local Recorder = require("tests.lib.ui_recorder")
+            local ImageOptions = require("koassistant.images.image_options")
+            local real_save, real_show = ImageGenerator.saveImage, ImageOptions.show
+            local real_browser = package.loaded["koassistant.images.image_browser"]
+            package.loaded["koassistant.images.picture_actions"] = nil
+            Actions = require("koassistant.images.picture_actions")
+            local ok, err = pcall(withImageIndex, function()
+                withTransport({ respond = spec.respond or anyPicture, writer = spec.writer }, function(cap)
+                    local name = spec.name or "a.jpg"
+                    local pictures = { [name] = spec.entry or {} }
+                    for n, record in pairs(spec.more or {}) do pictures[n] = record end
+                    for n, record in pairs(pictures) do
+                        local f = assert(io.open(IMAGES_DIR .. "/" .. n, "wb"))
+                        f:write(n == name and spec.bytes or JPEG)
+                        f:close()
+                        ImageGenerator.recordImage(n, record.book_file and { file = record.book_file, title = record.book_title },
+                            record.prompt, record.provenance, record)
+                    end
+                    ImageGenerator.saveImage = real_save
+                    package.loaded["koassistant.images.image_browser"] = {
+                        showNew = function(new, on_close) cap.new, cap.close_new = new, on_close end,
+                    }
+                    local features = spec.features
+                    local plugin = pluginWith(features)
+                    plugin.configuration = { provider = "anthropic", features = features }
+                    plugin.getCurrentModel = function() return "the-chat-model" end
+                    plugin.getProviderDisplayName = function(_self, id) return id == "nanogpt" and "NanoGPT" or nil end
+                    fromMain(plugin, { "showQuickSettingsPopup", "imageStyleItems", "openRouterImageModelItems" })
+                    local ui = Recorder.install()
+                    ImageOptions.show = function(window, dials)
+                        dials.state = dials.state or {}
+                        local current
+                        local function build()
+                            local w = { title = dials.title, buttons = {}, lines = {}, _widget = "the dials" }
+                            local function rebuild()
+                                if not (current == w and ui.UIManager:isWidgetShown(w)) then return end
+                                ui.UIManager:close(w)
+                                build()
+                            end
+                            for _idx, row in ipairs(ImageOptions.rows(window, dials, rebuild)) do
+                                if row.kind == "line" then
+                                    w.lines[#w.lines + 1] = row
+                                else
+                                    w.buttons[#w.buttons + 1] = row.items
+                                end
+                            end
+                            for _idx, action in ipairs(dials.actions or {}) do
+                                local function draw(in_background)
+                                    ui.UIManager:close(w)
+                                    action.callback(in_background)
+                                end
+                                w.buttons[#w.buttons + 1] = {
+                                    { text = action.background_text, callback = function() draw(true) end },
+                                    { text = action.text, callback = function() draw() end },
+                                }
+                            end
+                            current = w
+                            ui.UIManager:show(w)
+                        end
+                        build()
+                        return current
+                    end
+                    function cap.lines()
+                        local out = {}
+                        for _idx, line in ipairs(ui:top().lines or {}) do out[#out + 1] = line.text end
+                        return table.concat(out, " | ")
+                    end
+                    -- what every button of the window shown says, or what a list's rows say
+                    function cap.says() return table.concat(ui:texts(), " | ") end
+                    -- the record of the picture that came
+                    function cap.record() return ImageGenerator.readIndex()[cap.new] end
+                    local ctx = { plugin = plugin, on_start = function() cap.started = (cap.started or 0) + 1 end,
+                        on_changed = function() cap.changed = (cap.changed or 0) + 1 end }
+                    local item = { name = name, entry = ImageGenerator.readIndex()[name] }
+                    if spec.no_record then item.entry = nil end
+                    local ok_w, err_w = pcall(fn, ui, cap, item, ctx, plugin)
+                    ui:restore()
+                    if not ok_w then error(err_w, 0) end
+                end)
+            end)
+            ImageGenerator.saveImage, ImageOptions.show = real_save, real_show
+            package.loaded["koassistant.images.image_browser"] = real_browser
+            if not ok then error(err, 0) end
+        end
+        -- A prompt AI wrote, and one of another style's
+        local WRITTEN = "A woman runs along black rocks at dusk. " .. PromptWriterB.NO_TEXT
+        local PENCIL = "A woman runs along black rocks, in pencil. " .. PromptWriterB.NO_TEXT
 
         TestRunner:test("a picture records its Shape, its Detail where the model takes one, and the screen Fit my screen fitted", function()
             withApikeys(KEYS, function()
@@ -5708,223 +5817,456 @@ local function runAll()
                 TestRunner:assertEquals(tostring(who) .. "," .. tostring(why), "nil,no_key", "a server that needs its key")
             end)
         end)
-        TestRunner:test("regenerateWays: as it was made first and the default, the other providers with a key, the settings now last", function()
+        TestRunner:test("Regenerate…: the window opens at how the picture was made and draws exactly that; no setting is touched", function()
             withApikeys(KEYS, function()
                 local features = today()
-                local ways, default = ImageGenerator.regenerateWays(recorded(), features, "anthropic", mockSettings(features))
-                TestRunner:assertEquals(texts(ways), "As it was made, by OpenAI | As it was made, but by xAI (Grok) | "
-                    .. "As it was made, but by Gemini | With the settings now, by Gemini")
-                TestRunner:assertEquals(default, 1, "a plain Regenerate draws as it was made")
-                TestRunner:assertEquals(ways[1].id .. "," .. ways[1].provider, "made,openai")
-                TestRunner:assertEquals(ways[3].id .. "," .. ways[3].provider, "other,gemini")
-                TestRunner:assertEquals(ways[4].id .. "," .. ways[4].provider, "now,gemini")
-                -- nobody draws under the settings now: Regenerate will ask who
-                ways, default = ImageGenerator.regenerateWays(recorded(), {}, "anthropic", mockSettings({}))
-                TestRunner:assertEquals(ways[#ways].text, "With the settings now")
-                TestRunner:assertEquals(ways[#ways].provider, nil)
-                TestRunner:assertEquals(default, 1)
-                -- drawn by a provider whose key is gone, or by nobody on record: the settings now
-                ways, default = ImageGenerator.regenerateWays(recorded({ provider = "replicate" }), features, "anthropic",
-                    mockSettings(features))
-                TestRunner:assertEquals(texts(ways), "As it was made, but by OpenAI | As it was made, but by xAI (Grok) | "
-                    .. "As it was made, but by Gemini | With the settings now, by Gemini")
-                TestRunner:assertEquals(ways[default].id, "now")
-                ways, default = ImageGenerator.regenerateWays({ prompt = "P" }, features, "anthropic", mockSettings(features))
-                TestRunner:assertEquals(ways[default].id, "now", "a picture from before the record named who drew it")
-                -- a custom server: named as the reader named it, offered while picked, and never among the others
-                local custom = customFeatures(LOCAL, { image_gen_provider = LOCAL.id })
-                ways, default = ImageGenerator.regenerateWays(recorded({ provider = LOCAL.id }), custom, "anthropic",
-                    mockSettings(custom))
-                TestRunner:assertEquals(texts(ways), "As it was made, by My LocalAI | As it was made, but by OpenAI | "
-                    .. "As it was made, but by xAI (Grok) | As it was made, but by Gemini | With the settings now, by My LocalAI")
-                TestRunner:assertEquals(default, 1)
-                custom = customFeatures(LOCAL, { image_gen_provider = "openai" })
-                ways = ImageGenerator.regenerateWays(recorded({ provider = LOCAL.id }), custom, "anthropic", mockSettings(custom))
-                TestRunner:assert(not texts(ways):find("My LocalAI", 1, true), "not picked: not offered, " .. texts(ways))
-            end)
-            withApikeys({ openai = "sk-real-key" }, function()
-                local ways = ImageGenerator.regenerateWays(recorded(), { image_gen_provider = "openai" }, "anthropic", mockSettings({}))
-                TestRunner:assertEquals(texts(ways), "As it was made, by OpenAI | With the settings now, by OpenAI",
-                    "one key: two ways, and they still differ in the model, the Shape, the Detail and the style")
-            end)
-        end)
-        TestRunner:test("as it was made: the provider, model, Shape and Detail on record whatever the settings say; never restyled", function()
-            withApikeys(KEYS, function()
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local features = today()
-                    local entry = recorded()
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(features), mockSettings(features))
-                    TestRunner:assertEquals(#cap.requests, 1)
-                    TestRunner:assert(cap.requests[1].url:find("api.openai.com", 1, true), "who drew it, not the provider now: "
-                        .. cap.requests[1].url)
+                local before = imageSettings(features)
+                withPicture({ features = features, entry = recorded() }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assertEquals(ui:top().title, "Regenerate this picture")
+                    TestRunner:assertEquals(cap.says(), "Prompt: As it is ▾ | Style: Ink drawing ▾ | Layout: One scene ▾ | "
+                        .. "Shape: Portrait ▾ | Detail: Standard ▾ | Provider: OpenAI ▾ | Model: gpt-image-2.5-flare ▾ | "
+                        .. "Regenerate in background | Regenerate")
+                    TestRunner:assertEquals(cap.lines(), "", "nothing to warn of")
+                    TestRunner:assertEquals(cap.started, nil, "looking at it starts nothing")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.started, 1, "the window that led here goes")
+                    TestRunner:assertEquals(#cap.requests .. "," .. #cap.writers, "1,0")
+                    TestRunner:assertEquals(cap.requests[1].url, "https://api.openai.com/v1/images/generations",
+                        "who drew it, not the provider now")
                     local body = cap.body(1)
                     TestRunner:assertEquals(body.model, "gpt-image-2.5-flare", "the model on record, not the one set now")
                     TestRunner:assertEquals(body.size, "1024x1536", "upright, as it was")
                     TestRunner:assertEquals(body.quality, "medium", "Standard, as it was")
-                    TestRunner:assertEquals(body.prompt, entry.prompt, "the prompt as it stands, in the style it was drawn in")
-                    TestRunner:assertEquals(#cap.writers, 0, "nobody restyles it")
+                    TestRunner:assertEquals(body.prompt, "Mara ran.\n\nStyle: an ink drawing.", "the prompt as it stands")
                     cap.step()
-                    local meta = cap.saved.meta
-                    TestRunner:assertEquals(meta.provider .. "," .. meta.model .. "," .. meta.shape .. "," .. meta.detail,
-                        "openai,gpt-image-2.5-flare,portrait,standard", "the copy's record says the same")
-                    TestRunner:assertEquals(meta.style, "an ink drawing")
-                    TestRunner:assertEquals(cap.saved.provenance, "Drawn again from an earlier picture's prompt.")
-                    TestRunner:assertEquals(features.image_gen_provider .. "," .. features.image_gen_shape .. ","
-                        .. features.image_gen_detail .. "," .. features.image_gen_model_openai,
-                        "gemini,landscape,best,gpt-image-2.6-flare", "no setting is touched")
+                    local made = cap.record()
+                    TestRunner:assertEquals(made.provider .. "," .. made.model .. "," .. made.shape .. "," .. made.detail .. "," .. made.style,
+                        "openai,gpt-image-2.5-flare,portrait,standard,an ink drawing", "the new picture's record says the same")
+                    TestRunner:assertEquals(made.provenance, "Drawn again from an earlier picture's prompt.")
+                    TestRunner:assertEquals(made.from .. "," .. made.stack, "a.jpg,a.jpg", "and which picture it belongs with (B1083)")
+                    TestRunner:assert(ImageGenerator.readIndex()["a.jpg"], "the old one is kept")
+                    cap.close_new()
+                    TestRunner:assertEquals(cap.changed, 1, "the gallery follows once the new picture is closed")
                 end)
-                -- the same picture with the settings now: Gemini, wide, at Best, restyled
-                withTransport({ respond = function() return 200, GEMINI_PICTURE end }, function(cap)
-                    local features = today()
-                    local entry = recorded()
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry },
-                        config(features), mockSettings(features))
-                    TestRunner:assert(cap.requests[1].url:find("generativelanguage.googleapis.com", 1, true), cap.requests[1].url)
+                TestRunner:assertEquals(imageSettings(features), before)
+            end)
+        end)
+        TestRunner:test("Regenerate…: what is picked in the window is this picture's alone; a plain prompt takes the new style without a request", function()
+            withApikeys(KEYS, function()
+                local features = today({ image_gen_provider = "openai", image_gen_style = "woodcut" })
+                local before = imageSettings(features)
+                withPicture({ features = features, entry = recorded() }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Provider: OpenAI ▾")
+                    TestRunner:assert(not cap.says():find("Follow main provider", 1, true), "a picture has its provider by name: " .. cap.says())
+                    TestRunner:assert(ui:has("✓ OpenAI"), cap.says())
+                    ui:tap("Gemini")
+                    TestRunner:assert(ui:has("Provider: Gemini ▾") and ui:has("Model: gemini-nano-banana-3 ▾"), cap.says())
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), "another provider leaves the prompt alone: " .. cap.says())
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Watercolor")
+                    TestRunner:assert(ui:has("Prompt: With the new style ▾"), cap.says())
+                    ui:tap("Shape: Portrait ▾")
+                    ui:tap("Square")
+                    TestRunner:assertEquals(cap.lines(), "")
+                    TestRunner:assertEquals(imageSettings(features), before, "a pick is no setting")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 0, "no request to a prompt writer")
+                    TestRunner:assert(cap.requests[1].url:find("gemini-nano-banana-3:generateContent", 1, true), cap.requests[1].url)
                     local body = cap.body(1)
-                    TestRunner:assertEquals(body.generationConfig.imageConfig.aspectRatio, "3:2")
-                    TestRunner:assertEquals(body.generationConfig.imageConfig.imageSize, "2K")
+                    TestRunner:assertEquals(body.generationConfig.imageConfig.aspectRatio, "1:1")
                     TestRunner:assertEquals(body.contents[1].parts[1].text, "A watercolor painting.\n\nMara ran.")
+                    cap.step()
+                    local made = cap.record()
+                    TestRunner:assertEquals(made.provider .. "," .. made.shape .. "," .. made.style, "gemini,square,a watercolor painting")
+                    TestRunner:assertEquals(made.provenance, "Drawn again in another style (Watercolor) from an earlier picture's prompt.")
+                end)
+                TestRunner:assertEquals(imageSettings(features), before, "nor is what was drawn")
+            end)
+        end)
+        TestRunner:test("Regenerate…: a prompt AI wrote is rewritten only where the Prompt button says so, and the reader has the say (B1084)", function()
+            withApikeys(KEYS, function()
+                -- the fault: with another Style in the settings, any redraw first sent the prompt to the chat model
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Provider: OpenAI ▾")
+                    ui:tap("Gemini")
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 0, "other settings, the same prompt")
+                    TestRunner:assertEquals(cap.body(1).contents[1].parts[1].text, WRITTEN)
+                end)
+                -- another style: such a prompt says how it is drawn, so AI rewrites it, in view
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true }),
+                        writer = function() return "A woman runs along black rocks, in pencil." end }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Watercolor")
+                    TestRunner:assert(ui:has("Prompt: Rewritten by AI ▾"), cap.says())
+                    TestRunner:assertEquals(cap.lines(), "")
+                    -- the reader keeps the prompt: said what that means
+                    ui:tap("Prompt: Rewritten by AI ▾")
+                    TestRunner:assertEquals(ui:top().title, "Prompt")
+                    local rows = ui:texts()
+                    TestRunner:assertEquals(rows[1], "As it is")
+                    TestRunner:assert(rows[2]:find("^✓ Rewritten by AI %(.+%)$"), rows[2])
+                    TestRunner:assertEquals(rows[3], "Edit it…")
+                    ui:tap("As it is")
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), cap.says())
+                    TestRunner:assertEquals(cap.lines(), "⚠ The new style is not in the prompt. Tap for more.")
+                    ui:top().lines[1].callback()
+                    TestRunner:assertEquals(ui:top().text, "This prompt says how the picture is drawn, so the picture keeps its old style. "
+                        .. "Tap Prompt to have AI rewrite it for the new one.")
+                    ui.UIManager:close(ui:top())
+                    -- that pick was made for Watercolor: another style asks for itself
+                    ui:tap("Style: Watercolor ▾")
+                    ui:tap("Pencil sketch")
+                    TestRunner:assert(ui:has("Prompt: Rewritten by AI ▾"), cap.says())
+                    -- and the picture's own style needs no rewriting
+                    ui:tap("Style: Pencil sketch ▾")
+                    ui:tap("Ink drawing")
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), cap.says())
+                    TestRunner:assertEquals(cap.lines(), "")
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Pencil sketch")
+                    TestRunner:assertEquals(#cap.writers .. "," .. #cap.requests, "0,0", "nothing goes out before Regenerate")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 1)
+                    TestRunner:assertEquals(cap.body(1).prompt, PENCIL)
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().style, "a pencil sketch")
+                    TestRunner:assertEquals(cap.record().written, true)
+                end)
+                -- kept as it is: drawn so, and the record says which style it has
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Watercolor")
+                    ui:tap("Prompt: Rewritten by AI ▾")
+                    ui:tap("As it is")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 0)
+                    TestRunner:assertEquals(cap.body(1).prompt, WRITTEN)
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().style, "an ink drawing", "the prompt's own")
+                end)
+                -- the prompt writer switched off: nothing is rewritten unasked, and the row is there all the same
+                withPicture({ features = today({ image_gen_writer = false }), entry = recorded({ prompt = WRITTEN, written = true }),
+                        writer = function() return "A woman runs along black rocks, in pencil." end }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Pencil sketch")
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), cap.says())
+                    TestRunner:assertEquals(cap.lines(), "⚠ The new style is not in the prompt. Tap for more.")
+                    ui:tap("Prompt: As it is ▾")
+                    ui:tap(ui:texts()[2])
+                    TestRunner:assert(ui:has("Prompt: Rewritten by AI ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 1, "the reader asked for it")
+                    TestRunner:assertEquals(cap.body(1).prompt, PENCIL)
+                end)
+                -- None names no look: nothing to rewrite the prompt for, and it keeps the one it has
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("None, just the words")
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), cap.says())
+                    ui:top().lines[1].callback()
+                    TestRunner:assert(ui:top().text:find("None takes nothing out of it", 1, true), ui:top().text)
+                    ui.UIManager:close(ui:top())
+                    ui:tap("Prompt: As it is ▾")
+                    TestRunner:assertEquals(cap.says(), "✓ As it is | Edit it… | Close")
                 end)
             end)
         end)
-        TestRunner:test("as it was made: Fit my screen fits the screen it fitted then; an older picture takes the settings now", function()
+        TestRunner:test("promptWay: what becomes of the prompt, by who wrote it, the style and the reader's pick", function()
+            local INKED, WATER = { image_gen_style = "ink" }, { image_gen_style = "watercolor" }
+            local function way(w, features)
+                local id, restyled = Actions.promptWay(w, features)
+                return id .. "," .. tostring(restyled)
+            end
+            local plain, written = { style = "an ink drawing", written = false }, { style = "an ink drawing", written = true }
+            TestRunner:assertEquals(way(plain, INKED), "as_is,false")
+            TestRunner:assertEquals(way(written, INKED), "as_is,false")
+            TestRunner:assertEquals(way(plain, WATER), "swap,true")
+            TestRunner:assertEquals(way(written, WATER), "ai,true")
+            TestRunner:assertEquals(way(written, { image_gen_style = "watercolor", image_gen_writer = false }), "as_is,true")
+            TestRunner:assertEquals(way(plain, { image_gen_style = "none" }), "swap,true", "the style's sentence comes out")
+            TestRunner:assertEquals(way(written, { image_gen_style = "none" }), "as_is,true")
+            TestRunner:assertEquals(way(written, { image_gen_style = "ink", image_gen_layout = "map" }), "ai,true", "another Layout is another look")
+            -- a pick holds for the style it was made for, and says nothing about the picture's own
+            local picked = { style = "an ink drawing", written = true, picked = "as_is", picked_for = "a watercolor painting" }
+            TestRunner:assertEquals(way(picked, WATER), "as_is,true")
+            TestRunner:assertEquals(way(picked, { image_gen_style = "film" }), "ai,true")
+            picked.picked, picked.picked_for = "ai", "an ink drawing"
+            TestRunner:assertEquals(way(picked, INKED), "as_is,false")
+        end)
+        TestRunner:test("Regenerate…: the reader's edit, from the window and from Edit prompt…; an unchanged one is none", function()
             withApikeys(KEYS, function()
-                -- drawn upright on a 600x800 screen; the reader now holds the device sideways (the mock's 800x600)
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded({ shape = "fit", screen = { w = 600, h = 800 } })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(today()), mockSettings({}))
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true, provenance = "Prompt written by m." }),
+                        writer = function() return "A man stands on black rocks, in pencil." end }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Prompt: As it is ▾")
+                    TestRunner:assertEquals(cap.says(), "✓ As it is | Edit it… | Close")
+                    ui:tap("Edit it…")
+                    TestRunner:assertEquals(ui:top().title, "Edit prompt")
+                    TestRunner:assertEquals(ui:top():getInputText(), WRITTEN, "the prompt as it is, to edit")
+                    ui:tap("OK")
+                    TestRunner:assert(ui:has("Prompt: As it is ▾"), "nothing was changed: " .. cap.says())
+                    ui:tap("Prompt: As it is ▾")
+                    ui:tap("Edit it…")
+                    ui:type("A man stands on black rocks.")
+                    ui:tap("OK")
+                    TestRunner:assert(ui:has("Prompt: Your edit ▾"), cap.says())
+                    -- another style for the edit, and back to the prompt as it was
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Pencil sketch")
+                    TestRunner:assert(ui:has("Prompt: Your edit, rewritten by AI ▾"), cap.says())
+                    ui:tap("Prompt: Your edit, rewritten by AI ▾")
+                    TestRunner:assertEquals(ui:texts()[1], "Your edit, as it is")
+                    ui:tap("The prompt as it was")
+                    TestRunner:assert(ui:has("Prompt: Rewritten by AI ▾"), cap.says())
+                    ui:tap("Prompt: Rewritten by AI ▾")
+                    ui:tap("Edit it…")
+                    TestRunner:assertEquals(ui:top():getInputText(), WRITTEN)
+                    ui:type("A man stands on black rocks.")
+                    ui:tap("OK")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.writers[1].messages[#cap.writers[1].messages].content, "A man stands on black rocks.")
+                    TestRunner:assertEquals(cap.body(1).prompt, "A man stands on black rocks, in pencil.")
+                    cap.step()
+                    TestRunner:assert(cap.record().provenance:find("^Drawn from your edit of an earlier picture's prompt%. Prompt restyled by "),
+                        cap.record().provenance)
+                end)
+                -- the long press's Edit prompt…: the editor first, then the window with the edit in it
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true, provenance = "Prompt written by m." }) },
+                        function(ui, cap, item, ctx)
+                    Actions.editPrompt(item, ctx)
+                    TestRunner:assertEquals(ui:top().title, "Edit prompt")
+                    ui:type("  ")
+                    ui:tap("OK")
+                    TestRunner:assertEquals(ui:top(), nil, "an emptied prompt is no edit")
+                    Actions.editPrompt(item, ctx)
+                    ui:type("Mara stands still.")
+                    ui:tap("OK")
+                    TestRunner:assert(ui:has("Prompt: Your edit ▾") and ui:has("Provider: OpenAI ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 0)
+                    TestRunner:assertEquals(cap.body(1).prompt, "Mara stands still.")
+                    TestRunner:assertEquals(cap.body(1).model, "gpt-image-2.5-flare", "drawn as the picture was made")
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().provenance, "Drawn from your edit of an earlier picture's prompt. Prompt written by m.")
+                    TestRunner:assertEquals(cap.record().prompt, "Mara stands still.")
+                end)
+                -- a plain prompt's edit in another style: its own words for that
+                withPicture({ features = today(), entry = recorded({ prompt = "An ink drawing.\n\nMara ran." }) }, function(ui, cap, item, ctx)
+                    Actions.editPrompt(item, ctx)
+                    ui:type("An ink drawing.\n\nMara sat.")
+                    ui:tap("OK")
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Watercolor")
+                    TestRunner:assert(ui:has("Prompt: Your edit, with the new style ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).prompt, "A watercolor painting.\n\nMara sat.")
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate…: Fit my screen fits the screen it fitted then; what an older record lacks comes from the settings", function()
+            withApikeys(KEYS, function()
+                -- drawn upright on a 600x800 screen; the reader now holds the device sideways (the stand-in's 800x600)
+                withPicture({ features = today(), entry = recorded({ shape = "fit", screen = { w = 600, h = 800 } }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Shape: Fit my screen ▾"), cap.says())
+                    ui:tap("Regenerate")
                     TestRunner:assertEquals(cap.body(1).size, "1152x1536", "the upright screen's own proportions")
                     cap.step()
-                    TestRunner:assertEquals(cap.saved.meta.screen.w .. "x" .. cap.saved.meta.screen.h, "600x800",
-                        "the copy keeps the screen it fitted")
+                    TestRunner:assertEquals(cap.record().screen.w .. "x" .. cap.record().screen.h, "600x800", "kept with the new picture")
                 end)
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded({ shape = "fit", screen = { w = 600, h = 800 } })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry },
-                        config(today({ image_gen_provider = "openai", image_gen_shape = "fit", image_gen_style = "ink",
-                            image_gen_model_openai = "gpt-image-2.5-flare" })), mockSettings({}))
-                    TestRunner:assertEquals(cap.body(1).size, "1536x1152", "with the settings now: the screen as it is held now")
+                withPicture({ features = today(), entry = recorded() }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Shape: Portrait ▾")
+                    ui:tap("Fit my screen")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).size, "1536x1152", "picked now: the screen as it is held now")
                 end)
-                -- before Shape and Detail were kept: the ones now in effect, still by who drew it, still not restyled
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded({ shape = false, detail = false })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(today()), mockSettings({}))
-                    local body = cap.body(1)
-                    TestRunner:assertEquals(body.model, "gpt-image-2.5-flare")
-                    TestRunner:assertEquals(body.size, "1536x1024", "the Shape now in effect")
-                    TestRunner:assertEquals(body.quality, "xhigh", "the Detail now in effect")
-                    TestRunner:assertEquals(body.prompt, entry.prompt)
+                -- before Shape, Detail and Style were kept
+                withPicture({ features = today(), entry = { prompt = "Create an illustration of a lamp.", kinds = {}, provider = "openai",
+                        model = "gpt-image-2.5-flare" } }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Shape: Landscape ▾") and ui:has("Detail: Best ▾") and ui:has("Style: Book illustration ▾"),
+                        cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).size .. "," .. cap.body(1).quality, "1536x1024,xhigh")
+                    TestRunner:assertEquals(cap.body(1).prompt, "Create an illustration of a lamp.", "the Style in the settings restyles nothing")
                 end)
-                -- a model the provider has replaced since: the one that took its place, not the one set now
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded({ model = "gpt-image-1" })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(today()), mockSettings({}))
+                -- a model the provider has replaced since: the one that took its place
+                withPicture({ features = today(), entry = recorded({ model = "gpt-image-1" }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Model: gpt-image-2.5-flare ▾"), cap.says())
+                    ui:tap("Regenerate")
                     TestRunner:assertEquals(cap.body(1).model, "gpt-image-2.5-flare")
                     cap.step()
-                    TestRunner:assertEquals(cap.saved.meta.model, "gpt-image-2.5-flare", "the copy names who really drew it")
+                    TestRunner:assertEquals(cap.record().model, "gpt-image-2.5-flare", "the record names who really drew it")
                 end)
-                -- an edit is drawn as the reader wrote it, as the picture was made
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded()
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "My own words.", edited = true, entry = entry,
-                        as_made = true }, config(today()), mockSettings({}))
-                    TestRunner:assertEquals(cap.body(1).prompt, "My own words.")
-                    TestRunner:assertEquals(cap.body(1).model, "gpt-image-2.5-flare")
-                    cap.step()
-                    TestRunner:assertEquals(cap.saved.provenance, "Drawn from your edit of an earlier picture's prompt.")
+                -- a style in the reader's own words, a layout: both come back as they were
+                withPicture({ features = today(), entry = recorded({ style = "a map or diagram, in this style: chalk on slate" }) },
+                        function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Style: Custom (chalk on sla… ▾"), cap.says())
+                    TestRunner:assert(ui:has("Layout: Map or diagram ▾") and ui:has("Prompt: As it is ▾"), cap.says())
                 end)
             end)
         end)
-        TestRunner:test("as it was made, but by another image provider: its own model, the picture's Shape and Detail", function()
-            withApikeys(KEYS, function()
-                withTransport({ respond = function() return 200, GEMINI_PICTURE end }, function(cap)
-                    local features = today({ image_gen_provider = "openai" })
-                    local entry = recorded({ detail = "best" })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true,
-                        provider = "gemini" }, config(features), mockSettings(features))
-                    TestRunner:assert(cap.requests[1].url:find("generativelanguage.googleapis.com", 1, true), cap.requests[1].url)
-                    TestRunner:assert(cap.requests[1].url:find(ModelLists.getDefaultImageModel("gemini"), 1, true),
-                        "Gemini's own model: " .. cap.requests[1].url)
-                    local body = cap.body(1)
-                    TestRunner:assertEquals(body.generationConfig.imageConfig.aspectRatio, "2:3", "upright, as it was")
-                    TestRunner:assertEquals(body.generationConfig.imageConfig.imageSize, "2K", "Best, as it was")
-                    TestRunner:assertEquals(body.contents[1].parts[1].text, entry.prompt, "not restyled")
-                    cap.step()
-                    TestRunner:assertEquals(cap.saved.meta.provider, "gemini")
-                    TestRunner:assertEquals(features.image_gen_provider, "openai", "nothing is saved as Provider")
-                end)
-                -- only one of the image providers, and only with its key
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local features = customFeatures(LOCAL, today())
-                    local entry = recorded()
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, provider = LOCAL.id },
-                        config(features), mockSettings(features))
-                    TestRunner:assertEquals(#cap.requests, 0, "a server asked at the reader's word never draws unpicked")
-                    TestRunner:assert(cap.shown[#cap.shown].text:find("The image provider is no longer set up.", 1, true),
-                        cap.shown[#cap.shown].text)
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, provider = "replicate" },
-                        config(features), mockSettings(features))
-                    TestRunner:assertEquals(#cap.requests, 0)
-                    TestRunner:assert(cap.shown[#cap.shown].text:find("No API key found for the image generation provider.", 1, true),
-                        cap.shown[#cap.shown].text)
-                end)
-            end)
-        end)
-        TestRunner:test("as it was made asks for what the prompt carries, for the provider on record", function()
-            withApikeys(KEYS, function()
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded({ kinds = { "nearby_text" } })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(today({ nearby_text_sharing = "ask" })), mockSettings({}))
-                    TestRunner:assertEquals(#cap.requests, 0, "nothing sent before the answer")
-                    local q = cap.shown[#cap.shown]
-                    TestRunner:assert(q.title:find("Regenerate will send to OpenAI:", 1, true), q.title)
-                    TestRunner:assert(not list(buttonTexts(q)):find("Continue without", 1, true), list(buttonTexts(q)))
-                    cap.tap("Allow once")
-                    TestRunner:assertEquals(#cap.requests, 1)
-                    TestRunner:assert(cap.requests[1].url:find("api.openai.com", 1, true), cap.requests[1].url)
-                end)
-            end)
-        end)
-        TestRunner:test("a server that drew a picture is asked again only while picked: its model on record, or its own", function()
+        TestRunner:test("Regenerate…: a server that drew it stands in the window while it is the reader's Provider, with the model it drew with", function()
             withApikeys({ openai = "sk-real-key" }, function()
                 local entry = recorded({ provider = LOCAL.id, provider_name = "My LocalAI", model = "flux.1-dev" })
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local features = customFeatures(LOCAL, today({ image_gen_provider = "openai" }))
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(features), mockSettings(features))
-                    TestRunner:assertEquals(#cap.requests, 0, "no longer the Provider pick")
-                    TestRunner:assert(cap.shown[#cap.shown].text:find("The image provider is no longer set up.", 1, true),
-                        cap.shown[#cap.shown].text)
-                end)
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local features = customFeatures(LOCAL, today({ image_gen_provider = LOCAL.id,
-                        ["image_gen_model_" .. LOCAL.id] = "sdxl-turbo" }))
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(features), mockSettings(features))
+                local picked = customFeatures(LOCAL, today({ image_gen_provider = LOCAL.id, ["image_gen_model_" .. LOCAL.id] = "sdxl-turbo" }))
+                withPicture({ features = picked, entry = entry }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Provider: My LocalAI ▾") and ui:has("Model: flux.1-dev ▾"), cap.says())
+                    ui:tap("Regenerate")
                     TestRunner:assertEquals(cap.requests[1].url, "http://192.168.1.10:8080/v1/images/generations")
-                    TestRunner:assertEquals(cap.body(1).model, "flux.1-dev", "the model it was drawn with, not the one typed since")
-                    TestRunner:assertEquals(cap.body(1).size, "1024x1536")
-                    local own = recorded({ provider = LOCAL.id, model = false })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = own.prompt, entry = own, as_made = true },
-                        config(features), mockSettings(features))
-                    TestRunner:assertEquals(cap.body(2).model, nil, "drawn with the server's own model: no model named again")
-                    TestRunner:assertEquals(features["image_gen_model_" .. LOCAL.id], "sdxl-turbo", "the setting stays")
+                    TestRunner:assertEquals(cap.body(1).model .. "," .. cap.body(1).size, "flux.1-dev,1024x1536")
+                    TestRunner:assertEquals(picked["image_gen_model_" .. LOCAL.id], "sdxl-turbo", "the setting stays")
                 end)
+                -- drawn with the server's own model: none is named again
+                withPicture({ features = picked, entry = recorded({ provider = LOCAL.id, model = false }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Model: Server default ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).model, nil)
+                end)
+                -- no longer the reader's pick: it never draws unpicked, so the window opens at who does
+                withPicture({ features = customFeatures(LOCAL, today({ image_gen_provider = "openai" })), entry = entry },
+                        function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Provider: OpenAI ▾") and ui:has("Model: gpt-image-2.6-flare ▾"), cap.says())
+                    TestRunner:assert(ui:has("Shape: Portrait ▾") and ui:has("Detail: Standard ▾"), "the rest as it was made: " .. cap.says())
+                    ui:tap("Provider: OpenAI ▾")
+                    ui:tap("My LocalAI")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.requests[1].url, "http://192.168.1.10:8080/v1/images/generations", "picked here: asked")
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate…: a provider without its key asks for it; Cancel comes back to the window as it was", function()
+            withApikeys({ openai = "sk-real-key" }, function()
+                local features = today()
+                withPicture({ features = features, entry = recorded() }, function(ui, cap, item, ctx, plugin)
+                    local asked
+                    function plugin:showApiKeyDialog(provider, name, optional, on_change, append, on_cancel)
+                        asked = { provider = provider, name = name, optional = optional, on_change = on_change, append = append,
+                            on_cancel = on_cancel }
+                    end
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Provider: OpenAI ▾")
+                    ui:tap("Gemini")
+                    ui:tap("Shape: Portrait ▾")
+                    ui:tap("Square")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(asked.provider .. "," .. asked.name .. "," .. tostring(asked.optional), "gemini,Gemini,false")
+                    TestRunner:assertEquals(#cap.requests .. "," .. tostring(cap.started), "0,nil", "nothing starts without it")
+                    asked.on_cancel()
+                    TestRunner:assert(ui:has("Provider: Gemini ▾") and ui:has("Shape: Square ▾"), "every pick is still there: " .. cap.says())
+                    ui:tap("Regenerate")
+                    -- the key box saves a key for good, in the settings
+                    features.api_keys = { gemini = "gm-real-key" }
+                    asked.on_change()
+                    TestRunner:assertEquals(#cap.requests, 1)
+                    TestRunner:assert(cap.requests[1].url:find("googleapis.com", 1, true), cap.requests[1].url)
+                    TestRunner:assertEquals(features.image_gen_provider, "gemini")
+                    TestRunner:assertEquals(features.image_gen_shape, "landscape", "the picks are still no settings")
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate…: with nobody to draw it, who makes images is asked first, and the window follows the answer", function()
+            withApikeys({}, function()
+                local features = { api_keys = {} }
+                withPicture({ features = features, entry = recorded() }, function(ui, cap, item, ctx, plugin)
+                    function plugin:showApiKeyDialog(provider, _name, _optional, on_change)
+                        features.api_keys[provider] = "a-real-key"
+                        on_change()
+                    end
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:top().title:find("Make images with:", 1, true), ui:top().title)
+                    ui:tap("Gemini (no key)")
+                    TestRunner:assertEquals(features.image_gen_provider, "gemini", "that answer is the Provider setting, as it says")
+                    TestRunner:assertEquals(ui:top().title, "Regenerate this picture")
+                    TestRunner:assert(ui:has("Provider: Gemini ▾") and ui:has("Shape: Portrait ▾"), cap.says())
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate…: what the prompt carries is asked for once more; Cancel comes back to the window", function()
+            withApikeys(KEYS, function()
+                withPicture({ features = today({ nearby_text_sharing = "ask" }), entry = recorded({ kinds = { "nearby_text" } }) },
+                        function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Shape: Portrait ▾")
+                    ui:tap("Square")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.requests, 0, "nothing sent before the answer")
+                    TestRunner:assert(ui:top().title:find("Regenerate will send to OpenAI:", 1, true), ui:top().title)
+                    TestRunner:assert(not cap.says():find("Continue without", 1, true), cap.says())
+                    ui:tap("Cancel")
+                    TestRunner:assertEquals(ui:top().title, "Regenerate this picture")
+                    TestRunner:assert(ui:has("Shape: Square ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    ui:tap("Allow once")
+                    TestRunner:assertEquals(#cap.requests, 1)
+                    TestRunner:assertEquals(cap.body(1).size, "1024x1024")
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate…: a prompt that could not be rewritten draws nothing; try again, or back to the window", function()
+            withApikeys(KEYS, function()
+                withPicture({ features = today(), entry = recorded({ prompt = WRITTEN, written = true }),
+                        writer = function(n) return n == 3 and "A woman runs along black rocks, in pencil." end }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Style: Ink drawing ▾")
+                    ui:tap("Pencil sketch")
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    TestRunner:assert(ui:top().title:find("so nothing was drawn.", 1, true), ui:top().title)
+                    TestRunner:assertEquals(cap.says(), "Try again | Back to the settings… | Close")
+                    ui:tap("Back to the settings…")
+                    TestRunner:assert(ui:has("Style: Pencil sketch ▾") and ui:has("Prompt: Rewritten by AI ▾"), cap.says())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(#cap.writers, 2)
+                    ui:tap("Try again")
+                    TestRunner:assertEquals(#cap.writers, 3)
+                    TestRunner:assertEquals(cap.body(1).prompt, PENCIL)
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate in background: the same picture, asked for behind the page from its start", function()
+            withApikeys(KEYS, function()
+                local real = ImageGenerator.regenerate
+                local got = {}
+                local ok, err = pcall(withPicture, { features = today(), entry = recorded() }, function(ui, _cap, item, ctx)
+                    ImageGenerator.regenerate = function(spec) got[#got + 1] = spec end
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Regenerate in background")
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Regenerate")
+                end)
+                ImageGenerator.regenerate = real
+                if not ok then error(err, 0) end
+                TestRunner:assertEquals(got[1].start_away, true)
+                TestRunner:assertEquals(got[1].prompt .. "," .. got[1].features.image_gen_provider,
+                    "Mara ran.\n\nStyle: an ink drawing.,openai")
+                TestRunner:assertEquals(got[2].start_away, nil)
             end)
         end)
         TestRunner:test("an OpenRouter model picked from the catalog: what it takes is kept with the picture, for after another pick", function()
             local caps = { model = "x-ai/grok-imagine-image-2.0", name = "xAI: Grok Imagine", ratios = { "1:1", "3:4", "auto" },
-                resolutions = { "1K", "2K" }, qualities = { "low", "medium" } }
+                resolutions = { "1K", "2K" }, qualities = { "low", "medium" }, references = true }
             local picked = { image_gen_openrouter_caps = caps }
             local kept = ImageGenerator.catalogCaps("openrouter", caps.model, picked)
             TestRunner:assertEquals(kept.model, caps.model)
             TestRunner:assertEquals(table.concat(kept.ratios, ",") .. " " .. table.concat(kept.resolutions, ",") .. " "
                 .. table.concat(kept.qualities, ","), "1:1,3:4,auto 1K,2K low,medium")
+            TestRunner:assertEquals(kept.references, true, "whether it takes a picture (B1082)")
             TestRunner:assertEquals(kept.name, nil, "the lists a request reads, nothing else")
             TestRunner:assert(kept.ratios ~= caps.ratios, "a copy: the record does not hold the settings' own table")
             TestRunner:assertEquals(ImageGenerator.catalogCaps("openrouter", "meta/muse-image", picked), nil, "another model's lists")
@@ -5946,32 +6288,36 @@ local function runAll()
                     TestRunner:assertEquals(made.detail, "best")
                 end)
                 -- the reader has picked another model since: the settings know that model's lists alone
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local features = today({ image_gen_provider = "openrouter", image_gen_model_openrouter = "meta/muse-image",
-                        image_gen_openrouter_caps = { model = "meta/muse-image", ratios = { "1:1" } } })
-                    local entry = recorded({ provider = "openrouter", model = caps.model, detail = "best", caps = made.caps })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                        config(features), mockSettings(features))
+                local features = today({ image_gen_provider = "openrouter", image_gen_model_openrouter = "meta/muse-image",
+                    image_gen_openrouter_caps = { model = "meta/muse-image", ratios = { "1:1" } } })
+                withPicture({ features = features, entry = recorded({ provider = "openrouter", model = caps.model, detail = "best",
+                        caps = made.caps }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assert(ui:has("Model: x-ai/grok-imagine-image-2.0 ▾") and ui:has("Detail: Best ▾"), cap.says())
+                    ui:tap("Regenerate")
                     local body = cap.body(1)
                     TestRunner:assertEquals(body.model, caps.model)
                     TestRunner:assertEquals(body.aspect_ratio, "3:4", "upright, as it was: the nearest it lists")
-                    TestRunner:assertEquals(body.quality, "medium", "Best, as it was")
-                    TestRunner:assertEquals(body.resolution, "2K")
+                    TestRunner:assertEquals(body.quality .. "," .. body.resolution, "medium,2K", "Best, as it was")
                     cap.step()
-                    TestRunner:assertEquals(cap.saved.meta.caps.model, caps.model, "and the copy keeps them too")
+                    TestRunner:assertEquals(cap.record().caps.model, caps.model, "and the new one keeps them too")
                     TestRunner:assertEquals(features.image_gen_openrouter_caps.model, "meta/muse-image", "the setting stays")
-                    -- the control: a record without them can name neither to the model
-                    local bare = recorded({ provider = "openrouter", model = caps.model, detail = "best" })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = bare.prompt, entry = bare, as_made = true },
-                        config(features), mockSettings(features))
-                    TestRunner:assertEquals(cap.body(2).aspect_ratio, nil)
-                    TestRunner:assertEquals(cap.body(2).quality, nil)
-                    -- lists kept for another model than the record names are not used
-                    local odd = recorded({ provider = "openrouter", model = "meta/muse-image", detail = "best", caps = made.caps })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = odd.prompt, entry = odd, as_made = true },
-                        config(today({ image_gen_provider = "openrouter" })), mockSettings({}))
-                    TestRunner:assertEquals(cap.body(3).model, "meta/muse-image")
-                    TestRunner:assertEquals(cap.body(3).aspect_ratio, nil)
+                end)
+                -- the control: a record without them can name neither to the model
+                withPicture({ features = features, entry = recorded({ provider = "openrouter", model = caps.model, detail = "best" }) },
+                        function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).aspect_ratio, nil)
+                    TestRunner:assertEquals(cap.body(1).quality, nil)
+                end)
+                -- lists kept for another model than the record names are not used
+                withPicture({ features = today({ image_gen_provider = "openrouter" }), entry = recorded({ provider = "openrouter",
+                        model = "meta/muse-image", detail = "best", caps = made.caps }) }, function(ui, cap, item, ctx)
+                    Actions.regenerate(item, ctx)
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).model, "meta/muse-image")
+                    TestRunner:assertEquals(cap.body(1).aspect_ratio, nil)
                 end)
             end)
             withImageIndex(function()
@@ -6035,129 +6381,64 @@ local function runAll()
             for _idx, n in ipairs(names) do package.loaded[n] = saved[n] end
             if not ok then error(err, 0) end
         end
-        TestRunner:test("the gallery's hold view: the dial says how Regenerate draws, a plain one as the picture was made", function()
+        TestRunner:test("the gallery's long press: what can be asked of a picture, by what its record says (B1082, B1084)", function()
             withApikeys(KEYS, function()
                 local features = today()
-                withGallery({ ["a.jpg"] = recorded() }, features, function(ui, got)
+                withGallery({
+                    ["a.jpg"] = recorded(),
+                    ["b.jpg"] = recorded({ from = "a.jpg", stack = "a.jpg", changes = { "at night", "without the hat" } }),
+                    ["c.jpg"] = { from = "gone.jpg", stack = "gone.jpg", changes = { "at night" }, provider = "openai", model = "m" },
+                    ["d.jpg"] = {},
+                }, features, function(ui, got)
+                    -- how it was made, and the four things to do with it, whoever would draw it now
                     got.hold("a.jpg")
                     local view = ui:top()
                     TestRunner:assertEquals(view._widget, "ui/widget/textviewer")
                     TestRunner:assert(view.text:find("^Drawn by OpenAI / gpt%-image%-2%.5%-flare%.\nShape: Portrait · Detail: Standard\n"),
                         view.text)
-                    TestRunner:assertEquals(table.concat(ui:texts(), " | "), "Draw: As it was made, by OpenAI ▾ | Regenerate | "
-                        .. "Regenerate and replace | Edit prompt… | Image settings… | Delete image…")
-                    TestRunner:assertEquals(#view.buttons_table[1], 1, "the dial has its row to itself, above the buttons that draw")
-                    ui:tap("Regenerate")
-                    TestRunner:assertEquals(#got.runs, 1)
-                    TestRunner:assertEquals(got.runs[1].as_made, true, "a plain Regenerate: as it was made")
-                    TestRunner:assertEquals(got.runs[1].provider, nil)
-                    TestRunner:assertEquals(got.runs[1].prompt, "Mara ran.\n\nStyle: an ink drawing.")
-                    TestRunner:assertEquals(got.runs[1].replace, false)
-                    TestRunner:assert(ui:top() ~= view, "the hold view closes for the run")
-                end)
-            end)
-        end)
-        TestRunner:test("the gallery's hold view: a pick on the dial changes its words and what both Regenerate buttons draw", function()
-            withApikeys(KEYS, function()
-                local features = today()
-                withGallery({ ["a.jpg"] = recorded() }, features, function(ui, got)
-                    got.hold("a.jpg")
-                    local view = ui:top()
-                    ui:tap("Draw: As it was made, by OpenAI ▾")
-                    TestRunner:assertEquals(got.list.title, "Draw")
-                    local rows = {}
-                    for _idx, it in ipairs(got.list.items) do
-                        rows[#rows + 1] = (it.checked_func() and "[x] " or "[ ] ") .. it.text
-                    end
-                    TestRunner:assertEquals(table.concat(rows, " | "), "[x] As it was made, by OpenAI | "
-                        .. "[ ] As it was made, but by xAI (Grok) | [ ] As it was made, but by Gemini | "
-                        .. "[ ] With the settings now, by Gemini")
-                    TestRunner:assertEquals(ui:top(), view, "the hold view stays under the list")
-                    got.list.items[3].callback()
-                    TestRunner:assert(ui:has("Draw: As it was made, but by Gemini ▾", view), table.concat(ui:texts(view), " | "))
-                    ui:tap("Regenerate and replace", view)
-                    TestRunner:assertEquals(got.runs[1].as_made, true)
-                    TestRunner:assertEquals(got.runs[1].provider, "gemini", "for this picture alone")
-                    TestRunner:assertEquals(got.runs[1].replace, true)
-                    TestRunner:assertEquals(features.image_gen_provider, "gemini")
-
-                    -- the list again: the pick is marked; the settings now draw as Regenerate always did
-                    got.hold("a.jpg")
-                    view = ui:top()
-                    TestRunner:assert(ui:has("Draw: As it was made, by OpenAI ▾", view), "a new hold view starts on the default")
-                    ui:tap("Draw: As it was made, by OpenAI ▾")
-                    got.list.items[4].callback()
-                    TestRunner:assert(ui:has("Draw: With the settings now, by Gemini ▾", view), table.concat(ui:texts(view), " | "))
-                    ui:tap("Draw: With the settings now, by Gemini ▾")
-                    TestRunner:assertEquals(got.list.items[4].checked_func(), true, "the pick is the marked row")
-                    TestRunner:assertEquals(got.list.items[1].checked_func(), false)
-                    ui:tap("Regenerate", view)
-                    TestRunner:assertEquals(got.runs[2].as_made, nil, "with the settings now")
-                    TestRunner:assertEquals(got.runs[2].provider, nil)
-                end)
-            end)
-        end)
-        TestRunner:test("the gallery's hold view: an edit is drawn the dial's way and its editor says so", function()
-            withApikeys(KEYS, function()
-                withGallery({ ["a.jpg"] = recorded() }, today(), function(ui, got)
-                    got.hold("a.jpg")
-                    local view = ui:top()
-                    ui:tap("Edit prompt…")
-                    local editor = ui:top()
-                    TestRunner:assertEquals(editor._widget, "ui/widget/inputdialog")
-                    TestRunner:assertEquals(editor.description, "The picture is drawn from this text as it stands. "
-                        .. "Your edit is saved with the new picture; this one stays.\n\nDraw: As it was made, by OpenAI")
-                    ui:type("Mara ran at dusk.")
-                    ui:tap("Regenerate")
-                    TestRunner:assertEquals(got.runs[1].prompt, "Mara ran at dusk.")
-                    TestRunner:assertEquals(got.runs[1].edited, true)
-                    TestRunner:assertEquals(got.runs[1].as_made, true)
-                    TestRunner:assert(not ui.UIManager:isWidgetShown(view), "the hold view closes for the run")
-                end)
-            end)
-        end)
-        TestRunner:test("the gallery's hold view: Image settings… draws with the settings it shows, and the dial follows them", function()
-            withApikeys(KEYS, function()
-                local features = today()
-                withGallery({ ["a.jpg"] = recorded() }, features, function(ui, got)
-                    got.hold("a.jpg")
-                    local view = ui:top()
-                    ui:tap("Image settings…")
-                    TestRunner:assert(got.panel, "the settings panel opens")
-                    TestRunner:assertEquals(got.panel.actions[1].text .. " | " .. got.panel.actions[2].text,
-                        "Regenerate | Regenerate and replace")
+                    TestRunner:assertEquals(table.concat(ui:texts(), " | "),
+                        "Change picture… | Regenerate… | Edit prompt… | Delete image…")
+                    ui:tap("Regenerate…")
+                    TestRunner:assertEquals(got.panel.title, "Regenerate this picture")
+                    TestRunner:assert(ui.UIManager:isWidgetShown(view), "looking at the window closes nothing")
                     got.panel.actions[1].callback()
-                    TestRunner:assertEquals(got.runs[1].as_made, nil, "the panel's own button: the settings it shows, whatever the dial says")
-                    TestRunner:assertEquals(got.runs[1].provider, nil)
+                    TestRunner:assertEquals(#got.runs, 1)
+                    TestRunner:assert(not ui.UIManager:isWidgetShown(view), "a run does")
+                    TestRunner:assertEquals(got.runs[1].prompt, "Mara ran.\n\nStyle: an ink drawing.")
+                    TestRunner:assertEquals(got.runs[1].restyle, nil)
+                    TestRunner:assertEquals(got.runs[1].features.image_gen_provider, "openai", "who drew it")
+                    TestRunner:assertEquals(features.image_gen_provider, "gemini", "the setting stays")
 
-                    -- the dial on the settings now, the Provider changed in the panel, the panel closed
                     got.hold("a.jpg")
-                    view = ui:top()
-                    ui:tap("Draw: As it was made, by OpenAI ▾")
-                    got.list.items[4].callback()
-                    ui:tap("Image settings…", view)
-                    features.image_gen_provider = "xai"
-                    got.panel.on_close()
-                    TestRunner:assert(ui:has("Draw: With the settings now, by xAI (Grok) ▾", view), table.concat(ui:texts(view), " | "))
-                end)
-            end)
-        end)
-        TestRunner:test("the gallery's hold view: who cannot be asked again is not offered; an older picture says less", function()
-            withApikeys({ gemini = "gm-real-key" }, function()
-                -- drawn by OpenAI, whose key is gone: the settings now, and Gemini as another provider
-                withGallery({ ["a.jpg"] = recorded() }, today(), function(ui, got)
-                    got.hold("a.jpg")
-                    local view = ui:top()
-                    TestRunner:assert(ui:has("Draw: With the settings now, by Gemini ▾", view), table.concat(ui:texts(view), " | "))
-                    ui:tap("Regenerate")
-                    TestRunner:assertEquals(got.runs[1].as_made, nil)
-                end)
-                -- a picture from before the record named who drew it: no line about it, the dial on the settings now
-                withGallery({ ["b.jpg"] = { prompt = "A lamp." } }, today(), function(ui, got)
+                    ui:tap("Edit prompt…")
+                    TestRunner:assertEquals(ui:top().title, "Edit prompt")
+                    ui:type("Mara ran at dusk.")
+                    ui:tap("OK")
+                    got.panel.actions[1].callback()
+                    TestRunner:assertEquals(got.runs[2].prompt .. "," .. tostring(got.runs[2].edited), "Mara ran at dusk.,true")
+
+                    -- a changed picture: what was asked for is told, and it is drawn again by changing the one before it
                     got.hold("b.jpg")
-                    local view = ui:top()
-                    TestRunner:assertEquals(view.text, "A lamp.")
-                    TestRunner:assert(ui:has("Draw: With the settings now, by Gemini ▾", view), table.concat(ui:texts(view), " | "))
+                    view = ui:top()
+                    TestRunner:assert(view.text:find("at night", 1, true) and view.text:find("without the hat", 1, true), view.text)
+                    TestRunner:assertEquals(table.concat(ui:texts(), " | "),
+                        "Change picture… | Regenerate… | Edit prompt… | Delete image…")
+                    ui:tap("Regenerate…")
+                    TestRunner:assertEquals(ui:top().title .. ": " .. ui:top():getInputText(), "Change the picture: without the hat")
+                    ui.UIManager:close(ui:top())
+
+                    -- one without a prompt whose first picture is gone: there is nothing to draw again
+                    got.hold("c.jpg")
+                    TestRunner:assertEquals(table.concat(ui:texts(), " | "), "Change picture… | Regenerate… | Delete image…")
+                    local ok, err = pcall(ui.tap, ui, "Regenerate…")
+                    TestRunner:assert(not ok and tostring(err):find("the button is disabled", 1, true), tostring(err))
+                    -- nothing on record at all: the two that need no record
+                    got.hold("d.jpg")
+                    TestRunner:assertEquals(ui:top()._widget, "ui/widget/buttondialog")
+                    TestRunner:assertEquals(table.concat(ui:texts(), " | "), "Change picture… | Delete image…")
+                    ui:tap("Change picture…")
+                    TestRunner:assertEquals(ui:top().title, "Change the picture")
+                    TestRunner:assert(ui:has("Provider: Gemini ▾"), "nobody on record drew it: who draws now, " .. table.concat(ui:texts(), " | "))
                 end)
             end)
         end)
@@ -6233,47 +6514,37 @@ local function runAll()
         end)
         TestRunner:test("drawn again from a picture that was drawn again: the new picture's record says so once", function()
             withApikeys(KEYS, function()
-                -- as it was made, from a copy and from a picture that already carries the pile
-                for _idx, before in ipairs({ line(AGAIN, SOURCE), line(AGAIN, AGAIN, AGAIN, SOURCE) }) do
-                    withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                        local entry = recorded({ provenance = before })
-                        ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry, as_made = true },
-                            config(today()), mockSettings({}))
+                local function provenance(entry, spec, writer)
+                    local out, writers
+                    withTransport({ respond = anyPicture, writer = writer }, function(cap)
+                        spec.name, spec.prompt, spec.entry = "x.jpg", spec.prompt or entry.prompt, entry
+                        ImageGenerator._regenerateImpl(spec, config(today()), mockSettings({}))
+                        writers = #cap.writers
                         cap.step()
-                        TestRunner:assertEquals(cap.saved.provenance, line(AGAIN, SOURCE))
+                        out = cap.saved.provenance
                     end)
+                    return out, writers
                 end
+                -- from a copy, and from a picture that already carries the pile
+                for _idx, before in ipairs({ line(AGAIN, SOURCE), line(AGAIN, AGAIN, AGAIN, SOURCE) }) do
+                    TestRunner:assertEquals(provenance(recorded({ provenance = before }), {}), line(AGAIN, SOURCE))
+                end
+                local piled = line(AGAIN, AGAIN, SOURCE)
                 -- the reader's edit of a copy
-                withTransport({ respond = function() return 200, PICTURE end }, function(cap)
-                    local entry = recorded({ provenance = line(AGAIN, AGAIN, SOURCE) })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = "My own words.", edited = true, entry = entry,
-                        as_made = true }, config(today()), mockSettings({}))
-                    cap.step()
-                    TestRunner:assertEquals(cap.saved.provenance, line(EDIT, SOURCE))
-                end)
-                -- with the settings now, in another style: that round's sentence, and the copy before it gone
-                withTransport({ respond = function() return 200, GEMINI_PICTURE end }, function(cap)
-                    local entry = recorded({ provenance = line(AGAIN, AGAIN, SOURCE) })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry },
-                        config(today()), mockSettings({}))
-                    cap.step()
-                    TestRunner:assertEquals(cap.saved.provenance, line(styled("Watercolor"), SOURCE))
-                end)
-                -- a prompt the writer wrote, restyled by the writer; then that picture drawn again as it was made
-                withTransport({ respond = function() return 200, GEMINI_PICTURE end,
-                        writer = function() return "A watercolor of Mara running." end }, function(cap)
-                    local entry = recorded({ written = true, provenance = line(AGAIN, SOURCE) })
-                    ImageGenerator._regenerateImpl({ name = "x.jpg", prompt = entry.prompt, entry = entry },
-                        config(today()), mockSettings({}))
-                    TestRunner:assertEquals(#cap.writers, 1, "the writer restyles a prompt it wrote")
-                    cap.step()
-                    local restyled = cap.saved.provenance
-                    local who = restyled:match("Prompt restyled by (%S+)%. ")
-                    TestRunner:assert(who ~= nil, "the restyle names its model: " .. restyled)
-                    TestRunner:assertEquals(restyled, line(styled("Watercolor"), "Prompt restyled by " .. who .. ".", SOURCE))
-                    TestRunner:assertEquals(ImageGenerator.tidyProvenance(line(AGAIN, restyled)),
-                        line(AGAIN, "Prompt restyled by " .. who .. ".", SOURCE), "and its copy keeps who restyled it")
-                end)
+                TestRunner:assertEquals(provenance(recorded({ provenance = piled }), { prompt = "My own words.", edited = true }),
+                    line(EDIT, SOURCE))
+                -- in another style: that round's sentence, and the copy before it gone
+                TestRunner:assertEquals(provenance(recorded({ provenance = piled }), { restyle = "swap" }),
+                    line(styled("Watercolor"), SOURCE))
+                -- a prompt the writer wrote, restyled by the writer; then that picture drawn again as it is
+                local restyled, writers = provenance(recorded({ written = true, provenance = line(AGAIN, SOURCE) }), { restyle = "ai" },
+                    function() return "A watercolor of Mara running." end)
+                TestRunner:assertEquals(writers, 1)
+                local who = restyled:match("Prompt restyled by (%S+)%. ")
+                TestRunner:assert(who ~= nil, "the restyle names its model: " .. restyled)
+                TestRunner:assertEquals(restyled, line(styled("Watercolor"), "Prompt restyled by " .. who .. ".", SOURCE))
+                TestRunner:assertEquals(ImageGenerator.tidyProvenance(line(AGAIN, restyled)),
+                    line(AGAIN, "Prompt restyled by " .. who .. ".", SOURCE), "and its copy keeps who restyled it")
             end)
         end)
         TestRunner:test("a picture that carries the pile is shown with each round's words once", function()
@@ -6283,6 +6554,661 @@ local function runAll()
             TestRunner:assertEquals(ImageGenerator.promptShown("P", line(EDIT, AGAIN, EDIT, SOURCE)), line(EDIT, SOURCE) .. "\n\nP",
                 "the caption under the picture too")
             TestRunner:assertEquals(ImageGenerator.promptShown("P", nil), "P")
+        end)
+
+        print("  [Change picture…: the reader's words and the picture itself go to the model (B1082)]")
+        TestRunner:test("which models change a picture: known to, known not to, or nobody can say", function()
+            local function can(provider, model, features) return tostring(Change.can(provider, model, features)) end
+            for _idx, provider in ipairs({ "openai", "gemini" }) do
+                for _i, id in ipairs(ModelLists.getImageModels(provider)) do TestRunner:assertEquals(can(provider, id), "true", id) end
+                TestRunner:assertEquals(can(provider, "a-model-of-next-year"), "nil")
+            end
+            TestRunner:assertEquals(can("xai", "grok-imagine-image-2.0"), "true")
+            TestRunner:assertEquals(can("xai", "grok-imagine-image"), "nil", "xAI's page on changes names 2.0 alone")
+            local draws_only = {}
+            for _idx, id in ipairs(ModelLists.getImageModels("replicate")) do
+                if can("replicate", id) ~= "true" then draws_only[#draws_only + 1] = id .. "=" .. can("replicate", id) end
+            end
+            TestRunner:assertEquals(table.concat(draws_only, " "),
+                "black-forest-labs/flux-schnell=false prunaai/z-image-turbo=false", "seven of the nine take a picture")
+            TestRunner:assertEquals(can("replicate", "somebody/their-model"), "false",
+                "a typed one: which of its inputs a picture goes in is not known, and Replicate says nothing of one it does not know")
+            TestRunner:assertEquals(can("openrouter", "openai/gpt-image-2.5-flare"), "true")
+            local caps = { model = "x-ai/new-image", references = true }
+            TestRunner:assertEquals(can("openrouter", caps.model, { image_gen_openrouter_caps = caps }), "true", "its catalog says so")
+            TestRunner:assertEquals(can("openrouter", caps.model, { image_gen_openrouter_caps = { model = caps.model, references = false } }),
+                "false")
+            TestRunner:assertEquals(can("openrouter", caps.model, { image_gen_openrouter_caps = { model = caps.model } }), "nil",
+                "picked before that was kept")
+            TestRunner:assertEquals(can("nanogpt", "qwen-image-2.1/edit"), "true", "the one a change was drawn with")
+            TestRunner:assertEquals(can("nanogpt", "flux.1-dev"), "nil", "a server's own: nobody knows before it is tried")
+            TestRunner:assertEquals(can(LOCAL.id, "flux.1-dev"), "nil")
+            TestRunner:assertEquals(can(LOCAL.id, nil), "nil")
+        end)
+        TestRunner:test("which model a provider changes a picture with: the one that drew it, the one set, the provider's own for it", function()
+            local function made(provider, model, more)
+                local e = { provider = provider, model = model }
+                for k, v in pairs(more or {}) do e[k] = v end
+                return e
+            end
+            local function model(provider, features, entry)
+                local id, known = Change.modelFor(provider, features, entry)
+                return tostring(id) .. "," .. tostring(known)
+            end
+            TestRunner:assertEquals(model("openai", { image_gen_model_openai = "gpt-image-2" }, made("openai", "gpt-image-2.5-flare")),
+                "gpt-image-2.5-flare,true", "the picture stays in the hand that drew it")
+            TestRunner:assertEquals(model("openai", { image_gen_model_openai = "gpt-image-2" }, made("gemini", "gemini-3-pro-image")),
+                "gpt-image-2,true", "another provider's picture: the model set")
+            TestRunner:assertEquals(model("openai", {}, made("openai", "gpt-image-1")), "gpt-image-2.6-flare,true", "one that is gone")
+            TestRunner:assertEquals(model("replicate", {}, made("replicate", "black-forest-labs/flux-schnell")),
+                "black-forest-labs/flux-3.1-image,true", "a model that only draws: the provider's own for changes")
+            TestRunner:assertEquals(model("replicate", { image_gen_model_replicate = "bytedance/seedream-4.5" }), "bytedance/seedream-4.5,true")
+            TestRunner:assertEquals(model("replicate", { image_gen_model_replicate = "somebody/their-model" }),
+                "black-forest-labs/flux-3.1-image,true", "a typed ID there cannot be asked")
+            TestRunner:assertEquals(model("xai", {}), "grok-imagine-image-2.0,true")
+            TestRunner:assertEquals(model("nanogpt", { image_gen_model_nanogpt = "z-image-turbo" }, made("nanogpt", "z-image-turbo")),
+                "qwen-image-2.1/edit,true", "a server whose models are typed: the one tried there")
+            TestRunner:assertEquals(model("nanogpt", { [Change.modelKey("nanogpt")] = "their-edit-model" }), "their-edit-model,false",
+                "the reader's own for changes goes before it")
+            TestRunner:assertEquals(model(LOCAL.id, { ["image_gen_model_" .. LOCAL.id] = "sdxl" }, made(LOCAL.id, "flux.1-dev")),
+                "flux.1-dev,false")
+            TestRunner:assertEquals(model(LOCAL.id, {}), "nil,false", "none named: the server's own")
+            -- a catalog model that drew it, with what it takes on the record
+            local caps = { model = "x-ai/new-image", references = true }
+            TestRunner:assertEquals(model("openrouter", {}, made("openrouter", caps.model, { caps = caps })), "x-ai/new-image,true")
+            TestRunner:assertEquals(model("openrouter", {}, made("openrouter", caps.model,
+                { caps = { model = caps.model, references = false } })), "openai/gpt-image-2.5-flare,true")
+
+            -- the list: the provider's models that change a picture, and the ones in use where nobody knows
+            local function choices(...)
+                local list_, typed = Change.choices(...)
+                return table.concat(list_, " ") .. "," .. tostring(typed)
+            end
+            TestRunner:assertEquals(choices("xai", {}, made("xai", "grok-imagine-image")), "grok-imagine-image-2.0 grok-imagine-image,false")
+            TestRunner:assert(not choices("replicate", { image_gen_model_replicate = "somebody/their-model" }):find("flux-schnell", 1, true)
+                and not choices("replicate", { image_gen_model_replicate = "somebody/their-model" }):find("somebody", 1, true),
+                "never one that cannot be asked")
+            TestRunner:assertEquals(choices("nanogpt", { image_gen_model_nanogpt = "z-image-turbo",
+                [Change.modelKey("nanogpt")] = "their-edit-model" }, made("nanogpt", "flux.1-dev")),
+                "their-edit-model qwen-image-2.1/edit z-image-turbo flux.1-dev,true")
+            TestRunner:assertEquals(choices(LOCAL.id, {}), ",true")
+
+            -- who changes it: who drew it, else who draws now, else the first that can
+            withApikeys(KEYS, function()
+                local function start(entry, features)
+                    local provider, id, known = Change.start(entry, features, "anthropic", mockSettings(features))
+                    return tostring(provider) .. "," .. tostring(id) .. "," .. tostring(known)
+                end
+                TestRunner:assertEquals(start(recorded(), today()), "openai,gpt-image-2.5-flare,true")
+                TestRunner:assertEquals(start(recorded({ provider = "replicate" }), today()), "gemini,gemini-nano-banana-3,true",
+                    "its key is gone: who draws now")
+                TestRunner:assertEquals(start(nil, {}), "openai,gpt-image-2.6-flare,true", "nobody on record, nobody set: the first with a key")
+                TestRunner:assertEquals(table.concat(Change.providers(today(), "anthropic", mockSettings({})), " "), "openai xai gemini")
+                TestRunner:assertEquals(table.concat(Change.providers(customFeatures(LOCAL, { image_gen_provider = LOCAL.id }), "anthropic",
+                    mockSettings({})), " "), "openai xai gemini " .. LOCAL.id, "a server while it is picked")
+                TestRunner:assertEquals(table.concat(Change.others({ openai = true }, today(), mockSettings({})), " "), "xai gemini")
+                -- a provider none of whose models is known to change a picture is not asked for it
+                local real = ModelLists._image_models.xai
+                ModelLists._image_models.xai = { "grok-imagine-image" }
+                local ok, err = pcall(function()
+                    TestRunner:assertEquals(model("xai", {}), "false,false")
+                    TestRunner:assertEquals(table.concat(Change.others({}, today(), mockSettings({})), " "), "openai gemini")
+                    TestRunner:assertEquals(table.concat(Change.providers(today(), "anthropic", mockSettings({})), " "), "openai gemini")
+                    TestRunner:assertEquals(start(recorded({ provider = "xai", model = "grok-imagine-image" }), today()),
+                        "gemini,gemini-nano-banana-3,true")
+                end)
+                ModelLists._image_models.xai = real
+                if not ok then error(err, 0) end
+            end)
+            withApikeys({}, function()
+                TestRunner:assertEquals(Change.start(recorded(), {}, "anthropic", mockSettings({})), nil, "nobody can")
+            end)
+        end)
+        -- The request that changes a picture and its body as it goes out: the
+        -- picture's bytes stand as B64(their number) or in the form as they are
+        local function sentBody(provider, model, words, features, bytes)
+            local request, body, raw
+            withImageIndex(function()
+                local mime = require("mime")
+                local real = mime.b64
+                mime.b64 = function(s) return "B64(" .. #s .. ")" end
+                local ok, err = pcall(function()
+                    local f = assert(io.open(IMAGES_DIR .. "/a.jpg", "wb"))
+                    f:write(bytes or JPEG)
+                    f:close()
+                    local source = Change.source(IMAGES_DIR .. "/a.jpg")
+                    request = Change.request(provider, model, words, features or {}, source)
+                    raw = request.fill(BaseHandler.encodeBody(request.body))
+                    if raw:sub(1, 1) == "{" then body = require("json").decode(raw) end
+                end)
+                mime.b64 = real
+                if not ok then error(err, 0) end
+            end)
+            return request, body, raw
+        end
+        TestRunner:test("each provider gets the reader's words as typed and the picture where it looks for one", function()
+            local WORDS = "at night, with \"KOA\" on the door"
+            local DATA = "data:image/jpeg;base64,B64(" .. #JPEG .. ")"
+            local request, body = sentBody("openai", "gpt-image-2.5-flare", WORDS, { image_gen_detail = "standard" })
+            TestRunner:assertEquals(request.url, "https://api.openai.com/v1/images/edits")
+            TestRunner:assertEquals(body.prompt, WORDS)
+            TestRunner:assertEquals(body.images[1].image_url, DATA)
+            TestRunner:assertEquals(body.model .. "," .. body.quality .. "," .. body.moderation, "gpt-image-2.5-flare,medium,low")
+            TestRunner:assertEquals(body.size, nil, "no shape: the picture has one")
+
+            request, body = sentBody("xai", "grok-imagine-image-2.0", WORDS, { image_gen_detail = "best", image_gen_shape = "square" })
+            TestRunner:assertEquals(request.url, "https://api.x.ai/v1/images/edits")
+            TestRunner:assertEquals(body.image.url .. "," .. body.image.type, DATA .. ",image_url")
+            local keys = {}
+            for k in pairs(body) do keys[#keys + 1] = k end
+            table.sort(keys)
+            TestRunner:assertEquals(table.concat(keys, ","), "image,model,prompt", "nothing its page does not show")
+
+            request, body = sentBody("gemini", "gemini-nano-banana-3", WORDS, { image_gen_detail = "best", image_gen_shape = "square" }, PNG)
+            TestRunner:assert(request.url:find("/gemini-nano-banana-3:generateContent", 1, true), request.url)
+            local parts = body.contents[1].parts
+            TestRunner:assertEquals(parts[1].inlineData.mimeType .. "," .. parts[1].inlineData.data, "image/png,B64(" .. #PNG .. ")")
+            TestRunner:assertEquals(parts[2].text, WORDS, "the words after it")
+            TestRunner:assertEquals(body.generationConfig.imageConfig.aspectRatio, nil)
+            TestRunner:assertEquals(body.generationConfig.imageConfig.imageSize, "2K")
+
+            request, body = sentBody("openrouter", "openai/gpt-image-2.5-flare", WORDS, { image_gen_shape = "square" })
+            TestRunner:assertEquals(body.input_references[1].type .. "," .. body.input_references[1].image_url.url, "image_url," .. DATA)
+            TestRunner:assertEquals(body.prompt, WORDS)
+            TestRunner:assertEquals(body.aspect_ratio, nil)
+            TestRunner:assertEquals(request.headers["X-Title"], "KOAssistant")
+
+            -- Replicate: each model's own input, a list or one, and its word for "as the picture is"
+            for _idx, m in ipairs(require("koassistant.images.replicate_models")) do
+                if m.change then
+                    request, body = sentBody("replicate", m.id, WORDS)
+                    TestRunner:assert(request.url:find("/v1/models/" .. m.id .. "/predictions", 1, true), request.url)
+                    local field = body.input[m.change.field]
+                    TestRunner:assertEquals(m.change.list and field[1] or field, DATA, m.id)
+                    TestRunner:assertEquals(body.input.aspect_ratio, m.change.ratio, m.id)
+                    TestRunner:assertEquals(body.input.prompt, WORDS)
+                else
+                    TestRunner:assertEquals(Change.request("replicate", m.id, WORDS, {}, { path = "x", mime = "image/png" }), nil, m.id)
+                end
+            end
+
+            -- any other: the images API's first shape, a form with the file in it
+            local features = customFeatures(GATEWAY, { image_gen_detail = "standard" })
+            local raw
+            request, body, raw = sentBody(GATEWAY.id, "flux.1-dev", WORDS, features, PNG)
+            TestRunner:assertEquals(request.url, "https://gw.example.com/v1/images/edits")
+            TestRunner:assertEquals(body, nil)
+            local boundary = request.headers["Content-Type"]:match("^multipart/form%-data; boundary=(%S+)$")
+            TestRunner:assert(boundary ~= nil, request.headers["Content-Type"])
+            local function field(name, value)
+                return "--" .. boundary .. "\r\nContent-Disposition: form-data; name=\"" .. name .. "\"\r\n\r\n" .. value .. "\r\n"
+            end
+            TestRunner:assertEquals(raw, field("model", "flux.1-dev") .. field("prompt", WORDS) .. field("n", "1") .. field("quality", "medium")
+                .. field("output_format", "jpeg") .. "--" .. boundary
+                .. "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"picture.png\"\r\nContent-Type: image/png\r\n\r\n"
+                .. PNG .. "\r\n--" .. boundary .. "--\r\n")
+            -- a field the server refused is out of it at the second send, and so is a model the reader named none for
+            request.body.output_format = nil
+            withImageIndex(function()
+                local f = assert(io.open(IMAGES_DIR .. "/a.jpg", "wb"))
+                f:write(PNG)
+                f:close()
+                TestRunner:assert(not request.fill("{}"):find("output_format", 1, true), "the body as it is by then")
+            end)
+            request, body, raw = sentBody(GATEWAY.id, nil, WORDS, features)
+            TestRunner:assert(not raw:find('name="model"', 1, true) and raw:find("picture.jpg", 1, true), "the server's own model")
+        end)
+        TestRunner:test("the picture's place in the request is none of the reader's words, and a file gone by then is told", function()
+            local words = "write koa-picture-to-change on the wall"
+            local _request, body = sentBody("openai", "gpt-image-2.5-flare", words)
+            TestRunner:assertEquals(body.prompt, words)
+            TestRunner:assertEquals(body.images[1].image_url, "data:image/jpeg;base64,B64(" .. #JPEG .. ")")
+            withImageIndex(function()
+                TestRunner:assertEquals(Change.source(IMAGES_DIR .. "/none.jpg"), nil)
+                local path = IMAGES_DIR .. "/a.jpg"
+                local f = assert(io.open(path, "wb"))
+                f:write(JPEG)
+                f:close()
+                local source = Change.source(path)
+                local request = Change.request("openai", "gpt-image-2.5-flare", "at night", {}, source)
+                assert(os.remove(path))
+                local out, why = request.fill(BaseHandler.encodeBody(request.body))
+                TestRunner:assertEquals(tostring(out) .. "," .. tostring(why), "nil,The picture could not be read.")
+            end)
+        end)
+        TestRunner:test("a picture too large to send, or of another kind, goes as a JPEG no longer than 2048", function()
+            local real = package.loaded["ui/renderimage"]
+            local log = {}
+            local function picture(w, h)
+                local bb = {}
+                function bb.getWidth() return w end
+                function bb.getHeight() return h end
+                function bb.writeJPG(_self, path, quality)
+                    log[#log + 1] = "written " .. w .. "x" .. h .. " at " .. quality
+                    local f = assert(io.open(path, "wb"))
+                    f:write("SMALLER")
+                    f:close()
+                end
+                function bb.free() log[#log + 1] = "freed" end
+                return bb
+            end
+            local size = { 3000, 1500 }
+            package.loaded["ui/renderimage"] = {
+                renderImageFile = function() return picture(size[1], size[2]) end,
+                scaleBlitBuffer = function(_self, _bb, w, h) return picture(w, h) end,
+            }
+            local mime = require("mime")
+            local real_b64 = mime.b64
+            local ok, err = pcall(withImageIndex, function()
+                local function send(bytes)
+                    log = {}
+                    local f = assert(io.open(IMAGES_DIR .. "/a.png", "wb"))
+                    f:write(bytes)
+                    f:close()
+                    local source = assert(Change.source(IMAGES_DIR .. "/a.png"))
+                    local request = Change.request("openai", "gpt-image-2.5-flare", "at night", {}, source)
+                    local out = request.fill(BaseHandler.encodeBody(request.body))
+                    local lfs = require("libs/libkoreader-lfs")
+                    TestRunner:assertEquals(lfs.attributes(source.temp, "mode"), nil, "the file it was written to is gone")
+                    return require("json").decode(out).images[1].image_url:sub(1, 60), table.concat(log, ", ")
+                end
+                mime.b64 = function(s) return #s > 100 and "B64(" .. #s .. ")" or s end
+                local limit = Change.MAX_BYTES
+                local url, did = send("\137PNG\r\n\26\n" .. string.rep("p", limit - 8))
+                TestRunner:assertEquals(url .. "|" .. did, "data:image/png;base64,B64(" .. limit .. ")|", "at the limit: as it is")
+                url, did = send("\137PNG\r\n\26\n" .. string.rep("p", limit - 7))
+                TestRunner:assertEquals(url .. "|" .. did, "data:image/jpeg;base64,SMALLER|written 2048x1024 at 90, freed")
+                size = { 1200, 1600 }
+                url, did = send("RIFF\1\2\3\4WEBPVP8 ")
+                TestRunner:assertEquals(url .. "|" .. did, "data:image/jpeg;base64,SMALLER|written 1200x1600 at 90, freed", "another kind")
+            end)
+            package.loaded["ui/renderimage"], mime.b64 = real, real_b64
+            if not ok then error(err, 0) end
+        end)
+        TestRunner:test("Change picture…: the box, a run, and what the new picture's record keeps", function()
+            withApikeys(KEYS, function()
+                local features = today()
+                local before = imageSettings(features)
+                local entry = recorded({ description = "Mara ran.", provenance = "Prompt written by m.", place = { share = 0.4 },
+                    shape = "fit", screen = { w = 600, h = 800 }, entries = { "Mara" } })
+                withPicture({ features = features, entry = entry }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    TestRunner:assertEquals(ui:top().title, "Change the picture")
+                    TestRunner:assertEquals(ui:top().description,
+                        "Say what should be different. The rest stays as it is, and the picture you have is kept.")
+                    TestRunner:assertEquals(cap.says(), "Provider: OpenAI ▾ | Model: gpt-image-2.5-flare ▾ | Cancel | Detail: Standard ▾ | Change",
+                        "who drew it changes it")
+                    -- nothing said yet
+                    local box = ui:top()
+                    ui:tap("Change")
+                    TestRunner:assertEquals(ui:top().text, "Say first what should be different.")
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    TestRunner:assert(ui.UIManager:isWidgetShown(box), "the box stays")
+                    ui.UIManager:close(ui:top())
+                    ui:type("  at night, with a lamp ")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(cap.started, 1)
+                    TestRunner:assertEquals(cap.window.title, "Changing the picture")
+                    TestRunner:assert(cap.window.initial_text:find("^Changing the picture with OpenAI / gpt%-image%-2%.5%-flare…"),
+                        cap.window.initial_text)
+                    TestRunner:assertEquals(#cap.requests .. "," .. #cap.writers, "1,0")
+                    TestRunner:assertEquals(cap.requests[1].url, "https://api.openai.com/v1/images/edits")
+                    TestRunner:assertEquals(cap.body(1).prompt, "at night, with a lamp", "the words as typed, and nothing else")
+                    TestRunner:assertEquals(cap.body(1).images[1].image_url, "data:image/jpeg;base64," .. JPEG)
+                    TestRunner:assertEquals(tonumber(cap.requests[1].headers["Content-Length"]), #cap.requests[1].body,
+                        "the length of what goes out, picture and all")
+                    cap.step()
+                    local made = cap.record()
+                    TestRunner:assertEquals(table.concat(made.changes, "|"), "at night, with a lamp")
+                    TestRunner:assertEquals(made.from .. "," .. made.stack, "a.jpg,a.jpg")
+                    TestRunner:assertEquals(made.prompt, entry.prompt, "the picture's own prompt")
+                    TestRunner:assertEquals(made.provenance .. "," .. made.style .. "," .. tostring(made.written),
+                        "Prompt written by m.,an ink drawing,false")
+                    TestRunner:assertEquals(made.shape .. "," .. made.screen.w .. "x" .. made.screen.h, "fit,600x800", "its shape")
+                    TestRunner:assertEquals(made.detail .. "," .. made.place.share .. "," .. made.entries[1] .. "," .. made.description,
+                        "standard,0.4,Mara,Mara ran.")
+                    TestRunner:assert(ImageGenerator.readIndex()["a.jpg"] and require("libs/libkoreader-lfs").attributes(item.name
+                        and IMAGES_DIR .. "/a.jpg", "mode") == "file", "the old picture is kept")
+                    cap.close_new()
+                    TestRunner:assertEquals(cap.changed, 1)
+
+                    -- once it is there, the words are done with
+                    Actions.change(item, ctx)
+                    TestRunner:assertEquals(ui:top():getInputText(), "")
+                    ui:tap("Cancel")
+
+                    -- the new picture changed again: both changes on record, one stack
+                    local second = { name = cap.new, entry = cap.record() }
+                    local f = assert(io.open(IMAGES_DIR .. "/" .. second.name, "wb"))
+                    f:write(PNG)
+                    f:close()
+                    Actions.change(second, ctx)
+                    ui:type("without the hat")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(cap.body(2).prompt, "without the hat", "the first change is in the picture")
+                    TestRunner:assertEquals(#cap.body(2).images, 1)
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.record().changes, "|"), "at night, with a lamp|without the hat")
+                    TestRunner:assertEquals(cap.record().from .. "," .. cap.record().stack, second.name .. ",a.jpg")
+                end)
+                TestRunner:assertEquals(imageSettings(features), before, "no setting is touched")
+            end)
+        end)
+        TestRunner:test("Change picture…: another provider, model or Detail for this change; the words stay in the box all along", function()
+            withApikeys(KEYS, function()
+                local features = today()
+                local before = imageSettings(features)
+                withPicture({ features = features, entry = recorded(), respond = function(n, url)
+                    if n == 1 then return 500, "upstream down" end
+                    return anyPicture(n, url)
+                end }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    ui:type("in the rain")
+                    ui:tap("Provider: OpenAI ▾")
+                    TestRunner:assertEquals(cap.says(), "✓ OpenAI | xAI (Grok) | Gemini | Another provider… | Close")
+                    ui:tap("Gemini")
+                    TestRunner:assert(ui:has("Provider: Gemini ▾") and ui:has("Model: gemini-nano-banana-3 ▾"), cap.says())
+                    TestRunner:assertEquals(ui:top():getInputText(), "in the rain")
+                    ui:tap("Model: gemini-nano-banana-3 ▾")
+                    ui:tap("gemini-3-pro-image")
+                    ui:tap("Detail: Standard ▾")
+                    TestRunner:assertEquals(cap.says(), "Draft | ✓ Standard | Best | Close")
+                    ui:tap("Best")
+                    TestRunner:assertEquals(cap.says(), "Provider: Gemini ▾ | Model: gemini-3-pro-image ▾ | Cancel | Detail: Best ▾ | Change")
+                    -- closed: what was typed and picked comes back at the next long press
+                    ui:tap("Cancel")
+                    TestRunner:assertEquals(ui:top(), nil)
+                    Actions.change(item, ctx)
+                    TestRunner:assertEquals(ui:top():getInputText() .. "," .. tostring(ui:has("Model: gemini-3-pro-image ▾")), "in the rain,true")
+                    ui:tap("Change")
+                    TestRunner:assert(cap.requests[1].url:find("gemini-3-pro-image:generateContent", 1, true), cap.requests[1].url)
+                    TestRunner:assertEquals(cap.body(1).generationConfig.imageConfig.imageSize, "2K")
+                    -- a failure keeps them too, and says so
+                    cap.step()
+                    TestRunner:assert(ui:top().text:find("Your words are kept for the next try.$"), ui:top().text)
+                    ui.UIManager:close(ui:top())
+                    Actions.change(item, ctx)
+                    TestRunner:assertEquals(ui:top():getInputText() .. "," .. tostring(ui:has("Detail: Best ▾")), "in the rain,true")
+                    ui:tap("Change")
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().provider .. "," .. cap.record().model .. "," .. cap.record().detail,
+                        "gemini,gemini-3-pro-image,best")
+                    -- a model with one quality has no Detail to pick, and one nobody knows about says so
+                    Actions.change(item, ctx)
+                    ui:tap("Provider: OpenAI ▾")
+                    ui:tap("xAI (Grok)")
+                    TestRunner:assertEquals(cap.says(), "Provider: xAI (Grok) ▾ | Model: grok-imagine-image-2.0 ▾ | Cancel | Change")
+                end)
+                TestRunner:assertEquals(imageSettings(features), before, "no setting is touched")
+            end)
+        end)
+        TestRunner:test("a refused change: another provider that can make it, or other words", function()
+            withApikeys(KEYS, function()
+                withPicture({ features = today(), entry = recorded(), respond = function(n, url)
+                    if n == 1 then return 400, MODERATION end
+                    if n == 2 then return 200, GEMINI_REFUSAL end
+                    return anyPicture(n, url)
+                end }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    ui:type("in the rain")
+                    ui:tap("Change")
+                    cap.step()
+                    TestRunner:assertEquals(cap.says(), "Try with xAI (Grok) | Try with Gemini | Change the words… | Close")
+                    TestRunner:assert(ui:top().title:find("Another provider may make this change.", 1, true), ui:top().title)
+                    TestRunner:assert(not ui:top().title:find("well-known character", 1, true), "no guess at a likeness: " .. ui:top().title)
+                    ui:tap("Try with Gemini")
+                    TestRunner:assert(cap.requests[2].url:find("gemini-nano-banana-3:generateContent", 1, true), cap.requests[2].url)
+                    TestRunner:assertEquals(cap.body(2).contents[1].parts[2].text, "in the rain")
+                    TestRunner:assertEquals(cap.body(2).contents[1].parts[1].inlineData.data, JPEG, "the picture goes there too")
+                    cap.step()
+                    TestRunner:assertEquals(cap.says(), "Try with xAI (Grok) | Change the words… | Close", "each provider once")
+                    ui:tap("Change the words…")
+                    TestRunner:assertEquals(ui:top():getInputText() .. "," .. tostring(ui:has("Provider: OpenAI ▾")), "in the rain,true",
+                        "the box as it was")
+                    ui:type("under an umbrella")
+                    ui:tap("Change")
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.record().changes, "|"), "under an umbrella", "what was refused is on no record")
+                    TestRunner:assertEquals(cap.record().provenance, nil, "nor in the line of how it was made")
+                end)
+            end)
+        end)
+        TestRunner:test("what a picture shows of the book is asked for where it was never sent, not where it was drawn", function()
+            withApikeys(KEYS, function()
+                local function asks(features, entry, more, fn)
+                    withPicture({ features = features, entry = entry, more = more }, function(ui, cap, item, ctx)
+                        Actions.change(item, ctx)
+                        ui:type("in the rain")
+                        fn(ui, cap)
+                    end)
+                end
+                local ask = today({ nearby_text_sharing = "ask" })
+                local carries = recorded({ kinds = { "nearby_text" } })
+                asks(ask, carries, nil, function(ui, cap)
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests, 1, "OpenAI drew it from that text")
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().kinds[1], "nearby_text", "the new one shows it too")
+                end)
+                asks(ask, carries, nil, function(ui, cap)
+                    ui:tap("Provider: OpenAI ▾")
+                    ui:tap("Gemini")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    local title = ui:top().title
+                    TestRunner:assert(title:find("Change the picture will send to Gemini:", 1, true)
+                        and title:find("what this picture shows from the book's pages", 1, true), title)
+                    TestRunner:assert(not cap.says():find("Continue without", 1, true), cap.says())
+                    ui:tap("Cancel")
+                    TestRunner:assertEquals(ui:top():getInputText() .. "," .. tostring(ui:has("Provider: Gemini ▾")), "in the rain,true",
+                        "the box again")
+                    ui:tap("Change")
+                    ui:tap("Allow once")
+                    TestRunner:assert(cap.requests[1].url:find("googleapis.com", 1, true), cap.requests[1].url)
+                end)
+                -- one of the pictures before it was drawn there
+                asks(ask, recorded({ kinds = { "nearby_text" }, provider = "xai", model = "grok-imagine-image-2.0", from = "first.jpg",
+                        stack = "first.jpg", changes = { "at night" } }), { ["first.jpg"] = recorded({ provider = "gemini",
+                        kinds = { "nearby_text" } }) }, function(ui, cap)
+                    ui:tap("Provider: xAI (Grok) ▾")
+                    ui:tap("Gemini")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests, 1, "Gemini has had what this picture shows")
+                end)
+                -- Never: it does not go
+                asks(today({ nearby_text_sharing = "never" }), carries, nil, function(ui, cap)
+                    ui:tap("Provider: OpenAI ▾")
+                    ui:tap("Gemini")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    TestRunner:assert((ui:top().title or ui:top().text):find("needs text around what you tap", 1, true),
+                        ui:top().title or ui:top().text)
+                end)
+                -- a refusal's other provider is asked for as well
+                withPicture({ features = ask, entry = carries, respond = function(n, url)
+                    if n == 1 then return 400, MODERATION end
+                    return anyPicture(n, url)
+                end }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    ui:type("in the rain")
+                    ui:tap("Change")
+                    cap.step()
+                    ui:tap("Try with Gemini")
+                    TestRunner:assertEquals(#cap.requests, 1)
+                    TestRunner:assert(ui:top().title:find("Change the picture will send to Gemini:", 1, true), ui:top().title)
+                    ui:tap("Allow once")
+                    TestRunner:assertEquals(#cap.requests, 2)
+                end)
+            end)
+        end)
+        TestRunner:test("Regenerate… on a changed picture: the same change once more, over the picture before it", function()
+            withApikeys(KEYS, function()
+                local changed = recorded({ provider = "gemini", model = "gemini-3-pro-image", detail = "best", from = "first.jpg",
+                    stack = "first.jpg", changes = { "at night", "without the hat" } })
+                withPicture({ features = today(), entry = changed, bytes = PNG, more = { ["first.jpg"] = recorded({ from = "older.jpg",
+                        stack = "older.jpg", changes = { "at night" } }) } }, function(ui, cap, item, ctx)
+                    TestRunner:assertEquals(Actions.canRegenerate(item.entry), true)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assertEquals(ui:top().description, "The picture before this one is changed once more, with these words "
+                        .. "or your own. The picture you have is kept.")
+                    TestRunner:assertEquals(ui:top():getInputText(), "without the hat", "the last change: the picture before it has the others")
+                    TestRunner:assertEquals(cap.says(), "Provider: Gemini ▾ | Model: gemini-3-pro-image ▾ | Cancel | Detail: Best ▾ | Change",
+                        "as this one was made")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(cap.body(1).contents[1].parts[1].inlineData.data, JPEG, "the picture before it goes, not this one")
+                    cap.step()
+                    TestRunner:assertEquals(table.concat(cap.record().changes, "|"), "at night|without the hat")
+                    TestRunner:assertEquals(cap.record().from .. "," .. cap.record().stack, "first.jpg,older.jpg")
+                    -- what is typed there stays apart from a change of the picture itself
+                    Actions.regenerate(item, ctx)
+                    ui:type("with a scarf")
+                    ui:tap("Cancel")
+                    Actions.change(item, ctx)
+                    TestRunner:assertEquals(ui:top():getInputText(), "")
+                    ui:tap("Cancel")
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assertEquals(ui:top():getInputText(), "with a scarf")
+                end)
+                -- that picture is gone: the first prompt, and what that means
+                withPicture({ features = today(), entry = changed }, function(ui, cap, item, ctx)
+                    TestRunner:assertEquals(Actions.canRegenerate(item.entry), true)
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assertEquals(ui:top().title, "Regenerate this picture")
+                    TestRunner:assertEquals(cap.lines(), "⚠ Your changes are not drawn again. Tap for more.")
+                    ui:top().lines[1].callback()
+                    TestRunner:assert(ui:top().text:find("without those changes", 1, true), ui:top().text)
+                    ui.UIManager:close(ui:top())
+                    ui:tap("Regenerate")
+                    TestRunner:assertEquals(cap.body(1).contents[1].parts[1].text, changed.prompt)
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().changes, nil, "a new picture of the first prompt")
+                    TestRunner:assertEquals(cap.record().stack, "first.jpg", "in the same stack")
+                end)
+                withPicture({ features = today(), entry = { from = "first.jpg", changes = { "at night" } } }, function(ui, _cap, item, ctx)
+                    TestRunner:assertEquals(Actions.canRegenerate(item.entry), false, "no prompt, and nothing before it")
+                    Actions.regenerate(item, ctx)
+                    TestRunner:assertEquals(ui:top(), nil)
+                end)
+            end)
+        end)
+        TestRunner:test("a server whose models are typed: the one tried there, one of the reader's own, or the server's", function()
+            withApikeys({ nanogpt = "ng-real-key", openai = "sk-real-key" }, function()
+                local features = today({ image_gen_provider = "nanogpt", image_gen_model_nanogpt = "z-image-turbo" })
+                withPicture({ features = features, entry = recorded({ provider = "nanogpt", model = "z-image-turbo" }), bytes = PNG,
+                    respond = function(n)
+                        if n == 1 then return 400, '{"error":{"message":"Unknown parameter: \'output_format\'."}}' end
+                        return 200, PICTURE
+                    end }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    TestRunner:assert(ui:has("Provider: NanoGPT ▾") and ui:has("Model: qwen-image-2.1/edit ▾"), cap.says())
+                    TestRunner:assert(not ui:top().description:find("⚠", 1, true), ui:top().description)
+                    ui:type("in the rain")
+                    ui:tap("Model: qwen-image-2.1/edit ▾")
+                    TestRunner:assertEquals(cap.says(), "✓ qwen-image-2.1/edit | z-image-turbo | Server default | Enter a model ID… | Close")
+                    ui:tap("z-image-turbo")
+                    TestRunner:assert(ui:top().description:find("⚠ It is not known whether this model can change a picture. "
+                        .. "It may draw a new one instead.", 1, true), ui:top().description)
+                    -- an ID typed here is kept for changes at that server, and for nothing else
+                    ui:tap("Model: z-image-turbo ▾")
+                    ui:tap("Enter a model ID…")
+                    TestRunner:assertEquals(ui:top().description, "The ID of a model that changes a picture, as NanoGPT names it.")
+                    TestRunner:assertEquals(ui:top():getInputText(), "")
+                    ui:type(" flux-edit ")
+                    ui:tap("Save")
+                    TestRunner:assert(ui:has("Model: flux-edit ▾"), cap.says())
+                    TestRunner:assertEquals(ui:top():getInputText(), "in the rain")
+                    TestRunner:assertEquals(features[Change.modelKey("nanogpt")] .. "," .. features.image_gen_model_nanogpt, "flux-edit,z-image-turbo")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests, 2, "a field the server refuses is left out of a second send")
+                    TestRunner:assert(cap.requests[1].url:find("/images/edits$"), cap.requests[1].url)
+                    TestRunner:assert(cap.requests[1].body:find('name="output_format"', 1, true)
+                        and not cap.requests[2].body:find('name="output_format"', 1, true), "the form of the second send")
+                    TestRunner:assert(cap.requests[2].body:find(PNG, 1, true) and cap.requests[2].body:find("\r\n\r\nflux-edit\r\n", 1, true),
+                        "the picture and the model still in it")
+                    TestRunner:assertEquals(tonumber(cap.requests[2].headers["Content-Length"]), #cap.requests[2].body)
+                    TestRunner:assertEquals(cap.requests[1].redirect, false, "the key goes to that server alone")
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().model, "flux-edit")
+                    -- the next change there starts with it
+                    Actions.change(item, ctx)
+                    TestRunner:assert(ui:has("Model: flux-edit ▾"), cap.says())
+                end)
+                -- the reader's own server, which is not their Provider: asked at this pick alone
+                local set = customFeatures(LOCAL, today({ image_gen_provider = "openai" }))
+                withPicture({ features = set, entry = recorded() }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    ui:type("in the rain")
+                    ui:tap("Provider: OpenAI ▾")
+                    TestRunner:assert(not ui:has("My LocalAI"), "never among those that draw: " .. cap.says())
+                    ui:tap("Another provider…")
+                    ui:tap("My LocalAI")
+                    TestRunner:assert(ui:has("Provider: My LocalAI ▾") and ui:has("Model: Server default ▾"), cap.says())
+                    TestRunner:assert(ui:top().description:find("⚠", 1, true), ui:top().description)
+                    ui:tap("Change")
+                    TestRunner:assertEquals(cap.requests[1].url, "http://192.168.1.10:8080/v1/images/edits")
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().provider .. "," .. cap.record().provider_name, LOCAL.id .. ",My LocalAI")
+                    TestRunner:assertEquals(set.image_gen_provider, "openai")
+                end)
+                -- a server that has no such address says what that means
+                withPicture({ features = customFeatures(LOCAL, today({ image_gen_provider = LOCAL.id })), entry = recorded({ provider = LOCAL.id,
+                        model = false }), respond = function() return 404, "Not Found" end }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    TestRunner:assert(ui:has("Provider: My LocalAI ▾") and ui:has("Model: Server default ▾"), cap.says())
+                    ui:type("in the rain")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(cap.requests[1].url, "http://192.168.1.10:8080/v1/images/edits")
+                    cap.step()
+                    TestRunner:assert(ui:top().text:find("This server may not be able to change a picture.", 1, true), ui:top().text)
+                end)
+            end)
+        end)
+        TestRunner:test("a picture deleted while its box was open is told; nobody to change it is asked about first", function()
+            withApikeys(KEYS, function()
+                withPicture({ features = today(), entry = recorded() }, function(ui, cap, item, ctx)
+                    Actions.change(item, ctx)
+                    ui:type("in the rain")
+                    assert(os.remove(IMAGES_DIR .. "/a.jpg"))
+                    ui:tap("Change")
+                    TestRunner:assertEquals(ui:top().text, "The picture is no longer there.")
+                    TestRunner:assertEquals(#cap.requests, 0)
+                end)
+            end)
+            withApikeys({}, function()
+                local features = { api_keys = {} }
+                withPicture({ features = features, entry = recorded() }, function(ui, cap, item, ctx, plugin)
+                    function plugin:showApiKeyDialog(provider, _name, _optional, on_change)
+                        features.api_keys[provider] = "a-real-key"
+                        on_change()
+                    end
+                    Actions.change(item, ctx)
+                    TestRunner:assert(ui:top().title:find("Make images with:", 1, true), ui:top().title)
+                    ui:tap("Replicate (no key)")
+                    TestRunner:assertEquals(ui:top().title, "Change the picture")
+                    TestRunner:assert(ui:has("Provider: Replicate ▾") and ui:has("Model: FLUX 3.1 Image ▾"), cap.says())
+                    ui:type("in the rain")
+                    ui:tap("Change")
+                    TestRunner:assert(cap.requests[1].url:find("black-forest-labs/flux-3.1-image/predictions", 1, true), cap.requests[1].url)
+                    TestRunner:assertEquals(cap.body(1).input.images[1], "data:image/jpeg;base64," .. JPEG)
+                    cap.step()   -- the prediction
+                    cap.step()   -- its picture
+                    TestRunner:assertEquals(cap.record().provider .. "," .. cap.record().model, "replicate,black-forest-labs/flux-3.1-image")
+                end)
+            end)
+        end)
+        TestRunner:test("a changed picture's own words: under its title, behind the triangle and in its long press", function()
+            local B = loadBrowser()
+            local entry = { description = "Mara ran.", prompt = "P", style = "an ink drawing", place = { share = 0.43 },
+                changes = { "at night", "without the hat, and the dog on the left where the lamp stood before the storm came" } }
+            local said = B.said({ label = "x", entry = entry })
+            TestRunner:assertEquals(said.title, "Mara ran.")
+            TestRunner:assert(said.line:find("^43%% · Ink drawing · changed: without the hat"), said.line)
+            TestRunner:assert(said.more:find("at night", 1, true) and said.more:find("where the lamp stood before the storm came", 1, true)
+                and said.more:find("P", 1, true), said.more)
+            local held = B.holdText(entry)
+            TestRunner:assert(held:find("at night", 1, true) and held:find("without the hat", 1, true), held)
+            -- one that has no prompt still says what was asked for
+            TestRunner:assert(B.said({ label = "x", entry = { changes = { "at night" } } }).more:find("at night", 1, true))
         end)
     end
 

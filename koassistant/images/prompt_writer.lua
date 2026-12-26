@@ -164,6 +164,28 @@ function PromptWriter.styleText(features, no_look)
     return layout.prompt .. (typed and ", in this style: " or ", drawn as ") .. look, false
 end
 
+--- styleText read backwards: the Style and the Layout that give a recorded
+--- picture's style line, so that a window can start at them. { style, layout,
+--- custom }: a listed style's value, or "custom" with the words. Pure.
+--- @param text string the style on a picture's record ("" = None)
+function PromptWriter.lookValues(text)
+    text = type(text) == "string" and text or ""
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        for _i, s in ipairs(PromptWriter.STYLES) do
+            local values = { image_gen_style = s.value, image_gen_layout = l.value }
+            if PromptWriter.styleText(values) == text then return { style = s.value, layout = l.value } end
+        end
+    end
+    -- the reader's own words, behind a layout's where there is one
+    for _idx, l in ipairs(PromptWriter.LAYOUTS) do
+        local lead = l.prompt and (l.prompt .. ", in this style: ")
+        if lead and text:sub(1, #lead) == lead then
+            return { style = "custom", layout = l.value, custom = text:sub(#lead + 1) }
+        end
+    end
+    return { style = "custom", layout = PromptWriter.DEFAULT_LAYOUT, custom = text }
+end
+
 --- A style as a plain prompt says it (no prompt writer): a sentence of its
 --- own ("A cinematic film still."), "" for no style. It opens the prompt: a
 --- small image model reads a prompt as a description, and only about its
@@ -1297,20 +1319,23 @@ function PromptWriter.lookDraftSystemText(opts)
 end
 
 --- The system text for pulling one person's look out of a picture's prompt
---- (Keep this look; model-facing, English). The message is
+--- (Keep this look; model-facing, English). `changed` = the picture was changed
+--- since, and what was asked for goes along. The message is
 --- lookFromPromptMaterial's. The answer NONE means the prompt does not give
 --- that person's looks (finishLook reads it).
-function PromptWriter.lookFromPromptSystemText()
+function PromptWriter.lookFromPromptSystemText(changed)
     return table.concat({
         "You read a prompt that was written for an image model and write down how one person in it looks. " .. LOOK_PURPOSE,
         "",
         "The material comes in tagged blocks:",
-        "<prompt>: the prompt of a picture the reader likes.",
+        "<prompt>: the prompt of a picture the reader likes."
+            .. (changed and "\n<changes>: what the reader had changed in that picture afterwards, one after another. Where they differ from the prompt, the picture looks as they say." or ""),
         "<person>: the person whose looks are wanted, as an AI described them earlier from the book's text. The prompt may show them without their name: find them by who they are.",
         "",
         "Rules:",
         LOOK_SHAPE:gsub("%.$", "") .. ", in the prompt's own words wherever it has them.",
-        "- Take the looks from the prompt alone. Add none of your own and none from the <person> block: it only tells you who is meant.",
+        "- Take the looks from the prompt " .. (changed and "and the changes " or "")
+            .. "alone. Add none of your own and none from the <person> block: it only tells you who is meant.",
         "- Describe the person, not one day's clothes: leave out clothing that belongs to the scene, the pose, the setting, the light, the mood and the style of the picture.",
         LOOK_NO_NAME,
         "- If the prompt does not show this person, or says nothing of how they look, answer with the single word NONE.",
@@ -1334,11 +1359,18 @@ function PromptWriter.lookDraftMaterial(m)
 end
 
 --- The message of the request that pulls a look from a prompt: the prompt
---- (without its no-text line) and the person. Pure.
+--- (without its no-text line), what was changed in the picture since (`changes`,
+--- a list, B1082) and the person. Pure.
 function PromptWriter.lookFromPromptMaterial(m)
     m = m or {}
-    return "<prompt>" .. esc(PromptWriter.restyleMaterial(m.prompt)) .. "</prompt>\n"
-        .. entryTag("person", m.entry or {})
+    local out = { "<prompt>" .. esc(PromptWriter.restyleMaterial(m.prompt)) .. "</prompt>" }
+    if m.changes and #m.changes > 0 then
+        local lines = {}
+        for i, words in ipairs(m.changes) do lines[i] = i .. ". " .. esc(tostring(words)) end
+        out[2] = "<changes>\n" .. table.concat(lines, "\n") .. "\n</changes>"
+    end
+    out[#out + 1] = entryTag("person", m.entry or {})
+    return table.concat(out, "\n")
 end
 
 --- A look request's answer as the look: a fence, quotes or a "Look:" label

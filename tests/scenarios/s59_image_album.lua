@@ -192,7 +192,7 @@ local ids, id_of = {}, {}
 for id, b in pairs(v.button_table.button_by_id) do id_of[b] = id end
 for _idx, b in ipairs(v.button_table.buttons_layout[1]) do ids[#ids + 1] = tostring(id_of[b]) end
 S.note("the row:", table.concat(ids, " "))
-S.check(table.concat(ids, " ") == "image_size image_rotate image_info delete_image prev_image next_image close",
+S.check(table.concat(ids, " ") == "image_change image_regenerate image_size image_rotate image_info delete_image prev_image next_image close",
     "the row as shipped: nothing is left for More…, so it has none")
 
 -- ── 3. Turning ──

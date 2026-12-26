@@ -264,19 +264,15 @@ TestRunner:test("every full page's menu ends with the way to the settings", func
         local n = 0
         for _ in text:gmatch('icon_menu"%)%.withSettings%(') do n = n + 1 end
         -- a menu shown through the helper hands it the plugin as the third argument:
-        -- on the call's own line, or on the line that closes its rows
+        -- it stands on the last line of the call (its only one, or the line that
+        -- closes its rows)
         local at = 1
         while true do
             local from, to = text:find('icon_menu").show(', at, true)
             if not from then break end
-            local line_end = text:find("\n", to, true) or #text
-            local first = text:sub(to + 1, line_end - 1)
-            local closing = first
-            if not first:find("%)%s*$") then
-                closing = text:match("\n%s*}(,[^\n]*%))%s*\n", line_end) or ""
-            end
-            if closing:lower():find("plugin") then n = n + 1 end
-            at = line_end
+            local call = text:match("^%b()", to) or ""
+            if call:match("[^\n]*$"):lower():find("plugin") then n = n + 1 end
+            at = to + 1
         end
         TestRunner:assertEqual(n, page.menus, page.file .. ": menus with the settings row")
     end
