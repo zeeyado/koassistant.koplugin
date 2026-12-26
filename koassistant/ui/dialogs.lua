@@ -4694,8 +4694,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             text = require("koassistant.request.attachments").xrayChatTextFor(text, temp_config.features,
                 MachineTranslate.PROVIDER, ui)
         end
-        local job = MachineTranslate.job(text, effective_translation_language,
-            { printed_lines = temp_config.features.page_printed_lines })
+        local job = MachineTranslate.job(text, effective_translation_language)
         if not job then
             local no_language = MachineTranslate.noLanguageText(
                 require("koassistant.core.languages").getDisplay(effective_translation_language))

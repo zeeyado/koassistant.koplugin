@@ -3,13 +3,15 @@ The text of a page of a page-based document (PDF, DjVu, comic archive), read one
 feature that reads one.
 
 KOReader hands such a page over as its printed lines, each an array of words with their boxes.
-Two things stand between that and text:
+Three things stand between that and text:
 
 - KOReader ends a word of a PDF at a space, but also right after a curly quote, a dash, an
   ellipsis, a joiner or a CJK character. "don’t" arrives as "don’" and "t", a Chinese line as its
   single characters. Whether a space stood between two pieces is told by the gap between their
   boxes.
 - A word the print broke at a line's end arrives in two halves, the first with its hyphen.
+- Nothing says where a paragraph begins. page_paragraphs.lua tells by how the page is set, and a line
+  break stands before each, as in the text of an EPUB.
 
 And there are pages whose letters are missing: they look right, and their file does not say which
 letters its signs are. They count as pages without text (lettersMissing).
@@ -30,6 +32,7 @@ No settings and no gate: who may read the text is the caller's question.
 ]]
 
 local logger = require("koassistant.core.logger")
+local PageParagraphs = require("koassistant.request.page_paragraphs")
 
 local FixedPage = {}
 
@@ -159,8 +162,9 @@ function FixedPage.lineText(line)
 end
 
 -- The words of a page's printed lines in turn, as running text has them: fn(the word as it is kept,
--- what stands between it and the next one, the printed word)
-local function eachRunning(lines, fn)
+-- what stands between it and the next one, the printed word). `starts` = the lines that begin a
+-- paragraph (PageParagraphs.starts)
+local function eachRunning(lines, starts, fn)
     local last, line_of_last
     for i, line in ipairs(lines) do
         eachWord(line, function(w)
@@ -168,6 +172,8 @@ local function eachRunning(lines, fn)
                 local kept, between = last.word, ""
                 if line_of_last == i or sameRow(last, w) then
                     if spaceBetween(last, w) then between = " " end
+                elseif starts and starts[line] then
+                    between = "\n"
                 else
                     kept, between = acrossLines(last.word, w.word)
                 end
@@ -181,10 +187,12 @@ end
 
 --- A page's printed lines as running text.
 --- @param lines table array of lines (see lineText)
+--- @param starts table|nil those that begin a paragraph (PageParagraphs.starts): a line break
+---   stands before each
 --- @return string
-function FixedPage.join(lines)
+function FixedPage.join(lines, starts)
     local out = {}
-    eachRunning(lines, function(kept, between)
+    eachRunning(lines, starts, function(kept, between)
         out[#out + 1] = kept
         if between ~= "" then out[#out + 1] = between end
     end)
@@ -416,8 +424,15 @@ local function pageLines(document, page)
     if document.provider == "djvulibre" then return document:getPageTextBoxes(page) end
     return document:getPageText(page)
 end
-local function asText(got)
-    local text = type(got) == "table" and FixedPage.join(got) or type(got) == "string" and got or ""
+
+--- What KOReader hands over for a page, as its text.
+--- @param got table|string|nil the page's printed lines, or its text where a document answers so
+--- @param part table|nil the lines that are asked for, when not all are: where a paragraph begins is
+---   told by the whole page
+--- @return string "" for a page without text, or one whose letters are missing
+function FixedPage.asText(got, part)
+    local text = type(got) == "table" and FixedPage.join(part or got, PageParagraphs.starts(got))
+        or type(got) == "string" and got or ""
     return FixedPage.lettersMissing(text) and "" or text
 end
 
@@ -428,7 +443,8 @@ end
 --- @return string "" for a page without text (a scan, a picture, a blank page, one whose letters
 ---   are missing)
 function FixedPage.text(document, page, left_out)
-    return asText(without(pageLines(document, page), left_out))
+    local got = pageLines(document, page)
+    return FixedPage.asText(got, without(got, left_out))
 end
 
 --- That text, and its printed lines one by one: for what is told by how a page is set (a heading
@@ -436,7 +452,7 @@ end
 --- @return string, table the lines as strings, those without words left out
 function FixedPage.textAndLines(document, page)
     local got = pageLines(document, page)
-    local text, printed = asText(got), {}
+    local text, printed = FixedPage.asText(got), {}
     if type(got) ~= "table" then
         for line in text:gmatch("[^\r\n]+") do printed[#printed + 1] = line end
     elseif text ~= "" then
@@ -453,9 +469,10 @@ end
 --- @return table { { text = the word as it is kept and what stands after it, word = the printed
 ---   word: { word, x0, y0, x1, y1 } on the page }, ... }; a word the print broke is two of them
 function FixedPage.pieces(document, page, left_out)
-    local lines, pieces = without(pageLines(document, page), left_out), {}
+    local got, pieces = pageLines(document, page), {}
+    local lines = without(got, left_out)
     if type(lines) ~= "table" or FixedPage.lettersMissing(FixedPage.join(lines)) then return pieces end
-    eachRunning(lines, function(kept, between, word)
+    eachRunning(lines, PageParagraphs.starts(got), function(kept, between, word)
         pieces[#pieces + 1] = { text = kept .. between, word = word }
     end)
     return pieces
@@ -484,7 +501,7 @@ function FixedPage.eachBody(document, first, last, fn)
             end
         end
         local left_out = runningLines(outer, page)
-        fn(page, asText(without(lines[page], left_out)), left_out)
+        fn(page, FixedPage.asText(lines[page], without(lines[page], left_out)), left_out)
         lines[page], outer[page - AROUND] = nil, nil
     end
     if unread > 0 then
@@ -580,12 +597,12 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto
         if hidden(page) then return nil end
         local begin, stop = headings(page)
         if begin or stop then
-            local got, ends_here = pageLines(document, page), page <= to_page
+            local got, part, ends_here = pageLines(document, page), nil, page <= to_page
             if type(got) == "table" then
                 local lines, _found, stopped = FixedPage.between(got, begin, stop)
-                got, ends_here = lines, ends_here or stopped and #lines > 0
+                part, ends_here = lines, ends_here or stopped and #lines > 0
             end
-            return ends_here and asText(got) or nil
+            return ends_here and FixedPage.asText(got, part) or nil
         end
         if page > to_page then return nil end
         local text = by_child[page] or keptText(document, page)

@@ -1653,7 +1653,7 @@ TestRunner:test("a kept translation: the translate window's drawing of the note,
         local features = { minimal_popup_style = "panel", markdown_font_size = 24, rtl_font = "naskh",
             -- marks a request may have left on a settings table: none belongs on a note
             compact_view = true, dictionary_view = true, translate_view = true, minimal_buttons = true,
-            page_printed_lines = true, is_full_page_translate = true }
+            is_full_page_translate = true }
         local boxes = { { x = 40, y = 120, w = 600, h = 30 } }
         local expanded = 0
         local plugin, ui = { name = "plugin" }, { document = { file = "/books/a.epub" } }
@@ -1677,7 +1677,7 @@ TestRunner:test("a kept translation: the translate window's drawing of the note,
         TestRunner:assertEqual(f.markdown_font_size, 24, "the reader's settings ride along")
         TestRunner:assertEqual(f.rtl_font, "naskh")
         for _i, mark in ipairs({ "compact_view", "dictionary_view", "translate_view", "minimal_buttons",
-                "page_printed_lines", "is_full_page_translate" }) do
+                "is_full_page_translate" }) do
             TestRunner:assertEqual(f[mark], nil, mark .. " is not carried onto a note's window")
         end
         TestRunner:assertEqual(features.translate_view, true, "and the reader's table is not written to")

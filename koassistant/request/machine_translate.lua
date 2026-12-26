@@ -153,17 +153,10 @@ end
 --- What one run sends, or nil and why not ("empty", "language"). Pure.
 -- @param text string the text to translate
 -- @param language string the target language as the plugin names it
--- @param opts table|nil { printed_lines = the text is a PDF or DjVu page as its
---   printed lines: a sentence runs over several of them, and a translator
---   that takes each line for itself translates halves of sentences. The lines
---   are joined, as the translate window joins them for a model's answer. }
-function MachineTranslate.job(text, language, opts)
+function MachineTranslate.job(text, language)
     if type(text) ~= "string" or not text:find("%S") then return nil, "empty" end
     local code = MachineTranslate.code(language)
     if not code then return nil, "language" end
-    if opts and opts.printed_lines then
-        text = text:gsub("[ \t]*\n[ \t]*", " ")
-    end
     return { text = text, target = code, source = "auto", language = language }
 end
 

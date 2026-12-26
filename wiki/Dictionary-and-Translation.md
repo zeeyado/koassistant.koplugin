@@ -200,7 +200,7 @@ The switch between Markdown and Plain Text is in the window's [gear menu](Chat-W
 
 **The row is yours.** The gear menu's **Translate Window Buttons…**, a long-press on **More…**, or **Settings → Menus & Buttons → Translate Window Buttons** opens the list: tap a button to put it on the row or to take it off, long-press one on the row to move it. If you translate the same passage into several languages, put **Language** on the row, in place of a button you use less. It works as the chat window's list does ([Your own row](Chat-Windows#your-own-row)).
 
-In the Markdown view every line of the original and of the translation is its own paragraph, so the paragraphs of a page or of a longer selection stay apart (KOReader hands them over one line break apart, and a translation usually keeps those breaks). A PDF or DjVu page is the exception: its text comes as the page's printed lines, so Translate Page shows them joined. Lists, tables, headings and code in a translation are shown as in any chat window.
+In the Markdown view every line of the original and of the translation is its own paragraph, so the paragraphs of a page or of a longer selection stay apart (KOReader hands them over one line break apart, and a translation usually keeps those breaks). A PDF or a DjVu does not say where its paragraphs begin. KOAssistant tells it by how the page is set (a first line set in from the edge, a gap, a line that ends early), so now and then two paragraphs run together there, or one is split. Lists, tables, headings and code in a translation are shown as in any chat window.
 
 Translations are not auto-saved by default: like dictionary lookups, they are meant to be read and let go ([Saving lookups and translations](#saving-lookups-and-translations)).
 
@@ -242,7 +242,7 @@ Google Translate is fast and gives the same result every time. An AI model reads
 - **When it cannot translate:** if Google cannot be reached, refuses (too many translations in a short time), or has no translation for your language (Norwegian Nynorsk, Ancient Greek and Biblical Hebrew among the listed ones), a message says so and offers **Translate with AI**.
 - **Words you type along with Translate** in the input dialog are an instruction, so that translation goes to the AI model.
 - **Your own translating actions** are prompts for a model and stay with the AI model whatever this setting says.
-- **A PDF or DjVu page** comes as its printed lines; they are joined before Google translates them, so sentences are translated whole.
+- **On a page of a PDF or a DjVu** the printed lines are joined into paragraphs before Google translates them, so sentences are translated whole.
 
 ### KOReader's own Translate in KOAssistant's windows
 

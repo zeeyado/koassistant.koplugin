@@ -425,7 +425,7 @@ local function searchDoor(what)
     W.features({ tool_whole_text = "off" })
     local CASES = { -- (two words: a heading and the running head have the first one alone)
         { "2.1 People", "People", 2, { "Method line", "People line", "Tools line" } },
-        -- (the PDF's running head says "Results" and goes on into the line under it: one place)
+        -- (the PDF's running head says "Results", apart from the lines but near one: one place)
         { "2.3 Steps", "Steps", 12, { "Tools line", "Steps line", "Results line" }, what == "PDF" and "1 place, p. " },
     }
     local function script(title, queries)

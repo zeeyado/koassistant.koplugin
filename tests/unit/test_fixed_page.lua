@@ -130,13 +130,44 @@ TestRunner:test("words without boxes, empty ones and other things in a line do n
     TestRunner:assertEqual(FixedPage.join({ { { word = "a chunk " }, { word = "of a DjVu" } } }), "a chunk of a DjVu", "a word that brings its space")
 end)
 
-TestRunner:test("one printed line by itself (Translate Page keeps the lines apart)", function()
+TestRunner:test("one printed line by itself", function()
     TestRunner:assertEqual(FixedPage.lineText(line(1, { "She", "won’", 0, "t", "exam-" })), "She won’t exam-", "its end is left as printed")
     TestRunner:assertEqual(FixedPage.lineText({}), "")
-    local doc = { getTextBoxes = function() return page({ "She", "won’", 0, "t", "exam-" }, { "ple" }) end }
+end)
+
+-- Two paragraphs over four lines: the second one is set in, and "asked" had room in the line before it
+local TWO = { { "The", "keeper", "wrote", "the", "for-" }, { "gotten", "toll", "down." }, { 1.5, "Nobody", "asked", "him" }, { "what", "it", "was", "for." } }
+local TWO_TEXT = "The keeper wrote the forgotten toll down.\nNobody asked him what it was for."
+
+TestRunner:test("a line break stands before each paragraph, in every text of a page alike (B711)", function()
+    local PageParagraphs = require("koassistant.request.page_paragraphs")
+    local lines = page(table.unpack(TWO))
+    TestRunner:assertEqual(FixedPage.join(lines), "The keeper wrote the forgotten toll down. Nobody asked him what it was for.", "the lines alone run on")
+    TestRunner:assertEqual(FixedPage.join(lines, PageParagraphs.starts(lines)), TWO_TEXT)
+    TestRunner:assertEqual(FixedPage.asText(lines), TWO_TEXT)
+    TestRunner:assertEqual(FixedPage.asText(lines, { lines[3], lines[4] }), "Nobody asked him what it was for.")
+    TestRunner:assertEqual(FixedPage.asText(lines, { lines[2], lines[3] }), "gotten toll down.\nNobody asked him",
+        "a part of a page: its paragraphs are the page's")
+    -- (two short lines: that there was room at the first one's end, the lines above them show)
+    local said = page({ "The", "keeper", "wrote", "the", "toll", "down", "in", "the" }, { "book", "and", "shut", "it." },
+        { "Nobody", "asked." }, { "Why?" })
+    TestRunner:assertEqual(FixedPage.asText(said, { said[3], said[4] }), "Nobody asked.\nWhy?")
+    TestRunner:assertEqual(FixedPage.asText("a text"), "a text", "a document that answers with its text")
+    TestRunner:assertEqual(FixedPage.asText(nil), "")
+    -- the page in front of the reader (Translate Page)
+    local doc = { getTextBoxes = function() return lines end }
     local got = ContextExtractor:new({ document = doc, view = { state = { page = 1 } } }, {}):getVisiblePageText()
-    TestRunner:assertEqual(got.text, "She won’t exam-\nple")
-    TestRunner:assertEqual(got.printed_lines, true)
+    TestRunner:assertEqual(got.text, TWO_TEXT)
+    TestRunner:assertEqual(got.char_count, #TWO_TEXT)
+    -- a page's text beside its printed lines (the signs of a paper)
+    local text, printed = FixedPage.textAndLines({ provider = "mupdf", getPageText = function() return lines end }, 1)
+    TestRunner:assertEqual(text, TWO_TEXT)
+    TestRunner:assertEqual(table.concat(printed, "|"), "The keeper wrote the for-|gotten toll down.|Nobody asked him|what it was for.")
+    -- (a page whose boxes KOReader found in its picture has no words: KOReader is asked for them)
+    local scan = { getTextBoxes = function() return { { { x0 = 0, y0 = 0, x1 = 9, y1 = 9 } } } end,
+        getTextFromPositions = function() return { text = "read from the picture" } end }
+    TestRunner:assertEqual(ContextExtractor:new({ document = scan, view = { state = { page = 1 } } }, {}):getVisiblePageText().text,
+        "read from the picture")
 end)
 
 -- A document as KOReader's are: `lines(p)` = what the engine gives for a page
@@ -400,21 +431,21 @@ TestRunner:test("a run of pages between two headings", function()
     local function doc(more) return pdf(3, function(p) return sheet(sheets[p]) end, more) end
     local METHOD, RESULTS = { title = "2 Method", page = 1 }, { title = "3 Results", page = 3 }
     TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2, nil, METHOD, RESULTS),
-        "2 Method We asked them.\nSome of them twice.\nThe last of it.", "its last lines stand on the page after its last page")
-    TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2), "One before. 2 Method We asked them.\nSome of them twice.", "whole pages without them")
+        "2 Method\nWe asked them.\nSome of them twice.\nThe last of it.", "its last lines stand on the page after its last page")
+    TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2), "One before. 2 Method\nWe asked them.\nSome of them twice.", "whole pages without them")
     TestRunner:assertEqual(FixedPage.rangeText(doc(), 3, 3, nil, RESULTS), "3 Results They said no.")
     TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2, nil, METHOD, { title = "4 Closing", page = 3 }),
-        "2 Method We asked them.\nSome of them twice.", "not found there: nothing of that page")
+        "2 Method\nWe asked them.\nSome of them twice.", "not found there: nothing of that page")
     local last_of_it = table.remove(sheets[3], 1)
     TestRunner:assertEqual(FixedPage.rangeText(doc(), 1, 2, nil, METHOD, RESULTS),
-        "2 Method We asked them.\nSome of them twice.", "the next heading on top of its page: no empty line for it")
+        "2 Method\nWe asked them.\nSome of them twice.", "the next heading on top of its page: no empty line for it")
     table.insert(sheets[3], 1, last_of_it)
     TestRunner:assertEqual(FixedPage.rangeText(doc({ hasHiddenFlows = function() return true end,
         getPageFlow = function(_self, p) return p == 3 and 1 or 0 end }), 1, 2, nil, METHOD, RESULTS),
-        "2 Method We asked them.\nSome of them twice.", "nor of a page the reader has hidden")
+        "2 Method\nWe asked them.\nSome of them twice.", "nor of a page the reader has hidden")
     local said = warnings(function()
         local broken = pdf(3, function(p) if p == 3 then error("cannot open page #3") end return sheet(sheets[p]) end)
-        TestRunner:assertEqual(FixedPage.rangeText(broken, 1, 2, nil, METHOD, RESULTS), "2 Method We asked them.\nSome of them twice.")
+        TestRunner:assertEqual(FixedPage.rangeText(broken, 1, 2, nil, METHOD, RESULTS), "2 Method\nWe asked them.\nSome of them twice.")
     end)
     TestRunner:assertEqual(#said, 1, "the page that could not be read is told")
 end)
@@ -617,6 +648,15 @@ TestRunner:test("a page word by word: put together the pieces are its text, each
     TestRunner:assertEqual(table.concat(text), FixedPage.text(doc, 1))
     TestRunner:assertTrue(pieces[7].word == lines[1][7] and pieces[8].word == lines[2][1],
         "a word the print broke is two of them, each where it is printed")
+    -- its paragraphs too: the index counts its places in the one text, the underlines read the other
+    doc, text = pdf(1, function() return page(table.unpack(TWO)) end), {}
+    for i, piece in ipairs(FixedPage.pieces(doc, 1)) do text[i] = piece.text end
+    TestRunner:assertEqual(table.concat(text), TWO_TEXT)
+    TestRunner:assertEqual(FixedPage.text(doc, 1), TWO_TEXT)
+    text = {}
+    for i, piece in ipairs(FixedPage.pieces(doc, 1, { 1 })) do text[i] = piece.text end
+    TestRunner:assertEqual(table.concat(text), "gotten toll down.\nNobody asked him what it was for.", "without its first line")
+    TestRunner:assertEqual(FixedPage.text(doc, 1, { 1 }), table.concat(text))
     TestRunner:assertEqual(#FixedPage.pieces(pdf(1, function() return page({ NONE:rep(4), "a" }) end), 1), 0, "letters missing: none")
     TestRunner:assertEqual(#FixedPage.pieces(pdf(1, function() return nil end), 1), 0, "a picture: none")
 end)

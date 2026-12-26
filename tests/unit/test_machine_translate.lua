@@ -181,11 +181,8 @@ TestRunner:test("what one run sends: the text and the codes, or why not", functi
     TestRunner:assertEqual(none, nil)
     TestRunner:assertEqual(why, "language")
     TestRunner:assertEqual(MachineTranslate.noLanguageText("Norwegian (Nynorsk)"), "Google Translate has no Norwegian (Nynorsk).")
-    -- a PDF page comes as its printed lines: joined, so a sentence is translated whole
-    local page = "The road ran on past the\ntoll house and down to the\n  ferry.\nNobody was there."
-    TestRunner:assertEqual(MachineTranslate.job(page, "French", { printed_lines = true }).text,
-        "The road ran on past the toll house and down to the ferry. Nobody was there.")
-    TestRunner:assertEqual(MachineTranslate.job(page, "French").text, page, "a reflowable page's lines are its paragraphs: kept")
+    local page = "The road ran on past the toll house and down to the ferry.\nNobody was there."
+    TestRunner:assertEqual(MachineTranslate.job(page, "French").text, page, "a page's lines are its paragraphs, a PDF's too: kept")
 end)
 
 TestRunner:test("a failure in the reader's words; nothing of the address in it", function()
@@ -445,8 +442,6 @@ TestRunner:test("the dispatch decides who translates before it asks or gathers a
         "the plugin's own Translate alone, and never on a picture: Google is given words")
     TestRunner:assertTrue(body:find('and not (type(additional_input) == "string" and additional_input:find("%S")) then', 1, true) ~= nil,
         "words typed along with it are an instruction: a model's")
-    TestRunner:assertTrue(body:find("{ printed_lines = temp_config.features.page_printed_lines }", 1, true) ~= nil,
-        "a PDF page's printed lines are joined for the translator")
     -- a saved page translation continued later reaches an AI provider: the page is on its record
     local page_rule = body:find("if temp_config.features and temp_config.features.is_full_page_translate then\n                local with_page = {}", 1, true)
     TestRunner:assertTrue(page_rule ~= nil and body:find("with_page.page_text = highlightedText", page_rule, true) ~= nil

@@ -932,7 +932,7 @@ function DictPopup.show(state)
     local f = {}
     for k, v in pairs(features) do f[k] = v end
     f.compact_view, f.dictionary_view, f.translate_view = nil, nil, nil
-    f.page_printed_lines, f.is_full_page_translate = nil, nil
+    f.is_full_page_translate = nil
     f.minimal_buttons = true
     local vocab_settings = G_reader_settings and G_reader_settings:readSetting("vocabulary_builder") or {}
     f.vocab_word_auto_added = vocab_settings.enabled and true or nil

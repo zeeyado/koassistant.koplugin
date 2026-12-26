@@ -6,7 +6,7 @@ On a book of invented pages, written by the scenario itself (tests/lib/paged_boo
   1. The text a run gets. KOReader hands a page over in printed lines and cuts a word after a curly
      quote, so "don’t" used to go out as "don’ t" and a word the print broke as "for- gotten". A
      file that counts a page it does not hold lost the text of every page of the range; a DjVu
-     gave none at all.
+     gave none at all. Nothing in the file says where a paragraph begins: the page's look does.
   2. Two headings on one page: the section picker listed the first one as "pp 5–4", and its saved
      X-Ray was never the one of the page the reader is on.
   3. An X-Ray built anew up to the reader's place: one request behind the page, refused on a PDF as
@@ -55,6 +55,9 @@ for n = 1, 12 do
 end
 pages[2] = { "This is page 2 of the paper on ferry tolls.", "The keeper didn’t count the “night boats”, and the for-",
     "gotten tolls of 1914-", "1918 are in Jean-", "Luc’s hand." }
+pages[8] = { "This is page 8 of the paper on ferry tolls. The keeper wrote", "the toll down before the boat was made fast, and nobody on",
+    "the quay asked what it was for.", { "Nobody had seen the other book, which lay under the lamp", x = 58 },
+    { "and had no tolls in it at all, only the names of the boats." , x = 40 } }
 pages[5] = { "People", "This is page 5 of the paper on ferry tolls.", { "Tools", y = 380 }, "A ledger and a lamp.",
     { "Steps", y = 200 }, "The lamp first." }
 -- (the number at the foot: KOReader crops a page to what is printed on it, and in the continuous
@@ -88,7 +91,7 @@ local lamps = "The lamp-lighter came at dusk and would not say his name. A secon
 S.check(S.ui.document.provider == "djvulibre", "the DjVu is open")
 S.check(extractor():getFullDocumentText().text == lamps, "a DjVu's text, whole: " .. tostring(extractor():getFullDocumentText().text))
 S.check(extractor():getBookText().text == lamps, "and up to the reader's place")
-S.check(extractor():getVisiblePageText().text:gsub("\n", " ") == lamps, "and the page on the screen")
+S.check(extractor():getVisiblePageText().text == lamps, "and the page on the screen")
 
 local ui = S.open(pdf)
 local total = ui.document.info.number_of_pages
@@ -102,6 +105,12 @@ S.check(whole.text:find("The keeper didn’t count the “night boats”, and th
 goTo(6)
 S.check(pagesIn(extractor():getBookText().text) == "1 2 3 4 5 6", "up to the reader's place: " .. pagesIn(extractor():getBookText().text))
 S.check(pagesIn(extractor():getPageRangeText(4, 7).text) == "4 5 6 7", "a run of pages")
+local two = "This is page 8 of the paper on ferry tolls. The keeper wrote the toll down before the boat was made fast, and nobody on "
+    .. "the quay asked what it was for.\nNobody had seen the other book, which lay under the lamp and had no tolls in it at all, "
+    .. "only the names of the boats.\n8"
+S.check(extractor():getPageRangeText(8, 8).text == two, "a page's paragraphs stand apart: " .. extractor():getPageRangeText(8, 8).text:gsub("\n", " / "))
+goTo(8)
+S.check(extractor():getVisiblePageText().text == two, "on the page in front of the reader too (Translate Page)")
 
 -- ── 2. Two headings on one page ─────────────────────────────────────────────
 -- The menu inside a full page's container

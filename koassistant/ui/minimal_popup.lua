@@ -2235,7 +2235,7 @@ function MinimalPopup.windowBehind(spec)
     local f = {}
     for k, v in pairs(spec.features or {}) do f[k] = v end
     f.compact_view, f.dictionary_view, f.translate_view, f.minimal_buttons = nil, nil, nil, nil
-    f.page_printed_lines, f.is_full_page_translate = nil, nil
+    f.is_full_page_translate = nil
     local o = {
         title = "",
         text = spec.text,

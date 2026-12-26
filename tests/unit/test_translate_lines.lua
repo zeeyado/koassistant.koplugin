@@ -100,54 +100,47 @@ TestRunner:test("only a translate window does it: the viewer's mark, else the re
         and rule:find("f.translate_view == true", 1, true) ~= nil, "the window's own mark, else the request's features")
 end)
 
--- A PDF or DjVu page (found the day B697 landed, never released): KOReader's
--- text layer there knows printed lines, not paragraphs, so the page is handed
--- over with a line break at the end of every LINE and the answer may keep
--- them. Each of them a paragraph showed a page as thirty one-line paragraphs.
+-- A PDF or DjVu page: KOReader's text layer there knows printed lines, not
+-- paragraphs. Handed over line by line it showed a translated page as thirty
+-- one-line paragraphs, joined it showed it as one; since B711 the plugin tells
+-- its paragraphs (page_paragraphs.lua) and hands it over as an EPUB's page.
 local rule = ChatGPTViewer._linesAreParagraphs
 local function window(features, translate_view)
     return { translate_view = translate_view, configuration = { features = features } }
 end
 
-TestRunner:test("a page of printed lines is joined, as Markdown reads a line break", function()
-    TestRunner:assertEqual(rule(window({ translate_view = true })), true, "a reflowable page in the stream view: paragraphs")
-    TestRunner:assertEqual(rule(window({ translate_view = true, page_printed_lines = true })), false, "a PDF page in the stream view")
+TestRunner:test("which windows show a translation", function()
+    TestRunner:assertEqual(rule(window({ translate_view = true })), true, "the stream view: the request's mark")
     TestRunner:assertEqual(rule(window({}, true)), true, "the translate window itself")
-    TestRunner:assertEqual(rule(window({ page_printed_lines = true }, true)), false, "the translate window of a PDF page")
     TestRunner:assertEqual(rule(window({ translate_view = true }, false)), false, "the window's own mark comes first")
     TestRunner:assertEqual(rule(window({}, false)), false)
     TestRunner:assertEqual(rule({}), false, "a window without a request")
 end)
 
-TestRunner:test("the hand-off: the extractor names a page of printed lines, Translate Page passes it on, the window joins them", function()
+TestRunner:test("the hand-off: a page of either kind comes with a line break between its paragraphs, and the window sets them apart", function()
     local ContextExtractor = require("koassistant.request.context_extractor")
+    -- a page's lines, a letter five wide: the second paragraph is set in
+    local function row(n, x, text)
+        local line = {}
+        for word in text:gmatch("%S+") do
+            line[#line + 1] = { word = word, x0 = x, x1 = x + 5 * #word, y0 = n * 14, y1 = n * 14 + 10 }
+            x = x + 5 * #word + 5
+        end
+        return line
+    end
     local pdf = { getTextBoxes = function()
-        return { { { word = "first" }, { word = "line" } }, { { word = "second" }, { word = "line" } } }
+        return { row(1, 0, "The keeper wrote the toll down before the"), row(2, 0, "boat was made fast."),
+            row(3, 15, "Nobody asked what it was for, and it"), row(4, 0, "was the last one.") }
     end }
     local page = ContextExtractor:new({ document = pdf, view = { state = { page = 1 } } }, {}):getVisiblePageText()
-    TestRunner:assertEqual(page.text, "first line\nsecond line")
-    TestRunner:assertEqual(page.printed_lines, true, "the extractor says what its line breaks are")
+    TestRunner:assertEqual(page.text, "The keeper wrote the toll down before the boat was made fast.\nNobody asked what it was for, and it was the last one.")
+    TestRunner:assertEqual(lines(page.text), (page.text:gsub("\n", "\n\n")))
     local epub = {
         getXPointer = function() return "/body" end,
         getTextFromPositions = function() return { text = "A paragraph.\nAnother." } end,
     }
     local flow = ContextExtractor:new({ document = epub, view = { dimen = { w = 600, h = 800 } } }, {}):getVisiblePageText()
     TestRunner:assertEqual(flow.text, "A paragraph.\nAnother.")
-    TestRunner:assertEqual(flow.printed_lines, nil, "a reflowable page's line breaks are its paragraphs'")
-    -- Translate Page's own expression, cut from the source and run on both results
-    local f = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
-    local main_src = f:read("*a")
-    f:close()
-    local rhs = main_src:match("config_copy%.features%.page_printed_lines = ([^\n]+)")
-    TestRunner:assertTrue(rhs ~= nil, "Translate Page sets the mark on its own copy of the features")
-    local mark = assert((loadstring or load)("local page_result = ...; return " .. rhs))
-    TestRunner:assertEqual(rule(window({ translate_view = true, page_printed_lines = mark(page) })), false,
-        "the PDF page: its printed lines joined")
-    TestRunner:assertEqual(rule(window({ translate_view = true, page_printed_lines = mark(flow) })), true,
-        "the reflowable page: its paragraphs apart")
-    -- and the mark is the request's own: never read from the saved settings, cleared with the page mark
-    TestRunner:assertTrue(main_src:find("    page_printed_lines = true,\n  }", 1, true) ~= nil, "a runtime-only key")
-    TestRunner:assertTrue(main_src:find("configuration.features.page_printed_lines = nil", 1, true) ~= nil, "cleared on the shared table")
 end)
 
 return TestRunner:summary()

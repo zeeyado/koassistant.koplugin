@@ -1221,7 +1221,7 @@ end
 --- Get text of the current visible page.
 -- Uses same extraction approach as translateCurrentPage():
 --   EPUB/CRE: screen coordinates (getTextFromPositions) for exact visible content
---   PDF/DjVu: getTextBoxes with line structure, getTextFromPositions fallback
+--   PDF/DjVu: the page's printed lines (getTextBoxes) as running text, getTextFromPositions fallback
 -- Exempt from text extraction gating (single page is minimal data).
 -- @return table { text, char_count }
 function ContextExtractor:getVisiblePageText()
@@ -1270,24 +1270,12 @@ function ContextExtractor:getVisiblePageText()
             end
         end
     else
-        -- PDF/DjVu: use getTextBoxes for structured line extraction
+        -- PDF/DjVu: the page's printed lines
         local current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page or 1
 
         local success, text_boxes = pcall(document.getTextBoxes, document, current_page)
         if success and text_boxes and #text_boxes > 0 then
-            local lines = {}
-            for _line_idx, line in ipairs(text_boxes) do
-                local line_text = FixedPage.lineText(line)
-                if line_text ~= "" then table.insert(lines, line_text) end
-            end
-            if #lines > 0 then
-                page_text = table.concat(lines, "\n")
-                -- The text layer of a PDF or DjVu page knows printed lines, not
-                -- paragraphs: a line break here ends a LINE of the page, where a
-                -- reflowable page has one between its paragraphs. Whoever shows
-                -- this text needs to know which (the translate window)
-                result.printed_lines = true
-            end
+            page_text = FixedPage.asText(text_boxes)
 
             -- Fallback: try getTextFromPositions with text box bounds
             if (not page_text or page_text == "") then
