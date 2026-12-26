@@ -6140,10 +6140,9 @@ end
 function XrayBrowser:runWikiForItem(item, category_key, title, source, nav_context, opts, on_failed)
     local from_list = opts and opts.from_list
     local Dialogs = require("koassistant.ui.dialogs")
-    local Actions = require("koassistant.prompts.actions")
     local ActionCache = require("koassistant.artifacts.action_cache")
 
-    local wiki_action = Actions.highlight.wiki
+    local wiki_action = require("koassistant.prompts.action_service").asChanged(self.metadata.plugin, "wiki")
     if not wiki_action then return end
 
     local item_name = item.name or item.term or ""

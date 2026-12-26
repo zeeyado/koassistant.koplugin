@@ -78,7 +78,7 @@ While protection is on, the text sent around a highlight or a looked-up word is 
 
 ## In custom actions
 
-For every covered request the instruction is added at send time. A custom action that wants to control where it sits in the prompt can carry `{spoiler_free_nudge}`, which resolves to the instruction while protection is active and to nothing otherwise ([Template Variables](Template-Variables)); the first request of such an action then carries it there only, and replies get the send-time reminder. A few built-ins carry it inline: AI Wiki, Reviews, About.
+For every covered request the instruction is added at send time. A custom action that wants to control where it sits in the prompt can carry `{spoiler_free_nudge}`, which resolves to the instruction while protection is active and to nothing otherwise ([Template Variables](Template-Variables)); the first request of such an action then carries it there only, and replies get the send-time reminder. A few built-ins carry it inline: AI Wiki, Reviews, About. When you [write a built-in's prompt yourself](Actions-and-Menus#changing-a-built-ins-prompt) and leave out the placeholder, or the words by which it kept to your place in the book (Recap, Reading Guide, X-Ray (Simple)), its requests get the send-time instruction instead.
 
 ## Related
 

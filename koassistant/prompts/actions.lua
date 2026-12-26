@@ -123,6 +123,10 @@ local Constants = require("koassistant.core.constants")
 --                      a run on a part of it says instead: { { whole = "...", part = "..." } },
 --                      or `section` / `so_far` in place of `part` for one kind of run; a
 --                      pair whose `whole` is not in the prompt does nothing (optional)
+--   prompt_from      - Never written here: on a loaded built-in it marks that its prompt is
+--                      the reader's own text in place of the one below, and is the digest of
+--                      the text it was made from (koassistant/prompts/action_fields.lua).
+--                      template, doi_prompt and update_prompt are not this file's then
 
 local _ = require("koassistant.core.gettext")
 
@@ -3247,6 +3251,45 @@ function Actions.scopedPrompt(action, scope)
         prompt = prompt:gsub("{reading_progress}", function() return position end)
     end
     return lead .. prompt
+end
+
+-- ============================================================
+-- A saved result brought up to date by a prompt of the reader's
+-- ============================================================
+-- The built-ins whose result grows with the reading ship a second text for it
+-- (update_prompt: the result so far, what is new, how to join them). Where the
+-- reader wrote the prompt anew, that text would bring back the shipped form at
+-- the next update, so theirs is asked once more, over the same two things. The
+-- book's text goes along as what is new alone: its placeholders are taken out
+-- of the prompt, the whole of it would be sent again.
+local TEXT_OF_THE_WORK = {
+    "{book_text_section}", "{book_text}", "{full_document_section}", "{full_document}",
+    "{document_context_section}", "{text_fallback_nudge}",
+}
+local UPDATE_AROUND = { [[Bring an earlier answer about "{title}"{author_clause} up to date.{doi_clause}
+
+The earlier answer (written at {cached_progress}):
+{cached_result}
+
+{incremental_book_text_section}
+
+The instructions for the answer stand between the two lines. Follow them now for everything up to {reading_progress}:
+----------
+]], [[
+
+----------
+
+What came before {cached_progress} you have in the earlier answer: keep what still matters of it, shorter where the new part needs the room. What came since is in the new content above; where there is none, use what you know of that part. The earlier answer may have been written by other instructions: where its form differs, the ones above count. Write the whole answer anew, as one piece: no list of changes, no word about an earlier answer. Take in nothing from beyond {reading_progress}.]] }
+
+--- The prompt that brings a result up to date which `text`, a prompt of the
+--- reader's, had made. Pure.
+function Actions.updateAround(text)
+    for _idx, placeholder in ipairs(TEXT_OF_THE_WORK) do
+        local found = true
+        while found do text, found = replaceFirstPlain(text, placeholder, "") end
+    end
+    text = text:gsub("\n%s*\n%s*\n", "\n\n"):match("^%s*(.-)%s*$")
+    return UPDATE_AROUND[1] .. text .. UPDATE_AROUND[2]
 end
 
 -- Get a specific action by ID

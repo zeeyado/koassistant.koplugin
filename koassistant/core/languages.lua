@@ -360,4 +360,34 @@ function Languages.findBookLanguageIn(value, list)
     return nil
 end
 
+--- Whether a text speaks of a language in words that another one does not have:
+--- by its name, in English or in its own ("in arabic", "auf Deutsch"), or by the
+--- word itself ("in the language of the passage"), each looked at with the word
+--- before it ("in plain language" in both says nothing).
+--- @param text string
+--- @param other string
+--- @return boolean
+function Languages.speaksOfMore(text, other)
+    local names = { language = true }
+    local function add(name) names[name:gsub("%s*%b()", ""):lower()] = true end
+    for _idx, lang in ipairs(Languages.REGULAR) do
+        add(lang.id)
+        add(lang.display)
+    end
+    for _idx, name in ipairs(Languages.CLASSICAL) do add(name) end
+    local low, known = text:lower(), other:lower()
+    for name in pairs(names) do
+        -- (a name in another script stands as it is: its letters are no %w)
+        local word = name:find("^[%w ]+$") and "%f[%w]" .. name .. "%f[%W]" or name
+        local s, e = low:find(word)
+        while s do
+            local said = low:sub(math.max(1, s - 40), s - 1):match("%S*%s*$") .. low:sub(s, e)
+            -- ("polish it" speaks of none)
+            if not known:find(said, 1, true) and (name ~= "polish" or text:sub(s, s) == "P") then return true end
+            s, e = low:find(word, e + 1)
+        end
+    end
+    return false
+end
+
 return Languages

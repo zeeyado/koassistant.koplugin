@@ -57,7 +57,9 @@ local function fullAction()
 end
 
 -- Values to put into each field: nothing, and two others
+local MINE = "Say it in my words: {highlighted_text}{book_text_section}"
 local OTHER = {
+    prompt = { MINE, "About {title}, up to {reading_progress}, and nothing beyond {reading_progress}. {highlights_section}" },
     behavior_variant = { "mini", "none" }, behavior_override = { "Answer as a tutor." },
     domain = { "philosophy" }, provider = { "openai" }, model = { "gpt-5.5" }, model_tier = { "fastest" },
     temperature = { 0, 1.4 }, reasoning_config = { "off", { anthropic = { effort = "high" } }, { deepseek = false } },
@@ -110,6 +112,7 @@ TestRunner:test("the list names each field once, and every field an action's pag
     local used = 0
     local function known(name)
         used = used + 1
+        if name == "prompt_from" then return end  -- (goes with the prompt, never without it)
         TestRunner:assertTrue(seen[name] and not seen[name].hidden, "the page's " .. name .. " is a field of the list")
     end
     for name in src:gmatch("state%.([%a_]+)") do known(name) end
@@ -204,7 +207,9 @@ TestRunner:test("every setting of every built-in, set to every value and to noth
         for _j, f in ipairs(fields) do
             local values = { { nil } }
             for _k, v in ipairs(OTHER[f.id]) do values[#values + 1] = { v } end
-            for i = 1, #OTHER[f.id] + 1 do
+            -- (a prompt is never nothing, and some have none to be written anew)
+            local first = f.id == "prompt" and 2 or 1
+            for i = first, f.id == "prompt" and ActionFields.promptIsFixed(shipped) and 1 or #values do
                 local value = (values[i] or {})[1]
                 local state = ActionFields.read(shipped)
                 state[f.id] = deep(value)
@@ -214,6 +219,7 @@ TestRunner:test("every setting of every built-in, set to every value and to noth
                 -- (a text of the reader's own replaces a shipped behavior: the
                 -- variant below it stays as it ships and is not looked at)
                 if want.behavior_override then want.behavior_variant, got.behavior_variant = nil, nil end
+                if f.id == "prompt" then want.prompt_from = ActionFields.digest(ActionFields.promptText(shipped)) end
                 local lost = diff(want, got)
                 TestRunner:assertEqual(table.concat(lost, "; "), "", shipped.id .. ", " .. f.id .. " = " .. tostring(value))
                 tried = tried + 1
@@ -238,6 +244,7 @@ TestRunner:test("nothing over a shipped value is stored as a word of its own, ne
     TestRunner:assertEqual(edits.skip_background, "domain")
     TestRunner:assertEqual(edits.use_library, false, "a switch the action ships on, turned off")
     TestRunner:assertEqual(edits.api_params, nil, "the edits are flat")
+    TestRunner:assertTrue(edits.prompt == nil and edits.prompt_from == nil, "a prompt is never nothing")
     -- a reader's own text over a shipped behavior is the text alone
     state = ActionFields.read(full)
     state.behavior_override, state.behavior_variant = "Answer as a tutor.", nil
@@ -266,6 +273,141 @@ TestRunner:test("edits stored by earlier releases read as they did; a key of no 
     TestRunner:assertEqual(table.concat(diff({ something_old = 1 }, kept), "; "), "", "and what repeats the shipped action is gone")
 end)
 
+-- ------------------------------------------------------------------ a built-in's prompt, written anew
+local SystemPrompts = require("koassistant.prompts.system_prompts")
+
+-- A built-in as it runs with this text in place of its own
+local function withPrompt(id, text, more)
+    local shipped = assert(Actions.getById(id), id)
+    local state = ActionFields.read(shipped)
+    state.prompt = text
+    for k, v in pairs(more or {}) do state[k] = v end
+    return asLoaded(shipped, ActionFields.edits(state, shipped)), shipped
+end
+
+TestRunner:test("a prompt of the reader's is the only text the action has: nothing of the shipped one goes out beside it", function()
+    local fixed, laid = {}, 0
+    for _idx, shipped in ipairs(builtins()) do
+        if ActionFields.promptIsFixed(shipped) then
+            fixed[#fixed + 1] = shipped.id
+        else
+            local state = ActionFields.read(shipped)
+            state.prompt = MINE
+            local edits = ActionFields.edits(state, shipped)
+            local now, of_it = asLoaded(shipped, edits), shipped.id
+            TestRunner:assertEqual(ActionFields.promptText(now), MINE, of_it)
+            TestRunner:assertTrue(now.template == nil and now.doi_prompt == nil, of_it .. ": neither a template nor a text for papers")
+            TestRunner:assertEqual(now.update_prompt ~= nil, shipped.update_prompt ~= nil, of_it .. ": it is brought up to date as before")
+            if now.update_prompt then
+                TestRunner:assertTrue(now.update_prompt:find("Say it in my words: {highlighted_text}", 1, true) ~= nil, of_it .. ": by theirs")
+            end
+            -- where the text came from, for the release that changes it
+            TestRunner:assertEqual(now.prompt_from, ActionFields.digest(ActionFields.promptText(shipped)), of_it)
+            TestRunner:assertEqual(edits.prompt_from, now.prompt_from, of_it)
+            -- a copy has the reader's text, and is their own: it was made from nothing
+            local copy = ActionFields.copy(now)
+            TestRunner:assertTrue(copy.prompt == MINE and copy.prompt_from == nil and copy.template == nil, of_it .. ": the copy")
+            laid = laid + 1
+        end
+    end
+    TestRunner:assertEqual(table.concat(fixed, " "), "xray", "an X-Ray's prompt is put together from its settings")
+    TestRunner:assertTrue(laid > 50, "all of them (" .. laid .. ")")
+    local xray = asLoaded(Actions.getById("xray"), { prompt = MINE, prompt_from = "1:1" })
+    TestRunner:assertTrue(xray.prompt == Actions.getById("xray").prompt and xray.prompt_from == nil and xray.doi_prompt ~= nil,
+        "an edit stored for it by hand changes nothing")
+end)
+
+TestRunner:test("the shipped text saved again is no edit, and what was stored of the prompt goes with it", function()
+    local shipped = Actions.getById("explain")
+    local state = ActionFields.read(shipped)
+    state.prompt, state.temperature = MINE, 0.4
+    local stored = ActionFields.edits(state, shipped)
+    TestRunner:assertEqual(table.concat(diff({ prompt = MINE, temperature = 0.4,
+        prompt_from = ActionFields.digest(ActionFields.promptText(shipped)) }, stored), "; "), "")
+    state.prompt = ActionFields.promptText(shipped)
+    stored = ActionFields.edits(state, shipped, stored)
+    TestRunner:assertEqual(table.concat(diff({ temperature = 0.4 }, stored), "; "), "")
+    -- a prompt that is no text (a file edited by hand) is not laid over the action
+    for _idx, broken in ipairs({ false, 5, {} }) do
+        local now = asLoaded(shipped, { prompt = broken })
+        TestRunner:assertTrue(now.template == "explain" and now.prompt == nil and now.prompt_from == nil, type(broken))
+    end
+end)
+
+TestRunner:test("the original has changed: told by the text the reader's was made from, until they write or look again", function()
+    TestRunner:assertEqual(ActionFields.digest("abc"), "3:96354", "the same number on every device")
+    TestRunner:assertTrue(ActionFields.digest("ab c") ~= ActionFields.digest("a bc"))
+    local was = Actions.getById("eli5")
+    local state = ActionFields.read(was)
+    state.prompt = MINE
+    local stored = ActionFields.edits(state, was)
+    -- a later release ships other words
+    local later = deep(was)
+    later.prompt, later.template = "Other words. {highlighted_text}", nil
+    local base = ActionFields.digest(later.prompt)
+    local loaded = asLoaded(later, stored)
+    TestRunner:assertEqual(loaded.prompt, MINE, "the reader's text stays")
+    TestRunner:assertTrue(loaded.prompt_from ~= base, "and is known to be of an older one")
+    -- another setting picked in between says nothing about the prompt
+    state = ActionFields.read(loaded)
+    state.enable_web_search = true
+    stored = ActionFields.edits(state, later, stored)
+    TestRunner:assertTrue(stored.prompt_from ~= base and stored.prompt == MINE and stored.enable_web_search == true)
+    -- a new text, or a look at the original: made from this one now
+    state.prompt_from = nil
+    TestRunner:assertEqual(ActionFields.edits(state, later, stored).prompt_from, base)
+end)
+
+TestRunner:test("the app's own line about spoilers comes back where the reader's text drops the rule the shipped one had", function()
+    local cases = 0
+    for _idx, id in ipairs({ "recap", "xray_simple", "reading_guide" }) do
+        local now, shipped = withPrompt(id, MINE)
+        TestRunner:assertTrue(shipped.skip_spoiler == true and now.skip_spoiler == nil, id .. ": it says nothing of the reader's place")
+        TestRunner:assertEqual(withPrompt(id, "Short, and nothing beyond {reading_progress}.").skip_spoiler, true, id .. ": it keeps the rule")
+        cases = cases + 1
+    end
+    TestRunner:assertEqual(cases, 3)
+    -- a placeholder for that line is one to be filled in, whatever the action
+    TestRunner:assertEqual(withPrompt("translate", MINE .. " {spoiler_free_nudge}").skip_spoiler, nil)
+    -- one that never had the rule (a translation, a quiz) goes on without the line
+    for _idx, id in ipairs({ "translate", "dictionary", "extract_insights" }) do
+        TestRunner:assertEqual(withPrompt(id, MINE).skip_spoiler, true, id)
+    end
+    -- and a copy is as the action is
+    TestRunner:assertEqual(ActionFields.copy(withPrompt("recap", MINE)).skip_spoiler, nil)
+end)
+
+TestRunner:test("the last line, which names the answer's language, gives way to a text that names one", function()
+    local function line(id, text)
+        local action = withPrompt(id, text)
+        action.builtin = true
+        return SystemPrompts.answerLanguageLine(action, "German", nil)
+    end
+    TestRunner:assertEqual(line("quick_explain", MINE), "Respond in German.")
+    TestRunner:assertEqual(line("quick_explain", "In two short sentences, in plain language: {highlighted_text}"), "Respond in German.",
+        "the words the shipped text has too say nothing")
+    for _idx, says in ipairs({ "Explain in English: ", "explain in arabic: ", "Antworte auf Deutsch: ", "in the language of the passage: ",
+            "Explain it in {response_language}: ", "In plain language, in the language of the passage: " }) do
+        TestRunner:assertEqual(line("quick_explain", says .. "{highlighted_text}"), nil, says)
+    end
+    -- the dictionary's own placeholder left out: its ticks still keep the line away
+    TestRunner:assertEqual(line("dictionary", MINE), nil)
+end)
+
+TestRunner:test("a result is brought up to date by the reader's own words, over what is new alone", function()
+    local text = "Three lines on where I stopped.\n\n{book_text_section}\n\n\n{highlights_section}\n\n{text_fallback_nudge}{full_document_section}"
+    local whole = Actions.updateAround(text)
+    TestRunner:assertTrue(whole:find("----------\nThree lines on where I stopped.\n\n{highlights_section}\n----------", 1, true) ~= nil, whole)
+    for _idx, once in ipairs({ "{cached_result}", "{cached_progress}", "{incremental_book_text_section}", "{reading_progress}", "{title}", "{author_clause}" }) do
+        TestRunner:assertTrue(whole:find(once, 1, true) ~= nil, once)
+    end
+    for _idx, gone in ipairs({ "{book_text_section}", "{full_document_section}", "{text_fallback_nudge}", "{book_text}", "{full_document}" }) do
+        TestRunner:assertTrue(not whole:find(gone, 1, true), gone .. " would send the whole of it again")
+    end
+    -- a % of the reader's is a % (their words are no pattern)
+    TestRunner:assertTrue(Actions.updateAround("Up to 50% of it, {title} (100%1)."):find("Up to 50% of it, {title} (100%1).", 1, true) ~= nil)
+end)
+
 -- ------------------------------------------------------------------ a copy
 TestRunner:test("a copy of any built-in has its settings, and nothing that belongs to the built-in alone", function()
     local known = {}
@@ -286,6 +428,48 @@ TestRunner:test("a copy of any built-in has its settings, and nothing that belon
     copy.requires[1] = "highlights"
     TestRunner:assertEqual(full.requires[1], "book_text", "tables of its own")
     TestRunner:assertEqual(copy.use_surrounding_context, false, "what no editor shows goes along, false included")
+end)
+
+-- ------------------------------------------------------------------ who takes an action as it ships
+-- Code that starts a built-in by itself (the summary another action needs, an
+-- entry's AI Wiki) took it from the shipped list, past what the reader had
+-- changed on its page. It takes it through ActionService.asChanged now; these
+-- are the places that name a shipped one, each with its reason.
+local AS_SHIPPED = {
+    ["main.lua"] = {
+        translate = "where the service has none, and the name in the bypass lists",
+        dictionary = "the name in the bypass lists",
+    },
+    ["koassistant/ui/chatgptviewer.lua"] = {
+        translate = "where there is no service",
+        xray_lookup = "no request of its own: nothing on its page changes what it does",
+    },
+    ["koassistant/ui/picture_menu.lua"] = {
+        read_as_text = "one word read for the dictionaries: the plugin takes the answer apart",
+    },
+}
+
+TestRunner:test("no code starts a built-in past what the reader changed on its page", function()
+    local list = assert(io.popen("cd '" .. PLUGIN_DIR .. "' && find main.lua koassistant -name '*.lua' ! -path 'koassistant/prompts/*'"))
+    local files, found = 0, 0
+    for path in list:lines() do
+        files = files + 1
+        local f = assert(io.open(PLUGIN_DIR .. "/" .. path, "r"))
+        local src = f:read("*a")
+        f:close()
+        local function named(id)
+            if not Actions.getById(id) and not (Actions.special or {})[id] then return end
+            found = found + 1
+            TestRunner:assertTrue((AS_SHIPPED[path] or {})[id] ~= nil, path .. " takes " .. id
+                .. " as it ships: ActionService.asChanged(plugin, id) has what the reader made of it")
+        end
+        for _idx, context in ipairs({ "highlight", "book", "library", "general", "special" }) do
+            for id in src:gmatch('[aA]ctions"?%)?%.' .. context .. "%.([%a_]+)") do named(id) end
+        end
+        for id in src:gmatch('getById%("([%a_]+)"%)') do named(id) end
+    end
+    list:close()
+    TestRunner:assertTrue(files > 100 and found >= 6, string.format("the code was read (%d files, %d places)", files, found))
 end)
 
 return TestRunner:summary()

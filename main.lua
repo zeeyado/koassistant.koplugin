@@ -11127,7 +11127,7 @@ function AskGPT:_showUnifiedActionPopup(action, action_id, opts)
               -- The section's summary is made first, by the usual model from
               -- the section's text (_generateSummaryAndContinue): where that is
               -- another provider than the answer's, the question names both
-              local maker = require("koassistant.ui.dialogs").summaryProvider(configuration, self_ref.ui)
+              local maker = require("koassistant.ui.dialogs").summaryProvider(configuration, self_ref.ui, self_ref)
               if maker ~= da_target.provider then
                 da_opts.providers = { maker, da_target.provider }
                 da_opts.provider_name = T(_("%1, to make the summary, and to %2, for the answer"),

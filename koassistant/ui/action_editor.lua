@@ -239,6 +239,7 @@ end
 
 -- The settings each row of the page stands for: what makes its ⚙
 local FIELDS_OF = {
+    prompt = { "prompt" },
     model = { "provider", "model", "model_tier" },
     reasoning = { "reasoning_config", "extended_thinking", "thinking_budget" },
     web = { "enable_web_search" },
@@ -336,6 +337,9 @@ function ActionEditor:_read()
         self.base = ActionFields.read(self.shipped)
         self.changed = ActionFields.edits(self.state, self.shipped) or {}
     end
+    -- (a release has changed the text the reader's own was made from)
+    self.original_changed = self.changed.prompt ~= nil
+        and self.changed.prompt_from ~= ActionFields.digest(self.base.prompt)
 end
 
 -- Something changed: the page shows it, and the list below when the page closes
@@ -554,6 +558,8 @@ function ActionEditor:_rows()
             value, follows = _("as your image settings say"), true
         elseif action.cache_as_xray then
             value, follows = _("as your X-Ray settings say"), true
+        elseif self.changed.prompt then
+            value = self.original_changed and _("Yours (the original has changed)") or _("Yours")
         elseif self.shipped then
             value = _("As shipped")
         end
@@ -642,7 +648,7 @@ function ActionEditor:_addMayUse(add, run, tick)
                 or (needs[field] and field ~= "use_book_text") then
             -- What keeps it from going along, or what the prompt misses
             local note, grey
-            local readers = not self.base or (self.base[field] == true) ~= on
+            local readers = not self.base or self.changed.prompt ~= nil or (self.base[field] == true) ~= on
             if on and privacy[spec.kind].state == "never" then
                 note, grey = _("Never, in Privacy & Data"), true
             elseif on and readers and not needs[field] then
@@ -1508,11 +1514,13 @@ end
 
 --- The box a prompt is written in: the whole screen.
 ---   words    title, leave = the first button's words (it asks before it drops
----            what was typed), save = the last one's
+---            what was typed), save = the last one's; wrong = function(text), why
+---            this text cannot be saved, or nil
 ---   text     what stands in it
 ---   leave    where the first button leads (nil = the page below); gets the text
 ---   save     gets the text
-function ActionEditor:_promptBox(words, text, leave, save)
+---   original the text a built-in ships with, a tap away; nil = there is none
+function ActionEditor:_promptBox(words, text, leave, save, original)
     local state, dialog = self.state, nil
     local function out(run)
         local now = dialog:getInputText() or ""
@@ -1520,24 +1528,65 @@ function ActionEditor:_promptBox(words, text, leave, save)
         if run then run(now) end
     end
     local function insert()
-        local rows = {}
-        for _idx, p in ipairs(placeholderList()) do
+        local rows, listed, now = {}, {}, dialog:getInputText() or ""
+        local function add(name, placeholder)
+            rows[#rows + 1] = { text = name .. "  →  " .. placeholder, run = function()
+                -- (at the cursor; KOReader before v2024.07 has the box's own function alone)
+                if dialog.addTextToInput then
+                    dialog:addTextToInput(placeholder)
+                else
+                    dialog._input_widget:addChars(placeholder)
+                end
+                dialog:onShowKeyboard()
+            end }
+        end
+        local list = placeholderList()
+        for _idx, p in ipairs(list) do listed[p[1]] = true end
+        -- What only the original has, once it is gone from the text: first
+        for placeholder in (original or ""):gmatch("{[%w_]+}") do
+            if not listed[placeholder] and not now:find(placeholder, 1, true) then
+                listed[placeholder] = true
+                add(_("From the original"), placeholder)
+            end
+        end
+        for _idx, p in ipairs(list) do
             for _j, context in ipairs(p[3]) do
                 if Constants.contextIncludes(state.context, context) then
-                    rows[#rows + 1] = { text = p[2] .. "  →  " .. p[1], run = function()
-                        -- (at the cursor; KOReader before v2024.07 has the box's own function alone)
-                        if dialog.addTextToInput then
-                            dialog:addTextToInput(p[1])
-                        else
-                            dialog._input_widget:addChars(p[1])
-                        end
-                        dialog:onShowKeyboard()
-                    end }
+                    add(p[2], p[1])
                     break
                 end
             end
         end
         self:_popup({ title = _("Insert Placeholder"), rows = rows, back = function() dialog:onShowKeyboard() end })
+    end
+    local buttons = {
+        { text = words.leave, id = "close", callback = function()
+            if leave or (dialog:getInputText() or "") == text then
+                out(leave)
+                return
+            end
+            UIManager:show(ConfirmBox:new{
+                text = _("Leave without saving what you changed?"),
+                ok_text = _("Leave"),
+                ok_callback = function() out() end,
+            })
+        end },
+        { text = _("Insert..."), opens_menu = true, callback = insert },
+        { text = words.save, callback = function()
+            local now = dialog:getInputText() or ""
+            local wrong = not now:find("%S") and _("Action prompt cannot be empty")
+                or words.wrong and words.wrong(now)
+            if wrong then
+                UIManager:show(InfoMessage:new{ text = wrong })
+                return
+            end
+            out(save)
+        end },
+    }
+    if original then
+        table.insert(buttons, 2, { text = _("As shipped"), opens_menu = true, callback = function()
+            self:_showOriginal(dialog, text, original)
+        end })
     end
     dialog = InputDialog:new{
         title = words.title,
@@ -1545,59 +1594,95 @@ function ActionEditor:_promptBox(words, text, leave, save)
         input_hint = _("What should the AI do?"),
         fullscreen = true,
         allow_newline = true,
-        buttons = WindowButtons.overKeyboard({ {
-            { text = words.leave, id = "close", callback = function()
-                if leave or (dialog:getInputText() or "") == text then
-                    out(leave)
-                    return
-                end
-                UIManager:show(ConfirmBox:new{
-                    text = _("Leave without saving what you changed?"),
-                    ok_text = _("Leave"),
-                    ok_callback = function() out() end,
-                })
-            end },
-            { text = _("Insert..."), opens_menu = true, callback = insert },
-            { text = words.save, callback = function()
-                if not (dialog:getInputText() or ""):find("%S") then
-                    UIManager:show(InfoMessage:new{ text = _("Action prompt cannot be empty") })
-                    return
-                end
-                out(save)
-            end },
-        } }, function() return dialog end),
+        buttons = WindowButtons.overKeyboard({ buttons }, function() return dialog end),
     }
     UIManager:show(dialog)
     dialog:onShowKeyboard()
 end
 
+-- The text a built-in ships with, over the box with the reader's own; it can be
+-- put back into the box, where Save makes it count (`saved` = what the box
+-- opened with)
+function ActionEditor:_showOriginal(dialog, saved, original)
+    -- (seen now, so the page stops saying that it has changed)
+    if self.original_changed then
+        self.state.prompt_from = nil
+        self:_store()
+    end
+    local viewer
+    local function back() dialog:onShowKeyboard() end
+    local function put()
+        UIManager:close(viewer)
+        dialog:setInputText(original, nil, true)  -- (from its first line)
+        back()
+    end
+    local typed = dialog:getInputText() or ""
+    local buttons = { { text = _("Close"), id = "close", callback = function()
+        UIManager:close(viewer)
+        back()
+    end } }
+    if typed ~= original then
+        buttons[2] = { text = _("Use it again"), callback = function()
+            if typed == saved then
+                put()
+                return
+            end
+            UIManager:show(ConfirmBox:new{
+                text = _("Put the original in place of what you typed? It has not been saved."),
+                ok_text = _("Use it again"),
+                ok_callback = put,
+            })
+        end }
+    end
+    -- What else the action sends as it ships, and no longer with their own
+    local text = original
+    if self.shipped.doi_prompt then
+        text = _("For a paper it sends another text. A prompt of your own is used for both.") .. "\n\n" .. text
+    elseif self.shipped.update_prompt then
+        text = _("Once you have read on, another text brings the saved result up to date. A prompt of your own is used for both.") .. "\n\n" .. text
+    end
+    viewer = require("ui/widget/textviewer"):new{
+        title = T(_("%1: the prompt as shipped"), self.action.text),
+        text = text,
+        buttons_table = { buttons },
+        close_callback = back,
+    }
+    UIManager:show(viewer)
+end
+
 function ActionEditor:showPrompt()
-    local text = self:_promptText()
-    if self.own then
-        self:_promptBox({ title = T(_("%1: prompt"), self.action.text), leave = _("Cancel"), save = _("Save") }, text, nil,
+    local text, original = self:_promptText(), nil
+    if self.shipped and not ActionFields.promptIsFixed(self.shipped) then original = self.base.prompt end
+    if self.own or original then
+        self:_promptBox({ title = T(_("%1: prompt"), self.action.text), leave = _("Cancel"), save = _("Save"),
+            wrong = self.action.interactive_quiz and function(new)
+                -- (the plugin reads the answer: how it is to be written stands in there)
+                if not new:find("{quiz_instructions}", 1, true) then
+                    return T(_("The quiz needs %1 in its prompt: it says how the questions are to be written down, so that they can be asked one by one. Insert... has it."),
+                        "{quiz_instructions}")
+                end
+            end or nil }, text, nil,
             function(new)
                 if new == text then return end
-                self.state.prompt = new
+                self.state.prompt, self.state.prompt_from = new, nil
                 local ticked = tickNeeds(self.state, text)
                 if self:_store() and ticked then
                     UIManager:show(InfoMessage:new{ text = T(_("Ticked, since the prompt asks for it: %1."), ticked) })
                 end
-            end)
+            end, original)
         return
     end
     -- One that is put together from settings says so, and what this one is
-    local action, title, note = self.action, nil, nil
+    local action, note = self.action, nil
     if action.id == "image_words" then
         note = _("The lines about the book are there only when you ask from a book.")
     elseif action.id == "image_gen" then
         note = _("Book title/author and surrounding text are included only when available for the request.")
     elseif action.cache_as_xray then
         note = _("An X-Ray's prompt is put together from your X-Ray settings. This is how it reads with the settings it ships with.")
-    elseif self.shipped then
-        title = T(_("%1: the prompt as shipped"), action.text)
     end
     UIManager:show(require("ui/widget/textviewer"):new{
-        title = title or T(_("%1: prompt"), action.text),
+        title = T(_("%1: prompt"), action.text),
         text = note and note .. "\n\n" .. text or text,
     })
 end
@@ -1650,15 +1735,7 @@ function ActionEditor:delete()
 end
 
 function ActionEditor:reset()
-    UIManager:show(ConfirmBox:new{
-        text = T(_("Take back what you changed on this page of %1? Its settings are then as it ships. The menus it stands in, and whether it is turned on, stay."),
-            self.action.text),
-        ok_text = _("Reset"),
-        ok_callback = function()
-            self.service:setBuiltinEdits(self.action, nil)
-            self:_refresh()
-        end,
-    })
+    self.manager:resetBuiltinOverride(self.action, function() self:_refresh() end)
 end
 
 -- ============================================================

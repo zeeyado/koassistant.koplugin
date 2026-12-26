@@ -12,7 +12,11 @@ field marked `api` stands in `api_params`.
 
 The edits of a built-in hold only what differs from the action as it ships.
 "Nothing" over a shipped value cannot be stored as nil: it is the field's own
-word (`unset`), else false.
+word (`unset`), else false. A prompt of the reader's stands in place of the
+shipped one, whole, and beside it (`prompt_from`) a digest of the shipped text
+it was made from: a later release that changes that text can then be told from
+one that does not. On an action as it runs `prompt_from` marks that its text is
+the reader's.
 
 Pure: no KOReader, no settings, no words for the screen.
 ]]
@@ -24,7 +28,8 @@ local FIELDS = {
     { id = "text", own = true },
     { id = "description", own = true, words = true },
     { id = "context", own = true },
-    { id = "prompt", own = true },
+    -- What the model is asked (a built-in's: layPrompt, below)
+    { id = "prompt" },
     -- What the model is told beside the prompt
     -- (with a text of the reader's own nothing is stored over a shipped
     -- behavior: the text replaces it; never a word such as "global" for
@@ -122,10 +127,51 @@ function ActionFields.promptText(action)
     return nil
 end
 
+--- Whether a built-in's prompt is not one text that could be written anew: the
+--- X-Ray's is put together from its settings, and a button of the plugin's own
+--- sends none.
+function ActionFields.promptIsFixed(action)
+    return action.cache_as_xray == true or action.local_handler ~= nil
+        or ActionFields.promptText(action) == nil
+end
+
+--- A text's length and a number made from its bytes: two texts with the same
+--- digest are taken for the same one.
+function ActionFields.digest(text)
+    local h = 0
+    for i = 1, #text do h = (h * 31 + text:byte(i)) % 4294967296 end
+    return string.format("%d:%.0f", #text, h)
+end
+
+-- How a shipped prompt says that the answer keeps to the reader's place
+local KEEPS_TO_PLACE = "beyond {reading_progress}"
+
+-- A text of the reader's in place of the one a built-in ships with. It is the
+-- only text the action has then: the second one that some ship with for
+-- research papers is not sent, and the one that brings a saved result up to
+-- date is a frame around the reader's. What goes along because of the shipped
+-- text's own words is looked at anew: the app's line about spoilers was left
+-- out for the rule the text had, and the line that names the answer's language
+-- stays only while the text names none itself.
+local function layPrompt(action, text, from)
+    local shipped = ActionFields.promptText(action)
+    if type(text) ~= "string" or text == shipped or ActionFields.promptIsFixed(action) then return end
+    action.prompt, action.template, action.doi_prompt = text, nil, nil
+    action.prompt_from = from or ActionFields.digest(shipped)
+    if action.update_prompt then
+        action.update_prompt = require("koassistant.prompts.actions").updateAround(text)
+    end
+    if action.skip_spoiler and (text:find("{spoiler_free_nudge}", 1, true)
+            or shipped:find(KEEPS_TO_PLACE, 1, true) and not text:find(KEEPS_TO_PLACE, 1, true)) then
+        action.skip_spoiler = nil
+    end
+    if require("koassistant.core.languages").speaksOfMore(text, shipped) then action.skip_language_line = true end
+end
+
 --- What an editor opens with.
 --- @param action table an action as the service holds it, or as it ships
 function ActionFields.read(action)
-    local state = {}
+    local state = { prompt_from = action.prompt_from }
     for _idx, f in ipairs(FIELDS) do
         if not f.hidden then
             local v
@@ -173,11 +219,13 @@ function ActionFields.edits(state, shipped, stored)
         if not same(now, base[id]) then
             if now ~= nil then
                 out[id] = deep(now)
-            elseif not (f.unless and state[f.unless] ~= nil) then
+            elseif id ~= "prompt" and not (f.unless and state[f.unless] ~= nil) then
                 out[id] = f.unset or false
             end
         end
     end
+    -- (taken away from the state by whoever puts a new text into it)
+    out.prompt_from = out.prompt and (state.prompt_from or ActionFields.digest(base.prompt)) or nil
     return next(out) ~= nil and out or nil
 end
 
@@ -185,7 +233,9 @@ end
 function ActionFields.applyEdits(action, edits)
     for id, f in pairs(EDITS) do
         local v = edits[id]
-        if v ~= nil then
+        if id == "prompt" then
+            layPrompt(action, v, edits.prompt_from)
+        elseif v ~= nil then
             -- (a switch, and a field with a word of its own, may BE false)
             if v == f.unset or (v == false and not f.flag and not f.unset) then v = nil end
             put(action, f, deep(v))

@@ -49,7 +49,7 @@ Hold an action in Manage Actions, or tap **Edit…** in the long-press menu of i
 |---|---|
 | **Turned on** | An action that is off is in no menu. |
 | **Name**, **Description**, **Works on** | Your own actions only: what the button says, a line about it for yourself, and what the action is about: **Selected text**, **A book**, **Library (several books)** or **General chat**. |
-| **Prompt** | What the AI is asked. A tap shows a built-in's text, or opens your own to change it. |
+| **Prompt** | What the AI is asked. A tap opens the text to change it; the one a built-in ships with stays a tap away ([Changing a built-in's prompt](#changing-a-built-ins-prompt)). |
 | **In menus** | Which menus have its button, with a tick for each one that can ([Where actions appear](#where-actions-appear)). |
 | **Answer opens in** | For selected text: **Chat window**, **Dictionary window** (with the dictionary's buttons), **Small dictionary window**, or **Translate window** (the language and the original text one tap away). With **Minimal Popup first** the answer opens in the small popup at your selection, and that window comes where more is wanted. It is the same tick as in Settings → Minimal Popup → Actions Using Minimal Popup ([Chat Windows](Chat-Windows#minimal-popup)). |
 
@@ -72,7 +72,7 @@ An action you once gave a temperature has a **Temperature** row as well, to chan
 
 What the action may ask for: the title and author (for selected text; an action about a book names it by itself), the book's text, your highlights, your notes (they bring the highlights along), your notebook, and for actions about your library the library and your reading habits. The tick is the action's half. Whether it is sent is decided in Settings → Privacy & Data, for all books or for one ([Privacy and Data](Privacy-and-Data#double-gating-for-custom-actions)). Gray words at a ticked row say why nothing goes along: **not in its prompt** (the prompt has no placeholder for it) or **Never, in Privacy & Data**. For an action with the scope and source popup, **The book's text** reads **Ask every time**, or what you [kept](Contexts-and-Chat#always-run-like-this) for it.
 
-**☰** at the top left has **Duplicate**, **Reset to shipped…** (for a built-in, once you have changed it) or **Delete…** (for your own), and Quick Settings.
+**☰** at the top left has **Duplicate**, **Reset to shipped…** (for a built-in, once you have changed it; it asks first) or **Delete…** (for your own), and Quick Settings.
 
 An action from `custom_actions.lua` has the same page, but its settings are changed in the file: there you can turn it on or off and pick its menus, and a tap on anything else offers a copy you can change. KOAssistant's own buttons (Look up in X-Ray, Generate Image, the model button and the others) have a page too: what they do, and their menus.
 
@@ -134,14 +134,14 @@ A long-press on **Send** (in an input dialog, the reply window, or a chat about 
 
 ## Tuning built-in actions
 
-Don't like how a built-in action behaves? Change its settings, or make a copy you can rewrite.
+Don't like how a built-in action behaves? Change its settings or its prompt, or make a copy and leave the original as it is.
 
-- **Its page** (hold it in Manage Actions, or **Edit…** in a long-press menu) changes the action itself: its model, reasoning, web search, behavior, domain, the window its answer opens in, what it may use. The action is then marked ⚙ in Manage Actions, and **☰ → Reset to shipped…** takes your changes back; its menus stay as they are. What you did not change keeps following new releases. A built-in's prompt can be read there, not changed: duplicate the action instead.
+- **Its page** (hold it in Manage Actions, or **Edit…** in a long-press menu) changes the action itself: its [prompt](#changing-a-built-ins-prompt), its model, reasoning, web search, behavior, domain, the window its answer opens in, what it may use. The action is then marked ⚙ in Manage Actions, and **☰ → Reset to shipped…** takes your changes back, a prompt you wrote included; its menus stay as they are. What you did not change keeps following new releases.
 - **Duplicate** (☰ on its page, or its long-press menu) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt, behavior, domain, model settings, Takes Quick Answer, the spoiler and surrounding-text settings, the window and what it may use, but it is a plain chat action: the menu placements, the source popup, the search of the text, and saving the result as an artifact stay with the original. A copy of an action that takes the book's text through that popup (Explain in Context, Analyze in Context, Thematic Connection, Key Arguments, Counterarguments, Discussion Questions, Extract Key Insights, Main Points, Quiz, Reading Guide) still sends the book's text: up to your reading position, or the whole text with spoiler protection off. X-Ray and KOAssistant's own buttons have no Duplicate.
 
 **Common tweaks:**
 
-1. **Action too verbose?** Elaborate gives you walls of text, for example. Duplicate the action and add "Keep response under 150 words" to the copy's prompt. Cloning keeps the original, so you can compare.
+1. **Action too verbose?** Elaborate gives you walls of text, for example. On its page, tap **Prompt** and add "Keep the response under 150 words". To compare it with the original, do that in a copy (**☰ → Duplicate**).
 2. **A different model for one action?** Quick Define lookups are slow with your main model, for example. On its page, set **Model** to **The fast one of your provider**: the action keeps your provider and takes its fast model. Translate, Quick Define and Quick Explain come that way. For one model and no other, pick a favorite there or **Another model…**. Different actions benefit from different models:
    - fast, cheap models for Dictionary, Quick Define and Translate (speed matters, the task is simple);
    - standard models for Explain, Summarize and ELI5 (balanced quality and cost);
@@ -154,10 +154,25 @@ Don't like how a built-in action behaves? Change its settings, or make a copy yo
 **Quick workflow:**
 
 1. Hold an action in Manage Actions.
-2. Change what you want on its page, or make a copy first (**☰ → Duplicate**).
-3. Change the copy's prompt, its settings or its model.
+2. To keep the original beside yours, make a copy first (**☰ → Duplicate**).
+3. Change the prompt, the settings or the model on the page.
 4. Test it in the web inspector ([Advanced Configuration and Development](Advanced-Configuration-and-Development#the-request-inspector)).
 5. Use it on your e-reader when satisfied.
+
+### Changing a built-in's prompt
+
+Tap **Prompt** on the action's page: the text it ships with stands in the box. Change a sentence or write your own, and tap **Save**. The row then says **Yours**.
+
+- **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables)). Those the original has and your text does not come first. A placeholder that needs something of the book or of yours ticks that under **WHAT IT MAY USE**, and a line says so.
+- **As shipped** shows the original, and **Use it again** puts it back into the box. Save it, and the row says **As shipped**.
+- **An update never touches your text.** When a new version of KOAssistant changes the original, the row says **Yours (the original has changed)** until you have looked at it.
+- **Your text is the whole prompt.** Some actions send a second text as they ship: About, Find Similar and X-Ray (Simple) for a [paper](Types-of-Text#papers), and Recap to bring a saved Recap up to date. With a prompt of yours, yours is used there too.
+- **Your language still counts.** A built-in you tap still ends its request with a line that names your answer language ([Languages](Languages)), unless your text names a language itself ("Explain it in simple German").
+- **So does spoiler protection.** Recap, Reading Guide and X-Ray (Simple) keep to your place in the book by their own words; with a text of yours they get the [reminder](Spoiler-Protection) other actions get.
+
+Two prompts are special. The quiz asks its questions one by one, so its prompt has to keep `{quiz_instructions}`, which tells the AI how to write them down; Save says so when it is missing. X-Ray's is put together from your [X-Ray settings](Using-X-Ray) and can only be read.
+
+**Reset to shipped…** and the resets [at the end of this page](#resetting-actions-and-menus) throw your text away for good. A copy made before keeps it.
 
 ## Creating actions
 
@@ -488,10 +503,10 @@ Your typed text is combined with the action's prompt template; a prompt can also
 
 ## Resetting actions and menus
 
-- **Restore Defaults** (the footer of Manage Actions) deletes the actions you created in the app, reverts every change to built-in actions, turns all actions back on, and resets every action list, the Quick Actions utilities and the Quick Settings tiles. Actions in `custom_actions.lua` stay, since they live in the file.
+- **Restore Defaults** (the footer of Manage Actions) deletes the actions you created in the app, reverts every change to built-in actions (prompts you wrote for them included), turns all actions back on, and resets every action list, the Quick Actions utilities and the Quick Settings tiles. Actions in `custom_actions.lua` stay, since they live in the file.
 - The **☰** menu of Manage Actions resets one part at a time:
   - **Reset custom actions** deletes the actions you created; built-in actions and their edits stay.
-  - **Reset action edits** reverts your changes to built-in actions and turns disabled actions back on; your own actions stay.
+  - **Reset action edits** reverts your changes to built-in actions, prompts included, and turns disabled actions back on; your own actions stay.
   - **Reset action menus…** offers Reset Highlight Menu, Reset Dictionary Popup, Reset Selection Menu, Reset Quick Actions, Reset File Browser Actions, Reset QA Utilities, Reset QS Panel Items, Reset Input Dialog Actions (every input dialog but the general one) and Reset All Menus. Your actions stay.
 - Every action list's ☰ menu has **Reset to defaults** for that list alone.
 - **Settings → Backup & Reset → Reset Settings... → Quick: Actions only** resets the same as Restore Defaults and keeps everything else: your settings, API keys, custom behaviors and domains, custom providers and models, gesture registrations and chat history ([Backups and Updates](Backups-and-Updates)).

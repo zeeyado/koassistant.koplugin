@@ -86,6 +86,7 @@ function Recorder.install(also)
             if name == "ui/widget/inputdialog" then
                 -- (at the end: nobody moves the cursor here)
                 o.addTextToInput = o.addTextToInput or function(w, text) w._typed = (w._typed or w.input or "") .. text end
+                o.setInputText = o.setInputText or function(w, text) w._typed = text end
             end
             -- (`ui.no_added_widgets` = a KOReader whose dialogs take none)
             if TAKES_WIDGETS[name] and not self.no_added_widgets then

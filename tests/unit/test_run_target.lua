@@ -505,6 +505,44 @@ TestRunner:test("who makes a summary on the way is who its request goes to", fun
     end
 end)
 
+TestRunner:test("a summary made on the way is made as the reader set that action up on its page", function()
+    reset()
+    local ContextExtractor = require("koassistant.request.context_extractor")
+    local UIManager = require("ui/uimanager")
+    local extract, later = ContextExtractor.extractForAction, UIManager.scheduleIn
+    ContextExtractor.extractForAction = function() return { full_document = "The ferry crossed at dusk." } end
+    UIManager.scheduleIn = function() end
+    -- the reader's side of the plugin: that action has a model and a prompt of theirs
+    local theirs = with(Actions.book.summarize_full_document, { provider = G.provider, model = G.model,
+        model_tier = false, prompt = "Sum it up in ten lines. {full_document_section}" })
+    theirs.model_tier = nil
+    plugin.action_service = { getAction = function(_self, _context, id)
+        return id == "summarize_full_document" and theirs or nil
+    end }
+    local asked
+    local query = BTR.queryWith
+    BTR.queryWith = function(fn, messages, cfg, ...)
+        asked = messages[#messages].content
+        for i = 1, #messages do
+            if tostring(messages[i].content):find("Sum it up in ten lines.", 1, true) then asked = messages[i].content end
+        end
+        return query(fn, messages, cfg, ...)
+    end
+    local cfg = config({ enable_book_text_extraction = true, is_book_context = true,
+        book_metadata = { title = "B", author = "", file = BOOK } })
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(Dialogs.summaryProvider(cfg, ui, plugin), G.provider, "the question before it names their company")
+        TestRunner:assertEqual(Dialogs.summaryProvider(cfg, ui), MAIN.provider, "with no plugin at hand, the action as it ships")
+        Dialogs.generateSummaryCache(ui, cfg, plugin, cfg.features.book_metadata, function() end)
+        TestRunner:assertEqual(#answered, 1)
+        TestRunner:assertEqual(answered[1].provider .. " " .. answered[1].model, G.provider .. " " .. G.model)
+        TestRunner:assertTrue(tostring(asked):find("Sum it up in ten lines.", 1, true) ~= nil, "and their words: " .. tostring(asked))
+    end)
+    plugin.action_service, BTR.queryWith = nil, query
+    ContextExtractor.extractForAction, UIManager.scheduleIn = extract, later
+    if not ok then error(err, 0) end
+end)
+
 -- ── the other questions that come before a request ──────────────────────────
 
 TestRunner:test("a page to translate and an X-Ray entry's AI Wiki: the question names the action's own company", function()

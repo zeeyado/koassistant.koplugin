@@ -1881,7 +1881,9 @@ TestRunner:test("every window with a text box and a long press hands its buttons
             local _from, open_at = text:find("InputDialog:new%s*{", at)
             if not open_at then break end
             local rows = buttonsOf(text:match("%b{}", open_at) or "")
-            if rows:find("hold_callback", 1, true) or rows:find("opens_menu", 1, true) then
+            -- (rows made before the box are seen by the call alone)
+            if rows:find("hold_callback", 1, true) or rows:find("opens_menu", 1, true)
+                    or rows:find("overKeyboard(", 1, true) then
                 TestRunner:assertTrue(rows:find("overKeyboard(", 1, true) ~= nil,
                     path .. ": a text box's long press without overKeyboard")
                 seen[#seen + 1] = path

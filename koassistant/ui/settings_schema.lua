@@ -3660,9 +3660,9 @@ local SettingsSchema = {
                             id = "quick_reset_actions",
                             type = "action",
                             text = _("Quick: Actions only"),
-                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            help_text = _("Resets all action-related settings:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             confirm = true,
-                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
+                            confirm_text = _("Reset all action settings?\n\nResets:\n• Custom actions you created\n• Edits to built-in actions, prompts included\n• Disabled actions (re-enables all)\n• All action menus (highlight, dictionary, selection, quick actions, input dialogs, general, file browser), the QA Panel Utilities and the QS Panel Items\n\nKeeps: All settings, API keys, custom behaviors/domains, custom providers/models, gesture registrations, chat history."),
                             callback = "quickResetActions",
                         },
                         -- Quick: Fresh start

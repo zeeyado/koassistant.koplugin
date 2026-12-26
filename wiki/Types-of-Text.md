@@ -70,7 +70,7 @@ A text whose Type is **Paper**, and one with a DOI under Automatic, is treated a
 | What changes | How |
 |---|---|
 | **A research note** | The AI is told that the text is an academic or research paper: it keeps to the text, and when web search is on it checks technical claims, places the paper in its field, and looks up cited works and the DOI. The note goes with every request about the text: actions, your own questions, chats about saved results. |
-| **Prompts of their own** | **About** gives a research overview (the question, the contributions, the field, the methods, how it was received), **Find Similar** recommends related academic works, and **X-Ray (Simple)** becomes a research companion. |
+| **Prompts of their own** | **About** gives a research overview (the question, the contributions, the field, the methods, how it was received), **Find Similar** recommends related academic works, and **X-Ray (Simple)** becomes a research companion. One whose prompt [you wrote yourself](Actions-and-Menus#changing-a-built-ins-prompt) sends yours for a paper too. |
 | **Web search** | Actions that otherwise never search follow your web search setting: Document Summary, Document Analysis, Key Arguments, Extract Key Insights, Analyze Notes, and on highlights Summarize and Thematic Connection. So does the X-Ray for papers. Recap, Main Points, Discussion Questions, Quiz and, on highlights, Simplify stay without it. |
 
 Recap, Key Arguments, Counterarguments, Discussion Questions, Quiz and Reading Guide have words for academic work in their own prompts, which they use for any paper, whatever its Type ([Reading Analysis Actions](Reading-Analysis-Actions)).

@@ -410,6 +410,14 @@ function ActionService:getBuiltinEdits(action)
     return all[editKeys(action)[1]]
 end
 
+--- A built-in as it runs for the reader, what they changed on its page
+--- included: for code that starts one by itself (a summary another action
+--- needs, an entry's AI Wiki). As it ships only where no service is at hand.
+function ActionService.asChanged(plugin, id)
+    local service = type(plugin) == "table" and plugin.action_service
+    return service and service:getAction(nil, id) or require("koassistant.prompts.actions").getById(id)
+end
+
 --- Stores a built-in's edits in place of the ones it had; nil = none, the
 --- action is as it ships.
 function ActionService:setBuiltinEdits(action, edits)

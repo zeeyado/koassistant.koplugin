@@ -15,6 +15,9 @@ tests/unit/test_action_editor.lua's):
 - it fills a turned screen and is on the same rows there;
 - the prompt's box: Insert... opens above the keyboard and puts its placeholder
   into the text; a changed prompt is not thrown away without a question;
+- a built-in's prompt: every shipped text comes out of KOReader's text box as it
+  went in (opened and saved it is no change), the original opens above the
+  keyboard and goes back into the box, and Reset says that theirs is gone;
 - a new action: one box, then the prompt, then its page; turned off, it stands
   in no menu.
 ]]
@@ -211,10 +214,7 @@ S.shot("image")
 whole("Generate Image")
 close()
 
--- ── A new action ────────────────────────────────────────────────────────────
-
-S.tap("+ Add Action")
-S.check(S.top() ~= list, "a box opens")
+-- The box a prompt is written in, whatever stands above it
 local function box()
     local stack = UIManager._window_stack
     for i = #stack, 1, -1 do
@@ -222,6 +222,71 @@ local function box()
         if w.getInputText then return w end
     end
 end
+
+-- The question on top answered with yes (KOReader's: its callback, then it closes)
+local function yes()
+    local question = S.top()
+    question.ok_callback()
+    UIManager:close(question)
+    S.settle()
+    UIManager:forceRePaint()
+end
+
+-- ── A built-in's prompt ─────────────────────────────────────────────────────
+
+local Fields = require("koassistant.prompts.action_fields")
+local shipped = Fields.promptText(require("koassistant.prompts.actions").getById("explain"))
+list:onMenuHold(listed("explain"))
+S.settle()
+UIManager:forceRePaint()
+S.check(value("prompt") == "As shipped", "Explain's prompt: " .. value("prompt"))
+tapRow("prompt")
+S.check(box() ~= nil and box():getInputText() == shipped, "a tap opens it in a box, as it ships")
+S.shot("builtin_prompt")
+local other, tried = {}, 0
+for _i, context in ipairs({ "highlight", "book", "library", "general" }) do
+    for _j, a in ipairs(require("koassistant.prompts.actions").getForContext(context)) do
+        local text = not Fields.promptIsFixed(a) and Fields.promptText(a)
+        if text then
+            tried = tried + 1
+            box():setInputText(text)
+            if box():getInputText() ~= text then other[#other + 1] = a.id end
+        end
+    end
+end
+S.check(tried > 50 and #other == 0, "each of the " .. tried .. " shipped prompts comes out of the box as it went in"
+    .. (#other > 0 and ": not " .. table.concat(other, ", ") or ""))
+box():setInputText("Say {highlighted_text} as a captain would.")
+S.tap("As shipped")
+S.check(table.concat(S.texts(), " | ") == "Close | Use it again", "the original opens above the box and its keyboard: "
+    .. table.concat(S.texts(), " | "))
+S.shot("builtin_original")
+S.tap("Use it again")
+S.check(S.top().ok_callback ~= nil, "what was typed is not saved: a question first")
+S.shot("builtin_original_question")
+yes()
+S.check(S.find("Use it again") == nil and S.find("Insert...") ~= nil, "back in the box")
+S.check(box():getInputText() == shipped, "with the original in it")
+S.shot("builtin_original_back")
+box():setInputText("Say {highlighted_text} as a captain would.")
+S.tap("Save")
+S.check(page() ~= nil and value("prompt") == "Yours" and row("prompt").text:find("⚙", 1, true) ~= nil, "saved: " .. value("prompt"))
+S.shot("builtin_yours")
+page().onLeftButtonTap()
+S.settle()
+S.tap("Reset to shipped…")
+S.check(tostring(S.top().text):find("the prompt you wrote is gone", 1, true) ~= nil, "Reset says so first: " .. tostring(S.top().text))
+S.shot("builtin_reset")
+yes()
+S.check(value("prompt") == "As shipped" and service:getAction("highlight", "explain").prompt == nil, "reset: " .. value("prompt"))
+tapRow("web")
+S.tap({ "Always$" })
+close()
+
+-- ── A new action ────────────────────────────────────────────────────────────
+
+S.tap("+ Add Action")
+S.check(S.top() ~= list, "a box opens")
 box():setInputText("Where it comes from")
 S.shot("new")
 S.tap("Works on: Selected text ▾")
@@ -256,10 +321,7 @@ box():setInputText("Something else entirely.")
 S.tap("Cancel")
 S.check(S.top().text ~= nil and S.find("Something else entirely.") == nil and S.top().ok_callback ~= nil, "a changed prompt is not thrown away without a question")
 S.shot("leave")
-S.top().ok_callback()
-UIManager:close(S.top())
-S.settle()
-UIManager:forceRePaint()
+yes()
 S.check(page() ~= nil and service:getAction(nil, made.id).prompt == made.prompt, "left: the prompt is as it was")
 
 -- Off: in no menu

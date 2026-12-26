@@ -15393,8 +15393,8 @@ end
 --- @param then_background boolean|nil: the action after it was started in the
 ---   background (B930): the reader waits for the summary alone, and is told so
 local function generateSummaryCache(ui, configuration, plugin, book_metadata, on_done, section_scope, then_background)
-    local ok, Actions = pcall(require, "koassistant.prompts.actions")
-    local summary_action = ok and Actions and Actions.book and Actions.book.summarize_full_document
+    local Actions = require("koassistant.prompts.actions")
+    local summary_action = require("koassistant.prompts.action_service").asChanged(plugin, "summarize_full_document")
 
     if not summary_action then
         logger.warn("KOAssistant: summarize_full_document action not found for cache generation")
@@ -15465,8 +15465,8 @@ end
 --- Who makes a summary on the way to a run (generateSummaryCache, whose
 --- request has nothing of that run's own model): the provider the text goes to
 --- for it, for the question that comes before both.
-local function summaryProvider(configuration, ui)
-    return runTarget(require("koassistant.prompts.actions").book.summarize_full_document, configuration,
+local function summaryProvider(configuration, ui, plugin)
+    return runTarget(require("koassistant.prompts.action_service").asChanged(plugin, "summarize_full_document"), configuration,
         { run_variant = false, from_window = { state = {} }, ui = ui }).provider
 end
 

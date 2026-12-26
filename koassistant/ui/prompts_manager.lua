@@ -330,7 +330,7 @@ function PromptsManager:showMenuOptions()
         {{ text = _("Reset action edits"), align = "left", callback = function()
             if self_ref._anchored_menu then UIManager:close(self_ref._anchored_menu) end
             UIManager:show(ConfirmBox:new{
-                text = _("Reset all action edits?\n\nThis reverts any changes you made to built-in actions and re-enables disabled actions.\n\nCustom actions are preserved."),
+                text = _("Reset all action edits?\n\nThis reverts any changes you made to built-in actions, prompts included, and re-enables disabled actions.\n\nCustom actions are preserved."),
                 ok_callback = function()
                     self_ref.plugin:resetActionEdits()
                     self_ref.plugin.action_service:loadActions()
@@ -482,11 +482,26 @@ function PromptsManager:duplicateAction(action)
     return id
 end
 
---- A built-in as it ships: the reader's edits of it go.
-function PromptsManager:resetBuiltinOverride(action)
-    self.plugin.action_service:setBuiltinEdits(action, nil)
-    UIManager:show(InfoMessage:new{
-        text = _("Settings reset to default"),
+--- A built-in as it ships: what the reader changed on its page goes, once they
+--- have said yes. A prompt of theirs is named: nothing brings it back.
+--- @param after function|nil run when it is done; without one a message says so
+function PromptsManager:resetBuiltinOverride(action, after)
+    local service = self.plugin.action_service
+    local edits = service:getBuiltinEdits(action)
+    UIManager:show(ConfirmBox:new{
+        text = T(edits and edits.prompt
+            and _("Take back what you changed on the page of %1? Its settings and its prompt are then as it ships, and the prompt you wrote is gone. The menus it stands in, and whether it is turned on, stay.")
+            or _("Take back what you changed on the page of %1? Its settings are then as it ships. The menus it stands in, and whether it is turned on, stay."),
+            action.text),
+        ok_text = _("Reset"),
+        ok_callback = function()
+            service:setBuiltinEdits(action, nil)
+            if after then
+                after()
+            else
+                UIManager:show(InfoMessage:new{ text = _("Settings reset to default") })
+            end
+        end,
     })
 end
 

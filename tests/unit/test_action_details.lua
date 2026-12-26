@@ -144,17 +144,20 @@ TestRunner:test("the prompt: as shipped for a built-in, its own first words for 
         enabled = true } } }, "Mine", "prompt"), "Say what {highlighted_text} is.")
     TestRunner:assertEqual(ofPage({}, "xray", "prompt"), "as your X-Ray settings say (in grey)")
     TestRunner:assertEqual(ofPage({}, "image_gen", "prompt"), "as your image settings say (in grey)")
-    -- the window behind the row says what the text is, for one that is put together
+    -- a built-in's text is written in a box, and the shipped one stays a tap away
     local w = Walk.new(ui, {})
+    w:open("explain", "hold"):act("row:prompt")
+    TestRunner:assertEqual(w:top().title, "Explain: prompt")
+    TestRunner:assertEqual(w:top():getInputText(), require("koassistant.prompts.templates").get("explain"), "the template's text, not its name")
+    w:act("tap:As shipped")
+    TestRunner:assertEqual(w:top().title, "Explain: the prompt as shipped")
+    -- the window behind the row says what the text is, for one that is put together
     local function window(which)
         w:reset()
         w:open(which, "hold"):act("row:prompt")
         return w:top().title, w:top().text
     end
-    local title, text = window("explain")
-    TestRunner:assertEqual(title, "Explain: the prompt as shipped")
-    TestRunner:assertEqual(text, require("koassistant.prompts.templates").get("explain"), "the template's text, not its name")
-    title, text = window("xray")
+    local title, text = window("xray")
     TestRunner:assertEqual(title, "X-Ray: prompt")
     TestRunner:assertTrue(text:find("^An X%-Ray's prompt is put together from your X%-Ray settings%.") ~= nil)
     title, text = window("image_gen")

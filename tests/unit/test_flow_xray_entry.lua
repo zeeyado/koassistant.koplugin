@@ -2497,6 +2497,32 @@ TestRunner:test("an AI Wiki opened from a list leaves the list showing: no entry
     if not ok then error(err, 0) end
 end)
 
+TestRunner:test("an entry's AI Wiki is asked for as the reader set that action up on its page", function()
+    local data, file = KoaMock.xray("Mock Series 3")
+    local gil = entry(data, "characters", "Gil Rook")
+    local had_dialogs, had_service = package.loaded["koassistant.ui.dialogs"], plugin.action_service
+    local DataAccess = require("koassistant.ui.data_access")
+    local saved_access = DataAccess.withAccess
+    local judged, ran
+    package.loaded["koassistant.ui.dialogs"] = {
+        runTarget = function(action, config) judged = action; return { provider = config.provider } end,
+        executeActionForResult = function(action) ran = action end,
+    }
+    DataAccess.withAccess = function(_plugin, _action, _opts, run) run({}) end
+    local ok, err = pcall(function()
+        plugin.action_service = nil
+        browser(data, file):runWikiForItem(gil, "characters", "Gil Rook")
+        TestRunner:assertEqual(ran.id, "wiki", "as it ships where nothing else is known")
+        local theirs = { id = "wiki", text = "AI Wiki", context = "highlight", prompt = "Who was {highlighted_text}?" }
+        plugin.action_service = { getAction = function(_self, _context, id) return id == "wiki" and theirs or nil end }
+        browser(data, file):runWikiForItem(gil, "characters", "Gil Rook")
+        TestRunner:assertTrue(ran == theirs and judged == theirs, "their prompt, and the question names their model")
+    end)
+    package.loaded["koassistant.ui.dialogs"], plugin.action_service = had_dialogs, had_service
+    DataAccess.withAccess = saved_access
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("an AI Wiki made before an update named the entry anew is shown, and replaced once a new one is saved (B579)", function()
     local data, file = KoaMock.xray("Mock Series 3")
     local gil = entry(data, "characters", "Gil Rook")

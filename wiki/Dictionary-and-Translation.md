@@ -308,7 +308,7 @@ The built-in dictionary actions use prompts that work in many situations:
 - **bilingual lookups** (a French word, English definitions and translations)
 - **context-aware disambiguation** (Ctx on)
 
-For the best results, **create dictionary actions for your own use**:
+For the best results, fit them to your own use. You can [change a built-in's prompt](Actions-and-Menus#changing-a-built-ins-prompt) on its page, or **create dictionary actions of your own** beside them:
 
 1. Open **Settings → Actions & Prompts → Manage Actions**.
 2. **Hold** Dictionary or Quick Define, then **☰ → Duplicate** (tapping the row only turns the action on or off). The copy's page opens.
