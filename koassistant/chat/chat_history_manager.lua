@@ -9,6 +9,9 @@ local _ = require("koassistant.core.gettext")
 
 local ChatHistoryManager = {}
 
+-- The two stores that are no book's
+local GENERAL_CHATS, LIBRARY_CHATS = "__GENERAL_CHATS__", "__LIBRARY_CHATS__"
+
 -- Mutex flag to detect/prevent concurrent index updates
 -- Lua is single-threaded but KOReader's event loop can interleave callbacks
 local index_operation_pending = false
@@ -412,6 +415,50 @@ function ChatHistoryManager:loadChat(chat_path)
     return chat_data
 end
 
+--- Every place that holds chats: the general chats, the library's, then each
+--- book of the chat index whose file is here (one that is away keeps its entry,
+--- and its chats come back with it).
+--- @return table their paths
+function ChatHistoryManager:chatPlaces()
+    local places = { GENERAL_CHATS, LIBRARY_CHATS }
+    for path in pairs(self:getChatIndex()) do
+        if path ~= GENERAL_CHATS and path ~= LIBRARY_CHATS and lfs.attributes(path, "mode") then
+            places[#places + 1] = path
+        end
+    end
+    return places
+end
+
+--- THE walk over the saved chats of every place. What looks for chats beyond
+--- one book asks here (the starred ones, a domain's, a tag's, a search), so
+--- that how they are stored stays this file's own. A chat without a message is
+--- none.
+--- @param fn function(chat, document_path): true ends the walk
+--- @param places table|nil some of the places (chatPlaces) instead of all
+function ChatHistoryManager:eachChat(fn, places)
+    for _idx, path in ipairs(places or self:chatPlaces()) do
+        for _jdx, chat in ipairs(self:getChatsUnified(nil, path)) do
+            if type(chat) == "table" and type(chat.messages) == "table" and #chat.messages > 0
+                    and fn(chat, path) then
+                return
+            end
+        end
+    end
+end
+
+--- The saved chats that pass, the newest first, as every list of chats takes
+--- them: { { chat = , document_path = }, ... }.
+--- @param pass function(chat, document_path)
+--- @param places table|nil as eachChat takes them
+function ChatHistoryManager:findChats(pass, places)
+    local found = {}
+    self:eachChat(function(chat, path)
+        if pass(chat, path) then found[#found + 1] = { chat = chat, document_path = path } end
+    end, places)
+    table.sort(found, function(a, b) return (a.chat.timestamp or 0) > (b.chat.timestamp or 0) end)
+    return found
+end
+
 -- Get a specific chat by ID
 function ChatHistoryManager:getChatById(document_path, chat_id)
     if not document_path or not chat_id then return nil end
@@ -434,26 +481,38 @@ function ChatHistoryManager:getChatById(document_path, chat_id)
     end
 end
 
--- Deleted chats leave Background tasks too, where one may wait with an answer
--- that was not opened yet (B930)
+-- A deleted chat's answer goes with it: a request in Background tasks is
+-- stopped, an answer that waits there unopened leaves the list. Once the chat is
+-- gone from its store, never before: one that could not be deleted keeps both
 local function leaveBackground(chat_id)
-    require("koassistant.ui.background_tasks").opened("chat", chat_id)
+    require("koassistant.ui.background_tasks").deleted("chat", chat_id)
+end
+
+--- What the question before all the chats of some places are deleted says of
+--- those that wait for an answer in the background, "" for none.
+--- @param places table|nil as eachChat takes them (nil: every chat goes)
+function ChatHistoryManager:waitingNote(places)
+    return require("koassistant.chat.background_chat").deleteNote(function()
+        local ids = {}
+        self:eachChat(function(chat) ids[#ids + 1] = chat.id end, places)
+        return ids
+    end)
 end
 
 -- Delete a chat
 function ChatHistoryManager:deleteChat(document_path, chat_id)
     if not document_path or not chat_id then return false end
-    leaveBackground(chat_id)
 
-    -- Route to v2 or v1 storage
-    -- v2: DocSettings-based storage
+    local gone
     if document_path == "__GENERAL_CHATS__" then
-        return self:deleteGeneralChat(chat_id)
+        gone = self:deleteGeneralChat(chat_id)
     elseif document_path == "__LIBRARY_CHATS__" then
-        return self:deleteLibraryChat(chat_id)
+        gone = self:deleteLibraryChat(chat_id)
     else
-        return self:deleteChatFromDocSettings(nil, chat_id, document_path)
+        gone = self:deleteChatFromDocSettings(nil, chat_id, document_path)
     end
+    if gone then leaveBackground(chat_id) end
+    return gone
 end
 
 -- Delete all chats for a specific document
@@ -651,64 +710,11 @@ end
 
 -- Get the most recently saved chat across all documents
 function ChatHistoryManager:getMostRecentChat()
-    local most_recent_chat = nil
-    local most_recent_timestamp = 0
-    local most_recent_doc_path = nil
-
-    -- Route to v2/v3 or v1 storage
-    -- v2/v3: Scan chat index + general chats for most recent timestamp
-
-    -- Check general chats first
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.timestamp and chat.timestamp > 0 and
-           chat.messages and #chat.messages > 0 and
-           chat.timestamp > most_recent_timestamp then
-            most_recent_chat = chat
-            most_recent_timestamp = chat.timestamp
-            most_recent_doc_path = "__GENERAL_CHATS__"
-        end
-    end
-
-    -- Check library chats
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.timestamp and chat.timestamp > 0 and
-           chat.messages and #chat.messages > 0 and
-           chat.timestamp > most_recent_timestamp then
-            most_recent_chat = chat
-            most_recent_timestamp = chat.timestamp
-            most_recent_doc_path = "__LIBRARY_CHATS__"
-        end
-    end
-
-    -- Scan all documents from chat index
-    local index = self:getChatIndex()
-    for doc_path, info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            -- Read chats from metadata.lua for this document
-            local chats_table = BookStore.readChats(doc_path)
-
-            -- Check each chat's timestamp
-            for chat_id, chat in pairs(chats_table) do
-                if chat and chat.timestamp and chat.timestamp > 0 and
-                   chat.messages and #chat.messages > 0 and
-                   chat.timestamp > most_recent_timestamp then
-                    most_recent_chat = chat
-                    most_recent_timestamp = chat.timestamp
-                    most_recent_doc_path = doc_path
-                end
-            end
-        end
-    end
-
-    if most_recent_chat and most_recent_doc_path then
-        logger.dbg("Found most recent chat: " .. (most_recent_chat.id or "unknown") ..
-                   " with timestamp: " .. most_recent_timestamp)
-        return most_recent_chat, most_recent_doc_path
-    end
-
-    return nil, nil
+    local newest, newest_path
+    self:eachChat(function(chat, path)
+        if (chat.timestamp or 0) > (newest and newest.timestamp or 0) then newest, newest_path = chat, path end
+    end)
+    return newest, newest_path
 end
 
 -- Settings file for tracking last opened chat
@@ -789,70 +795,12 @@ end
 -- Returns a table with domain IDs as keys and arrays of {chat, document_path} as values
 -- Chats without a domain are grouped under "untagged"
 function ChatHistoryManager:getChatsByDomain()
-    local domains = {}
-    domains["untagged"] = {}
-
-    -- v2: Scan metadata.lua files, general chats, and library chats
-
-    -- 1. Scan general chats
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.messages and #chat.messages > 0 then
-            local domain_key = chat.domain or "untagged"
-            if not domains[domain_key] then
-                domains[domain_key] = {}
-            end
-            table.insert(domains[domain_key], {
-                chat = chat,
-                document_path = "__GENERAL_CHATS__"
-            })
-        end
+    local domains = { untagged = {} }
+    for _idx, entry in ipairs(self:findChats(function() return true end)) do
+        local key = entry.chat.domain or "untagged"
+        domains[key] = domains[key] or {}
+        table.insert(domains[key], entry)
     end
-
-    -- 2. Scan library chats
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.messages and #chat.messages > 0 then
-            local domain_key = chat.domain or "untagged"
-            if not domains[domain_key] then
-                domains[domain_key] = {}
-            end
-            table.insert(domains[domain_key], {
-                chat = chat,
-                document_path = "__LIBRARY_CHATS__"
-            })
-        end
-    end
-
-    -- 3. Scan document chats from chat index
-    local index = self:getChatIndex()
-    for doc_path, info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            -- Read chats from metadata.lua for this document
-            local chats_table = BookStore.readChats(doc_path)
-
-            for chat_id, chat in pairs(chats_table) do
-                if chat and chat.messages and #chat.messages > 0 then
-                    local domain_key = chat.domain or "untagged"
-                    if not domains[domain_key] then
-                        domains[domain_key] = {}
-                    end
-                    table.insert(domains[domain_key], {
-                        chat = chat,
-                        document_path = doc_path
-                    })
-                end
-            end
-        end
-    end
-
-    -- Sort chats within each domain by timestamp (newest first)
-    for domain_key, chats in pairs(domains) do
-        table.sort(chats, function(a, b)
-            return (a.chat.timestamp or 0) > (b.chat.timestamp or 0)
-        end)
-    end
-
     return domains
 end
 
@@ -976,171 +924,28 @@ end
 
 -- Get all unique tags across all chats
 function ChatHistoryManager:getAllTags()
-    local tags_set = {}
-
-    -- v2: Scan metadata.lua files, general chats, and library chats
-
-    -- 1. Scan general chats
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.tags then
-            for _tidx, tag in ipairs(chat.tags) do
-                tags_set[tag] = true
-            end
-        end
-    end
-
-    -- 2. Scan library chats
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.tags then
-            for _tidx, tag in ipairs(chat.tags) do
-                tags_set[tag] = true
-            end
-        end
-    end
-
-    -- 3. Scan document chats from chat index
-    local index = self:getChatIndex()
-    for doc_path, info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            -- Read chats from metadata.lua for this document
-            local chats_table = BookStore.readChats(doc_path)
-
-            for chat_id, chat in pairs(chats_table) do
-                if chat and chat.tags then
-                    for _tidx, tag in ipairs(chat.tags) do
-                        tags_set[tag] = true
-                    end
-                end
-            end
-        end
-    end
-
-    -- Convert set to sorted array
     local tags = {}
-    for tag in pairs(tags_set) do
-        table.insert(tags, tag)
-    end
+    for tag in pairs(self:getTagChatCounts()) do tags[#tags + 1] = tag end
     table.sort(tags)
-
     return tags
 end
 
 -- Get all chats with a specific tag
 function ChatHistoryManager:getChatsByTag(tag)
-    local chats = {}
-
-    if not tag then return chats end
-
-    -- v2: Scan metadata.lua files, general chats, and library chats
-
-    -- 1. Scan general chats
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.tags and chat.messages and #chat.messages > 0 then
-            for _tidx, chat_tag in ipairs(chat.tags) do
-                if chat_tag == tag then
-                    table.insert(chats, {
-                        chat = chat,
-                        document_path = "__GENERAL_CHATS__"
-                    })
-                    break
-                end
-            end
+    if not tag then return {} end
+    return self:findChats(function(chat)
+        for _idx, chat_tag in ipairs(chat.tags or {}) do
+            if chat_tag == tag then return true end
         end
-    end
-
-    -- 2. Scan library chats
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.tags and chat.messages and #chat.messages > 0 then
-            for _tidx, chat_tag in ipairs(chat.tags) do
-                if chat_tag == tag then
-                    table.insert(chats, {
-                        chat = chat,
-                        document_path = "__LIBRARY_CHATS__"
-                    })
-                    break
-                end
-            end
-        end
-    end
-
-    -- 3. Scan document chats from chat index
-    local index = self:getChatIndex()
-    for doc_path, info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            -- Read chats from metadata.lua for this document
-            local chats_table = BookStore.readChats(doc_path)
-
-            for chat_id, chat in pairs(chats_table) do
-                if chat and chat.tags and chat.messages and #chat.messages > 0 then
-                    for _tidx, chat_tag in ipairs(chat.tags) do
-                        if chat_tag == tag then
-                            table.insert(chats, {
-                                chat = chat,
-                                document_path = doc_path
-                            })
-                            break
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    -- Sort by timestamp (newest first)
-    table.sort(chats, function(a, b)
-        return (a.chat.timestamp or 0) > (b.chat.timestamp or 0)
     end)
-
-    return chats
 end
 
 -- Get count of chats per tag
 function ChatHistoryManager:getTagChatCounts()
     local counts = {}
-
-    -- v2: Scan metadata.lua files, general chats, and library chats
-
-    -- 1. Scan general chats
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.tags and chat.messages and #chat.messages > 0 then
-            for _tidx, tag in ipairs(chat.tags) do
-                counts[tag] = (counts[tag] or 0) + 1
-            end
-        end
-    end
-
-    -- 2. Scan library chats
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.tags and chat.messages and #chat.messages > 0 then
-            for _tidx, tag in ipairs(chat.tags) do
-                counts[tag] = (counts[tag] or 0) + 1
-            end
-        end
-    end
-
-    -- 3. Scan document chats from chat index
-    local index = self:getChatIndex()
-    for doc_path, info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            -- Read chats from metadata.lua for this document
-            local chats_table = BookStore.readChats(doc_path)
-
-            for chat_id, chat in pairs(chats_table) do
-                if chat and chat.tags and chat.messages and #chat.messages > 0 then
-                    for _tidx, tag in ipairs(chat.tags) do
-                        counts[tag] = (counts[tag] or 0) + 1
-                    end
-                end
-            end
-        end
-    end
-
+    self:eachChat(function(chat)
+        for _idx, tag in ipairs(chat.tags or {}) do counts[tag] = (counts[tag] or 0) + 1 end
+    end)
     return counts
 end
 
@@ -1213,96 +1018,13 @@ end
 --- Get all starred chats across all storage types.
 --- @return table Array of { chat, document_path } sorted by timestamp desc
 function ChatHistoryManager:getStarredChats()
-    local starred = {}
-
-
-    -- 1. Scan general chats
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.starred and chat.messages and #chat.messages > 0 then
-            table.insert(starred, {
-                chat = chat,
-                document_path = "__GENERAL_CHATS__"
-            })
-        end
-    end
-
-    -- 2. Scan library chats
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.starred and chat.messages and #chat.messages > 0 then
-            table.insert(starred, {
-                chat = chat,
-                document_path = "__LIBRARY_CHATS__"
-            })
-        end
-    end
-
-    -- 3. Scan document chats from chat index
-    local index = self:getChatIndex()
-    for doc_path, _info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            local chats_table = BookStore.readChats(doc_path)
-            for _chat_id, chat in pairs(chats_table) do
-                if chat and chat.starred and chat.messages and #chat.messages > 0 then
-                    table.insert(starred, {
-                        chat = chat,
-                        document_path = doc_path
-                    })
-                end
-            end
-        end
-    end
-
-    -- Sort by timestamp (newest first)
-    table.sort(starred, function(a, b)
-        return (a.chat.timestamp or 0) > (b.chat.timestamp or 0)
-    end)
-
-    return starred
+    return self:findChats(function(chat) return chat.starred end)
 end
 
 --- Get count of starred chats across all storage types.
 --- @return number count
 function ChatHistoryManager:getStarredChatCount()
-    local count = 0
-
-
-    local general_chats = self:getGeneralChats()
-    for _idx, chat in ipairs(general_chats) do
-        if chat and chat.starred and chat.messages and #chat.messages > 0 then
-            count = count + 1
-        end
-    end
-
-    local library_chats = self:getLibraryChats()
-    for _idx, chat in ipairs(library_chats) do
-        if chat and chat.starred and chat.messages and #chat.messages > 0 then
-            count = count + 1
-        end
-    end
-
-    local index = self:getChatIndex()
-    for doc_path, info in pairs(index) do
-        if doc_path ~= "__GENERAL_CHATS__" and lfs.attributes(doc_path, "mode") then
-            if type(info.starred) == "number" then
-                -- Fix S (2026-08-17): the index carries the starred tally —
-                -- no sidecar parse
-                count = count + info.starred
-            else
-                -- Legacy entry not yet healed (getAllDocumentsUnified heals
-                -- on browse) — one-time sidecar read
-                local chats_table = BookStore.readChats(doc_path)
-                for _chat_id, chat in pairs(chats_table) do
-                    if chat and chat.starred and chat.messages and #chat.messages > 0 then
-                        count = count + 1
-                    end
-                end
-            end
-        end
-    end
-
-    return count
+    return #self:getStarredChats()
 end
 
 --[[ ============================================================================

@@ -57,7 +57,8 @@ function ChatHistoryDialog:showChatListMenuOptions(ui, document, chat_history_ma
             safeClose(dialog)
             self_ref.current_options_dialog = nil
             UIManager:show(ConfirmBox:new{
-                text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), document.title),
+                text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), document.title)
+                    .. chat_history_manager:waitingNote({ document.path }),
                 ok_text = _("Delete"),
                 ok_callback = function()
                     local deleted_count = chat_history_manager:deleteAllChatsForDocument(document.path)
@@ -128,7 +129,8 @@ function ChatHistoryDialog:_showViewMenu(ui, chat_history_manager, config, here)
         rows[#rows + 1] = {}
         rows[#rows + 1] = { text = _("Delete all chats"), callback = function()
             UIManager:show(ConfirmBox:new{
-                text = _("Delete all saved chats?\n\nThis action cannot be undone."),
+                text = _("Delete all saved chats?\n\nThis action cannot be undone.")
+                    .. chat_history_manager:waitingNote(),
                 ok_text = _("Delete"),
                 ok_callback = function()
                     local total_deleted, docs_deleted = chat_history_manager:deleteAllChats()
@@ -632,7 +634,8 @@ function ChatHistoryDialog:showDocumentHoldOptions(ui, doc, chat_history_manager
             callback = function()
                 safeClose(dialog)
                 UIManager:show(ConfirmBox:new{
-                    text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), doc.title),
+                    text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), doc.title)
+                        .. chat_history_manager:waitingNote({ doc.path }),
                     ok_text = _("Delete"),
                     ok_callback = function()
                         local deleted_count = chat_history_manager:deleteAllChatsForDocument(doc.path)
@@ -2452,7 +2455,8 @@ function ChatHistoryDialog:confirmDeleteSimple(ui, document_path, chat_id, chat_
     local self_ref = self
 
     UIManager:show(ConfirmBox:new{
-        text = _("Are you sure you want to delete this chat?"),
+        text = _("Are you sure you want to delete this chat?")
+            .. require("koassistant.chat.background_chat").deleteNote({ chat_id }),
         ok_text = _("Delete"),
         ok_callback = function()
             local success = chat_history_manager:deleteChat(document_path, chat_id)
@@ -2491,7 +2495,8 @@ function ChatHistoryDialog:confirmDeleteWithClose(ui, document_path, chat_id, ch
     local self_ref = self
 
     UIManager:show(ConfirmBox:new{
-        text = _("Are you sure you want to delete this chat?"),
+        text = _("Are you sure you want to delete this chat?")
+            .. require("koassistant.chat.background_chat").deleteNote({ chat_id }),
         ok_text = _("Delete"),
         ok_callback = function()
             -- Delete the chat first

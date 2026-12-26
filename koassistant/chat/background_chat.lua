@@ -16,7 +16,9 @@ belongs to a chat is here:
   * the chat's window opened later (`open`), and a request sent again after a
     sleep, with the plugin and the book that are open THEN (`nowOpen`),
   * a reply that must not be sent, because the conversation went on elsewhere
-    (`mayReply`).
+    (`mayReply`),
+  * what the question before a delete says of the chats' answers (`deleteNote`;
+    the store's deletes take them out of the list).
 
 A chat is handed around as one table, what its window is built from: { title,
 history, text = the passage, config, document_path, plugin, book_metadata,
@@ -27,6 +29,7 @@ hours of other requests may lie between a question and its answer.
 ]]
 
 local _ = require("koassistant.core.gettext")
+local T = require("ffi/util").template
 
 local BackgroundChat = {}
 
@@ -290,6 +293,39 @@ function BackgroundChat.mayReply(history, path)
     if not text then return true end
     require("ui/uimanager"):show(require("ui/widget/infomessage"):new{ text = text })
     return false
+end
+
+--- What the question before a delete says of answers that go with their chats:
+--- one that is waited for in the background is stopped, one that came and was
+--- not opened yet is lost.
+--- @param ids table|function the ids of the chats, or a function that gives
+---   them (asked only when a chat waits in the list at all)
+--- @return string a paragraph for the end of the question, "" for nothing to say
+function BackgroundChat.deleteNote(ids)
+    local held = list().held("chat")
+    if next(held) == nil then return "" end
+    if type(ids) == "function" then ids = ids() end
+    local n = { waiting = 0, unopened = 0, unanswered = 0 }
+    for _idx, id in ipairs(ids) do
+        if held[id] then n[held[id]] = n[held[id]] + 1 end
+    end
+    local said = {}
+    if #ids == 1 then
+        said[1] = n.waiting > 0 and _("It is waiting for an answer in the background. That request is stopped.")
+            or n.unopened > 0 and _("Its newest answer, which you have not opened yet, goes with it.") or nil
+    else
+        if n.waiting == 1 then
+            said[1] = _("One of them is waiting for an answer in the background. That request is stopped.")
+        elseif n.waiting > 1 then
+            said[1] = T(_("%1 of them are waiting for an answer in the background. Those requests are stopped."), n.waiting)
+        end
+        if n.unopened == 1 then
+            said[#said + 1] = _("One of them has an answer you have not opened yet. It goes too.")
+        elseif n.unopened > 1 then
+            said[#said + 1] = T(_("%1 of them have an answer you have not opened yet. They go too."), n.unopened)
+        end
+    end
+    return #said > 0 and "\n\n" .. table.concat(said, "\n\n") or ""
 end
 
 return BackgroundChat

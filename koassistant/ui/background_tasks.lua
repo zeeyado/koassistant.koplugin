@@ -652,6 +652,35 @@ function BackgroundTasks.holds(kind, key)
     return taskAt(kind, key) ~= nil
 end
 
+--- The places of a kind the list holds a run of, for the question before a
+--- delete: { [key] = "waiting" (it is on its way, or a sleep stopped it),
+--- "unopened" (its result is there and nobody has seen it), "unanswered" (it
+--- brought nothing) }.
+function BackgroundTasks.held(kind)
+    local out = {}
+    for _idx, task in ipairs(tasks) do
+        if task.kind == kind and task.key ~= nil then
+            out[task.key] = task.state ~= "ready" and "waiting" or task.unanswered and "unanswered" or "unopened"
+        end
+    end
+    return out
+end
+
+--- What a run belongs to was deleted by the reader (its chat): the run goes
+--- with it. One on its way is stopped, one that waits here leaves the list, and
+--- nobody is told: the question before the delete said so.
+function BackgroundTasks.deleted(kind, key)
+    local task = taskAt(kind, key)
+    if not task then return end
+    local stop = task.state ~= "ready" and task.stop or nil
+    -- (out of the list first: the stopped request's own end then finds no task
+    -- to settle, and says nothing)
+    task:leave()
+    if not stop then return end
+    local ok, err = pcall(stop)
+    if not ok then logger.warn("KOAssistant: stopping the request of what was deleted:", err) end
+end
+
 --- A result is about to be opened at its own place (a chat, in Chat History).
 --- One that is saved there leaves the list, as `opened` says. One that is
 --- not (a chat with an answer that is in the list alone, or a question that

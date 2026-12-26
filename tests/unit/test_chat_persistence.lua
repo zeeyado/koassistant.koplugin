@@ -736,6 +736,75 @@ TestRunner:test("getAllTags deduplicates across chats", function()
 end)
 
 -- ============================================================
+-- Tests: the one walk over every place that holds chats
+-- ============================================================
+
+print("\n  -- Every Chat, Wherever It Is Kept --")
+
+local ONE, TWO, AWAY = "/test/walk/one.epub", "/test/walk/two.epub", "/test/walk/away.epub"
+
+-- Two books, a book whose file is away, the general and the library's chats
+local function shelf()
+    local mgr = ChatHistoryManager:new()
+    for _idx, path in ipairs({ ONE, TWO, AWAY }) do registerMockFile(path) end
+    mgr:saveGeneralChat(makeChatData({ id = "g1", timestamp = 30, domain = "history", tags = { "later" } }))
+    mgr:saveGeneralChat(makeChatData({ id = "g0", timestamp = 90, messages = {} }))
+    mgr:saveLibraryChat(makeChatData({ id = "l1", timestamp = 50, document_path = "__LIBRARY_CHATS__" }))
+    mgr:saveChatToDocSettings(nil, makeChatData({ id = "a1", timestamp = 20, document_path = ONE, tags = { "later", "maps" } }))
+    mgr:saveChatToDocSettings(nil, makeChatData({ id = "a2", timestamp = 60, document_path = ONE, domain = "history" }))
+    mgr:saveChatToDocSettings(nil, makeChatData({ id = "b1", timestamp = 40, document_path = TWO }))
+    mgr:saveChatToDocSettings(nil, makeChatData({ id = "x1", timestamp = 70, document_path = AWAY, tags = { "gone" } }))
+    mgr:starChat(ONE, "a1")
+    mgr:starChat(TWO, "b1")
+    mock_file_paths[AWAY] = nil
+    return mgr
+end
+
+local function ids(entries)
+    local out = {}
+    for _idx, entry in ipairs(entries) do out[#out + 1] = entry.chat.id .. "@" .. entry.document_path:match("[^/]+$") end
+    return table.concat(out, " ")
+end
+
+TestRunner:test("every list of chats beyond one book goes through one walk: the general chats, the library's, the books whose file is here", function()
+    local mgr = shelf()
+    local places = mgr:chatPlaces()
+    TestRunner:assertEqual(places[1] .. " " .. places[2] .. " " .. #places, "__GENERAL_CHATS__ __LIBRARY_CHATS__ 4")
+    local all = function() return true end
+    TestRunner:assertEqual(ids(mgr:findChats(all)),
+        "a2@one.epub l1@__LIBRARY_CHATS__ b1@two.epub g1@__GENERAL_CHATS__ a1@one.epub",
+        "the newest first; no chat without a message, none of a book that is away")
+    TestRunner:assertEqual(ids(mgr:findChats(all, { ONE })), "a2@one.epub a1@one.epub", "one place alone")
+    TestRunner:assertEqual(ids(mgr:findChats(function(chat, path) return path == TWO or chat.id == "l1" end)),
+        "l1@__LIBRARY_CHATS__ b1@two.epub")
+    local seen = 0
+    mgr:eachChat(function() seen = seen + 1 return seen == 2 end)
+    TestRunner:assertEqual(seen, 2, "true ends the walk, the places after this one included")
+end)
+
+TestRunner:test("the starred, a tag's, a domain's chats and the newest one are that walk's", function()
+    local mgr = shelf()
+    TestRunner:assertEqual(ids(mgr:getStarredChats()), "b1@two.epub a1@one.epub")
+    TestRunner:assertEqual(ids(mgr:getChatsByTag("later")), "g1@__GENERAL_CHATS__ a1@one.epub")
+    TestRunner:assertEqual(ids(mgr:getChatsByTag("gone")) .. ids(mgr:getChatsByTag(nil)), "")
+    TestRunner:assertEqual(table.concat(mgr:getAllTags(), " "), "later maps")
+    local counts = mgr:getTagChatCounts()
+    TestRunner:assertEqual(counts.later .. "," .. counts.maps .. "," .. tostring(counts.gone), "2,1,nil")
+    local domains = mgr:getChatsByDomain()
+    TestRunner:assertEqual(ids(domains.history) .. " | " .. ids(domains.untagged),
+        "a2@one.epub g1@__GENERAL_CHATS__ | l1@__LIBRARY_CHATS__ b1@two.epub a1@one.epub")
+    local chat, path = mgr:getMostRecentChat()
+    TestRunner:assertEqual(chat.id .. "@" .. path, "a2@" .. ONE)
+end)
+
+TestRunner:test("with no chat at all: empty lists, no newest one", function()
+    local mgr = ChatHistoryManager:new()
+    TestRunner:assertEqual(#mgr:chatPlaces(), 2)
+    TestRunner:assertEqual(#mgr:getStarredChats() .. "," .. #mgr:getAllTags() .. "," .. #mgr:getChatsByDomain().untagged, "0,0,0")
+    TestRunner:assertNil((mgr:getMostRecentChat()))
+end)
+
+-- ============================================================
 -- Tests: Edge Cases
 -- ============================================================
 

@@ -3687,7 +3687,10 @@ local SettingsSchema = {
                             text = _("Clear all chat history"),
                             help_text = _("Deletes all saved conversations across all books."),
                             confirm = true,
-                            confirm_text = _("Delete all chat history?\n\nThis removes all saved conversations across all books.\n\nThis cannot be undone."),
+                            confirm_text = function()
+                                return _("Delete all chat history?\n\nThis removes all saved conversations across all books.\n\nThis cannot be undone.")
+                                    .. require("koassistant.chat.chat_history_manager"):new():waitingNote()
+                            end,
                             callback = "clearAllChatHistory",
                         },
                     },

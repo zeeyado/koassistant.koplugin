@@ -112,6 +112,12 @@ ChatHistoryManager.new = function()
             store[record.document_path][record.id] = record
             return record.id
         end,
+        chatPlaces = function() return { "__GENERAL_CHATS__", "__LIBRARY_CHATS__", BOOK, OTHER } end,
+        getChatsUnified = function(_self, _ui, path)
+            local out = {}
+            for _id, record in pairs(store[path]) do out[#out + 1] = record end
+            return out
+        end,
     }, { __index = ChatHistoryManager })
 end
 
@@ -655,6 +661,143 @@ TestRunner:test("opened in Chat History: a saved chat's row leaves; one that is 
     list_window.current_chat_viewer = other
     BackgroundChat.open(e, {})
     TestRunner:assertEqual(other.closes, 0, "another chat stays open")
+end)
+
+suite("A chat that is deleted")
+
+-- The store's delete, as this file's store knows it (`broken`: the file cannot be written)
+local function deletes(broken)
+    local manager = ChatHistoryManager:new()
+    manager.deleteChatFromDocSettings = function(_self, _ui, id, path)
+        if broken or not store[path][id] then return false end
+        store[path][id] = nil
+        return true
+    end
+    return manager
+end
+
+TestRunner:test("Delete stops the request a chat waits for; the chat does not come back, and nothing is said", function()
+    fresh()
+    local c = savedChat()
+    reply(c, "And her brother?")
+    local w = sendAway(c.config)
+    local id, said = c.history.chat_id, #shown
+    -- (the request ends inside its stop, as the streaming window's does)
+    BackgroundTasks.rows()[1].task.stop = function()
+        w.stops = w.stops + 1
+        c.history:removeLastUserMessage()
+        BackgroundChat.failed(c.history, CANCELLED)
+    end
+    TestRunner:assertEqual(BackgroundChat.deleteNote({ id }),
+        "\n\nIt is waiting for an answer in the background. That request is stopped.")
+    TestRunner:assertTrue(deletes():deleteChat(BOOK, id))
+    TestRunner:assertEqual(w.stops .. "," .. #BackgroundTasks.rows() .. "," .. #shown - said, "1,0,0",
+        "stopped once, its row left (no \"No answer\" either), nothing on the screen")
+end)
+
+TestRunner:test("an answer that was in before the stop reached it: no window, no word, and the chat is not written back", function()
+    fresh()
+    local c = savedChat()
+    local r = reply(c, "And her brother?")
+    sendAway(c.config)
+    local id, said = c.history.chat_id, #shown
+    TestRunner:assertTrue(deletes():deleteChat(BOOK, id))
+    answer(c, "Drowned at the narrows.")
+    TestRunner:assertEqual(BackgroundChat.arrived(c, r.sent), true, "(true: the caller opens no window for it)")
+    TestRunner:assertEqual(tostring(store[BOOK][id]) .. "," .. #BackgroundTasks.rows() .. "," .. #shown - said
+        .. "," .. #opened_windows, "nil,0,0,0")
+end)
+
+TestRunner:test("a chat whose sleep-stopped request waits for Wi-Fi is not sent again once it is deleted", function()
+    fresh()
+    local c = savedChat()
+    local r = reply(c, "And her brother?")
+    sendAway(c.config)
+    BackgroundTasks.onSuspend()
+    BackgroundTasks.onNetworkConnected()
+    TestRunner:assertTrue(deletes():deleteChat(BOOK, c.history.chat_id))
+    for _idx, q in ipairs(queue) do q.fn() end
+    TestRunner:assertEqual(r.resends .. "," .. #BackgroundTasks.rows(), "0,0")
+end)
+
+TestRunner:test("an answer nobody opened goes with its chat, and the question says so", function()
+    fresh()
+    local c = savedChat({ features = { auto_save_all_chats = false, auto_save_chats = false } })
+    local r = reply(c, "And her brother?")
+    sendAway(c.config)
+    answer(c, "Drowned at the narrows.")
+    BackgroundChat.arrived(c, r.sent)
+    TestRunner:assertEqual(BackgroundTasks.rows()[1].task.unsaved, true, "(in the list alone)")
+    TestRunner:assertEqual(BackgroundChat.deleteNote({ c.history.chat_id }),
+        "\n\nIts newest answer, which you have not opened yet, goes with it.")
+    TestRunner:assertTrue(deletes():deleteChat(BOOK, c.history.chat_id))
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 0)
+end)
+
+TestRunner:test("a chat that could not be deleted keeps its request and its row", function()
+    fresh()
+    local c = savedChat()
+    reply(c, "And her brother?")
+    local w = sendAway(c.config)
+    TestRunner:assertFalse(deletes(true):deleteChat(BOOK, c.history.chat_id))
+    TestRunner:assertEqual(w.stops .. "," .. rowTexts(), "0,Chat: And her brother? | Stop")
+end)
+
+TestRunner:test("several at once: the question counts those that wait and those not opened yet, and is silent about the rest", function()
+    fresh()
+    local asked = 0
+    TestRunner:assertEqual(BackgroundChat.deleteNote(function() asked = asked + 1 return { "x" } end), "")
+    TestRunner:assertEqual(asked, 0, "nothing waits in the background: no store is read for it")
+    local ids = { "one", "two" }
+    local function more(question, done)
+        local c = savedChat({ typed = question })
+        local r = reply(c, question)
+        sendAway(c.config)
+        if done then
+            answer(c, done)
+            BackgroundChat.arrived(c, r.sent)
+        end
+        ids[#ids + 1] = c.history.chat_id
+    end
+    more("First?")
+    TestRunner:assertEqual(BackgroundChat.deleteNote({ "one", "two" }), "", "another chat's request is not theirs")
+    TestRunner:assertEqual(BackgroundChat.deleteNote(ids),
+        "\n\nOne of them is waiting for an answer in the background. That request is stopped.")
+    more("Second?")
+    more("Third?", "Yes.")
+    TestRunner:assertEqual(BackgroundChat.deleteNote(function() return ids end),
+        "\n\n2 of them are waiting for an answer in the background. Those requests are stopped."
+        .. "\n\nOne of them has an answer you have not opened yet. It goes too.")
+    more("Fourth?", "No.")
+    TestRunner:assertTrue(BackgroundChat.deleteNote(ids):find("2 of them have an answer you have not opened yet. They go too.", 1, true) ~= nil)
+    -- a question that got no answer is neither
+    fresh()
+    local c = savedChat()
+    reply(c, "And her brother?")
+    sendAway(c.config)
+    c.history:removeLastUserMessage()
+    BackgroundChat.failed(c.history, CANCELLED)
+    TestRunner:assertEqual(BackgroundChat.deleteNote({ c.history.chat_id }), "")
+    TestRunner:assertTrue(deletes():deleteChat(BOOK, c.history.chat_id))
+    TestRunner:assertEqual(#BackgroundTasks.rows(), 0, "and its row goes as well")
+end)
+
+TestRunner:test("every door that deletes all of a place's chats says it, the settings row included", function()
+    fresh()
+    local here = savedChat()
+    reply(here, "And her brother?")
+    sendAway(here.config)
+    local manager = ChatHistoryManager:new()
+    local WAITS = "\n\nIt is waiting for an answer in the background. That request is stopped."
+    TestRunner:assertEqual(manager:waitingNote({ BOOK }), WAITS, "the book's own")
+    TestRunner:assertEqual(manager:waitingNote({ OTHER }), "", "another book's chats: nothing of theirs waits")
+    TestRunner:assertEqual(manager:waitingNote(), WAITS, "every chat")
+    local row = require("koassistant.ui.settings_schema"):getItemById("clear_chat_history")
+    require("koassistant.ui.settings_manager"):createMenuItem({}, row, require("koassistant.ui.settings_schema")).callback()
+    TestRunner:assertEqual(last("confirm").text,
+        "Delete all chat history?\n\nThis removes all saved conversations across all books.\n\nThis cannot be undone." .. WAITS)
+    BackgroundTasks._reset()
+    TestRunner:assertEqual(row.confirm_text():match("undone%.(.*)$"), "", "nothing waits: the question as ever")
 end)
 
 suite("An action whose answer is a chat")

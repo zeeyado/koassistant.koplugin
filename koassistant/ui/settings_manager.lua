@@ -385,8 +385,11 @@ function SettingsManager:createMenuItem(plugin, item, schema)
             menu_item.callback = function(touchmenu_instance)
                 local ConfirmBox = require("ui/widget/confirmbox")
                 local UIManager = require("ui/uimanager")
+                -- (a function where the question depends on what there is now)
+                local confirm_text = item.confirm_text
+                if type(confirm_text) == "function" then confirm_text = confirm_text() end
                 UIManager:show(ConfirmBox:new{
-                    text = item.confirm_text or _("Are you sure?"),
+                    text = confirm_text or _("Are you sure?"),
                     ok_callback = function()
                         if plugin[item.callback] then
                             plugin[item.callback](plugin, touchmenu_instance)

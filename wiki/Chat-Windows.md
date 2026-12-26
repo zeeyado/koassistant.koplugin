@@ -233,7 +233,7 @@ A picture, a saved answer and a chat's answer ask unless you change it; an X-Ray
 - **Remove finished from the list**, when something is ready: the list forgets the finished ones. Their results stay where they are saved (a picture in the gallery, an X-Ray or another saved answer with its book, a chat in Chat History). A chat that is not saved is gone then.
 - Under the line, **Pictures when ready**, **X-Ray when ready**, **Artifacts when ready** and **Chats when ready**, for the kinds the list holds: the settings above.
 
-The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery, an X-Ray from any of its doors, a saved answer from View Artifacts, a chat from Chat History) leaves the list too, and so does one you delete there.
+The row leaves the panels when the list is empty. A result you open at its own place (a picture from the gallery, an X-Ray from any of its doors, a saved answer from View Artifacts, a chat from Chat History) leaves the list too, and so does one you delete there. Deleting a chat whose answer is still on its way stops the request.
 
 **Good to know:**
 
