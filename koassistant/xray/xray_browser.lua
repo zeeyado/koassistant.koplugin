@@ -6934,12 +6934,9 @@ function XrayBrowser:showChapterPicker(current_chapter)
     -- Override onMenuSelect: left-zone tap toggles expand/collapse, rest selects chapter
     function toc_menu:onMenuSelect(item, pos)
         -- Expand/collapse zone check (same as KOReader TOC)
-        if item.state and pos and pos.x then
-            local do_toggle = BD.mirroredUILayout() and pos.x > 0.7 or pos.x < 0.3
-            if do_toggle then
-                item.state.callback(item.index)
-                return true
-            end
+        if item.state and require("koassistant.ui.list_rows").onBranchSign(pos) then
+            item.state.callback(item.index)
+            return true
         end
         if item._is_all_chapters then
             selectChapter("all")

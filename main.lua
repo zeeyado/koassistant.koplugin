@@ -12325,12 +12325,9 @@ function AskGPT:_showSectionPicker(action, opts)
 
   -- Override onMenuSelect: left-zone tap toggles expand/collapse, rest selects entry
   function toc_menu:onMenuSelect(item, pos)
-    if item.state and pos and pos.x then
-      local do_toggle = BD.mirroredUILayout() and pos.x > 0.7 or pos.x < 0.3
-      if do_toggle then
-        item.state.callback(item.index)
-        return true
-      end
+    if item.state and require("koassistant.ui.list_rows").onBranchSign(pos) then
+      item.state.callback(item.index)
+      return true
     end
     local entry = item._entry
     if not entry then return true end

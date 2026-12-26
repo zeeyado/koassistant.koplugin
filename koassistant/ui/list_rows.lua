@@ -319,6 +319,18 @@ end
 
 local warned = false
 
+--- Whether a tap on a row of a list of contents is on the sign that opens and
+--- closes the chapters inside it: KOReader's own rule for its contents, the
+--- row's first third, which is the right one where the interface is mirrored
+--- (B627: there both ends of the row did it).
+--- @param pos table|nil Where in the row, as KOReader's list hands it on: { x, y }, shares of the row
+--- @return boolean
+function ListRows.onBranchSign(pos)
+    if not (pos and pos.x) then return false end
+    if require("ui/bidi").mirroredUILayout() then return pos.x > 0.7 end
+    return pos.x < 0.3
+end
+
 --- Make a list draw the rows that carry a spec. Once per list.
 --- @param menu table A KOReader Menu
 function ListRows.install(menu)
