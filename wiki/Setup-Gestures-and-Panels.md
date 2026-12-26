@@ -49,7 +49,7 @@ After the wizard, complete these steps for the best experience:
 
 ## Quick Panels
 
-KOAssistant comes with two panels: **Quick Settings**, for what you change, and **Quick Actions**, for what you do with the book you are reading. Each is a set of tiles, two to a row, and you decide what stands on it: a setting can stand on Quick Actions and an action on Quick Settings ([Arranging a panel](#arranging-a-panel)). While a book is open, each has a tile that switches to the other. You can make more of them: [A panel of your own](#a-panel-of-your-own).
+KOAssistant comes with two panels: **Quick Settings**, for what you change, and **Quick Actions**, for what you do with the book you are reading. Each is a set of tiles, two to a row, and you decide what stands on it: a setting can stand on Quick Actions, an action on Quick Settings, and what KOReader itself can do (night mode, the table of contents) on both ([Arranging a panel](#arranging-a-panel)). While a book is open, each has a tile that switches to the other. You can make more of them: [A panel of your own](#a-panel-of-your-own).
 
 A tap on a tile changes it, opens what it names or runs the action. A long press on any tile says what it does, lets you change more of it, and moves it or takes it off: [A long press on a tile](#a-long-press-on-a-tile).
 
@@ -110,6 +110,7 @@ Tap a panel's **gear icon**, at the top left:
   - **A Setting…**: the settings people change most. The last row, **Any Other Setting…**, leads through the pages of the Settings menu: every switch, list and number there can be a tile. On the panel, a tap flips a switch and opens a list or a number.
   - **An Action…**: every action that is turned on and works on the open book or without a book, your own included. Actions on selected text stand in the [highlight menu](Actions-and-Menus#highlight-menu-actions), those on several books behind **Library Chat/Action**.
   - **A Page or a Chat…**: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page and the others.
+  - **One of KOReader's Own…**: night mode, the table of contents, a bookmark, the font size, and what your other plugins can do ([below](#koreaders-own-functions-on-a-panel)).
   - **Another Panel…**: a tile that opens it.
   - **A Line Between Tiles**: a double line that sets groups of tiles apart. Tap the first tile that should stand under it.
 - **Sort Tiles…** lists the panel's tiles. Tap one to take it out, tap it again to put it back; hold one for the arrows, **To the Top** and **To the End**. The list's ☰ menu has **Reset to defaults**: the tiles the panel came with, in their order.
@@ -128,15 +129,28 @@ Make a panel for what you need together: the switches you change in the evening,
 
 1. Open **All Panels…** (behind the gear of any panel, or in **Settings → Menus & Buttons**) and tap **New Panel…**.
 2. Give it a name. Left empty, it is called "Panel 1"; **Rename…** changes it later.
-3. Pick its tiles. **Settings**, **Actions**, **Pages and Chats** and **Other Panels** each open the list of the [same name](#arranging-a-panel), and say how many you have picked. Tap **Done** when you have what you want; more can be added at any time.
+3. Pick its tiles. **Settings**, **Actions**, **Pages and Chats**, **KOReader's Functions** and **Other Panels** each open [that list](#arranging-a-panel), and say how many you have picked. Tap **Done** when you have what you want; more can be added at any time.
 4. Pick a gesture that opens it ([The gesture picker](#the-gesture-picker)), for the reader if a book is open, else for the file browser. You can leave that out and add one later. A panel without a gesture opens from **All Panels…**, or from a tile on another panel (**Add a Tile… → Another Panel…**).
 
 It works like the other two, in a book and in the file browser: the same gear, the same long press on every tile, and the tiles that need an open book are left out when there is none. Behind its gear are two more rows, **Rename…** and **Delete Panel…**. Deleting a panel frees its gestures; what its tiles change or open stays as it is.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-panel.png" width="300" alt="A panel called Evening Reading over a page of a book: the model, Spoiler Protection, Web Search and Minimal Popup, then Recap, X-Ray, Translate Page, Book Chat/Action, Book Hub and Notebook"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/all-panels.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/all-panels.png" width="300" alt="The page Panels: New Panel…, then Quick Settings, Quick Actions and Evening Reading, each with its gesture and how many tiles it has"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-panel.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/own-panel.png" width="300" alt="A panel called Evening Reading over a page of a book: the model, Spoiler Protection, Web Search and Minimal Popup, then Recap, X-Ray, Translate Page, Book Chat/Action, Book Hub and Notebook, and KOReader's Table of contents and Toggle night mode"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/all-panels.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/all-panels.png" width="300" alt="The page Panels: New Panel…, then Quick Settings, Quick Actions and Evening Reading, each with its gesture and how many tiles it has"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 An update can bring new tiles to Quick Settings and Quick Actions, never to a panel you made, and it takes no tile off a panel you have arranged. Your panels are part of a [backup](Backups-and-Updates).
+
+### KOReader's own functions on a panel
+
+**Add a Tile… → One of KOReader's Own…** lists what KOReader can do, and what your other plugins can do: night mode, the frontlight, the table of contents, a bookmark, the font size, the reading statistics, the vocabulary builder, a profile. It is the list of KOReader's Gesture manager, in the same sections.
+
+- **A tap** on the tile closes the panel, and KOReader does it.
+- **Some have a value.** The list then asks for it: "on" or "off" for **Set night mode**, a number for **Font size**. The tile says which ("Font size: 24"), and a tap sets just that. One function can have several tiles, each with its own value. To change it, hold the tile and tap **Another Value…**.
+- **A tile shows where its function works:** some only in an EPUB, some only in a PDF, **Folder up** only in the file browser. A plugin that is turned off takes its tiles away, and brings them back when it is turned on.
+- **Over a full page of KOAssistant's**, such as the Book Hub or Chat History, KOReader does none of this. Tap one there and a line asks you to close the page first.
+- **A gesture** for one of them is set in KOReader's Gesture manager.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-functions.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/koreader-functions.png" width="300" alt="KOReader's Functions for Evening Reading: the sections General, Device, Screen and lights, File browser, Reader, Reflowable documents and Fixed layout documents, each with the first functions in it"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 ### A long press on a tile
 
@@ -172,6 +186,7 @@ Where a book can have a value of its own, the window begins with **For this book
 | **Group Hub** | **Group Settings…** |
 | **Book Settings** | This book's Type, domain, Background, spoiler protection and languages; **All Settings…** opens the Book Settings |
 | Any other setting | On or Off, or its value |
+| One of [KOReader's own](#koreaders-own-functions-on-a-panel) | **Another Value…**, where it has a value |
 
 The other tiles say what they open. An action has the menu every action button has, with **Move**, **Remove from Panel** and **Gesture…** in it ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
 
@@ -181,7 +196,7 @@ A row that ends with ▾ opens a list; hold a row to read more about that settin
 
 Hold a tile, tap **Gesture…** and pick one: from then on the gesture does what a tap on the tile does, with no panel on the screen. A switch turns over and a short line says what it is now ("Web Search: On"), a list opens, a chat or a page opens, an action runs. The window then names the gesture under the tile's sentence.
 
-The gesture stays when you take the tile off the panel. [The Gestures screen](#the-gestures-screen) lists every tile that has one.
+The gesture stays when you take the tile off the panel. [The Gestures screen](#the-gestures-screen) lists every tile that has one. One of KOReader's own functions has no **Gesture…** here: KOReader's Gesture manager gives it one.
 
 ## Gestures
 
@@ -238,7 +253,7 @@ For full customization, assign several KOAssistant actions to one gesture and tu
 - Toggle Dictionary Bypass, Toggle Highlight Bypass
 - Translate Page, Settings, and so on
 
-KOAssistant's own panels, [yours](#a-panel-of-your-own) included, show two tiles to a row, each setting with its value, and every tile has a long press. KOReader's QuickMenu shows one button per row, but lets you mix KOAssistant actions with any other KOReader actions. A panel can stand in a QuickMenu too.
+KOAssistant's own panels, [yours](#a-panel-of-your-own) included, can hold all of these, [KOReader's own functions](#koreaders-own-functions-on-a-panel) with them. They show two tiles to a row, each setting with its value, and every tile has a long press. KOReader's QuickMenu shows one button per row. A panel can stand in a QuickMenu too.
 
 ### Direct Gesture Assignments
 

@@ -16,7 +16,8 @@ or made:
     tiles   the panel's tiles, in the reader's order. A tile is its id, a
             string, or a table with that `id` where more has to be kept: an
             action that custom_actions.lua gives no id of its own is only a
-            place there ("config_3") and keeps its `name` beside it
+            place there ("config_3") and keeps its `name` beside it; one of
+            KOReader's own functions keeps what it is run with, its `run`
     seen    the shipped tiles this list knew when it was last arranged. A
             shipped tile that is in neither came with an update: it stands
             beside the one it ships next to. One that is only here was taken off
@@ -35,6 +36,8 @@ The ids of tiles:
     setting:<id>        a row of the Settings menu
     panel:<id>          a panel of the reader's own (Quick Settings and Quick
                         Actions are tiles of ours)
+    koreader:<id>=<value>  one of KOReader's own functions, or another plugin's,
+                        with the value it is run with (koreader_functions.lua)
     line:<n>            a line between tiles (<n>: only to tell two apart)
 
 @module koassistant.ui.panel_store
@@ -45,7 +48,7 @@ local _ = require("koassistant.core.gettext")
 local PanelStore = {}
 
 local ACTION, GENERAL, SETTING, LINE = "action:", "action:general:", "setting:", "line:"
-local PANEL, OWN = "panel:", "own_"
+local PANEL, OWN, KOREADER = "panel:", "own_", "koreader:"
 
 -- ── The ids of tiles ────────────────────────────────────────────────────────
 
@@ -72,6 +75,16 @@ function PanelStore.panelId(panel_id) return PANEL .. panel_id end
 
 --- @return string|nil the panel of the reader's own an id is about
 function PanelStore.panelOf(tile_id) return tile_id:match("^" .. PANEL .. "(.+)$") end
+
+--- What a panel keeps for one of KOReader's own functions. The same one with
+--- another value is another tile.
+-- @param value what it is run with (true where it takes none)
+function PanelStore.functionEntry(function_id, value)
+    local words = type(value) == "table" and table.concat(value, "/") or tostring(value)
+    return { id = KOREADER .. function_id .. "=" .. words, run = { [function_id] = value } }
+end
+
+function PanelStore.isFunction(tile_id) return tile_id:sub(1, #KOREADER) == KOREADER end
 
 function PanelStore.isLine(tile_id) return tile_id:sub(1, #LINE) == LINE end
 
@@ -326,6 +339,16 @@ function PanelStore.put(features, id, entry)
     local entries = PanelStore.tiles(features, id)
     if placeOf(entries, PanelStore.idOf(entry)) then return end
     entries[#entries + 1] = entry
+    PanelStore.setTiles(features, id, entries)
+end
+
+--- Puts a tile in the place of another one: a function of KOReader's with another
+--- value. Where the new one is on the panel already, the old one just goes.
+function PanelStore.swap(features, id, tile_id, entry)
+    local entries = PanelStore.tiles(features, id)
+    local at = placeOf(entries, tile_id)
+    if not at or tile_id == PanelStore.idOf(entry) then return end
+    if placeOf(entries, PanelStore.idOf(entry)) then table.remove(entries, at) else entries[at] = entry end
     PanelStore.setTiles(features, id, entries)
 end
 

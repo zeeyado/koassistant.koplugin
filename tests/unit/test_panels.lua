@@ -44,6 +44,10 @@ standIn("docsettings", {
 })
 standIn("koassistant.ui.prompts_manager", { new = function(cls) return cls end })
 standIn("mime", { b64 = function(text) return text end, unb64 = function(text) return text end })
+-- KOReader's own functions, for the tiles that are one of them
+local List = require("koreader_list")
+local dispatcher = List.new(List.FUNCTIONS)
+standIn("dispatcher", dispatcher)
 -- (KOReader's number picker runs its callback and then closes itself)
 standIn("ui/widget/spinwidget", { new = function(_cls, o) return o end })
 
@@ -82,6 +86,7 @@ end
 local shown = {}
 local ActionCache = require("koassistant.artifacts.action_cache")
 local real = { show = UIManager.show, close = UIManager.close, tick = UIManager.nextTick, dirty = UIManager.setDirty,
+    windows = rawget(UIManager, "_window_stack"),
     new = Panels.Window.new,
     results = ActionCache.getAvailableArtifactsWithPinned }
 -- the open book has no saved results unless a test says so
@@ -1131,6 +1136,87 @@ TestRunner:test("every setting there is makes a whole tile: a name, words, a tap
     TestRunner:assertTrue(headings:find("|Control where", 1, true) == nil and headings:find("|Panels|", 1, true) == nil, headings)
 end)
 
+-- ── KOReader's own functions as tiles ───────────────────────────────────────
+
+local function own(id, value) return PanelStore.functionEntry(id, value == nil and true or value) end
+-- (the windows KOReader has open, from the bottom)
+local function windows(...)
+    UIManager._window_stack = {}
+    for i, widget in ipairs({ ... }) do UIManager._window_stack[i] = { widget = widget } end
+end
+
+TestRunner:test("KOReader's own functions stand on a panel with KOReader's words, each where it can do something", function()
+    local function shows(p)
+        Panels.show(p, QS)
+        return words()
+    end
+    local features = arranged(QS, { own("night_mode"), own("set_night_mode", false), own("toc"), own("folder_up"),
+        own("file_search"), own("h_page_margins", { 10, 10 }), own("toggle_reflow"), own("toggle_wifi"), own("profile_exec_gone") })
+    local p = plugin{ book = BOOK, features = features }
+    TestRunner:assertEqual(shows(p), "Toggle night mode | Set night mode: off | Table of contents | File search | L/R Margins: 10 / 10")
+    p.ui.paging = {}
+    TestRunner:assertEqual(shows(p), "Toggle night mode | Set night mode: off | Table of contents | File search | Toggle reflow", "in a PDF")
+    TestRunner:assertEqual(shows(plugin{ features = features }),
+        "Toggle night mode | Set night mode: off | Folder up | File search", "in the file browser")
+    TestRunner:assertEqual(#PanelStore.tiles(p.settings.data.features, QS), 9,
+        "one this device has not, and a profile that is gone, stay in the list")
+    TestRunner:assertEqual(PanelTiles.get(p, own("profile_exec_gone")), nil)
+    TestRunner:assertEqual(PanelTiles.kindOf(PanelTiles.get(p, own("toc"))), "KOReader")
+end)
+
+TestRunner:test("a tap on one: the panel closes, then KOReader does it; under a page of ours it cannot, and a line says so", function()
+    local p = plugin{ book = BOOK, features = arranged(QS, { own("set_night_mode", false), own("toc") }) }
+    dispatcher.executed = {}
+    Panels.show(p, QS, function() error("the reader has not closed it") end)
+    windows(p.ui)
+    button("^Set night mode").callback()
+    TestRunner:assertEqual(#shown, 0, "the panel is gone")
+    TestRunner:assertEqual(#dispatcher.executed .. " " .. tostring(dispatcher.executed[1].set_night_mode), "1 false")
+    Panels.show(p, QS)
+    windows(p.ui, { name = "Chat History" })
+    button("^Table of contents$").callback()
+    TestRunner:assertEqual(#dispatcher.executed, 1, "nothing was run")
+    TestRunner:assertTrue(top().text:find("^KOReader's own functions work over a book or the file browser") ~= nil, top().text)
+end)
+
+TestRunner:test("a long press on one: its sentence, another value where it has one, and no gesture: KOReader gives it that", function()
+    Device.isTouchDevice = function() return true end
+    local ok, err = pcall(function()
+        local p, store = plugin{ book = BOOK, features = arranged(QS, { own("toc"), own("set_night_mode", true), own("set_frontlight", 7) }) }
+        dispatcher.boxes = {}
+        Panels.show(p, QS)
+        button("^Table of contents$").hold_callback()
+        TestRunner:assertEqual(top().title:match("^[^\n]*"), "Table of contents")
+        TestRunner:assertTrue(top().title:find("One of KOReader's functions, or another plugin's.", 1, true) ~= nil, top().title)
+        TestRunner:assertEqual(words(), "Move | Remove from Panel | Close")
+        button("^Close$").callback()
+        -- a list of values takes the panel's place
+        button("^Set night mode: on$").hold_callback()
+        TestRunner:assertEqual(words(), "Another Value… | Move | Remove from Panel | Close")
+        button("^Another Value…$").callback()
+        TestRunner:assertEqual(#shown, 0, "the window and the panel are gone")
+        TestRunner:assertEqual(p.args.showQuickSettingsPopup[1] .. ": " .. listed(p), "Set night mode: ● on | off")
+        pick(p, "off")
+        TestRunner:assertEqual(kept(p, QS), "koreader:toc=true koreader:set_night_mode=false koreader:set_frontlight=7", "in the same place")
+        TestRunner:assertEqual(words(), "Table of contents | Set night mode: off | Set frontlight brightness: 7", "the panel again")
+        -- a number is asked in KOReader's box, over the window
+        button("^Set frontlight").hold_callback()
+        button("^Another Value…$").callback()
+        TestRunner:assertEqual(dispatcher.boxes[1].now, 7)
+        TestRunner:assertEqual(words(), "Another Value… | Move | Remove from Panel | Close", "at its Cancel the window is still there")
+        dispatcher.boxes[1].ok(12)
+        TestRunner:assertEqual(words(), "Table of contents | Set night mode: off | Set frontlight brightness: 12")
+        TestRunner:assertEqual(#shown, 1, "the panel alone")
+        -- and off the panel
+        button("^Table of contents$").hold_callback()
+        button("^Remove from Panel$").callback()
+        TestRunner:assertEqual(kept(p, QS), "koreader:set_night_mode=false koreader:set_frontlight=12")
+        TestRunner:assertEqual(store.features.panels[1].tiles[1].run.set_night_mode, false)
+    end)
+    Device.isTouchDevice = function() return false end
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("main.lua's two names are doors to the one way", function()
     local main = read("main.lua")
     TestRunner:assertTrue(main:find('require("koassistant.ui.panels").show(self, "quick_settings", on_close_callback)', 1, true) ~= nil)
@@ -1138,6 +1224,7 @@ TestRunner:test("main.lua's two names are doors to the one way", function()
 end)
 
 UIManager.show, UIManager.close, UIManager.nextTick, UIManager.setDirty = real.show, real.close, real.tick, real.dirty
+UIManager._window_stack = real.windows
 Panels.Window.new = real.new
 ActionCache.getAvailableArtifactsWithPinned = real.results
 Device.isTouchDevice = kept_touch

@@ -121,9 +121,10 @@ function GestureTargets.forAction(plugin, action)
 end
 
 --- A tile's target (koassistant/ui/panel_tiles.lua): its gesture does what a tap
---- on it does. Nil for a line, and for an action no gesture can run.
+--- on it does. Nil for a line, for an action no gesture can run, and for one of
+--- KOReader's own functions: KOReader's Gesture manager gives those theirs.
 function GestureTargets.forTile(plugin, tile)
-    if tile.kind == "line" then return nil end
+    if tile.kind == "line" or tile.kind == "koreader" then return nil end
     if tile.gesture then return FIXED_BY_ID[tile.gesture] end
     if tile.panel_id then return GestureTargets.forPanel(plugin, tile.panel_id) end
     if tile.action then return GestureTargets.forAction(plugin, tile.action) end

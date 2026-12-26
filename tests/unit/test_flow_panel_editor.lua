@@ -56,17 +56,18 @@ local ListRows = {
     perPage = function() return 8 end,
 }
 standIn("koassistant.ui.list_rows", ListRows)
--- KOReader's list of actions: what is registered, by its name
+-- KOReader's list of actions: its own functions, and what is registered, by its name
+local List = require("koreader_list")
+local dispatcher = List.new(List.FUNCTIONS)
 local registered = {}
-standIn("dispatcher", {
-    registerAction = function(_self, name, value) registered[name] = registered[name] or value end,
-    removeAction = function(_self, name) registered[name] = nil end,
-    menuTextFunc = function(_self, entry)
-        local name = next(entry)
-        return registered[name] and registered[name].title or "Unknown item"
-    end,
-    _removeFromOrder = function() end,
-})
+function dispatcher:registerAction(name, value) registered[name] = registered[name] or value end
+function dispatcher:removeAction(name) registered[name] = nil end
+function dispatcher:menuTextFunc(entry)
+    local name = next(entry)
+    return registered[name] and registered[name].title or "Unknown item"
+end
+function dispatcher._removeFromOrder() end
+standIn("dispatcher", dispatcher)
 local Device = require("device")
 local kept_touch = Device.isTouchDevice
 local touch = true
@@ -277,7 +278,7 @@ TestRunner:test("a setting onto Quick Actions: gear, kind, the list with a tick,
     Panels.show(p, QA, function() told = told + 1 end)
     gear()
     ui:tap("Add a Tile…")
-    TestRunner:assertEqual(rows(), "A Setting… / An Action… / A Page or a Chat… / Another Panel… / A Line Between Tiles")
+    TestRunner:assertEqual(rows(), "A Setting… / An Action… / A Page or a Chat… / One of KOReader's Own… / Another Panel… / A Line Between Tiles")
     TestRunner:assertEqual(#ui.stack, 2, "the panel is under the question")
     ui:tap("A Setting…")
     TestRunner:assertEqual(#ui.stack, 1, "the page has the screen to itself")
@@ -391,7 +392,7 @@ TestRunner:test("pages, chats and the other panel; what comes and goes says so",
     TestRunner:assertEqual(row("Artifacts").list_row.right, nil)
     -- the ☰: the other lists, the list that sorts, and the settings as on every page of ours
     page().onLeftButtonTap()
-    TestRunner:assertEqual(rows(), "A Setting… / An Action… / (A Page or a Chat…) / Another Panel… / = / Sort Tiles… / = / Quick Settings")
+    TestRunner:assertEqual(rows(), "A Setting… / An Action… / (A Page or a Chat…) / One of KOReader's Own… / Another Panel… / = / Sort Tiles… / = / Quick Settings")
     ui:tap("Another Panel…")
     TestRunner:assertEqual(#ui.stack, 1, "one page in place of the other")
     TestRunner:assertEqual(page().title .. ": " .. names(), "Panels for Quick Actions: " .. BLANK .. "Quick Settings", "never itself")
@@ -399,12 +400,73 @@ TestRunner:test("pages, chats and the other panel; what comes and goes says so",
     TestRunner:assertEqual(tiles(p, QA), "notebook ai_quick_settings")
 end)
 
+TestRunner:test("KOReader's own functions: its sections, what is in one, and a value to pick where one has values", function()
+    local p, store = world(arranged(QS, "model"))
+    local told = 0
+    PanelEditor.pick(p, QS, "koreader", function() told = told + 1 end)
+    TestRunner:assertEqual(page().title .. ": " .. names(), "KOReader's Functions for Quick Settings: General | Device | Screen and lights"
+        .. " | File browser | Reader | Reflowable documents | Fixed layout documents")
+    TestRunner:assertEqual(row("Screen and lights").list_row.right .. " " .. row("Screen and lights").list_row.detail,
+        "▸ Toggle night mode, Set night mode, Set frontlight brightness", "what is in it")
+    -- one that takes no value: a tick
+    tap("Reader")
+    TestRunner:assertEqual(page().title .. ": " .. names(), "Reader: " .. BLANK .. "Table of contents")
+    tap("Table of contents")
+    TestRunner:assertEqual(names(), TICK .. "Table of contents")
+    TestRunner:assertEqual(tiles(p, QS), "model koreader:toc=true")
+    holdRow("Table of contents")
+    TestRunner:assertEqual(ui:top().text, "One of KOReader's functions, or another plugin's.")
+    UIManager:close(ui:top())
+    page().onReturn()
+    TestRunner:assertEqual(page().title, "KOReader's Functions for Quick Settings")
+    -- a list of values: a level of its own, more than one can be picked
+    tap("Screen and lights")
+    TestRunner:assertEqual(names(), BLANK .. "Toggle night mode | " .. BLANK .. "Set night mode | " .. BLANK .. "Set frontlight brightness")
+    tap("Set night mode")
+    TestRunner:assertEqual(page().title .. ": " .. names() .. " " .. #page().paths, "Set night mode: " .. BLANK .. "on | " .. BLANK .. "off 2")
+    tap("off")
+    TestRunner:assertEqual(names(), BLANK .. "on | " .. TICK .. "off")
+    page().onReturn()
+    TestRunner:assertEqual(names(), BLANK .. "Toggle night mode | " .. BLANK .. "Set night mode | " .. TICK .. "Set night mode: off | "
+        .. BLANK .. "Set frontlight brightness",
+        "what is on the panel of it stands under it")
+    -- a number: KOReader's box over the page
+    dispatcher.boxes = {}
+    tap("Set frontlight brightness")
+    TestRunner:assertEqual(tiles(p, QS), "model koreader:toc=true koreader:set_night_mode=false", "nothing before its OK")
+    dispatcher.boxes[1].ok(12)
+    tap("Set frontlight brightness")
+    dispatcher.boxes[2].ok(20)
+    TestRunner:assertEqual(names(), BLANK .. "Toggle night mode | " .. BLANK .. "Set night mode | " .. TICK .. "Set night mode: off | "
+        .. BLANK .. "Set frontlight brightness | " .. TICK .. "Set frontlight brightness: 12 | " .. TICK .. "Set frontlight brightness: 20", "one function, two tiles")
+    tap("Set frontlight brightness: 12")
+    TestRunner:assertEqual(tiles(p, QS), "model koreader:toc=true koreader:set_night_mode=false koreader:set_frontlight=20", "a tap takes one off")
+    TestRunner:assertEqual(store.features.panels[1].tiles[4].run.set_frontlight, 20)
+    -- a list KOReader has nothing in: said, and the page stays
+    page().onReturn()
+    tap("General")
+    tap("Load dictionary preset")
+    TestRunner:assertEqual(ui:top().text, "KOReader has nothing to pick here yet.")
+    noticesGone()
+    TestRunner:assertEqual(page().title, "General")
+    close()
+    TestRunner:assertEqual(told, 1)
+    -- and in the list that sorts
+    PanelEditor.sort(p, QS, function() end)
+    TestRunner:assertEqual(page().title, "Quick Settings (4 tiles)")
+    TestRunner:assertEqual(row("Set night mode: off").mandatory, "KOReader")
+    tap("Set night mode: off")
+    TestRunner:assertEqual(tiles(p, QS), "model koreader:toc=true koreader:set_frontlight=20")
+    tap("Set night mode: off")
+    TestRunner:assertEqual(store.features.panels[1].tiles[4].run.set_night_mode, false, "put back with its value")
+end)
+
 TestRunner:test("an empty panel starts with its first tile, and has no use for a line", function()
     local p = world(arranged(QA))
     Panels.show(p, QA)
     TestRunner:assertEqual(rows(), "Add a Tile…")
     ui:tap("Add a Tile…")
-    TestRunner:assertEqual(rows(), "A Setting… / An Action… / A Page or a Chat… / Another Panel…")
+    TestRunner:assertEqual(rows(), "A Setting… / An Action… / A Page or a Chat… / One of KOReader's Own… / Another Panel…")
 end)
 
 TestRunner:test("a line between tiles: the panel asks for the tile under it", function()
@@ -461,7 +523,7 @@ TestRunner:test("sorting: a tile that is not as shipped can be put back too, and
     tap("News Update")
     TestRunner:assertEqual(tiles(p, QA), "notebook action:general:news_update")
     tap("Add a Tile…")
-    TestRunner:assertEqual(rows(), "A Setting… / An Action… / A Page or a Chat… / Another Panel… / A Line Between Tiles")
+    TestRunner:assertEqual(rows(), "A Setting… / An Action… / A Page or a Chat… / One of KOReader's Own… / Another Panel… / A Line Between Tiles")
     ui:tap("An Action…")
     TestRunner:assertEqual(#ui.stack, 2, "over the list that sorts")
     tap("Recap")
@@ -576,7 +638,7 @@ TestRunner:test("New Panel…: a name, its tiles by what they are, a gesture, th
     TestRunner:assertEqual(ui:top().title .. ": " .. rows(), "New Panel: Cancel + Next")
     ui:type(" Evening ")
     ui:tap("Next")
-    TestRunner:assertEqual(page().title .. ": " .. names(), "Tiles for Evening: Settings | Actions | Pages and Chats | Other Panels | Done")
+    TestRunner:assertEqual(page().title .. ": " .. names(), "Tiles for Evening: Settings | Actions | Pages and Chats | KOReader's Functions | Other Panels | Done")
     TestRunner:assertEqual(row("Settings").list_row.right, "▸")
     tap("Settings")
     TestRunner:assertEqual(page().title, "Settings for Evening")

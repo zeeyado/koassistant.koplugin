@@ -87,7 +87,8 @@ S.wiki("quick-actions-panel.png")
 S.closeAll()
 
 -- A panel of the reader's own over the same page, opened by a corner of its own,
--- and the page with all three
+-- two of KOReader's functions on it; the page these are picked from; and the page
+-- with all three panels
 do
     local PanelStore = require("koassistant.ui.panel_store")
     local id
@@ -95,7 +96,7 @@ do
         id = PanelStore.create(f, "Evening Reading")
         PanelStore.setTiles(f, id, { "model", "spoiler", "web_search", "minimal_popup", PanelStore.newLine(f, id),
             PanelStore.actionId("recap"), PanelStore.actionId("xray"), "translate_page", "new_book_chat",
-            "book_overview", "notebook" })
+            "book_overview", "notebook", PanelStore.functionEntry("toc", true), PanelStore.functionEntry("night_mode", true) })
         PanelStore.setLeft(f, id, true)
     end)
     local gestures = require("koassistant.ui.gesture_picker").access(S.plugin)
@@ -104,6 +105,12 @@ do
     S.settle()
     S.note("a panel of one's own:", table.concat(S.texts(), " | "))
     S.wiki("own-panel.png")
+    S.top().left_icon_tap_callback()
+    S.settle()
+    S.tap("Add a Tile…")
+    S.tap("One of KOReader's Own…")
+    S.note("KOReader's functions:", table.concat(S.texts(), " | "))
+    S.wiki("koreader-functions.png")
     S.closeAll()
     S.plugin:showPanels()
     S.settle()

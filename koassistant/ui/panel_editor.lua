@@ -91,6 +91,8 @@ local KINDS = {
         name = _("Actions"), about = _("X-Ray, Recap and the others, your own too.") },
     { id = "page", text = _("A Page or a Chat…"), title = _("Pages and Chats for %1"),
         name = _("Pages and Chats"), about = _("Book Hub, Chat History, General Chat/Action and more.") },
+    { id = "koreader", text = _("One of KOReader's Own…"), title = _("KOReader's Functions for %1"),
+        name = _("KOReader's Functions"), about = _("Night mode, table of contents and all the others, other plugins' too.") },
     { id = "panel", text = _("Another Panel…"), title = _("Panels for %1"),
         name = _("Other Panels"), about = _("A tile that opens another panel.") },
 }
@@ -114,18 +116,24 @@ function PanelEditor.pickKind(plugin, id, from)
     menuOf(rows, from.anchor)
 end
 
+-- A row's name with the tick before it, or the place of one
+local function ticked(on, name) return (on and "✓ " or "\u{2003} ") .. name end
+
 -- The tiles of one kind, a full page: a tap puts one on the panel, last, or takes
--- it off, and the list stays. `levels`: the pages of the Settings menu the reader
--- went into, from the row Any Other Setting… on
-local function tileItem(page, tile)
+-- it off, and the list stays. `levels`: the pages the reader went into, of the
+-- Settings menu (from the row Any Other Setting… on) or of KOReader's functions
+-- @param name string|nil what the row says, where that is not the tile's name
+local function tileItem(page, tile, name)
     local ctx = page.ctx
     local on = page.on[tile.action_tile or tile.id]
+    -- (what kind of function it is, and what it needs, the page says already)
+    local listed = tile.kind ~= "koreader"
     local right = tile.value and tile.value(ctx)
         or tile.needs == "book" and tile.kind ~= "action" and _("in a book")
-        or tile.shown and PanelTiles.kindOf(tile)
+        or tile.shown and listed and PanelTiles.kindOf(tile)
     return {
-        text = (on and "✓ " or "\u{2003} ") .. PanelTiles.nameOf(tile),
-        list_row = { right = right or nil, detail = tile.about },
+        text = ticked(on, name or PanelTiles.nameOf(tile)),
+        list_row = { right = right or nil, detail = listed and tile.about or nil },
         help = tile.help or tile.about,
         callback = function()
             PanelTiles.toggle(page.plugin, page.id, tile)
@@ -148,11 +156,65 @@ local function headingItem(text)
     return { text = text, list_row = { heading = true }, callback = function() end }
 end
 
+-- KOReader's functions: its sections, then what is in one. A function with a value
+-- to pick leads to its values, or to KOReader's box for a number, and what is on the
+-- panel of it stands under it
+local function functionItems(page, level)
+    local plugin, items = page.plugin, {}
+    local function add(function_id, value, name)
+        items[#items + 1] = tileItem(page, PanelTiles.get(plugin, PanelStore.functionEntry(function_id, value)), name)
+    end
+    if level.values then
+        for _idx, choice in ipairs(level.values) do add(level.one.id, choice.value, choice.name) end
+        return level.one.name, items
+    end
+    if not level.section then
+        for _idx, section in ipairs(require("koassistant.ui.koreader_functions").list().sections) do
+            local names = {}
+            for i, one in ipairs(section.functions) do names[i] = one.name end
+            items[#items + 1] = {
+                text = section.name, list_row = { right = "▸", detail = table.concat(names, ", ") },
+                callback = deeper(page, { section = section }),
+            }
+        end
+        return T(KINDS.koreader.title, PanelStore.name(page.ctx.features, page.id)), items
+    end
+    local entries = PanelStore.tiles(page.ctx.features, page.id)
+    for _idx, one in ipairs(level.section.functions) do
+        if not (one.values or one.askNumber) then
+            add(one.id, true)
+        else
+            items[#items + 1] = {
+                text = ticked(false, one.name), list_row = { right = "▸" },
+                callback = function()
+                    if one.askNumber then
+                        return one.askNumber(nil, function(value)
+                            PanelStore.change(plugin.settings, function(f)
+                                PanelStore.put(f, page.id, PanelStore.functionEntry(one.id, value))
+                            end)
+                            page.draw(true)
+                        end)
+                    end
+                    local values = one.values()
+                    if #values == 0 then return notify(_("KOReader has nothing to pick here yet.")) end
+                    deeper(page, { one = one, values = values })()
+                end,
+            }
+            for _j, entry in ipairs(entries) do
+                local run = type(entry) == "table" and entry.run
+                if run and run[one.id] ~= nil then add(one.id, run[one.id]) end
+            end
+        end
+    end
+    return level.section.name, items
+end
+
 -- The rows of the level the reader is on, and its title
 local function pickItems(page)
     local plugin, kind = page.plugin, KINDS[page.kind]
     page.ctx, page.on = PanelTiles.context(plugin, page.id), PanelTiles.on(plugin, page.id)
     local items, level = {}, page.levels[#page.levels]
+    if page.kind == "koreader" then return functionItems(page, level) end
     if level.settings then
         local here = PanelTiles.settingsPage(plugin, level.page)
         for _idx, row in ipairs(here.rows) do
@@ -178,7 +240,7 @@ local function pickItems(page)
 end
 
 --- The list of one kind of tiles, for one panel.
--- @param kind "setting" | "action" | "page" | "panel"
+-- @param kind "setting" | "action" | "page" | "koreader" | "panel"
 -- @param on_close function runs when the reader closes it
 function PanelEditor.pick(plugin, id, kind, on_close)
     local page = { plugin = plugin, id = id, kind = kind, levels = { {} } }
@@ -453,7 +515,7 @@ end
 --- How a panel is used, in a few sentences (B808).
 PanelEditor.HELP = _("Tap a tile to change it, to open what it names, or to run the action.")
     .. "\n\n" .. _("Hold a tile to read what it does, to change what goes with it, to give it a gesture, to move it or to take it off the panel. An action can be run once another way there: with another model, without reasoning, with or without web search.")
-    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages and chats), sorts them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
+    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages, chats and KOReader's own functions), sorts them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
 
 --- The menu behind a panel's gear.
 function PanelEditor.showGear(plugin, id, from)

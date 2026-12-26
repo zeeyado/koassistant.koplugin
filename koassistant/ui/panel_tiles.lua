@@ -9,7 +9,8 @@ koassistant/ui/panel_editor.lua.
 A tile:
 
     id      what a panel's list keeps for it (panel_store.lua: the ids of tiles)
-    kind    "setting", "action", "page" (a page or a chat), "panel", "line"
+    kind    "setting", "action", "page" (a page or a chat), "panel", "koreader"
+            (one of KOReader's own functions), "line"
     name    its name
     emoji   the sign before its words (Emoji Panel Icons)
     sign    function(ctx): that sign, where it depends on a value
@@ -31,6 +32,7 @@ A tile:
             first gesture)
     panel_id  the panel it opens
     action  the action it runs
+    run     what KOReader is given to run (koassistant/ui/koreader_functions.lua)
 
 Its long press opens one window over the panel (PanelTiles.hold,
 koassistant/ui/hold_window.lua):
@@ -48,7 +50,7 @@ koassistant/ui/hold_window.lua):
     hold    function(ctx): in place of all that, an action's own window
 
 A gesture does what a tap on the tile does (PanelTiles.run), with no panel on
-the screen.
+the screen. (KOReader's own functions have theirs from KOReader.)
 
 `ctx` is the panel that is being drawn (PanelTiles.context, then the panel's own):
 
@@ -75,6 +77,7 @@ local PanelTiles = {}
 
 local function BookSettings() return require("koassistant.books.book_settings") end
 local function GestureTargets() return require("koassistant.ui.gesture_targets") end
+local function KOReaderFunctions() return require("koassistant.ui.koreader_functions") end
 
 -- ── What several tiles read of the panel they stand on ──────────────────────
 
@@ -1015,6 +1018,72 @@ local function panelTile(plugin, panel_id)
     }
 end
 
+-- ── One of KOReader's own functions as a tile ───────────────────────────────
+
+-- KOReader's list of them, read once for each drawing of the panel
+local function functionOf(ctx, function_id)
+    ctx._functions = ctx._functions or KOReaderFunctions().list()
+    return ctx._functions.by_id[function_id]
+end
+
+-- The same function with another value, in the place of this tile
+local function anotherValue(entry)
+    local function_id, now = next(entry.run)
+    return function(ctx, win)
+        local one = functionOf(ctx, function_id)
+        if not (one and (one.values or one.askNumber)) then return nil end
+        local function set(value)
+            PanelStore.change(ctx.plugin.settings, function(f)
+                PanelStore.swap(f, ctx.panel, entry.id, PanelStore.functionEntry(function_id, value))
+            end)
+        end
+        return { { text = _("Another Value…"), callback = function()
+            if one.askNumber then
+                -- (KOReader's box stands over this window, which is still there at its Cancel)
+                return one.askNumber(now, function(value)
+                    set(value)
+                    win.leave(ctx.reopen)
+                end)
+            end
+            win.leave(function()
+                local items = {}
+                for i, choice in ipairs(one.values()) do
+                    items[i] = {
+                        text = choice.name, radio = true,
+                        checked_func = function()
+                            return PanelStore.functionEntry(function_id, choice.value).id == entry.id
+                        end,
+                        callback = function() set(choice.value) end,
+                    }
+                end
+                openList(ctx, one.name, items)
+            end)
+        end } }
+    end
+end
+
+local function koreaderTile(entry)
+    local run = type(entry) == "table" and entry.run
+    local name = run and KOReaderFunctions().nameOf(run)
+    if not name then return nil end
+    local function_id = next(run)
+    return {
+        id = entry.id, kind = "koreader", run = run, name = name,
+        about = _("One of KOReader's functions, or another plugin's."),
+        shown = function(ctx)
+            local one = functionOf(ctx, function_id)
+            return one ~= nil and KOReaderFunctions().fits(one, ctx.ui)
+        end,
+        rows = { anotherValue(entry) },
+        tap = opens(function(plugin)
+            if KOReaderFunctions().run(run, plugin.ui) then return end
+            UIManager:show(require("ui/widget/infomessage"):new{
+                text = _("KOReader's own functions work over a book or the file browser. Close this page first."),
+            })
+        end),
+    }
+end
+
 -- ── A row of the Settings menu as a tile ────────────────────────────────────
 
 -- The rows that are a value: a switch, a list to pick from, a number
@@ -1160,12 +1229,15 @@ function PanelTiles.get(plugin, entry)
     if item_id then return settingTile(plugin, item_id) end
     local panel_id = PanelStore.panelOf(id)
     if panel_id then return panelTile(plugin, panel_id) end
+    if PanelStore.isFunction(id) then return koreaderTile(entry) end
     return BY_ID[id]
 end
 
---- What a panel's list keeps for a tile: its id, and beside the place of an
---- action in custom_actions.lua its name.
+--- What a panel's list keeps for a tile: its id, beside the place of an action
+--- in custom_actions.lua its name, and beside a function of KOReader's what it is
+--- run with.
 function PanelTiles.kept(tile)
+    if tile.run then return { id = tile.id, run = tile.run } end
     local action_id = PanelStore.actionOf(tile.id)
     return action_id and isPlace(action_id) and { id = tile.id, name = tile.name } or tile.id
 end
@@ -1338,6 +1410,7 @@ function PanelTiles.nameOf(tile) return tile.title or tile.name end
 
 --- What kind of tile it is, in a word.
 function PanelTiles.kindOf(tile)
+    if tile.kind == "koreader" then return "KOReader" end
     -- (some are there only while there is something to open)
     if tile.shown then return _("comes and goes") end
     if tile.kind == "setting" then return _("setting") end
