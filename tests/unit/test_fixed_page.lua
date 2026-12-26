@@ -769,7 +769,10 @@ TestRunner:test("one reader of a page-based document's words: nobody else loops 
             local code = text:gsub("%-%-.*$", "")
             if code:find("[dD]oc%w*[:%.]getPageText[^%w]") or code:find("getPageTextBoxes") then
                 local name = path:sub(#PLUGIN_DIR + 2)
-                if name ~= "koassistant/request/fixed_page.lua" then found[#found + 1] = name .. ":" .. n end
+                -- (right_to_left.lua puts right what KOReader hands out, for every reader of it)
+                if name ~= "koassistant/request/fixed_page.lua" and name ~= "koassistant/request/right_to_left.lua" then
+                    found[#found + 1] = name .. ":" .. n
+                end
             end
         end
         f:close()

@@ -4406,6 +4406,16 @@ local SettingsSchema = {
                     depends_on = { id = "debug", value = true },
                     separator = true,
                 },
+                -- Asked at every page (request/right_to_left.lua): no restart, no cache to clear
+                {
+                    id = "repair_right_to_left",
+                    type = "toggle",
+                    text = _("Repair Arabic and Hebrew Text in PDFs"),
+                    help_text = _("Puts Arabic, Persian, Urdu and Hebrew words right in PDFs where KOReader gets them with letters swapped, vowel signs on the wrong letter, or in the wrong order. This happens on your reader, without AI, for all that takes text from the page: selecting and looking up a word, highlights, KOReader's search, and everything the AI reads. It also helps with scans whose text was added by an OCR program. A highlight you already have keeps its text. It does not help where the file has no text or names wrong letters: there, Select from Page lets a model read the picture. Turn it off if a page reads worse with it."),
+                    path = "features.repair_right_to_left",
+                    default = true,
+                    separator = true,
+                },
                 -- Story guides from BookOrbit (B840): the import's row on the X-Ray button.
                 -- Off since BookOrbit stopped sharing guide files (2026-12-11); a guide
                 -- already imported keeps working whatever this says (story_guide_ui.importRow)

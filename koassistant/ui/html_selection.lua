@@ -37,6 +37,8 @@ Pure but for `install` and `readChars`. tests/unit/test_html_selection.lua
 holds it against KOReader's own functions, cut from the installed app.
 --]]
 
+local PageLetters = require("koassistant.request.page_letters")
+
 local HtmlSelection = {}
 
 --- The direction the words of a line run in, KOReader's own rule:
@@ -360,59 +362,21 @@ function HtmlSelection.dropMarks(lines)
     return found
 end
 
---- The letters of the page a widget shows, straight from MuPDF: a list of
---- lines, each a list of { c = code point, x0, y0, x1, y1 } in the order MuPDF
---- holds them, in the coordinates of the page's words. The same calls
---- KOReader's own page text makes (ffi/mupdf.lua, getPageText), which keeps a
---- word's box and drops its letters'. nil where this KOReader has no such door
---- or anything fails: the caller then goes by the words' boxes. NOT pure.
+--- The letters of the page a widget shows: a list of lines, each a list of
+--- { c = code point, x0, y0, x1, y1 } in the order the engine holds them, in the
+--- coordinates of the page's words (KOReader keeps a word's box and drops its
+--- letters'). nil where they cannot be read: the caller then goes by the
+--- words' boxes. NOT pure.
 function HtmlSelection.readChars(box)
-    local ok, result = pcall(function()
-        local ffi = require("ffi")
-        if type(ffi.loadlib) ~= "function" then return nil end
-        local W = ffi.loadlib("wrap-mupdf")
-        -- every name is looked up before anything is made, so a KOReader that
-        -- lacks one fails here with nothing to free
-        local new_text_page, rect_from_quad, drop_text_page, TEXT =
-            W.mupdf_new_stext_page_from_page, W.mupdf_fz_rect_from_quad, W.fz_drop_stext_page, W.FZ_STEXT_BLOCK_TEXT
-        local rect = ffi.new("fz_rect")
+    local ok, lines = pcall(function()
         local page = box.document:openPage(box.page_number)
-        if not (page and page.ctx and page.page) then
-            if page and page.close then page:close() end
-            return nil
-        end
-        local text_page = new_text_page(page.ctx, page.page, nil)
-        if text_page == nil then
-            page:close()
-            return nil
-        end
-        local lines = {}
-        local walked, problem = pcall(function()
-            local block = text_page.first_block
-            while block ~= nil do
-                if block.type == TEXT then
-                    local line = block.u.t.first_line
-                    while line ~= nil do
-                        local chars = {}
-                        local ch = line.first_char
-                        while ch ~= nil do
-                            rect_from_quad(rect, ch.quad)
-                            chars[#chars + 1] = { c = ch.c, x0 = rect.x0, y0 = rect.y0, x1 = rect.x1, y1 = rect.y1 }
-                            ch = ch.next
-                        end
-                        lines[#lines + 1] = chars
-                        line = line.next
-                    end
-                end
-                block = block.next
-            end
+        local letters = PageLetters.lines(page, function(line, ch, rect)
+            line[#line + 1] = { c = ch.c, x0 = rect.x0, y0 = rect.y0, x1 = rect.x1, y1 = rect.y1 }
         end)
-        drop_text_page(page.ctx, text_page)
-        page:close()
-        if not walked then error(problem, 0) end
-        return lines
+        if page and page.close then page:close() end
+        return letters
     end)
-    if ok then return result end
+    if ok then return lines end
     return nil
 end
 

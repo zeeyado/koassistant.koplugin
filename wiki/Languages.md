@@ -1,6 +1,6 @@
 # Languages
 
-Three different things are called "language" in KOAssistant: the languages the AI answers in, the target languages of the Translate and Dictionary actions, and the language of the plugin's own interface. This page covers all three, the per-book overrides, and right-to-left scripts.
+Three different things are called "language" in KOAssistant: the languages the AI answers in, the target languages of the Translate and Dictionary actions, and the language of the plugin's own interface. This page covers all three, the per-book overrides, and right-to-left scripts, in the windows and in the pages of a PDF.
 
 ## The AI's languages
 
@@ -70,6 +70,21 @@ Right-to-left answers open in the Markdown view like any other: every paragraph 
 In a **dictionary window** of a right-to-left language (Arabic, Classical Arabic, Persian or Urdu; a custom language you typed counts only when spelled exactly as in this list) a paragraph that starts with a right-to-left word is laid out right-to-left, so a headword followed by a pronunciation guide and an English gloss stays on the right, and mixed entries keep their order in Plain Text too: see [Dictionary and Translation](Dictionary-and-Translation#right-to-left-languages).
 
 Plain text is your choice, never automatic: the view switch for one window (**View** in its gear menu, the **MD ON / TXT ON** button in a dictionary window), **Settings → Display Settings → Rendering → View Mode** for all of them, **Text Mode for Dictionary** for the dictionary windows. Fonts that do not render at all are a KOReader font question: see [Troubleshooting](Troubleshooting#font-issues-with-arabic-and-other-right-to-left-scripts).
+
+## Arabic and Hebrew text in PDFs
+
+A PDF holds the shapes on a page and where each of them stands, not the order in which they are read. In a line that runs from right to left KOReader therefore often gets the words wrong, although the page looks fine: letters change places (األوالد for الأولاد), vowel signs stand on the wrong letter, and words stick together or come in the wrong order. KOAssistant puts such a page right, on your reader and without AI, for everything that takes text from it:
+
+- **Selecting and looking up.** The word under your finger is the word you get, in KOReader's dictionaries and its highlight menu as in KOAssistant's actions, and a selection is marked where its words stand.
+- **Highlights.** A new one has the right words, and the arrows in its menu move its ends the way the text is read. One you made earlier keeps the text it has.
+- **KOReader's search** finds what you type.
+- **What the AI reads.** Actions, X-Ray, Recap, Translate Page and Text Search get every line in its order, with the cells of a table apart.
+
+The same holds for Persian, Urdu and Hebrew, for lines that mix them with English, and for scans whose text comes from an OCR program such as Tesseract.
+
+It cannot help where the file has no text or names the wrong letters, so that a copied word gives other letters or boxes: there [Select from Page](Select-from-Page) lets the AI read the picture of the page. Lines written up or down the page stay as KOReader reads them.
+
+**Settings → Advanced → Repair Arabic and Hebrew Text in PDFs** (on by default) turns it off. It concerns PDFs alone: an EPUB holds its text in the order it is read.
 
 ## The interface's language
 

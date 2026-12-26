@@ -298,6 +298,8 @@ Dictionary and translate windows handle right-to-left (RTL) languages specially.
 - **Bidirectional alignment:** entries with right-to-left content are aligned correctly, and mixed content (an Arabic headword with an English pronunciation guide) reads in the right order.
 - **Phonetic transcriptions** are anchored to display correctly beside right-to-left headwords.
 
+A word or a sentence taken from a PDF in one of these languages, or in Hebrew, arrives as it is printed, though KOReader alone often gets its letters or words in the wrong order: [Arabic and Hebrew text in PDFs](Languages#arabic-and-hebrew-text-in-pdfs).
+
 Both views draw Arabic, Persian and Hebrew in their own faces (in the Markdown view the **Right-to-left text font** for Arabic and Persian, FreeSans for Hebrew). Your Markdown or Plain Text preference stays as it is whatever the language. Chat and artifact windows lay every paragraph out in its own direction the same way: see [Chat Windows](Chat-Windows#markdown-and-plain-text) and [Languages](Languages#right-to-left-scripts). Fonts that do not render at all: [Troubleshooting](Troubleshooting#font-issues-with-arabic-and-other-right-to-left-scripts).
 
 ## Custom dictionary actions

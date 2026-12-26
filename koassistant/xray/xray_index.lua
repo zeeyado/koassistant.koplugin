@@ -38,6 +38,7 @@ local UIManager = require("ui/uimanager")
 local logger = require("koassistant.core.logger")
 local lfs = require("libs/libkoreader-lfs")
 local FixedPage = require("koassistant.request.fixed_page")
+local RightToLeft = require("koassistant.request.right_to_left")
 local XrayParser = require("koassistant.xray.xray_parser")
 local _ = require("koassistant.core.gettext")
 
@@ -109,7 +110,8 @@ function XrayIndex.stamp(ui)
     local hash
     if isFixed(doc) then
         -- (a text without pages that KOReader's PDF engine lays out has them by its font size)
-        hash = "fixed" .. tostring(doc.is_reflowable and doc.reflowable_font_size or "")
+        -- and whether lines from the right are put right (its switch changes what a page says)
+        hash = "fixed" .. tostring(doc.is_reflowable and doc.reflowable_font_size or RightToLeft.reads(doc) and "+" or "")
     else
         if ui.rolling and ui.rolling.rendering_state ~= nil then return nil end
         if doc.isRerenderingDelayed then

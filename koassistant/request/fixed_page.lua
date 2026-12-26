@@ -33,6 +33,7 @@ No settings and no gate: who may read the text is the caller's question.
 
 local logger = require("koassistant.core.logger")
 local PageParagraphs = require("koassistant.request.page_paragraphs")
+local RightToLeft = require("koassistant.request.right_to_left")
 
 local FixedPage = {}
 
@@ -557,14 +558,20 @@ end
 -- the reader's place, then what is new), and the next run on the book most of them again
 local KEEP_BYTES = 2 * 1024 * 1024
 local kept = setmetatable({}, { __mode = "k" })
-local function keptText(document, page)
-    return kept[document] and kept[document].texts[page]
+local function keptOf(document)
+    local of, repaired = kept[document], RightToLeft.reads(document)
+    -- (its switch, flipped in between, changes what the pages say)
+    if not of or of.repaired ~= repaired then
+        of = { texts = {}, size = 0, repaired = repaired }
+        kept[document] = of
+    end
+    return of
 end
+local function keptText(document, page) return keptOf(document).texts[page] end
 local function keepText(document, page, text)
     -- (MuPDF lays such a text out anew with every font size)
     if document.is_reflowable then return end
-    local of = kept[document] or { texts = {}, size = 0 }
-    kept[document] = of
+    local of = keptOf(document)
     if of.texts[page] or of.size + #text > KEEP_BYTES then return end
     of.texts[page], of.size = text, of.size + #text
 end

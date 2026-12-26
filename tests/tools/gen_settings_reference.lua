@@ -61,6 +61,7 @@ Gen.OWNERS = {
     library_header = "Contexts-and-Chat",
     library_scan_folders_reading = "Privacy-and-Data",
     ai_language_settings = "Languages",
+    repair_right_to_left = "Languages",
     dictionary_settings = "Dictionary-and-Translation",
     translate_settings = "Dictionary-and-Translation",
     minimal_popup_settings = "Chat-Windows",
