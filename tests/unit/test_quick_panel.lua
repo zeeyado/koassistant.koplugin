@@ -711,7 +711,7 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
     -- and no popup builds a menu of its own beside that one (B1067)
     local _m, menus = popup_src:gsub('require%("ui/widget/buttondialog"%)', "")
     TestRunner:assertEqual(menus, 1, "one menu in the popup's module")
-    TestRunner:assertTrue(dict_src:find("menu = function(popup) return menuOf(state, popup) end", 1, true) ~= nil,
+    TestRunner:assertTrue(dict_src:find("menu = function(current) return menuOf(state, current) end", 1, true) ~= nil,
         "the dictionary popup hands its rows to it")
     -- the Minimal Popup's long-press screen is the same opener, its actions the panel's own rows
     local popup = main:match("function AskGPT:showMinimalPopupQuickSettings%(on_close%)(.-)\nend\n")

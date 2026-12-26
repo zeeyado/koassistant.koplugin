@@ -325,10 +325,14 @@ local function linedWidget(widths, slack)
         return w
     end
 end
-local function showLined(widths, slack, style)
+local function showLined(widths, slack, style, keeps)
     local viewer = { markdown_font_size = 20, answerWidget = function(_self, _text, w, h)
         return linedWidget(widths, slack)(w, h)
     end }
+    if keeps then
+        viewer.canKeepNote, viewer.saveToNote = function() return true end, function() end
+        viewer.dropNote = viewer.saveToNote
+    end
     MinimalPopup.showForResponse({ history = history("a"), viewer = viewer, style = style })
 end
 -- the box's text area on this screen: 800 less KOReader's 80 beside its
@@ -337,8 +341,8 @@ local BOX_TEXT_W = 800 - 80 - 2
 
 TestRunner:test("a short answer's box is as narrow as its widest line, laid out again at that width", function()
     withWidgets(function()
-        showLined({ 400, 300 })
-        TestRunner:assertEqual(shown.hugs_text, true)
+        showLined({ 400, 300 }, nil, nil, true)
+        TestRunner:assertEqual(shown.keep ~= nil and shown.hugs_text, true)
         TestRunner:assertEqual(shown.scroll_w.width, 401 + 18, "the widest line, a pixel more, and the scroll bar's room")
         -- the frame's padding on the scroll bar's side gives way to the bar's room (here no padding at all)
         TestRunner:assertEqual(shown.frame.padding_right, 0, "no more blank beside the text than on its other side")
@@ -346,6 +350,14 @@ TestRunner:test("a short answer's box is as narrow as its widest line, laid out 
         local kept = 0
         for _i, w in ipairs(built) do if not w.freed then kept = kept + 1 end end
         TestRunner:assertEqual(kept, 1, "the wider layouts are let go")
+    end)
+    withWidgets(function()
+        -- nothing to keep: the menu's three bars fill the sign's box, where a plus has one thin stroke,
+        -- so the last letter ends before that box (22 wide here, 18 of it in the scroll bar's room)
+        showLined({ 400, 300 })
+        TestRunner:assertEqual(shown.keep == nil and shown.hugs_text, true)
+        TestRunner:assertEqual(shown.scroll_w.width, 401 + 18, "the text as wide as ever")
+        TestRunner:assertEqual(shown.frame.padding_right, 22 - 18, "and clear of the bars")
     end)
     withWidgets(function()
         showLined({ BOX_TEXT_W - 18, 100 })
@@ -381,7 +393,8 @@ TestRunner:test("a box hugging a short answer is never narrower than three finge
     local ok, err = pcall(withWidgets, function()
         showLined({ 60 })
         TestRunner:assertEqual(shown.hugs_text, true)
-        TestRunner:assertEqual(shown.scroll_w.width + 2, 3 * finger, "the frame is three fingers wide (its border of 1 counted)")
+        TestRunner:assertEqual(shown.scroll_w.width + shown.frame.padding_right + 2, 3 * finger,
+            "the frame is three fingers wide (its border of 1 counted)")
     end)
     Screen.getDPI = nil
     if not ok then error(err, 0) end
@@ -879,7 +892,7 @@ Event.new = function(_self, name, ...)
     return { name = name, args = { ... }, n = select("#", ...) }
 end
 
-TestRunner:test("an answer that can be kept carries the mark; one that cannot has none", function()
+TestRunner:test("an answer that can be kept carries the mark; one that cannot has the menu's sign there (B1106)", function()
     withWidgets(function()
         local calls = {}
         MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer(calls) })
@@ -891,7 +904,9 @@ TestRunner:test("an answer that can be kept carries the mark; one that cannot ha
         calls.can = false
         MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer(calls) })
         TestRunner:assertEqual(shown.keep, nil, "no selection to keep it with: no mark")
-        TestRunner:assertEqual(shown.keep_mark, nil)
+        TestRunner:assertEqual(shown.keep_mark[1].text, MinimalPopup.SIGNS.more)
+        TestRunner:assertEqual(shown.keep_holder.overlap_offset[1], 600 - 1 - SIDE, "in the same corner")
+        TestRunner:assertEqual(shown.frame.padding_bottom, 0)
     end)
 end)
 
@@ -901,10 +916,10 @@ TestRunner:test("under an answer that scrolls the foot is as tall as the sign, s
         MinimalPopup.showForResponse({ history = history("long"), viewer = keepingViewer(calls, CAP * 3) })
         TestRunner:assertTrue(shown:hasOverflow(), "it scrolls")
         TestRunner:assertEqual(shown.frame.padding_bottom, SIDE + 1, "the sign's box and its gap")
-        -- the same answer with no mark keeps the plain foot
+        -- the same under the menu's sign
         calls.can = false
         MinimalPopup.showForResponse({ history = history("long"), viewer = keepingViewer(calls, CAP * 3) })
-        TestRunner:assertEqual(shown.frame.padding_bottom, 0)
+        TestRunner:assertEqual(shown.frame.padding_bottom, SIDE + 1)
     end)
 end)
 
@@ -1221,6 +1236,107 @@ TestRunner:test("the menu's switches go both ways where they stand: the popup ch
         end)
         UIManager.close = real_close
         if not ok then error(err, 0) end
+    end)
+end)
+
+-- (proposed with B1067, on the list the maintainer said "ok carry on" to on 2026-12-25)
+TestRunner:test("a popup with nothing to keep: a tap on its sign or a hold opens the menu, a tap beside the sign the full window (B1106)", function()
+    withWidgets(function()
+        local calls, features = { can = false }, {}
+        local expanded, cleared = 0, 0
+        local answer = history("An answer.")
+        answer.prompt_action = "Translate"
+        local selection = { boxes = { { x = 60, y = 20, w = 300, h = 20 } }, clear = function() cleared = cleared + 1 end }
+        local ran = {}
+        MinimalPopup.showForResponse({ history = answer, window_selection = selection,
+            viewer = menuViewer(calls, features, nil, {
+                translateAgainRow = function(_self, before)
+                    return { text = "Translate again with AI", callback = function() before() ran[#ran + 1] = "again" end }
+                end,
+            }),
+            on_expand = function() expanded = expanded + 1 end })
+        local p = shown
+        painted(p)
+        TestRunner:assertEqual(p:onTap(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) }), true)
+        local menu = shown
+        TestRunner:assertTrue(menu ~= p, "a tap on the sign opens it")
+        TestRunner:assertEqual(expanded, 0)
+        TestRunner:assertEqual(menu.title, "Translate")
+        TestRunner:assertEqual(said(menu), "Translate again with AI | == | " .. SHAPE_BOX .. " | " .. SIZE_ROW
+            .. " | == | Minimal Popup Settings…", "an answer's menu without what keeps it")
+        shown = nil
+        TestRunner:assertEqual(p:onPopupHold(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) }), true)
+        TestRunner:assertTrue(shown ~= nil and shown.buttons ~= nil, "a hold too, while the finger still rests there")
+        -- a switch: the answer in the other shape beside the same words, whose mark stays, and the menu over it
+        tapOn(shown, "○ Footnote panel")
+        TestRunner:assertTrue(on_page ~= p and on_page.style == "panel")
+        TestRunner:assertEqual(on_page.window_selection, selection)
+        TestRunner:assertEqual(cleared, 0, "what was selected stays marked in its window")
+        TestRunner:assertTrue(said(shown):find(SHAPE_PANEL, 1, true) ~= nil)
+        tapOn(shown, "Translate again with AI")
+        TestRunner:assertEqual(ran[1], "again")
+        TestRunner:assertEqual(#calls, 0, "nothing was saved")
+        -- anywhere else inside
+        painted(p)
+        p:onTap(nil, { pos = at(300, 150) })
+        TestRunner:assertEqual(expanded, 1, "a tap on the text opens the full window as ever")
+    end)
+end)
+
+TestRunner:test("in the corner a link has its own words, the sign the rest (B1106)", function()
+    withWidgets(function()
+        -- the text's area at 120,120 on the screen; a link whose reach goes on under the sign
+        local link = { x0 = 380, y0 = 130, x1 = 556, y1 = 154 }
+        local reach = true
+        local viewer = menuViewer({ can = false }, {}, nil, { answerWidget = function(_self, _text, w, h)
+            local widget = htmlWidget(100)(w, h)
+            widget.htmlbox_widget.dimen = { x = 120, y = 120, w = 560, h = 160 }
+            widget.htmlbox_widget.getLinkByPosition = function() return reach and link or nil end
+            return widget
+        end })
+        MinimalPopup.showForResponse({ history = history("An answer."), viewer = viewer })
+        local p = shown
+        painted(p)
+        local box = p.scroll_w.htmlbox_widget
+        local function on(x, y) return box:getLinkByPosition({ x = x - 120, y = y - 120 }) end
+        TestRunner:assertEqual(on(300, 150), link, "away from the corner nothing changes")
+        local zone, sign = p.keep_place.zone, p.keep_place.sign
+        TestRunner:assertEqual(on(100 + sign.x + 2, 100 + sign.y + 2), nil, "on the sign: the sign's")
+        -- in the zone, left of the sign: on the link's words, and on the blank under them
+        local x = 100 + zone.x + 3
+        TestRunner:assertTrue(x < 100 + sign.x and x - 120 > link.x0 and x - 120 < link.x1)
+        TestRunner:assertEqual(on(x, 120 + 150), link, "a finger on its words follows the link")
+        TestRunner:assertEqual(on(x, 120 + 158), nil, "beside them the sign is meant")
+        reach = false
+        TestRunner:assertEqual(on(300, 150), nil)
+    end)
+end)
+
+TestRunner:test("a caller's own menu and shape: an X-Ray card's has no shape to pick, and the X-Ray's settings for its door (B1106)", function()
+    withWidgets(function()
+        local features, panels, again = { minimal_popup_style = "panel" }, {}, 0
+        local viewer = menuViewer({}, features, panels)
+        viewer.configuration = { document_path = "/books/a.epub" }
+        MinimalPopup.showForResponse({ text = "A card.", viewer = viewer, kind = "xray", own_shape = true, keep = false,
+            menu = function() return { title = "Osric Fenn", settings = function(redo)
+                return { { { text = "Card Shows: First sentence ▾", callback = redo } } }
+            end } end,
+            again = function() again = again + 1 return false end })
+        local p = shown
+        painted(p)
+        TestRunner:assertEqual(p.keep, nil, "no keep mark, though its window could keep an answer")
+        p:onTap(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        local menu = shown
+        TestRunner:assertEqual(menu.title, "Osric Fenn")
+        TestRunner:assertEqual(said(menu), SIZE_ROW .. " | Card Shows: First sentence ▾ | == | X-Ray Settings…")
+        tapOn(menu, "Card Shows: First sentence ▾")
+        TestRunner:assertEqual(again, 1, "shown again its own way")
+        TestRunner:assertEqual(p.style, "box", "and not in the shape the reader's answers have")
+        tapOn(menu, "X-Ray Settings…")
+        TestRunner:assertEqual(panels[1].id, "xray_settings_menu")
+        TestRunner:assertEqual(panels[1].opts.file, "/books/a.epub", "of the card's book")
+        panels[1].opts.on_close()
+        TestRunner:assertEqual(again, 2)
     end)
 end)
 
@@ -1726,7 +1842,7 @@ TestRunner:test("a kept note's menu: its sign in the corner; a tap on the sign o
         MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({}) })
         TestRunner:assertEqual(shown.more, nil)
         TestRunner:assertEqual(shown.keep_mark[1].text, "+")
-        -- one with no sign has no menu at all
+        -- a window that knows no settings and has no row to give: no empty menu opens
         MinimalPopup.showForResponse({ history = history("An answer."), viewer = keepingViewer({ can = false }) })
         local p = shown
         TestRunner:assertEqual(p:openMenu(), nil)
@@ -2439,7 +2555,8 @@ TestRunner:test("several answers: one low line under the text, the name in grey 
         TestRunner:assertEqual(p.hugs_text, true)
         line = p.frame[1][3]
         TestRunner:assertEqual(#line, 1, "the name alone in the line")
-        TestRunner:assertEqual(line[1].max_width, p.scroll_w.width, "cut to the box its text made")
+        TestRunner:assertEqual(line[1].max_width, p.scroll_w.width + p.frame.padding_right - (22 + 4),
+            "cut to the box its text made, short of the sign")
         -- no name and one answer: no line at all, the frame as it always was
         MinimalPopup.showForResponse({ history = history("a"), viewer = lined, caption = "  " })
         TestRunner:assertEqual(shown.frame[1], shown.scroll_w)
@@ -2901,19 +3018,20 @@ TestRunner:test("the name at the foot opens the list of the answers: a sign says
         TestRunner:assertEqual(p.list_place, nil)
         TestRunner:assertEqual(p:onListPlace(at(400, 280)), false)
         TestRunner:assertEqual(#went, 0, "no tap here turned")
-        -- the list hangs from the popup with or without a corner sign (a lookup that cannot be kept)
+        -- the list hangs from the popup, as its menu does
         local dialog = { movable = { dimen = { w = 600, h = 150 } } }
         local with, under = p:keepAnchor()(dialog)
         TestRunner:assertEqual(with.y + with.h, 300, "under the popup")
         TestRunner:assertEqual(with.x, 100)
         TestRunner:assertEqual(under, true)
-        MinimalPopup.showForResponse({ history = history("A definition."), viewer = keepingViewer({ can = false }),
+        -- a lookup that cannot be kept: its sign's zone is the menu's before it is the list's
+        MinimalPopup.showForResponse({ history = history("A definition."), viewer = menuViewer({ can = false }, {}),
             turn = turningAt(went, 1, 3, list), caption = "A Dictionary" })
-        painted(shown)
-        TestRunner:assertEqual(shown.keep_place, nil, "no corner sign")
-        local without = shown:keepAnchor()(dialog)
-        TestRunner:assertEqual(without.y + without.h, 300)
-        TestRunner:assertEqual(without.x, 100)
+        p = shown
+        painted(p)
+        p:onTap(nil, { pos = at(ON_SIGN[1], ON_SIGN[2]) })
+        TestRunner:assertTrue(shown ~= p and said(shown):find("Minimal Popup Settings…", 1, true) ~= nil, "the menu")
+        TestRunner:assertEqual(#listed, 1, "not the list")
     end)
 end)
 

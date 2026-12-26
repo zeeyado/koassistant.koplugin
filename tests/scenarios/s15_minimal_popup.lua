@@ -539,7 +539,8 @@ local active_before = rawget(_G, "ActiveChatViewer")
 local n = note({ { kind = "translate", text = "The first line of it.\nThe second line." } })
 if S.check(n.popup ~= nil and n.popup.scroll_w.htmlbox_widget ~= nil, "a kept translation is shown in the popup, in the Markdown view") then
     S.check(paragraphs() == 2, "its two lines are two paragraphs, as the translate window shows them (" .. paragraphs() .. ")")
-    S.check(n.popup.keep == nil and n.popup.keep_mark == nil, "no keep mark: the answer is kept")
+    S.check(n.popup.keep == nil and n.popup.keep_mark ~= nil and n.popup.keep_mark[1].text == MinimalPopup.SIGNS.more,
+        "no keep mark, the answer is kept: its corner has the menu's sign")
     S.check(n.popup.hugs_text == true and n.popup.scroll_w.width < box_text_w,
         "in the same box as a new answer, as narrow as its two short lines")
     S.check(rawget(_G, "ActiveChatViewer") == active_before, "the window built for it is not made the chat on screen")

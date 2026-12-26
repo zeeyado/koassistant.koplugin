@@ -791,7 +791,7 @@ local function cards(style, go, pages)
             function popup.hasOverflow() return pages ~= nil and pages(spec.html) > 1 end
             function popup.release() popup.gone = true end
             assert(spec.unshown, "shown by the card, once it fits")
-            laid[popup] = { widget = popup, html = spec.html, text = spec.text, box = linkBox(), full = spec.on_expand }
+            laid[popup] = { widget = popup, html = spec.html, text = spec.text, box = linkBox(), full = spec.on_expand, spec = spec }
             if spec.dress then spec.dress(laid[popup].box) end
             return true, popup
         end,
@@ -1079,6 +1079,90 @@ TestRunner:test("an upcoming entry: nothing on its card leads on; its full entry
     end)
     SDS.resolve, XrayPage.show, XrayCard.show = saved[1], saved[2], saved[3]
     ActionCache.saveXrayLadder(DOC, saved[4])
+    if not ok then error(err, 0) end
+end)
+
+-- (proposed with B1067, on the list the maintainer said "ok carry on" to on 2026-12-25)
+TestRunner:test("the popup's corner menu: how much this card shows, where that is a choice, and the picker its other doors open (B1106)", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local picker, saved = nil, BookSettings.showXrayMarkingPicker
+    BookSettings.showXrayMarkingPicker = function(opts) picker = opts end
+    local rungs = ActionCache.getXrayLadder(DOC)
+    local ok, err = pcall(touched, function()
+        cards("popup", function(style, now)
+            local plugin, ui = {}, {}
+            local function menu(name, more, position)
+                local opts = { style = style, features = {}, plugin = plugin, ui = ui, document_path = DOC }
+                for k, v in pairs(more or {}) do opts[k] = v end
+                XrayCard.show(assert(XrayCard.resolve(DOC, name, { position = position, include_ahead = position ~= nil })), opts)
+                local spec = now().spec
+                TestRunner:eq(tostring(spec.kind) .. " " .. tostring(spec.own_shape) .. " " .. tostring(spec.keep), "xray true nil")
+                local m, again = spec.menu(), function() end
+                local rows = m.settings(again)
+                if #rows == 0 then return m.title .. ": -" end
+                TestRunner:eq(#rows .. " " .. #rows[1], "1 1")
+                picker = nil
+                rows[1][1].callback()
+                assert(picker.plugin == plugin and picker.ui == ui and picker.document_path == DOC and picker.on_pick == again,
+                    "of the card's book, and a pick shows the card again")
+                return m.title .. ": " .. rows[1][1].text .. " (" .. picker.kind .. ")"
+            end
+            ferryTown()
+            TestRunner:eq(menu("Osric Fenn"), "Osric Fenn: Card Shows: First sentence ▾ (card_length)")
+            TestRunner:eq(menu("Osric Fenn", { card_length = "full" }), "Osric Fenn: Card Shows: Full entry ▾ (card_length)")
+            TestRunner:eq(menu("Osric Fenn", { plugin = false }), "Osric Fenn: -", "nothing to write a setting with")
+            -- a checkpoint past the reader's place: its cards have a setting of their own
+            assert(ActionCache.saveXrayLadder(DOC, { { progress_decimal = 0.7, timestamp = 1700000700,
+                result = assert(XrayParser.serialize({ characters = { person("Hester Lune", nil, "Walks the salt line.") } })) } }))
+            TestRunner:eq(menu("Hester Lune", nil, 0.5), "Hester Lune: Upcoming Entity Cards: Name only, tap to show ▾ (ahead_card)")
+            TestRunner:eq(menu("Hester Lune", { ahead_card = "entry" }, 0.5), "Hester Lune: Upcoming Entity Cards: First sentence ▾ (ahead_card)")
+            TestRunner:eq(menu("Hester Lune", nil, 0.1), "Hester Lune: -", "far ahead: the name alone, however the card is set")
+            put({ characters = { OLD, ELIAS } })
+            TestRunner:eq(menu("the Keeper"), "the Keeper: -", "several, each in short, whatever is set")
+        end)
+    end)
+    BookSettings.showXrayMarkingPicker = saved
+    ActionCache.saveXrayLadder(DOC, rungs)
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("shown again after a change there: a card opened by a name through that name, any other as the entry it was, on the way it was (B1106)", function()
+    local rungs, open = ActionCache.getXrayLadder(DOC), XrayCard.open
+    local let_go, renewed, opened = 0, 0, nil
+    XrayCard.open = function(hit, opts) opened = hit.name .. " " .. (opts.back and "after " .. opts.back.hit.name or opts.stage or "") end
+    local ok, err = pcall(touched, function()
+        cards("popup", function(style, now)
+            ferryTown()
+            local MinimalPopup = require("koassistant.ui.minimal_popup")
+            MinimalPopup.windowBehind = function() return {}, function() let_go = let_go + 1 end end
+            local function again()
+                opened, let_go = nil, 0
+                now().spec.again()
+                TestRunner:eq(let_go, 1, "the window behind the old card goes")
+                return tostring(opened) .. " / " .. renewed
+            end
+            XrayCard.show(assert(XrayCard.resolve(DOC, "Osric Fenn", { include_ahead = false })), { style = style, features = {},
+                again = function() renewed = renewed + 1 end })
+            TestRunner:eq(again(), "nil / 1", "looked up again")
+            -- Edric's card, by his name on Osric's
+            now().box.tap(1)
+            TestRunner:eq(again(), "Edric Fenn after Osric Fenn / 1", "nobody tapped his name in the book")
+            -- one that needs no lookup: a name in an entry's page
+            XrayCard.show(assert(XrayCard.resolve(DOC, "Hollis", { include_ahead = false })), { style = style, features = {} })
+            TestRunner:eq(again(), "Hollis  / 1")
+            -- an upcoming entry whose first sentence was asked for keeps it
+            assert(ActionCache.saveXrayLadder(DOC, { { progress_decimal = 0.7, timestamp = 1700000700,
+                result = assert(XrayParser.serialize({ characters = { person("Hester Lune", nil, "Walks the salt line.") } })) } }))
+            XrayCard.show(assert(XrayCard.resolve(DOC, "Hester Lune", { position = 0.5 })), { style = style, features = {},
+                ahead_card = "name", again = function() renewed = renewed + 1 end })
+            assert(not now().html:find("salt line", 1, true), now().html)
+            now().full()
+            assert(now().html:find("salt line", 1, true), now().html)
+            TestRunner:eq(again(), "Hester Lune sentence / 1")
+        end)
+    end)
+    XrayCard.open = open
+    ActionCache.saveXrayLadder(DOC, rungs)
     if not ok then error(err, 0) end
 end)
 

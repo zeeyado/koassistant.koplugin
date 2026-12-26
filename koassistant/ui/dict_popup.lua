@@ -797,7 +797,7 @@ local function rowButtons(state, popup)
     return defs
 end
 
--- The popup's own menu (a hold on the keep mark: MinimalPopup:openMenu, which
+-- The popup's own menu (behind its corner sign: MinimalPopup:openMenu, which
 -- adds the popup's shape and font size and the doors to the settings): what
 -- can be done once with the word, and the row of buttons switched on and off,
 -- with the way to its list while it is on. What the row and its More… hold is
@@ -876,9 +876,10 @@ local function followLink(state, result, link, box)
     return true
 end
 
--- The keep mark: the shown definition as the word's note, and back out
+-- The keep mark: the shown definition as the word's note, and back out. None
+-- (false) for a word with no place in the book, held in a window
 local function keepSpec(state)
-    if not state.selection then return nil end
+    if not state.selection then return false end
     return {
         kept = state.kept ~= nil,
         current = function() return state.kept end,
@@ -901,7 +902,6 @@ local function keepSpec(state)
                 set(false)
             end
         end,
-        menu = function(popup) return menuOf(state, popup) end,
     }
 end
 
@@ -986,6 +986,7 @@ function DictPopup.show(state)
         selection_data = not state.onward and state.selection or nil,
         marked = state.highlight ~= nil,
         keep = keepSpec(state),
+        menu = function(current) return menuOf(state, current) end,
         buttons = DictPopup.hasRow(features) and {
             name = "dictionary",
             defs = function(current) return rowButtons(state, current) end,

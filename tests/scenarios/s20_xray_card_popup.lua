@@ -41,6 +41,10 @@ window built for it and never shown draws the text and takes what is held).
  14. Larger type, in both styles: a card that would run past its room keeps
      the names of its connections alone, and then none of them; one whose own
      text is longer scrolls with all of it. The way back is in sight on each.
+ 15. The menu behind the sign in the popup's corner (B1106): how much the card
+     shows, changed there, shows the card again under the menu, also one a name
+     led to, which keeps its way back. A name that reaches under the sign is
+     followed from its own words; the sign itself is the sign's.
 
 Parts 7 to 10 and 12 hand the card an entry the fixture does not hold (the
 same call a tapped name ends in).
@@ -185,7 +189,8 @@ if S.check(p ~= nil, "a tap on the name opens the card as a popup") then
         S.check(small_dark and body_dark and small_dark > body_dark + 40,
             string.format("and grey (its darkest dot %d, the text's %d)", small_dark or -1, body_dark or -1))
     end
-    S.check(p.keep == nil and p.keep_mark == nil, "no keep mark: a card is no answer to keep")
+    S.check(p.keep == nil and p.keep_mark ~= nil and p.keep_mark[1].text == require("koassistant.ui.minimal_popup").SIGNS.more,
+        "no keep mark, a card is no answer to keep: its corner has the menu's sign")
     local f = p.frame.dimen
     S.check(f.y >= mark.y + mark.h or f.y + f.h <= mark.y,
         "the card stands beside the name, not over it (name at " .. mark.y .. ", card from " .. f.y .. " to " .. (f.y + f.h) .. ")")
@@ -762,6 +767,100 @@ do
         "in Plain Text they are words")
     S.shot("names_plain")
     away()
+
+    -- 15. The menu behind the sign in the corner
+    local T = require("ffi/util").template
+    local BookSettings = require("koassistant.books.book_settings")
+    set({ render_markdown = true })
+    local function onSign(p)
+        local f, z = p.frame.dimen, p.keep_place.sign
+        gesture("tap", f.x + z.x + math.floor(z.w / 2), f.y + z.y + math.floor(z.h / 2))
+        S.settle()
+        UIManager:forceRePaint()
+    end
+    local function shows(length) return T(tr("Card Shows: %1"), BookSettings.xrayCardLengthLabel(length)) .. " ▾" end
+    -- the row of the menu on top, then the other choice in the picker it opens
+    local function pick(from, to)
+        S.tap(shows(from))
+        S.check(S.top().title == tr("Card Shows"), "its picker (" .. tostring(S.top().title) .. ")")
+        S.tap({ BookSettings.xrayCardLengthLabel(to) .. "$" })
+        return S.top()
+    end
+    S.plugin:openXrayCard("Osric Fenn", { sboxes = { name_box }, document_path = file })
+    S.settle()
+    UIManager:forceRePaint()
+    local first = card()
+    if S.check(first ~= nil and first.keep_place ~= nil, "the card has a sign in its corner") then
+        S.shot("card_sign")
+        onSign(first)
+        local menu = S.top()
+        S.check(menu ~= first and menu.title == "Osric Fenn" and UIManager:isWidgetShown(first),
+            "a tap on it opens the menu, the card under it")
+        local rows = table.concat(S.texts(menu), " | ")
+        S.check(rows:find(shows("sentence"), 1, true) ~= nil and rows:find(tr("X-Ray Settings…"), 1, true) ~= nil
+            and rows:find(tr("Minimal Popup Settings…"), 1, true) == nil, "how much it shows, and the X-Ray's settings (" .. rows .. ")")
+        S.shot("card_menu")
+        menu = pick("sentence", "full")
+        S.check(S.find(shows("full")) == menu and not UIManager:isWidgetShown(first), "the menu says so, over the new card")
+        S.shot("card_menu_full")
+        gesture("tap", 5, 5)
+        S.settle()
+        UIManager:forceRePaint()
+        local second = card()
+        S.check(second ~= nil and said():find("He sold the mill.", 1, true) ~= nil,
+            "closed, the card is there, with the whole entry (" .. said() .. ")")
+        local f = second.frame.dimen
+        S.check(f.y >= name_box.y + name_box.h - 2 or f.y + f.h <= name_box.y + 2,
+            string.format("beside the name in the book (%d to %d)", f.y, f.y + f.h))
+        -- the card a name led to
+        follow("Mira Dunmere")
+        onSign(card())
+        S.check(S.top().title == "Mira Dunmere", "the menu of the card a name led to is that entry's")
+        pick("full", "sentence")
+        gesture("tap", 5, 5)
+        S.settle()
+        UIManager:forceRePaint()
+        S.check(said():find("Rows by night.", 1, true) ~= nil and names():find("^← Osric Fenn") ~= nil,
+            "and shown again it keeps its way back (" .. names() .. ")")
+    end
+    away()
+    S.closeAll()
+    -- a name under the sign: a size of the type that puts one there
+    local size, met = 16, nil
+    while size <= 34 and not met do
+        set({ minimal_popup_font_size = size })
+        for _idx, who in ipairs({ "Osric Fenn", "Mira Dunmere", "Edric Fenn", "Hollis" }) do
+            S.plugin:openXrayCard(who, { sboxes = { name_box }, document_path = file })
+            S.settle()
+            UIManager:forceRePaint()
+            local p = card()
+            local f, z, sign = p.frame.dimen, p.keep_place.zone, p.keep_place.sign
+            for _i, l in ipairs(S.nameLinks(cardBox())) do
+                -- (left of the sign, low on the word, inside what belongs to the sign)
+                local x, y = f.x + z.x + 2, math.floor(l.y + l.h) - 2
+                if x > l.x + 1 and x < l.x + l.w - 1 and x < f.x + sign.x and y > f.y + z.y and y < f.y + z.y + z.h then
+                    met = met or { who = who, name = l.text, x = x, y = y }
+                end
+            end
+            if met then break end
+            S.closeAll()
+        end
+        size = size + 1
+    end
+    if S.check(met ~= nil, "a name whose words reach into the sign's corner (type " .. size - 1 .. ", " .. tostring(met and met.name) .. ")") then
+        S.shot("corner_name")
+        local p = card()
+        gesture("tap", met.x, met.y)
+        S.settle()
+        UIManager:forceRePaint()
+        S.check(card() ~= p and names():find("^← " .. met.who) ~= nil, "a finger on its words opens its card (" .. names() .. ")")
+        follow("← " .. met.who)
+        onSign(card())
+        S.check(S.top().title == met.who, "one on the sign the menu")
+    end
+    away()
+    S.closeAll()
+    set({ minimal_popup_font_size = false })
 end
 
 dict.onLookupWord = own_lookup

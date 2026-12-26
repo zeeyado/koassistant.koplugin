@@ -99,7 +99,12 @@ menu, and a row that does something with the note closes the popup too. Such
 a popup may be taller (NOTE_CAP): it is read for itself, a new answer against
 its page.
 
-One menu for every popup with a sign (openMenu, B1067): it hangs from the
+A popup with nothing to keep has that sign too (`menu` alone, B1106): an
+answer about text selected in a window or about a picked part of a page, a
+dictionary's entry for a word held in a window, an X-Ray card. A tap on the
+sign opens the menu, a tap elsewhere inside what it always opens.
+
+One menu for every popup (`menu`, openMenu, B1067): it hangs from the
 popup's corner that holds the sign (menuAnchor), outside the frame where the
 screen has room for it, so the answer stays whole. First what is done once
 with what the popup shows, then the popup's switches, which take effect at
@@ -169,8 +174,10 @@ local MinimalPopup = InputContainer:extend{
     on_close = nil,         -- dismissed without expanding
     on_gone = nil,          -- function(popup), on the next tick after ANY close but a reopen (a close by other code included)
     on_select = nil,        -- function(text, hold_duration, clear_highlight, boxes): a word or a passage held in the text
-    keep = nil,             -- { kept, toggle = function(set, popup), menu = function(popup) }: the mark that keeps the answer (openMenu: what menu returns)
+    keep = nil,             -- { kept, toggle = function(set, popup) }: the mark that keeps the answer
     more = nil,             -- { rows = { { text, callback } | { separator = true }, ... }, title }: a kept note's own menu (openMenu)
+    menu = nil,             -- function(popup) -> the menu behind the corner sign (openMenu says its shape); without `keep` the sign is its own
+    own_shape = nil,        -- true: the caller's `style`, whatever the reader's setting for answers is (an X-Ray card)
     cap_share = nil,        -- how tall the text may be, of the screen's height (CAP when nil)
     beside = nil,           -- true: never over the selection while there is room beside it (capBeside)
     viewer = nil,           -- the chat window the answer is drawn by (its settings: the popup's own font size)
@@ -554,7 +561,7 @@ function MinimalPopup.listPlace(place, frame_w, frame_h, s, mirrored)
 end
 
 -- The corner's sign: a plus until the answer is kept, a tick once it is (the
--- tick of KOReader's own menus), three bars for a kept note's menu. Signs of
+-- tick of KOReader's own menus), three bars where it is the menu's. Signs of
 -- the interface font and its fallbacks: only their strokes are drawn, over
 -- whatever the frame shows there
 local function cornerSign(which, side)
@@ -743,10 +750,13 @@ end
 --- that hugs its text keeps no more blank beside it than on its other side:
 --- the content widget's room for a scroll bar it does not show stands in for
 --- the frame's padding there (`hug_side`, the frame's padding on that side).
+--- But a corner sign that fills its box (the menu's three bars; a plus has one
+--- thin stroke beside the text) stands clear of the text's last letter.
 -- @param build function(w, h, dialog): the content widget
 -- @param text_w the text area's width now
 -- @param s { least = the narrowest the frame may be, gain = the least narrowing worth a new layout,
---            inset = the frame's padding, border = its border }
+--            inset = the frame's padding, border = its border, clear = what such a sign takes beside
+--            the text (optional) }
 function MinimalPopup:hugText(build, text_w, s)
     local w = self.scroll_w
     if not w or self:hasOverflow() then return end
@@ -759,7 +769,7 @@ function MinimalPopup:hugText(build, text_w, s)
     if type(inner_w) ~= "number" then return end
     -- beside its text the content widget keeps its scroll bar's room
     local reserve = text_w - inner_w
-    local side = math.max(0, s.inset - reserve)
+    local side = math.max(0, math.max(s.inset, s.clear or 0) - reserve)
     local least = s.least - 2 * s.border - s.inset - side - reserve
     local need = MinimalPopup.snugWidth(lineSpans(w), inner_w, least, s.gain)
     if not need then return end
@@ -816,10 +826,10 @@ function MinimalPopup:init()
     -- popup, and the border is around both
     local row = self.buttons and self:buttonRow(g.text_w + 2 * inset) or nil
     local border = row and 0 or g.border
-    -- The corner sign's sizes: the keep mark when the answer can be kept, a
-    -- kept note's menu sign
+    -- The corner sign's sizes: the keep mark when the answer can be kept,
+    -- else the menu's
     local sign
-    if self.keep or self.more then
+    if self.keep or self.more or self.menu then
         sign = {
             side = Screen:scaleBySize(MinimalPopup.KEEP_SIDE), gap = Screen:scaleBySize(1),
             border = border, margin = Screen:scaleBySize(MinimalPopup.KEEP_MARGIN),
@@ -937,7 +947,8 @@ function MinimalPopup:init()
     -- under the finger (B921). A row of buttons needs the width
     if not g.panel and not turning and not row then
         self:hugText(build, g.text_w, { least = MinimalPopup.LEAST_FINGERS * finger, gain = finger,
-            inset = inset, border = g.border })
+            inset = inset, border = g.border,
+            clear = sign and not self.keep and sign.side + Size.padding.small or nil })
     end
     -- A tap inside opens the full window, so the content widget's own tap (a
     -- scroll step by the half of the screen it lands in) stands down. On the
@@ -1047,7 +1058,7 @@ function MinimalPopup:init()
         local place = MinimalPopup.keepPlace(size.w, size.h, sign, BD.mirroredUILayout() == true)
         self.keep_place = place
         self.kept = self.keep ~= nil and self.keep.kept == true
-        self.keep_mark = cornerSign(self.more and "more" or (self.kept and "tick" or "plus"), place.sign.w)
+        self.keep_mark = cornerSign(not self.keep and "more" or (self.kept and "tick" or "plus"), place.sign.w)
         self.keep_holder = WidgetContainer:new{
             dimen = Geom:new{ w = place.sign.w, h = place.sign.h },
             self.keep_mark,
@@ -1059,6 +1070,7 @@ function MinimalPopup:init()
             self.frame,
             self.keep_holder,
         }
+        self:signBeforeLinks()
     end
     -- The popup as it stands on the screen: the frame, or the frame and the
     -- buttons under it in one border
@@ -1116,7 +1128,7 @@ function MinimalPopup:init()
             -- are up and down)
             self.ges_events.Swipe = { GestureRange:new{ ges = "swipe", range = whole } }
         end
-        if self.on_select or self.keep or self.more or self.movable then
+        if self.on_select or sign or self.movable then
             -- A hold is this popup's to hand out (onPopupHold): the corner
             -- sign's when it starts on the sign, the box's where it lands on
             -- no text, else the text's (the content widget selects, the chat
@@ -1218,6 +1230,26 @@ function MinimalPopup:onKeepMark(pos)
     return pos.x >= z.x and pos.x <= z.x + z.w and pos.y >= z.y and pos.y <= z.y + z.h
 end
 
+--- The text takes a tap before the popup does, and a link in it takes one
+--- from a finger's margin around its words (NameLinks:dress; a card of
+--- several entries is one link from edge to edge): in the corner a link has
+--- what touches its own words, the sign the rest, and on the sign itself
+--- everything
+function MinimalPopup:signBeforeLinks()
+    local box = self.scroll_w.htmlbox_widget
+    local linkAt = box and box.getLinkByPosition
+    if not linkAt then return end
+    box.getLinkByPosition = function(w, pos)
+        local link = linkAt(w, pos)
+        local at = link and w.dimen and w.dimen.x and { x = w.dimen.x + pos.x, y = w.dimen.y + pos.y }
+        if not at or not self:onKeepMark(at) then return link end
+        local z = onScreen(self.frame, self.keep_place.sign)
+        if at.x >= z.x and at.x <= z.x + z.w and at.y >= z.y and at.y <= z.y + z.h then return nil end
+        if pos.x < link.x0 or pos.x > link.x1 or pos.y < link.y0 or pos.y > link.y1 then return nil end
+        return link
+    end
+end
+
 --- Where the popup's menu opens, pure: the rectangle to hand KOReader as a
 --- window's anchor (MovableContainer puts a window's near edge on its anchor's,
 --- under the anchor where there is room, else over it). The menu hangs from
@@ -1243,16 +1275,14 @@ function MinimalPopup.menuAnchor(popup, menu_w, mirrored, screen_w, side)
     }
 end
 
---- KOReader's anchor for a window that belongs to the mark (the popup's menu)
+--- KOReader's anchor for a window that belongs to the sign (the popup's menu)
 --- or to the foot line (the list of the answers): a function, called with that
 --- window once its size is known (the chat window's picker hands it over). A
 --- new rectangle at every call (MovableContainer writes on the one it is
---- given); `true` = under the anchor where there is room. A popup with no
---- mark stands its foot line in for it.
+--- given); `true` = under the anchor where there is room.
 function MinimalPopup:keepAnchor()
     return function(dialog)
-        local sign = onScreen(self.frame, self.keep_place and self.keep_place.sign
-            or self.turn_place and self.turn_place.row)
+        local sign = onScreen(self.frame, self.keep_place and self.keep_place.sign)
         if not sign then return nil end
         local popup = self:region()
         local size = dialog and dialog.movable and dialog.movable.dimen
@@ -1287,7 +1317,7 @@ function MinimalPopup:setHighlighted(yes)
 end
 
 --- The popup's own menu, one for every popup with a sign in its corner (B1067):
---- a hold on the keep mark, a tap on a kept note's sign. It hangs from that
+--- a hold on the keep mark, a tap on the menu's sign. It hangs from that
 --- corner, as wide as the widest box, the popup left standing, in three parts
 --- with a double line between them:
 --- - what is done once with what the popup shows, its caller's (`rows`): a tap
@@ -1300,16 +1330,16 @@ end
 --- - the doors to settings (settingsRows).
 --- Two buttons to a row where the words have room. A held switch says what its
 --- Settings row's help says.
---- The menu is its caller's table: `more`, or what keep.menu(popup) returns:
+--- The menu is its caller's table: `more`, or what `menu(popup)` returns:
 --- { title = what the popup shows, in a few words,
 ---   rows = { { text, callback, keep = the popup stays under what a kept
 ---     note's row opens }, { separator = true }, ... },
 ---   settings = function(again, redraw, close) -> rows of ButtonTable entries:
 ---     again() after a change of what the popup shows, redraw() after one of
 ---     the menu's words alone, close() for a button that leads elsewhere }
--- @return table|nil the menu, shown
+-- @return table|nil the menu, shown; nil with nothing to put in it
 function MinimalPopup:openMenu()
-    local menu = self.more or self.keep and self.keep.menu and self.keep.menu(self)
+    local menu = self.more or self.menu and self.menu(self)
     if not menu then return nil end
     local ButtonDialog = require("ui/widget/buttondialog")
     local QuickPanel = require("koassistant.ui.quick_panel")
@@ -1358,7 +1388,7 @@ function MinimalPopup:openMenu()
     local plugin = self.viewer and self.viewer._plugin
     if plugin and plugin.settings and self.again then
         local switches = {}
-        local shape = QuickPanel.entry(plugin, "minimal_popup_style")
+        local shape = not self.own_shape and QuickPanel.entry(plugin, "minimal_popup_style")
         if shape then switches[#switches + 1] = QuickPanel.buttons(plugin, shape, again) end
         local font = self:fontRow(again)
         if font then switches[#switches + 1] = { font } end
@@ -1375,6 +1405,7 @@ function MinimalPopup:openMenu()
         end }
     end
     part(QuickPanel.twoToARow(doors, fits))
+    if #buttons == 0 then return nil end
     for _idx, row in ipairs(buttons) do
         for _j, button in ipairs(row) do
             button.font_size, button.font_bold = MinimalPopup.MENU_FONT, false
@@ -1462,8 +1493,12 @@ function MinimalPopup:onListPlace(pos)
 end
 
 function MinimalPopup:onTap(_arg, ges)
-    if self.keep and self:onKeepMark(ges.pos) then
-        self.keep.toggle(function(kept) self:setKept(kept) end, self)
+    if self:onKeepMark(ges.pos) then
+        if self.keep then
+            self.keep.toggle(function(kept) self:setKept(kept) end, self)
+        else
+            self:openMenu()
+        end
         return true
     end
     local step = self:onTurnArrow(ges.pos)
@@ -1472,13 +1507,10 @@ function MinimalPopup:onTap(_arg, ges)
         self.turn.list(self)
         return true
     end
-    if self.more and (self:onKeepMark(ges.pos)
-            or (self.frame.dimen and ges.pos:intersectWith(self.frame.dimen))) then
+    if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
+        if not self.more then return self:expand() end
         self:openMenu()
         return true
-    end
-    if self.frame.dimen and ges.pos:intersectWith(self.frame.dimen) then
-        return self:expand()
     end
     -- (between two buttons: neither the text nor beside the popup)
     if self.outer.dimen and ges.pos:intersectWith(self.outer.dimen) then return true end
@@ -1530,8 +1562,8 @@ function MinimalPopup:onSwipe(_arg, ges)
     return false
 end
 
--- A hold, handed out. On the keep mark it is the mark's: its choices open at
--- once, while the finger still rests there (the window they open in gets the
+-- A hold, handed out. On the corner's sign it is the sign's: the menu opens at
+-- once, while the finger still rests there (the window it opens in gets the
 -- release). Anywhere else it is the text's, under the names the content
 -- widget knows (it comes first, then the handlers below)
 local function toText(self, name, arg, ges)
@@ -1607,7 +1639,7 @@ function MinimalPopup:onBoxLifted()
 end
 
 function MinimalPopup:onPopupHold(arg, ges)
-    self.keep_held = (self.keep ~= nil or self.more ~= nil) and self:onKeepMark(ges.pos)
+    self.keep_held = self:onKeepMark(ges.pos)
     if self.keep_held then
         self:openMenu()
         return true
@@ -1773,8 +1805,10 @@ function MinimalPopup:refresh()
         return nil
     end
     -- (the next popup takes this one's shape)
-    local style = MinimalPopup.liveFeatures(self.viewer).minimal_popup_style
-    self.style = MinimalPopup.STYLES[style] and style or "box"
+    if not self.own_shape then
+        local style = MinimalPopup.liveFeatures(self.viewer).minimal_popup_style
+        self.style = MinimalPopup.STYLES[style] and style or "box"
+    end
     local shown, popup = self:reopen()
     return shown and popup or nil
 end
@@ -1866,9 +1900,10 @@ end
 --- The doors to settings, last in every menu that hangs from the popup's
 --- corner (B983): first the settings of what the popup shows (a dictionary's
 --- entry or an answer of the dictionary family, a translation; none for any
---- other answer), then the popup's own. What it shows is said by the window
+--- other answer), then the popup's own. An X-Ray card has the X-Ray's alone:
+--- the popup's are about answers. What it shows is said by the window
 --- behind it (ChatGPTViewer:noteKind, from the view the action uses), or by an
---- opener whose window does not know (`kind`: a kept note's).
+--- opener whose window does not know (`kind`: a kept note's, "xray").
 -- @return table rows { { text, callback } }, empty where settingsRow gives none
 function MinimalPopup:settingsRows()
     local kind = self.kind
@@ -1878,6 +1913,8 @@ function MinimalPopup:settingsRows()
         rows[#rows + 1] = self:settingsRow(_("Dictionary Settings…"), "dictionary_settings")
     elseif kind == "translate" then
         rows[#rows + 1] = self:settingsRow(_("Translate Settings…"), "translate_settings")
+    elseif kind == "xray" then
+        return { self:settingsRow(_("X-Ray Settings…"), "xray_settings_menu") }
     end
     rows[#rows + 1] = self:settingsRow()
     return rows
@@ -1894,8 +1931,9 @@ end
 function MinimalPopup:openSettings(screen_id)
     local plugin = self.viewer and self.viewer._plugin
     if not (plugin and plugin.showFeaturePanel) then return false end
-    local popup = self
+    local popup, configuration = self, self.viewer.configuration
     return plugin:showFeaturePanel(screen_id or "minimal_popup_settings", {
+        file = configuration and configuration.document_path,
         on_close = function() popup:refresh() end,
         on_settings = function() popup:onClose() end,
     }) ~= nil
@@ -1914,7 +1952,8 @@ end
 --               itself, for a caller that has no history (showForNote), whose
 --               are also more = a kept note's menu { rows, title }, kind =
 --               what the answer is (settingsRows; the window's to say when
---               nil) and cap_share = how tall the text may be; html = the text as
+--               nil) and cap_share = how tall the text may be; own_shape =
+--               `style` is the caller's own, no setting's; html = the text as
 --               paragraphs of the caller's own making, for that window's
 --               Markdown view (ChatGPTViewer:answerWidget; the X-Ray card),
 --               dress = function(box): adds what is the caller's own to the
@@ -1926,10 +1965,12 @@ end
 --        in it goes to that window's own handler (handleTextSelection).
 --        A viewer whose answer can be kept as a note (canKeepNote) gives the
 --        popup its keep mark: a tap is that window's Save to Note or takes
---        the answer back out, a hold its choices. kept: what an automatic
+--        the answer back out, a hold opens the menu. kept: what an automatic
 --        save returned (the answer arrives kept). auto: the caller's switch
---        for saving this action's answers automatically, a row under the
---        hold's choices: { text = function() label, flip = function() -> on }.
+--        for saving this action's answers automatically, a row of that
+--        menu: { text = function() label, flip = function() -> on }.
+--        menu: the caller's own menu behind the corner sign, function(popup)
+--        (openMenu), in place of an answer's.
 --        off: function() -> boolean, asked when the popup's settings panel
 --        closes (openSettings): true = the settings no longer put this in the
 --        popup, and it goes to the window a tap inside opens.
@@ -1943,8 +1984,8 @@ end
 --        paragraph), features = the request's (strip_markdown_in_text_mode),
 --        is_dictionary = dict-family launch (gates the IPA bidi reorder).
 --        A definition of KOReader's dictionary (B832, dict_popup.lua): keep =
---        the caller's own mark (in place of the viewer's Save to Note; its
---        menu is handed the popup too), turn = several answers to turn
+--        the caller's own mark (in place of the viewer's Save to Note; false
+--        = the word has no place to keep it at), turn = several answers to turn
 --        through (go shows one by its number, from its end where at_end is
 --        true: toEnd; list opens the list of them, from the caption), caption
 --        = a short grey line beside their count (the
@@ -1992,6 +2033,7 @@ function MinimalPopup.showForResponse(opts)
         on_gone = opts.on_gone,
         more = opts.more,
         kind = opts.kind,
+        own_shape = opts.own_shape,
         off = opts.off,
         cap_share = opts.cap_share,
         -- A popup that scrolls stands beside its selection (B809). Under
@@ -2042,14 +2084,14 @@ function MinimalPopup.showForResponse(opts)
                     { clear_highlight = clear_highlight, boxes = boxes, widget = widget })
             end
         end
-        if opts.keep then
+        -- `kept` = the save this answer is kept by, while it is
+        local kept, save = opts.kept, nil
+        if opts.keep ~= nil then
             -- a caller's own mark (a definition of KOReader's dictionary, B832)
-            spec.keep = opts.keep
+            spec.keep = opts.keep or nil
         elseif viewer.canKeepNote and viewer:canKeepNote() then
-            -- that window's Save to Note, on the popup's mark. `kept` = the
-            -- save this answer is kept by, while it is
-            local kept = opts.kept
-            local function save(set, pick, popup)
+            -- that window's Save to Note, on the popup's mark
+            save = function(set, pick, popup)
                 viewer:saveToNote(pick, {
                     popup = true,
                     before_edit = popup and function() popup:onClose() end,
@@ -2068,40 +2110,47 @@ function MinimalPopup.showForResponse(opts)
                     if viewer:dropNote(kept) then kept = nil end
                     set(kept ~= nil)
                 end,
-                menu = function(popup)
-                    local function set(now) popup:setKept(now) end
+            }
+        end
+        if opts.menu then
+            spec.menu = opts.menu
+        elseif not opts.more then
+            -- an answer's menu, kept as a note or about text no note can
+            -- stand at (selected in a window, picked as a picture: B1106)
+            spec.menu = function(popup)
+                local rows = {}
+                local function set(now) popup:setKept(now) end
+                if save then
                     -- what the note holds this time: the list a hold on that
                     -- window's Save to Note opens; KOReader's note editor first
-                    local rows = {
-                        { text = _("Save to Note…"), callback = function() save(set, true, popup) end },
-                        { text = _("Edit before saving…"), callback = function() save(set, "edit", popup) end },
-                    }
-                    -- KOReader's own dictionary for the word this answer is
-                    -- about (the popup stays under KOReader's window), and the
-                    -- word into its Vocabulary builder, for a dictionary
-                    -- answer about a word (B827)
-                    rows[#rows + 1] = viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(
-                        viewer:aboutWord(),
-                        viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
-                    rows[#rows + 1] = viewer.vocabularyRow and viewer:vocabularyRow()
-                    -- a machine translation again by the AI model (the popup
-                    -- closes, the new answer takes its place)
-                    rows[#rows + 1] = viewer.translateAgainRow
-                        and viewer:translateAgainRow(function() popup:onClose() end)
-                    return {
-                        title = opts.history and opts.history.prompt_action,
-                        rows = rows,
-                        -- this action's answers saved by themselves from now
-                        -- on, this one too
-                        settings = opts.auto and function(_again, redraw)
-                            return { { { text = opts.auto.text(), callback = function()
-                                if opts.auto.flip() and not kept then save(set, false, popup) end
-                                redraw()
-                            end } } }
-                        end or nil,
-                    }
-                end,
-            }
+                    rows[1] = { text = _("Save to Note…"), callback = function() save(set, true, popup) end }
+                    rows[2] = { text = _("Edit before saving…"), callback = function() save(set, "edit", popup) end }
+                end
+                -- KOReader's own dictionary for the word this answer is
+                -- about (the popup stays under KOReader's window), and the
+                -- word into its Vocabulary builder, for a dictionary
+                -- answer about a word (B827)
+                rows[#rows + 1] = viewer.nativeDictionaryRow and viewer.nativeDictionaryRow(
+                    viewer:aboutWord(),
+                    viewer.configuration and viewer.configuration.features, opts.ui, opts.selection_data)
+                rows[#rows + 1] = viewer.vocabularyRow and viewer:vocabularyRow()
+                -- a machine translation again by the AI model (the popup
+                -- closes, the new answer takes its place)
+                rows[#rows + 1] = viewer.translateAgainRow
+                    and viewer:translateAgainRow(function() popup:onClose() end)
+                return {
+                    title = opts.history and opts.history.prompt_action,
+                    rows = rows,
+                    -- this action's answers saved by themselves from now
+                    -- on, this one too
+                    settings = save and opts.auto and function(_again, redraw)
+                        return { { { text = opts.auto.text(), callback = function()
+                            if opts.auto.flip() and not kept then save(set, false, popup) end
+                            redraw()
+                        end } } }
+                    end or nil,
+                }
+            end
         end
     else
         local para_direction_rtl = nil

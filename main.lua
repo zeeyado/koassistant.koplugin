@@ -23224,6 +23224,8 @@ function AskGPT:openXrayCard(query, opts)
     { include_ahead = self:_xrayAheadEnabled(file),
       position = self:_xrayReaderPosition(file), ui = self.ui })
   if not ok or not hit then
+    -- (shown again after a change in the card's menu: the name is nobody's now)
+    if opts and opts.shown_again then return end
     -- The exact gate said yes but the resolver disagreed (disk moved,
     -- parse hiccup): the old path handles it — incl. its no-result flows
     return self:_openXrayEntityDirect(query, opts)
@@ -23302,7 +23304,12 @@ function AskGPT:openXrayCard(query, opts)
   -- The card in the reader's style for this book, the popup at the tapped
   -- word when the landing carried geometry; or the full entry at once, an
   -- upcoming one's behind its question too
-  XrayCard.open(hit, {
+  return XrayCard.open(hit, {
+    again = function()
+      local same = { shown_again = true }
+      for k, v in pairs(opts or {}) do same[k] = v end
+      return self_ref:openXrayCard(query, same)
+    end,
     ui = self.ui,
     sboxes = opts and opts.sboxes or nil,
     page = opts and opts.page or nil,

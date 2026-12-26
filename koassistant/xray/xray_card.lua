@@ -1227,6 +1227,28 @@ local function fitted(opts, build)
     return none
 end
 
+-- The menu behind the popup's corner sign (MinimalPopup:openMenu, which adds
+-- the popup's font size and the door to the X-Ray's settings): how much of an
+-- entry the card shows, for this book or for all, with the picker its other
+-- doors open. No row where the card is the same either way: several entries,
+-- each in short, and the name alone of one that is far ahead.
+local function cardMenu(hit, opts, c)
+    return { title = c.name, settings = function(again)
+        if c.parts or hit.far or not opts.plugin then return {} end
+        local BookSettings = require("koassistant.books.book_settings")
+        local ahead = hit.source == "ahead"
+        return { { {
+            text = (ahead and T(_("Upcoming Entity Cards: %1"), BookSettings.xrayAheadCardLabel(opts.ahead_card))
+                or T(_("Card Shows: %1"), BookSettings.xrayCardLengthLabel(opts.card_length))) .. " ▾",
+            callback = function()
+                BookSettings.showXrayMarkingPicker({ plugin = opts.plugin, ui = opts.ui,
+                    document_path = opts.document_path, kind = ahead and "ahead_card" or "card_length",
+                    on_pick = again })
+            end,
+        } } }
+    end }
+end
+
 --- Floating-popup style: the plugin's MinimalPopup, anchored at the tapped
 --- word when opts carries its rectangles (centered fallback). Tap
 --- inside = full entry (the popup's native expand idiom); outside = dismiss.
@@ -1284,6 +1306,18 @@ local function popupCard(hit, opts, fit)
         -- (closed by other code)
         on_gone = release,
         unshown = true,
+        kind = "xray",
+        -- (always the box: the panel at the screen's foot is the other style)
+        own_shape = true,
+        menu = function() return cardMenu(hit, opts, c) end,
+        -- the card once more after a change in its menu: its name looked up
+        -- again where that is what opened it (the book's X-Ray may show
+        -- another version by then), else this entry's
+        again = function()
+            release()
+            if opts.again and not (opts.back or opts.stage) then return opts.again() end
+            return XrayCard.open(hit, opts)
+        end,
     })
     if not shown then return release() end
     return { c = c, over = popup:hasOverflow(), widget = popup, free = function()
@@ -1294,7 +1328,9 @@ end
 
 local function showPopupCard(hit, opts)
     local card = fitted(opts, function(fit) return popupCard(hit, opts, fit) end)
-    if card then UIManager:show(card.widget) end
+    if not card then return false end
+    UIManager:show(card.widget)
+    return true, card.widget
 end
 
 --- KOReader's FootnoteWidget builds its page without a resource folder, and
@@ -1509,6 +1545,8 @@ end
 --- stage (internal: the staged card's current stage), back (internal: { hit,
 --- back } = the card whose name led to this one) } — on_full opens the full
 --- entry (router-owned), of whichever entry's card the reader has come to.
+--- again() (optional) opens the card from the tapped name once more.
+--- @return boolean|nil, table|nil the popup style: whether it is shown, and it
 function XrayCard.show(hit, opts)
     opts = opts or {}
     if opts.style == "popup" then

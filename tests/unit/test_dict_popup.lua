@@ -561,7 +561,7 @@ TestRunner:test("a popup closed by other code: its lookup leaves the open popups
     -- a word held later is no onward lookup of the gone popup's word
     dict.highlight = nil
     DictPopup.take(plugin, dict, window, "plant", results(1), BOXES, nil, function() end)
-    TestRunner:assertEqual(asked[3].keep, nil, "no passage of the gone popup's to keep it on")
+    TestRunner:assertEqual(asked[3].keep, false, "no passage of the gone popup's to keep it on")
     -- a tap outside, then the tick after: nothing twice
     asked[3]._popup:onClose()
     asked[3].on_gone(asked[3]._popup)
@@ -656,7 +656,10 @@ TestRunner:test("a word looked up from a window: the place handed along, this wo
     TestRunner:assertTrue(DictPopup.take(plugin, dict, window, "sowed", results(1), nil, nil, close))
     TestRunner:assertEqual(asked[1].word_boxes, BOXES)
     TestRunner:assertEqual(dict._koassistant_lookup_spot, nil, "taken")
-    TestRunner:assertEqual(asked[1].keep, nil, "no passage to keep it on: no mark")
+    TestRunner:assertEqual(asked[1].keep, false, "no passage to keep it on: no mark")
+    -- its corner has the menu's sign, and the menu is the one a word of the page has (B1106)
+    TestRunner:assertEqual(menuTexts(asked[1].menu(asked[1]._popup)),
+        "Open KOReader's dictionary | Add to vocabulary builder | Quick Define")
     asked[1]._popup:onClose()
     dict._koassistant_lookup_spot = { boxes = BOXES, word = "lantern", at = os.time() }
     TestRunner:assertFalse(DictPopup.take(plugin, dict, window, "sowed", results(1), nil, nil, close),
@@ -687,7 +690,7 @@ TestRunner:test("the menu behind the +: KOReader's dictionary, the Vocabulary bu
     UIManager.close = function() end
     o._popup.list_place = {}  -- (the dictionary's name is there to tap: no row for the list)
     local ok, err = pcall(function()
-        local menu = o.keep.menu(o._popup)
+        local menu = o.menu(o._popup)
         TestRunner:assertEqual(menu.title, "First Dictionary", "titled by the dictionary shown")
         TestRunner:assertEqual(menuTexts(menu), "Open KOReader's dictionary | Add to vocabulary builder | Quick Define")
         -- the Bypass Action runs on the word, then the popup goes
@@ -804,20 +807,20 @@ TestRunner:test("the menu's rows for another word and, where no name is shown to
     DictPopup.take(plugin, dict, window, "sowed", results(3), BOXES, nil, close)
     recorded(function(rec)
         local o = asked[1]
-        TestRunner:assertEqual(menuTexts(o.keep.menu(o._popup)),
+        TestRunner:assertEqual(menuTexts(o.menu(o._popup)),
             "Open KOReader's dictionary | Look up another word… | Show all 3 entries… | Add to vocabulary builder | Quick Define")
-        tapRow(o.keep.menu(o._popup), "Show all 3 entries…")
+        tapRow(o.menu(o._popup), "Show all 3 entries…")
         TestRunner:assertEqual(#rec.shown[1].buttons, 3, "the same list")
         -- the name is there: its tap opens the list
         o._popup.list_place = { x = 0 }
-        TestRunner:assertTrue(menuTexts(o.keep.menu(o._popup)):find("Show all", 1, true) == nil)
+        TestRunner:assertTrue(menuTexts(o.menu(o._popup)):find("Show all", 1, true) == nil)
     end)
     -- one entry: no list
     useStandIns()
     plugin, dict, window, close = reader(ON)
     dict.onShowDictionaryLookup = function() end
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
-    TestRunner:assertEqual(menuTexts(asked[1].keep.menu(asked[1]._popup)),
+    TestRunner:assertEqual(menuTexts(asked[1].menu(asked[1]._popup)),
         "Open KOReader's dictionary | Look up another word… | Add to vocabulary builder | Quick Define")
 end)
 
@@ -849,7 +852,7 @@ TestRunner:test("another word: KOReader's own box with this word in it, the answ
         withBox(dict, newer, lookups)
         DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close)
         recorded(function(rec)
-            tapRow(asked[1].keep.menu(asked[1]._popup), "Look up another word…")
+            tapRow(asked[1].menu(asked[1]._popup), "Look up another word…")
             local box = dict.dictionary_lookup_dialog
             TestRunner:assertEqual(box.text, "sowed", "the word to change, on every release")
             TestRunner:assertEqual(rawget(dict, "onLookupWord"), nil, "nothing is stood in for while the box is open")
@@ -895,7 +898,7 @@ TestRunner:test("another word with one of the reader's presets, and a box that i
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
     recorded(function(rec)
         local function ask()
-            tapRow(asked[1].keep.menu(asked[1]._popup), "Look up another word…")
+            tapRow(asked[1].menu(asked[1]._popup), "Look up another word…")
             return dict.dictionary_lookup_dialog
         end
         -- a preset: KOReader hands on its selection of the first word and a callback that puts the
@@ -923,7 +926,7 @@ TestRunner:test("a lookup of a linked word has no sentence of the book's either,
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
     dict.highlight = nil
     DictPopup.take(plugin, dict, window, "lamp", results(1), BOXES, nil, function() end)
-    recorded(function() tapRow(asked[2].keep.menu(asked[2]._popup), "Quick Define") end)
+    recorded(function() tapRow(asked[2].menu(asked[2]._popup), "Quick Define") end)
     TestRunner:assertEqual(log.ran[1].word, "lamp")
     TestRunner:assertEqual(log.ran[1].non_reader, true, "the page's selection is the first word's: its sentence is not this word's")
     TestRunner:assertEqual(log.ran[1].book, nil, "the open book's")
@@ -1397,7 +1400,7 @@ TestRunner:test("the menu behind the + has the row of buttons as one switch, on 
         local o = asked[1]
         local again, closed = 0, 0
         local function switches(popup)
-            local rows = o.keep.menu(popup).settings(function() again = again + 1 end,
+            local rows = o.menu(popup).settings(function() again = again + 1 end,
                 function() error("a change of what the popup shows, not of the menu's words alone", 0) end,
                 function() closed = closed + 1 end)
             TestRunner:assertEqual(#rows, 1, "one row")
@@ -1407,7 +1410,7 @@ TestRunner:test("the menu behind the + has the row of buttons as one switch, on 
         end
         local row, words = switches(o._popup)
         TestRunner:assertEqual(words, "Buttons in the Popup: Off")
-        TestRunner:assertEqual(menuTexts(o.keep.menu(o._popup)),
+        TestRunner:assertEqual(menuTexts(o.menu(o._popup)),
             "Open KOReader's dictionary | Look up another word… | Add to vocabulary builder | Quick Define")
         row[1].callback()
         TestRunner:assertEqual(features.dict_popup_row, true, "the Settings row's own switch")
@@ -1418,7 +1421,7 @@ TestRunner:test("the menu behind the + has the row of buttons as one switch, on 
         o = asked[2]
         local _defs, _order, _shown, popup = rowOf(o)
         popup.list_place = {}
-        TestRunner:assertEqual(menuTexts(o.keep.menu(popup)), "")
+        TestRunner:assertEqual(menuTexts(o.menu(popup)), "")
         row, words = switches(popup)
         TestRunner:assertEqual(words, "Buttons in the Popup: On + Choose Buttons…")
         local WindowButtons = require("koassistant.ui.window_buttons")
@@ -1438,7 +1441,7 @@ TestRunner:test("the menu behind the + has the row of buttons as one switch, on 
         o = asked[1]
         _defs, _order, _shown, popup = rowOf(o)
         popup.list_place = nil
-        TestRunner:assertEqual(menuTexts(o.keep.menu(popup)), "Show all 3 entries…")
+        TestRunner:assertEqual(menuTexts(o.menu(popup)), "Show all 3 entries…")
     end)
 end)
 
