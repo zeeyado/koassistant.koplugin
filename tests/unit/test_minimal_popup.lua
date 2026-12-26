@@ -455,12 +455,11 @@ TestRunner:test("the response dialog hands the popup its chat window and the rea
     for style in pairs(MinimalPopup.STYLES) do
         TestRunner:assertTrue(row:find('value = "' .. style .. '"', 1, true) ~= nil, "the setting offers " .. style)
     end
-    -- the tile's hold menu is that Settings screen's own panel, the shape's
-    -- choices side by side there (koassistant/ui/quick_panel.lua)
+    -- the tile's long press has that Settings screen's own short panel, the
+    -- shape's choices side by side there (koassistant/ui/quick_panel.lua)
     TestRunner:assertTrue(row:find("quick = 1,", 1, true) ~= nil and row:find("quick_choices = true,", 1, true) ~= nil,
-        "and so does the tile's hold menu, from the same row")
-    local main = read("main.lua")
-    TestRunner:assertTrue(main:find('return self:showFeaturePanel("minimal_popup_settings", { on_close = on_close })', 1, true) ~= nil,
+        "and so does the tile's long press, from the same row")
+    TestRunner:assertTrue(read("koassistant/ui/panel_tiles.lua"):match('id = "minimal_popup",.-panel = "([%w_]+)"') == "minimal_popup_settings",
         "which is the screen's panel")
     -- asked when the popup's own settings panel closes: the rule the dispatch sent the answer here by
     TestRunner:assertTrue(call:find("off = function()", 1, true) ~= nil

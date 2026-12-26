@@ -406,6 +406,38 @@ TestRunner:test("a list opened from a row of the gear's menu hangs from the gear
     eq((v:_anchorToButton("export_chat")()), gear)
 end)
 
+-- ── the list popup itself ───────────────────────────────────────────────────
+TestRunner:test("a long list of boxes to tick stands two to a row, a mark on each, and stays open", function()
+    withRecorder(function(rec)
+        local plugin = pluginWith()
+        local ticked, closed = { [3] = true }, 0
+        local function items(n)
+            local out = {}
+            for i = 1, n do
+                out[i] = { text = "Action " .. i, checked_func = function() return ticked[i] == true end,
+                    callback = function() ticked[i] = not ticked[i] end }
+            end
+            return out
+        end
+        plugin:showQuickSettingsPopup("Actions", items(13), false, function() closed = closed + 1 end)
+        local rows = rec:top().buttons
+        eq(#rows, 9, "seven rows of two, a double line, Close")
+        eq(rows[1][1].text .. " | " .. rows[1][2].text, "○ Action 1 | ○ Action 2")
+        eq(rows[2][1].text, "● Action 3")
+        eq(#rows[7], 1, "the thirteenth alone")
+        eq(#rows[8], 0, "the double line")
+        eq(rows[9][1].text, "Close")
+        rows[1][2].callback()
+        eq(rec:top().buttons[1][2].text, "● Action 2", "a tap ticks it, and the list is still there")
+        eq(closed, 0)
+        rec:top().buttons[9][1].callback()
+        eq(closed, 1)
+        -- (a short one is one to a row, as before)
+        plugin:showQuickSettingsPopup("Actions", items(12), false)
+        eq(said(rec:top()):sub(1, 40), ("Action 1 | " .. TICK .. "Action 2 | " .. TICK .. "Action 3 | "):sub(1, 40))
+    end)
+end)
+
 -- ── what must agree with the schema ─────────────────────────────────────────
 TestRunner:test("each standing choice is a Settings row under its own key, with the default the windows use", function()
     local src = source("koassistant/ui/chatgptviewer.lua")

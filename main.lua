@@ -6898,32 +6898,22 @@ function AskGPT:_toggleActionList(key, action_id)
   self:updateConfigFromSettings()
 end
 
--- A feature's quick panel as a hold on its Quick Settings tile shows it
--- (B807: Translate, Dictionary, Minimal Popup), for every door to it (the
--- tile, a popup's own menu): the Settings screen's own rows on the quick
--- panel's engine, then the feature's own. The Minimal Popup's are the actions
--- that answer in the popup; with a book open the others' language group ends
--- with the book's own languages and translator.
--- The X-Ray's panel ("xray_settings_menu") is the one door to the X-Ray's
--- settings, from the X-Ray browser's menu and the X-Ray button's popup alike:
--- its own rows are _xrayPanelRows. Select from Page's opens with a hold on its
--- button in Quick Actions and in the highlight menu; with a book open whose pages
--- can be without text, it begins with the long press on that book's page.
--- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
---   on_settings = All Settings… was tapped, about = a line under its title,
---   file = the book the X-Ray's panel was opened for (default: the open book) }
-function AskGPT:showFeaturePanel(screen_id, opts)
-  opts = opts or {}
+-- A feature's own rows among its Settings screen's (QuickPanel.rows, `own`), for
+-- the window a long press on its tile opens and for showFeaturePanel alike: with a
+-- book open the languages' screens end their first group with that book's own
+-- languages; the X-Ray's has _xrayPanelRows; Select from Page's begins with the long
+-- press on a page of the open book.
+-- @param file string|nil the book the X-Ray's rows are about (default: the open one)
+-- @return function(redraw, close)|nil
+function AskGPT:featurePanelRows(screen_id, file)
   local self_ref = self
-  local rows
-  if screen_id == "minimal_popup_settings" then
-    rows = function(redraw) return self_ref:_minimalPopupActionRows(redraw) end
-  elseif screen_id == "xray_settings_menu" then
-    rows = function(redraw, close) return self_ref:_xrayPanelRows(opts.file, redraw, close) end
+  if screen_id == "xray_settings_menu" then
+    return function(redraw, close) return self_ref:_xrayPanelRows(file, redraw, close) end
   elseif screen_id == "select_from_page_settings" then
-    rows = function(redraw, close) return self_ref:_pagePickPanelRows(redraw, close) end
-  elseif self.ui and self.ui.document then
-    rows = function(redraw, close)
+    return function(redraw, close) return self_ref:_pagePickPanelRows(redraw, close) end
+  elseif (screen_id == "translate_settings" or screen_id == "dictionary_settings")
+      and self.ui and self.ui.document then
+    return function(redraw, close)
       return { { group = 1, { text = _("This Book's Languages…"), callback = function()
         close()
         require("koassistant.books.book_settings").showLanguageConfig({
@@ -6933,11 +6923,23 @@ function AskGPT:showFeaturePanel(screen_id, opts)
       end } } }
     end
   end
+end
+
+-- A feature's settings as a short panel (B807) from a door that is no tile: a small
+-- popup's own menu, the highlight menu's Select from Page, the X-Ray browser's menu
+-- and the X-Ray button's popup, which have no other door to the X-Ray's settings
+-- ("xray_settings_menu"). A tile's long press shows the same rows and the same
+-- sentence (koassistant/ui/panel_tiles.lua).
+-- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
+--   on_settings = All Settings… was tapped,
+--   file = the book the X-Ray's panel was opened for (default: the open book) }
+function AskGPT:showFeaturePanel(screen_id, opts)
+  opts = opts or {}
   return require("koassistant.ui.quick_panel").show(self, screen_id, {
     on_close = opts.on_close,
     on_settings = opts.on_settings,
-    about = opts.about,
-    rows = rows,
+    about = require("koassistant.ui.panel_tiles").aboutScreen(screen_id),
+    rows = self:featurePanelRows(screen_id, opts.file),
   })
 end
 
@@ -7058,39 +7060,6 @@ function AskGPT:_xrayPanelRows(file, redraw, close)
     end,
   } }
   return rows
-end
-
--- The Minimal Popup's panel, under its Settings rows (the view as one row of
--- choices, the shape as a second, the popup's font size) and a double line:
--- the actions that answer in the popup as tap-to-toggle tiles, two to a row
--- (maintainer design 2026-08-17). Registered actions, the same eligibility as
--- the Settings screen's picker.
-function AskGPT:_minimalPopupActionRows(redraw)
-  local self_ref = self
-  local function dot(active) return active and "\u{25CF} " or "\u{25CB} " end
-  local rows, row = {}, {}
-  for _idx, entry in ipairs(self:_tickableActions("minimal_popup_actions")) do
-    local action_id = entry.action.id
-    table.insert(row, {
-      text = dot(self:_actionListSet(entry.key)[action_id] == true) .. (entry.action.text or action_id),
-      callback = function()
-        self_ref:_toggleActionList(entry.key, action_id)
-        redraw()
-      end,
-    })
-    if #row == 2 then
-      table.insert(rows, row)
-      row = {}
-    end
-  end
-  if #row > 0 then table.insert(rows, row) end
-  return rows
-end
-
--- A hold on the Minimal Popup tile of Quick Settings: its panel. Close and a
--- tap outside both return to the caller via on_close.
-function AskGPT:showMinimalPopupQuickSettings(on_close)
-  return self:showFeaturePanel("minimal_popup_settings", { on_close = on_close })
 end
 
 -- (buildDictionaryLanguageMenu lives further down, next to the gesture handler
@@ -19505,6 +19474,9 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
 
   local buttons = {}
   local checked_row  -- row of the first checked item (the scroll target below)
+  -- A long list of boxes to tick stands two to a row, each with its mark: one to
+  -- a row it would scroll (the actions that use the Minimal Popup)
+  local boxes = not close_on_select and #menu_items > 12 and {} or nil
   for _idx, item in ipairs(menu_items) do
     -- TouchMenu semantics: separator = true on an ACTIONABLE item means "draw a
     -- line after this item", not "this item is a header" — treating any
@@ -19523,7 +19495,9 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
     elseif item.text then
       local is_checked = item.checked_func and item.checked_func()
       local text = item.text
-      if is_checked then
+      if boxes then
+        text = (is_checked and "● " or "○ ") .. text
+      elseif is_checked then
         text = "✓ " .. text
       end
       local btn = {
@@ -19574,9 +19548,24 @@ function AskGPT:showQuickSettingsPopup(title, menu_items, close_on_select, on_cl
           item.hold_callback()
         end
       end
-      table.insert(buttons, { btn })
-      if is_checked and not checked_row then checked_row = #buttons end
+      if boxes then
+        btn.font_bold = false
+        boxes[#boxes + 1] = btn
+      else
+        table.insert(buttons, { btn })
+        if is_checked and not checked_row then checked_row = #buttons end
+      end
     end
+  end
+  if boxes then
+    local half = math.floor(math.min(Screen:getWidth(), Screen:getHeight()) * 0.9 / 2)
+    local needOf = require("koassistant.ui.window_buttons").needOf
+    for _idx, row in ipairs(require("koassistant.ui.quick_panel").twoToARow(boxes, function(text)
+      return (needOf(text, 20) or 0) <= half
+    end)) do
+      table.insert(buttons, row)
+    end
+    table.insert(buttons, {})
   end
 
   -- Add close button
@@ -20230,17 +20219,6 @@ end
 function AskGPT:showDomainPopup(on_close_callback, target_override)
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showDomainResearch({
-    plugin = self,
-    ui = self.ui,
-    on_close = on_close_callback,
-    target_override = target_override,
-  })
-end
-
---- The Text Search picker (the Quick Settings tile's long press)
-function AskGPT:showToolsPosturePopup(on_close_callback, target_override)
-  local BookSettings = require("koassistant.books.book_settings")
-  BookSettings.showToolsPosture({
     plugin = self,
     ui = self.ui,
     on_close = on_close_callback,
@@ -22642,55 +22620,6 @@ function AskGPT:executeHighlightBypassAction(action, selected_text, highlight_in
   )
 end
 
--- Bypass tile hold (A7b, maintainer 2026-08-12 "worth a menu"): pick the
--- bypass action without leaving the QS panel flow. Renders the settings
--- submenu's item builder as a ButtonDialog (auto-scrolls when tall), so the
--- pick list — including specials like X-Ray Lookup — stays defined in ONE place.
-function AskGPT:showBypassQuickPick(kind, on_close)
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local items = kind == "dictionary"
-    and self:buildDictionaryBypassActionMenu()
-    or self:buildHighlightBypassActionMenu()
-  local menu
-  local function closePicked()
-    UIManager:close(menu)
-    if on_close then on_close() end
-  end
-  -- Two buttons per row (maintainer 2026-08-12: long single-column pick lists
-  -- waste the dialog; the same note covers the provider/model popups — sweep
-  -- recorded in the tracker). Close stays full-width.
-  local rows = {}
-  local pending
-  for _idx, item in ipairs(items) do
-    if item.callback then
-      local checked = item.checked_func and item.checked_func() or false
-      local btn = {
-        text = (checked and "● " or "○ ") .. (item.text or ""),
-        align = "left",
-        callback = function()
-          item.callback()
-          closePicked()
-        end,
-      }
-      if pending then
-        rows[#rows + 1] = { pending, btn }
-        pending = nil
-      else
-        pending = btn
-      end
-    end
-  end
-  if pending then rows[#rows + 1] = { pending } end
-  rows[#rows + 1] = {{ text = _("Close"), id = "close", callback = closePicked }}
-  menu = ButtonDialog:new{
-    title = kind == "dictionary"
-      and _("Dictionary bypass action") or _("Highlight bypass action"),
-    buttons = rows,
-    tap_close_callback = function() if on_close then on_close() end end,
-  }
-  UIManager:show(menu)
-end
-
 -- Build menu for selecting highlight bypass action
 function AskGPT:buildHighlightBypassActionMenu()
   local self_ref = self
@@ -22891,7 +22820,10 @@ function AskGPT:showChatHistory(opts)
   -- Load the chat history manager
   local ChatHistoryManager = require("koassistant.chat.chat_history_manager")
   local chat_history_manager = ChatHistoryManager:new()
-  
+  if opts and opts.starred then
+    return require("koassistant.chat.chat_history_dialog"):showStarredChats(self.ui, chat_history_manager, configuration)
+  end
+
   -- Get the current document path if a document is open. opts.all_books skips
   -- the open-book jump-in (maintainer 2026-08-17: the QS tile is the CROSS-BOOK
   -- surface, like Browse Artifacts/Notebooks; the book-scoped landing stays on

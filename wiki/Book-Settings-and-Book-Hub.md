@@ -13,7 +13,7 @@ A book must be in scope, so from the reader or the file browser:
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |
 
-Several per-book values are also reachable from the input dialog's chips: tap **Domain** for the Domain & Research picker, hold **Web** for web search (with its Search depth row), hold **Text** for Text Search (with lookup effort and the read-whole size), hold **Quick** for the Quick answer default (with the preset's settings), hold **Spoiler** for spoiler protection, hold the **Scope** chip of a highlight chat (it reads **Ctx** there) for highlight context; each picker offers a "For this book / Global" target. Book Settings is the full screen; the chip holds are the fast single-setting switches, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
+Several per-book values are also reachable from the input dialog's chips: tap **Domain** for the Domain & Research picker, hold **Web** for web search (with its search depth), hold **Text** for Text Search (with its search depth and the read-whole size), hold **Quick** for the Quick answer default (with the preset's settings), hold **Spoiler** for spoiler protection, hold the **Scope** chip of a highlight chat (it reads **Ctx** there) for highlight context; each picker offers a "For this book / Global" target. Book Settings is the full screen; the chip holds are the fast single-setting switches, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
 
 ## What you can set per book
 
@@ -41,10 +41,10 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | Setting | Choices | Notes |
 |---|---|---|
 | **Text search** | Follow global / On / Off | whether the AI can search this book's text ([Text Search](Reasoning-Web-Search-and-Text-Search#text-search)); the Text chip starts out as this says |
-| **Lookup effort** | Follow global / Quick / Standard / Thorough | how much the AI may look up per question on this book |
+| **Text search depth** | Follow global / Quick / Standard / Thorough | how much the AI may look up in this book for one question |
 | **Read short texts whole** | Follow global / Off / Small / Medium / Large | how long this book's readable text may be and still go to the AI in one piece instead of being searched (16,000 / 64,000 / 128,000 characters) |
 | **Web search** | Follow global / On / Off | the per-book web search default, under the chat's Web chip; an action tapped straight from a menu follows it too |
-| **Search depth** | Follow global / Light / Standard / Thorough | the web search effort for this book |
+| **Web search depth** | Follow global / Light / Standard / Thorough | how much web searching the AI may do for one question about this book |
 | **Quick answer default** | Follow global / On / Off | whether the Quick chip starts on for a new chat on this book, and whether actions that take the Quick preset (such as Explain) run quick when started directly; the chip wins once tapped |
 | **Highlight context** | Follow global / None / Sentence / Paragraph(s) / Characters | how much surrounding text goes with highlight chats and actions on this book |
 | **Dictionary context** | Follow global / None / Sentence / Paragraph(s) / Characters | the same for dictionary lookups on this book |

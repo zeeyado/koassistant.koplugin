@@ -196,7 +196,7 @@ If you rename or move such a folder on a computer, its values count for no book 
 
 A book that is not open is judged by its own values: an action on it from the file browser, or from a chat about that book (opened from its Book Hub, for example), reads its highlights, annotations and notebook from disk under the same gates, and checks that book's settings before it starts. A library action on several selected books applies each book's own values and asks once for the set.
 
-The Quick Settings panel's **Privacy & Data** tile opens this same screen: a tap on the book's tab (the values for all books when no book is open), a hold on the Global tab (see [Setup, Gestures and Panels](Setup-Gestures-and-Panels)).
+The Quick Settings panel's **Privacy & Data** tile opens this same screen, on the book's tab (the values for all books when no book is open). A long press on the tile has the preset and the providers you trust ([A long press on a tile](Setup-Gestures-and-Panels#a-long-press-on-a-tile)).
 
 ## Trusted Providers
 

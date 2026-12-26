@@ -2241,6 +2241,218 @@ function BookSettings.followRows(o)
     return rows, layer
 end
 
+-- The words for one of a setting's values
+local function specWord(spec, v)
+    if spec.value_label then return spec.value_label(v) end
+    for _idx, o in ipairs(spec.options or {}) do
+        if o.value == v then return o.label end
+    end
+    return tostring(v)
+end
+
+-- What a book, a group or a folder has for a setting (its own, or what it
+-- follows), or nil. An explicit if: read_book may return false.
+local function specHeld(spec, doc_settings)
+    if not doc_settings then return nil end
+    if spec.read_book then return spec.read_book(doc_settings) end
+    return doc_settings:readSetting(spec.key)
+end
+
+--- A two-layer setting in words, for the row that opens its picker: the value
+--- for all books; for one place its own one, "Follow group X (On)" or "Follow
+--- global (On)".
+--- @param spec table see showLayeredPicker
+--- @param of_place boolean|nil the place's (doc_settings), not all books'
+function BookSettings.specValue(spec, doc_settings, features, of_place)
+    local global = specWord(spec, spec.global(features))
+    if not (of_place and doc_settings) then return global end
+    local held = specHeld(spec, doc_settings)
+    if held == nil then return T(_("Follow global (%1)"), global) end
+    local label = specWord(spec, held)
+    return BookSettings.followGroupLabel(doc_settings, spec.keys or spec.key, label) or label
+end
+
+-- A setting as a row of a page with tabs ("Name: value ▾"): its own picker,
+-- on the tab the page is on
+local function specRow(ctx, name, spec)
+    return {{
+        text = T(_("%1: %2"), name,
+            BookSettings.specValue(spec, ctx.doc_settings, ctx.features, ctx.is_book_target)) .. " ▾",
+        callback = function()
+            ctx.closeDialog()
+            BookSettings.showLayeredPicker(spec, {
+                plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
+                doc_settings = ctx.place, scope = ctx.scope, on_close = ctx.on_close,
+                target_override = ctx.is_book_target and "book" or "global",
+            })
+        end,
+    }}
+end
+
+-- A picker's last row before Close: the feature's whole Settings screen. What
+-- the picker was opened from (the input window, the Reply box) shows its
+-- values as they are once the settings close.
+local function allSettingsRow(ctx, screen_id)
+    return {{
+        text = _("All Settings…"),
+        callback = function()
+            ctx.closeDialog()
+            ctx.plugin:onKOAssistantSettings(screen_id, ctx.on_close)
+        end,
+    }}
+end
+
+--- The rows of a two-layer setting, for whichever window shows them: the picker
+--- of its own below, or a long press's window (koassistant/ui/hold_window.lua).
+--- @param spec table see showLayeredPicker
+--- @param opts table likewise
+--- @param host table the window:
+---   target     "book" | "global" | nil: the tab (nil = the book's where it has a value of its own)
+---   setTarget  function(target): the other tab was tapped
+---   close      function: off the screen, for what opens in its place
+---   leave      function|nil: at a pick, before anything else (a window that a pick closes)
+---   done       function|nil: at the end of a pick
+---   on_close   function|nil: what a picker opened from here comes back to
+---   beside     true: up to three values stand side by side
+--- @return table rows
+--- @return table ctx what the spec's own functions are handed
+function BookSettings.layeredRows(spec, opts, host)
+    local plugin = opts.plugin
+    local ui = opts.ui
+    local document_path = opts.document_path
+
+    -- G1: opts.doc_settings = the group facade (scope "group") — the same
+    -- picker edits a GROUP's value; the book tab then reads "For this group".
+    -- A folder's (scope "folder", B108) likewise.
+    local doc_settings = opts.doc_settings or resolveDocSettings(ui, document_path)
+    -- A spec with no key and no rows has no per-book value (the position,
+    -- library and habits privacy pickers): no book layer, no For this book
+    -- tab, whatever book is in scope (a tap there saved under a nil key and
+    -- crashed KOReader; sweep 2026-11-06)
+    if spec.key == nil and spec.rows == nil then
+        doc_settings = nil
+    end
+    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
+    -- (a list screen, spec.rows, has no value of its own to read)
+    local book_val = nil
+    if not spec.rows then book_val = specHeld(spec, doc_settings) end
+    local global_val = spec.global and spec.global(features)
+
+    -- Default to "book" only when the book already has an override (a list
+    -- screen: whenever there is a book), else "global".
+    local target = spec.book_only and "book" or host.target
+        or (doc_settings and (spec.rows or book_val ~= nil) and "book")
+        or "global"
+    local is_book_target = doc_settings ~= nil and target == "book"
+
+    local function commit(val)
+        if host.leave then host.leave() end
+        if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
+        if spec.on_commit then spec.on_commit(plugin) end
+        if opts.on_pick then opts.on_pick(val) end
+        if host.done then host.done() end
+    end
+    local function pickBook(val)
+        require("koassistant.core.logger").dbg("KOAssistant BookSettings: book override",
+            spec.key, "=", tostring(val))
+        if spec.set_book then
+            spec.set_book(doc_settings, val)
+        else
+            doc_settings:saveSetting(spec.key, val)
+        end
+        doc_settings:flush()
+        commit(val)
+    end
+    local function pickGlobal(val)
+        require("koassistant.core.logger").dbg("KOAssistant BookSettings: global",
+            spec.field or spec.key, "=", tostring(val))
+        local f = plugin.settings:readSetting("features") or {}
+        if spec.set_global then
+            spec.set_global(f, val)
+        else
+            f[spec.field] = val
+        end
+        plugin.settings:saveSetting("features", f)
+        plugin.settings:flush()
+        commit(val)
+    end
+    local function dot(active) return active and "● " or "○ " end
+    local function valueLabel(v) return specWord(spec, v) end
+
+    local ctx = {
+        doc_settings = doc_settings, features = features,
+        is_book_target = is_book_target, plugin = plugin, ui = ui,
+        document_path = document_path, place = opts.doc_settings, scope = opts.scope,
+        on_close = host.on_close, closeDialog = host.close,
+        reopen = function() host.setTarget(is_book_target and "book" or "global") end,
+    }
+
+    local buttons = {}
+    if spec.top_rows then
+        for _idx, row in ipairs(spec.top_rows(ctx)) do table.insert(buttons, row) end
+    end
+    -- Target toggle row: [For this book] [Global] — only when a book is in scope
+    if doc_settings and not spec.book_only then
+        table.insert(buttons, {
+            {
+                text = dot(is_book_target) .. BookSettings.forThisPlace(opts.scope),
+                callback = function()
+                    if not is_book_target then host.setTarget("book") end
+                end,
+            },
+            {
+                text = dot(not is_book_target) .. _("Global"),
+                callback = function()
+                    if is_book_target then host.setTarget("global") end
+                end,
+            },
+        })
+    end
+
+    -- The values, one to a row, the picked one marked (or side by side, where
+    -- the window asks for it and there are few).
+    -- Optional per-option companion button (spec.option_extra(ctx, value,
+    -- selected) -> button|nil), appended to that option's row — the inline
+    -- amount dial's seat (round 6, maintainer design: the number sits next to
+    -- the picked mode, not on its own row)
+    local function valueRows(options, isPicked, pick_fn)
+        local beside = host.beside and #options <= 3 and not spec.option_extra and {}
+        for _idx, o in ipairs(options) do
+            local selected = isPicked(o.value)
+            local button = {
+                text = dot(selected) .. o.label,
+                callback = function() pick_fn(o.value) end,
+            }
+            if beside then
+                beside[#beside + 1] = button
+            else
+                table.insert(buttons, { button, spec.option_extra and spec.option_extra(ctx, o.value, selected) or nil })
+            end
+        end
+        if beside then table.insert(buttons, beside) end
+    end
+    if spec.rows then
+        for _idx, row in ipairs(spec.rows(ctx)) do table.insert(buttons, row) end
+    elseif is_book_target then
+        -- What the place can follow; a followed value never marks an option too
+        local rows, layer = BookSettings.followRows{
+            ds = doc_settings, path = document_path or (ui and ui.document and ui.document.file),
+            scope = opts.scope, key = spec.keys or spec.key, layer_of = spec.layer_of,
+            global = valueLabel(global_val), value_label = valueLabel,
+            folder_label = spec.folder_label and spec.folder_label(doc_settings, features),
+            pick = pickBook, dot = dot,
+        }
+        for _idx, r in ipairs(rows) do table.insert(buttons, r) end
+        valueRows(spec.book_options or spec.options, function(v) return layer == "own" and book_val == v end, pickBook)
+    else
+        valueRows(spec.options, function(v) return global_val == v end, pickGlobal)
+    end
+    if spec.bottom_rows then
+        for _idx, row in ipairs(spec.bottom_rows(ctx)) do table.insert(buttons, row) end
+    end
+    return buttons, ctx
+end
+
 --- Canonical two-layer picker engine (book_global_consolidation_plan.md P1,
 -- 2026-08-16). ONE implementation of the For-this-book ↔ Global picker shape
 -- every book-overridable setting shares (the showWebSearch shape): target
@@ -2249,7 +2461,11 @@ end
 -- binaries and value ladders alike. The showX entry points below are thin
 -- spec wrappers; a NEW two-layer picker adds a spec, never a clone.
 -- spec fields:
---   title        string, or fn(ctx) -> string (dynamic note lines, e.g. spoiler)
+--   title        string, or fn(ctx) -> string
+--   about        optional: one sentence on what it is, under the title
+--   note         optional fn(ctx) -> string|nil: a line on how things stand (why
+--                spoiler protection is off here)
+--   settings     optional: the id of its page in Settings (the row All Settings…)
 --   key          sidecar key (book layer; picking nil = nothing of its own)
 --   keys         the several keys one pick sets together (the X-Ray presets),
 --                `key` among them
@@ -2285,171 +2501,36 @@ end
 --                its own picker and coming back through ctx.reopen; the
 --                Privacy & Data screen). key, options, global and the value
 --                rows are not used then.
--- ctx handed to title/top_rows/bottom_rows/rows: { doc_settings, features,
--- is_book_target, plugin, ui, document_path, on_close, closeDialog, reopen
--- (the same screen on the same tab) }.
+--   book_only    true: such a list for the book alone, without the tabs
+-- ctx handed to title/note/top_rows/bottom_rows/rows: { doc_settings, features,
+-- is_book_target, plugin, ui, document_path, place + scope (a group's or a
+-- folder's values: opts.doc_settings, opts.scope), on_close, closeDialog, reopen
+-- (the same screen on the same tab) }. A row that opens another setting's
+-- picker is specRow(ctx, name, spec).
 -- opts (every wrapper's public contract, unchanged):
 -- { plugin, ui, document_path, on_close, target_override }
 -- on_pick(val) optional: a value was picked here (called before on_close; the
 -- pickers opened from this one do not carry it)
 function BookSettings.showLayeredPicker(spec, opts)
     opts = opts or {}
-    local plugin = opts.plugin
-    local ui = opts.ui
     local on_close = opts.on_close
-    local document_path = opts.document_path
-
-    -- G1: opts.doc_settings = the group facade (scope "group") — the same
-    -- picker edits a GROUP's value; the book tab then reads "For this group".
-    -- A folder's (scope "folder", B108) likewise.
-    local doc_settings = opts.doc_settings or resolveDocSettings(ui, document_path)
-    -- A spec with no key and no rows has no per-book value (the position,
-    -- library and habits privacy pickers): no book layer, no For this book
-    -- tab, whatever book is in scope (a tap there saved under a nil key and
-    -- crashed KOReader; sweep 2026-11-06)
-    if spec.key == nil and spec.rows == nil then
-        doc_settings = nil
-    end
-    local features = plugin and plugin.settings and plugin.settings:readSetting("features") or {}
-    -- Explicit if-chain: read_book may legitimately return false (an and/or
-    -- fold here would drop explicit-off overrides)
-    -- (a list screen, spec.rows, has no value of its own to read)
-    local book_val = nil
-    if doc_settings and not spec.rows then
-        if spec.read_book then
-            book_val = spec.read_book(doc_settings)
-        else
-            book_val = doc_settings:readSetting(spec.key)
-        end
-    end
-    local global_val = spec.global and spec.global(features)
-
-    -- Default to "book" only when the book already has an override (a list
-    -- screen: whenever there is a book), else "global".
-    local target = opts.target_override
-        or (doc_settings and (spec.rows or book_val ~= nil) and "book")
-        or "global"
-    local is_book_target = doc_settings ~= nil and target == "book"
-
     local dialog
     local function closeDialog()
         if dialog then UIManager:close(dialog); dialog = nil end
     end
-    local function commit(val)
-        closeDialog()
-        if plugin and plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-        if spec.on_commit then spec.on_commit(plugin) end
-        if opts.on_pick then opts.on_pick(val) end
-        if on_close then on_close() end
-    end
-    local function pickBook(val)
-        require("koassistant.core.logger").dbg("KOAssistant BookSettings: book override",
-            spec.key, "=", tostring(val))
-        if spec.set_book then
-            spec.set_book(doc_settings, val)
-        else
-            doc_settings:saveSetting(spec.key, val)
-        end
-        doc_settings:flush()
-        commit(val)
-    end
-    local function pickGlobal(val)
-        require("koassistant.core.logger").dbg("KOAssistant BookSettings: global",
-            spec.field or spec.key, "=", tostring(val))
-        local f = plugin.settings:readSetting("features") or {}
-        if spec.set_global then
-            spec.set_global(f, val)
-        else
-            f[spec.field] = val
-        end
-        plugin.settings:saveSetting("features", f)
-        plugin.settings:flush()
-        commit(val)
-    end
-    local function setTarget(new_target)
-        closeDialog()
-        local reopen = {}
-        for k, v in pairs(opts) do reopen[k] = v end
-        reopen.target_override = new_target
-        BookSettings.showLayeredPicker(spec, reopen)
-    end
-    local function dot(active) return active and "● " or "○ " end
-    local function valueLabel(v)
-        if spec.value_label then return spec.value_label(v) end
-        for _idx, o in ipairs(spec.options or {}) do
-            if o.value == v then return o.label end
-        end
-        return tostring(v)
-    end
-
-    local ctx = {
-        doc_settings = doc_settings, features = features,
-        is_book_target = is_book_target, plugin = plugin, ui = ui,
-        document_path = document_path, on_close = on_close,
-        closeDialog = closeDialog,
-        reopen = function() setTarget(is_book_target and "book" or "global") end,
-    }
-
-    local buttons = {}
-    if spec.top_rows then
-        for _idx, row in ipairs(spec.top_rows(ctx)) do table.insert(buttons, row) end
-    end
-    -- Target toggle row: [For this book] [Global] — only when a book is in scope
-    if doc_settings then
-        table.insert(buttons, {
-            {
-                text = dot(is_book_target) .. BookSettings.forThisPlace(opts.scope),
-                callback = function()
-                    if not is_book_target then setTarget("book") end
-                end,
-            },
-            {
-                text = dot(not is_book_target) .. _("Global"),
-                callback = function()
-                    if is_book_target then setTarget("global") end
-                end,
-            },
-        })
-    end
-
-    -- Optional per-option companion button (spec.option_extra(ctx, value,
-    -- selected) -> button|nil), appended to that option's row — the inline
-    -- amount dial's seat (round 6, maintainer design: the number sits next to
-    -- the picked mode, not on its own row)
-    local function optionRow(o, selected, pick_fn)
-        local row = { {
-            text = dot(selected) .. o.label,
-            callback = function() pick_fn(o.value) end,
-        } }
-        if spec.option_extra then
-            local extra = spec.option_extra(ctx, o.value, selected)
-            if extra then row[#row + 1] = extra end
-        end
-        return row
-    end
-    if spec.rows then
-        for _idx, row in ipairs(spec.rows(ctx)) do table.insert(buttons, row) end
-    elseif is_book_target then
-        -- What the place can follow; a followed value never marks an option too
-        local rows, layer = BookSettings.followRows{
-            ds = doc_settings, path = document_path or (ui and ui.document and ui.document.file),
-            scope = opts.scope, key = spec.keys or spec.key, layer_of = spec.layer_of,
-            global = valueLabel(global_val), value_label = valueLabel,
-            folder_label = spec.folder_label and spec.folder_label(doc_settings, features),
-            pick = pickBook, dot = dot,
-        }
-        for _idx, r in ipairs(rows) do table.insert(buttons, r) end
-        for _idx, o in ipairs(spec.book_options or spec.options) do
-            table.insert(buttons, optionRow(o, layer == "own" and book_val == o.value, pickBook))
-        end
-    else
-        for _idx, o in ipairs(spec.options) do
-            table.insert(buttons, optionRow(o, global_val == o.value, pickGlobal))
-        end
-    end
-    if spec.bottom_rows then
-        for _idx, row in ipairs(spec.bottom_rows(ctx)) do table.insert(buttons, row) end
-    end
+    local buttons, ctx = BookSettings.layeredRows(spec, opts, {
+        target = opts.target_override,
+        setTarget = function(target)
+            closeDialog()
+            local again = {}
+            for k, v in pairs(opts) do again[k] = v end
+            again.target_override = target
+            BookSettings.showLayeredPicker(spec, again)
+        end,
+        close = closeDialog, leave = closeDialog,
+        on_close = on_close, done = on_close,
+    })
+    if spec.settings then table.insert(buttons, allSettingsRow(ctx, spec.settings)) end
     table.insert(buttons, {{
         text = _("Close"), id = "close",
         callback = function()
@@ -2460,9 +2541,12 @@ function BookSettings.showLayeredPicker(spec, opts)
 
     local title = spec.title
     if type(title) == "function" then title = title(ctx) end
+    local note = spec.note and spec.note(ctx)
+    if note then title = title .. "\n" .. note end
     -- opts.note: a line of the button that opened this (what the asterisk on it
-    -- means: QuickPreset.note)
-    if opts.note then title = title .. "\n" .. opts.note end
+    -- means: QuickPreset.note), in the place of what the setting is
+    local line = opts.note or spec.about
+    if line then title = title .. "\n" .. line end
     dialog = ButtonDialog:new{ title = title, buttons = buttons,
         tap_close_callback = function() dialog = nil; if on_close then on_close() end end }
     UIManager:show(dialog)
@@ -2661,142 +2745,11 @@ function BookSettings.showPageHoldPicker(opts)
     }, through)
 end
 
--- A picker's last row before Close: the feature's whole Settings screen. What
--- the picker was opened from (the input window, the Reply box, the Quick
--- Settings panel) shows its values as they are once the settings close.
-local function allSettingsRow(ctx, screen_id)
-    return {{
-        text = _("All Settings…"),
-        callback = function()
-            ctx.closeDialog()
-            ctx.plugin:onKOAssistantSettings(screen_id, ctx.on_close)
-        end,
-    }}
-end
-
---- The Text Search picker (For this book ↔ Global): the long press of the
--- toolbar's and the Reply box's button and of the Quick Settings tile, and a
--- row of Book Settings. Book: Follow global / On / Off (KEY_TOOLS). Global:
--- On / Off (features.enable_book_tools; legacy tools_posture cleared). Its
--- title says what the search is (or, opened from a button Quick has changed,
--- what that is: opts.note); All Settings… leads to its Settings screen (B950).
--- @param opts table: { plugin, ui, document_path, on_close, target_override, note }
-function BookSettings.showToolsPosture(opts)
-    BookSettings.showLayeredPicker({
-        title = opts and opts.note and _("Text Search")
-            or _("Text Search") .. "\n" .. require("koassistant.core.constants").textSearchLine(),
-        key = BookSettings.KEY_TOOLS,
-        -- Legacy per-book strings ("auto"/"manual"/"off") read as their binary
-        -- equivalent; new writes store true/false/nil only
-        read_book = function(ds) return toolsValueOn(ds:readSetting(BookSettings.KEY_TOOLS)) end,
-        global = function(f) return BookSettings.resolveBookTools(nil, f) end,
-        set_global = function(f, val)
-            f.enable_book_tools = val
-            f.tools_posture = nil
-        end,
-        options = {
-            { value = true, label = _("On") },
-            { value = false, label = _("Off") },
-        },
-        value_label = function(v) return v and _("On") or _("Off") end,
-        bottom_rows = function(ctx)
-            -- Lookup effort and read-whole rows → their sub-pickers (inherit the
-            -- current book/global target).
-            local book_effort = ctx.doc_settings
-                and ctx.doc_settings:readSetting(BookSettings.KEY_TOOL_EFFORT) or nil
-            local global_effort = ctx.features.tool_lookup_effort or "standard"
-            local eff_label = ctx.is_book_target
-                and (book_effort and BookSettings.toolEffortLabel(book_effort)
-                     or T(_("Follow global (%1)"), BookSettings.toolEffortLabel(global_effort)))
-                or BookSettings.toolEffortLabel(global_effort)
-            -- Explicit if: a book's Off is false
-            local book_whole = ctx.doc_settings
-                and ctx.doc_settings:readSetting(BookSettings.KEY_TOOL_WHOLE_TEXT)
-            local global_whole = BookSettings.resolveToolWholeText(nil, ctx.features)
-            local whole_label = BookSettings.wholeTextLabel(global_whole)
-            if ctx.is_book_target then
-                if book_whole ~= nil then
-                    whole_label = BookSettings.wholeTextLabel(book_whole)
-                else
-                    whole_label = T(_("Follow global (%1)"), whole_label)
-                end
-            end
-            local function subPicker(show_fn, extra)
-                ctx.closeDialog()
-                local picker_opts = {
-                    plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
-                    on_close = ctx.on_close,
-                    target_override = ctx.is_book_target and "book" or "global",
-                }
-                for k, v in pairs(extra or {}) do picker_opts[k] = v end
-                show_fn(picker_opts)
-            end
-            return {
-                {{
-                    text = T(_("Lookup effort: %1"), eff_label),
-                    callback = function() subPicker(BookSettings.showEffortPicker, { kind = "tool" }) end,
-                }},
-                {{
-                    text = T(_("Read short texts whole: %1"), whole_label),
-                    callback = function() subPicker(BookSettings.showWholeTextPicker) end,
-                }},
-                allSettingsRow(ctx, "text_search_submenu"),
-            }
-        end,
-    }, opts)
-end
-
---- Quick web-search picker (For this book ↔ Global) — the QS chip and the Web
--- chip's hold target. Book: Follow global / On / Off (KEY_WEB_SEARCH sidecar
--- key). Global: On / Off (features.enable_web_search).
--- @param opts table: { plugin, ui, document_path, on_close, target_override }
-function BookSettings.showWebSearch(opts)
-    BookSettings.showLayeredPicker({
-        title = _("Web Search"),
-        key = BookSettings.KEY_WEB_SEARCH,
-        field = "enable_web_search",
-        global = function(f) return f.enable_web_search == true end,
-        options = {
-            { value = true, label = _("On") },
-            { value = false, label = _("Off") },
-        },
-        bottom_rows = function(ctx)
-            -- Search depth row → effort sub-picker (inherits the current
-            -- book/global target).
-            local book_depth = ctx.doc_settings
-                and ctx.doc_settings:readSetting(BookSettings.KEY_WEB_EFFORT) or nil
-            local global_depth = ctx.features.web_search_effort or "standard"
-            local depth_label = ctx.is_book_target
-                and (book_depth and BookSettings.webEffortLabel(book_depth)
-                     or T(_("Follow global (%1)"), BookSettings.webEffortLabel(global_depth)))
-                or BookSettings.webEffortLabel(global_depth)
-            return {
-                {{
-                    text = T(_("Search depth: %1"), depth_label),
-                    callback = function()
-                        ctx.closeDialog()
-                        BookSettings.showEffortPicker({
-                            plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
-                            on_close = ctx.on_close, kind = "web",
-                            target_override = ctx.is_book_target and "book" or "global",
-                        })
-                    end,
-                }},
-                allSettingsRow(ctx, "web_search_submenu"),
-            }
-        end,
-    }, opts)
-end
-
---- Per-book effort sub-picker (Text Search lookup effort / Web search depth) reached
--- from the effort rows above; one wrapper serves both via opts.kind. The
--- engine's target re-shows keep kind through the shared spec.
--- @param opts table: { plugin, ui, document_path, on_close, target_override, kind="tool"|"web" }
-function BookSettings.showEffortPicker(opts)
-    opts = opts or {}
-    local spec
-    if opts.kind == "web" then
-        spec = {
+-- How much is looked up for one question: Text Search's and the web's own.
+-- @param kind "tool" | "web"
+local function depthSpec(kind)
+    if kind == "web" then
+        return {
             title = _("Web Search Depth"),
             key = BookSettings.KEY_WEB_EFFORT,
             field = "web_search_effort",
@@ -2808,21 +2761,104 @@ function BookSettings.showEffortPicker(opts)
                 { value = "thorough", label = _("Thorough (most searches)") },
             },
         }
-    else
-        spec = {
-            title = _("Text Search: Lookup Effort"),
-            key = BookSettings.KEY_TOOL_EFFORT,
-            field = "tool_lookup_effort",
-            global = function(f) return f.tool_lookup_effort or "standard" end,
-            value_label = BookSettings.toolEffortLabel,
-            options = {
-                { value = "quick", label = _("Quick (up to 4 lookups)") },
-                { value = "standard", label = _("Standard (up to 8 lookups)") },
-                { value = "thorough", label = _("Thorough (up to 16 lookups)") },
-            },
-        }
     end
-    BookSettings.showLayeredPicker(spec, opts)
+    return {
+        title = _("Text Search Depth"),
+        key = BookSettings.KEY_TOOL_EFFORT,
+        field = "tool_lookup_effort",
+        global = function(f) return f.tool_lookup_effort or "standard" end,
+        value_label = BookSettings.toolEffortLabel,
+        options = {
+            { value = "quick", label = _("Quick (up to 4 lookups)") },
+            { value = "standard", label = _("Standard (up to 8 lookups)") },
+            { value = "thorough", label = _("Thorough (up to 16 lookups)") },
+        },
+    }
+end
+
+-- "Read short texts whole": the size (B402). The options are the settings row's
+-- own (koassistant/ui/settings_schema.lua tool_whole_text).
+local function wholeTextSpec()
+    return {
+        title = _("Read Short Texts Whole"),
+        about = _("A readable text up to this size goes to the AI in one piece instead of being searched."),
+        key = BookSettings.KEY_TOOL_WHOLE_TEXT,
+        field = "tool_whole_text",
+        global = function(f) return BookSettings.resolveToolWholeText(nil, f) end,
+        value_label = BookSettings.wholeTextLabel,
+        options = {
+            { value = false, label = _("Off") },
+            { value = "small", label = _("Small (16,000 characters)") },
+            { value = true, label = _("Medium (64,000 characters)") },
+            { value = "large", label = _("Large (128,000 characters)") },
+        },
+    }
+end
+
+local ON_OFF = {
+    { value = true, label = _("On") },
+    { value = false, label = _("Off") },
+}
+
+--- Text Search as a two-layer setting. Book: Follow global / On / Off
+--- (KEY_TOOLS). Global: On / Off (features.enable_book_tools; legacy
+--- tools_posture cleared). What the search is, is its one sentence (or, opened
+--- from a button Quick has changed, what that is: opts.note).
+function BookSettings.textSearchSpec()
+    return {
+        title = _("Text Search"),
+        about = require("koassistant.core.constants").textSearchLine(),
+        settings = "text_search_submenu",
+        key = BookSettings.KEY_TOOLS,
+        -- Legacy per-book strings ("auto"/"manual"/"off") read as their binary
+        -- equivalent; new writes store true/false/nil only
+        read_book = function(ds) return toolsValueOn(ds:readSetting(BookSettings.KEY_TOOLS)) end,
+        global = function(f) return BookSettings.resolveBookTools(nil, f) end,
+        set_global = function(f, val)
+            f.enable_book_tools = val
+            f.tools_posture = nil
+        end,
+        options = ON_OFF,
+        bottom_rows = function(ctx)
+            return {
+                specRow(ctx, _("Search Depth"), depthSpec("tool")),
+                specRow(ctx, _("Read Short Texts Whole"), wholeTextSpec()),
+            }
+        end,
+    }
+end
+
+--- The Text Search picker (For this book ↔ Global): the long press of the
+-- toolbar's and the Reply box's button, and a row of Book Settings.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override, note }
+function BookSettings.showToolsPosture(opts)
+    BookSettings.showLayeredPicker(BookSettings.textSearchSpec(), opts)
+end
+
+--- Web search as a two-layer setting. Book: Follow global / On / Off
+--- (KEY_WEB_SEARCH). Global: On / Off (features.enable_web_search).
+function BookSettings.webSearchSpec()
+    return {
+        title = _("Web Search"),
+        settings = "web_search_submenu",
+        key = BookSettings.KEY_WEB_SEARCH,
+        field = "enable_web_search",
+        global = function(f) return f.enable_web_search == true end,
+        options = ON_OFF,
+        bottom_rows = function(ctx) return { specRow(ctx, _("Search Depth"), depthSpec("web")) } end,
+    }
+end
+
+--- Quick web-search picker (For this book ↔ Global): the Web chip's long press.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showWebSearch(opts)
+    BookSettings.showLayeredPicker(BookSettings.webSearchSpec(), opts)
+end
+
+--- The depth of a search as a picker of its own (a row of Book Settings).
+-- @param opts table: { plugin, ui, document_path, on_close, target_override, kind="tool"|"web" }
+function BookSettings.showEffortPicker(opts)
+    BookSettings.showLayeredPicker(depthSpec(opts and opts.kind), opts)
 end
 
 --- Who translates (For this book ↔ Global): the AI model, or KOReader's
@@ -2843,45 +2879,24 @@ function BookSettings.showTranslateEnginePicker(opts)
     }, opts)
 end
 
---- "Read short texts whole" size picker (For this book ↔ Global), reached from the
--- Text Search picker and Book Settings ▸ Chat behavior (B402). The options are the
--- settings row's own (koassistant/ui/settings_schema.lua tool_whole_text).
+--- "Read short texts whole" as a picker of its own (Book Settings ▸ Chat behavior).
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showWholeTextPicker(opts)
-    BookSettings.showLayeredPicker({
-        title = _("Read Short Texts Whole") .. "\n"
-            .. _("A readable text up to this size goes to the AI in one piece instead of being searched."),
-        key = BookSettings.KEY_TOOL_WHOLE_TEXT,
-        field = "tool_whole_text",
-        global = function(f) return BookSettings.resolveToolWholeText(nil, f) end,
-        value_label = BookSettings.wholeTextLabel,
-        options = {
-            { value = false, label = _("Off") },
-            { value = "small", label = _("Small (16,000 characters)") },
-            { value = true, label = _("Medium (64,000 characters)") },
-            { value = "large", label = _("Large (128,000 characters)") },
-        },
-    }, opts)
+    BookSettings.showLayeredPicker(wholeTextSpec(), opts)
 end
 
---- Quick Answer DEFAULT picker (For this book ↔ Global) — governs the ⚡ chip's
--- starting state on fresh chat dialogs only; open chats and the session chip
--- are untouched. Book: Follow global / On / Off (KEY_QUICK_ANSWER). Global:
--- On / Off (features.quick_answer_default). opts.preset_settings (fn(on_close))
--- adds the "Preset settings…" top row (⚡ hold surfaces).
--- @param opts table: { plugin, ui, document_path, on_close, target_override, preset_settings }
-function BookSettings.showQuickAnswerDefault(opts)
-    opts = opts or {}
-    local preset_settings = opts.preset_settings
-    BookSettings.showLayeredPicker({
+--- Quick Answer's DEFAULT as a two-layer setting: the ⚡ chip's starting state
+--- on fresh chat dialogs only; open chats and the session chip are untouched.
+--- Book: Follow global / On / Off (KEY_QUICK_ANSWER). Global: On / Off
+--- (features.quick_answer_default).
+--- @param preset_settings function(on_close)|nil adds the "Preset settings…" top row
+function BookSettings.quickAnswerSpec(preset_settings)
+    return {
         title = _("Quick Answer Default"),
         key = BookSettings.KEY_QUICK_ANSWER,
         field = "quick_answer_default",
         global = function(f) return f.quick_answer_default == true end,
-        options = {
-            { value = true, label = _("On") },
-            { value = false, label = _("Off") },
-        },
+        options = ON_OFF,
         top_rows = function(ctx)
             if not preset_settings then return {} end
             -- ⚡ chip / reply-window hold (2026-08-11): the preset editor rides
@@ -2897,7 +2912,14 @@ function BookSettings.showQuickAnswerDefault(opts)
                 end,
             }}}
         end,
-    }, opts)
+    }
+end
+
+--- Quick Answer DEFAULT picker (For this book ↔ Global): the ⚡ surfaces' long press
+-- (opts.preset_settings = quickAnswerSpec's) and a row of Book Settings.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override, preset_settings }
+function BookSettings.showQuickAnswerDefault(opts)
+    BookSettings.showLayeredPicker(BookSettings.quickAnswerSpec(opts and opts.preset_settings), opts)
 end
 
 --- Whether a book has a value of its own under a per-book key, which the one for
@@ -2966,32 +2988,26 @@ function BookSettings.showQuickAnswerSettings(plugin, ui, on_close)
     })
 end
 
---- Quick spoiler-protection picker (For this book ↔ Global) — the Spoiler
--- chip's hold target and the QS tile hold. Book: Follow global / On / Off
--- (KEY_SPOILER_FREE). Global: On / Off (features.spoiler_free_chat, default ON).
--- @param opts table: { plugin, ui, document_path, on_close, target_override }
-function BookSettings.showSpoilerFree(opts)
-    BookSettings.showLayeredPicker({
+--- Spoiler protection as a two-layer setting. Book: Follow global / On / Off
+--- (KEY_SPOILER_FREE). Global: On / Off (features.spoiler_free_chat, default ON).
+function BookSettings.spoilerSpec()
+    return {
+        title = _("Spoiler Protection"),
         -- §5 research labelling, never graying: research mode (and, since
         -- 2026-08-11, the Finished status) disables protection outright — say
         -- so while still showing the stored state the rows edit.
-        title = function(ctx)
-            local title = _("Spoiler Protection")
+        note = function(ctx)
             local summary = ctx.doc_settings and ctx.doc_settings:readSetting("summary")
             if BookSettings.resolveResearch(ctx.doc_settings, ctx.features) then
-                title = title .. "\n" .. _("Research mode is on: protection is disabled while it stays on.")
+                return _("Research mode is on: protection is disabled while it stays on.")
             elseif summary and summary.status == "complete" then
-                title = title .. "\n" .. _("This book is marked finished: protection is off while it stays finished.")
+                return _("This book is marked finished: protection is off while it stays finished.")
             end
-            return title
         end,
         key = BookSettings.KEY_SPOILER_FREE,
         field = "spoiler_free_chat",
         global = function(f) return f.spoiler_free_chat ~= false end,
-        options = {
-            { value = true, label = _("On") },
-            { value = false, label = _("Off") },
-        },
+        options = ON_OFF,
         on_commit = function(plugin)
             -- 50(f): spoiler posture may have flipped — let X-Ray promotion
             -- re-evaluate now instead of waiting for a page turn (safe no-op
@@ -3001,7 +3017,103 @@ function BookSettings.showSpoilerFree(opts)
                 plugin:_scheduleXrayLadderPromotion()
             end
         end,
-    }, opts)
+    }
+end
+
+--- Quick spoiler-protection picker (For this book ↔ Global): the Spoiler chip's
+-- long press and a row of Book Settings.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showSpoilerFree(opts)
+    BookSettings.showLayeredPicker(BookSettings.spoilerSpec(), opts)
+end
+
+-- The domain a request answers from (Domain & Research has it with Research
+-- Mode on one page). A book's "_none" = none, whatever all books have.
+local function domainSpec(features)
+    local for_all, for_book = { { value = nil, label = _("None") } }, { { value = "_none", label = _("None") } }
+    for _idx, domain in ipairs(DomainLoader.getSortedDomains(features.custom_domains or {})) do
+        local option = { value = domain.id, label = domain.display_name or domain.name or domain.id }
+        for_all[#for_all + 1], for_book[#for_book + 1] = option, option
+    end
+    return {
+        title = _("Domain"),
+        key = BookSettings.KEY_DOMAIN,
+        field = "selected_domain",
+        global = function(f) return f.selected_domain end,
+        value_label = function(v) return v ~= "_none" and domainDisplayName(v, features) or _("None") end,
+        options = for_all,
+        book_options = for_book,
+    }
+end
+
+-- Research Mode, for a paper or a manual: never the whole of what it changes here
+local function researchSpec()
+    return {
+        title = _("Research Mode"),
+        key = BookSettings.KEY_RESEARCH,
+        global = function(f) return f.research_mode == true end,
+        -- (off is no value, as Domain & Research writes it)
+        set_global = function(f, on) f.research_mode = on or nil end,
+        options = ON_OFF,
+        on_commit = function(plugin)
+            -- 50(g): it turns spoiler protection off, so the X-Ray may promote
+            if plugin and plugin._scheduleXrayLadderPromotion then
+                plugin:_scheduleXrayLadderPromotion()
+            end
+        end,
+    }
+end
+
+-- A book's Background, as a row
+local function backgroundRow(ctx)
+    return {{
+        text = T(_("Background: %1"), BookSettings.backgroundRowLabel(ctx.doc_settings)) .. " ▾",
+        callback = function()
+            ctx.closeDialog()
+            BookSettings.showBackgroundEditor({
+                plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
+                doc_settings = ctx.place, scope = ctx.scope, on_close = ctx.on_close,
+            })
+        end,
+    }}
+end
+
+--- The domain, Research Mode and a book's Background as one page of rows (the
+--- Domain tile's long press).
+function BookSettings.domainSpecs()
+    return {
+        title = _("Domain"),
+        rows = function(ctx)
+            return {
+                specRow(ctx, _("Domain"), domainSpec(ctx.features)),
+                specRow(ctx, _("Research Mode"), researchSpec()),
+                ctx.is_book_target and backgroundRow(ctx) or nil,
+            }
+        end,
+    }
+end
+
+--- What is changed most of a book's settings, as one page of rows (the Book
+--- Settings tile's long press).
+function BookSettings.bookSpecs()
+    return {
+        title = _("Book Settings"),
+        book_only = true,
+        rows = function(ctx)
+            return {
+                specRow(ctx, _("Domain"), domainSpec(ctx.features)),
+                backgroundRow(ctx),
+                specRow(ctx, _("Spoiler Protection"), BookSettings.spoilerSpec()),
+                {{ text = _("This Book's Languages…"), callback = function()
+                    ctx.closeDialog()
+                    BookSettings.showLanguageConfig({
+                        plugin = ctx.plugin, ui = ctx.ui, document_path = ctx.document_path,
+                        on_close = ctx.on_close,
+                    })
+                end }},
+            }
+        end,
+    }
 end
 
 -- The four defaults a chat starts with, by its button: the picker, the default
@@ -3055,7 +3167,7 @@ local CHAT_DEFAULTS = {
 --       that Quick has changed)
 --     on_close(change): change = nil when nothing here concerns the chat, else
 --       { on = the default as it is now, or nil when only the settings beside
---         it changed (search depth, lookup effort, the Quick preset),
+--         it changed (how much is looked up, the Quick preset),
 --         onto = fn(features): writes those on the chat's copy of them }
 function BookSettings.showChatDefault(kind, opts)
     local of = CHAT_DEFAULTS[kind]
@@ -4552,7 +4664,7 @@ function BookSettings.showChatBehaviorConfig(opts)
     local buttons = {
         {{ text = T(_("Text search: %1"), toolsRowLabel(doc_settings:readSetting(BookSettings.KEY_TOOLS))),
             callback = function() sharedPicker(BookSettings.showToolsPosture) end }},
-        {{ text = T(_("Lookup effort: %1"),
+        {{ text = T(_("Text search depth: %1"),
                 tool_effort and BookSettings.toolEffortLabel(tool_effort)
                     or T(_("Follow global (%1)"),
                         BookSettings.toolEffortLabel(features.tool_lookup_effort or "standard"))),
@@ -4562,7 +4674,7 @@ function BookSettings.showChatBehaviorConfig(opts)
         {{ text = T(_("Web search: %1"), boolLabel(doc_settings:readSetting(BookSettings.KEY_WEB_SEARCH),
                 features.enable_web_search == true)),
             callback = function() sharedPicker(BookSettings.showWebSearch) end }},
-        {{ text = T(_("Search depth: %1"),
+        {{ text = T(_("Web search depth: %1"),
                 web_effort and BookSettings.webEffortLabel(web_effort)
                     or T(_("Follow global (%1)"),
                         BookSettings.webEffortLabel(features.web_search_effort or "standard"))),

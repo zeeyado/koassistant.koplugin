@@ -160,7 +160,7 @@ Gen.DYNAMIC_LABELS = {
     text_extraction = "Text Extraction (book text: Ask / Allow / Never)",
     index_scan_folders = "Index Scan Folders: …",
     reasoning_stance = "Global stance: Minimal / Default / Maximum",
-    web_search_effort = "Web Search Effort: Light / Standard / Thorough",
+    web_search_effort = "Search Depth: Light / Standard / Thorough",
     image_gen_provider = "Provider: Follow main provider / … / Another provider…",
     image_gen_model_openai = "OpenAI model: …",
     image_gen_model_xai = "xAI model: …",
@@ -181,7 +181,7 @@ Gen.DYNAMIC_LABELS = {
     kimi_region = "Kimi Region: International / China",
     bedrock_region = "Amazon Bedrock Region: us-east-1 and 13 other AWS regions",
     tool_mode = "When It Searches: Before the answer / During the answer",
-    tool_lookup_effort = "Lookup Effort: Quick / Standard / Thorough",
+    tool_lookup_effort = "Search Depth: Quick / Standard / Thorough",
     tool_whole_text = "Read Short Texts Whole: Off / Small / Medium / Large",
     debug_display_level = "Debug Detail Level: Minimal / Names / Full",
 }

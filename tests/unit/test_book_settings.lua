@@ -2303,7 +2303,7 @@ end)
 TestRunner:suite("Read short texts whole from the Tools picker (B402)")
 
 -- The AI Book Tools picker (Tools chip hold, Quick Settings tile) carries the size row
--- under Lookup effort; its sub-picker edits the tab it was opened from.
+-- under Search Depth; its sub-picker edits the tab it was opened from.
 TestRunner:test("the Tools picker's size row opens the size picker on the same tab", function()
     local ds = presetDs({})
     local plugin = presetPlugin({ tool_whole_text = "small" })
@@ -2314,21 +2314,21 @@ TestRunner:test("the Tools picker's size row opens the size picker on the same t
     package.loaded["koassistant.storage.doc_settings"] = { resolve = function() return ds end }
     local ok, err = pcall(function()
         BookSettings.showToolsPosture({ plugin = plugin, target_override = "book" })
-        TestRunner:assertEqual(tapRow(captured, "Read short texts whole:"),
-            "Read short texts whole: Follow global (Small)", "the book follows the global's Small")
+        TestRunner:assertEqual(tapRow(captured, "Read Short Texts Whole:"),
+            "Read Short Texts Whole: Follow global (Small) ▾", "the book follows the global's Small")
         presetTrue(captured.title:find("Read Short Texts Whole", 1, true) ~= nil, "the size picker opened")
         tapRow(captured, "Large (128,000 characters)")
         TestRunner:assertEqual(ds._data[BookSettings.KEY_TOOL_WHOLE_TEXT], "large", "a pick on the book tab is the book's")
 
         BookSettings.showToolsPosture({ plugin = plugin, target_override = "book" })
-        tapRow(captured, "Read short texts whole: Large")
+        tapRow(captured, "Read Short Texts Whole: Large")
         tapRow(captured, "○ Off")
         TestRunner:assertEqual(ds._data[BookSettings.KEY_TOOL_WHOLE_TEXT], false, "Off is the book's own pick")
         TestRunner:assertEqual(BookSettings.resolveToolWholeText(ds, plugin.features()), false,
             "and beats the global Small")
 
         BookSettings.showToolsPosture({ plugin = plugin, target_override = "global" })
-        TestRunner:assertEqual(tapRow(captured, "Read short texts whole:"), "Read short texts whole: Small",
+        TestRunner:assertEqual(tapRow(captured, "Read Short Texts Whole:"), "Read Short Texts Whole: Small ▾",
             "the global tab names the global")
         tapRow(captured, "Medium (64,000 characters)")
         TestRunner:assertEqual(plugin.features().tool_whole_text, true,

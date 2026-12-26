@@ -6,12 +6,11 @@
 -- own help (B808: "add help/info button to gear in QS/QA panel").
 --
 -- The panel's rows ARE the Settings rows, the ones the schema marks. Here:
--- which rows each of the three panels holds and in which groups (run on the
--- real schema; Select from Page's opens with a hold on its button in Quick
--- Actions), how a row looks (choices side by side, a switch, a list), what
--- a tap on each does (a stand-in for the dialog and the list popup), the
--- caller's rows, the foot, the help texts and their length, and the wiring in
--- main.lua.
+-- which rows each panel holds and in which groups (run on the real schema), how
+-- a row looks (choices side by side, a switch, a list), what a tap on each does
+-- (a stand-in for the dialog and the list popup), the caller's rows, the foot,
+-- the help texts and their length, and the wiring in main.lua. The window they
+-- stand in: test_hold_window.lua; the tiles' own: test_panels.lua.
 --
 -- Run: lua tests/unit/test_quick_panel.lua  (or lua tests/run_tests.lua --unit)
 
@@ -76,7 +75,11 @@ local function plugin(features)
             end
         end
         if type(name) == "string" and name:find("^toggle") then
-            return function() store.features._toggled = (store.features._toggled or 0) + 1 end
+            -- (as main.lua's do: the menu it stands in is drawn again)
+            return function(_self, menu)
+                store.features._toggled = (store.features._toggled or 0) + 1
+                if menu then menu:updateItems() end
+            end
         end
     end }), store
 end
@@ -319,27 +322,32 @@ TestRunner:test("Select from Page's own row: the open book's long press, for a b
     end)
     package.loaded[BS], package.loaded[SDS] = saved_bs, saved_sds
     if not ok then error(err, 0) end
-    local opener = main:match("function AskGPT:showFeaturePanel%(screen_id, opts%)(.-)\nend\n")
-    TestRunner:assertTrue(opener:find('elseif screen_id == "select_from_page_settings" then', 1, true) ~= nil
-        and opener:find("self_ref:_pagePickPanelRows(redraw, close)", 1, true) ~= nil and opener:find("about = opts.about", 1, true) ~= nil)
+    local own = main:match("function AskGPT:featurePanelRows%(screen_id, file%)(.-)\nend\n")
+    TestRunner:assertTrue(own:find('elseif screen_id == "select_from_page_settings" then', 1, true) ~= nil
+        and own:find("self_ref:_pagePickPanelRows(redraw, close)", 1, true) ~= nil)
 end)
 
-TestRunner:test("a hold on the Select from Page tile opens its settings' panel, and closing it comes back", function()
-    local screen = Schema:getItemById("select_from_page_settings")
-    TestRunner:assertTrue(screen ~= nil and screen.type == "submenu", "a screen of the Settings")
-    TestRunner:assertTrue(#(QuickPanel.groups(plugin(), "select_from_page_settings")) > 0, "which has a panel")
-    local tile = require("koassistant.ui.panel_tiles").get(nil, "select_from_page")
-    local order = {}
-    tile.hold({
-        close = function() order[#order + 1] = "closed the panel" end,
-        reopen = function() order[#order + 1] = "Quick Actions" end,
-        plugin = { showFeaturePanel = function(_self, id, opts)
-            order[#order + 1] = id .. " (" .. opts.about .. ")"
-            opts.on_close()
-        end },
-    })()
-    TestRunner:assertEqual(table.concat(order, " | "),
-        "closed the panel | select_from_page_settings (Pick a word, a passage or a drawing from the picture of the page.) | Quick Actions")
+TestRunner:test("a feature's tile and its other doors show the same panel: the same sentence, the same rows", function()
+    local PanelTiles = require("koassistant.ui.panel_tiles")
+    local panels = 0
+    for _i, id in ipairs({ "minimal_popup", "translation_language", "dictionary_language", "select_from_page" }) do
+        local tile = PanelTiles.get(nil, id)
+        local p = plugin()
+        p.getCurrentProvider = function() return "anthropic" end
+        p.getCurrentModel = function() return "mine" end
+        p.featurePanelRows = function() return function() return { { top = true, { text = "Its own row" } } } end end
+        reset()
+        PanelTiles.hold(tile, { plugin = p, close = function() end, reopen = function() end, redraw = function() end })
+        local held = shown[1]
+        local other = QuickPanel.show(p, tile.panel, { about = PanelTiles.aboutScreen(tile.panel), rows = p.featurePanelRows() })
+        TestRunner:assertEqual(held.text, tile.about, id)
+        TestRunner:assertEqual(other.text, tile.about, id)
+        TestRunner:assertEqual(table.concat(rowTexts(held), " / "), table.concat(rowTexts(other), " / "), id)
+        TestRunner:assertEqual(rowTexts(held)[1], "Its own row", id)
+        panels = panels + 1
+    end
+    TestRunner:assertEqual(panels, 4)
+    TestRunner:assertEqual(PanelTiles.aboutScreen("xray_settings_menu"), nil, "no tile stands for the X-Ray's settings")
 end)
 
 TestRunner:test("each panel holds the rows the schema marks, in their groups, and stays short", function()
@@ -349,9 +357,8 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         -- (KOReader's dictionary in the Minimal Popup with what a long-press on a word does, B921)
         dictionary_settings = "dictionary_language | dictionary_bypass_enabled dictionary_bypass_action dictionary_short_selection_words"
             .. " dictionary_in_popup | dictionary_context_mode dictionary_auto_note",
-        -- (the saved answers' switch is on the Settings screen alone: set once, and
-        -- the popup's long-press screen is nearly a screen tall with its actions)
-        minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size",
+        -- (the saved answers' switch is on the Settings screen alone: set once)
+        minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size minimal_popup_actions",
         -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
         -- own rows are the caller's)
         xray_settings_menu = "xray_button_opens xray_entry_lists xray_appearances_rows",
@@ -651,6 +658,26 @@ TestRunner:test("two buttons to a row where both have room, in their order; a lo
     TestRunner:assertEqual(laid(), "")
 end)
 
+TestRunner:test("the switch a tile stands for: On and Off side by side, the one in use marked (B373)", function()
+    reset()
+    local p, store = plugin()
+    local told = 0
+    local function row() return QuickPanel.onOff(QuickPanel.entry(p, "highlight_bypass_enabled"), function() told = told + 1 end) end
+    TestRunner:assertEqual(row()[1].text .. " + " .. row()[2].text, "○ On + ● Off")
+    row()[2].callback()
+    TestRunner:assertEqual(store.features.highlight_bypass_enabled, nil, "the one in use: nothing written")
+    row()[1].callback()
+    TestRunner:assertEqual(store.features.highlight_bypass_enabled, true)
+    TestRunner:assertEqual(row()[1].text .. " + " .. row()[2].text, "● On + ○ Off")
+    row()[1].callback()
+    TestRunner:assertEqual(store.features.highlight_bypass_enabled, true, "On, tapped while it is on, turns nothing over")
+    row()[2].callback()
+    TestRunner:assertEqual(store.features.highlight_bypass_enabled, false)
+    TestRunner:assertEqual(told, 4, "the window is told every time")
+    row()[1].hold_callback()
+    TestRunner:assertEqual(shown[1].text, Schema:getItemById("highlight_bypass_enabled").help_text)
+end)
+
 TestRunner:test("how a panel is used: a few sentences each, and a row of the gear that shows them", function()
     for _i, which in ipairs({ "settings", "actions" }) do
         local text = QuickPanel.helpText(which)
@@ -669,24 +696,29 @@ TestRunner:test("how a panel is used: a few sentences each, and a row of the gea
     TestRunner:assertEqual(shown[1].text, QuickPanel.helpText("settings"))
 end)
 
-TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Settings window on a screen", function()
+TestRunner:test("the wiring: one way to a feature's panel, the gears' help rows, the Settings window on a screen", function()
     local main = read("main.lua")
-    local panel_tiles = read("koassistant/ui/panel_tiles.lua")
-    TestRunner:assertTrue(panel_tiles:find('hold = holdPanel("translate_settings")', 1, true) ~= nil,
-        "a hold on the Translate tile opens Translate Settings' panel")
-    TestRunner:assertTrue(panel_tiles:find('hold = holdPanel("dictionary_settings")', 1, true) ~= nil,
-        "a hold on the Dictionary tile opens Dictionary Settings' panel")
-    -- one opener for a feature's panel, whatever the door (the tile, the dictionary popup's menu)
+    -- one opener for a feature's panel, for every door that is no tile (the dictionary popup's menu, ...)
     local opener = main:match("function AskGPT:showFeaturePanel%(screen_id, opts%)(.-)\nend\n")
     TestRunner:assertTrue(opener ~= nil, "the opener is there")
     TestRunner:assertTrue(opener:find('require("koassistant.ui.quick_panel").show(self, screen_id, {', 1, true) ~= nil)
-    TestRunner:assertTrue(opener:find("This Book's Languages…", 1, true) ~= nil, "with the book's own languages while a book is open")
     TestRunner:assertTrue(opener:find("on_settings = opts.on_settings", 1, true) ~= nil)
-    local hold = panel_tiles:match("local function holdPanel%(screen_id, about%)(.-)\nend\n")
-    TestRunner:assertTrue(hold ~= nil and hold:find("ctx.plugin:showFeaturePanel(screen_id, { about = about, on_close = ctx.reopen })", 1, true) ~= nil,
-        "the tiles' hold goes through it")
-    local _n, panels = main:gsub("This Book's Languages…", "")
-    TestRunner:assertEqual(panels, 1, "the book's row is written once")
+    TestRunner:assertTrue(opener:find("rows = self:featurePanelRows(screen_id, opts.file)", 1, true) ~= nil
+        and opener:find("aboutScreen(screen_id)", 1, true) ~= nil, "with the feature's own rows and the tile's sentence")
+    TestRunner:assertTrue(read("koassistant/ui/panel_tiles.lua"):find("plugin:featurePanelRows(tile.panel)", 1, true) ~= nil,
+        "the tile's long press takes the same rows")
+    -- those rows, run: the book's own languages on the two screens that are about a language, with a book open alone
+    local body = main:match("\nfunction AskGPT:featurePanelRows%(screen_id, file%)\n(.-)\nend\n")
+    local own = assert((loadstring or load)("local _ = ...\nreturn function(self, screen_id, file)\n" .. body .. "\nend"))(
+        function(text) return text end)
+    local open = { ui = { document = {} } }
+    for _i, screen_id in ipairs({ "translate_settings", "dictionary_settings" }) do
+        TestRunner:assertEqual(own({ ui = {} }, screen_id), nil, screen_id .. ": no book open")
+        local rows = own(open, screen_id)(function() end, function() end)
+        TestRunner:assertEqual(#rows .. " " .. rows[1].group .. " " .. rows[1][1].text, "1 1 This Book's Languages…")
+    end
+    TestRunner:assertEqual(own(open, "minimal_popup_settings"), nil, "the Minimal Popup's are the Settings rows alone")
+    TestRunner:assertTrue(own({ ui = {} }, "xray_settings_menu") ~= nil, "the X-Ray's are asked whatever is open")
     -- a popup's own menu: the popup's one opener, handed the screen (the dictionary popup names its own)
     local popup_src = read("koassistant/ui/minimal_popup.lua")
     TestRunner:assertTrue(popup_src:find('return plugin:showFeaturePanel(screen_id or "minimal_popup_settings", {', 1, true) ~= nil,
@@ -705,20 +737,9 @@ TestRunner:test("the wiring: the three tiles' hold, the gears' help rows, the Se
     TestRunner:assertEqual(menus, 1, "one menu in the popup's module")
     TestRunner:assertTrue(dict_src:find("menu = function(current) return menuOf(state, current) end", 1, true) ~= nil,
         "the dictionary popup hands its rows to it")
-    -- the Minimal Popup's long-press screen is the same opener, its actions the panel's own rows
-    local popup = main:match("function AskGPT:showMinimalPopupQuickSettings%(on_close%)(.-)\nend\n")
-    TestRunner:assertTrue(popup ~= nil, "the Minimal Popup's screen is there")
-    TestRunner:assertTrue(popup:find('return self:showFeaturePanel("minimal_popup_settings", { on_close = on_close })', 1, true) ~= nil,
-        "it is that screen's panel, through the one opener")
-    TestRunner:assertTrue(opener:find('if screen_id == "minimal_popup_settings" then', 1, true) ~= nil
-        and opener:find("self_ref:_minimalPopupActionRows(redraw)", 1, true) ~= nil, "whose own rows are the popup's actions")
-    local tiles = main:match("function AskGPT:_minimalPopupActionRows%(redraw%)(.-)\nend\n")
-    TestRunner:assertTrue(tiles ~= nil and tiles:find("ButtonDialog", 1, true) == nil, "which build no dialog of their own")
-    TestRunner:assertTrue(tiles:find("_toggleActionList(entry.key, action_id)", 1, true) ~= nil, "a tile flips its action")
-    -- the tiles and the Settings screen's list are one list, the actions on a picture of the page at its end
+    -- the actions that answer in the popup are one list, the actions on a picture of the page at its end
     local list = main:match("function AskGPT:_tickableActions%(key%)(.-)\nend\n")
-    TestRunner:assertTrue(tiles:find('self:_tickableActions("minimal_popup_actions")', 1, true) ~= nil
-        and main:match("function AskGPT:_actionListMenu%(key%)(.-)\nend\n"):find("self:_tickableActions(key)", 1, true) ~= nil)
+    TestRunner:assertTrue(main:match("function AskGPT:_actionListMenu%(key%)(.-)\nend\n"):find("self:_tickableActions(key)", 1, true) ~= nil)
     TestRunner:assertTrue(list:find('key == "minimal_popup_actions"', 1, true) ~= nil
         and list:find('getPictureActions()', 1, true) ~= nil and list:find('key = "picture_popup_actions"', 1, true) ~= nil)
     local _q, shows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.show%(', "")

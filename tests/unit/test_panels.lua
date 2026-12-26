@@ -54,7 +54,7 @@ end
 
 local shown = {}
 local ActionCache = require("koassistant.artifacts.action_cache")
-local real = { show = UIManager.show, close = UIManager.close, new = Panels.Window.new,
+local real = { show = UIManager.show, close = UIManager.close, tick = UIManager.nextTick, new = Panels.Window.new,
     results = ActionCache.getAvailableArtifactsWithPinned }
 -- the open book has no saved results unless a test says so
 ActionCache.getAvailableArtifactsWithPinned = function() return {} end
@@ -64,6 +64,7 @@ UIManager.close = function(_self, w)
         if shown[i] == w then table.remove(shown, i) end
     end
 end
+UIManager.nextTick = function(_self, run) run() end
 -- the window as its caller fills it, without the widgets it would lay out
 Panels.Window.new = function(cls, o) return setmetatable(o, { __index = cls }) end
 local function top() return shown[#shown] end
@@ -331,21 +332,209 @@ TestRunner:test("Chat History is every book's in Quick Settings and the open boo
     TestRunner:assertEqual(called(p, "onKOAssistantChatHistory"), 1)
 end)
 
-TestRunner:test("a long press: the pickers that are there today; a book's own only with a book open", function()
+-- The window of a long press: its rows, "==" for a double line
+local function rowsOf(w)
+    local out = {}
+    for _idx, row in ipairs((w or top()).buttons) do
+        local cells = {}
+        for _j, b in ipairs(row) do cells[#cells + 1] = b.text end
+        out[#out + 1] = #row == 0 and "==" or table.concat(cells, " + ")
+    end
+    return table.concat(out, " / ")
+end
+local function hold(pattern) button(pattern).hold_callback() end
+
+-- The pages the Settings window opens by their id (AskGPT:onKOAssistantSettings:
+-- a row of the menu, or one inside such a row)
+local function settingsPage(id)
+    for _idx, item in ipairs(require("koassistant.ui.settings_schema").items) do
+        if item.id == id then return item end
+        for _j, child in ipairs(type(item.items) == "table" and item.items or {}) do
+            if child.id == id then return child end
+        end
+    end
+end
+
+TestRunner:test("every tile has a long press: its name, one sentence, its page where it has one, Close", function()
+    local kept = ActionCache.getAvailableArtifactsWithPinned
+    ActionCache.getAvailableArtifactsWithPinned = function() return { {} } end
+    local seen, sentences = 0, {}
+    for _idx, open_book in ipairs({ false, BOOK }) do
+        local p = plugin{ book = open_book or nil, answers = { _inBookGroup = true, featurePanelRows = false } }
+        for _j, panel in ipairs({ QS, QA }) do
+            for _k, id in ipairs(Panels.tiles(p, panel)) do
+                local tile = PanelTiles.get(p, id)
+                if not tile.hold and (open_book or tile.needs ~= "book") then
+                    shown = {}
+                    PanelTiles.hold(tile, { plugin = p, ui = open_book and p.ui or nil, features = p.settings.data.features,
+                        close = function() end, reopen = function() end, redraw = function() end })
+                    local w = top()
+                    TestRunner:assertTrue(w ~= nil and #shown == 1, id .. ": one window")
+                    TestRunner:assertEqual(w.title, (tile.title or tile.name) .. "\n" .. tile.about, id)
+                    local about = tile.about
+                    TestRunner:assertTrue(#about >= 20 and #about <= 110 and about:find("%.$") ~= nil, id .. ": one short sentence (" .. about .. ")")
+                    TestRunner:assertTrue(about:find("\226\128\148", 1, true) == nil, id .. ": no em dash")
+                    sentences[about] = sentences[about] or id
+                    TestRunner:assertEqual(sentences[about], id, "a sentence of its own")
+                    local rows = rowsOf(w)
+                    local page = tile.panel or tile.settings
+                    TestRunner:assertTrue(rows:find(page and "All Settings… %+ Close$" or "Close$") ~= nil, id .. ": " .. rows)
+                    if page then TestRunner:assertTrue(settingsPage(page) ~= nil, id .. ": no page " .. page) end
+                    TestRunner:assertTrue(#w.buttons <= 12, id .. ": short (" .. #w.buttons .. ")")
+                    seen = seen + 1
+                end
+            end
+        end
+    end
+    ActionCache.getAvailableArtifactsWithPinned = kept
+    TestRunner:assertTrue(seen >= 60, "windows looked at: " .. seen)
+end)
+
+TestRunner:test("a long press stands over the panel, which shows the new value once it is closed", function()
+    local p, store = plugin()
+    local closed = 0
+    Panels.show(p, QS, function() closed = closed + 1 end)
+    local panel = top()
+    hold("^Web Search: Off")
+    TestRunner:assertEqual(#shown, 2, "the panel stays under it")
+    TestRunner:assertEqual(rowsOf(), "○ On + ● Off / Search Depth: Standard ▾ / == / All Settings… + Close")
+    button("^○ On$").callback()
+    TestRunner:assertEqual(store.features.enable_web_search, true)
+    TestRunner:assertEqual(shown[1], panel, "the panel waits")
+    TestRunner:assertEqual(rowsOf(), "● On + ○ Off / Search Depth: Standard ▾ / == / All Settings… + Close")
+    button("^Close$").callback()
+    TestRunner:assertEqual(#shown, 1)
+    button("^Web Search: On")
+    -- a look changes nothing, and draws nothing again
+    panel = top()
+    hold("^Web Search: On")
+    top().tap_close_callback()
+    TestRunner:assertEqual(shown[1], panel)
+    TestRunner:assertEqual(closed, 0, "nobody was told that the panel closed")
+end)
+
+TestRunner:test("a long press on Model: what goes with it, each with its value; a picker stands in its place and comes back", function()
     local p = plugin()
     Panels.show(p, QS)
-    TestRunner:assertTrue(button("^Domain: ").hold_callback == nil, "no book: nothing of a book's")
-    TestRunner:assertTrue(button("^Language: ").hold_callback == nil)
-    button("^Translate: ").hold_callback()
-    TestRunner:assertEqual(p.args.showFeaturePanel[1], "translate_settings")
+    hold("^Model: ")
+    TestRunner:assertEqual(rowsOf(), "Provider: Anthropic ▾ / Reasoning: Default ▾ / API Keys & Auth… / == / All Settings… + Close")
+    button("^Provider: ").callback()
+    TestRunner:assertEqual(#shown, 1, "the panel alone under the list")
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Provider")
+    p.args.showQuickSettingsPopup[4]()
+    TestRunner:assertEqual(#shown, 2, "the window is back")
+    button("^Reasoning: ").callback()
+    p.args.showReasoningQuickPopup[1]()
+    -- its keys and its page open in the place of both, and closing them brings the panel back
+    button("^API Keys").callback()
     TestRunner:assertEqual(#shown, 0)
-    p.args.showFeaturePanel[2].on_close()
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "api_keys")
+    p.args.onKOAssistantSettings[2]()
     TestRunner:assertEqual(top().title, "Quick Settings")
-    button("^D%.Bypass: ").hold_callback()
-    TestRunner:assertEqual(p.args.showBypassQuickPick[1], "dictionary")
-    Panels.show(plugin{ book = BOOK }, QS)
-    TestRunner:assertTrue(button("^Domain: ").hold_callback ~= nil)
-    TestRunner:assertTrue(button("^Language: ").hold_callback ~= nil)
+    hold("^Model: ")
+    button("^All Settings…$").callback()
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "provider_model")
+    TestRunner:assertEqual(#shown, 0)
+end)
+
+TestRunner:test("a long press on Reasoning: how much for every model, and this one's own", function()
+    local p, store = plugin()
+    Panels.show(p, QS)
+    hold("^Reasoning: ")
+    TestRunner:assertEqual(rowsOf(), "○ Minimal + ● Default + ○ Maximum / This Model: Follow global (Default) ▾ / == / All Settings… + Close")
+    button("Maximum$").callback()
+    TestRunner:assertEqual(store.features.reasoning_prefs.stance, "maximum")
+    TestRunner:assertTrue(rowsOf():find("^○ Minimal %+ ○ Default %+ ● Maximum / This Model: Follow global %(.-%) ▾") ~= nil, rowsOf())
+    button("^This Model: ").callback()
+    TestRunner:assertEqual(p.args.showReasoningQuickPopup[4], "model", "its picker, on this model")
+end)
+
+TestRunner:test("a long press on a bypass: on or off, and the action it runs", function()
+    local p, store = plugin()
+    Panels.show(p, QS)
+    hold("^D%.Bypass: ")
+    TestRunner:assertEqual(top().title:match("^[^\n]+"), "Dictionary Bypass", "its whole name")
+    TestRunner:assertTrue(rowsOf():find("^○ On %+ ● Off / Bypass Action: .- ▾ / == / All Settings… %+ Close$") ~= nil, rowsOf())
+    button("^○ On$").callback()
+    TestRunner:assertEqual(store.features.dictionary_bypass_enabled, true)
+    TestRunner:assertEqual(p.args.warnIfLongPressBlocks[1], "dictionary", "what stops it is said here too")
+    button("^Bypass Action: ").callback()
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Bypass Action")
+end)
+
+TestRunner:test("with a book open: its own value beside the one for all, and its own pages", function()
+    local book = {}
+    local ds = {
+        readSetting = function(_self, key) return book[key] end,
+        saveSetting = function(_self, key, value) book[key] = value end,
+        flush = function() end,
+    }
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    local resolve = SafeDocSettings.resolve
+    SafeDocSettings.resolve = function() return ds end
+    local ok, err = pcall(function()
+        local p = plugin{ book = BOOK, ds = ds }
+        Panels.show(p, QS)
+        hold("^Spoiler Protection: On")
+        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / ● On + ○ Off / == / All Settings… + Close")
+        button("^○ For this book$").callback()
+        TestRunner:assertEqual(rowsOf(), "● For this book + ○ Global / ● Follow global (On) / ○ On + ○ Off / == / All Settings… + Close")
+        button("^○ Off$").callback()
+        button("^Close$").callback()
+        button("^Spoiler Protection: Off %(book%)")
+        hold("^Domain: ")
+        TestRunner:assertEqual(rowsOf(), "● For this book + ○ Global / Domain: Follow global (None) ▾ / Research Mode: Follow global (Off) ▾"
+            .. " / Background: not set ▾ / == / All Settings… + Close")
+        button("^○ Global$").callback()
+        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Research Mode: Off ▾ / == / All Settings… + Close")
+        button("^Research Mode: ").callback()
+        TestRunner:assertEqual(top().title, "Research Mode")
+        TestRunner:assertEqual(#shown, 2, "its picker over the panel")
+        button("^○ On$").callback()
+        TestRunner:assertEqual(rowsOf(), "○ For this book + ● Global / Domain: None ▾ / Research Mode: On ▾ / == / All Settings… + Close",
+            "back on the tab it was opened from")
+        shown = {}
+        Panels.show(p, QA)
+        hold("^Book Settings$")
+        TestRunner:assertEqual(rowsOf(), "Domain: Follow global (None) ▾ / Background: not set ▾ / Spoiler Protection: Off ▾"
+            .. " / This Book's Languages… / == / All Book Settings… + Close", "this book alone, so without the tabs")
+        button("^All Book Settings…$").callback()
+        TestRunner:assertEqual(called(p, "onKOAssistantBookSettings"), 1)
+        TestRunner:assertEqual(#shown, 0)
+    end)
+    SafeDocSettings.resolve = resolve
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("the pages: a long press leads to the parts of what a tap opens whole", function()
+    local p = plugin{ book = BOOK }
+    local function open(tile, row)
+        Panels.show(p, QS)
+        hold(tile)
+        button(row).callback()
+        TestRunner:assertEqual(#shown, 0, row .. " opens in the place of both")
+    end
+    open("^Chat History$", "^This Book's Chats$")
+    TestRunner:assertEqual(called(p, "onKOAssistantChatHistory"), 1)
+    open("^Chat History$", "^General Chats$")
+    TestRunner:assertEqual(p.args.showChatHistoryForFile[1], "__GENERAL_CHATS__")
+    open("^Chat History$", "^Starred Chats$")
+    TestRunner:assertEqual(p.args.showChatHistory[1].starred, true)
+    open("^Browse Notebooks$", "^This Book's Notebook$")
+    TestRunner:assertEqual(called(p, "onKOAssistantNotebook"), 1)
+    open("^Browse Artifacts$", "^Generated Images$")
+    TestRunner:assertEqual(called(p, "showImageBrowser"), 1)
+    open("^Continue Last Chat$", "^Last Saved Chat$")
+    TestRunner:assertEqual(called(p, "onKOAssistantContinueLast"), 1)
+    open("^More Settings", "^Search Settings…$")
+    TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "search_settings")
+    -- no book open: nothing of a book's
+    Panels.show(plugin(), QS)
+    hold("^Chat History$")
+    TestRunner:assertEqual(rowsOf(), "General Chats / Starred Chats / == / Close")
+    button("^Close$").callback()
+    hold("^Browse Artifacts$")
+    TestRunner:assertEqual(rowsOf(), "Generated Images / == / Close")
 end)
 
 TestRunner:test("an action: a tap runs it, a long press opens its menu with that panel's place", function()
@@ -393,7 +582,7 @@ TestRunner:test("main.lua's two names are doors to the one way", function()
     TestRunner:assertTrue(main:find('require("koassistant.ui.panels").show(self, "quick_actions")', 1, true) ~= nil)
 end)
 
-UIManager.show, UIManager.close, Panels.Window.new = real.show, real.close, real.new
+UIManager.show, UIManager.close, UIManager.nextTick, Panels.Window.new = real.show, real.close, real.tick, real.new
 ActionCache.getAvailableArtifactsWithPinned = real.results
 for name in pairs(package.loaded) do
     if type(name) == "string" and name:find("^koassistant%.") and not loaded_before[name] then package.loaded[name] = nil end

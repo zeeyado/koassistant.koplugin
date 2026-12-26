@@ -79,7 +79,7 @@ local function withWindow(field)
 end
 
 local LINE = "The AI can search the text and read what it needs."
-local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Lookup Effort: Standard"
+local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Search Depth: Standard"
     .. " | Read Short Texts Whole: Medium | When It Searches: Before the answer"
     .. " | Show Link Under Answers | Show Lookups (debug)"
 
@@ -102,7 +102,8 @@ S.closeMenu()
 local function throughThePicker(where, from, to, shot)
     S.hold(from)
     local picker = S.top()
-    local title = type(picker.title) == "string" and picker.title or ""
+    -- (a tile's window has the sentence under its name, a chip's picker in its title)
+    local title = tostring(picker.title) .. (type(picker.text) == "string" and "\n" .. picker.text or "")
     S.check(title:sub(1, #LINE + 12) == "Text Search\n" .. LINE, where .. ": the long press says what it is")
     local keys = keyboardAt()
     S.check(keys == nil or keys < (placeOf(picker) or 0), where .. ": the picker does not lie under the keyboard")

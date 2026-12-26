@@ -2383,9 +2383,8 @@ local SettingsSchema = {
                     -- kept_answer_popup of Saved Answers & Anki: the same
                     -- key): it is about this popup, and it holds whatever the
                     -- view above says, which is why it stands beside it. Not
-                    -- on the popup's long-press screen (no `quick`): it is set
-                    -- once, and that screen is nearly as tall as an e-reader's
-                    -- with its list of actions
+                    -- in the window a long press on the popup's tile opens (no
+                    -- `quick`): it is set once
                     id = "minimal_popup_kept_answers",
                     type = "toggle",
                     text = _("Show Saved Answers in the Minimal Popup"),
@@ -2407,6 +2406,7 @@ local SettingsSchema = {
                 {
                     id = "minimal_popup_actions",
                     type = "submenu",
+                    quick = 1,
                     text_func = function(plugin)
                         local f = plugin.settings:readSetting("features") or {}
                         local n = 0
@@ -3726,10 +3726,12 @@ local SettingsSchema = {
                             help_text = _("How much reasoning across all models, as far as each model allows. Override individual models below."),
                             path = "features.reasoning_prefs.stance",
                             default = "default",
+                            -- (side by side in the long press of the Reasoning tile)
+                            quick_choices = true,
                             options = {
-                                { value = "minimal", text = _("Minimal (off where possible)") },
-                                { value = "default", text = _("Default (let each model decide)") },
-                                { value = "maximum", text = _("Maximum (most reasoning)") },
+                                { value = "minimal", text = _("Minimal (off where possible)"), short = _("Minimal") },
+                                { value = "default", text = _("Default (let each model decide)"), short = _("Default") },
+                                { value = "maximum", text = _("Maximum (most reasoning)"), short = _("Maximum") },
                             },
                             separator = true,
                         },
@@ -3846,7 +3848,7 @@ local SettingsSchema = {
                                     standard = _("Standard"),
                                     thorough = _("Thorough"),
                                 }
-                                return T(_("Web Search Effort: %1"), labels[effort] or effort)
+                                return T(_("Search Depth: %1"), labels[effort] or effort)
                             end,
                             help_text = _("How much web searching the AI may do per question.\n\nLight: fewest searches, fastest and cheapest.\nStandard: balanced (provider defaults).\nThorough: most searches and context, slower and costlier.\n\nApplies where the provider offers control: Anthropic (up to 2/5/10 searches), OpenAI and Perplexity (search context size), OpenRouter (3/5/10 results), Z.AI (result count and snippet size). Gemini and xAI decide automatically."),
                             path = "features.web_search_effort",
@@ -3910,7 +3912,7 @@ local SettingsSchema = {
                                     standard = _("Standard"),
                                     thorough = _("Thorough"),
                                 }
-                                return T(_("Lookup Effort: %1"), labels[effort] or effort)
+                                return T(_("Search Depth: %1"), labels[effort] or effort)
                             end,
                             help_text = _("How much the AI may look up for one question.\n\nQuick: up to 4 lookups in 2 rounds; fastest, for simple questions of fact.\nStandard: up to 8 lookups in 6 rounds, a good balance.\nThorough: up to 16 lookups in 10 rounds, with more text passed on; slower and costlier, for questions that need evidence from many places."),
                             path = "features.tool_lookup_effort",

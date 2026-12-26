@@ -51,6 +51,8 @@ After the wizard, complete these steps for the best experience:
 
 KOAssistant has two quick-access panels for different purposes: **Quick Settings** (available everywhere) and **Quick Actions** (reader only). Both include most of what you need, plus buttons to open Settings and other features, and in the reader each panel has a button to switch to the other.
 
+A tap on a tile changes it or opens what it names. A long press on any tile says what it does and lets you change more of it: [A long press on a tile](#a-long-press-on-a-tile).
+
 Give each a gesture for one-tap access ([Gestures](#gestures)), or add them to a KOReader QuickMenu alongside other actions ([Build a KOReader QuickMenu](#build-a-koreader-quickmenu)). Without a gesture, both are the first rows of the KOAssistant menu (Tools → KOAssistant): Quick Settings, and Quick Actions while reading.
 
 ### Quick Settings
@@ -65,14 +67,14 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Provider and Model:** switch between AI providers and models.
 - **Behavior and Domain:** change the communication style, the knowledge context and Research Mode (the Domain tile opens the Domain & Research picker).
 - **Reasoning:** set the reasoning stance (Minimal, Default or Maximum) or override the current model's reasoning. Reasoning is per model: the stance is a global preference each model honors as far as it can. Temperature is no longer a tile; it lives in **Settings → Advanced → Temperature**.
-- **Web Search:** turn AI web search on or off. This sets the global default; per-chat control is the input dialog's Web chip. Marked "N/A" when the active provider can't search. Hold to set it for this book, or the search depth.
-- **Text Search:** whether the AI can search the text you are reading and read what it needs (off by default). A tap changes the global default; hold to set it for this book, for the lookup effort and how much of a short text is read whole, and for **All Settings…**. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
-- **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on; hold to set it for this book, or for its **Preset settings…**. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
-- **Spoiler Protection:** turn it on or off globally; hold for the per-book and global picker.
-- **Minimal Popup:** turn the chrome-less anchored response popup on or off; hold for its view, its shape, its font size and its action list (**All Settings…** there opens Settings → Minimal Popup). The same panel opens from the popup itself: long-press its **+**, or tap the menu sign that sits there when there is nothing to keep, then **Minimal Popup Settings…**.
-- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off; hold to pick the bypass action. A bypass runs whatever KOReader's own long-press action is set to, so the tile is all you flip. Only under KOReader's **Do nothing** a tile reads **ON (not running)**, and turning it on then shows a notice that offers to change that setting ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
-- **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. The **Language** list starts with the switch **Answer in the Book's Language** ([Languages](Languages#the-ais-languages)). With a book open, hold **Language** for that book's languages. Hold **Translate** or **Dictionary** for that feature's quick panel: the few settings you change while reading, one to a row, each showing its value. For Translate: who translates (AI model or Google Translate, side by side), the translation language, Take Over KOReader's Translate, the text around the selection, saving translations as notes. For Dictionary: the dictionary language, the bypass and its action, short selections as a word, KOReader's dictionary in the Minimal Popup, the context, saving answers as notes. Each panel also opens from the Minimal Popup that shows a translation or a definition: long-press its **+**, then **Translate Settings…** or **Dictionary Settings…**. A switch flips with a tap, a list opens with a tap, a held row shows that setting's help, **All Settings…** opens the full screen with everything else, and with a book open **This Book's Languages…** leads to the book's own languages and translator.
-- **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). A tap opens it on the open book's tab, or the values for all books when no book is open; a hold opens its Global tab. See [Privacy and Data](Privacy-and-Data#per-book-values).
+- **Web Search:** turn AI web search on or off. This sets the global default; per-chat control is the input dialog's Web chip. Marked "N/A" when the active provider can't search.
+- **Text Search:** whether the AI can search the text you are reading and read what it needs (off by default). A tap changes the global default. Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).
+- **Quick Answer:** turn Quick Answer on or off by default, so new chats start with the ⚡ Quick chip on. The highlight menu can have the same switch, next to the model ([The Quick Answer button](Actions-and-Menus#the-quick-answer-button)).
+- **Spoiler Protection:** turn it on or off globally.
+- **Minimal Popup:** turn the small popup beside your text on or off ([Minimal Popup](Chat-Windows#minimal-popup)).
+- **H.Bypass and D.Bypass:** turn Highlight Bypass and Dictionary Bypass on or off. A bypass runs whatever KOReader's own long-press action is set to, so the tile is all you flip. Only under KOReader's **Do nothing** a tile reads **ON (not running)**, and turning it on then shows a notice that offers to change that setting ([Troubleshooting](Troubleshooting#bypass-or-highlight-menu-actions-do-not-appear)).
+- **Language, Translate and Dictionary:** your primary response language, translation language and dictionary language. The **Language** list starts with the switch **Answer in the Book's Language** ([Languages](Languages#the-ais-languages)).
+- **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). It opens on the open book's tab, or on the values for all books when no book is open. See [Privacy and Data](Privacy-and-Data#per-book-values).
 - **Chat History, Browse Notebooks and Browse Artifacts:** quick access to saved chats (all books), notebooks and cached artifacts.
 - **Groups:** the Groups list (every group's hub, settings and management).
 - **Library Chat/Action:** run library actions on books you select from your reading history.
@@ -100,7 +102,43 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to reading-re
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
 - **Utilities:** Translate Page, [Select from Page](Select-from-Page), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
-You can add any book action to Quick Actions from Manage Actions (hold the action, then **In menus → Quick Actions**), and holding an action on the panel opens its long-press menu. Holding **Select from Page** opens its settings: whether a long-press on this book's page picks from it too, and which model gets what you pick ([Select from Page](Select-from-Page#its-settings)). The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
+You can add any book action to Quick Actions from Manage Actions (hold the action, then **In menus → Quick Actions**). The panel's **gear icon** (top-left) opens **Panel Actions** (reorder or remove actions), **Panel Utilities** (show, hide and reorder the utility buttons), **Align Buttons** (Quick Actions starts centered) and **How to Use This Panel**. The two managers are also in the hamburger menu of Manage Actions, and at **Settings → Menus & Buttons → Panel Actions** and **Settings → Menus & Buttons → Panel Utilities**. Default actions can be removed too.
+
+### A long press on a tile
+
+Hold a tile, on either panel, and a window opens over the panel: the tile's name, one sentence that says what it does, what you can change there, and **All Settings…**, the way to its page in Settings. **Close** goes back to the panel, which shows what you changed.
+
+Where a book can have a value of its own, the window begins with **For this book** and **Global** (while a book is open). What you pick under For this book counts for this book alone, and **Follow global** goes back to the value for all books. A tap on the tile itself always changes the value for all books.
+
+| Tile | What its window has |
+|---|---|
+| **Provider** | Your API keys, and a test of the connection |
+| **Model** | The provider, the reasoning, your API keys |
+| **Behavior** | **Manage Behaviors…** |
+| **Domain** | For this book or for all: the domain and Research Mode; for this book also its Background |
+| **Reasoning** | Minimal, Default or Maximum for all models, and a row for the model in use |
+| **Web Search** | For this book or for all: On or Off, and the Search Depth |
+| **Text Search** | For this book or for all: On or Off, the Search Depth, and which texts are read whole |
+| **Quick Answer** | For this book or for all: On or Off; **What It Turns Off…** |
+| **Spoiler Protection** | For this book or for all: On or Off |
+| **Minimal Popup** | When it is used (Off, When it fits, Always), its shape, its font size, the actions that use it |
+| **H.Bypass, D.Bypass** | On or Off, and the action it runs |
+| **Language** | **Answer in the Book's Language**; this book's own languages |
+| **Translate** | Who translates (AI model or Google Translate), the language, this book's own languages, Take Over KOReader's Translate, the text around the selection, saving translations as notes |
+| **Dictionary** | The language, this book's own languages, the bypass and its action, short selections as a word, KOReader's dictionary in the Minimal Popup, the context, saving answers as notes |
+| **Privacy & Data** | The preset, and the providers you trust |
+| **Chat History** (Quick Settings) | **This Book's Chats**, **General Chats**, **Starred Chats** |
+| **Browse Notebooks, Browse Artifacts, Groups** | This book's own notebook, artifacts or group; **Generated Images**; **New Group…** |
+| **Continue Last Chat** | **Last Saved Chat**: the one saved last, in place of the one you had open last |
+| **More Settings...** | **Search Settings…** |
+| **Translate Page** | Who translates, and the language |
+| **Select from Page** | Whether a long-press on this book's page picks from it too, and which model gets what you pick ([its settings](Select-from-Page#its-settings)) |
+| **Group Hub** | **Group Settings…** |
+| **Book Settings** | This book's domain, Background, spoiler protection and languages; **All Book Settings…** |
+
+The other tiles say what they open. An action on Quick Actions has the menu every action button has ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
+
+A row that ends with ▾ opens a list; hold a row to read more about that setting. The windows of Minimal Popup, Translate and Dictionary also open from the [Minimal Popup](Chat-Windows#minimal-popup) itself: long-press its **+**, or tap the menu sign that sits there when there is nothing to keep, then **Minimal Popup Settings…**, **Translate Settings…** or **Dictionary Settings…**.
 
 ## Gestures
 
@@ -282,7 +320,7 @@ After the basic setup, these pages show what else KOAssistant can do. For tips o
 - [Spoiler Protection](Spoiler-Protection): on by default; replies and X-Ray checkpoint installs stay within your reading position.
 - [Reading Analysis Actions](Reading-Analysis-Actions): recaps, summaries and a comprehension quiz, which can also be offered when you finish a chapter (off by default).
 - [Research Mode](Research-Mode): academic X-Ray categories, web search and research prompts, automatic when a DOI is detected.
-- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search with an effort dial, and Text Search: the AI searches the text you are reading (off by default).
+- [Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search): per-model reasoning, web search and how deep it goes, and Text Search: the AI searches the text you are reading (off by default).
 - [Book Settings and Book Hub](Book-Settings-and-Book-Hub): one page for everything about a book, and per-book overrides for nearly everything.
 - [Book Groups and Series](Book-Groups-and-Series): a series or a project as a named list of books (a series in reading order) whose X-Rays share what they know.
 - [Actions and Menus](Actions-and-Menus): create your own actions and choose where they appear.

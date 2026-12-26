@@ -8,10 +8,11 @@ own functions of the old names (onKOAssistantAISettings,
 onKOAssistantQuickActions) are doors to it.
 
 A tap that turns something over draws the panel again with the value as it
-is by then; a tap or a long press that opens something closes the panel
-first, and a picker shows it again when it is closed (`ctx.reopen`).
-`on_close` runs when the reader closes the panel (X, a tap outside, Back),
-and never when a tile opened something in its place.
+is by then; a tap that opens something closes the panel first, and a picker
+shows it again when it is closed (`ctx.reopen`). A long press opens the tile's
+own window over the panel (PanelTiles.hold), which is drawn again once
+something was changed there. `on_close` runs when the reader closes the panel
+(X, a tap outside, Back), and never when a tile opened something in its place.
 
 @module koassistant.ui.panels
 ]]
@@ -251,7 +252,7 @@ local function buttonRows(tiles, ctx, left)
             font_bold = false,
             allow_hold_when_disabled = true,
             callback = function() this.tap(ctx) end,
-            hold_callback = this.hold and this.hold(ctx) or nil,
+            hold_callback = function() PanelTiles.hold(this, ctx) end,
         }
         if #row == 2 then
             rows[#rows + 1] = row

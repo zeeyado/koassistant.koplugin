@@ -1,8 +1,10 @@
 --[[--
-A feature's settings as a quick panel (B807): the rows of a Settings screen
-that a reader changes while reading, in one popup, opened by a long-press on
-that feature's Quick Settings tile (Translate, Dictionary, Minimal Popup) or on
-its button in Quick Actions (Select from Page).
+A feature's settings as a short panel (B807): the rows of a Settings screen
+that a reader changes while reading, in the window of a long press
+(koassistant/ui/hold_window.lua). A long press on that feature's tile shows them
+under the tile's own name and sentence (koassistant/ui/panel_tiles.lua); its
+other doors (a popup's menu, the X-Ray browser's, the highlight menu) under the
+screen's name, with QuickPanel.show.
 
 WHICH rows is the schema's: a row with `quick = <n>` is in its screen's
 panel, in the panel's group n (the groups in their order, a double line
@@ -21,13 +23,14 @@ How a row looks, one setting to a row:
   use marked ("● AI model" "○ Google Translate"; an option's `short` label
   where it has one): a tap picks;
 - a switch reads "Name: On" and a tap flips it (under the row's `quick_text`
-  where its Settings name is longer than a panel's row holds at its size);
+  where its Settings name is longer than a panel's row holds at its size); the
+  switch a tile itself stands for is On and Off side by side (QuickPanel.onOff);
 - a list reads "Name: value ▾" and opens in the quick list popup; a number
   opens its spinner;
 - a held row shows the Settings row's own help.
 Then the caller's own rows (`group = n`: that group's last rows; without one:
-under a double line of their own, as a list of actions), and the foot: All
-Settings…, Close. A caller whose own window stands under the panel is told
+under a double line of their own, as a list of actions), and the window's foot:
+All Settings…, Close. A caller whose own window stands under the panel is told
 before the whole Settings screen opens (`on_settings`).
 
 One of these rows in a menu elsewhere: QuickPanel.entry and QuickPanel.buttons
@@ -238,6 +241,14 @@ function QuickPanel.groups(plugin, screen_id)
     return groups, screen
 end
 
+-- What a held row says: the Settings row's own help
+local function helpOf(menu_item)
+    if not menu_item.help_text then return nil end
+    return function()
+        UIManager:show(require("ui/widget/infomessage"):new{ text = menu_item.help_text })
+    end
+end
+
 --- One Settings row as a panel's row of buttons: its choices side by side
 --- where it has them (QuickPanel.choices), else one button (dialText). A
 --- held button says what the Settings row's help says.
@@ -247,9 +258,7 @@ end
 -- @return table ButtonTable entries
 function QuickPanel.buttons(plugin, entry, redraw)
     local item, menu_item = entry.item, entry.menu_item
-    local help = menu_item.help_text and function()
-        UIManager:show(require("ui/widget/infomessage"):new{ text = menu_item.help_text })
-    end or nil
+    local help = helpOf(menu_item)
     local choices = QuickPanel.choices(item, menu_item)
     if choices then
         local row = {}
@@ -275,58 +284,54 @@ function QuickPanel.buttons(plugin, entry, redraw)
             elseif menu_item.sub_item_table or menu_item.sub_item_table_func then
                 openList(plugin, item, menu_item, redraw)
             elseif menu_item.callback then
-                -- a number's spinner, a row that runs something: the row's
-                -- own code, which redraws "its menu" when it is done
+                -- a number's spinner, a row that runs or opens something: the
+                -- row's own code, which redraws "its menu" when it is done
                 menu_item.callback(standIn(redraw))
-                if item.type == "action" then redraw() end
             end
         end,
         hold_callback = help,
     } }
 end
 
---- Show a screen's panel.
+--- The switch a tile stands for, as the first row of its window: On and Off
+--- side by side, the one in use marked. A held one says what the Settings row's
+--- help says.
+-- @param entry { item, menu_item } (QuickPanel.entry) of a switch
+-- @return table ButtonTable entries
+function QuickPanel.onOff(entry, redraw)
+    local menu_item = entry.menu_item
+    local help = helpOf(menu_item)
+    local row = {}
+    for i, on in ipairs({ true, false }) do
+        local current = (menu_item.checked_func() == true) == on
+        row[i] = {
+            text = (current and "\u{25CF} " or "\u{25CB} ") .. (on and _("On") or _("Off")),
+            callback = function()
+                if not current then menu_item.callback(nil) end
+                redraw()
+            end,
+            hold_callback = help,
+        }
+    end
+    return row
+end
+
+--- A screen's panel rows, for whichever window shows them.
 -- @param plugin the plugin's instance
 -- @param screen_id the Settings screen's id in the schema ("translate_settings")
--- @param opts table|nil
---   about        a line under the title: what the feature is, for a door that
---                explains it nowhere else
---   on_close()   the panel was closed (Close, a tap outside)
---   on_settings()  All Settings… was tapped: the Settings screen opens next
---   rows(redraw, close)  the caller's own rows: a list of button rows, each
---                { [group = n,] { text, callback, hold_callback, enabled }, ... }
---                (a row closes nothing by itself). With `group` the row ends
---                that group; with `top = true` it stands first, above the
---                screen's own rows (the values of the one thing the panel was
---                opened for); without either, the rows stand together under a
---                double line of their own, above the foot.
--- @return table|nil the dialog, shown
-function QuickPanel.show(plugin, screen_id, opts)
-    opts = opts or {}
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local groups, screen = QuickPanel.groups(plugin, screen_id)
+-- @param win table what a row has of the window (HoldWindow.show): redraw, close
+-- @param own function(redraw, close)|nil the feature's own rows: a list of
+--   button rows, each { [group = n,] { text, callback, hold_callback, enabled }, ... }
+--   (a row closes nothing by itself). With `group` the row ends that group;
+--   with `top = true` it stands first, above the screen's own rows (the values
+--   of the one thing the panel was opened for); without either, the rows stand
+--   together under a double line of their own, last.
+-- @return table|nil button rows ({} = a double line); nil: there is no such screen
+function QuickPanel.rows(plugin, screen_id, win, own)
+    local groups = QuickPanel.groups(plugin, screen_id)
     if not groups then return nil end
-    local dialog
-    local function close()
-        UIManager:close(dialog)
-    end
-    -- The panel drawn again with the values as they are now: once per panel
-    -- (a row's own code may ask for it and so may the tap that ran the row).
-    -- Whatever that code put over the panel (a notice, a spinner about to
-    -- close) stays on top of the new one.
-    local redrawn = false
-    local function redraw()
-        if redrawn then return end
-        redrawn = true
-        local Viewer = require("koassistant.ui.chatgptviewer")
-        local above = Viewer._windowsAbove and Viewer._windowsAbove(dialog) or {}
-        close()
-        QuickPanel.show(plugin, screen_id, opts)
-        if Viewer._settleBelow then Viewer._settleBelow(above) end
-    end
-    -- the caller's rows, as button rows
     local grouped, loose, top = {}, {}, {}
-    for _idx, row in ipairs(opts.rows and opts.rows(redraw, close) or {}) do
+    for _idx, row in ipairs(own and own(win.redraw, win.close) or {}) do
         local buttons = {}
         for _j, b in ipairs(row) do
             buttons[#buttons + 1] = { text = b.text, callback = b.callback, hold_callback = b.hold_callback, enabled = b.enabled }
@@ -343,50 +348,47 @@ function QuickPanel.show(plugin, screen_id, opts)
         end
     end
 
-    local buttons = {}
-    for _idx, row in ipairs(top) do buttons[#buttons + 1] = row end
+    local rows = {}
+    for _idx, row in ipairs(top) do rows[#rows + 1] = row end
     for _g, group in ipairs(groups) do
-        if #buttons > 0 then buttons[#buttons + 1] = {} end
+        if #rows > 0 then rows[#rows + 1] = {} end
         for _idx, entry in ipairs(group) do
-            buttons[#buttons + 1] = QuickPanel.buttons(plugin, entry, redraw)
+            rows[#rows + 1] = QuickPanel.buttons(plugin, entry, win.redraw)
         end
-        for _idx, row in ipairs(grouped[group.number] or {}) do buttons[#buttons + 1] = row end
+        for _idx, row in ipairs(grouped[group.number] or {}) do rows[#rows + 1] = row end
         grouped[group.number] = nil
     end
     -- a row for a group the screen does not have stands with the loose ones
-    for _n, rows in pairs(grouped) do
-        for _idx, row in ipairs(rows) do loose[#loose + 1] = row end
+    for _n, left in pairs(grouped) do
+        for _idx, row in ipairs(left) do loose[#loose + 1] = row end
     end
     if #loose > 0 then
-        if #buttons > 0 then buttons[#buttons + 1] = {} end
-        for _idx, row in ipairs(loose) do buttons[#buttons + 1] = row end
+        if #rows > 0 then rows[#rows + 1] = {} end
+        for _idx, row in ipairs(loose) do rows[#rows + 1] = row end
     end
-    if #buttons > 0 then buttons[#buttons + 1] = {} end
-    buttons[#buttons + 1] = {
-        {
-            text = _("All Settings…"),
-            callback = function()
-                close()
-                if opts.on_settings then opts.on_settings() end
-                plugin:onKOAssistantSettings(screen_id)
-            end,
-        },
-        {
-            text = _("Close"),
-            callback = function()
-                close()
-                if opts.on_close then opts.on_close() end
-            end,
-        },
+    return rows
+end
+
+--- Show a screen's panel, under the screen's own name.
+-- @param opts table|nil
+--   about        one sentence under the name: what the feature is
+--   on_close()   the panel was closed (Close, a tap outside)
+--   on_settings()  All Settings… was tapped: the Settings screen opens next
+--   rows(redraw, close)  the caller's own rows (QuickPanel.rows, `own`)
+-- @return table|nil the dialog, shown
+function QuickPanel.show(plugin, screen_id, opts)
+    opts = opts or {}
+    local screen = require("koassistant.ui.settings_schema"):getItemById(screen_id)
+    if not (screen and type(screen.items) == "table") then return nil end
+    return require("koassistant.ui.hold_window").show{
+        plugin = plugin,
+        name = screen.text or labelOf({ text_func = screen.text_func and function() return screen.text_func(plugin) end }),
+        about = opts.about,
+        rows = function(win) return QuickPanel.rows(plugin, screen_id, win, opts.rows) end,
+        settings = screen_id,
+        leave = opts.on_settings,
+        on_close = opts.on_close and function() opts.on_close() end,
     }
-    local title = screen.text or labelOf({ text_func = screen.text_func and function() return screen.text_func(plugin) end })
-    dialog = ButtonDialog:new{
-        title = opts.about and title .. "\n" .. opts.about or title,
-        buttons = buttons,
-        tap_close_callback = opts.on_close,
-    }
-    UIManager:show(dialog)
-    return dialog
 end
 
 --- How a panel is used, in a few sentences (B808): the row "How to Use This
@@ -395,11 +397,11 @@ end
 function QuickPanel.helpText(which)
     if which == "actions" then
         return _("Tap an action to run it on the open book.")
-            .. "\n\n" .. _("Hold an action to run it once another way (another model, without reasoning, with or without web search), or to edit it, move it or take it off this panel. Hold Select from Page for its settings.")
+            .. "\n\n" .. _("Hold an action to run it once another way (another model, without reasoning, with or without web search), or to edit it, move it or take it off this panel. Hold any other tile to read what it does and to change what goes with it.")
             .. "\n\n" .. _("The gear chooses which actions and utilities are here, and their order.")
     end
     return _("Tap a tile to change it, or to open what it names.")
-        .. "\n\n" .. _("Hold a tile for more: its value for this book and for all books, the action a bypass runs, or the settings of that feature you change most (Translate, Dictionary, Minimal Popup).")
+        .. "\n\n" .. _("Hold a tile to read what it does and to change more of it: its value for this book or for all books, what goes with it, and the way to its page in Settings.")
         .. "\n\n" .. _("The gear puts the tiles in your order and hides the ones you do not use.")
 end
 
