@@ -314,13 +314,20 @@ TestRunner:test("the book's text, for an action that ships without it: a place i
     TestRunner:assertTrue(w.data.builtin_action_overrides["highlight:explain"].prompt:find("\n\n{document_context_section}$") ~= nil)
     -- the place takes whatever is picked: no more question
     w:go("row:book_text", "tap:You pick each time")
-    same(w:value("book_text"), "Ask every time")
+    same(w:value("book_text"), "You pick each time", "the row says what was picked")
     same(storedOf(w, "highlight:explain"), "smart_retrieval=true source_selection=true use_book_text=true use_summary_cache=true")
     local explain = w:action("explain", "hold")
     TestRunner:assertTrue(w.Service.picksSource(explain) and w.Service.offersBookSearch(explain), "a tap on it asks, the search among the picks")
     -- what a tap takes without asking stands under the pick
     w:act("row:book_text")
     same(w:rows(), "○ No (as shipped) | ○ Yes | ● You pick each time | Source: Ask every time ▾ | Cancel")
+    -- and once one is kept, the row says that
+    w:act("tap:Cancel")
+    w.data.features.action_sources = { explain = "smart_retrieval" }
+    w:open("explain")
+    same(w:value("book_text"), "Search the text")
+    w.data.features.action_sources = nil
+    w:open("explain"):act("row:book_text")
     w:act("tap:No")
     same(w:value("book_text"), "No, but its prompt asks for it")
     same(storedOf(w, "highlight:explain"), "", "the text's switches are gone, the prompt stays theirs")
@@ -378,7 +385,7 @@ TestRunner:test("a pick each time with a place for the text alone: the popup's o
     w:go("tap:You pick each time", "tap:Leave the prompt as it is")
     local record = w.data.custom_actions[2]
     TestRunner:assertTrue(record.source_selection and record.prompt == "About {title}. {book_text_section}")
-    same(w:value("book_text"), "Ask every time")
+    same(w:value("book_text"), "You pick each time")
     w:go("row:book_text", "tap:Yes", "row:book_text", "tap:You pick each time", "tap:Change the prompt")
     record = w.data.custom_actions[2]
     TestRunner:assertTrue(record.source_selection and record.use_summary_cache and record.smart_retrieval == nil,
@@ -921,7 +928,7 @@ TestRunner:test("what a prompt of theirs asks for is ticked, and what it has no 
     TestRunner:assertTrue(w:row("highlights").tick and w:value("highlights") == nil, "as it ships it has a place for them")
     w:go("row:prompt", "type:Where did I stop in {title}? {book_text_section}", "tap:Save")
     says(w, "highlights", "not in its prompt", "in grey")
-    says(w, "book_text", "Ask every time", "in black", "and what it asks for goes on being sent")
+    says(w, "book_text", "You pick each time", "in black", "and what it asks for goes on being sent")
 end)
 
 TestRunner:test("Duplicate takes the prompt as the reader wrote it, and the copy is theirs whole", function()
@@ -1100,7 +1107,9 @@ TestRunner:test("an action from custom_actions.lua: its page shows it, changes w
     -- (a file of this test's own, never the reader's)
     local path = os.tmpname()
     local f = assert(io.open(path, "w"))
-    f:write('return { { text = "From File", context = "highlight", prompt = "Say {highlighted_text}.", provider = "openai", id = "from_file" } }')
+    f:write('return { { text = "From File", context = "highlight", prompt = "Say {highlighted_text}.", provider = "openai", id = "from_file" },\n'
+        .. '{ text = "It Asks", context = "highlight", prompt = "Say {highlighted_text}. {document_context_section}", '
+        .. 'use_book_text = true, source_selection = true, id = "asks" } }')
     f:close()
     local ok, err = pcall(function()
         w.service.getCustomActionsPath = function() return path end
@@ -1120,6 +1129,11 @@ TestRunner:test("an action from custom_actions.lua: its page shows it, changes w
         same(w:rows(), "☐ Minimal Popup first | Close")
         w:go("tap:Minimal Popup first", "tap:Close", "row:web", "tap:Duplicate")
         same(w:page().subtitle, "Your own, for selected text")
+        -- what a tap takes of the text is the reader's too: its row opens that window, and has its words
+        ActionEditor.open(w.pm, w.service:getAction("highlight", "config_asks"))
+        same(w:value("book_text"), "Ask every time")
+        w:act("row:book_text")
+        TestRunner:assertTrue(w:rows():find("● Ask every time", 1, true) ~= nil, w:rows())
     end)
     os.remove(path)
     if not ok then error(err, 0) end

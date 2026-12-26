@@ -477,9 +477,10 @@ local function valueHere(plugin, action)
         ui and ui.document and ui.document.file, ui))
 end
 
---- The same in words (the action's page).
+--- The same in words (the action's page), and whether a pick is kept.
 function KeptSource.labelHere(plugin, action)
-    return KeptSource.label(valueHere(plugin, action))
+    local value = valueHere(plugin, action)
+    return KeptSource.label(value), value ~= nil
 end
 
 --- An action's rows in its long-press menu (ActionHold.show): `once` = the popup

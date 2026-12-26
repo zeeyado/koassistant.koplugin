@@ -794,7 +794,10 @@ function ActionEditor:_bookTextRow(note, grey, run)
     elseif how == "yes" then
         row.value = _("Yes")
     else
-        row.value = KeptSource.applies(action) and KeptSource.labelHere(self.plugin, action) or KeptSource.label(nil)
+        -- (in the words of the window a tap on the row opens)
+        local source, kept
+        if KeptSource.applies(action) then source, kept = KeptSource.labelHere(self.plugin, action) end
+        row.value = (kept or self.fixed) and source or _("You pick each time")
     end
     -- (what is kept for an action of the file is the reader's all the same)
     if self.fixed and how == "pick" and KeptSource.applies(action) then
@@ -1252,7 +1255,7 @@ function ActionEditor:showBookText()
     local KeptSource = require("koassistant.ui.kept_source")
     if how == "pick" and KeptSource.applies(action) then
         choices[#choices + 1] = {}
-        choices[#choices + 1] = { text = T(_("Source: %1 ▾"), KeptSource.labelHere(self.plugin, action)),
+        choices[#choices + 1] = { text = T(_("Source: %1 ▾"), (KeptSource.labelHere(self.plugin, action))),
             run = function() self:_showSource() end }
     end
     self:_choose(title, choices)
