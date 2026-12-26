@@ -743,7 +743,7 @@ end)
 print("  [the request]")
 
 local SPECS = { {
-    name = "search_book", description = "Search book text.",
+    name = "search_text", description = "Search book text.",
     parameters = { type = "object", properties = { query = { type = "string" } }, required = { "query" } },
 } }
 

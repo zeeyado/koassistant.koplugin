@@ -88,7 +88,7 @@ end)
 
 local specs = {
     {
-        name = "search_book",
+        name = "search_text",
         description = "Search book text.",
         parameters = {
             type = "object",
@@ -102,7 +102,7 @@ TestRunner:test("tools: the toolConfig and a replayed tool round", function()
     local built = handler:buildRequestBody({
         { role = "user", content = "Find Daisy." },
         { role = "assistant", content = {
-            { toolUse = { toolUseId = "call-1", name = "search_book", input = { query = "Daisy" } } },
+            { toolUse = { toolUseId = "call-1", name = "search_text", input = { query = "Daisy" } } },
         } },
         { role = "tool", content = {
             { toolResult = { toolUseId = "call-1", content = { { json = { ok = true } } } } },
@@ -112,7 +112,7 @@ TestRunner:test("tools: the toolConfig and a replayed tool round", function()
         model = "amazon.nova-lite-v1:0",
         tools = { specs = specs, mode = "ANY" },
     })
-    assert(built.body.toolConfig.tools[1].toolSpec.name == "search_book")
+    assert(built.body.toolConfig.tools[1].toolSpec.name == "search_text")
     assert(built.body.toolConfig.tools[1].toolSpec.inputSchema.json.type == "object")
     assert(built.body.toolConfig.toolChoice.any ~= nil)
     assert(built.body.messages[2].content[1].toolUse.toolUseId == "call-1")
@@ -141,7 +141,7 @@ TestRunner:test("the parser: text, a stop notice, tool calls and the tool turn",
 
     local tools_ok, tool_result = ResponseParser:parseResponse({
         output = { message = { role = "assistant", content = {
-            { toolUse = { toolUseId = "call-1", name = "search_book", input = { query = "Daisy" } } },
+            { toolUse = { toolUseId = "call-1", name = "search_text", input = { query = "Daisy" } } },
         } } },
         stopReason = "tool_use",
     }, "bedrock")

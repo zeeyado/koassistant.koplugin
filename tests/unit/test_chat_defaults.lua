@@ -210,11 +210,11 @@ TestRunner:test("the settings behind All Settings…: whatever changed there", f
         ui:tap("All Settings…")
         TestRunner:assertEqual(doors[1].id, "text_search_submenu")
         state.features.enable_book_tools = true
-        state.features.tool_mode = "interactive"
+        state.features.tool_whole_text = "large"
         doors[1].on_close()
     end)
     TestRunner:assertEqual(on, true, "the switch")
-    TestRunner:assertEqual(line(handed), "tool_mode=interactive", "and a row under it")
+    TestRunner:assertEqual(line(handed), "tool_whole_text=large", "and a row under it")
     TestRunner:assertEqual(visit("web", {}, function(ui, doors)
         ui:tap("All Settings…")
         doors[1].on_close()

@@ -20,7 +20,7 @@ local DEFAULT_TOC_SNIPPET_CHARS = 0
 local MAX_TOC_SNIPPET_CHARS = 800
 local MAX_TOC_ENTRIES = 120
 local MAX_SENTENCE_CHUNK = 700
--- search_book result caps (tools audit 2026-09-10, tool_based_context_plan.md section 9):
+-- search_text result caps (tools audit 2026-09-10, tool_based_context_plan.md section 9):
 -- a hit is ~70 tokens as JSON and every round re-sends earlier results, so the JSON the
 -- model sees is capped here, not only in the phase-2 bundle. Exact totals always ride along.
 local DEFAULT_MAX_HITS = 12
@@ -31,6 +31,14 @@ local LITERAL_CONTEXT_BYTES = 120
 local MAX_TOC_PATH_DEPTH = 16
 local PARTIAL_MIN_TOKENS = 3      -- partial coverage needs a query of at least this many words
 local PARTIAL_COVERAGE = 0.6      -- ... and this share of them in the sentence (3 -> 2, 5 -> 3)
+-- A query that no sentence answers as it is typed is read more loosely (looserHits, B1073)
+local LOOSE_SPAN = 3              -- neighbouring sentences that may share its words
+local LOOSE_SHARE = 0.6           -- ... and this share of their rarity, of three or more
+local LOOSE_MAX_HITS = 6          -- weaker finds: half the usual list
+local LOOSE_WALKS = 6             -- native walks it may add per call
+local FORM_LETTERS = 4            -- two forms of a word begin alike over so many letters
+local FORM_SHARE = 0.55           -- ... and over more than this share of the longer one
+local ALONE_MAX_PAGES = 5         -- one word is shown by itself where no more pages have it
 local OUTLINE_MAX_ENTRIES = 40    -- contents outline sent with the tool scope on round one
 -- Candidate pages for a long readable range come from KOReader's own document search
 -- (crengine findAllText, the C++ walk behind the reader's Search dialog): one walk per
@@ -39,7 +47,7 @@ local OUTLINE_MAX_ENTRIES = 40    -- contents outline sent with the tool scope o
 -- keep the page-by-page scan. Plan 9.9.
 local SCAN_PAGES = 400            -- readable range up to this many pages: scan, no walks
 local NATIVE_MAX_HITS = 5000      -- KOReader's own findall cap; a word that hits it is "everywhere"
-local NATIVE_MAX_WALKS = 6        -- new walks per search_book call, longest words first
+local NATIVE_MAX_WALKS = 6        -- new walks per search_text call, longest words first
 -- crengine search flags (koassistant_xray_marks explains the set). A plain word needs no
 -- fold: the legacy walk (0x0000) is 3.5x faster than the default folds (0x00FF); on a
 -- 6,759-page book it missed one page per word, a capitalized heading split across text
@@ -78,13 +86,15 @@ local ROUTINE_NOTE_PATTERNS = {
     "^Showing %d+ of %d+ hits",
     "^page_summary lists the first",
     " of the shown hits contain only some of the query words",
+    "^No sentence holds this query as typed",
+    "^These words stand nowhere together",
     "^This query has no word tokens",
     " very common word%(s%) of the query",
     " were not searched for on their own",
     "^The passage was cut to",
     "^Read %d+ of %d+ requested targets",
     " could not be resolved %(unknown hit_id",
-    "^This book has no table of contents",
+    "^This text has no table of contents",
     "^No entries match the given",
     "^The contents has %d+ matching entries, more than",
     "^Showing entries 1%-%d+ of %d+ matching entries",
@@ -297,6 +307,38 @@ local function findBounded(haystack, needle)
     end
 end
 
+-- A query word as it is looked for in another form: the longest of its parts between
+-- apostrophes (without a possessive, an elided article), and how every form of it begins.
+-- Any language with endings: no list of them, no rule of one.
+local function wordForm(token)
+    local word = ""
+    for piece in token:gmatch("[^']+") do
+        if #piece > #word then word = piece end
+    end
+    local letters = select(2, word:gsub("[^\128-\191]", ""))
+    local shared = math.max(FORM_LETTERS, math.floor(letters * FORM_SHARE) + 1)
+    return { word = word, head = word:match("^" .. ("[^\128-\191][\128-\191]*"):rep(shared)) or word }
+end
+
+-- Whether a word of `text` is a form of that word (a non-ASCII neighbour counts as a word's
+-- edge, as in findBounded)
+local function holdsForm(text, form)
+    local word = form.word
+    local from = 1
+    while true do
+        local s, e = text:find(form.head, from, true)
+        if not s then return false end
+        if not isAsciiWordByte(text:byte(s - 1)) then
+            local to = select(2, text:find("^[%w\128-\255]*", e + 1))
+            local alike = #form.head
+            while alike < #word and text:byte(s + alike) == word:byte(alike + 1) do alike = alike + 1 end
+            if alike > FORM_SHARE * math.max(#word, to - s + 1) then return true end
+        end
+        from = s + 1
+    end
+end
+BookTools._isFormOf = function(text, token) return holdsForm(text, wordForm(token)) end   -- for the unit test
+
 local function allTokensPresent(tokens, haystack)
     for _, token in ipairs(tokens) do
         if not haystack:find(token, 1, true) then
@@ -381,9 +423,12 @@ local function safeCall(fn)
     return nil
 end
 
-local function wordMatches(word, query_tokens, case_sensitive)
+local function wordMatches(word, query_tokens, case_sensitive, forms)
     local cleaned = cleanWord(word, case_sensitive)
     if cleaned == "" then return false end
+    for _, form in ipairs(forms or {}) do
+        if holdsForm(cleaned, form) then return true end
+    end
     for _, token in ipairs(query_tokens or {}) do
         if cleaned == token then
             return true
@@ -392,14 +437,15 @@ local function wordMatches(word, query_tokens, case_sensitive)
     return false
 end
 
-local function concordanceExcerpt(sentence, query_tokens, case_sensitive)
+-- `forms` = the query's words by their forms (wordForm), for a hit found by them
+local function concordanceExcerpt(sentence, query_tokens, case_sensitive, forms)
     if #sentence <= MAX_SEARCH_EXCERPT_CHARS then return sentence end
     local words = splitWords(sentence)
     if #words == 0 then return "" end
 
     local match_index = nil
     for i, word in ipairs(words) do
-        if wordMatches(word, query_tokens, case_sensitive) then
+        if wordMatches(word, query_tokens, case_sensitive, forms) then
             match_index = i
             break
         end
@@ -474,6 +520,7 @@ function BookTools:new(ui, settings)
     instance.norm_cache = {}       -- "ci"/"cs" -> page -> sentence index -> normalized text
     instance.word_memo = {}        -- "ci:"/"cs:" .. word -> { pages, capped } from native walks
     instance.walks_this_call = 0
+    instance.loose_walks = 0
     -- Test and probe dials (nil = the module constants).
     instance.scan_pages = tonumber(instance.settings.scan_pages) or SCAN_PAGES
     instance.native_max_hits = tonumber(instance.settings.native_max_hits) or NATIVE_MAX_HITS
@@ -562,7 +609,7 @@ function BookTools:readableRangeNote()
     if self.reading_scope ~= "full" and ceiling < total then
         return string.format("This call covers pages 1-%d of %d only (the reader's current position). "
             .. "The %d later pages are out of reach while spoiler protection is on: a missing hit is not "
-            .. "evidence that the book lacks it, so say so instead of answering from memory.",
+            .. "evidence that the text lacks it, so say so instead of answering from memory.",
             ceiling, total, total - ceiling)
     end
 end
@@ -750,11 +797,11 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, floor, 
             local pages = {}
             for page = floor, last do pages[#pages + 1] = page end
             if last < ceiling then
-                table.insert(notes, string.format("This is very common in the book, so only pages %d-%d were checked for it; narrow the query for the rest.", floor, last))
+                table.insert(notes, string.format("This is very common in the text, so only pages %d-%d were checked for it; narrow the query for the rest.", floor, last))
             end
             return pages
         end
-        table.insert(notes, string.format("Only the first %d occurrences, from the start of the book, were checked; narrow the query for the rest.", self.native_max_hits))
+        table.insert(notes, string.format("Only the first %d occurrences, from the start of the text, were checked; narrow the query for the rest.", self.native_max_hits))
         return pagesWithin(entry.pages, floor, ceiling)
     end
     -- Literal (token-less) query: one walk for the text itself.
@@ -764,7 +811,7 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, floor, 
         end
         self.walks_this_call = self.walks_this_call + 1
         local entry = self:walkPattern(query, case_sensitive)
-        if not entry then return nil, "The book search failed for this query." end
+        if not entry then return nil, "The search failed for this query." end
         if entry.capped then return capped(entry), notes end
         return pagesWithin(entry.pages, floor, ceiling), notes
     end
@@ -788,7 +835,7 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, floor, 
     for _idx, token in ipairs(order) do
         local entry, why = self:wordPages(token, case_sensitive)
         if not entry then
-            if why == "failed" then return nil, "The book search failed for this query." end
+            if why == "failed" then return nil, "The search failed for this query." end
         elseif entry.capped then
             local covered = entry.pages[#entry.pages] or 1
             pages_with[token] = math.floor(span * #entry.pages / covered)
@@ -843,7 +890,7 @@ function BookTools:nativeCandidates(query, query_tokens, case_sensitive, floor, 
         end
         self.walks_this_call = self.walks_this_call + 1
         entry = self:walkPattern(query, case_sensitive)
-        if not entry then return nil, "The book search failed for this query." end
+        if not entry then return nil, "The search failed for this query." end
         table.insert(notes, "Every word of this query is very common, so only sentences holding the exact phrase were counted (single words and partial matches were not).")
     end
     if entry.capped then return capped(entry), notes, stats end
@@ -1033,6 +1080,136 @@ function BookTools:scanWordStats(query_tokens, pages, case_sensitive, span)
     return wordStats(query_tokens, pages_with, span)
 end
 
+--- The places of a query that no sentence answers as it is typed, by looser readings of its
+--- words: in any form, and spread over LOOSE_SPAN neighbouring sentences (of three words or
+--- more, the ones that tell most); else the rarest of them alone, where few pages have it.
+--- What it says of them is for the model: which word stands nowhere tells it what to ask next.
+--- @param tokens table the query's content words
+--- @param pages_with table on how many pages each stands as typed (wordStats)
+--- @param add function(page, first, last, match_type, score, missing, forms, tokens) one hit
+--- @return string|nil the note
+--- @return string|nil the one word the hits are of, where they are of one alone
+function BookTools:looserHits(tokens, pages_with, first_page, last_page, case_sensitive, add)
+    local span = last_page - first_page + 1
+    local native = self:useNativeSearch(span)
+    local function holds(page, index, word)
+        local text = self:getNormalizedSentence(page, index, self:getSentences(page)[index], case_sensitive)
+        return text:find(word.token, 1, true) ~= nil or holdsForm(text, word.form)
+    end
+
+    -- Where each word stands, by page. A native walk asks for its beginning, so it can name a
+    -- page too many: the sentences decide.
+    local words, on_page = {}, {}
+    for _idx, token in ipairs(tokens) do
+        local word = { token = token, form = wordForm(token), pages = {} }
+        if native then
+            local walked = self.walks_this_call
+            self.walks_this_call = self.native_max_walks - LOOSE_WALKS + self.loose_walks
+            local entry = self:wordPages(word.form.head, case_sensitive)
+            self.loose_walks = self.walks_this_call - self.native_max_walks + LOOSE_WALKS
+            self.walks_this_call = walked
+            word.everywhere = not entry or entry.capped
+            word.pages = entry and pagesWithin(entry.pages, first_page, last_page) or {}
+        else
+            for page = first_page, last_page do
+                for index in ipairs(self:getSentences(page)) do
+                    if holds(page, index, word) then
+                        table.insert(word.pages, page)
+                        break
+                    end
+                end
+            end
+        end
+        if #word.pages > 0 or word.everywhere then
+            word.weight = math.log((span + 1) / (#word.pages + 1)) + 0.01
+            table.insert(words, word)
+            for _p, page in ipairs(word.pages) do on_page[page] = (on_page[page] or 0) + 1 end
+        end
+    end
+    local forms, total = {}, 0
+    for i, word in ipairs(words) do forms[i], total = word.form, total + word.weight end
+
+    -- The share of the words' weight that stands in the sentences `first` to `last`, which are
+    -- missing there, and the last sentence that added one
+    local function heldIn(page, first, last)
+        local share, count, missing, to = 0, 0, {}, first
+        for _idx, word in ipairs(words) do
+            local at
+            for index = first, last do
+                if holds(page, index, word) then at = index break end
+            end
+            if at then
+                share, count, to = share + word.weight / total, count + 1, math.max(to, at)
+            else
+                table.insert(missing, word.token)
+            end
+        end
+        return share, count, missing, to
+    end
+    local need = math.min(2, #tokens)
+    local found = false
+    if #words >= need then
+        for page = first_page, last_page do
+            local last_index = (on_page[page] or 0) >= need and #self:getSentences(page) or 0
+            local index = 1
+            while index <= last_index do
+                local share, count, missing, to = heldIn(page, index, math.min(last_index, index + LOOSE_SPAN - 1))
+                if count >= need and share >= LOOSE_SHARE then
+                    -- (from the last sentence that keeps them together)
+                    while index < to and select(2, heldIn(page, index + 1, to)) >= count do index = index + 1 end
+                    found = true
+                    add(page, index, to, index == to and "forms" or "near",
+                        math.floor(PARTIAL_MAX_BONUS * share + 0.5) + LOOSE_SPAN - (to - index), missing, forms)
+                    index = to
+                end
+                index = index + 1
+            end
+        end
+    end
+
+    -- What stands of the query at all, for the model's next one: a word as typed where it
+    -- does, else in another form
+    local nowhere, counts, rarest = {}, {}, nil
+    for _idx, token in ipairs(tokens) do
+        local word
+        for _w, candidate in ipairs(words) do word = candidate.token == token and candidate or word end
+        local typed = pages_with[token] or 0
+        if not word and typed == 0 then
+            table.insert(nowhere, string.format("%q", token))
+        elseif typed > 0 or not word.everywhere then
+            local n = typed > 0 and typed or #word.pages
+            table.insert(counts, string.format("%q on %d page%s", token, n, n == 1 and "" or "s"))
+            if n <= ALONE_MAX_PAGES and (not rarest or n < rarest.n) then
+                rarest = { token = token, n = n, form = typed == 0 and word.form or nil, pages = typed == 0 and word.pages or nil }
+            end
+        end
+    end
+    local absent = #nowhere > 0 and #tokens > 1
+        and " Nowhere in the pages searched: " .. table.concat(nowhere, ", ") .. "." or ""
+    if found then
+        return string.format("No sentence holds this query as typed. These hits come from a looser search: another "
+            .. "form of a word (match_type forms), or the words within %d neighbouring sentences (near).%s", LOOSE_SPAN, absent)
+    end
+    if #tokens < 2 then return nil end
+    if rarest then
+        local walked = native and self.word_memo[(case_sensitive and "cs:" or "ci:") .. rarest.token]
+        local pages = rarest.pages or walked and pagesWithin(walked.pages, first_page, last_page)
+        for i = 1, pages and #pages or span do
+            local page = pages and pages[i] or first_page + i - 1
+            for index, sentence in ipairs(self:getSentences(page)) do
+                local text = self:getNormalizedSentence(page, index, sentence, case_sensitive)
+                if text:find(rarest.token, 1, true) or rarest.form and holdsForm(text, rarest.form) then
+                    add(page, index, index, "alone", 1, {}, { rarest.form }, { rarest.token })
+                end
+            end
+        end
+    end
+    return string.format("These words stand nowhere together, not even within %d neighbouring sentences.%s%s%s", LOOSE_SPAN,
+        rarest and string.format(" The hits are those of %q alone (match_type alone).", rarest.token) or "",
+        #counts > 0 and " By themselves: " .. table.concat(counts, ", ") .. "." or "", absent),
+        rarest and rarest.token
+end
+
 function BookTools:collectQueries(args)
     local queries = {}
     local seen = {}
@@ -1053,6 +1230,12 @@ function BookTools:collectQueries(args)
         push(args.query)
     end
     return queries
+end
+
+-- Neighbouring sentences as one text (the splitter leaves a closing quote to the sentence
+-- after its stop).
+local function joinSentences(sentences, first, last)
+    return (table.concat(sentences, "\1", first, last):gsub("\1(\226\128[\153\157])", "%1"):gsub("\1", " "))
 end
 
 -- `first_page` and `last_page` = the readable range (getReadFloor, getReadCeiling).
@@ -1136,9 +1319,7 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
             local run = run_words and index > in_run and isRun(page, sentences, index)
             if run then
                 in_run = index + run_length - 1
-                -- (the splitter leaves a closing quote to the sentence after its stop)
-                sentence = table.concat(sentences, "\1", index, in_run)
-                    :gsub("\1(\226\128[\153\157])", "%1"):gsub("\1", " ")
+                sentence = joinSentences(sentences, index, in_run)
             end
             if run or literal then
                 if run or normalized_sentence:find(normalized_query, 1, true) then
@@ -1176,6 +1357,36 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
         end
     end
 
+    local loose_note, only_word
+    if #scored == 0 and not literal then
+        max_hits = math.min(max_hits, LOOSE_MAX_HITS)
+        loose_note, only_word = self:looserHits(content_tokens, stats.pages_with, first_page, last_page, case_sensitive,
+            function(page, first, last, match_type, score, missing, forms, tokens)
+                local pieces = {}
+                for index = first, last do
+                    pieces[#pieces + 1] = concordanceExcerpt(self:getSentences(page)[index], tokens, case_sensitive, forms)
+                end
+                local hit = {
+                    hit_id = string.format("q%d:p%d:%d", q_index, page, first),
+                    page = page,
+                    sentence_index = first,
+                    score = score,
+                    match_type = match_type,
+                    missing = #missing > 0 and missing or nil,
+                    snippet = joinSentences(pieces, 1, #pieces),
+                }
+                table.insert(scored, hit)
+                runs[hit] = true
+                self.last_hits[hit.hit_id] = hit
+                local summary = page_summary[#page_summary]
+                if not summary or summary.page ~= page then
+                    summary = { page = page, count = 0, first_hit_id = hit.hit_id }
+                    table.insert(page_summary, summary)
+                end
+                summary.count, summary.last_hit_id = summary.count + 1, hit.hit_id
+            end)
+    end
+
     table.sort(scored, function(a, b)
         if a.score == b.score then
             return a.page < b.page
@@ -1203,10 +1414,12 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
         total_hits = #scored,
         shown_hits = #shown,
         matching_pages = #page_summary,
+        only_word = #scored > 0 and only_word or nil,
     }
     if literal then
         addNote(block, "This query has no word tokens (for example CJK text), so it was matched as a literal substring.")
     end
+    if loose_note then addNote(block, loose_note) end
     for _idx, note in ipairs(page_notes or {}) do addNote(block, note) end
     if stats and #stats.common > 0 then
         addNote(block, string.format("%d very common word(s) of the query (%s) occur on most pages and were not required in the matches.",
@@ -1237,7 +1450,7 @@ end
 function BookTools:searchBook(args)
     args = args or {}
     if not self:isAvailable() then
-        return { ok = false, error = "book text is not available" }
+        return { ok = false, error = "the text is not available" }
     end
 
     local queries = self:collectQueries(args)
@@ -1250,6 +1463,7 @@ function BookTools:searchBook(args)
     local max_hits = clamp(given(args.max_hits) or DEFAULT_MAX_HITS, 1, MAX_HITS_CEILING)
     self.last_hits = {}
     self.walks_this_call = 0
+    self.loose_walks = 0
 
     local query_blocks = {}
     local total_hits = 0
@@ -1348,7 +1562,7 @@ end
 function BookTools:readAround(args)
     args = args or {}
     if not self:isAvailable() then
-        return { ok = false, error = "book text is not available" }
+        return { ok = false, error = "the text is not available" }
     end
 
     -- What it names, each page once, in whichever fields it came
@@ -1643,7 +1857,7 @@ end
 function BookTools:toc(args)
     args = args or {}
     if not self:isAvailable() then
-        return { ok = false, error = "book text is not available" }
+        return { ok = false, error = "the text is not available" }
     end
     self:logDocumentState("toc")
 
@@ -1705,7 +1919,7 @@ function BookTools:toc(args)
         entries = entries,
     }
     if not info.has_toc then
-        addNote(result, string.format("This book has no table of contents; pages %d-%d are readable.", info.first_page, current_page))
+        addNote(result, string.format("This text has no table of contents; pages %d-%d are readable.", info.first_page, current_page))
     elseif #eligible == 0 and (title_filter or max_depth) then
         addNote(result, "No entries match the given title_contains / max_depth filters within the readable range.")
     end
@@ -1733,7 +1947,7 @@ function BookTools:toc(args)
     return result
 end
 
---- search_book off the UI thread: a forked child (KOReader's runInSubProcess, the loop
+--- search_text off the UI thread: a forked child (KOReader's runInSubProcess, the loop
 -- of BaseHandler.fetchAsync) runs searchBook against its copy of the rendered document
 -- and ships the result table back over the pipe; the parent polls on the UI loop. The
 -- word memo rides back with the result, so the next call walks only new words, and the
@@ -1859,10 +2073,20 @@ function BookTools:searchBookAsync(args, on_done, on_tick)
     end
 end
 
---- execute with search_book off the UI thread. on_done(result) once (synchronously for
+-- What a model calls the search by: its declared name, and the one it had before, which a
+-- model that has read an older turn of the same chat may still say.
+local SEARCH_NAMES = { search_text = true, search_book = true }
+
+--- execute with search_text off the UI thread. on_done(result) once (synchronously for
 -- toc and read_around); returns the cancel function while a search child runs.
+-- (A run in the background can outlive its book: the model is told, and answers from what
+-- it has.)
 function BookTools:executeAsync(name, args, on_done, on_tick)
-    if name == "search_book" then
+    if not (self.ui and self.ui.document) then
+        on_done({ ok = false, error = "the text is no longer open: nothing more can be looked up in it" })
+        return nil
+    end
+    if SEARCH_NAMES[name] then
         return self:searchBookAsync(args, on_done, on_tick)
     end
     on_done(self:execute(name, args))
@@ -1870,7 +2094,7 @@ function BookTools:executeAsync(name, args, on_done, on_tick)
 end
 
 function BookTools:execute(name, args)
-    if name == "search_book" then
+    if SEARCH_NAMES[name] then
         return self:searchBook(args)
     elseif name == "read_around" then
         return self:readAround(args)

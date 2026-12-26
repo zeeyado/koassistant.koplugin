@@ -382,7 +382,7 @@ TestRunner:test("the pick itself: what a section's search is told, finds and ans
         BookToolRunner.gatherForAction({
             question = "Task: Explain",
             query_fn = function(messages, _config, callback)
-                local calls = first and { { name = "done", args = {} } } or { { name = "search_book", args = { query = query } } }
+                local calls = first and { { name = "done", args = {} } } or { { name = "search_text", args = { query = query } } }
                 if not first then
                     first = {}
                     for _idx, message in ipairs(messages) do first[#first + 1] = tostring(message.content) end

@@ -255,7 +255,7 @@ local TIP_NEEDLE = "Google quota limit"
 local function ws_on() return { features = { enable_web_search = true } } end
 local function tools_on()
     return { enable_web_search = false, features = {},
-        tools = { specs = { { name = "search_book" } }, mode = "ANY" } }
+        tools = { specs = { { name = "search_text" } }, mode = "ANY" } }
 end
 
 TestRunner:test("appends tip: gemini-3.5-flash + web search + 429", function()

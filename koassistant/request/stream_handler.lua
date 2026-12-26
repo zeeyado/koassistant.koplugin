@@ -288,18 +288,13 @@ end
 --- search the web.") is dropped. Mirrors the non-streaming Anthropic assembly.
 --- Mutates `buffer` (entries from segment_start on are the current segment) and
 --- returns the next segment's start index.
-local function closeWebSearchSegment(buffer, segment_start)
+--- `mark` = which search it was: the parser's WEB_SEARCH_MARKER, or
+--- TEXT_SEARCH_MARKER for a lookup in the open text.
+local function closeSearchSegment(buffer, segment_start, mark)
     local ResponseParser = require("koassistant.api.response_parser")
-    local segment = table.concat(buffer, "", segment_start, #buffer)
-    local trimmed = segment:gsub("^%s+", ""):gsub("%s+$", "")
-    if #trimmed < ResponseParser.WEB_PRESEARCH_FILLER_CHARS then
-        -- Filler (or nothing): drop the segment, no marker
-        while #buffer >= segment_start do
-            table.remove(buffer)
-        end
-    else
-        table.insert(buffer, "\n\n" .. ResponseParser.WEB_SEARCH_MARKER .. "\n\n")
-    end
+    local kept = ResponseParser.wordsBeforeSearch(table.concat(buffer, "", segment_start, #buffer), ResponseParser[mark])
+    while #buffer >= segment_start do table.remove(buffer) end
+    if kept ~= "" then table.insert(buffer, kept) end
     return #buffer + 1
 end
 
@@ -393,7 +388,7 @@ function StreamHandler.non200Message(marker_text, body)
     return clean
 end
 StreamHandler.harvestWebSources = harvestWebSources
-StreamHandler.closeWebSearchSegment = closeWebSearchSegment
+StreamHandler.closeSearchSegment = closeSearchSegment
 
 function StreamHandler:new(o)
     o = o or {}
@@ -727,7 +722,37 @@ end
 --- @param model string: Model name (for display)
 --- @param settings table: Plugin settings (optional)
 --- @param on_complete function: Callback with (success, content, error) when stream completes
+--
+-- An answer that looks things up in the open text on its way (B1073) is
+-- several requests and one window. They share a table (settings.lookups, made
+-- by the tool runner). A request that ends with a lookup leaves the window
+-- standing and gives its answer (what the model wants looked up) to
+-- on_complete, as a request without streaming does; the next request goes on
+-- in that window. In the table:
+--   window     there only while the window waits between two requests:
+--              handler (this object, which the next request must be sent
+--              with), lookedUp(line) = one lookup that is done, in the
+--              reader's words, close() = gone without a word to anybody
+--   said, thought, web, lines
+--              the words, the thinking, the web's sources and the lookups so
+--              far: what a request that needs a new window (sent again after
+--              a refusal or a sleep) starts it with
+--   stopped(success, answer, err, reasoning, web, usage)
+--              the runner's: the reader stopped between two requests (the
+--              arguments are on_complete's: Stop keeps the words that came)
+--   answerNow()
+--              the runner's: Answer now was tapped, whether a request was on
+--              its way or not
+--   asleep     true when the device went to sleep between two requests: the
+--              next one waits for the connection
+--   streamed   true once a request reached this function: the words of an
+--              answer that came whole are the runner's to keep
 function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, model, settings, on_complete)
+    local lookups = settings and settings.lookups
+    if lookups then lookups.streamed = true end
+    if lookups and lookups.window then
+        return lookups.window.goOn(backgroundQueryFunc, settings, on_complete)
+    end
     self.user_interrupted = false
     self.abnormal_stop = nil  -- an abnormal finish reason seen on the wire (SAFETY, content_filter ...)
     local streamDialog
@@ -744,8 +769,10 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
     -- is never touched): what the pause tick saw last (n chunks of the answer,
     -- the activity's rev), its quiet ticks, the frame shown and the note under
     -- it, its stop. It also holds
-    -- `ended`: the provider has said the answer is finished (endsAnswer)
-    local pause = { quiet = 0 }
+    -- `ended`: the provider has said the answer is finished (endsAnswer), and
+    -- `turn`: what comes, put together as the provider's own turn, where a
+    -- request may end with a lookup in the open text
+    local pause = { quiet = 0, turn = lookups and require("koassistant.api.stream_turn").new() }
 
     -- Stream processing state
     local pid, parent_read_fd = nil, nil
@@ -770,6 +797,20 @@ function StreamHandler:showStreamDialog(backgroundQueryFunc, provider_name, mode
     local segment_start_idx = 1  -- First result_buffer index of the current prose segment
     local perplexity_citations = nil  -- Capture Perplexity citations from SSE events
     local web_prov = { sources = {}, queries = {}, seen = {} }  -- Web-search provenance ("Show Sources")
+    -- A new window in the middle of an answer that looks things up: what the
+    -- earlier requests brought stands in it
+    if lookups then
+        if (lookups.said or "") ~= "" then
+            result_buffer[1], segment_start_idx, first_content_received = lookups.said, 2, true
+        end
+        if lookups.thought then reasoning_buffer[1] = lookups.thought end
+        if lookups.web then web_prov, web_search_used = lookups.web, true end
+        for _idx, line in ipairs(lookups.lines or {}) do
+            activity:lookUp()
+            activity:lookedUp(line)
+            first_content_received = true
+        end
+    end
     local was_truncated = false  -- Track if response was truncated (max tokens)
     -- INPUT truncation, the mirror of the above: the server cut the PROMPT to
     -- fit its context window and answered from the remainder. Ollama reports
@@ -919,6 +960,36 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         return content, nil
     end
 
+    -- The child process of a request that is over: ended, and collected once it
+    -- is gone (by names of its own: the next request of this window has its child)
+    local function dropChild()
+        if poll_task then
+            UIManager:unschedule(poll_task)
+            poll_task = nil
+        end
+        if not pid then return end
+        local gone_pid, gone_fd = pid, parent_read_fd
+        pid, parent_read_fd = nil, nil
+        ffiutil.terminateSubProcess(gone_pid)
+        local collect_and_clean
+        collect_and_clean = function()
+            if ffiutil.isSubProcessDone(gone_pid) then
+                if gone_fd then
+                    ffiutil.readAllFromFD(gone_fd)
+                end
+                logger.dbg("collected previously dismissed subprocess")
+            else
+                if gone_fd and ffiutil.getNonBlockingReadSize(gone_fd) ~= 0 then
+                    ffiutil.readAllFromFD(gone_fd)
+                    gone_fd = nil
+                end
+                UIManager:scheduleIn(5, collect_and_clean)
+                logger.dbg("previously dismissed subprocess not yet collectable")
+            end
+        end
+        UIManager:scheduleIn(5, collect_and_clean)
+    end
+
     local function cleanup()
         if animation_task then
             UIManager:unschedule(animation_task)
@@ -928,30 +999,15 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             pause.stop()
             pause.stop = nil
         end
-        if poll_task then
-            UIManager:unschedule(poll_task)
-            poll_task = nil
-        end
-        if pid then
-            ffiutil.terminateSubProcess(pid)
-            -- Schedule cleanup of subprocess
-            local collect_and_clean
-            collect_and_clean = function()
-                if ffiutil.isSubProcessDone(pid) then
-                    if parent_read_fd then
-                        ffiutil.readAllFromFD(parent_read_fd)
-                    end
-                    logger.dbg("collected previously dismissed subprocess")
-                else
-                    if parent_read_fd and ffiutil.getNonBlockingReadSize(parent_read_fd) ~= 0 then
-                        ffiutil.readAllFromFD(parent_read_fd)
-                        parent_read_fd = nil
-                    end
-                    UIManager:scheduleIn(5, collect_and_clean)
-                    logger.dbg("previously dismissed subprocess not yet collectable")
-                end
-            end
-            UIManager:scheduleIn(5, collect_and_clean)
+        dropChild()
+    end
+
+    -- Debug: Print token usage from accumulated SSE events
+    local function printUsage()
+        if settings and settings.debug and usage_data then
+            local DebugUtils = require("koassistant.core.debug_utils")
+            print(string.format("[%s] Token usage: %s", provider_name or "Stream",
+                DebugUtils.formatUsage(usage_data)))
         end
     end
 
@@ -961,7 +1017,10 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     local function finishStream()
         if stream_finished then return end
+        -- (a request that ended with a lookup: the window stays)
+        if pause.endRound() then return end
         stream_finished = true
+        if lookups then lookups.window = nil end
         -- Capture the reader's spot BEFORE the dialog closes: if they paused the
         -- follow and were reading mid-response, the completion viewer lands there.
         -- Captured always, handed over only on the success path below.
@@ -1015,12 +1074,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         -- once more on the whole, for a pair split across two pieces
         result = require("koassistant.request.scope_resolver").joinSurrogates(result)
         -- A search with no prose after it leaves a dangling trailing marker
-        do
-            local marker = require("koassistant.api.response_parser").WEB_SEARCH_MARKER
-            if #result >= #marker and result:sub(-#marker) == marker then
-                result = result:sub(1, #result - #marker):match("^%s*(.-)%s*$") or ""
-            end
-        end
+        result = require("koassistant.api.response_parser").withoutLastMark(result)
 
         -- (Stop with nothing to keep: spaces, or filler before a search)
         if self.user_interrupted or (self.stopped_here and result == "") then
@@ -1206,12 +1260,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
             result = ResponseParser.agentCitations(result, web_prov.agent_results)
         end
 
-        -- Debug: Print token usage from accumulated SSE events
-        if settings and settings.debug and usage_data then
-            local DebugUtils = require("koassistant.core.debug_utils")
-            print(string.format("[%s] Token usage: %s", provider_name or "Stream",
-                DebugUtils.formatUsage(usage_data)))
-        end
+        printUsage()
 
         -- Pass reasoning content as 4th arg, web_search_used as 5th, usage as 6th.
         local reasoning_content = #reasoning_buffer > 0
@@ -1259,11 +1308,16 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
     end
 
+    -- Whether the answer has come whole: a request that ended with a lookup is none
+    local function answerIsThere()
+        return completed and not (pause.turn and pause.turn:asks())
+    end
+
     local function _closeStreamDialog()
         -- Stop / X after the stream already reached its end (the drain grace
         -- below, waiting for a trailing rate-limit marker) closes the dialog;
         -- it must not throw a complete answer away as "cancelled".
-        if not completed then
+        if not answerIsThere() then
             self.user_interrupted = true
         end
         finishStream()
@@ -1274,11 +1328,15 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- goes the way of every answer that is not whole. With none there yet, or
     -- where half an answer is of no use (settings.stop_keeps, set where the
     -- request is sent), Stop cancels as the title bar's X does.
+    -- (Words from before a lookup are words of the answer too.)
     local function stopStream()
-        if completed or not (has_streamed_content and settings and settings.stop_keeps) then
+        local words = has_streamed_content or lookups and #result_buffer > 0
+        if answerIsThere() or not (words and settings and settings.stop_keeps) then
             return _closeStreamDialog()
         end
         self.stopped_here = true
+        -- (a turn that ended with a lookup has not finished the answer)
+        if completed then pause.ended = nil end
         finishStream()
     end
 
@@ -1311,10 +1369,12 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- background: this request can never complete. It is killed with no word
     -- to anybody (no completion runs), and the list sends the run's request
     -- again when Wi-Fi is back. An answer that already reached its end is
-    -- left to finish.
+    -- left to finish. (Between two requests nothing is on its way: the runner
+    -- holds the next one back.)
     local function dropForSleep()
         if stream_finished or completed then return false end
         stream_finished = true
+        if lookups and lookups.window then lookups.window, lookups.asleep = nil, true end
         cleanup()
         if pause.release then pause.release() end
         if ui_update_task then
@@ -1512,6 +1572,10 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         end
         local parts = { answer = table.concat(result_buffer), waiting = waiting }
         parts.under = activity:pieces(waiting, waiting and pause.note or nil)
+        -- (while a search's own lines stand under the words, its mark would only say it twice)
+        if parts.under[1] and parts.under[1].kind == "search" then
+            parts.answer = require("koassistant.api.response_parser").withoutLastMark((parts.answer:gsub("%s+$", "")))
+        end
         return StreamActivity.plain(parts.answer, parts.under), parts
     end
     -- The plain view draws its whole text in one face: italic while a model's
@@ -1547,7 +1611,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     end
 
     -- Throttled UI update function - batches multiple chunks into single display refresh
-    local function scheduleUIUpdate()
+    -- (`now`: drawn at once, for a window that opens with something in it)
+    local function scheduleUIUpdate(now)
         if pending_ui_update or completed or pause.detached then return end
         pending_ui_update = true
         -- scheduleIn returns NOTHING (KOReader): the handle finishStream
@@ -1603,6 +1668,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                 end
             end
         end
+        if now then return tick() end
         ui_update_task = tick
         UIManager:scheduleIn(display_interval_sec, tick)
     end
@@ -2015,7 +2081,11 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         if settings and settings.answering_now and not pause.thought then return _("Answering now") .. " " .. frame end
         return self.waitingLine(pause.thought, frame)
     end
-    if not pause.detached then streamDialog._input_widget:setText(getWaitingText(), true) end
+    if first_content_received then
+        scheduleUIUpdate(true)
+    elseif not pause.detached then
+        streamDialog._input_widget:setText(getWaitingText(), true)
+    end
     local function updateAnimation()
         -- A Stop before the first token, a failed subprocess start and a Stop
         -- during hidden streaming end the stream without `completed`: the tick
@@ -2058,7 +2128,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- a "ui" refresh of the bar alone).
     local title_dots = self:createWaitingAnimation()
     pause.stop = Waiting.tick(function()
-        if completed or stream_finished or pause.detached then return false end
+        -- (a request that may end with a lookup ends nothing here: finishStream does)
+        if (completed and not pause.turn) or stream_finished or pause.detached then return false end
         if not first_content_received or hidden_streaming then return end
         local bar = streamDialog and streamDialog.title_bar
         if bar and bar.setTitle then
@@ -2093,21 +2164,6 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
     -- Mark streaming as active (for update checker to defer popups): one
     -- holder of the wire count, released at this stream's end
     pause.release = StreamHandler.wireHold()
-
-    -- Start the subprocess
-    pid, parent_read_fd = ffiutil.runInSubProcess(backgroundQueryFunc, true)
-
-    if not pid then
-        logger.warn("Failed to start background query process.")
-        pause.release()  -- off the wire on subprocess failure
-        cleanup()
-        if not pause.closed then
-            pause.closed = true
-            UIManager:close(streamDialog)
-        end
-        if on_complete then on_complete(false, nil, _("Failed to start subprocess for request")) end
-        return
-    end
 
     -- Drain the pipe before the teardown (#106 follow-up). The forked fetch child
     -- writes RateLimits.PROTOCOL_MARKER BEFORE the body on the macOS raw-SSL path
@@ -2217,7 +2273,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
 
     -- Polling function to check for data
     local function pollForData()
-        if completed or self.user_interrupted then
+        if completed or self.user_interrupted or not pid then
             return
         end
 
@@ -2358,6 +2414,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                 activity:counts()
                             end
 
+                            if pause.turn then pause.turn:take(event) end
+
                             local content, reasoning = self:extractContentFromSSE(event)
 
                             -- Process <think> tags from R1-style models
@@ -2444,8 +2502,8 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                                     if not activity.searching then
                                         -- Close the current prose segment: substantive
                                         -- pre-search text is kept behind an inline marker,
-                                        -- short filler dropped (see closeWebSearchSegment)
-                                        segment_start_idx = closeWebSearchSegment(result_buffer, segment_start_idx)
+                                        -- short filler dropped (see closeSearchSegment)
+                                        segment_start_idx = closeSearchSegment(result_buffer, segment_start_idx, "WEB_SEARCH_MARKER")
                                     end
                                     -- Shown under the words so far, never part of them;
                                     -- the heading appears the moment a search starts
@@ -2488,6 +2546,7 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                         -- Raw JSON line (NDJSON format - used by Ollama)
                         local ok, event = pcall(json.decode, line)
                         if ok and event then
+                            if pause.turn then pause.turn:take(event) end
                             -- Check for truncation
                             if self:checkIfTruncated(event) then
                                 was_truncated = true
@@ -2592,14 +2651,14 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
                         -- in koassistant/request/gpt_query.lua. macOS sends only the marker (no body), so
                         -- error_body_lines is empty and we fall back to the marker text, which is
                         -- already clean ("HTTP <code>: <message>" from BaseHandler.formatNon200).
-                        -- After words of an answer the line is no refusal: the
-                        -- connection broke, and a line cut in half is all that
-                        -- error_body_lines can hold.
+                        -- After words of an answer, or the end of a turn, the line
+                        -- is no refusal: the connection broke, and a line cut in half
+                        -- is all that error_body_lines can hold.
                         local clean = self.non200Message(line:sub(#PROTOCOL_NON_200 + 1),
                             not has_streamed_content and table.concat(error_body_lines) or nil)
                         -- (cleared in place: closures hold these upvalues by reference)
                         for _idx = #error_body_lines, 1, -1 do error_body_lines[_idx] = nil end
-                        if has_streamed_content then
+                        if has_streamed_content or pause.ended then
                             stream_error = clean
                         else
                             non200 = true
@@ -2650,9 +2709,84 @@ The provider read about %1% of it (%2 tokens) and answered from that part. The r
         poll_task = pollForData
     end
 
-    -- Start polling
-    UIManager:scheduleIn(check_interval_sec, pollForData)
-    poll_task = pollForData
+    local function startRequest(query_func)
+        pid, parent_read_fd = ffiutil.runInSubProcess(query_func, true)
+        if not pid then
+            logger.warn("Failed to start background query process.")
+            stream_error = _("Failed to start subprocess for request")
+            finishStream()
+            return
+        end
+        -- Start polling
+        UIManager:scheduleIn(check_interval_sec, pollForData)
+        poll_task = pollForData
+    end
+
+    -- The next request of an answer that looks things up, in this window
+    local function goOn(query_func, next_settings, next_complete)
+        lookups.window = nil
+        settings, on_complete = next_settings, next_complete
+        self.abnormal_stop = nil
+        was_truncated, non200, stream_error, interrupted_detail, usage_data = false, false, nil, nil, nil
+        think_tag_active, think_tag_checked, think_tag_partial = false, false, ""
+        marker_seen, drain_polls = false, 0
+        pause.thought, pause.thought_before = nil, nil
+        pause.turn = require("koassistant.api.stream_turn").new()
+        startRequest(query_func)
+    end
+
+    -- A request that ended with a lookup in the open text: true, and the window
+    -- waits for the next one. (A connection that broke after the provider had
+    -- called the turn finished took nothing from it.)
+    pause.endRound = function()
+        local asked = pause.turn and not self.user_interrupted and not self.stopped_here and not non200
+            and (not stream_error or pause.ended) and pause.turn:asks()
+        if not asked then return false end
+        printUsage()
+        dropChild()
+        completed, has_streamed_content = false, false
+        pause.turn, pause.ended = nil, nil
+        partial_data = ""
+        for _idx = #error_body_lines, 1, -1 do error_body_lines[_idx] = nil end
+        segment_start_idx = closeSearchSegment(result_buffer, segment_start_idx, "TEXT_SEARCH_MARKER")
+        local said = table.concat(result_buffer)
+        -- (words since the last lookups: their lines went from the window)
+        if said ~= (lookups.said or "") then lookups.lines = {} end
+        lookups.said = said
+        lookups.thought = #reasoning_buffer > 0 and table.concat(reasoning_buffer) or nil
+        lookups.web = web_search_used and web_prov or nil
+        activity:lookUp()
+        first_content_received = true
+        stopWaitingAnimation()
+        scheduleUIUpdate()
+
+        lookups.window = {
+            handler = self,
+            goOn = goOn,
+            lookedUp = function(line)
+                lookups.lines = lookups.lines or {}
+                table.insert(lookups.lines, line)
+                activity:lookedUp(line)
+                scheduleUIUpdate()
+            end,
+            close = function()
+                if dropForSleep() then lookups.asleep = nil end
+            end,
+        }
+        local told, usage = on_complete, usage_data
+        on_complete = function(...)
+            if self.answer_now_requested then return lookups.answerNow() end
+            return lookups.stopped(...)
+        end
+        -- (from a turn of the loop of its own: this one ends inside the poll)
+        UIManager:scheduleIn(0, function()
+            if stream_finished then return end
+            if told then told(true, asked, nil, nil, nil, usage) end
+        end)
+        return true
+    end
+
+    startRequest(backgroundQueryFunc)
 end
 
 --- Check if an SSE event indicates the response was truncated (max tokens)
@@ -2897,8 +3031,11 @@ function StreamHandler:extractContentFromSSE(event)
             -- xAI uses "live_search" type
             if type(delta.tool_calls) == "table" then
                 for _idx, tool_call in ipairs(delta.tool_calls) do
-                    if tool_call.type == "web_search" or tool_call.type == "live_search" or
-                       (tool_call["function"] and (tool_call["function"].name == "web_search" or tool_call["function"].name == "live_search")) then
+                    -- (a lookup of ours comes this way too, in pieces of any shape)
+                    local call = type(tool_call) == "table" and tool_call or {}
+                    local name = type(call["function"]) == "table" and call["function"].name
+                    if call.type == "web_search" or call.type == "live_search"
+                            or name == "web_search" or name == "live_search" then
                         return "__WEB_SEARCH_START__", nil
                     end
                 end

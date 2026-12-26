@@ -7,8 +7,7 @@
 -- place, the settings stand on one screen beside Web Search and begin with
 -- what the search is, and the pickers lead to that screen.
 --
--- The keys, the chip's id and the words for the model keep their first names
--- (enable_book_tools, book_tools, search_book).
+-- The keys and the chip's id keep their first names (enable_book_tools, book_tools).
 --
 -- Run: lua tests/unit/test_text_search_words.lua  (or lua tests/run_tests.lua --unit)
 
@@ -174,7 +173,7 @@ TestRunner:test("one screen, right after Web Search, that begins with what the s
     local ids = {}
     for i = 2, #screen.items do ids[#ids + 1] = screen.items[i].id end
     TestRunner:assertEqual(table.concat(ids, " "),
-        "enable_book_tools action_sources tool_lookup_effort tool_whole_text tool_mode show_book_tools_indicator tool_workflow_diagnostics")
+        "enable_book_tools action_sources tool_lookup_effort tool_whole_text show_book_tools_indicator tool_workflow_diagnostics")
     -- none of them is left outside of it
     for _idx, item in ipairs(parent.items) do
         for _j, id in ipairs(ids) do TestRunner:assertTrue(item.id ~= id, id .. " stands on its own") end

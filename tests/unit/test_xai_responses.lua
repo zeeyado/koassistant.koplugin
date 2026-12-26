@@ -121,7 +121,7 @@ TestRunner:test("tool modes map to tool_choice; web-on adds web_search beside to
     local config = webConfig() -- web ON via features
     config.tools = {
         mode = "ANY",
-        specs = { { name = "search_book", description = "d", parameters = { type = "object" } } },
+        specs = { { name = "search_text", description = "d", parameters = { type = "object" } } },
     }
     local result = XAIHandler:buildRequestBody(HISTORY, config)
     TestRunner:assertEqual(result.body.tool_choice, "required", "ANY maps to required")

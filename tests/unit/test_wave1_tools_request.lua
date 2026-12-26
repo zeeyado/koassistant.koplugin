@@ -35,7 +35,7 @@ print(string.rep("=", 50))
 
 local SPECS = {
     {
-        name = "search_book",
+        name = "search_text",
         description = "Search book text.",
         parameters = {
             type = "object",
@@ -48,7 +48,7 @@ local SPECS = {
 local TOOL_HISTORY = {
     { role = "user", content = "Where is Daisy first mentioned?" },
     { role = "assistant", content = nil, reasoning_content = "I should search.", tool_calls = {
-        { id = "c1", type = "function", ["function"] = { name = "search_book", arguments = "{\"query\":\"Daisy\"}" } },
+        { id = "c1", type = "function", ["function"] = { name = "search_text", arguments = "{\"query\":\"Daisy\"}" } },
     } },
     { role = "tool", tool_call_id = "c1", content = "{\"ok\":true,\"total_hits\":2}" },
 }
@@ -64,7 +64,7 @@ TestRunner:test("deepseek: config.tools becomes type=function tools + tool_choic
     local body = result.body
     TestRunner:assertTrue(body.tools ~= nil, "request has tools")
     TestRunner:assertEqual(body.tools[1].type, "function", "tool type")
-    TestRunner:assertEqual(body.tools[1]["function"].name, "search_book", "function name")
+    TestRunner:assertEqual(body.tools[1]["function"].name, "search_text", "function name")
     TestRunner:assertEqual(body.tool_choice, "auto", "AUTO renders auto")
 
     local none = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } },
@@ -110,8 +110,8 @@ TestRunner:test("deepseek: plain turns do NOT leak reasoning_content", function(
         "no reasoning_content on non-tool assistant turns")
 end)
 
-TestRunner:test("deepseek: tool sessions force thinking OFF (thinking mode 400s on tool_choice required)", function()
-    -- Even when the resolver asks for thinking ON, a tool session must override it to
+TestRunner:test("deepseek: a forced lookup turns thinking OFF (thinking mode 400s on tool_choice required), a free one leaves it", function()
+    -- Even when the resolver asks for thinking ON, a forced round must override it to
     -- disabled: DeepSeek V4 thinks by default and rejects tool_choice "required" (our
     -- gather rounds) in thinking mode ("Thinking mode does not support this tool_choice").
     local any = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
@@ -122,6 +122,18 @@ TestRunner:test("deepseek: tool sessions force thinking OFF (thinking mode 400s 
     TestRunner:assertTrue(type(any.body.thinking) == "table" and any.body.thinking.type == "disabled",
         "tools override thinking to disabled even when the resolver asked for enabled")
     TestRunner:assertEqual(any.body.tool_choice, "required", "gather round still forces the tool call")
+
+    -- One conversation (mode AUTO): the request that looks things up is the one that
+    -- answers, so its thinking is the reader's.
+    for _idx, asked in ipairs({ { type = "enabled" }, { type = "disabled" }, false }) do
+        local auto = DeepSeekHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
+            api_key = "test", model = "deepseek-v4-pro",
+            api_params = { deepseek_thinking = asked or nil },
+            tools = { specs = SPECS, mode = "AUTO" },
+        })
+        TestRunner:assertEqual(auto.body.thinking and auto.body.thinking.type, asked and asked.type or nil, "free to call one: as resolved")
+        TestRunner:assertEqual(auto.body.tool_choice, "auto", "free to call one")
+    end
 
     -- No tools: the resolver's thinking decision is honored untouched. Explicit enabled
     -- is kept; a nil decision (default-on path) omits `thinking` so V4's default applies.
@@ -144,7 +156,7 @@ TestRunner:test("mistral: declaration + tool-turn preservation via the shared ba
         tools = { specs = SPECS, mode = "AUTO" },
     })
     local body = result.body
-    TestRunner:assertEqual(body.tools[1]["function"].name, "search_book", "tools declared")
+    TestRunner:assertEqual(body.tools[1]["function"].name, "search_text", "tools declared")
     TestRunner:assertEqual(body.tool_choice, "auto", "tool_choice auto")
     TestRunner:assertEqual(body.messages[2].tool_calls[1].id, "c1", "tool_calls preserved")
     TestRunner:assertEqual(body.messages[3].tool_call_id, "c1", "tool result preserved")
@@ -160,7 +172,7 @@ TestRunner:test("groq: declaration coexists with reasoning customization", funct
         tools = { specs = SPECS, mode = "AUTO" },
     })
     local body = result.body
-    TestRunner:assertEqual(body.tools[1]["function"].name, "search_book", "tools declared")
+    TestRunner:assertEqual(body.tools[1]["function"].name, "search_text", "tools declared")
     TestRunner:assertEqual(body.reasoning_effort, "low", "reasoning_effort still applied")
 end)
 
@@ -179,7 +191,7 @@ TestRunner:test("xai: tool session routes to Responses on capable models (2026-0
     TestRunner:assertTrue(result.body.input ~= nil, "Responses shape (input items)")
     TestRunner:assertEqual(result.body.tools[1].type, "web_search", "native web search kept")
     TestRunner:assertEqual(result.body.tools[2].type, "function", "flat book-tool def beside it")
-    TestRunner:assertEqual(result.body.tools[2].name, "search_book", "function name at top level")
+    TestRunner:assertEqual(result.body.tools[2].name, "search_text", "function name at top level")
     TestRunner:assertEqual(result.body.include[1], "reasoning.encrypted_content", "stateless reasoning replay")
 end)
 

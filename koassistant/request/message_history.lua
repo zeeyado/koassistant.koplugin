@@ -13,6 +13,16 @@ MessageHistory.ROLES = {
     ASSISTANT = "assistant"
 }
 
+-- What was looked up in the open text for an answer (B1073), by its message. Later requests of
+-- the chat get it back (wireMessages), so that "say that again, shorter" needs no new search.
+-- In memory alone, and never a field of the message: a message is saved with its chat as it
+-- is, and this is the text of the book. A chat read back from the history looks up again.
+local looked_up = setmetatable({}, { __mode = "k" })
+
+-- What goes back in one request, the newest answers' first (bytes; a search's own bundle is
+-- capped in book_tool_runner.lua)
+MessageHistory.PASSAGES_BUDGET = 64000
+
 -- Debug truncation settings for chat view (smaller than terminal for readability)
 local DEBUG_MAX_CONTENT = 5000  -- Total chars to show in debug
 local DEBUG_EDGE_SIZE = 2000   -- Chars to show from each end
@@ -199,7 +209,7 @@ function MessageHistory:addAssistantMessage(content, model, reasoning, debug_inf
     -- Store response provenance. The 5th arg is either the legacy boolean (web search
     -- used, no details) or a provenance table:
     --   { web_search = true|nil, sources = {{url,title},...}, queries = {...},
-    --     book_tools = { lookups = N, trace = {...} } }
+    --     book_tools = { lookups = N, trace = {...}, passages = what was found, as text } }
     -- Detail fields persist with the chat and feed the "Show Sources" viewer.
     if type(web_search_used) == "table" then
         local prov = web_search_used
@@ -218,6 +228,8 @@ function MessageHistory:addAssistantMessage(content, model, reasoning, debug_inf
             if type(prov.book_tools.trace) == "table" and #prov.book_tools.trace > 0 then
                 message.book_tools_trace = prov.book_tools.trace
             end
+            local passages = prov.book_tools.passages
+            if type(passages) == "string" and passages ~= "" then looked_up[message] = passages end
         end
     elseif web_search_used then
         message.web_search_used = true
@@ -254,17 +266,15 @@ function MessageHistory:getMessages()
     return self.messages
 end
 
---- The messages a request sends: the stored ones minus the shown copy of the
---- first question. A chat opens with its context message, which already holds
---- what the reader typed (under "[User Question]" or "[Additional user input]",
---- or inside the prompt of an action with {user_input}); once the answer is in,
---- the same text is stored again as a message of its own so the chat shows it.
---- Sent too, every reply carried the first question twice. The shape is exact:
---- the context message first, any attachment messages after it, the shown copy,
---- then the answer. A chat whose stored context is left out keeps its question.
---- Pure; returns the given table when there is nothing to leave out.
-function MessageHistory.wireMessages(messages)
-    if type(messages) ~= "table" then return messages end
+-- The messages without the shown copy of the first question. A chat opens with
+-- its context message, which already holds what the reader typed (under "[User
+-- Question]" or "[Additional user input]", or inside the prompt of an action with
+-- {user_input}); once the answer is in, the same text is stored again as a
+-- message of its own so the chat shows it. Sent too, every reply carried the
+-- first question twice. The shape is exact: the context message first, any
+-- attachment messages after it, the shown copy, then the answer. A chat whose
+-- stored context is left out keeps its question.
+local function withoutShownCopy(messages)
     local start = 1
     while type(messages[start]) == "table" and messages[start].role == MessageHistory.ROLES.SYSTEM do
         start = start + 1
@@ -291,6 +301,47 @@ function MessageHistory.wireMessages(messages)
         if i ~= at then out[#out + 1] = message end
     end
     return out
+end
+
+-- What was looked up for the answers so far, each in front of its answer
+local function withPassages(messages)
+    local room, kept = MessageHistory.PASSAGES_BUDGET, nil
+    for i = #messages, 1, -1 do
+        local passages = looked_up[messages[i]]
+        if passages then
+            room = room - #passages
+            if room < 0 then break end
+            kept = kept or {}
+            kept[i] = passages
+        end
+    end
+    if not kept then return messages end
+    local head = require("koassistant.prompts.templates").PASSAGES_HEAD
+    local out = {}
+    for i, message in ipairs(messages) do
+        if kept[i] then
+            out[#out + 1] = { role = MessageHistory.ROLES.USER, content = head .. "\n" .. kept[i], is_context = true }
+        end
+        out[#out + 1] = message
+    end
+    return out
+end
+
+--- The messages a request sends: the stored ones without the shown copy of the first
+--- question, and with what was looked up in the text for the answers so far. The stored ones
+--- are left as they are; the given table comes back when there is nothing to do.
+function MessageHistory.wireMessages(messages)
+    if type(messages) ~= "table" then return messages end
+    return withPassages(withoutShownCopy(messages))
+end
+
+--- An answer to be sent without what was looked up for it: a copy that has none. For a chat
+--- that goes on without its stored context (DataAccess.sendableMessages).
+function MessageHistory.withoutPassages(message)
+    if type(message) ~= "table" or not looked_up[message] then return message end
+    local copy = {}
+    for k, v in pairs(message) do copy[k] = v end
+    return copy
 end
 
 --- Whether this chat is about a picture (B085): the message it opened with

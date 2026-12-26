@@ -87,18 +87,18 @@ end)
 TestRunner:test("book-tool session on capable model routes to /responses (R3)", function()
     local config = webConfig({ features = { enable_web_search = false } })
     config.enable_web_search = false
-    config.tools = { specs = { { name = "search_book", description = "d", parameters = { type = "object" } } } }
+    config.tools = { specs = { { name = "search_text", description = "d", parameters = { type = "object" } } } }
     local result = OpenAIHandler:buildRequestBody(HISTORY, config)
     TestRunner:assertEqual(result.parser, "openai_responses", "tool turns ride Responses even with web off")
 end)
 
 TestRunner:test("book-tool session on non-capable model stays on Chat Completions", function()
     local config = webConfig({ model = "gpt-4o" })
-    config.tools = { specs = { { name = "search_book", description = "d", parameters = { type = "object" } } } }
+    config.tools = { specs = { { name = "search_text", description = "d", parameters = { type = "object" } } } }
     local result = OpenAIHandler:buildRequestBody(HISTORY, config)
     TestRunner:assertTrue(result.parser == nil, "no parser override")
     TestRunner:assertTrue(result.body.messages ~= nil, "chat body when model can't do Responses")
-    TestRunner:assertEqual(result.body.tools[1]["function"].name, "search_book", "nested chat-format tool def")
+    TestRunner:assertEqual(result.body.tools[1]["function"].name, "search_text", "nested chat-format tool def")
 end)
 
 TestRunner:test("non-capable model stays on Chat Completions", function()
@@ -453,7 +453,7 @@ local function toolConfig(mode, web_on)
     local config = webConfig({ features = { enable_web_search = web_on == true } })
     config.enable_web_search = web_on == true
     config.tools = {
-        specs = { { name = "search_book", description = "Search the book",
+        specs = { { name = "search_text", description = "Search the book",
                     parameters = { type = "object" } } },
         mode = mode or "AUTO",
     }
@@ -463,7 +463,7 @@ end
 TestRunner:test("tool session body: flat function defs, tool_choice, encrypted-reasoning include", function()
     local body = OpenAIHandler:buildRequestBody(HISTORY, toolConfig("AUTO")).body
     TestRunner:assertEqual(body.tools[1].type, "function", "flat function tool")
-    TestRunner:assertEqual(body.tools[1].name, "search_book", "name at top level")
+    TestRunner:assertEqual(body.tools[1].name, "search_text", "name at top level")
     TestRunner:assertEqual(body.tools[1]["function"], nil, "no nested function wrapper")
     TestRunner:assertEqual(body.tools[1].strict, false, "a call may leave fields out (strict unless told otherwise)")
     TestRunner:assertEqual(body.tool_choice, "auto", "AUTO -> auto")
@@ -481,7 +481,7 @@ end)
 TestRunner:test("web + tools coexist in one request", function()
     local body = OpenAIHandler:buildRequestBody(HISTORY, toolConfig("AUTO", true)).body
     TestRunner:assertEqual(body.tools[1].type, "web_search", "web_search tool present")
-    TestRunner:assertEqual(body.tools[2].name, "search_book", "function tool alongside")
+    TestRunner:assertEqual(body.tools[2].name, "search_text", "function tool alongside")
 end)
 
 TestRunner:test("web-only request has no tool_choice/include", function()
@@ -491,7 +491,7 @@ TestRunner:test("web-only request has no tool_choice/include", function()
 end)
 
 TestRunner:test("_responses_items history entries splice verbatim into input", function()
-    local echoed = { type = "function_call", call_id = "call_1", name = "search_book", arguments = "{}" }
+    local echoed = { type = "function_call", call_id = "call_1", name = "search_text", arguments = "{}" }
     local result_item = { type = "function_call_output", call_id = "call_1", output = "{\"ok\":true}" }
     local history = {
         { role = "user", content = "Q" },
@@ -507,13 +507,13 @@ TestRunner:test("parser: function_call items -> neutral tool-call shape", functi
     local output = {
         { type = "reasoning", id = "rs_1", encrypted_content = "abc" },
         { type = "function_call", id = "fc_1", call_id = "call_1",
-          name = "search_book", arguments = "{\"query\":\"whales\"}" },
+          name = "search_text", arguments = "{\"query\":\"whales\"}" },
     }
     local ok, result = ResponseParser:parseResponse({ output = output }, "openai_responses")
     TestRunner:assertTrue(ok, "parse succeeds")
     TestRunner:assertTrue(result._tool_calls == true, "neutral tool-call shape")
     TestRunner:assertEqual(result.calls[1].id, "call_1", "call_id is the matching key (not item id)")
-    TestRunner:assertEqual(result.calls[1].name, "search_book", "tool name")
+    TestRunner:assertEqual(result.calls[1].name, "search_text", "tool name")
     TestRunner:assertEqual(result.calls[1].args.query, "whales", "arguments JSON decoded")
     TestRunner:assertTrue(result.raw_assistant_turn._responses_output == output, "raw output for replay")
 end)
@@ -539,30 +539,32 @@ end)
 TestRunner:test("tool_wire: Responses turn echoes items + appends outputs", function()
     local output = {
         { type = "reasoning", id = "rs_1", encrypted_content = "abc" },
-        { type = "function_call", call_id = "call_1", name = "search_book", arguments = "{}" },
-        { type = "web_search_call", id = "ws_1" },  -- not replayable: filtered
+        { type = "web_search_call", id = "ws_1" },  -- (what the reasoning led to: it goes back with it)
+        { type = "function_call", call_id = "call_1", name = "search_text", arguments = "{}" },
+        { type = "something_new", id = "x_1" },     -- nothing we know how to send back
     }
     local messages = {}
     ToolWire.appendToolTurn("openai", messages, { _responses_output = output },
-        { { call = { id = "call_1", name = "search_book" }, result = { ok = true } } })
+        { { call = { id = "call_1", name = "search_text" }, result = { ok = true } } })
     TestRunner:assertEqual(#messages, 1, "one history entry per tool turn")
     local items = messages[1]._responses_items
-    TestRunner:assertEqual(#items, 3, "reasoning + function_call + output (web_search_call dropped)")
+    TestRunner:assertEqual(#items, 4, "reasoning + web search + function_call + output")
     TestRunner:assertEqual(items[1].type, "reasoning", "reasoning echoed first")
-    TestRunner:assertEqual(items[2].type, "function_call", "call echoed")
-    TestRunner:assertEqual(items[3].type, "function_call_output", "result appended")
-    TestRunner:assertEqual(items[3].call_id, "call_1", "keyed by call_id")
-    TestRunner:assertTrue(items[3].output:find("true", 1, true) ~= nil, "result stringified")
+    TestRunner:assertEqual(items[2].type, "web_search_call", "its search of the web after it")
+    TestRunner:assertEqual(items[3].type, "function_call", "call echoed")
+    TestRunner:assertEqual(items[4].type, "function_call_output", "result appended")
+    TestRunner:assertEqual(items[4].call_id, "call_1", "keyed by call_id")
+    TestRunner:assertTrue(items[4].output:find("true", 1, true) ~= nil, "result stringified")
 end)
 
 TestRunner:test("tool_wire: unanswered Responses calls get a stub output", function()
     local output = {
-        { type = "function_call", call_id = "call_1", name = "search_book", arguments = "{}" },
+        { type = "function_call", call_id = "call_1", name = "search_text", arguments = "{}" },
         { type = "function_call", call_id = "call_2", name = "toc", arguments = "{}" },
     }
     local messages = {}
     ToolWire.appendToolTurn("openai", messages, { _responses_output = output },
-        { { call = { id = "call_1", name = "search_book" }, result = { ok = true } } })
+        { { call = { id = "call_1", name = "search_text" }, result = { ok = true } } })
     local items = messages[1]._responses_items
     TestRunner:assertEqual(#items, 4, "two calls + real output + stub")
     TestRunner:assertEqual(items[4].call_id, "call_2", "stub for the unanswered call")
@@ -587,7 +589,7 @@ print("\n  [Responses SSE collection]")
 TestRunner:test("SSE collector rebuilds output items from output_item.done events", function()
     local body = table.concat({
         'event: response.output_item.done',
-        'data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"call_1","name":"search_book","arguments":"{\\"query\\":\\"whale\\"}"}}',
+        'data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"call_1","name":"search_text","arguments":"{\\"query\\":\\"whale\\"}"}}',
         '',
         'event: response.completed',
         'data: {"type":"response.completed","response":{"status":"completed","output":[],"usage":{"total_tokens":12}}}',
@@ -615,7 +617,7 @@ end)
 
 TestRunner:test("SSE collector merges terminal-only items and dedupes completed items", function()
     local body = table.concat({
-        'data: {"type":"response.output_item.done","output_index":0,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"search_book","arguments":"{}"}}',
+        'data: {"type":"response.output_item.done","output_index":0,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"search_text","arguments":"{}"}}',
         '',
         'data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_1","type":"message","content":[{"type":"output_text","text":"final answer"}]}}',
         '',
@@ -633,7 +635,7 @@ end)
 
 TestRunner:test("SSE collector inserts done items by output index around terminal reasoning", function()
     local body = table.concat({
-        'data: {"type":"response.output_item.done","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"search_book","arguments":"{}"}}',
+        'data: {"type":"response.output_item.done","output_index":1,"item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"search_text","arguments":"{}"}}',
         '',
         'data: {"type":"response.output_item.done","output_index":2,"item":{"id":"msg_1","type":"message","content":[{"type":"output_text","text":"final answer"}]}}',
         '',

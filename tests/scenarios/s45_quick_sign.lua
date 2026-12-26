@@ -38,7 +38,7 @@ local Manager = require("koassistant.chat.chat_history_manager")
 require("ui/network/manager").runWhenConnected = function(_self, fn) fn() end
 
 -- Every request as it would go out, nothing on the network. searched = it hands
--- the model the tools that search the book
+-- the model the tools that search the text, and with this provider the web beside them
 local sent = {}
 local function answer(wire, cfg, on_done)
     sent[#sent + 1] = { searched = cfg.tools ~= nil, web = cfg.enable_web_search == true, asks = tostring(wire[#wire].content) }
@@ -193,7 +193,7 @@ S.check(words:find(NOTE, 1, true) ~= nil, "and so does its long press")
 S.tap("Quick ON", box())
 says("Web ON | Text ON | Quick", "Quick off: what the chat began with is back")
 went = send("And after them?")
-S.check(went == "text search", "and the reply searches the text: " .. went)
+S.check(went == "text search + web", "and the reply searches the text: " .. went)
 replyBox()
 S.tap("Text ON", box())
 went = send("And elsewhere?")
@@ -239,7 +239,7 @@ replyBox()
 S.tap("Quick ON", box())
 says("Web ON | Text ON | Quick", "Quick off after that: Text is back")
 went = send("Where is it said?")
-S.check(went == "text search", "for the reply too: " .. went)
+S.check(went == "text search + web", "for the reply too: " .. went)
 
 -- ── Actions started from a window with Quick on ─────────────────────────────
 

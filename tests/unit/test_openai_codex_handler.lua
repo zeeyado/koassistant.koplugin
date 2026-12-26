@@ -28,7 +28,7 @@ print(string.rep("=", 50))
 
 local SPECS = {
     {
-        name = "search_book",
+        name = "search_text",
         description = "Search book text.",
         parameters = { type = "object", properties = { query = { type = "string" } } },
     },
@@ -89,7 +89,7 @@ TestRunner:test("buildRequestBody keeps responses tools wire and include for too
         tools = { specs = SPECS, mode = "ANY" },
     }))
     TestRunner:assertEqual(result.body.tools[1].type, "function", "flat function tool")
-    TestRunner:assertEqual(result.body.tools[1].name, "search_book", "tool name")
+    TestRunner:assertEqual(result.body.tools[1].name, "search_text", "tool name")
     TestRunner:assertEqual(result.body.tool_choice, "required", "ANY => required")
     TestRunner:assertTrue(result.body.include ~= nil, "reasoning include for stateless replay")
 end)
@@ -135,7 +135,7 @@ TestRunner:test("collected function calls pass through the Responses parser", fu
         output = {{
             type = "function_call",
             call_id = "call_1",
-            name = "search_book",
+            name = "search_text",
             arguments = '{"query":"whale"}',
         }},
     }

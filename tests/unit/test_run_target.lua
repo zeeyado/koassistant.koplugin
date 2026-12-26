@@ -120,7 +120,7 @@ local searched, answered = {}, {}
 BTR.gatherForAction = function(spec)
     searched[#searched + 1] = { provider = spec.config.provider, model = MC.dispatchModel(spec.config) }
     spec.config.features._tool_reading_scope = nil
-    spec.on_complete("PASSAGES", { tool_calls = 1, trace = { "search_book: 1 query" } })
+    spec.on_complete("PASSAGES", { tool_calls = 1, trace = { "search_text: 1 query" } })
 end
 local last_config
 BTR.queryWith = function(_query_fn, _messages, config)

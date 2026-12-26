@@ -30,7 +30,7 @@ print(string.rep("=", 50))
 TestRunner:test("preserves raw Gemini parts and adds function declarations", function()
     local function_declarations = {
         {
-            name = "search_book",
+            name = "search_text",
             description = "Search book text.",
             parameters = {
                 type = "object",
@@ -48,7 +48,7 @@ TestRunner:test("preserves raw Gemini parts and adds function declarations", fun
             parts = {
                 {
                     functionCall = {
-                        name = "search_book",
+                        name = "search_text",
                         args = { query = "Daisy" },
                     },
                 },
@@ -59,7 +59,7 @@ TestRunner:test("preserves raw Gemini parts and adds function declarations", fun
             parts = {
                 {
                     functionResponse = {
-                        name = "search_book",
+                        name = "search_text",
                         response = { ok = true },
                     },
                 },
@@ -79,7 +79,7 @@ TestRunner:test("preserves raw Gemini parts and adds function declarations", fun
     TestRunner:assertEqual(body.contents[2].role, "user", "tool response role")
     TestRunner:assertTrue(body.contents[1].parts[1].functionCall ~= nil, "function call part")
     TestRunner:assertTrue(body.contents[2].parts[1].functionResponse ~= nil, "function response part")
-    TestRunner:assertEqual(body.tools[1].functionDeclarations[1].name, "search_book", "tool declaration")
+    TestRunner:assertEqual(body.tools[1].functionDeclarations[1].name, "search_text", "tool declaration")
     TestRunner:assertEqual(body.toolConfig.functionCallingConfig.mode, "AUTO", "tool mode")
 end)
 
@@ -90,7 +90,7 @@ TestRunner:test("final pass (mode NONE) keeps declarations and forbids calls", f
         api_key = "test",
         model = "gemini-2.5-flash",
         tools = {
-            specs = { { name = "search_book", description = "Search.", parameters = { type = "object" } } },
+            specs = { { name = "search_text", description = "Search.", parameters = { type = "object" } } },
             mode = "NONE",
         },
     })

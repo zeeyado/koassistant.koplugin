@@ -35,7 +35,7 @@ print(string.rep("=", 50))
 
 local SPECS = {
     {
-        name = "search_book",
+        name = "search_text",
         description = "Search book text.",
         parameters = {
             type = "object",
@@ -49,7 +49,7 @@ local SPECS = {
 local TOOL_HISTORY = {
     { role = "user", content = "Where is Daisy first mentioned?" },
     { role = "assistant", content = "", tool_calls = {
-        { id = "call_x1", ["function"] = { index = 0, name = "search_book",
+        { id = "call_x1", ["function"] = { index = 0, name = "search_text",
             arguments = { query = "Daisy" } } },
     } },
     { role = "tool", tool_call_id = "call_x1", content = "{\"ok\":true,\"total_hits\":2}" },
@@ -61,7 +61,7 @@ TestRunner:test("declarations: OpenAI shape + tool_choice required on mode ANY",
     }, { tools = { specs = SPECS, mode = "ANY" } })
     local body = result.body
     TestRunner:assertEqual(body.tools[1].type, "function", "tool type")
-    TestRunner:assertEqual(body.tools[1]["function"].name, "search_book", "function name")
+    TestRunner:assertEqual(body.tools[1]["function"].name, "search_text", "function name")
     TestRunner:assertEqual(body.tool_choice, "required",
         "ANY sends required (ignored on 0.17.7, forward-compat)")
 end)
@@ -102,7 +102,7 @@ TestRunner:test("parser: tool_calls emit the neutral shape with object args", fu
             role = "assistant",
             content = "",
             tool_calls = {
-                { id = "call_a", ["function"] = { index = 0, name = "search_book",
+                { id = "call_a", ["function"] = { index = 0, name = "search_text",
                     arguments = { query = "Daisy" } } },
                 -- malformed entry (luajson null sentinel class) must be skipped
                 { ["function"] = "garbage" },
@@ -114,7 +114,7 @@ TestRunner:test("parser: tool_calls emit the neutral shape with object args", fu
     TestRunner:assertTrue(type(result) == "table" and result._tool_calls == true, "neutral shape")
     TestRunner:assertEqual(#result.calls, 1, "malformed entry filtered")
     TestRunner:assertEqual(result.calls[1].id, "call_a", "id kept")
-    TestRunner:assertEqual(result.calls[1].name, "search_book", "name")
+    TestRunner:assertEqual(result.calls[1].name, "search_text", "name")
     TestRunner:assertEqual(result.calls[1].args.query, "Daisy",
         "object arguments used directly (no JSON-string decode)")
     TestRunner:assertTrue(result.raw_assistant_turn ~= nil, "raw turn carried for the echo")
@@ -137,7 +137,7 @@ TestRunner:test("ToolWire: ollama adapter registered (openai alias)", function()
     local messages = { { role = "user", content = "q" } }
     ToolWire.appendToolTurn("ollama", messages,
         { role = "assistant", content = "", tool_calls = TOOL_HISTORY[2].tool_calls },
-        { { call = { id = "call_x1", name = "search_book", args = { query = "Daisy" } },
+        { { call = { id = "call_x1", name = "search_text", args = { query = "Daisy" } },
             result = { ok = true } } })
     TestRunner:assertEqual(#messages, 3, "echo + tool result appended")
     local rebuilt = OllamaHandler:buildRequestBody(messages,

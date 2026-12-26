@@ -119,16 +119,17 @@ ToolWire.adapters.bedrock = {
 
 -- OpenAI Responses shape (R3, responses_api_plan.md): the parser hands us the raw
 -- output[] array under raw_assistant_turn._responses_output. Echo reasoning /
--- function_call / message items verbatim (reasoning items must precede their
--- function calls — the builder requests their encrypted form for stateless
--- replay), then append one function_call_output item per result. The whole turn
--- goes into the history as ONE { _responses_items = {...} } entry that only
--- buildResponsesRequest consumes (endpoint routing is stable across a session).
+-- function_call / message / web_search_call items verbatim (a reasoning item must
+-- be followed by the item it led to, a web search included; the builder requests
+-- the reasoning's encrypted form for stateless replay), then append one
+-- function_call_output item per result. The whole turn goes into the history as
+-- ONE { _responses_items = {...} } entry that only buildResponsesRequest consumes
+-- (endpoint routing is stable across a session).
 local function appendResponsesToolTurn(messages, output, executed)
     local items = {}
     for _, item in ipairs(output) do
-        if type(item) == "table" and (item.type == "reasoning"
-                or item.type == "function_call" or item.type == "message") then
+        if type(item) == "table" and (item.type == "reasoning" or item.type == "function_call"
+                or item.type == "message" or item.type == "web_search_call") then
             table.insert(items, item)
         end
     end
@@ -298,6 +299,38 @@ end
 --- Whether a provider can wire tool turns (membership gate for the runner's shouldUse).
 function ToolWire.hasAdapter(provider)
     return adapterFor(provider) ~= nil
+end
+
+--- What a turn that asks for a lookup says beside it, on any of the wires above: the words
+--- for the reader and the model's thinking.
+--- @param turn table|nil the parser's raw_assistant_turn
+--- @return string words "" for none, string|nil thinking
+function ToolWire.wordsOf(turn)
+    local words, thinking = {}, {}
+    local function add(list, text)
+        if type(text) == "string" and text ~= "" then table.insert(list, text) end
+    end
+    local function read(blocks)
+        if type(blocks) == "string" then return add(words, blocks) end
+        for _idx, block in ipairs(type(blocks) == "table" and blocks or {}) do
+            if type(block) == "table" then
+                local bedrock = type(block.reasoningContent) == "table" and block.reasoningContent.reasoningText
+                add(thinking, block.thinking)
+                add(thinking, type(bedrock) == "table" and bedrock.text)
+                add((block.thought == true or block.type == "thinking") and thinking or words, block.text)
+            end
+        end
+    end
+    if type(turn) == "table" then
+        add(thinking, turn.reasoning_content)
+        if type(turn.reasoning_content) ~= "string" then add(thinking, turn.reasoning) end
+        read(turn.content)
+        read(turn.parts)
+        for _idx, item in ipairs(type(turn._responses_output) == "table" and turn._responses_output or {}) do
+            if type(item) == "table" and item.type == "message" then read(item.content) end
+        end
+    end
+    return table.concat(words, "\n\n"), #thinking > 0 and table.concat(thinking, "\n\n") or nil
 end
 
 --- Append one completed tool turn to the message history in the provider's native shape.

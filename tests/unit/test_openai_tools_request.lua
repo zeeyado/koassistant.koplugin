@@ -33,7 +33,7 @@ print(string.rep("=", 50))
 
 local SPECS = {
     {
-        name = "search_book",
+        name = "search_text",
         description = "Search book text.",
         parameters = {
             type = "object",
@@ -54,7 +54,7 @@ TestRunner:test("declaration: config.tools becomes type=function tools + tool_ch
     local body = result.body
     TestRunner:assertTrue(body.tools ~= nil, "request has tools")
     TestRunner:assertEqual(body.tools[1].type, "function", "tool type")
-    TestRunner:assertEqual(body.tools[1]["function"].name, "search_book", "function name")
+    TestRunner:assertEqual(body.tools[1]["function"].name, "search_text", "function name")
     TestRunner:assertTrue(body.tools[1]["function"].parameters ~= nil, "parameters schema present")
     TestRunner:assertEqual(body.tool_choice, "auto", "tool_choice is lowercase auto")
 end)
@@ -74,7 +74,7 @@ TestRunner:test("message loop preserves assistant tool_calls turn (nil content) 
     local result = OpenAIHandler:buildRequestBody({
         { role = "user", content = "Where is Daisy first mentioned?" },
         { role = "assistant", content = nil, tool_calls = {
-            { id = "c1", type = "function", ["function"] = { name = "search_book", arguments = "{\"query\":\"Daisy\"}" } },
+            { id = "c1", type = "function", ["function"] = { name = "search_text", arguments = "{\"query\":\"Daisy\"}" } },
         } },
         { role = "tool", tool_call_id = "c1", content = "{\"ok\":true,\"total_hits\":2}" },
     }, {
@@ -125,7 +125,7 @@ TestRunner:test("openrouter (compatible family): declaration + tool turns surviv
     local result = OpenRouterHandler:buildRequestBody({
         { role = "user", content = "Where is Daisy first mentioned?" },
         { role = "assistant", content = nil, tool_calls = {
-            { id = "c1", type = "function", ["function"] = { name = "search_book", arguments = "{\"query\":\"Daisy\"}" } },
+            { id = "c1", type = "function", ["function"] = { name = "search_text", arguments = "{\"query\":\"Daisy\"}" } },
         } },
         { role = "tool", tool_call_id = "c1", content = "{\"ok\":true}" },
     }, {

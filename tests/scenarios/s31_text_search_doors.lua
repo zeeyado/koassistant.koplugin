@@ -80,8 +80,7 @@ end
 
 local LINE = "The AI can search the text and read what it needs."
 local ROWS = LINE .. " | Enable Text Search | Source for Each Action… | Search Depth: Standard"
-    .. " | Read Short Texts Whole: Medium | When It Searches: Before the answer"
-    .. " | Show Link Under Answers | Show Lookups (debug)"
+    .. " | Read Short Texts Whole: Medium | Show Link Under Answers | Show Lookups (debug)"
 
 -- ── The settings ────────────────────────────────────────────────────────────
 S.menuPath({ "KOAssistant", "Advanced" })

@@ -55,9 +55,9 @@ end)
 TestRunner:test("openai adapter echo keeps reasoning_content (DeepSeek V3.2+ replay contract)", function()
     local messages = {}
     local raw = { role = "assistant", content = nil, reasoning_content = "thinking...", tool_calls = {
-        { id = "c1", type = "function", ["function"] = { name = "search_book", arguments = "{}" } },
+        { id = "c1", type = "function", ["function"] = { name = "search_text", arguments = "{}" } },
     } }
-    local executed = { { call = { name = "search_book", id = "c1" }, result = { ok = true } } }
+    local executed = { { call = { name = "search_text", id = "c1" }, result = { ok = true } } }
     ToolWire.appendToolTurn("deepseek", messages, raw, executed)
     TestRunner:assertEqual(messages[1].reasoning_content, "thinking...", "echo keeps reasoning_content")
     -- and the luajson null sentinel never rides the echo
@@ -71,7 +71,7 @@ TestRunner:test("openai adapter echo keeps reasoning_content (DeepSeek V3.2+ rep
 end)
 
 TestRunner:test("stringifyResult JSON-encodes a result table losslessly", function()
-    local s = ToolWire.stringifyResult("search_book", { ok = true, total_hits = 3 })
+    local s = ToolWire.stringifyResult("search_text", { ok = true, total_hits = 3 })
     TestRunner:assertTrue(type(s) == "string", "returns string")
     TestRunner:assertTrue(s:find("total_hits", 1, true) ~= nil, "contains field name")
     TestRunner:assertTrue(s:find("3", 1, true) ~= nil, "contains value")
@@ -79,14 +79,14 @@ end)
 
 TestRunner:test("gemini adapter echoes parts and appends functionResponse parts", function()
     local messages = { { role = "user", content = "hi" } }
-    local raw = { role = "model", parts = { { functionCall = { name = "search_book", args = {} } } } }
-    local executed = { { call = { name = "search_book", id = "c1" }, result = { ok = true } } }
+    local raw = { role = "model", parts = { { functionCall = { name = "search_text", args = {} } } } }
+    local executed = { { call = { name = "search_text", id = "c1" }, result = { ok = true } } }
     ToolWire.appendToolTurn("gemini", messages, raw, executed)
     TestRunner:assertEqual(#messages, 3, "two messages appended")
     TestRunner:assertEqual(messages[2].role, "model", "model echo role")
     TestRunner:assertTrue(messages[2].parts[1].functionCall ~= nil, "echoes functionCall part")
     TestRunner:assertEqual(messages[3].role, "tool", "tool turn role")
-    TestRunner:assertEqual(messages[3].parts[1].functionResponse.name, "search_book", "functionResponse name")
+    TestRunner:assertEqual(messages[3].parts[1].functionResponse.name, "search_text", "functionResponse name")
     TestRunner:assertEqual(messages[3].parts[1].functionResponse.id, "c1", "functionResponse id")
 end)
 
@@ -94,9 +94,9 @@ TestRunner:test("anthropic adapter echoes content and appends tool_result blocks
     local messages = { { role = "user", content = "hi" } }
     local raw = { role = "assistant", content = {
         { type = "text", text = "let me look" },
-        { type = "tool_use", id = "tu1", name = "search_book", input = {} },
+        { type = "tool_use", id = "tu1", name = "search_text", input = {} },
     } }
-    local executed = { { call = { name = "search_book", id = "tu1" }, result = { ok = true, total_hits = 2 } } }
+    local executed = { { call = { name = "search_text", id = "tu1" }, result = { ok = true, total_hits = 2 } } }
     ToolWire.appendToolTurn("anthropic", messages, raw, executed)
     TestRunner:assertEqual(#messages, 3, "two messages appended")
     TestRunner:assertEqual(messages[2].role, "assistant", "assistant echo role")
@@ -110,11 +110,11 @@ end)
 TestRunner:test("openai adapter echoes tool_calls turn and appends role=tool messages", function()
     local messages = { { role = "user", content = "hi" } }
     local raw = { role = "assistant", content = nil, tool_calls = {
-        { id = "c1", type = "function", ["function"] = { name = "search_book", arguments = '{"query":"x"}' } },
+        { id = "c1", type = "function", ["function"] = { name = "search_text", arguments = '{"query":"x"}' } },
         { id = "c2", type = "function", ["function"] = { name = "toc", arguments = "{}" } },
     } }
     local executed = {
-        { call = { name = "search_book", id = "c1" }, result = { ok = true, total_hits = 2 } },
+        { call = { name = "search_text", id = "c1" }, result = { ok = true, total_hits = 2 } },
         { call = { name = "toc", id = "c2" }, result = { ok = true } },
     }
     ToolWire.appendToolTurn("openai", messages, raw, executed)
@@ -130,16 +130,62 @@ end)
 TestRunner:test("openai adapter stubs unanswered echoed tool_call ids and keeps reasoning_details", function()
     local messages = {}
     local raw = { role = "assistant", tool_calls = {
-        { id = "c1", type = "function", ["function"] = { name = "search_book", arguments = "{}" } },
+        { id = "c1", type = "function", ["function"] = { name = "search_text", arguments = "{}" } },
         { id = "c2", type = "function", ["function"] = { name = "web_search", arguments = "{}" } },
     }, reasoning_details = { { type = "reasoning.text", text = "..." } } }
     -- only c1 was executed; c2 was filtered upstream
-    local executed = { { call = { name = "search_book", id = "c1" }, result = { ok = true } } }
+    local executed = { { call = { name = "search_text", id = "c1" }, result = { ok = true } } }
     ToolWire.appendToolTurn("openai", messages, raw, executed)
     TestRunner:assertEqual(#messages, 3, "echo + real result + stub for the unanswered id")
     TestRunner:assertTrue(messages[1].reasoning_details ~= nil, "echo keeps reasoning_details")
     TestRunner:assertEqual(messages[3].tool_call_id, "c2", "stub answers the filtered call")
     TestRunner:assertTrue(messages[3].content:find("not handled", 1, true) ~= nil, "stub is an error result")
+end)
+
+TestRunner:test("wordsOf: what a turn says beside its lookup, on every wire", function()
+    local function said(turn)
+        local words, thinking = ToolWire.wordsOf(turn)
+        return words .. "|" .. tostring(thinking)
+    end
+    local call = { id = "c1", type = "function", ["function"] = { name = "toc", arguments = "{}" } }
+    local null = function() end   -- (KOReader's JSON reads a null as a function)
+    for name, case in pairs({
+        ["the chat format"] = { { role = "assistant", content = "Let me look.", reasoning_content = "Where?", tool_calls = { call } }, "Let me look.|Where?" },
+        ["one that names its thinking otherwise"] = { { content = null, reasoning = "Where?", tool_calls = { call } }, "|Where?" },
+        ["both names, one text"] = { { content = "", reasoning_content = "Where?", reasoning = "Where?" }, "|Where?" },
+        ["content in pieces"] = { { content = { { type = "text", text = "One." }, { type = "text", text = "Two." } } }, "One.\n\nTwo.|nil" },
+        ["Mistral's thinking pieces"] = { { content = { { type = "thinking", thinking = "Where?" }, { type = "text", text = "One." } } }, "One.|Where?" },
+        ["Claude"] = { { role = "assistant", content = { { type = "thinking", thinking = "Where?", signature = "s" },
+            { type = "text", text = "Let me look." }, { type = "tool_use", id = "t", name = "toc", input = {} } } }, "Let me look.|Where?" },
+        ["Gemini"] = { { role = "model", parts = { { text = "Where?", thought = true }, { text = "Let me look." },
+            { functionCall = { name = "toc", args = {} } } } }, "Let me look.|Where?" },
+        ["Bedrock"] = { { role = "assistant", content = { { reasoningContent = { reasoningText = { text = "Where?" } } },
+            { text = "Let me look." }, { toolUse = { name = "toc" } } } }, "Let me look.|Where?" },
+        ["the Responses API"] = { { _responses_output = { { type = "reasoning", id = "r" },
+            { type = "message", content = { { type = "output_text", text = "Let me look." } } },
+            { type = "function_call", name = "toc", call_id = "c" } } }, "Let me look.|nil" },
+        ["a bare lookup"] = { { role = "assistant", tool_calls = { call } }, "|nil" },
+        ["nothing"] = { nil, "|nil" },
+    }) do
+        TestRunner:assertEqual(said(case[1]), case[2], name)
+    end
+end)
+
+TestRunner:test("the Responses API gets its web searches back with the reasoning that led to them", function()
+    local messages = {}
+    ToolWire.appendToolTurn("openai", messages, { _responses_output = {
+        { type = "reasoning", id = "r1", encrypted_content = "x" },
+        { type = "web_search_call", id = "w1", status = "completed" },
+        { type = "reasoning", id = "r2", encrypted_content = "y" },
+        { type = "function_call", name = "toc", call_id = "c1", arguments = "{}" },
+    } }, { { call = { id = "c1", name = "toc" }, result = { ok = true } } })
+    local kinds = {}
+    for _idx, message in ipairs(messages) do
+        for _i, item in ipairs(message._responses_items or message._responses_output or { message }) do
+            kinds[#kinds + 1] = tostring(item.type)
+        end
+    end
+    TestRunner:assertEqual(table.concat(kinds, " "), "reasoning web_search_call reasoning function_call function_call_output")
 end)
 
 TestRunner:test("appendToolTurn is a no-op for an unknown provider", function()
@@ -175,8 +221,8 @@ TestRunner:test("_responses_output branch: junk dropped, order kept, outputs + a
         { type = "reasoning", id = "r1" },
         { type = "function_call", call_id = "c1", name = "toc", arguments = "{}" },
         { type = "message", content = {} },
-        { type = "web_search_call", id = "junk-item" },
-        { type = "function_call", call_id = "c2", name = "search_book", arguments = "{}" },
+        { type = "something_new", id = "junk-item" },
+        { type = "function_call", call_id = "c2", name = "search_text", arguments = "{}" },
     } }
     ToolWire.appendToolTurn("openai", messages, turn,
         { { call = { id = "c1", name = "toc" }, result = { ok = true } } })

@@ -1798,34 +1798,68 @@ TestRunner:test("trailing search without prose leaves no dangling marker", funct
     TestRunner:assertEqual(content, LONG_PROSE, "no trailing marker")
 end)
 
-TestRunner:suite("Streaming: closeWebSearchSegment")
+TestRunner:suite("Streaming: closeSearchSegment")
 
 TestRunner:test("substantive buffer gets the marker appended", function()
     local buffer = { LONG_PROSE:sub(1, 60), LONG_PROSE:sub(61) }
-    local next_start = StreamHandler.closeWebSearchSegment(buffer, 1)
-    TestRunner:assertEqual(#buffer, 3, "marker appended as new entry")
-    TestRunner:assertContains(buffer[3], MARKER)
-    TestRunner:assertEqual(next_start, 4, "next segment starts after the marker")
+    local next_start = StreamHandler.closeSearchSegment(buffer, 1, "WEB_SEARCH_MARKER")
+    TestRunner:assertEqual(#buffer, 1, "the segment is one entry, its mark under it")
+    TestRunner:assertEqual(buffer[1], LONG_PROSE .. "\n\n" .. MARKER .. "\n\n")
+    TestRunner:assertEqual(next_start, 2, "next segment starts after the marker")
 end)
 
 TestRunner:test("filler buffer is truncated back, no marker", function()
     local buffer = { "Let me ", "search the web." }
-    local next_start = StreamHandler.closeWebSearchSegment(buffer, 1)
+    local next_start = StreamHandler.closeSearchSegment(buffer, 1, "WEB_SEARCH_MARKER")
     TestRunner:assertEqual(#buffer, 0, "filler removed")
     TestRunner:assertEqual(next_start, 1, "segment start reset")
 end)
 
 TestRunner:test("only the current segment is considered", function()
     local buffer = { LONG_PROSE, "\n\n" .. MARKER .. "\n\n", "Short tail." }
-    local next_start = StreamHandler.closeWebSearchSegment(buffer, 3)
+    local next_start = StreamHandler.closeSearchSegment(buffer, 3, "WEB_SEARCH_MARKER")
     TestRunner:assertEqual(#buffer, 2, "only the short tail segment dropped")
     TestRunner:assertEqual(buffer[1], LONG_PROSE, "earlier kept segment untouched")
     TestRunner:assertEqual(next_start, 3)
 end)
 
+TestRunner:test("a lookup in the open text has a mark of its own", function()
+    local buffer = { LONG_PROSE }
+    StreamHandler.closeSearchSegment(buffer, 1, "TEXT_SEARCH_MARKER")
+    TestRunner:assertEqual(buffer[1], LONG_PROSE .. "\n\n" .. ResponseParser.TEXT_SEARCH_MARKER .. "\n\n")
+end)
+
+TestRunner:test("an answer that ends with a mark loses it, whichever it is", function()
+    local text = ResponseParser.TEXT_SEARCH_MARKER
+    TestRunner:assertEqual(ResponseParser.withoutLastMark(LONG_PROSE .. "\n\n" .. text), LONG_PROSE)
+    TestRunner:assertEqual(ResponseParser.withoutLastMark(LONG_PROSE .. "\n\n" .. MARKER .. "\n\n" .. text), LONG_PROSE)
+    TestRunner:assertEqual(ResponseParser.withoutLastMark(text), "")
+    TestRunner:assertEqual(ResponseParser.withoutLastMark(LONG_PROSE), LONG_PROSE)
+end)
+
+TestRunner:test("what two requests of one answer found on the web is told as one", function()
+    local join = ResponseParser.joinWeb
+    TestRunner:assertEqual(join(nil, nil), nil)
+    TestRunner:assertEqual(join(true, nil), true)
+    TestRunner:assertEqual(join(nil, true), true)
+    TestRunner:assertEqual(join(true, true), true, "a provider that gives no details")
+    local first = { web_search = true, sources = { { url = "u1", title = "One" }, { url = "u2" } }, queries = { "who" } }
+    local second = { web_search = true, sources = { { url = "u2", title = "Two" }, { url = "u3" } }, queries = { "who", "when" } }
+    TestRunner:assertEqual(join(first, nil), first)
+    local both = join(first, second)
+    local urls = {}
+    for _idx, source in ipairs(both.sources) do urls[#urls + 1] = source.url end
+    TestRunner:assertEqual(table.concat(urls, " "), "u1 u2 u3", "each address once")
+    TestRunner:assertEqual(table.concat(both.queries, ","), "who,when")
+    TestRunner:assertEqual(both.web_search, true)
+    TestRunner:assertEqual(both._seen, nil, "nothing of the joining stays")
+    TestRunner:assertEqual(#first.sources, 2, "and the two are left alone")
+    TestRunner:assertEqual(#join(first, true).sources, 2)
+end)
+
 TestRunner:test("empty buffer is a no-op", function()
     local buffer = {}
-    local next_start = StreamHandler.closeWebSearchSegment(buffer, 1)
+    local next_start = StreamHandler.closeSearchSegment(buffer, 1, "WEB_SEARCH_MARKER")
     TestRunner:assertEqual(#buffer, 0)
     TestRunner:assertEqual(next_start, 1)
 end)

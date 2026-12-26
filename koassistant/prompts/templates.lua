@@ -89,6 +89,10 @@ Templates.RESEARCH_NUDGE = [[This is an academic/research paper. Ground your ana
 -- pre-search content after the search returns.
 Templates.WEB_SEARCH_PROSE_NUDGE = [[Anything you write before running a web search remains visible to the reader as part of your answer: address the reader directly, never narrate your process or plan in the third person, and after searching continue your answer without repeating what you already wrote.]]
 
+-- Over what was looked up in the open text for a question: beside it in the request that
+-- answers it from there, and in every later request of the chat (MessageHistory.wireMessages)
+Templates.PASSAGES_HEAD = "[Passages looked up in the text for this question]"
+
 -- After lookups that found nothing (the note BookToolRunner.run puts beside the
 -- question), for a request that can search the web and for one that cannot
 Templates.LOOKUPS_EMPTY_WEB = "Search the web if that would help answer it; otherwise answer from the conversation"

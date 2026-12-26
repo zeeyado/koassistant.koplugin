@@ -846,7 +846,9 @@ local function smartRetrievalFrom(gather, shown)
         BookToolRunner = {
             gatherForAction = gather,
             actionTask = require("koassistant.tools.book_tool_runner").actionTask,
+            oneConversation = function() return false end,
         },
+        webSearchPreview = function() return false end,
         ActionServiceModule = require("koassistant.prompts.action_service"),
         queryChatGPT = function() end,
         UIManager = { show = function(_self, w) shown[#shown + 1] = w.text end },
@@ -883,7 +885,7 @@ TestRunner:test("a book search stopped by the reader leaves no allowance for the
     local features = beforeSearch(marks)
     TestRunner:assertTrue(nextRunMaySendText(features), "the allowance stands while its own run is on its way")
     local run = smartRetrievalFrom(function(params) params.on_complete(nil, { cancelled = true }) end, shown)
-    run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil,
+    run({ text = "Explain" }, "explain", "a passage", {}, { features = features, config = { features = features } }, nil,
         function() proceeded = proceeded + 1 end)
     TestRunner:assertEqual(proceeded, 0, "the action does not run")
     TestRunner:assertEqual(#shown, 0, "a stop shows no message")
@@ -900,7 +902,7 @@ TestRunner:test("a book search that fails says so and leaves no allowance either
     local marks, shown, proceeded = {}, {}, 0
     local features = beforeSearch(marks)
     local run = smartRetrievalFrom(function(params) params.on_complete(nil, { error = "no route to host" }) end, shown)
-    run({ text = "Explain" }, "explain", "a passage", {}, { features = features }, nil,
+    run({ text = "Explain" }, "explain", "a passage", {}, { features = features, config = { features = features } }, nil,
         function() proceeded = proceeded + 1 end)
     TestRunner:assertEqual(proceeded, 0, "the action does not run")
     TestRunner:assertEqual(shown[1], "Text search failed: no route to host")
@@ -918,7 +920,7 @@ TestRunner:test("a book search that ends well keeps the allowance for the run it
     end, shown)
     local at_dispatch
     run({ text = "Explain", prompt = "Say what {highlighted_text} answers to." }, "explain", "a passage", {},
-        { features = features }, nil, function()
+        { features = features, config = { features = features } }, nil, function()
             proceeded = proceeded + 1
             at_dispatch = nextRunMaySendText(features)
         end)
@@ -942,7 +944,7 @@ TestRunner:test("Answer now in that search: the answer after it is asked for at 
         local run = smartRetrievalFrom(function(params)
             params.on_complete("the passages", { tool_calls = lookups, answer_now = now })
         end, shown)
-        run(action, "mine", "a passage", {}, { features = features }, nil, function() went = went + 1 end)
+        run(action, "mine", "a passage", {}, { features = features, config = { features = features } }, nil, function() went = went + 1 end)
         TestRunner:assertEqual(went, 1, "the action runs")
         return tostring(features._answering_now) .. " | " .. table.concat(shown, ",")
     end

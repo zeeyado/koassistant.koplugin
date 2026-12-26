@@ -3262,7 +3262,6 @@ local CHAT_DEFAULTS = {
             return {
                 tool_lookup_effort = BookSettings.resolveToolEffort(ds, f),
                 tool_whole_text = BookSettings.resolveToolWholeText(ds, f),
-                tool_mode = f.tool_mode or "gather",
             }
         end,
     },

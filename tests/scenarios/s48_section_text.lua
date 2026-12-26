@@ -39,7 +39,11 @@ for _i, name in ipairs({ "isConnected", "isOnline", "isWifiOn" }) do
     NetworkMgr[name] = function() return true end
 end
 local sent, waiting = {}, nil
-require("koassistant.tools.book_tool_runner").queryWith = function(_query, messages, cfg, callback)
+-- (a search on the way to the answer: its requests go to the script of part 6)
+local searching
+local queryWith = require("koassistant.tools.book_tool_runner").queryWith
+require("koassistant.tools.book_tool_runner").queryWith = function(_query, messages, cfg, callback, ...)
+    if cfg.features._tool_task then return queryWith(searching, messages, cfg, callback, ...) end
     local text = {}
     for _i, m in ipairs(messages) do text[#text + 1] = tostring(m.content) end
     sent[#sent + 1] = table.concat(text, "\n")
@@ -349,22 +353,27 @@ local function passageDoor(what)
     S.closeAll()
 end
 
--- 6. The search. The model is this script: what it asks for in each round; the round after the
--- last one it is held at, for a look at the window
+-- 6. The search, both ways: on the way to the answer, and before it (what the models get that
+-- cannot do the first; here by the one switch). The model is this script: what it asks for in
+-- each round; the round after the last one it is held at, for a look at what it was told
 local Runner = require("koassistant.tools.book_tool_runner")
-local gather, rounds, held, asked = Runner.gatherForAction, {}, nil, nil
-Runner.gatherForAction = function(params)
-    local n = 0
-    params.query_fn = function(messages, _config, callback)
-        n = n + 1
-        if n == 1 then asked = messages end
-        if rounds[n] then
-            callback(true, { _tool_calls = true, calls = rounds[n],
-                raw_assistant_turn = { role = "assistant", content = {} } })
-        else
-            held = callback
-        end
+local gather, rounds, round, held, asked, told = Runner.gatherForAction, {}, 0, nil, nil, {}
+searching = function(messages, config, callback)
+    round = round + 1
+    if round == 1 then asked = messages end
+    local lookups = config._lookups and config._lookups()
+    if lookups and not lookups.window then -- (the window of the answer, told of each lookup)
+        lookups.window = { lookedUp = function(line) told[#told + 1] = line end, close = function() end }
     end
+    if rounds[round] then
+        callback(true, { _tool_calls = true, calls = rounds[round],
+            raw_assistant_turn = { role = "assistant", content = {} } })
+    else
+        held = callback
+    end
+end
+Runner.gatherForAction = function(params)
+    params.query_fn = searching
     return gather(params)
 end
 local function searchDoor(what)
@@ -392,7 +401,7 @@ local function searchDoor(what)
         S.tap({ "^Explain in Context" })
         S.tap("Pick section…")
         pick(title)
-        sent, held, asked = {}, nil, nil
+        sent, round, held, asked, told = {}, 0, nil, nil, {}
         S.tap("Run")
     end
     -- the words the report's lines in a text begin with: "People", "Method, People"
@@ -409,34 +418,69 @@ local function searchDoor(what)
     -- the passage itself stands in the request too: what the search brought is the rest
     local function found()
         local text = sent[1] or ""
-        local from = text:find("search_book:", 1, true) or text:find("[The part of the text", 1, true)
+        local from = text:find("search_text:", 1, true) or text:find("[The part of the text", 1, true)
         return from and text:sub(from) or ""
     end
 
     W.features({ tool_whole_text = "off" })
-    for _i, case in ipairs({ -- (two words: a heading and the running head have the first one alone)
+    local CASES = { -- (two words: a heading and the running head have the first one alone)
         { "2.1 People", "People", 2, { "Method line", "People line", "Tools line" } },
         -- (the PDF's running head says "Results" and goes on into the line under it: one place)
         { "2.3 Steps", "Steps", 12, { "Tools line", "Steps line", "Results line" }, what == "PDF" and "1 place, p. " },
-    }) do
-        local title, word, count, queries = case[1], case[2], case[3], case[4]
+    }
+    local function script(title, queries)
         rounds = {
-            { { id = "a", name = "search_book", args = { queries = queries, max_hits = 40 } }, { id = "b", name = "toc", args = {} } },
+            { { id = "a", name = "search_text", args = { queries = queries, max_hits = 40 } }, { id = "b", name = "toc", args = {} } },
             { { id = "c", name = "read_around", args = { page = pageOf(title), before_pages = 4, after_pages = 4 } } },
         }
-        popup(title)
-        S.check(S.waitFor(function() return held ~= nil end, 20), what .. ", the search in " .. title .. ": two rounds")
-        -- its window: a bullet for each lookup, in plain words
-        local box = nameBox()
-        local window = box and box:getInputText() or list()
-        local want = string.format('Looked for "%s" (not found), "%s" (%d places, p. ', queries[1], queries[2], count)
-        S.check(window:find(want, 1, true) ~= nil
-            and window:find('"' .. queries[3] .. '" (' .. (case[5] or "not found)"), 1, true) ~= nil,
+    end
+    -- what a window shows of it: a line for each lookup, in plain words
+    local function shows(window, case)
+        local count, queries = case[3], case[4]
+        -- (of what stands outside the section one word is in it, and the line says so)
+        local places = count .. " places, p. "
+        S.check(window:find('Looked for "' .. queries[1] .. '" (only "line": ' .. places, 1, true) ~= nil
+            and window:find('"' .. queries[2] .. '" (' .. places, 1, true) ~= nil
+            and window:find('"' .. queries[3] .. '" (' .. (case[5] or 'only "line": ' .. places), 1, true) ~= nil,
             what .. ", its window: " .. window:gsub("%s+", " "))
         S.check(window:find("Looked at the table of contents", 1, true) ~= nil and window:find("• Read page", 1, true) ~= nil,
             what .. ": and the two other lookups")
-        S.check(not window:find("search_book", 1, true) and not window:find("read_around", 1, true) and not window:find("toc:", 1, true),
+        S.check(not window:find("search_text", 1, true) and not window:find("read_around", 1, true) and not window:find("toc:", 1, true),
             what .. ": no code words")
+    end
+
+    -- On the way to the answer: what was found is told in the conversation itself
+    for _i, case in ipairs(CASES) do
+        local title, word, count = case[1], case[2], case[3]
+        script(title, case[4])
+        popup(title)
+        S.check(S.waitFor(function() return held ~= nil end, 20), what .. ", " .. title .. " searched on the way to the answer: two rounds")
+        shows("• " .. table.concat(told, "\n• "), case)
+        local results = {}
+        for _j, message in ipairs(asked or {}) do
+            for _k, block in ipairs(type(message.content) == "table" and message.content or {}) do
+                if block.type == "tool_result" then results[#results + 1] = tostring(block.content) end
+            end
+        end
+        local text = table.concat(results, "\n")
+        S.check(#results == 3 and whose(text) == word, what .. ", " .. #results .. " results with lines of: " .. whose(text))
+        S.check(text:find(word .. " line " .. count .. ":", 1, true) ~= nil, what .. ": its last line among them")
+        local titles = {}
+        for name in text:gmatch('"title"%s*:%s*"([^"]*)"') do titles[#titles + 1] = name end
+        S.check(#titles == 1 and titles[1] == title, what .. ": the contents name that section alone: " .. table.concat(titles, ", "))
+        held(false, nil, "stopped")
+        S.settle()
+        S.closeAll()
+    end
+
+    Runner.ONE_CONVERSATION = false
+    for _i, case in ipairs(CASES) do
+        local title, word, count, queries = case[1], case[2], case[3], case[4]
+        script(title, queries)
+        popup(title)
+        S.check(S.waitFor(function() return held ~= nil end, 20), what .. ", " .. title .. " searched before the answer: two rounds")
+        local box = nameBox()
+        shows(box and box:getInputText() or list(), case)
         if _i == 2 then S.shot("search_window_" .. what:gsub("%W", "")) end
         held(true, { _tool_calls = true, calls = { { id = "d", name = "done", args = {} } },
             raw_assistant_turn = { role = "assistant", content = {} } })
@@ -451,6 +495,7 @@ local function searchDoor(what)
         S.settle()
         S.closeAll()
     end
+    Runner.ONE_CONVERSATION = true
 
     -- as shipped a text this short goes whole: the section's own, no lookups
     W.features({ tool_whole_text = "medium" })

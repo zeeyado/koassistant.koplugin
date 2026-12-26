@@ -1078,7 +1078,7 @@ end
 -- The lines of a search's results that are the search's own: what was asked,
 -- how often it was found, and its notes to a model that answers a question
 -- ("a missing hit is not evidence …, so say so")
-local SEARCH_LINES = { "^%s+note: ", "^search_book: %d+ quer", "^%s+%[q%d+ \".*\"%] %d+ hit%(s%) across %d+ page",
+local SEARCH_LINES = { "^%s+note: ", "^search_text: %d+ quer", "^%s+%[q%d+ \".*\"%] %d+ hit%(s%) across %d+ page",
     "^%s+pages: p%d", "^%s+%.%.%. %d+ more hit%(s%)" }
 PromptWriter.FOUND_NOTHING = "(The search found nothing in the text for this request.)"
 

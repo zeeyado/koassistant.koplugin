@@ -134,7 +134,7 @@ popupIs("No", SEARCH, "and nothing was kept")
 -- ── Kept in this book ───────────────────────────────────────────────────────
 print("-- in this book")
 keep("In this book")
-goes("a search, then the answer", "Run", function() S.tap("Run") end)
+goes("a search", "Run", function() S.tap("Run") end)
 local function label(start)
     highlightMenu()
     local b = button(start)
@@ -142,13 +142,13 @@ local function label(start)
 end
 S.check(label("Explain in Context") == "Explain in Context " .. MARKS.book_search,
     "the button's mark is the search's alone: " .. label("Explain in Context"))
-goes("a search, then the answer", "a tap in the highlight menu runs at once", ask)
+goes("a search", "a tap in the highlight menu runs at once", ask)
 local function windowTap(state)
     highlightMenu()
     S.tap({ "^Chat/Action" })
     if not S.find(state) then S.tap({ "^Text O" }) end
     local reads = S.find(state) ~= nil
-    goes("a search, then the answer", "a tap in the input window that reads " .. state .. (reads and "" or " (IT DOES NOT)"),
+    goes("a search", "a tap in the input window that reads " .. state .. (reads and "" or " (IT DOES NOT)"),
         function() S.tap(EXPLAIN) end)
 end
 if not FACE then
@@ -174,7 +174,7 @@ popupIs("In this book", SEARCH, "the popup, on what is kept")
 S.tap(SEND)
 popupIs("No", SEND, "another pick is this one run's")
 goes("the text up to the page", "Run", function() S.tap("Run") end)
-goes("a search, then the answer", "and the next tap runs as kept", ask)
+goes("a search", "and the next tap runs as kept", ask)
 hold()
 S.tap("Source: Search the text ▾")
 rows = table.concat(S.texts(), " | ")
@@ -263,5 +263,5 @@ goes("nothing", "the text on Never: the popup opens", ask)
 S.check(line() == "Kept for this action: Search the text. It can't run here.", "it says: " .. line())
 S.shot("text_on_never")
 W.features({ enable_book_text_extraction = true })
-goes("a search, then the answer", "allowed again, the tap runs at once", ask)
+goes("a search", "allowed again, the tap runs at once", ask)
 S.finish()

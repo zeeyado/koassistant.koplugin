@@ -234,7 +234,7 @@ end)
 print("  [the request]")
 
 local SPECS = { {
-    name = "search_book", description = "Search book text.",
+    name = "search_text", description = "Search book text.",
     parameters = { type = "object", properties = { query = { type = "string" } }, required = { "query" } },
 } }
 
@@ -324,7 +324,7 @@ TestRunner:test("a book search's first round asks for a tool call without forcin
         local body = sent(id, nil, {}, "ANY")
         assertAccepted(body, id)
         TestRunner:assertEqual(body.tool_choice and body.tool_choice.type, "auto", id .. ": tool_choice auto")
-        TestRunner:assertTrue(body.tools ~= nil and body.tools[1].name == "search_book", id .. ": the tool is declared")
+        TestRunner:assertTrue(body.tools ~= nil and body.tools[1].name == "search_text", id .. ": the tool is declared")
         -- with an action's off and the round together, as a book action's search sends them
         local both = sent(id, Actions.highlight.eli5, {}, "ANY")
         assertAccepted(both, id .. ", off and a search")

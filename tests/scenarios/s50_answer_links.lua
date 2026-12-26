@@ -48,7 +48,7 @@ local function chat(spec)
     history:addAssistantMessage("The keeper's daughter keeps it.", "claude-haiku-5-5",
         "FIRSTTHOUGHT: a lamp needs somebody who is awake.",
         nil, { web_search = true, sources = SOURCES, queries = { "coast lamp keepers" },
-            book_tools = { lookups = 3, trace = { "search_book: lamp", "read_around: page 12" } } })
+            book_tools = { lookups = 3, trace = { "search_text: lamp", "read_around: page 12" } } })
     if not spec.bare then
         history:addUserMessage("And before her?", false)
         history:addAssistantMessage("Nobody the book names.", "claude-haiku-5-5")

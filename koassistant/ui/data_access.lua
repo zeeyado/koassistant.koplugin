@@ -944,7 +944,10 @@ function DataAccess.carriedKinds(md)
     md = md or {}
     local function has(key) return type(md[key]) == "string" and md[key] ~= "" end
     local set = {}
-    if has("book_text") or has("full_document") or has("incremental_book_text") then set.book_text = true end
+    if has("book_text") or has("full_document") or has("incremental_book_text")
+            or md._tool_task then  -- (the request looked things up in the text itself)
+        set.book_text = true
+    end
     if has("highlights") then set.highlights = true end
     -- the annotations section holds the reader's notes unless it is the
     -- highlights-only copy sent when notes were refused (B619: recorded as
@@ -1238,13 +1241,19 @@ end
 --- The messages a resumed chat sends when the reader chose to go on without
 --- its stored context: the context messages saved with the chat
 --- (features._drop_stored_context = how many messages the chat had) stay
---- out; the turns and anything added since ride as they are.
+--- out, and with them what was looked up in the text for its answers; the
+--- turns and anything added since ride as they are.
 function DataAccess.sendableMessages(messages, features)
     local n = features and features._drop_stored_context
     if type(n) ~= "number" or type(messages) ~= "table" then return messages end
+    local withoutPassages = require("koassistant.request.message_history").withoutPassages
     local out = {}
     for i, m in ipairs(messages) do
-        if not (i <= n and type(m) == "table" and m.is_context) then out[#out + 1] = m end
+        if i > n then
+            out[#out + 1] = m
+        elseif not (type(m) == "table" and m.is_context) then
+            out[#out + 1] = withoutPassages(m)
+        end
     end
     return out
 end

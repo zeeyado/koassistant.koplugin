@@ -323,7 +323,7 @@ TestRunner:test("nanogpt: the listed models look things up; Sonnet 5.6 is asked 
         local built = NanogptHandler:buildRequestBody({ { role = "user", content = "hi" } }, {
             provider = "nanogpt", model = model, api_key = "test-key", system = { text = "sys" },
             api_params = {}, features = { enable_streaming = false },
-            tools = { mode = "ANY", specs = { { name = "search_book", description = "Search.",
+            tools = { mode = "ANY", specs = { { name = "search_text", description = "Search.",
                 parameters = { type = "object", properties = {} } } } } })
         TestRunner:assertEqual(built.body.tool_choice,
             model == "anthropic/claude-sonnet-5.6" and "auto" or "required", model .. ": the gather round")
@@ -1720,7 +1720,7 @@ TestRunner:test("gateway Qwen: tools, and gather rounds ask with auto where forc
         local built = handler:buildRequestBody({ { role = "user", content = "hi" } }, {
             provider = provider, model = model, api_key = "test-key", system = { text = "sys" },
             api_params = {}, features = { enable_streaming = false },
-            tools = { mode = "ANY", specs = { { name = "search_book", description = "Search.",
+            tools = { mode = "ANY", specs = { { name = "search_text", description = "Search.",
                 parameters = { type = "object", properties = {} } } } } })
         return built.body.tool_choice
     end

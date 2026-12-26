@@ -1,13 +1,14 @@
 --[[
 What a model does while no words of its answer come (B903): its thinking, its
-searches on the web, the wait. The streaming window shows it under the words
+searches on the web and in the open text, the wait. The streaming window shows it under the words
 that are there so far, drawn so that nobody takes it for the answer, and the
 answer's next words take it away. Pure: no widget and no setting is read here.
 
 What is shown has two parts, each at a place of its own, so that the page
 stands still while one of them grows:
   - the searches since the last words: a heading, a line for each query, the
-    sites found;
+    sites found; for the open text (B1073) a line for each lookup, with what
+    came of it;
   - under them the newest stretch of thinking. A search ends a stretch. A
     short one stays, to be read while the search runs (a model that hands over
     the summary of a stretch when it ends would show none otherwise); a long
@@ -44,6 +45,8 @@ function StreamActivity.new(opts)
         queries = {},
         typed = nil,            -- a query that is still arriving
         found = nil,            -- the line with the sites found
+        looking = false,        -- a lookup in the open text began since the last words
+        lookups = {},           -- what was looked up there, a line each
         rev = 0,                -- one more for everything the window shows differently
     }, StreamActivity)
 end
@@ -69,13 +72,30 @@ function StreamActivity:counts()
     self.counted = true
 end
 
+-- A search ends the stretch of thinking before it.
+local function endStretch(self)
+    if not self.thinking then return end
+    self.thinking = false
+    if self.hidden or #table.concat(self.thought) > StreamActivity.KEPT then self.thought = nil end
+end
+
 --- A search begins (or gives another sign that it runs).
 function StreamActivity:search()
-    if self.thinking then
-        self.thinking = false
-        if self.hidden or #table.concat(self.thought) > StreamActivity.KEPT then self.thought = nil end
-    end
+    endStretch(self)
     self.searching = true
+    self:_changed()
+end
+
+--- The model looks something up in the open text (once more, or for the first time).
+function StreamActivity:lookUp()
+    endStretch(self)
+    self.looking = true
+    self:_changed()
+end
+
+--- One lookup that is done, in the reader's words.
+function StreamActivity:lookedUp(line)
+    table.insert(self.lookups, line)
     self:_changed()
 end
 
@@ -145,16 +165,17 @@ end
 --- Words of the answer: what stood under them goes.
 --- @return boolean whether anything did
 function StreamActivity:words()
-    local stood = self.searching or self.thought ~= nil
+    local stood = self.searching or self.looking or self.thought ~= nil
     self.searching, self.thinking, self.counted, self.thought = false, false, false, nil
     self.queries, self.typed, self.found = {}, nil, nil
+    self.looking, self.lookups = false, {}
     if stood then self:_changed() end
     return stood
 end
 
 --- Whether the model does something else than write since its last words.
 function StreamActivity:busy()
-    return self.searching or self.thinking or self.counted
+    return self.searching or self.looking or self.thinking or self.counted
 end
 
 --- Whether the model thinks at this moment and the window does not show it.
@@ -182,6 +203,12 @@ end
 ---   line, text = the rest ("" for none) }
 function StreamActivity:pieces(waiting, note)
     local pieces = {}
+    if self.looking then
+        local none = #self.lookups == 0
+        pieces[1] = { kind = "search",
+            head = Constants.getEmojiText("🔍", none and _("Searching the text…") or _("Searching the text:"), self.emoji),
+            text = none and "" or "• " .. table.concat(self.lookups, "\n• ") }
+    end
     if self.searching then
         local lines, seen = {}, {}
         for _idx, query in ipairs(self.queries) do

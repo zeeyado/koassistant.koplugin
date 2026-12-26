@@ -3949,26 +3949,6 @@ local SettingsSchema = {
                                 { value = true, text = _("Medium (64,000 characters)") },
                                 { value = "large", text = _("Large (128,000 characters)") },
                             },
-                        },
-                        {
-                            id = "tool_mode",
-                            type = "radio",
-                            text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local mode = f.tool_mode or "gather"
-                                local labels = {
-                                    gather = _("Before the answer"),
-                                    interactive = _("During the answer"),
-                                }
-                                return T(_("When It Searches: %1"), labels[mode] or mode)
-                            end,
-                            help_text = _("Before the answer: the AI first looks up what it needs, then answers as usual. The answer appears as it is written, and web search can be on too.\n\nDuring the answer: the AI searches as it goes and says what it is looking for. The answer arrives in one piece, and web search is off meanwhile."),
-                            path = "features.tool_mode",
-                            default = "gather",
-                            options = {
-                                { value = "gather", text = _("Before the answer (recommended)") },
-                                { value = "interactive", text = _("During the answer") },
-                            },
                             separator = true,
                         },
                         {

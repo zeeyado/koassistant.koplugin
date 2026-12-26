@@ -1061,7 +1061,7 @@ local DISPATCH_TRANSIENTS = {
         "_attachments_active", "_xray_context_prefix", "_non_document_selection",
         "_selection_context_window", "_highlight_context_active",
         "_source_mode", "_highlight_section_scope", "_forced_document_context",
-        "_smart_retrieval_lookups", "_complete_analysis", "_window_selection",
+        "_smart_retrieval_lookups", "_complete_analysis", "_window_selection", "_tool_task",
     },
     -- (the headless runs' own marks, _background_*, _ladder_* and _merge_payload,
     -- are consumed too, but those runs never reach the question)
@@ -5288,11 +5288,13 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     local highlight_section = config.features and config.features._highlight_section_scope
     local forced_document_context = config.features and config.features._forced_document_context
     local smart_retrieval_lookups = config.features and config.features._smart_retrieval_lookups
+    message_data._tool_task = config.features and config.features._tool_task
     if config.features then
         config.features._source_mode = nil
         config.features._highlight_section_scope = nil
         config.features._forced_document_context = nil
         config.features._smart_retrieval_lookups = nil
+        config.features._tool_task = nil
     end
     -- A run that names no source (a passage's direct tap, a copy of a
     -- built-in, a custom action with the placeholder) takes the source popup's
@@ -5370,6 +5372,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         if source_mode == "smart_retrieval" and forced_document_context
                 and forced_document_context ~= "" then
             message_data.full_document = forced_document_context
+            message_data.full_document_label = message_data._tool_task and message_data._tool_task.label
         end
     end
 
@@ -6327,6 +6330,8 @@ if prune_book_text then
     temp_config.features._answer_language_line = require("koassistant.prompts.system_prompts").answerLanguageLine(
         prompt, temp_config.features._session_language or (temp_config.system and temp_config.system.response_language),
         additional_input, temp_config.features._session_language)
+    -- What this action's request is to look up itself (BookToolRunner.queryWith takes it)
+    temp_config.features._tool_task = message_data._tool_task
 
     -- Capture the original action ID before any prompt modifications (for cache save)
     local original_action_id = prompt and prompt.id
@@ -6720,7 +6725,8 @@ if prune_book_text then
             if is_truncated and not temp_config._not_saved then
                 temp_config._not_saved = true
             end
-            local book_text_was_provided = (message_data.book_text and message_data.book_text ~= "")
+            local book_text_was_provided = message_data._tool_task ~= nil
+                or (message_data.book_text and message_data.book_text ~= "")
                 or (message_data.full_document and message_data.full_document ~= "")
                 or (message_data.incremental_book_text and message_data.incremental_book_text ~= "")
                 or false
@@ -7898,11 +7904,14 @@ end
 
 -- Smart-retrieval pre-flight (D3 — tools_ux_plan.md §4), shared by the popup dispatch
 -- (explicit source choice on the input-dialog path) and direct entry points (silent
--- default — maintainer 2026-07-11): runs the gather phase, stashes the bundle + source
--- transients on config.features, then proceed()s into the normal action flow (which
--- consumes them in handlePredefinedPrompt). On gather failure the action does NOT run
--- with a different source than intended (error popup; silent on user cancel).
-local function runSmartRetrieval(action, action_id, highlighted_text, ui_instance, config, plugin, proceed)
+-- default — maintainer 2026-07-11): stashes the source transients on config.features, then
+-- proceed()s into the normal action flow (which consumes them in handlePredefinedPrompt).
+-- They are what the action's own request looks up (one conversation, B1073) or, where that
+-- request cannot, what a search made first has found. On gather failure the action does NOT
+-- run with a different source than intended (error popup; silent on user cancel).
+-- target = runTarget's answer for the run: the search goes out with its config
+local function runSmartRetrieval(action, action_id, highlighted_text, ui_instance, target, plugin, proceed)
+    local config = target.config
     config.features = config.features or {}
     config.features._source_mode = "smart_retrieval"
     local Pictures = require("koassistant.request.pictures")
@@ -7913,6 +7922,12 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
         or require("koassistant.request.attachments").xrayChatTextFor(highlighted_text, config.features,
             config.provider or config.default_provider, ui_instance)
     BookToolRunner.gatherForAction({
+        -- (what that request will do about the web is read before it is built. run() asks
+        -- again of the built one, and searches first by itself where this was wrong)
+        in_answer = BookToolRunner.oneConversation(config, {
+            web = webSearchPreview(action, target.features, target.provider, target.model, ui_instance),
+            data = action.interactive_quiz or action.cache_as_xray or action.whole_answer or false,
+        }),
         -- What the action asks, not its name alone (B992)
         question = BookToolRunner.actionTask({ text = action.text or action_id, prompt = action.prompt }),
         passage = passage,
@@ -7938,6 +7953,8 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
                 return
             end
             config.features._forced_document_context = bundle
+            config.features._tool_task = info and info.task
+            if config.features._tool_task then return proceed() end
             local n = info and info.tool_calls or 0
             -- What was looked up goes with the run: handlePredefinedPrompt folds
             -- it into the answer's provenance (the link at its end, Show Sources).
@@ -8084,8 +8101,7 @@ local function runWithSource(spec, pick)
         else
             features._tool_reading_scope = picked_scope or "full"
         end
-        runSmartRetrieval(spec.action, spec.action_id, spec.text, spec.ui,
-            target.config, spec.plugin, spec.run)
+        runSmartRetrieval(spec.action, spec.action_id, spec.text, spec.ui, target, spec.plugin, spec.run)
     end
     -- (a Cancel or a refusal drops the run's transients there, as at the dispatch)
     local asked = require("koassistant.ui.data_access").askForDispatch(spec.plugin, spec.action,
@@ -15263,7 +15279,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             and not quickToolsOff(action, target.features, target.quick) then
         local function gather()
             runSmartRetrieval(action, action.id or (action.text or "action"), highlighted_text,
-                ui, target.config, plugin, function()
+                ui, target, plugin, function()
                     -- Run option (B345), set just-in-time: the gather can be cancelled,
                     -- and a value parked on a shared config would reach a later request
                     if rv and configuration and configuration.features then

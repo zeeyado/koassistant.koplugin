@@ -1068,16 +1068,16 @@ TestRunner:test("material: what was looked up stands after what is attached and 
 end)
 -- (what the search really hands over goes through it in test_image_gen.lua)
 TestRunner:test("foundText: the passages, each with its page and each once; nothing of the search itself", function()
-    TestRunner:assertEquals(PromptWriter.foundText('search_book: 3 queries, 4 total hit(s)\n  note: The later pages are out of reach, so say so.\n'
+    TestRunner:assertEquals(PromptWriter.foundText('search_text: 3 queries, 4 total hit(s)\n  note: The later pages are out of reach, so say so.\n'
         .. '  [q1 "fire \"tonight\""] 2 hit(s) across 2 page(s)\n    note: Showing 1 of 2.\n    pages: p3:1, p4:1\n    [q1:p3:1, p3, phrase] She burned it.\n'
         .. '    ... 2 more hit(s)\n  [q2 "letter stove"] 2 hit(s) across 2 page(s)\n    pages: p3:1, p7:1\n    [q2:p3:1, p3, partial, missing: letter] She burned it.\n'
         .. '    [q2:p7:4, p7, tokens] The stove was out.\n  [q3 "jazz bar"] 0 hit(s) across 0 page(s)\n\n\nread_around: pp. 3-4\n  He came down.\nNote: a line of the book.\n'),
         "p. 3: She burned it.\np. 7: The stove was out.\n\nread_around: pp. 3-4\n  He came down.\nNote: a line of the book.")
     -- looked for and not there: said in one line, or a query that found nothing reads as the book's own answer
-    TestRunner:assertEquals(PromptWriter.foundText('search_book: 1 query, 0 total hit(s)\n  [q1 "jazz bar"] 0 hit(s) across 0 page(s)'),
+    TestRunner:assertEquals(PromptWriter.foundText('search_text: 1 query, 0 total hit(s)\n  [q1 "jazz bar"] 0 hit(s) across 0 page(s)'),
         PromptWriter.FOUND_NOTHING)
-    TestRunner:assertEquals(PromptWriter.foundText("[The book's readable text, in full]\n\nShe burned it.\n\n[End of the readable text] Pages 1-2 of 9; say so if the question needs them."),
-        "[The book's readable text, in full]\n\nShe burned it.\n\n[End of the readable text]")
+    TestRunner:assertEquals(PromptWriter.foundText("[The readable text, in full]\n\nShe burned it.\n\n[End of the readable text] Pages 1-2 of 9; say so if the question needs them."),
+        "[The readable text, in full]\n\nShe burned it.\n\n[End of the readable text]")
     TestRunner:assertEquals(PromptWriter.foundText(nil), "")
 end)
 TestRunner:test("finish: the line that says what kind of request it was is no part of the prompt; NOT TOLD is no prompt", function()

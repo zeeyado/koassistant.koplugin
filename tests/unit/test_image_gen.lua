@@ -9615,7 +9615,7 @@ local function runAll()
         -- The model of a whole run: it looks up, says it is done, then writes
         local function rounds(query, prompt)
             return function(n)
-                if n == 1 then return round("search_book", { query = query }) end
+                if n == 1 then return round("search_text", { query = query }) end
                 if n == 2 then return round("done") end
                 if type(prompt) == "function" then return prompt(n) end
                 return prompt
@@ -9814,7 +9814,7 @@ local function runAll()
                         -- cut from what the real search writes: the sentence with its page, none of the search's own lines
                         local passages = material:match("<book_text>\n(.-)\n</book_text>")
                         TestRunner:assert(passages:find("^p%. %d+: "), passages)
-                        for _idx, own in ipairs({ "search_book", "hit(s)", "pages:", "note:", "[q1" }) do
+                        for _idx, own in ipairs({ "search_text", "hit(s)", "pages:", "note:", "[q1" }) do
                             TestRunner:assert(not passages:find(own, 1, true), own .. " in " .. passages)
                         end
                         TestRunner:assert(material:find("<reader_request>the scene with the fire</reader_request>", 1, true), material)

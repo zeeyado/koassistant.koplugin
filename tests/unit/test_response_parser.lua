@@ -181,7 +181,7 @@ TestRunner:test("openai tool_calls → neutral shape (arguments JSON string deco
         content = nil,
         tool_calls = {
             { id = "c1", type = "function",
-              ["function"] = { name = "search_book", arguments = "{\"query\":\"Daisy\"}" } },
+              ["function"] = { name = "search_text", arguments = "{\"query\":\"Daisy\"}" } },
         },
     }
     local response = { choices = { { message = message, finish_reason = "tool_calls" } } }
@@ -189,7 +189,7 @@ TestRunner:test("openai tool_calls → neutral shape (arguments JSON string deco
     TestRunner:assertTrue(success, "success")
     TestRunner:assertTrue(type(result) == "table" and result._tool_calls, "neutral tool-call marker")
     TestRunner:assertEqual(result.calls[1].id, "c1", "call id")
-    TestRunner:assertEqual(result.calls[1].name, "search_book", "call name")
+    TestRunner:assertEqual(result.calls[1].name, "search_text", "call name")
     TestRunner:assertEqual(result.calls[1].args.query, "Daisy", "arguments string decoded to table")
     TestRunner:assertTrue(result.raw_assistant_turn == message, "raw_assistant_turn is the message")
 end)
@@ -219,7 +219,7 @@ TestRunner:test("openai content:null sentinel does not crash truncation or escap
         content = sentinel,
         tool_calls = {
             { id = "c1", type = "function",
-              ["function"] = { name = "search_book", arguments = "{\"query\":" } },
+              ["function"] = { name = "search_text", arguments = "{\"query\":" } },
         },
     }, finish_reason = "length" } } }
     local success, result = ResponseParser:parseResponse(response, "openai")
@@ -255,14 +255,14 @@ TestRunner:test("deepseek tool_calls → neutral shape, reasoning_content rides 
         reasoning_content = "let me search the book",
         tool_calls = {
             { id = "ds1", type = "function",
-              ["function"] = { name = "search_book", arguments = "{\"query\":\"Daisy\"}" } },
+              ["function"] = { name = "search_text", arguments = "{\"query\":\"Daisy\"}" } },
         },
     }
     local response = { choices = { { message = message, finish_reason = "tool_calls" } } }
     local success, result, reasoning = ResponseParser:parseResponse(response, "deepseek")
     TestRunner:assertTrue(success, "success")
     TestRunner:assertTrue(type(result) == "table" and result._tool_calls, "neutral tool-call marker")
-    TestRunner:assertEqual(result.calls[1].name, "search_book", "call name")
+    TestRunner:assertEqual(result.calls[1].name, "search_text", "call name")
     TestRunner:assertEqual(result.calls[1].args.query, "Daisy", "arguments decoded")
     TestRunner:assertTrue(result.raw_assistant_turn == message, "raw_assistant_turn is the message")
     TestRunner:assertEqual(result.raw_assistant_turn.reasoning_content, "let me search the book",
@@ -330,7 +330,7 @@ TestRunner:test("xai tool_calls → neutral shape, reasoning + no false web flag
         reasoning_content = "searching",
         tool_calls = {
             { id = "x1", type = "function",
-              ["function"] = { name = "search_book", arguments = "{\"query\":\"whale\"}" } },
+              ["function"] = { name = "search_text", arguments = "{\"query\":\"whale\"}" } },
         },
     }
     local response = { choices = { { message = message } } }
@@ -426,7 +426,7 @@ TestRunner:test("parses function calls", function()
                         {
                             functionCall = {
                                 id = "call-1",
-                                name = "search_book",
+                                name = "search_text",
                                 args = { query = "Daisy", max_results = 3 },
                             },
                         },
@@ -440,7 +440,7 @@ TestRunner:test("parses function calls", function()
     TestRunner:assertTrue(type(result) == "table", "result table")
     TestRunner:assertTrue(result._tool_calls, "function call marker")
     TestRunner:assertEqual(result.calls[1].id, "call-1", "call id")
-    TestRunner:assertEqual(result.calls[1].name, "search_book", "call name")
+    TestRunner:assertEqual(result.calls[1].name, "search_text", "call name")
     TestRunner:assertEqual(result.calls[1].args.query, "Daisy", "call args")
 end)
 
@@ -448,7 +448,7 @@ TestRunner:test("anthropic tool_use blocks → neutral tool-call shape", functio
     local response = {
         content = {
             { type = "text", text = "let me look" },
-            { type = "tool_use", id = "tu1", name = "search_book", input = { query = "Daisy" } },
+            { type = "tool_use", id = "tu1", name = "search_text", input = { query = "Daisy" } },
         },
         stop_reason = "tool_use",
     }
@@ -456,7 +456,7 @@ TestRunner:test("anthropic tool_use blocks → neutral tool-call shape", functio
     TestRunner:assertTrue(success, "success")
     TestRunner:assertTrue(type(result) == "table" and result._tool_calls, "neutral tool-call marker")
     TestRunner:assertEqual(result.calls[1].id, "tu1", "call id")
-    TestRunner:assertEqual(result.calls[1].name, "search_book", "call name")
+    TestRunner:assertEqual(result.calls[1].name, "search_text", "call name")
     TestRunner:assertEqual(result.calls[1].args.query, "Daisy", "call args (from input)")
     TestRunner:assertEqual(result.raw_assistant_turn.role, "assistant", "raw_assistant_turn echo")
 end)

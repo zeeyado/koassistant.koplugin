@@ -1013,6 +1013,10 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- corrected copy while the first pass uses the caller's config verbatim.
     dispatchRequest = function(config) --luacheck: ignore 431
 
+    -- An answer that looks things up in the open text (B1073): the table its
+    -- requests share, one window for all of them (StreamHandler:showStreamDialog)
+    local lookups = type(config._lookups) == "function" and config._lookups() or nil
+
     -- What an earlier refusal taught about this model (B953): parameters baked
     -- before the lesson go out as the lesson says, on a copy
     heal.last = config
@@ -1038,9 +1042,11 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         -- Is a reader watching this request? Background fires, hidden streams
         -- (quiz) and the tool runner's gather phase (its own status window is
         -- up) must never raise a widget of their own.
+        -- (Nor is a notice for each request of an answer that looks things up
+        -- in the open text: its first one says it.)
         local attended = not (config.features and (config.features._background_request
             or config.features.hidden_streaming
-            or config.features._suppress_loading_dialog))
+            or config.features._suppress_loading_dialog)) and not (lookups and lookups.sent)
         -- On a second pass (a self-heal, Answer now) the notices below stay
         -- quiet: the reader already saw the first pass, "before sending" would
         -- be a lie on a resend, and the pin they would name is the retry
@@ -1116,6 +1122,8 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
         end
     end
 
+    if lookups then lookups.sent = true end
+
     local success, result = pcall(function()
         return handler:query(message_history, config)
     end)
@@ -1155,8 +1163,12 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
     -- Answer now (B547): a button that has this request asked again without
     -- what comes before its words, where there is any of that to leave out.
     -- This request has ended then, and the next one's answer is this send's.
+    -- (Lookups can be skipped as well: the tool runner then asks for an answer
+    -- from what was found.)
     local can_answer_now = config._can_answer_now == true and AnswerNow.canSkip(heal.last)
+        or lookups ~= nil and config._answering_now ~= true
     local function answerNow()
+        if lookups then return lookups.answerNow() end
         heal.answering_now = true
         local now
         now, message_history = AnswerNow.request(heal.last, message_history)
@@ -1187,7 +1199,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
         -- Handler returned a background request function for streaming
         -- Import StreamHandler and process the stream
         local StreamHandler = require("koassistant.request.stream_handler")
-        local stream_handler = StreamHandler:new()
+        local stream_handler = lookups and lookups.window and lookups.window.handler or StreamHandler:new()
 
         -- Get streaming settings
         local stream_settings = {
@@ -1246,6 +1258,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             -- A request that may leave its window (B930): the offer it
             -- carries gives the window its Background button
             background = require("koassistant.ui.background_tasks").offerOf(config),
+            lookups = lookups,
         }
 
         -- Streaming is async - show dialog and call on_complete when done

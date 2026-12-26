@@ -1,4 +1,4 @@
--- Unit tests for the book tool runner (interactive loop + gather mode)
+-- Unit tests for the book tool runner: a search as one conversation, and in two steps
 
 local function setupPaths()
     local info = debug.getinfo(1, "S")
@@ -49,6 +49,17 @@ print(string.rep("=", 50))
 print("  Unit Tests: Book Tool Runner")
 print(string.rep("=", 50))
 
+-- A test of a search in two steps (its lookups first, then a request with what they found),
+-- which is what BookToolRunner.ONE_CONVERSATION = false makes of every search
+local function twoSteps(name, fn)
+    TestRunner:test(name, function()
+        BookToolRunner.ONE_CONVERSATION = false
+        local ok, err = pcall(fn)
+        BookToolRunner.ONE_CONVERSATION = true
+        if not ok then error(err, 0) end
+    end)
+end
+
 TestRunner:test("formats tool results as plain text and appends token usage", function()
     local calls = 0
     local final_answer = nil
@@ -61,7 +72,7 @@ TestRunner:test("formats tool results as plain text and appends token usage", fu
                 _tool_calls = true,
                 calls = {
                     {
-                        name = "search_book",
+                        name = "search_text",
                         args = { query = "Daisy" },
                     },
                 },
@@ -70,7 +81,7 @@ TestRunner:test("formats tool results as plain text and appends token usage", fu
                     parts = {
                         {
                             functionCall = {
-                                name = "search_book",
+                                name = "search_text",
                                 args = { query = "Daisy" },
                             },
                         },
@@ -99,7 +110,7 @@ TestRunner:test("formats tool results as plain text and appends token usage", fu
             provider = "gemini",
             features = {
                 is_book_context = true,
-                tool_mode = "interactive",  -- exercises the interactive loop explicitly
+                tool_whole_text = false,  -- (the test's text fits whole, and would go whole)
                 -- diagnostics are gated behind their own opt-in; this test asserts they appear
                 tool_workflow_diagnostics = true,
                 -- spoiler-free keeps the current-page scope wording asserted below
@@ -117,7 +128,7 @@ TestRunner:test("formats tool results as plain text and appends token usage", fu
     TestRunner:assertTrue(scope_message:find("Current page: 2 of 2", 1, true) ~= nil, "current page scope")
     TestRunner:assertTrue(scope_message:find("Readable page range: 1-2", 1, true) ~= nil, "readable range scope")
     TestRunner:assertTrue(final_answer:find("Tool results sent to model", 1, true) ~= nil, "verbose output header")
-    TestRunner:assertTrue(final_answer:find("search_book: 1 query, 1 total hit", 1, true) ~= nil, "search result summary")
+    TestRunner:assertTrue(final_answer:find("search_text: 1 query, 1 total hit", 1, true) ~= nil, "search result summary")
     TestRunner:assertTrue(final_answer:find("Daisy was mentioned in a letter", 1, true) ~= nil, "tool result text")
     TestRunner:assertTrue(final_answer:find("38 total tokens", 1, true) ~= nil, "total token usage")
     TestRunner:assertTrue(final_answer:find("across 2 API calls", 1, true) ~= nil, "call count")
@@ -206,9 +217,9 @@ TestRunner:test("runner serializes tool turns with the provider's adapter (anthr
         if calls == 1 then
             callback(true, {
                 _tool_calls = true,
-                calls = { { id = "tu1", name = "search_book", args = { query = "Daisy" } } },
+                calls = { { id = "tu1", name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "assistant", content = {
-                    { type = "tool_use", id = "tu1", name = "search_book", input = { query = "Daisy" } },
+                    { type = "tool_use", id = "tu1", name = "search_text", input = { query = "Daisy" } },
                 } },
             })
         else
@@ -220,7 +231,7 @@ TestRunner:test("runner serializes tool turns with the provider's adapter (anthr
         query_fn = query_fn,
         messages = { { role = "user", content = "where is daisy?" } },
         config = { provider = "anthropic", model = "claude-sonnet-4-6",
-            features = { is_book_context = true, tool_mode = "interactive" } },
+            features = { is_book_context = true, tool_whole_text = false } },
         ui = makeUi(),
         on_complete = function() end,
     })
@@ -241,10 +252,10 @@ TestRunner:test("runner serializes tool turns with the provider's adapter (opena
         if calls == 1 then
             callback(true, {
                 _tool_calls = true,
-                calls = { { id = "c1", name = "search_book", args = { query = "Daisy" } } },
+                calls = { { id = "c1", name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "assistant", content = nil, tool_calls = {
                     { id = "c1", type = "function",
-                      ["function"] = { name = "search_book", arguments = "{\"query\":\"Daisy\"}" } },
+                      ["function"] = { name = "search_text", arguments = "{\"query\":\"Daisy\"}" } },
                 } },
             })
         else
@@ -256,7 +267,7 @@ TestRunner:test("runner serializes tool turns with the provider's adapter (opena
         query_fn = query_fn,
         messages = { { role = "user", content = "where is daisy?" } },
         config = { provider = "openai", model = "gpt-5.5",
-            features = { is_book_context = true, tool_mode = "interactive" } },
+            features = { is_book_context = true, tool_whole_text = false } },
         ui = makeUi(),
         on_complete = function() end,
     })
@@ -279,8 +290,8 @@ TestRunner:test("every tool call in a turn is answered (no mid-turn drop past th
         if calls_made == 1 then
             local many, parts = {}, {}
             for i = 1, 10 do
-                many[i] = { name = "search_book", args = { query = "q" .. i } }
-                parts[i] = { functionCall = { name = "search_book", args = { query = "q" .. i } } }
+                many[i] = { name = "search_text", args = { query = "q" .. i } }
+                parts[i] = { functionCall = { name = "search_text", args = { query = "q" .. i } } }
             end
             callback(true, { _tool_calls = true, calls = many,
                 raw_assistant_turn = { role = "model", parts = parts } })
@@ -292,7 +303,7 @@ TestRunner:test("every tool call in a turn is answered (no mid-turn drop past th
     BookToolRunner.run({
         query_fn = query_fn,
         messages = { { role = "user", content = "hi" } },
-        config = { provider = "gemini", features = { is_book_context = true, tool_mode = "interactive" } },
+        config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } },
         ui = makeUi(),
         on_complete = function() end,
     })
@@ -434,9 +445,9 @@ TestRunner:test("diagnostics are suppressed unless tool_workflow_diagnostics is 
         if calls == 1 then
             callback(true, {
                 _tool_calls = true,
-                calls = { { name = "search_book", args = { query = "Daisy" } } },
+                calls = { { name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "model", parts = {
-                    { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+                    { functionCall = { name = "search_text", args = { query = "Daisy" } } } } },
             }, nil, nil, nil, { input_tokens = 10, output_tokens = 3, total_tokens = 13 })
         else
             callback(true, "Daisy is mentioned in a letter.", nil, nil, nil,
@@ -447,7 +458,7 @@ TestRunner:test("diagnostics are suppressed unless tool_workflow_diagnostics is 
     BookToolRunner.run({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
-        config = { provider = "gemini", features = { is_book_context = true, tool_mode = "interactive" } }, -- no show_debug_in_chat
+        config = { provider = "gemini", features = { is_book_context = true, tool_whole_text = false } }, -- no show_debug_in_chat
         ui = makeUi(),
         on_complete = function(_success, answer) final_answer = answer end,
     })
@@ -505,10 +516,10 @@ TestRunner:test("queryWith routes through tool runner when shouldUse is true", f
         if query_calls == 1 then
             callback(true, {
                 _tool_calls = true,
-                calls = { { name = "search_book", args = { query = "Alice" } } },
+                calls = { { name = "search_text", args = { query = "Alice" } } },
                 raw_assistant_turn = {
                     role = "model",
-                    parts = { { functionCall = { name = "search_book", args = { query = "Alice" } } } },
+                    parts = { { functionCall = { name = "search_text", args = { query = "Alice" } } } },
                 },
             })
         else
@@ -518,7 +529,7 @@ TestRunner:test("queryWith routes through tool runner when shouldUse is true", f
     local cfg = {
         provider = "gemini",
         features = { is_book_context = true, tools_posture = "auto", enable_book_text_extraction = true,
-            tool_mode = "interactive" },
+            tool_whole_text = false },
     }
     local final
     BookToolRunner.queryWith(query_fn, { { role = "user", content = "Who is Alice?" } }, cfg,
@@ -540,7 +551,6 @@ end)
 local function gatherConfig(extra)
     local features = {
         is_book_context = true,
-        tool_mode = "gather",
         enable_streaming = false,
         -- The two-page test book always fits the whole-text budget; the round-based
         -- tests below opt out so the rounds they exercise still run.
@@ -553,9 +563,9 @@ end
 local function searchCallAnswer(query)
     return {
         _tool_calls = true,
-        calls = { { name = "search_book", args = { query = query } } },
+        calls = { { name = "search_text", args = { query = query } } },
         raw_assistant_turn = { role = "model", parts = {
-            { functionCall = { name = "search_book", args = { query = query } } } } },
+            { functionCall = { name = "search_text", args = { query = query } } } } },
     }
 end
 
@@ -568,7 +578,7 @@ local function doneAnswer()
     }
 end
 
-TestRunner:test("gather: done triggers a fresh generate call with bundle, no tools", function()
+twoSteps("gather: done triggers a fresh generate call with bundle, no tools", function()
     local calls = 0
     local gen_messages, gen_config
     local final
@@ -602,7 +612,7 @@ TestRunner:test("gather: done triggers a fresh generate call with bundle, no too
     for i, m in ipairs(gen_messages) do
         if m.role == "tool" or (m.parts ~= nil) then has_tool_turn = true end
         if m.is_context and type(m.content) == "string"
-            and m.content:find("Passages retrieved from the book", 1, true) then
+            and m.content:find("Passages looked up in the text", 1, true) then
             bundle_idx = i
         end
         if m.role == "user" and not m.is_context then question_idx = i end
@@ -625,7 +635,7 @@ TestRunner:test("gather: done triggers a fresh generate call with bundle, no too
         "tool-only provenance does not claim web search")
 end)
 
-TestRunner:test("gather: immediate done (zero lookups) → plain generate, no bundle/indicator", function()
+twoSteps("gather: immediate done (zero lookups) → plain generate, no bundle/indicator", function()
     local calls = 0
     local gen_messages
     local final
@@ -650,7 +660,7 @@ TestRunner:test("gather: immediate done (zero lookups) → plain generate, no bu
     TestRunner:assertEqual(calls, 2, "one gather probe + one generate")
     for _i, m in ipairs(gen_messages) do
         TestRunner:assertFalse(type(m.content) == "string"
-            and m.content:find("Passages retrieved", 1, true) ~= nil,
+            and m.content:find("Passages looked up", 1, true) ~= nil,
             "no bundle message for a zero-lookup question")
     end
     TestRunner:assertEqual(final.answer, "Plain answer.", "answer text unchanged")
@@ -658,9 +668,9 @@ TestRunner:test("gather: immediate done (zero lookups) → plain generate, no bu
         "no provenance when nothing was searched")
 end)
 
-TestRunner:test("gather: empty bundle note mentions web search when available", function()
+twoSteps("gather: empty bundle note mentions web search when available", function()
     -- All lookups fail (unknown tool → ok=false → skipped by the bundle) so the
-    -- honest "[Book lookup note]" fires; with web search on it must not read as an
+    -- honest "[Lookup note]" fires; with web search on it must not read as an
     -- instruction to skip searching.
     local function run(features_extra, provider)
         local calls = 0
@@ -680,7 +690,7 @@ TestRunner:test("gather: empty bundle note mentions web search when available", 
                 callback(true, "answer")
             end
         end
-        local features = { is_book_context = true, tool_mode = "gather", tool_whole_text = false,
+        local features = { is_book_context = true, tool_whole_text = false,
             enable_streaming = false }
         for k, v in pairs(features_extra or {}) do features[k] = v end
         BookToolRunner.run({
@@ -692,7 +702,7 @@ TestRunner:test("gather: empty bundle note mentions web search when available", 
         })
         for _i, m in ipairs(gen_messages or {}) do
             if m.is_context and type(m.content) == "string"
-                and m.content:find("Book lookup note", 1, true) then
+                and m.content:find("Lookup note", 1, true) then
                 return m.content
             end
         end
@@ -718,7 +728,7 @@ TestRunner:test("gather: empty bundle note mentions web search when available", 
         "the default model's web search counts (a bare config.model read as none)")
 end)
 
-TestRunner:test("gather: done alongside lookups in one turn executes the lookups first", function()
+twoSteps("gather: done alongside lookups in one turn executes the lookups first", function()
     local calls = 0
     local gen_messages
     local function query_fn(messages, _config, callback)
@@ -727,7 +737,7 @@ TestRunner:test("gather: done alongside lookups in one turn executes the lookups
             callback(true, {
                 _tool_calls = true,
                 calls = {
-                    { name = "search_book", args = { query = "Daisy" } },
+                    { name = "search_text", args = { query = "Daisy" } },
                     { name = "done", args = {} },
                 },
                 raw_assistant_turn = { role = "model", parts = {} },
@@ -747,14 +757,14 @@ TestRunner:test("gather: done alongside lookups in one turn executes the lookups
     TestRunner:assertEqual(calls, 2, "mixed done turn goes straight to generate")
     local has_bundle = false
     for _i, m in ipairs(gen_messages) do
-        if type(m.content) == "string" and m.content:find("Passages retrieved", 1, true) then
+        if type(m.content) == "string" and m.content:find("Passages looked up", 1, true) then
             has_bundle = true
         end
     end
     TestRunner:assertTrue(has_bundle, "the non-done lookups in the done turn reach the bundle")
 end)
 
-TestRunner:test("gather: budget exhaustion generates from what was gathered", function()
+twoSteps("gather: budget exhaustion generates from what was gathered", function()
     local calls = 0
     local gen_messages
     local function query_fn(messages, _config, callback)
@@ -776,7 +786,7 @@ TestRunner:test("gather: budget exhaustion generates from what was gathered", fu
     TestRunner:assertEqual(calls, 7, "6 gather rounds (the standard budget) + generate")
     local has_bundle, has_tool_turn = false, false
     for _i, m in ipairs(gen_messages) do
-        if type(m.content) == "string" and m.content:find("Passages retrieved", 1, true) then
+        if type(m.content) == "string" and m.content:find("Passages looked up", 1, true) then
             has_bundle = true
         end
         if m.role == "tool" or m.parts ~= nil then has_tool_turn = true end
@@ -785,7 +795,7 @@ TestRunner:test("gather: budget exhaustion generates from what was gathered", fu
     TestRunner:assertFalse(has_tool_turn, "no tool-turn replay in generate history")
 end)
 
-TestRunner:test("gather: duplicate lookups deduplicate in the bundle", function()
+twoSteps("gather: duplicate lookups deduplicate in the bundle", function()
     local calls = 0
     local gen_messages
     local function query_fn(messages, _config, callback)
@@ -809,15 +819,15 @@ TestRunner:test("gather: duplicate lookups deduplicate in the bundle", function(
     })
     local bundle
     for _i, m in ipairs(gen_messages) do
-        if type(m.content) == "string" and m.content:find("Passages retrieved", 1, true) then
+        if type(m.content) == "string" and m.content:find("Passages looked up", 1, true) then
             bundle = m.content
         end
     end
-    local _count_str, section_count = bundle:gsub("search_book: 1 query", "")
+    local _count_str, section_count = bundle:gsub("search_text: 1 query", "")
     TestRunner:assertEqual(section_count, 1, "identical sections appear once in the bundle")
 end)
 
-TestRunner:test("gather: tool notes ride the phase-2 context block as lookup limits", function()
+twoSteps("gather: tool notes ride the phase-2 context block as lookup limits", function()
     local calls = 0
     local gen_messages
     local function query_fn(messages, _config, callback)
@@ -842,7 +852,7 @@ TestRunner:test("gather: tool notes ride the phase-2 context block as lookup lim
     })
     local bundle
     for _i, m in ipairs(gen_messages) do
-        if type(m.content) == "string" and m.content:find("Passages retrieved", 1, true) then
+        if type(m.content) == "string" and m.content:find("Passages looked up", 1, true) then
             bundle = m.content
         end
     end
@@ -854,14 +864,14 @@ TestRunner:test("gather: tool notes ride the phase-2 context block as lookup lim
         result = { notes = { "a", "b" }, queries = { { notes = { "b", "c" }, error = "The lookup budget for this call was spent" } }, results = { { notes = { "d" } } } } } } } })
     TestRunner:assertEqual(#notes, 5, "distinct notes across result, block and target levels, plus a block error")
     -- Routine caps never reach the reader's answer: no trailer when every note is routine.
-    local routine = BookToolRunner._collectNotes({ { executed = { { call = { name = "search_book" },
+    local routine = BookToolRunner._collectNotes({ { executed = { { call = { name = "search_text" },
         result = { queries = { { notes = {
             "Showing 12 of 42 hits for \"x\" (highest scoring first, at most 2 per page); total_hits is the exact count.",
             "page_summary lists the first 40 of 90 pages with hits.",
             "3 of the shown hits contain only some of the query words (match_type partial; the missing words are listed). Full matches rank above them.",
         } } }, results = { { notes = { "The passage was cut to 8000 characters; ask for fewer pages or a narrower target for the rest." } } } } } } } })
     TestRunner:assertEqual(#routine, 0, "routine notes filtered")
-    TestRunner:assertEqual(BookToolRunner._lookupLimitsBlock({ { executed = { { call = { name = "search_book" },
+    TestRunner:assertEqual(BookToolRunner._lookupLimitsBlock({ { executed = { { call = { name = "search_text" },
         result = { notes = { "Showing 12 of 42 hits for \"x\" (highest scoring first, at most 2 per page); total_hits is the exact count." } } } } } }), nil, "no trailer for routine notes")
 end)
 
@@ -875,7 +885,7 @@ TestRunner:test("summarizeToolCall: every lookup in the reader's words (B1070)",
         for _idx, page in ipairs({ ... }) do pages[#pages + 1] = { page = page, count = 1 } end
         return { query = query, total_hits = total, page_summary = pages }
     end
-    local function searched(...) return line("search_book", { query_count = select("#", ...), queries = { ... } }) end
+    local function searched(...) return line("search_text", { query_count = select("#", ...), queries = { ... } }) end
     TestRunner:assertEqual(searched(block("toll ledger", 62, 13, 14, 15, 21, 22, 30, 31, 32)),
         'Looked for "toll ledger" (62 places, p. 13, 14, 15, 21, 22, 30, …)', "the first six pages")
     TestRunner:assertEqual(searched(block("bridge", 2, 9)), 'Looked for "bridge" (2 places, p. 9)')
@@ -886,6 +896,10 @@ TestRunner:test("summarizeToolCall: every lookup in the reader's words (B1070)",
     TestRunner:assertEqual(searched({ query = "the of", error = "Every word of this query is very common." }),
         'Looked for "the of" (could not be searched)', "never as a word the text does not have")
     TestRunner:assertEqual(searched(block("50% of it", 1, 2)), 'Looked for "50% of it" (1 place, p. 2)')
+    local alone = block("the ferry ledger", 2, 4, 9)
+    alone.only_word = "ledger"
+    TestRunner:assertEqual(searched(alone), 'Looked for "the ferry ledger" (only "ledger": 2 places, p. 4, 9)',
+        "one word of it is not the whole of it (B1073)")
 
     local function range(a, b) return { range = { start_page = a, end_page = b } } end
     TestRunner:assertEqual(line("read_around", range(37, 37)), "Read page 37", "one page is no range")
@@ -899,7 +913,7 @@ TestRunner:test("summarizeToolCall: every lookup in the reader's words (B1070)",
         'Looked in the table of contents for "four archetypes"')
     TestRunner:assertEqual(line("toc", { entry_count = 0 }, { title_contains = "four archetypes" }),
         'Looked in the table of contents for "four archetypes" (not found)')
-    for _idx, name in ipairs({ "search_book", "read_around", "toc", "made_up" }) do
+    for _idx, name in ipairs({ "search_text", "read_around", "toc", "made_up" }) do
         TestRunner:assertEqual(line(name, { ok = false, error = "search failed: attempt to index a nil value" }), "A lookup failed", name)
     end
 end)
@@ -912,7 +926,7 @@ TestRunner:test("the window of a search and Sources & Lookups show no code words
     local tools = BookTools:new(ui, { enable_book_text_extraction = true, reading_scope = "full" })
     local lines = {}
     for _idx, call in ipairs({
-        { name = "search_book", args = { queries = { "Daisy", "lighthouse" } } },
+        { name = "search_text", args = { queries = { "Daisy", "lighthouse" } } },
         { name = "read_around", args = { pages = { 1, 2 }, before_pages = 0, after_pages = 0 } },
         { name = "read_around", args = {} },
         { name = "toc", args = { title_contains = "path" } },
@@ -927,7 +941,7 @@ TestRunner:test("the window of a search and Sources & Lookups show no code words
     }, "\n"))
 end)
 
-TestRunner:test("gather: prose response in gather phase is accepted as the answer", function()
+twoSteps("gather: prose response in gather phase is accepted as the answer", function()
     local calls = 0
     local final
     local function query_fn(_messages, _config, callback)
@@ -947,7 +961,7 @@ TestRunner:test("gather: prose response in gather phase is accepted as the answe
         "answer passed through unchanged (no indicator — no lookups ran)")
 end)
 
-TestRunner:test("gather: gather rounds declare the done tool; instructions injected", function()
+twoSteps("gather: gather rounds declare the done tool; instructions injected", function()
     local calls = 0
     local gather_config
     local function query_fn(_messages, config, callback)
@@ -1007,14 +1021,14 @@ TestRunner:test("scope message names the book language and outlines the contents
     })
     local scope_msg
     for _i, msg in ipairs(first_messages or {}) do
-        if type(msg.content) == "string" and msg.content:find("[Book tool scope]", 1, true) then
+        if type(msg.content) == "string" and msg.content:find("[What you can look up]", 1, true) then
             scope_msg = msg
         end
     end
     TestRunner:assertTrue(scope_msg ~= nil, "scope message sent on round one")
     TestRunner:assertEqual(scope_msg.is_context, true, "rides as context")
-    TestRunner:assertTrue(scope_msg.content:find("Book text language: de.", 1, true) ~= nil, "language named")
-    TestRunner:assertTrue(scope_msg.content:find("queries in the language of the book text", 1, true) ~= nil, "query-language rule")
+    TestRunner:assertTrue(scope_msg.content:find("Language of the text: de.", 1, true) ~= nil, "language named")
+    TestRunner:assertTrue(scope_msg.content:find("Write search_text queries in that language", 1, true) ~= nil, "query-language rule")
     TestRunner:assertTrue(scope_msg.content:find("Contents outline (3 of 3 entries", 1, true) ~= nil, "outline header")
     TestRunner:assertTrue(scope_msg.content:find("- Erster Teil > Kapitel 1 (pp. 1-1)", 1, true) ~= nil, "entry with parent path")
     TestRunner:assertTrue(scope_msg.content:find("- Zweiter Teil (pp. 2-2)", 1, true) ~= nil, "last entry within reach")
@@ -1032,11 +1046,11 @@ TestRunner:test("scope message names the book language and outlines the contents
     })
     local found = false
     for _i, msg in ipairs(first_messages or {}) do
-        if type(msg.content) == "string" and msg.content:find("[Book tool scope]", 1, true) then
+        if type(msg.content) == "string" and msg.content:find("[What you can look up]", 1, true) then
             found = true
             TestRunner:assertEqual(msg.content:find("Book text language:", 1, true), nil, "no language line when unknown")
-            TestRunner:assertTrue(msg.content:find("Write search_book queries in the language the book text is in", 1, true) ~= nil, "rule still rides")
-            TestRunner:assertTrue(msg.content:find("This book has no table of contents.", 1, true) ~= nil, "no-TOC line")
+            TestRunner:assertTrue(msg.content:find("Write search_text queries in the language the text is in", 1, true) ~= nil, "rule still rides")
+            TestRunner:assertTrue(msg.content:find("This text has no table of contents.", 1, true) ~= nil, "no-TOC line")
         end
     end
     TestRunner:assertTrue(found, "scope message present")
@@ -1068,25 +1082,25 @@ TestRunner:test("book text language: off by default, per-book override wins over
             on_complete = function() end,
         })
         for _i, msg in ipairs(first_messages or {}) do
-            if type(msg.content) == "string" and msg.content:find("[Book tool scope]", 1, true) then
+            if type(msg.content) == "string" and msg.content:find("[What you can look up]", 1, true) then
                 return msg.content
             end
         end
     end
     local default = scopeContent({})
-    TestRunner:assertEqual(default:find("Book text language", 1, true), nil, "global default off: no language line")
-    TestRunner:assertTrue(default:find("Write search_book queries in the language the book text is in", 1, true) ~= nil, "rule rides anyway")
+    TestRunner:assertEqual(default:find("Language of the text", 1, true), nil, "global default off: no language line")
+    TestRunner:assertTrue(default:find("Write search_text queries in the language the text is in", 1, true) ~= nil, "rule rides anyway")
     local metadata = scopeContent({ book_text_language = "metadata" })
-    TestRunner:assertTrue(metadata:find("Book text language: de.", 1, true) ~= nil, "global from-metadata sends the recorded language")
+    TestRunner:assertTrue(metadata:find("Language of the text: de.", 1, true) ~= nil, "global from-metadata sends the recorded language")
     local per_book_off = scopeContent({ book_text_language = "metadata" }, { koassistant_book_text_language = "off" })
-    TestRunner:assertEqual(per_book_off:find("Book text language", 1, true), nil, "per-book off beats global on")
+    TestRunner:assertEqual(per_book_off:find("Language of the text", 1, true), nil, "per-book off beats global on")
     local per_book_pick = scopeContent({}, { koassistant_book_text_language = "French" })
-    TestRunner:assertTrue(per_book_pick:find("Book text language: French.", 1, true) ~= nil, "per-book pick beats global off, by its English name")
+    TestRunner:assertTrue(per_book_pick:find("Language of the text: French.", 1, true) ~= nil, "per-book pick beats global off, by its English name")
     local per_book_typed = scopeContent({}, { koassistant_book_text_language = "German and Latin" })
-    TestRunner:assertTrue(per_book_typed:find("Book text language: German and Latin.", 1, true) ~= nil, "typed text rides as is")
+    TestRunner:assertTrue(per_book_typed:find("Language of the text: German and Latin.", 1, true) ~= nil, "typed text rides as is")
 end)
 
-TestRunner:test("gather: a readable text that fits is sent whole, no rounds", function()
+twoSteps("gather: a readable text that fits is sent whole, no rounds", function()
     local calls = 0
     local seen_messages, seen_config, final
     local function query_fn(messages, config, callback)
@@ -1109,7 +1123,7 @@ TestRunner:test("gather: a readable text that fits is sent whole, no rounds", fu
     TestRunner:assertTrue(seen_config.tools == nil, "phase 2 declares no tools")
     local block
     for _i, m in ipairs(seen_messages) do
-        if type(m.content) == "string" and m.content:find("[The book's readable text, in full]", 1, true) then
+        if type(m.content) == "string" and m.content:find("[The readable text, in full]", 1, true) then
             block = m
         end
     end
@@ -1135,8 +1149,8 @@ TestRunner:test("gather: a readable text that fits is sent whole, no rounds", fu
     })
     TestRunner:assertEqual(final.provenance.book_tools.trace[1], "Read the whole text")
     for _i, m in ipairs(seen_messages) do
-        if type(m.content) == "string" and m.content:find("[The book's readable text, in full]", 1, true) then
-            TestRunner:assertTrue(m.content:find("Pages 1-2, the whole book.", 1, true) ~= nil, "whole-book range line")
+        if type(m.content) == "string" and m.content:find("[The readable text, in full]", 1, true) then
+            TestRunner:assertTrue(m.content:find("Pages 1-2, the whole text.", 1, true) ~= nil, "whole-book range line")
             TestRunner:assertTrue(m.content:find("garden path", 1, true) ~= nil, "page 2 included")
         end
     end
@@ -1160,7 +1174,7 @@ TestRunner:test("gather: a readable text that fits is sent whole, no rounds", fu
     TestRunner:assertEqual(calls, 2, "text over the budget: a gather round ran, then phase 2")
 end)
 
-TestRunner:test("gather: the whole-text check stops extracting as soon as the budget is exceeded", function()
+twoSteps("gather: the whole-text check stops extracting as soon as the budget is exceeded", function()
     -- A 300-page book of 1,000-character pages: the check must give up after ~65 pages,
     -- never walk the book (that froze the device on an 18k-page book).
     local extracted = 0
@@ -1214,7 +1228,7 @@ TestRunner:test("gatherForAction: a readable text that fits is returned whole", 
         on_complete = function(bundle, info) result, info_out = bundle, info end,
     })
     TestRunner:assertEqual(calls, 0, "no gather request")
-    TestRunner:assertTrue(type(result) == "string" and result:find("[The book's readable text, in full]", 1, true) ~= nil, "bundle is the text")
+    TestRunner:assertTrue(type(result) == "string" and result:find("[The readable text, in full]", 1, true) ~= nil, "bundle is the text")
     TestRunner:assertTrue(result:find("garden path", 1, true) ~= nil, "both pages present")
     TestRunner:assertEqual(info_out.whole_text, true, "info flags whole text")
     TestRunner:assertEqual(info_out.tool_calls, 0, "no lookups")
@@ -1255,7 +1269,7 @@ local function wholeTextSent(config, ui)
         query_fn = function(messages, _c, cb)
             calls = calls + 1
             for _i, m in ipairs(messages) do
-                if type(m.content) == "string" and m.content:find("[The book's readable text, in full]", 1, true) then
+                if type(m.content) == "string" and m.content:find("[The readable text, in full]", 1, true) then
                     sent = true
                 end
             end
@@ -1307,7 +1321,7 @@ TestRunner:test("the readable text sits right after the opening context, the sam
             config = gatherConfig({ tool_whole_text = true }), ui = makeUi(), on_complete = function() end })
         return seen
     end
-    local function isText(m) return m and type(m.content) == "string" and m.content:find("[The book's readable text, in full]", 1, true) end
+    local function isText(m) return m and type(m.content) == "string" and m.content:find("[The readable text, in full]", 1, true) end
     -- Turn 1: the opening, the text, then the live spoiler line, last as it should be.
     local t1 = run({ opening, spoiler })
     TestRunner:assertEqual(t1[1].content, opening.content, "turn 1: the opening first")
@@ -1336,7 +1350,7 @@ TestRunner:test("a page turn changes only the end of the text, so its start stay
         BookToolRunner.run({ query_fn = query_fn, messages = { { role = "user", content = "hi" } },
             config = gatherConfig({ tool_whole_text = true }), ui = ui, on_complete = function() end })
         for _i, m in ipairs(seen) do
-            if type(m.content) == "string" and m.content:find("[The book's readable text, in full]", 1, true) then
+            if type(m.content) == "string" and m.content:find("[The readable text, in full]", 1, true) then
                 return m.content
             end
         end
@@ -1350,7 +1364,7 @@ TestRunner:test("a page turn changes only the end of the text, so its start stay
     TestRunner:assertTrue(at1:find("Pages 1-1 of 2", page1_end, true) ~= nil, "the page range comes after the text")
 end)
 
-TestRunner:test("gather: zero lookups leave a note saying the book was not consulted", function()
+twoSteps("gather: zero lookups leave a note saying the book was not consulted", function()
     local calls = 0
     local gen_messages
     local function query_fn(messages, _config, callback)
@@ -1373,7 +1387,7 @@ TestRunner:test("gather: zero lookups leave a note saying the book was not consu
     })
     local note
     for _i, m in ipairs(gen_messages or {}) do
-        if type(m.content) == "string" and m.content:find("[Book lookup note]", 1, true) then
+        if type(m.content) == "string" and m.content:find("[Lookup note]", 1, true) then
             note = m
         end
     end
@@ -1393,7 +1407,7 @@ TestRunner:test("gather: zero lookups leave a note saying the book was not consu
         on_complete = function() end,
     })
     for _i, m in ipairs(gen_messages or {}) do
-        if type(m.content) == "string" and m.content:find("[Book lookup note]", 1, true) then
+        if type(m.content) == "string" and m.content:find("[Lookup note]", 1, true) then
             TestRunner:assertEqual(m.content:find("within reach", 1, true), nil, "no range clause at full reach")
         end
     end
@@ -1506,6 +1520,98 @@ TestRunner:test("isOn: the chat's own On or Off, else the open book's default", 
     TestRunner:assertFalse(BookToolRunner.isOn(nil, nil))
 end)
 
+TestRunner:test("isOn: an action whose request looks things up itself, whatever the switches say", function()
+    TestRunner:assertTrue(BookToolRunner.isOn({ _tool_task = { scope = "full" }, _tools_active = false }, nil))
+end)
+
+TestRunner:test("oneConversation: where a search is one conversation, and where it takes two steps", function()
+    local function one(provider, model, more, opts)
+        local config = { provider = provider, model = model, features = {}, enable_web_search = false }
+        for key, value in pairs(more or {}) do config[key] = value end
+        return BookToolRunner.oneConversation(config, opts)
+    end
+    for _idx, case in ipairs({
+        { "anthropic", "claude-haiku-5-5", true }, { "openai", "gpt-6-luna", true }, { "deepseek", "deepseek-flash", true },
+        { "gemini", "gemini-3.8-flash", true }, { "ollama", "llama3", true }, { "custom_mine", "m", true },
+        -- their requests lose their thinking when tools are declared
+        { "kimi", "kimi-k3.1-pro", false }, { "qwen", "qwen3.7-plus", false },
+    }) do
+        TestRunner:assertEqual(one(case[1], case[2]), case[3], case[1])
+    end
+    -- with the web on: only where one request holds the provider's own search beside our tools
+    for _idx, case in ipairs({
+        { "anthropic", "claude-haiku-5-5", true }, { "openai", "gpt-6-luna", true },
+        { "gemini", "gemini-3.8-flash", false }, { "deepseek", "deepseek-flash", false }, { "openrouter", "x/y", false },
+    }) do
+        TestRunner:assertEqual(one(case[1], case[2], { enable_web_search = true }), case[3], case[1] .. " and the web")
+        TestRunner:assertEqual(one(case[1], case[2], nil, { web = true }), case[3], case[1] .. " and the web, said by the caller")
+    end
+    TestRunner:assertTrue(one("gemini", "gemini-3.8-flash", { enable_web_search = true }, { web = false }))
+    -- an answer that is data
+    TestRunner:assertFalse(one("anthropic", "claude-haiku-5-5", { features = { plain_streaming = true } }), "an X-Ray")
+    TestRunner:assertFalse(one("anthropic", "claude-haiku-5-5", { features = { hidden_streaming = true } }), "a quiz")
+    TestRunner:assertFalse(one("anthropic", "claude-haiku-5-5", nil, { data = true }), "said by the caller")
+    TestRunner:assertTrue(one("anthropic", "claude-haiku-5-5", { features = { hidden_streaming = true } }, { data = false }))
+    -- the one switch
+    BookToolRunner.ONE_CONVERSATION = false
+    local off = one("anthropic", "claude-haiku-5-5")
+    BookToolRunner.ONE_CONVERSATION = true
+    TestRunner:assertFalse(off, "the switch")
+end)
+
+TestRunner:test("one conversation: what its requests keep of the chat's own, and what they share", function()
+    local offer = function() end
+    local seen = {}
+    local function query_fn(_messages, config, callback)
+        seen[#seen + 1] = config
+        if #seen == 1 then
+            callback(true, { _tool_calls = true, calls = { { id = "t1", name = "toc", args = {} } },
+                raw_assistant_turn = { role = "assistant", content = { { type = "tool_use", id = "t1", name = "toc", input = {} } } } })
+        else
+            callback(true, "Two parts.")
+        end
+    end
+    local config = { provider = "anthropic", model = "claude-haiku-5-5", enable_web_search = true, _background = offer,
+        system = { text = "Be brief.", one_shot = true },
+        features = { is_book_context = true, tool_whole_text = false, enable_streaming = true, spoiler_free_chat = false } }
+    BookToolRunner.run({ query_fn = query_fn, messages = { { role = "user", content = "How many parts?" } },
+        config = config, ui = makeUi(), on_complete = function() end })
+    TestRunner:assertEqual(#seen, 2)
+    for i, sent in ipairs(seen) do
+        TestRunner:assertEqual(sent.enable_web_search, true, "the web, request " .. i)
+        TestRunner:assertEqual(sent.features.enable_streaming, true, "streamed, request " .. i)
+        TestRunner:assertEqual(sent._background, offer, "may leave its window, request " .. i)
+        TestRunner:assertEqual(sent.system.one_shot, nil, "another request follows: its start is kept in the cache")
+        TestRunner:assertEqual(sent.tools.mode, "AUTO", "the model decides, request " .. i)
+    end
+    TestRunner:assertEqual(seen[1]._lookups(), seen[2]._lookups(), "one table for all of them")
+    TestRunner:assertEqual(config.system.one_shot, true, "the chat's own settings are left alone")
+    TestRunner:assertEqual(config.tools, nil)
+end)
+
+TestRunner:test("a book that was closed meanwhile: the lookup says so, and the model answers", function()
+    local ui, results = makeUi(), nil
+    local calls = 0
+    BookToolRunner.run({
+        query_fn = function(messages, _config, callback)
+            calls = calls + 1
+            if calls == 1 then
+                ui.document = nil
+                callback(true, { _tool_calls = true, calls = { { id = "t1", name = "search_text", args = { query = "Daisy" } } },
+                    raw_assistant_turn = { role = "assistant", content = { { type = "tool_use", id = "t1", name = "search_text", input = {} } } } })
+            else
+                results = messages[#messages].content[1].content
+                callback(true, "I could not look.")
+            end
+        end,
+        messages = { { role = "user", content = "Where is Daisy?" } },
+        config = { provider = "anthropic", features = { is_book_context = true, tool_whole_text = false } },
+        ui = ui, on_complete = function() end,
+    })
+    TestRunner:assertEqual(calls, 2)
+    TestRunner:assertTrue(tostring(results):find("the text is no longer open", 1, true) ~= nil, tostring(results))
+end)
+
 TestRunner:test("cancel method sets cancelled flag", function()
     BookToolRunner._cancelled = false
     BookToolRunner.cancel()
@@ -1517,7 +1623,7 @@ TestRunner:test("cancel method sets cancelled flag", function()
     BookToolRunner.run({
         query_fn = query_fn,
         messages = { { role = "user", content = "test" } },
-        config = { provider = "gemini", features = { is_book_context = true, tool_mode = "interactive" } },
+        config = { provider = "gemini", features = { is_book_context = true } },
         ui = makeUi(),
         on_complete = function() end,
     })
@@ -1546,7 +1652,7 @@ TestRunner:test("budgetFor maps the effort dial; unknown/missing fall back to st
     TestRunner:assertEqual(BookToolRunner.budgetFor(nil).calls, 8, "nil features falls back to standard")
 end)
 
-TestRunner:test("gather instructions state the total lookup budget", function()
+twoSteps("gather instructions state the total lookup budget", function()
     local first_config
     local function query_fn(_messages, config, callback)
         if not first_config then
@@ -1596,7 +1702,7 @@ TestRunner:test("what is left of the budget: lookups and rounds, and that the ne
         "never below nothing")
 end)
 
-TestRunner:test("the round's last tool result carries the remaining lookup budget", function()
+twoSteps("the round's last tool result carries the remaining lookup budget", function()
     local calls = 0
     local second_round_messages
     local function query_fn(messages, _config, callback)
@@ -1604,9 +1710,9 @@ TestRunner:test("the round's last tool result carries the remaining lookup budge
         if calls == 1 then
             callback(true, {
                 _tool_calls = true,
-                calls = { { name = "search_book", args = { query = "Daisy" } } },
+                calls = { { name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "model", parts = {
-                    { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+                    { functionCall = { name = "search_text", args = { query = "Daisy" } } } } },
             })
         elseif calls == 2 then
             second_round_messages = messages
@@ -1641,7 +1747,7 @@ TestRunner:test("the round's last tool result carries the remaining lookup budge
         "remaining budget rides the round's last tool result")
 end)
 
-TestRunner:test("quick effort caps the gather loop at 2 turns", function()
+twoSteps("quick effort caps the gather loop at 2 turns", function()
     local calls = 0
     local final_answer, final_provenance
     local function query_fn(_messages, _config, callback)
@@ -1650,9 +1756,9 @@ TestRunner:test("quick effort caps the gather loop at 2 turns", function()
             -- never call done: only the budget can end the gather phase
             callback(true, {
                 _tool_calls = true,
-                calls = { { name = "search_book", args = { query = "rabbit" } } },
+                calls = { { name = "search_text", args = { query = "rabbit" } } },
                 raw_assistant_turn = { role = "model", parts = {
-                    { functionCall = { name = "search_book", args = { query = "rabbit" } } } } },
+                    { functionCall = { name = "search_text", args = { query = "rabbit" } } } } },
             })
         else
             callback(true, "capped answer")
@@ -1689,9 +1795,9 @@ TestRunner:test("gatherForAction: search then done returns the bundle and call c
             first_config = config
             callback(true, {
                 _tool_calls = true,
-                calls = { { name = "search_book", args = { query = "Daisy" } } },
+                calls = { { name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "model", parts = {
-                    { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+                    { functionCall = { name = "search_text", args = { query = "Daisy" } } } } },
             })
         else
             callback(true, {
@@ -1772,7 +1878,7 @@ TestRunner:test("gatherForAction: a picked part is all its search can read (B148
     TestRunner:assertEqual(system:find("the entire document", 1, true), nil, "nor of the whole document")
     local scope_message
     for _idx, message in ipairs(first_messages) do
-        if type(message.content) == "string" and message.content:find("[Book tool scope]", 1, true) then
+        if type(message.content) == "string" and message.content:find("[What you can look up]", 1, true) then
             scope_message = message.content
         end
     end
@@ -1833,7 +1939,7 @@ TestRunner:test("gatherForAction: up to the reader's place stays what it was bes
             question = "Task: Explain",
             query_fn = function(messages, round_config, callback)
                 for _idx, message in ipairs(messages) do
-                    if type(message.content) == "string" and message.content:find("[Book tool scope]", 1, true) then
+                    if type(message.content) == "string" and message.content:find("[What you can look up]", 1, true) then
                         found = found or message.content
                     end
                 end
@@ -1911,9 +2017,9 @@ TestRunner:test("gatherForAction: what leads up to the passage goes ahead of the
             first_message = messages[1].content
             callback(true, {
                 _tool_calls = true,
-                calls = { { name = "search_book", args = { query = "Daisy" } } },
+                calls = { { name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "model", parts = {
-                    { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+                    { functionCall = { name = "search_text", args = { query = "Daisy" } } } } },
             })
         else
             callback(true, {
@@ -1957,7 +2063,7 @@ TestRunner:test("gatherForAction: a picture is the passage: it goes with every r
             first_message = first_message or messages[1].content
             callback(true, {
                 _tool_calls = true,
-                calls = { #rounds == 1 and { name = "search_book", args = { query = "map" } } or { name = "done", args = {} } },
+                calls = { #rounds == 1 and { name = "search_text", args = { query = "map" } } or { name = "done", args = {} } },
                 raw_assistant_turn = { role = "model", parts = {} },
             })
         end,
@@ -2026,9 +2132,9 @@ TestRunner:test("gatherForAction: Answer now during a round goes on with what wa
                 if calls == 1 then
                     callback(true, {
                         _tool_calls = true,
-                        calls = { { name = "search_book", args = { query = "Daisy" } } },
+                        calls = { { name = "search_text", args = { query = "Daisy" } } },
                         raw_assistant_turn = { role = "model", parts = {
-                            { functionCall = { name = "search_book", args = { query = "Daisy" } } } } },
+                            { functionCall = { name = "search_text", args = { query = "Daisy" } } } } },
                     })
                 else
                     config._register_cancel(function() callback(false, nil, "Request cancelled by user.") end)
@@ -2105,7 +2211,7 @@ local function answeredNow(tap_at, find)
     return sent[#sent], cfg
 end
 
-TestRunner:test("run: Answer now answers from what was found, at once", function()
+twoSteps("run: Answer now answers from what was found, at once", function()
     local last, cfg = answeredNow(2, "Daisy")
     TestRunner:assertTrue(last.messages[1].content:find("Daisy was mentioned in a letter", 1, true) ~= nil,
         "the passage goes along: " .. last.messages[1].content)
@@ -2119,7 +2225,7 @@ TestRunner:test("run: Answer now answers from what was found, at once", function
     TestRunner:assertEqual(next(cfg.api_params), nil)
 end)
 
-TestRunner:test("run: Answer now before anything was found says so to the model", function()
+twoSteps("run: Answer now before anything was found says so to the model", function()
     -- before the first lookup
     local last = answeredNow(1)
     TestRunner:assertTrue(last.messages[1].content:find("the passages looked up", 1, true) == nil, last.messages[1].content)
@@ -2128,8 +2234,8 @@ TestRunner:test("run: Answer now before anything was found says so to the model"
     -- no word about a web search it cannot make
     last = answeredNow(2, "")
     local note = last.messages[1].content
-    TestRunner:assertTrue(note:find("Book lookups found no relevant passages for this question. "
-        .. "Answer from the conversation and general knowledge, and say so when the book text would have been needed.", 1, true) ~= nil, note)
+    TestRunner:assertTrue(note:find("The lookups found no relevant passages for this question. "
+        .. "Answer from the conversation and general knowledge, and say so when the text itself would have been needed.", 1, true) ~= nil, note)
 end)
 
 -- A chat's system text is written at its start, with a sentence about "running a web search"
@@ -2212,9 +2318,9 @@ TestRunner:test("gatherForAction: budget caps the loop and delivers what was gat
         -- never call done: only the budget can end the loop
         callback(true, {
             _tool_calls = true,
-            calls = { { name = "search_book", args = { query = "rabbit" } } },
+            calls = { { name = "search_text", args = { query = "rabbit" } } },
             raw_assistant_turn = { role = "model", parts = {
-                { functionCall = { name = "search_book", args = { query = "rabbit" } } } } },
+                { functionCall = { name = "search_text", args = { query = "rabbit" } } } } },
         })
     end
     local got_bundle, got_info
@@ -2451,7 +2557,7 @@ end)
 -- B416: on the Claude 5.5 family a replayed thinking block is valid only while the system
 -- prompt, the tools and every earlier message are unchanged (a 400 on accounts created from
 -- 2026-08-31). The interactive final pass used to swap the system instructions.
-TestRunner:test("interactive: the final pass only appends (system text and history unchanged)", function()
+TestRunner:test("one conversation: the final pass only appends (system text and history unchanged)", function()
     -- Deterministic dump of a message, so an edit in place is caught, not just a swap
     local function dump(v)
         if type(v) ~= "table" then return tostring(v) end
@@ -2473,10 +2579,10 @@ TestRunner:test("interactive: the final pass only appends (system text and histo
             local id = "toolu_" .. calls
             callback(true, {
                 _tool_calls = true,
-                calls = { { id = id, name = "search_book", args = { query = "Daisy" } } },
+                calls = { { id = id, name = "search_text", args = { query = "Daisy" } } },
                 raw_assistant_turn = { role = "assistant", content = {
                     { type = "thinking", thinking = "", signature = "sig" .. calls },
-                    { type = "tool_use", id = id, name = "search_book", input = { query = "Daisy" } } } },
+                    { type = "tool_use", id = id, name = "search_text", input = { query = "Daisy" } } } },
             })
         else
             callback(true, "Daisy is mentioned in a letter.")
@@ -2486,8 +2592,8 @@ TestRunner:test("interactive: the final pass only appends (system text and histo
     BookToolRunner.run({
         query_fn = query_fn,
         messages = { { role = "user", content = "Where is Daisy?" } },
-        config = { provider = "anthropic", features = { is_book_context = true, tool_mode = "interactive",
-            tool_lookup_effort = "quick", spoiler_free_chat = true, tool_whole_text = false } },
+        config = { provider = "anthropic", features = { is_book_context = true, tool_whole_text = false,
+            tool_lookup_effort = "quick", spoiler_free_chat = true } },
         ui = makeUi(),
         on_complete = function(success) ok = success end,
     })

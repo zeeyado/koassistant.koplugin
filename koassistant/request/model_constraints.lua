@@ -209,7 +209,7 @@ ModelConstraints.capabilities = {
         -- reasoning_content (400 if dropped); (2) thinking mode rejects tool_choice
         -- "required" (our gather rounds) — "Thinking mode does not support this
         -- tool_choice" — and V4 thinks by DEFAULT, so deepseek.lua forces
-        -- thinking={type=disabled} on any tool session.
+        -- thinking={type=disabled} wherever a lookup is forced.
         -- ("deepseek" = family fallback — function calling universal since V3.2)
         tools = { "deepseek-v4", "deepseek" },
         -- DeepSeek's own web search, the deepseek_web_search tool on the chat wire
@@ -2456,6 +2456,24 @@ function ModelConstraints.requestCanSearch(config)
     local model = ModelConstraints.dispatchModel(config)
     local replacement = require("koassistant.request.model_lists").retiredReplacement(provider, model)
     return ModelConstraints.supportsWebSearch(provider, replacement or model)
+end
+
+-- Their builders turn the thinking off in every request that declares tools (kimi.lua,
+-- qwen.lua: some of their models refuse a forced call while thinking)
+local TOOLS_END_THINKING = { kimi = true, qwen = true }
+
+--- Whether a model can look things up in the open text while it works on its answer, as
+--- its request is built (B1073). Not where declaring our tools would cost the answer its
+--- thinking, nor, with the web search on, where a request cannot hold the provider's own
+--- search beside them: Claude's can, and OpenAI's and xAI's through their Responses address.
+--- @param provider string|nil
+--- @param model string|nil the id the request is sent with (dispatchModel)
+--- @param web boolean whether the request searches the web
+--- @return boolean
+function ModelConstraints.canLookUpWhileAnswering(provider, model, web)
+    if TOOLS_END_THINKING[provider] then return false end
+    return not web or provider == "anthropic"
+        or ModelConstraints.supportsCapability(provider, model, "responses_web_search")
 end
 
 --- Web search effort dial (report 3(a), 2026-07-12): one 3-level setting mapped to

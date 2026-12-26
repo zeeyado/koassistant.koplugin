@@ -97,7 +97,7 @@ BTR.smartRetrievalAllowed = function(config, ui, opts)
 end
 local gathers = {}
 local gather_result = "PASSAGES"
-local GATHER_INFO = { tool_calls = 2, trace = { "search_book: 1 query", "read_around: p. 9" } }
+local GATHER_INFO = { tool_calls = 2, trace = { "search_text: 1 query", "read_around: p. 9" } }
 local gather_info = GATHER_INFO
 BTR.gatherForAction = function(spec)
     -- what the tools may read is consumed by the gather itself
@@ -364,7 +364,7 @@ TestRunner:test("a search's lookups reach the line under the answer and Show Sou
     local shown, entries, left = answered(nil)
     TestRunner:assertTrue(shown:find("*[Text search (2)](", 1, true) ~= nil, shown)
     TestRunner:assertEqual(#entries, 1)
-    TestRunner:assertEqual(entries[1].trace[1], "search_book: 1 query")
+    TestRunner:assertEqual(entries[1].trace[1], "search_text: 1 query")
     TestRunner:assertEqual(left, nil, "consumed: the next run's answer names its own search only")
     -- beside a web search of the same answer
     shown = answered(true)

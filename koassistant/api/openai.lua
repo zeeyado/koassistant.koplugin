@@ -111,7 +111,8 @@ function OpenAIHandler:buildResponsesRequest(message_history, config, model)
         end
     end
 
-    -- Native web search (when active — tool-turn configs force it off).
+    -- Native web search (when active: beside the tools below where the text is searched in one
+    -- conversation; the rounds of a search made first have it off).
     -- Effort dial → search_context_size (standard omits = API default), matching
     -- the Perplexity mapping convention.
     if webSearchEnabled(config) then

@@ -31,7 +31,7 @@ print(string.rep("=", 50))
 
 local SPECS = {
     {
-        name = "search_book",
+        name = "search_text",
         description = "Search book text.",
         parameters = {
             type = "object",
@@ -44,7 +44,7 @@ local SPECS = {
 TestRunner:test("handler threads config.tools into the request (input_schema) and preserves tool-turn blocks", function()
     local result = AnthropicHandler:buildRequestBody({
         { role = "assistant", content = {
-            { type = "tool_use", id = "tu1", name = "search_book", input = { query = "Daisy" } },
+            { type = "tool_use", id = "tu1", name = "search_text", input = { query = "Daisy" } },
         } },
         { role = "user", content = {
             { type = "tool_result", tool_use_id = "tu1", content = "{\"ok\":true}" },
@@ -56,7 +56,7 @@ TestRunner:test("handler threads config.tools into the request (input_schema) an
     })
     local body = result.body
     TestRunner:assertTrue(body.tools ~= nil, "request has tools (config.tools threaded through the handler)")
-    TestRunner:assertEqual(body.tools[1].name, "search_book", "tool declaration name")
+    TestRunner:assertEqual(body.tools[1].name, "search_text", "tool declaration name")
     TestRunner:assertTrue(body.tools[1].input_schema ~= nil, "input_schema present (not parameters)")
     TestRunner:assertEqual(body.tools[1].input_schema.type, "object", "input_schema type")
     -- tool-turn content blocks survive filterMessages
@@ -69,7 +69,7 @@ end)
 TestRunner:test("final pass (mode NONE) keeps declarations and sets tool_choice none", function()
     local result = AnthropicHandler:buildRequestBody({
         { role = "assistant", content = {
-            { type = "tool_use", id = "tu1", name = "search_book", input = { query = "Daisy" } },
+            { type = "tool_use", id = "tu1", name = "search_text", input = { query = "Daisy" } },
         } },
         { role = "user", content = {
             { type = "tool_result", tool_use_id = "tu1", content = "{\"ok\":true}" },
@@ -98,7 +98,7 @@ TestRunner:test("book tools coexist with web search in the tools array", functio
     local has_web, has_book = false, false
     for _, t in ipairs(body.tools or {}) do
         if t.type == "web_search_20250305" then has_web = true end
-        if t.name == "search_book" then has_book = true end
+        if t.name == "search_text" then has_book = true end
     end
     TestRunner:assertTrue(has_web, "web_search tool present")
     TestRunner:assertTrue(has_book, "book tool present alongside web search")

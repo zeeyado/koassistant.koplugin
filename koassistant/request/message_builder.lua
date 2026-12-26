@@ -419,8 +419,8 @@ function MessageBuilder.build(params)
         -- D3 smart retrieval (tools_ux_plan.md §4): data.full_document carries the gather
         -- bundle injected by handlePredefinedPrompt, not extracted text. Label it honestly
         -- so the model knows it has targeted excerpts, not the whole document.
-        document_context_section = "Passages retrieved from the text (targeted lookups, not the whole of it):\n"
-            .. data.full_document
+        document_context_section = (data.full_document_label
+            or "Passages retrieved from the text (targeted lookups, not the whole of it):") .. "\n" .. data.full_document
     end
     -- "ai_knowledge" or missing data (incl. a zero-gather smart retrieval): remains empty
     -- (text_fallback_nudge will fill in)
@@ -428,7 +428,9 @@ function MessageBuilder.build(params)
 
     -- {text_fallback_nudge} - conditional: appears only when document text is empty
     -- Helps actions degrade gracefully by telling AI to use training knowledge
-    local has_document_text = (book_text_section ~= "") or (full_document_section ~= "") or (document_context_section ~= "")
+    -- (a request that looks things up in the text itself has the text: data._tool_task)
+    local has_document_text = (book_text_section ~= "") or (full_document_section ~= "")
+        or (document_context_section ~= "") or data._tool_task ~= nil
     local text_fallback_nudge = ""
     if not has_document_text and Templates and Templates.TEXT_FALLBACK_NUDGE then
         text_fallback_nudge = Templates.TEXT_FALLBACK_NUDGE

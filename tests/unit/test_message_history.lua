@@ -961,6 +961,80 @@ local function runWireMessagesTests()
         TestRunner:assertNil(MessageHistory.wireMessages(nil))
     end)
 
+    -- A question whose answer was looked up in the open text (B1073)
+    local function searchedChat(...)
+        local h = MessageHistory:new()
+        for i, passages in ipairs({ ... }) do
+            h:addUserMessage("question " .. i, false)
+            h:addAssistantMessage("answer " .. i, "m", nil, nil,
+                { book_tools = { lookups = 1, trace = { "Searched for it" }, passages = passages or nil } })
+        end
+        return h
+    end
+    local HEAD = require("koassistant.prompts.templates").PASSAGES_HEAD
+
+    TestRunner:test("what was looked up for an answer goes back in front of it, in the chat's later requests", function()
+        local h = searchedChat("p. 4: a letter")
+        h:addUserMessage("say that again, shorter", false)
+        local wire = MessageHistory.wireMessages(h:getMessages())
+        TestRunner:assertEqual(contents(wire), "user:question 1 | user:" .. HEAD .. "\np. 4: a letter"
+            .. " | assistant:answer 1 | user:say that again, shorter")
+        TestRunner:assertEqual(wire[2].is_context, true)
+        TestRunner:assertEqual(#h.messages, 3, "the chat itself has no such message")
+        -- As the chat's file has it: every field of each message, and nothing else
+        local saved = {}
+        for i, message in ipairs(h.messages) do
+            saved[i] = {}
+            for key, value in pairs(message) do
+                TestRunner:assertNil((tostring(value):find("a letter", 1, true)), "no field holds it: " .. key)
+                saved[i][key] = value
+            end
+        end
+        local again = MessageHistory:fromSavedMessages(saved, "m").messages
+        TestRunner:assertEqual(MessageHistory.wireMessages(again), again, "a chat read back looks up again")
+    end)
+
+    TestRunner:test("a search that found nothing, and an answer without one, bring nothing back", function()
+        local h = searchedChat("", false)
+        h:addUserMessage("and now", false)
+        TestRunner:assertEqual(MessageHistory.wireMessages(h.messages), h.messages)
+    end)
+
+    TestRunner:test("the newest answers' passages first, as far as there is room", function()
+        local budget = MessageHistory.PASSAGES_BUDGET
+        local h = searchedChat(("a"):rep(1000), ("b"):rep(budget - 2500), ("c"):rep(2000))
+        h:addUserMessage("and now", false)
+        local wire, at = MessageHistory.wireMessages(h.messages), {}
+        for i, m in ipairs(wire) do if m.content:find(HEAD, 1, true) then at[#at + 1] = i .. m.content:sub(-1) end end
+        TestRunner:assertEqual(table.concat(at, " "), "4b 7c", "the oldest stays out")
+    end)
+
+    TestRunner:test("the first question's shown copy stays out beside them", function()
+        local h = MessageHistory:new()
+        h:addUserMessage("[Context]\n[User Question]\nwho wrote it", true)
+        h:addUserMessage("who wrote it", false)
+        h:addAssistantMessage("She did.", "m", nil, nil, { book_tools = { lookups = 1, passages = "p. 4: a letter" } })
+        h:addUserMessage("when?", false)
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(h.messages)),
+            "user:[Context]\n[User Question]\nwho wrote it | user:" .. HEAD .. "\np. 4: a letter | assistant:She did. | user:when?")
+    end)
+
+    TestRunner:test("a chat that goes on without its stored context sends none of them", function()
+        local h = searchedChat("p. 4: a letter")
+        local sendable = require("koassistant.ui.data_access").sendableMessages
+        local features = { _drop_stored_context = #h.messages }
+        h:addUserMessage("say that again", false)
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(sendable(h.messages, features))),
+            "user:question 1 | assistant:answer 1 | user:say that again")
+        -- what is looked up from then on was asked for: it goes along
+        h:addAssistantMessage("answer 2", "m", nil, nil, { book_tools = { lookups = 1, passages = "p. 9: a lamp" } })
+        h:addUserMessage("shorter", false)
+        TestRunner:assertEqual(contents(MessageHistory.wireMessages(sendable(h.messages, features))),
+            "user:question 1 | assistant:answer 1 | user:say that again | user:" .. HEAD
+                .. "\np. 9: a lamp | assistant:answer 2 | user:shorter")
+        TestRunner:assertEqual(#MessageHistory.wireMessages(sendable(h.messages, {})), 7, "and all of them where nothing is held back")
+    end)
+
     TestRunner:test("a chat sent without its stored context keeps its question", function()
         -- DataAccess.sendableMessages took the context messages out first
         local h = freeformChat("how are you today")

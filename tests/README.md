@@ -238,7 +238,7 @@ The 104 files, with what each one pins:
 - `test_book_settings.lua` - per-book resolvers and overrides: AI title/author, book-info level, spoiler, quiz, language, tools posture, sidecar key count
 - `test_book_store.lua` - Track 37: the sidecar facade, per-book store, chats file, `migrateBook` / `ensureMigrated` / `migrateAll`
 - `test_book_tool_runner.lua` - the book tool runner: interactive loop, gather mode, spoiler clamping of the reading scope
-- `test_book_tools.lua` - the `toc` / `search_book` / `read_around` tool implementations
+- `test_book_tools.lua` - the `toc` / `search_text` / `read_around` tool implementations
 - `test_chapter_presets.lua` - chapter scope presets: availability matrix, spoiler clamp, agreement with the quiz chapter resolution
 - `test_chat_persistence.lua` - chat save/load round-trips, tags, renames, and full-replacement saves
 - `test_chip_scope.lua` - the Scope chip's range resolution (kind x spoiler x position)

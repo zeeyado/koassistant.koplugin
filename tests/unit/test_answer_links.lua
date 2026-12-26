@@ -148,7 +148,7 @@ local function chat()
     h:addUserMessage("And the log?")
     h:addAssistantMessage("The log.", "m", "Second thoughts.", nil, { web_search = true,
         sources = { { url = "https://three.example", title = "Three" } }, queries = { "harbour log" },
-        book_tools = { lookups = 2, trace = { "search_book: 1 query" } } })
+        book_tools = { lookups = 2, trace = { "search_text: 1 query" } } })
     return h
 end
 local function windowOf(Viewer, history, more)
@@ -274,7 +274,7 @@ TestRunner:test("a tap opens that answer's own; More… keeps every answer's", f
         w:_openOwnLink({ what = "web", index = 5 })
         eq(opened, "Sources (markdown): **Web search queries:** - harbour log **Web sources:** 1. [Three](https://three.example)")
         w:_openOwnLink({ what = "text", index = 5 })
-        eq(opened, "Text Search (markdown): **Lookups in the text: 2** - search_book: 1 query")
+        eq(opened, "Text Search (markdown): **Lookups in the text: 2** - search_text: 1 query")
         w:showProvenanceViewer()
         TestRunner:assertTrue(opened:find("^Sources & Lookups .*Response #1.*%[One%].*Response #2.*%[Three%].*Lookups in the text: 2") ~= nil, opened)
         -- a text that was sent whole: no "0 lookups"

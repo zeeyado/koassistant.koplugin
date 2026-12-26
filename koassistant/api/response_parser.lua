@@ -220,8 +220,34 @@ end
 -- pre-search filler ("Let me search the web.") is dropped. Positional, so it lives
 -- in the answer text — unlike the per-message indicators.
 ResponseParser.WEB_SEARCH_MARKER = "*[Searched the web]*"
+-- The same for a lookup in the open text (B1073)
+ResponseParser.TEXT_SEARCH_MARKER = "*[Searched the text]*"
 -- Pre-search prose segments shorter than this (trimmed) are treated as filler
 ResponseParser.WEB_PRESEARCH_FILLER_CHARS = 80
+
+--- What stays in an answer of the words a model wrote before a search: all of
+--- them with the search's mark under them, or nothing of a short filler.
+--- @param words string
+--- @param marker string WEB_SEARCH_MARKER or TEXT_SEARCH_MARKER
+--- @return string "" for nothing
+function ResponseParser.wordsBeforeSearch(words, marker)
+    local trimmed = words:gsub("^%s+", ""):gsub("%s+$", "")
+    if #trimmed < ResponseParser.WEB_PRESEARCH_FILLER_CHARS then return "" end
+    return words .. "\n\n" .. marker .. "\n\n"
+end
+
+--- An answer that ends with a search's mark (nothing was written after that
+--- search) without it.
+--- @param text string trimmed
+--- @return string trimmed
+function ResponseParser.withoutLastMark(text)
+    for _idx, marker in ipairs({ ResponseParser.WEB_SEARCH_MARKER, ResponseParser.TEXT_SEARCH_MARKER }) do
+        if #text >= #marker and text:sub(-#marker) == marker then
+            return ResponseParser.withoutLastMark(text:sub(1, #text - #marker):match("^%s*(.-)%s*$") or "")
+        end
+    end
+    return text
+end
 
 --- Orphan </think>: chat templates that open <think> in the PROMPT (Qwen3
 --- Thinking-2507, DeepSeek-R1) return only the closer, so everything before
@@ -294,6 +320,21 @@ local function finishProv(prov)
         return prov
     end
     return true
+end
+
+--- What two requests of one answer found on the web, as one (either may be nil,
+--- or `true` where the provider gives no details).
+--- @return table|boolean|nil
+function ResponseParser.joinWeb(first, second)
+    if not first or not second then return first or second end
+    local prov = {}
+    for _idx, found in ipairs({ first, second }) do
+        if type(found) == "table" then
+            for _i, source in ipairs(found.sources or {}) do addProvSource(prov, source.url, source.title) end
+            for _i, query in ipairs(found.queries or {}) do addProvQuery(prov, query) end
+        end
+    end
+    return finishProv(prov)
 end
 
 -- Book-tool function calls on the OpenAI chat wire → neutral calls array (or nil).
@@ -406,7 +447,10 @@ local function responsesOutputItemKey(item)
     return ok and (item_type .. ":json:" .. encoded) or nil
 end
 
-local function mergeResponsesOutput(completed_items, terminal_items)
+-- An answer's items: the ones its closing event lists, and those that came
+-- finished before it and are missing there (the subscription's closing event
+-- lists none). Shared with a stream that carries lookups (stream_turn.lua).
+function ResponseParser.mergeResponsesOutput(completed_items, terminal_items)
     local merged = {}
     local seen = {}
     local function keySeen(item)
@@ -496,7 +540,7 @@ function ResponseParser.collectResponsesSSE(body)
             error("Responses SSE ended without a terminal response event")
         end
     end
-    terminal.output = mergeResponsesOutput(output, terminal.output)
+    terminal.output = ResponseParser.mergeResponsesOutput(output, terminal.output)
     if stream_error and not terminal.error then
         terminal.error = normalizeResponsesStreamError(stream_error)
     end
@@ -572,19 +616,6 @@ local RESPONSE_TRANSFORMERS = {
             -- server_tool_use). If present, emit the provider-neutral tool-call shape the runner
             -- + koassistant/api/tool_wire.lua consume. raw_assistant_turn echoes the native content.
             local tool_uses = {}
-            for _, block in ipairs(response.content) do
-                if block.type == "tool_use" and block.name then
-                    table.insert(tool_uses, { id = block.id, name = block.name, args = block.input or {} })
-                end
-            end
-            if #tool_uses > 0 then
-                return true, {
-                    _tool_calls = true,
-                    calls = tool_uses,
-                    raw_assistant_turn = { role = "assistant", content = response.content },
-                }, nil, nil
-            end
-
             local text_blocks = {}
             local thinking_content = nil
             local web_prov = nil
@@ -597,7 +628,9 @@ local RESPONSE_TRANSFORMERS = {
             local segment_start = 1
             local last_was_search = false
             for _, block in ipairs(response.content) do
-                if block.type == "thinking" and block.thinking then
+                if block.type == "tool_use" and block.name then
+                    table.insert(tool_uses, { id = block.id, name = block.name, args = block.input or {} })
+                elseif block.type == "thinking" and block.thinking then
                     thinking_content = block.thinking
                 elseif block.type == "text" and block.text then
                     table.insert(text_blocks, block.text)
@@ -632,13 +665,20 @@ local RESPONSE_TRANSFORMERS = {
                         last_was_search = true
                     end
                 end
-                -- Other blocks (tool_use) are silently ignored
+                -- Other blocks are silently ignored
             end
             -- A search with no prose after it leaves a dangling trailing marker
             if text_blocks[#text_blocks] == ResponseParser.WEB_SEARCH_MARKER then
                 table.remove(text_blocks)
             end
             local web_search_used = web_prov and finishProv(web_prov) or nil
+            if #tool_uses > 0 then
+                return true, {
+                    _tool_calls = true,
+                    calls = tool_uses,
+                    raw_assistant_turn = { role = "assistant", content = response.content },
+                }, nil, web_search_used
+            end
 
             -- Concatenate all text blocks (web search may produce multiple)
             local text_content = nil

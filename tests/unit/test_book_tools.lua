@@ -85,9 +85,9 @@ TestRunner:test("finds exact matches case-insensitively", function()
     TestRunner:assertEqual(result.queries[1].results[1].hit_id, "q1:p1:2", "namespaced hit id")
 end)
 
-TestRunner:test("a misspelled word finds nothing (no typo tolerance; the model retries a spelling)", function()
+TestRunner:test("a word misspelled at its beginning finds nothing (no typo tolerance; the model retries a spelling)", function()
     local tools = makeTools()
-    local result = tools:searchBook({ query = "lantrn" })
+    local result = tools:searchBook({ query = "lentern" })
     TestRunner:assertTrue(result.ok, "search ok")
     TestRunner:assertEqual(result.queries[1].total_hits, 0, "no hit for a typo")
     TestRunner:assertEqual(tools:searchBook({ query = "lantern" }).queries[1].results[1].page, 3, "the right spelling hits")
@@ -159,7 +159,9 @@ TestRunner:test("non-Latin scripts get word tokens: CJK by substring, Arabic by 
     local two = tools:searchBook({ query = "山 東京" }).queries[1]
     TestRunner:assertEqual(two.total_hits, 1, "both substrings in the first sentence")
     TestRunner:assertEqual(two.results[1].match_type, "tokens", "tokens rung across CJK words")
-    TestRunner:assertEqual(tools:searchBook({ query = "晴れ 東京" }).queries[1].total_hits, 0, "different sentences do not combine")
+    local apart = tools:searchBook({ query = "晴れ 東京" }).queries[1]
+    TestRunner:assertEqual(apart.total_hits, 1, "two neighbouring sentences")
+    TestRunner:assertEqual(apart.results[1].match_type, "near", "and said to be two")
     -- Arabic: space-separated words with Arabic punctuation on their edges, and the
     -- Arabic question mark ends a sentence. A three-word query with two of its words
     -- present now takes the partial rung instead of a literal miss.
@@ -481,7 +483,7 @@ TestRunner:test("toc: a multi-byte chapter snippet cut at max_snippet_chars stay
     TestRunner:assertTrue(isValidUtf8(snippet), "snippet has no partial character")
 end)
 
-TestRunner:test("search_book: a multi-byte sentence chunked past MAX_SENTENCE_CHUNK stays valid UTF-8", function()
+TestRunner:test("search_text: a multi-byte sentence chunked past MAX_SENTENCE_CHUNK stays valid UTF-8", function()
     -- One 'sentence' with no terminator and no spaces, longer than the 700-byte chunk.
     local run = string.rep("東京", 400) .. " tokyo"
     local tools = makeToolsWithPages({ run, "y" }, 2)
@@ -567,8 +569,8 @@ TestRunner:test("search: a longer query matches sentences holding most of its wo
     TestRunner:assertEqual(table.concat(block.results[1].missing, ","), "garden", "missing word listed")
     TestRunner:assertTrue(hasNote(block.notes, "1 of the shown hits contain only some of the query words"), "partial note")
     -- Two-word queries never partial-match: "rabbit garden" is not in one sentence.
-    local two = tools:searchBook({ query = "rabbit garden" })
-    TestRunner:assertEqual(two.queries[1].total_hits, 0, "no partial rung below 3 words")
+    local two = tools:searchBook({ query = "rabbit garden" }).queries[1]
+    TestRunner:assertEqual(two.results[1].match_type, "alone", "no partial rung below 3 words: one of the two, named as such")
     -- Full matches rank above partial ones.
     local ranked = tools:searchBook({ query = "daisy letter lantern" })
     local first = ranked.queries[1].results[1]
@@ -761,7 +763,106 @@ TestRunner:test("a quotation over a sentence's end is one hit, its two sentences
     TestRunner:assertEqual(last.results[1].snippet, "” he said. Nobody moved.")
     TestRunner:assertEqual(tools:searchBook({ query = "lane was dark" }).queries[1].results[1].snippet, "The lane was dark and wet.")
     -- in that order and side by side alone
-    TestRunner:assertEqual(tools:searchBook({ query = "Nobody moved. It rained" }).queries[1].total_hits, 0)
+    local turned = tools:searchBook({ query = "Nobody moved. It rained" }).queries[1]
+    TestRunner:assertEqual(turned.results[1].match_type, "alone", "turned round, it is no quotation: one of its words")
+end)
+
+-- A query no sentence answers as it is typed is read more loosely (B1073). Invented text: page 1
+-- has the two words in one sentence in other forms, 2 has them in neighbouring sentences, 3 far
+-- apart, 4 and 5 what must not be taken for a form; 6 is past the reader's place.
+local LOOSE = {
+    "The ferryman had promised her a lantern. Rain fell on the pier.",
+    "Oda opened the gate. “Is that you?” The harbour was dark. Nobody spoke.",
+    "A cooper mended barrels by the road. The dog slept. Rain fell. The wind rose. A child sang to the magpies.",
+    "She revealed the plaster. Un homme entra dans la maison.",
+    "Наш старый лошадник запряг лошадей. ذهبوا الى مدينتهم القديمة.",
+    "The ferryman broke his promise. A magpie stole the cooper's ring.",
+}
+local function looseTools(way, current, scope)
+    if way == "native" then return nativeTools(LOOSE, current or #LOOSE, scope or "full") end
+    return makeToolsWithPages(LOOSE, current or #LOOSE, {}, scope or "full")
+end
+
+TestRunner:test("a query no sentence holds as typed: another form, three neighbouring sentences, one word alone (B1073)", function()
+    local cases = {
+        -- query, match type, page, a piece of what is shown
+        { "ferrymen's lanterns", "forms", 1, "The ferryman had promised her a lantern." },
+        { "promises lantern", "forms", 1, "The ferryman had promised her a lantern." },
+        { "l'homme entrait", "forms", 4, "Un homme entra dans la maison." },
+        { "gate harbour", "near", 2, "Oda opened the gate. “Is that you?” The harbour was dark." },
+        { "Oda harbour lighthouse", "near", 2, "Oda opened the gate." },
+        { "лошади", "forms", 5, "лошадей" },
+        { "barrels magpies", "alone", 3 },
+        { "lighthouse barrels", "alone", 3, "A cooper mended barrels by the road." },
+    }
+    for _idx, way in ipairs({ "scan", "native" }) do
+        local tools = looseTools(way)
+        for _c, case in ipairs(cases) do
+            local label = case[1] .. " (" .. way .. ")"
+            local block = tools:searchBook({ query = case[1] }).queries[1]
+            local hit = block.results[1]
+            TestRunner:assertTrue(hit ~= nil, label .. " finds something")
+            TestRunner:assertEqual(hit.match_type, case[2], label)
+            TestRunner:assertEqual(hit.page, case[3], label)
+            TestRunner:assertTrue(not case[4] or hit.snippet:find(case[4], 1, true) ~= nil, label .. " shows: " .. hit.snippet)
+            TestRunner:assertTrue(hasNote(block.notes, case[2] == "alone" and "These words stand nowhere together"
+                or "No sentence holds this query as typed"), label .. " says how it was found")
+            -- (what it found can be read around like any hit)
+            TestRunner:assertTrue(tools:readAround({ hit_id = hit.hit_id }).ok, label .. " can be read around")
+        end
+    end
+end)
+
+TestRunner:test("a looser search says which words stand nowhere, and how many pages the others are on (B1073)", function()
+    for _idx, way in ipairs({ "scan", "native" }) do
+        local tools = looseTools(way)
+        local near = tools:searchBook({ query = "Oda harbour lighthouse" }).queries[1]
+        TestRunner:assertTrue(hasNote(near.notes, 'Nowhere in the pages searched: "lighthouse".'), way)
+        local alone = tools:searchBook({ query = "barrels magpies lighthouse" }).queries[1]
+        TestRunner:assertTrue(hasNote(alone.notes, 'Nowhere in the pages searched: "lighthouse".'), way)
+        TestRunner:assertTrue(hasNote(alone.notes, '"barrels" on 1 page'), way .. ": " .. table.concat(alone.notes, " "))
+        -- the one word the hits are of is named: the reader's line would say that all of it stands there
+        TestRunner:assertTrue(alone.only_word == "barrels" or alone.only_word == "magpies", way .. ": " .. tostring(alone.only_word))
+        TestRunner:assertEqual(near.only_word, nil, way .. ": words that stand near each other are found")
+        -- neither word: no hit, and the note alone tells the model what to change
+        local none = tools:searchBook({ query = "lighthouse zeppelin" }).queries[1]
+        TestRunner:assertEqual(none.total_hits, 0, way)
+        TestRunner:assertEqual(none.only_word, nil, way)
+        TestRunner:assertTrue(hasNote(none.notes, 'Nowhere in the pages searched: "lighthouse", "zeppelin".'), way)
+        -- one word that stands nowhere needs no note of its own
+        TestRunner:assertEqual(tools:searchBook({ query = "zeppelin" }).queries[1].notes, nil, way)
+    end
+end)
+
+TestRunner:test("a looser search counts and shows nothing past the reader's place (B1073)", function()
+    for _idx, way in ipairs({ "scan", "native" }) do
+        local tools = looseTools(way, 3, "current")
+        local block = tools:searchBook({ query = "ring magpie" }).queries[1]
+        TestRunner:assertEqual(block.results[1].page, 3, way .. ": the readable page alone")
+        TestRunner:assertEqual(block.total_hits, 1, way)
+        TestRunner:assertTrue(hasNote(block.notes, 'Nowhere in the pages searched: "ring"'), way .. ": the word is not said to stand later")
+        TestRunner:assertEqual(tools:searchBook({ query = "cooper's ring" }).queries[1].results[1].match_type, "alone", way)
+        TestRunner:assertEqual(tools:searchBook({ query = "revealed plaster" }).queries[1].total_hits, 0, way .. ": page 4 is past it")
+    end
+end)
+
+TestRunner:test("what a sentence holds as typed gets no looser finds beside it (B1073)", function()
+    for _idx, way in ipairs({ "scan", "native" }) do
+        local block = looseTools(way):searchBook({ query = "ferryman promise" }).queries[1]
+        TestRunner:assertEqual(block.total_hits, 2, way .. ": both sentences hold the two words")
+        for _h, hit in ipairs(block.results) do
+            TestRunner:assertTrue(hit.match_type == "tokens" or hit.match_type == "substring", way .. ": " .. hit.match_type)
+        end
+        TestRunner:assertEqual(block.notes, nil, way)
+    end
+end)
+
+TestRunner:test("which words are forms of one (B1073): most of the longer one, from its beginning, in any script", function()
+    local yes = { { "promised", "promise" }, { "he promises", "promised" }, { "lanterns", "lantern" }, { "ferryman", "ferrymen" },
+        { "homme", "l'homme" }, { "doctor", "doctor's" }, { "лошадей", "лошади" }, { "مدينتهم", "مدينة" }, { "gelaufene", "gelaufen" } }
+    local no = { { "revealed", "revenge" }, { "place", "fire-place" }, { "cat", "cats" }, { "home", "hope" }, { "", "word" } }
+    for _idx, pair in ipairs(yes) do TestRunner:assertEqual(BookTools._isFormOf(pair[1], pair[2]) and true or false, true, pair[1] .. " / " .. pair[2]) end
+    for _idx, pair in ipairs(no) do TestRunner:assertEqual(BookTools._isFormOf(pair[1], pair[2]) and true or false, false, pair[1] .. " / " .. pair[2]) end
 end)
 
 TestRunner:test("a text without an end of a sentence is still cut at the longest piece shown (B1075)", function()
@@ -1038,7 +1139,7 @@ end)
 TestRunner:test("executeAsync runs in process without a fork and returns no cancel", function()
     local tools = makeTools()
     local got
-    local cancel = tools:executeAsync("search_book", { query = "lantern" }, function(result) got = result end)
+    local cancel = tools:executeAsync("search_text", { query = "lantern" }, function(result) got = result end)
     TestRunner:assertEqual(cancel, nil, "no child, no cancel")
     TestRunner:assertEqual(got and got.queries[1].results[1].page, 3, "result delivered synchronously")
     local toc
@@ -1229,7 +1330,7 @@ TestRunner:test("isRoutineNote: caps are routine, unreachable parts of the book 
         "The passage was cut to 8000 characters; ask for fewer pages or a narrower target for the rest.",
         "Read 4 of 6 requested targets (limit 4 per call); ask again for the rest.",
         "1 target(s) could not be resolved (unknown hit_id or missing page) and were skipped.",
-        "This book has no table of contents; pages 1-9 are readable.",
+        "This text has no table of contents; pages 1-9 are readable.",
         "No entries match the given title_contains / max_depth filters within the readable range.",
         "The contents has 400 matching entries, more than the 120-per-call limit, so only levels 1-2 are listed (80 entries); deeper levels need max_depth or title_contains.",
         "Showing entries 1-120 of 400 matching entries in document order (limit 120 per call). Narrow with max_depth (1 = top level) or title_contains.",

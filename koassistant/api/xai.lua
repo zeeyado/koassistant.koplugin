@@ -135,8 +135,8 @@ function XAIHandler:buildResponsesRequest(message_history, config, model)
         end
     end
 
-    -- Native web_search agent tool (when active — tool-turn configs may have
-    -- web off). Citations come back as url_citation annotations, which the
+    -- Native web_search agent tool (when active: beside the tools below, as in
+    -- openai.lua). Citations come back as url_citation annotations, which the
     -- shared parser/stream harvest already turn into provenance. No
     -- context-size dial on xAI's tool (the web_search_effort setting doesn't
     -- apply here).
