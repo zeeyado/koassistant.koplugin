@@ -5427,6 +5427,14 @@ local function visionSummary(rows)
     return #wrong
 end
 
+--- The file a run keeps every answer in, open. Asked before anything is sent: an
+--- answer that was paid for is not lost because its folder is not there.
+--- @return file|nil handle, string path
+function ModelAudit.answersFile(out, kind)
+    local path = (out or os.getenv("TMPDIR") or "/tmp"):gsub("/$", "") .. "/koassistant_vision_" .. kind .. ".json"
+    return (io.open(path, "w")), path
+end
+
 -- opts: send, worker, pages (folder), models (list of { provider, model }), budget, out, verbose
 local function runVision(providers, apikeys, opts)
     local function keyed(p) return TestConfig.isValidApiKey(keyFor(apikeys, p)) end
@@ -5492,6 +5500,11 @@ local function runVision(providers, apikeys, opts)
             money(price.most), money(opts.budget), C.off)
         return 1
     end
+    local file, path = ModelAudit.answersFile(opts.out, cases and "pages" or "words")
+    if not file then
+        printf("  %snot sent: %s cannot be written (--out names a folder that is there)%s", C.red, path, C.off)
+        return 1
+    end
 
     banner(cases and "THE PAGES" or #opts.models > 0 and "ONE PICTURE TO EACH MODEL NAMED"
         or "ONE PICTURE TO EVERY LISTED MODEL")
@@ -5518,14 +5531,9 @@ local function runVision(providers, apikeys, opts)
     end
     local rows = gatherWorkers(commands)
     if not cases then failures = visionSummary(rows) end
-    local path = (opts.out or os.getenv("TMPDIR") or "/tmp"):gsub("/$", "")
-        .. "/koassistant_vision_" .. (cases and "pages" or "words") .. ".json"
-    local f = io.open(path, "w")
-    if f then
-        f:write(json.encode(rows))
-        f:close()
-        printf("\n  every answer: %s", path)
-    end
+    file:write(json.encode(rows))
+    file:close()
+    printf("\n  every answer: %s", path)
     if #rows < #jobs then
         printf("  %s%d of %d requests have no row%s", C.red, #jobs - #rows, #jobs, C.off)
         failures = failures + 1

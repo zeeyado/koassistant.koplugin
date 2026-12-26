@@ -334,6 +334,19 @@ TestRunner:test("the words: each model through its provider's own builder, whate
     TestRunner:assertEqual(ModelConstraints.readsPictures("groq", "openai/gpt-oss-120b"), false, "the table is as it was")
 end)
 
+TestRunner:test("where the answers are kept is known before anything is sent", function()
+    local dir = string.format("%s/koa_vision_out_%d_%d", os.getenv("TMPDIR") or "/tmp", os.time(), math.random(1, 1e9))
+    local file, path = ModelAudit.answersFile(dir, "pages")
+    TestRunner:assertEqual(file, nil, "a folder that is not there: the run stops")
+    TestRunner:assertEqual(path, dir .. "/koassistant_vision_pages.json", "and names the file")
+    os.execute('mkdir -p "' .. dir .. '"')
+    file, path = ModelAudit.answersFile(dir .. "/", "pages")
+    TestRunner:assertTrue(file ~= nil, "a folder that is there")
+    if file then file:close() end
+    os.remove(path)
+    os.remove(dir)
+end)
+
 TestRunner:test("the pages: every picture of the folder, judged", function()
     local dir = string.format("%s/koa_vision_probe_%d_%d", os.getenv("TMPDIR") or "/tmp", os.time(), math.random(1, 1e9))
     os.execute('mkdir -p "' .. dir .. '"')

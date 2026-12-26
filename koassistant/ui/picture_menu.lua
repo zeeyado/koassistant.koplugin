@@ -846,7 +846,12 @@ function PictureMenu.show(plugin, pick, picker)
                 menu.use(PictureMenu.dictionary, plugin, name, pick)
             end }
         end
-        if book[1] then rows[#rows + 1] = book end
+        -- (one alone stands beside the last of the actions where that is alone too)
+        if #book == 1 and #flat % 2 == 1 then
+            rows[#rows][2] = book[1]
+        elseif book[1] then
+            rows[#rows + 1] = book
+        end
         for _idx, row in ipairs(picker.rows and picker:rows(menu) or {}) do rows[#rows + 1] = row end
         -- (under the double line: what changes this menu, not what runs)
         rows[#rows + 1] = {}

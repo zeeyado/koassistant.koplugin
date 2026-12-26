@@ -1355,7 +1355,7 @@ TestRunner:test("the menu of a word: what else the tap can mean, the actions, KO
         rows[i] = table.concat(texts, " | ")
     end
     TestRunner:assertEqual(rows[1], "● Word | ○ Line | ○ Paragraph | ○ Figure")
-    TestRunner:assertEqual(rows[#rows - 2], "Open KOReader's dictionary")
+    TestRunner:assertEqual(rows[#rows - 2], "Chat/Action | Open KOReader's dictionary")
     TestRunner:assertEqual(rows[#rows - 1], "", "a double line")
     TestRunner:assertEqual(rows[#rows], "Choose and Sort Actions…")
     local all = table.concat(rows, " | ")
@@ -1631,9 +1631,10 @@ local function noticed()
 end
 
 TestRunner:test("the menu has KOReader's Highlight wherever one can be made: beside its dictionary for a word", function()
+    local actions
     local function last(record, what, pass)
         reset({ _picture_notice_seen = true })
-        plugin.action_service = { getHighlightMenuActionObjects = function() return { explain } end, getAction = function() return nil end }
+        plugin.action_service = { getHighlightMenuActionObjects = function() return actions end, getAction = function() return nil end }
         PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = what, passage = pass },
             { close = function() end })
         local rows = rec:top().buttons
@@ -1641,12 +1642,18 @@ TestRunner:test("the menu has KOReader's Highlight wherever one can be made: bes
         for i, b in ipairs(rows[#rows - 2]) do texts[i] = b.text end
         return table.concat(texts, " | ")
     end
+    actions = { explain, explain }
     TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, passage("words")), "Highlight | Open KOReader's dictionary")
     TestRunner:assertEqual(last(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")), "Highlight")
     TestRunner:assertEqual(last(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "Highlight")
     -- a whole page, a picture of the book, a file that is a picture
     hasNot(last(picture("page"), nil, nil), "Highlight")
     TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, nil), "Open KOReader's dictionary")
+    -- it stands beside the last action where that is alone, two stand on a row of their own
+    actions = { explain }
+    TestRunner:assertEqual(last(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")),
+        "Explain | Highlight")
+    TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, passage("words")), "Highlight | Open KOReader's dictionary")
 end)
 
 TestRunner:test("Highlight on a scan's word: made at once under its name, then one small request reads the word for it", function()
