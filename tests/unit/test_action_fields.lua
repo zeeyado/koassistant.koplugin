@@ -305,6 +305,108 @@ TestRunner:test("edits stored by earlier releases read as they did; a key of no 
     TestRunner:assertEqual(table.concat(diff({ something_old = 1 }, kept), "; "), "", "and what repeats the shipped action is gone")
 end)
 
+-- What a Save stored until v0.25: the action's shipped values beside what was changed
+local function oldSave(shipped, changed)
+    local edits = {}
+    for id, value in pairs(ActionFields.read(shipped)) do
+        for _idx, f in ipairs(editable()) do
+            if f.id == id and id ~= "prompt" then edits[id] = deep(value) end
+        end
+    end
+    for id, value in pairs(changed or {}) do edits[id] = deep(value) end
+    return edits
+end
+
+TestRunner:test("the clean-up: a Save that only repeats the shipped action leaves nothing", function()
+    local held = 0
+    for _idx, shipped in ipairs(builtins()) do
+        local edits = oldSave(shipped)
+        if next(edits) then held = held + 1 end
+        local before = deep(edits)
+        TestRunner:assertEqual(ActionFields.tidy(edits, shipped), nil, shipped.id)
+        TestRunner:assertEqual(table.concat(diff(before, edits), "; "), "", shipped.id .. ": what it is handed is not written to")
+    end
+    TestRunner:assertTrue(held > 40, "most built-ins ship with something a Save kept (" .. held .. ")")
+    TestRunner:assertEqual(ActionFields.tidy({}, Actions.getById("explain")), nil, "an empty record marks an action as changed too")
+end)
+
+TestRunner:test("the clean-up: as v0.24 stored them, word for word", function()
+    local stored = {
+        translate = { behavior_variant = "translator_direct", reasoning_config = "off", temperature = 0.3 },
+        quick_define = { behavior_variant = "dictionary_direct", reasoning_config = "off", temperature = 0.3 },
+        recap = { temperature = 0.5 },
+        xray = { reasoning_config = "off", temperature = 0.5 },
+        dictionary_deep = { reasoning_config = "off", skip_domain = true, skip_language_instruction = true, temperature = 0.4,
+            dictionary_view = true, behavior_variant = "dictionary_detailed", minimal_buttons = true },
+    }
+    for id, edits in pairs(stored) do
+        local shipped = Actions.getById(id)
+        TestRunner:assertEqual(ActionFields.tidy(edits, shipped), nil, id)
+        edits.temperature = 1.1
+        TestRunner:assertEqual(table.concat(diff({ temperature = 1.1 }, ActionFields.tidy(edits, shipped)), "; "), "", id .. " with a change of the reader's")
+    end
+    -- (v0.19 kept the thinking of an action in a field of its own)
+    TestRunner:assertEqual(ActionFields.tidy({ extended_thinking = "off", temperature = 0.3 }, Actions.getById("translate")), nil,
+        "it says nothing where the action says its reasoning")
+end)
+
+TestRunner:test("the clean-up: of a reader's change exactly that is left, as today's Save would store it", function()
+    local tried = 0
+    for _idx, shipped in ipairs(builtins()) do
+        for _j, f in ipairs(editable()) do
+            for i = 1, f.id == "prompt" and 0 or #OTHER[f.id] do
+                local state = ActionFields.read(shipped)
+                state[f.id] = deep(OTHER[f.id][i])
+                local want = ActionFields.edits(state, shipped)
+                local edits = oldSave(shipped, want)
+                -- (a text of the reader's own takes the shipped behavior's place: kept or not, nothing reads it)
+                local got = ActionFields.tidy(edits, shipped)
+                local where = shipped.id .. ", " .. f.id .. " = " .. tostring(OTHER[f.id][i])
+                -- the two of before reasoning_config are no change where that says something
+                local idle = (f.id == "extended_thinking" or f.id == "thinking_budget") and shipped.reasoning_config ~= nil
+                TestRunner:assertEqual(table.concat(diff(idle and {} or want or {}, got or {}), "; "), "", where)
+                tried = tried + 1
+            end
+        end
+    end
+    TestRunner:assertTrue(tried > 1000, "all of them (" .. tried .. ")")
+end)
+
+TestRunner:test("the clean-up: an action runs as before, whatever is stored on it", function()
+    -- two settings of one record can lean on each other: every pair of them
+    local fields, tried = editable(), 0
+    for _idx, id in ipairs({ "translate", "explain_in_context", "recap", "dictionary", "x" }) do
+        local shipped = Actions.getById(id) or builtins()[#builtins()]
+        for a = 1, #fields do
+            for b = a + 1, #fields do
+                local edits = oldSave(shipped)
+                for _k, f in ipairs({ fields[a], fields[b] }) do
+                    if f.id == "prompt" then
+                        if not ActionFields.promptIsFixed(shipped) then edits.prompt, edits.prompt_from = MINE, "1:2" end
+                    else
+                        edits[f.id] = deep(OTHER[f.id][#OTHER[f.id]])
+                    end
+                end
+                local before, now = ActionFields.read(asLoaded(shipped, edits)), ActionFields.read(asLoaded(shipped, ActionFields.tidy(edits, shipped)))
+                if before.reasoning_config ~= nil then
+                    for _k, old in ipairs({ "extended_thinking", "thinking_budget" }) do before[old], now[old] = nil, nil end
+                end
+                TestRunner:assertEqual(table.concat(diff(before, now), "; "), "", shipped.id .. ": " .. fields[a].id .. " and " .. fields[b].id)
+                tried = tried + 1
+            end
+        end
+    end
+    TestRunner:assertTrue(tried > 1000, "all of them (" .. tried .. ")")
+end)
+
+TestRunner:test("the clean-up: a prompt of the reader's, a key of no list and a value the action no longer ships stay", function()
+    local shipped = Actions.getById("recap")
+    local edits = { prompt = MINE, prompt_from = "1:2", something_old = 1, temperature = 0.7 }
+    local left = ActionFields.tidy(edits, shipped)
+    TestRunner:assertEqual(table.concat(diff(edits, left), "; "), "",
+        "0.7 is what Recap shipped with before v0.20: nobody can tell it from a reader's own")
+end)
+
 -- ------------------------------------------------------------------ a built-in's prompt, written anew
 local SystemPrompts = require("koassistant.prompts.system_prompts")
 

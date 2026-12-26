@@ -363,6 +363,30 @@ function ActionFields.applyEdits(action, edits)
     end
 end
 
+--- A built-in's stored edits without the ones that change nothing: until v0.25
+--- its Save kept the shipped values beside the reader's own. They mark the action
+--- as changed, and hold back what a later release ships.
+--- @return table|nil nil when nothing is left
+function ActionFields.tidy(edits, shipped)
+    local function with(some)
+        local action = deep(shipped)
+        ActionFields.applyEdits(action, some)
+        local state = ActionFields.read(action)
+        -- (the two from before reasoning_config count only where that says nothing)
+        if state.reasoning_config ~= nil then state.extended_thinking, state.thinking_budget = nil, nil end
+        return state
+    end
+    local out, now = {}, with(edits)
+    for id, value in pairs(edits) do out[id] = value end
+    for id, value in pairs(edits) do
+        if EDITS[id] and id ~= "prompt" then
+            out[id] = nil
+            if not same(with(out), now) then out[id] = value end
+        end
+    end
+    return next(out) ~= nil and out or nil
+end
+
 --- The record of a copy: the fields as the action has them.
 function ActionFields.copy(action)
     local record = {}

@@ -1782,6 +1782,43 @@ local function runDictionaryActionTests()
     end)
 end
 
+--- An older Save kept a built-in's shipped values as if they were the reader's:
+--- the action was marked as changed and followed no later release (B571)
+local function runTidyEditsTests()
+    print("\n--- What a built-in's old Save kept of its shipped values goes once (B571) ---")
+
+    TestRunner:test("the mark of a changed action goes where nothing was changed, and stays where something was", function()
+        local gone = { temperature = 0.3, compact_view = true }
+        local data = { builtin_action_overrides = {
+            ["highlight:translate"] = { behavior_variant = "translator_direct", reasoning_config = "off", temperature = 0.3 },
+            ["highlight:explain"] = { temperature = 0.5, enable_web_search = true },
+            ["book:recap"] = {},
+            ["highlight:no_more"] = gone,
+            ["book:broken"] = "text",
+        } }
+        local function marked(context, id) return createService(data):getAction(context, id).has_override == true end
+        TestRunner:assertTrue(marked("highlight", "translate") and marked("highlight", "explain") and marked("book", "recap"), "before the step")
+        ActionService.tidyBuiltinEdits(createMockSettings(data))
+        TestRunner:assertEqual(marked("highlight", "translate"), false, "nothing was changed")
+        TestRunner:assertEqual(marked("book", "recap"), false, "an empty record says nothing")
+        TestRunner:assertTrue(marked("highlight", "explain"))
+        local kept = data.builtin_action_overrides
+        TestRunner:assertEqual(kept["highlight:explain"].enable_web_search, true, "the reader's own")
+        TestRunner:assertNil(kept["highlight:explain"].temperature, "what it ships with")
+        TestRunner:assertEqual(kept["highlight:no_more"], gone, "an action that is no more is nobody's to judge")
+        TestRunner:assertEqual(kept["book:broken"], "text")
+        -- the action reads the same
+        local action = createService(data):getAction("highlight", "translate")
+        TestRunner:assertEqual(action.behavior_variant .. " " .. action.reasoning_config, "translator_direct off")
+    end)
+
+    TestRunner:test("an install that never changed a built-in is not written to", function()
+        local data = {}
+        ActionService.tidyBuiltinEdits(createMockSettings(data))
+        TestRunner:assertNil(next(data))
+    end)
+end
+
 local function runBypassLabelTests()
     print("\n--- The bypass rows name the reader's own actions (B610) ---")
 
@@ -1822,6 +1859,7 @@ local function runAll()
     runStableIdTests()
     runGestureDismissTests()
     runDictionaryActionTests()
+    runTidyEditsTests()
     runBypassLabelTests()
 
     print(string.format("\n=== Results: %d passed, %d failed ===\n", TestRunner.passed, TestRunner.failed))

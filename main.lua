@@ -1535,6 +1535,14 @@ function AskGPT:initSettings()
       needs_save = true
     end
 
+    -- What an older Save stored of a built-in action that only repeats what it
+    -- ships with goes once (B571), so that the action follows later releases
+    if not features._builtin_edits_tidied then
+      features._builtin_edits_tidied = true
+      ActionService.tidyBuiltinEdits(self.settings)
+      needs_save = true
+    end
+
     -- Kimi regional split (2026-08-14): the schema default is "international",
     -- but every PRE-SPLIT kimi key was minted on the China platform our docs
     -- pointed at, and Moonshot keys are region-locked. One-time here, not in

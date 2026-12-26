@@ -1702,6 +1702,10 @@ function BackupManager:restoreBackup(backup_path, options)
                 if not backup_features._dictionary_action_migrated then
                     require("koassistant.prompts.action_service").adoptDictionaryActions(backup_settings)
                 end
+                -- And what one from an older release kept of the built-ins' shipped values (B571)
+                if not backup_features._builtin_edits_tidied then
+                    require("koassistant.prompts.action_service").tidyBuiltinEdits(backup_settings)
+                end
 
                 -- Merge API keys and subscription OAuth credentials if requested
                 if options.restore_api_keys and manifest.contents.api_keys then

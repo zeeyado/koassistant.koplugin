@@ -289,6 +289,21 @@ function ActionService.adoptDictionaryActions(settings)
     if edits then settings:saveSetting("builtin_action_overrides", edits) end
 end
 
+--- Takes out of the built-ins' edits what only repeats the actions as they ship
+--- (ActionFields.tidy, B571): once, from main.lua's initSettings, and in a backup
+--- from before it that is merged. Edits of an action that is no more stay.
+--- @param settings table  the plugin's settings
+function ActionService.tidyBuiltinEdits(settings)
+    local all = settings:readSetting("builtin_action_overrides")
+    if type(all) ~= "table" then return end
+    for key, edits in pairs(all) do
+        local shipped = type(edits) == "table"
+            and require("koassistant.prompts.actions").getById(tostring(key):match(":(.+)$"))
+        if shipped then all[key] = ActionFields.tidy(edits, shipped) end
+    end
+    settings:saveSetting("builtin_action_overrides", all)
+end
+
 -- Add a custom action to the cache
 function ActionService:addCustomAction(id, action, source, disabled_actions)
     -- No context field (B522): expandContexts(nil) yields nothing, so the loop

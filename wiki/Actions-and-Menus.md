@@ -43,7 +43,7 @@ Hold an action in Manage Actions, or tap **Edit…** in the long-press menu of i
 
 - **A gray value follows your settings**: the action leaves this open. A tap on the row says what that comes to at the moment, "Your setting (on now)" for example.
 - **A black value is the action's own**, whatever your settings are.
-- **⚙ before a row**: you changed this on a built-in action. In the list behind the row, the value it came with is marked "as shipped".
+- **⚙ before a row**: you changed this on a built-in action. In the list behind the row, the value it came with is marked "as shipped". What you did not change follows when an update of KOAssistant improves the action.
 
 | Row | What you decide there |
 |---|---|

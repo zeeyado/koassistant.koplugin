@@ -991,6 +991,23 @@ do
             "the built-in counted as none there, and still does")
         TestRunner:assertTrue(settings:readSetting("features")._dictionary_action_migrated == true)
     end)
+
+    -- a device whose old release kept a built-in's shipped values at every Save
+    writeSettings({ _panels_migrated = true, _dictionary_action_migrated = true }, { builtin_action_overrides = {
+        ["highlight:translate"] = { behavior_variant = "translator_direct", reasoning_config = "off", temperature = 0.3 },
+        ["book:recap"] = { temperature = 1.1 },
+    } })
+    made = bm9:createBackup(BACKUP_OPTS)
+    writeSettings({ _panels_migrated = true, _dictionary_action_migrated = true, _builtin_edits_tidied = true })
+    merged = bm9:restoreBackup(made.backup_path, { restore_settings = true, restore_configs = true,
+        restore_content = true, restore_api_keys = true, skip_restore_point = true, merge_mode = true })
+    TestRunner:suite("a backup from before a built-in's edits held only the reader's own (B571)")
+    TestRunner:test("Merge: what only repeats the shipped action does not come in, a change does", function()
+        TestRunner:assertTrue(merged and merged.success == true, tostring(merged and merged.error))
+        local edits = LuaSettingsStub:open(SETTINGS):readSetting("builtin_action_overrides") or {}
+        TestRunner:assertTrue(edits["highlight:translate"] == nil, "Translate is as it ships")
+        TestRunner:assertTrue(edits["book:recap"] and edits["book:recap"].temperature == 1.1, "Recap is the reader's")
+    end)
 end
 
 -- ---------------------------------------------------------------------------
