@@ -128,10 +128,10 @@ TestRunner:test("which built-ins get it: the ones that set no language of their 
         local language = (not a.skip_language_instruction) and "Arabic" or nil
         return SystemPrompts.answerLanguageLine(a, language, nil) ~= nil
     end
-    for _idx, id in ipairs({ "quick_explain", "explain", "eli5", "elaborate", "wiki", "grammar", "fact_check" }) do
+    for _idx, id in ipairs({ "quick_explain", "explain", "simplify", "eli5", "elaborate", "wiki", "grammar", "fact_check" }) do
         TestRunner:assertTrue(gets("highlight", id), "highlight " .. id)
     end
-    for _idx, id in ipairs({ "book_info", "recap", "summarize_full_document", "xray_simple" }) do
+    for _idx, id in ipairs({ "book_info", "recap", "summarize_full_document", "main_points", "xray_simple" }) do
         TestRunner:assertTrue(gets("book", id), "book " .. id)
     end
     TestRunner:assertTrue(gets("library", "compare_books"), "library compare_books")

@@ -78,7 +78,7 @@ TestRunner:test("the actions on a picture of the page have a list of their own",
     TestRunner:assertTrue(Constants.answersInPopup({ picture_popup_actions = {} }, "translate"))
     -- the selection menu follows the others' list: a text in a window has no picture
     local list = table.concat((Constants.resolveSelectionMenuList(nil, nil)), ",")
-    TestRunner:assertEqual(list, "translate,quick_define,quick_explain")
+    TestRunner:assertEqual(list, "translate,quick_define,quick_explain,simplify")
 end)
 
 local ok = TestRunner:summary()

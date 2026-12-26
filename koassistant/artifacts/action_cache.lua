@@ -35,7 +35,7 @@ end
 local CACHE_VERSION = 2
 
 -- Artifact keys tracked in the browsing index
-local ARTIFACT_KEYS = { "_xray_cache", "_summary_cache", "_analyze_cache", "recap", "xray_simple", "book_info", "analyze_highlights", "key_arguments", "counterarguments", "discussion_questions", "quiz", "extract_insights", "reading_guide" }
+local ARTIFACT_KEYS = { "_xray_cache", "_summary_cache", "_analyze_cache", "recap", "xray_simple", "book_info", "analyze_highlights", "main_points", "key_arguments", "counterarguments", "discussion_questions", "quiz", "extract_insights", "reading_guide" }
 
 --- Update the artifact index in g_reader_settings after any cache mutation.
 --- Scans the in-memory cache table for known artifact keys and updates the index entry.
@@ -766,6 +766,7 @@ local ARTIFACT_NAMES = {
     ["xray_simple"] = _("X-Ray (Simple)"),
     ["book_info"] = _("About"),
     ["analyze_highlights"] = _("Notes Analysis"),
+    ["main_points"] = _("Main Points"),
     ["key_arguments"] = _("Key Arguments"),
     ["counterarguments"] = _("Counterarguments"),
     ["discussion_questions"] = _("Discussion Questions"),
@@ -778,8 +779,8 @@ ActionCache.ARTIFACT_NAMES = ARTIFACT_NAMES
 -- Artifact keys that are per-action caches (vs document-level caches)
 local PER_ACTION_ARTIFACTS = {
     recap = true, xray_simple = true, book_info = true, analyze_highlights = true,
-    key_arguments = true, counterarguments = true, discussion_questions = true, quiz = true, extract_insights = true,
-    reading_guide = true,
+    main_points = true, key_arguments = true, counterarguments = true, discussion_questions = true, quiz = true,
+    extract_insights = true, reading_guide = true,
 }
 ActionCache.PER_ACTION_ARTIFACTS = PER_ACTION_ARTIFACTS
 
@@ -1112,6 +1113,7 @@ ActionCache.SECTION_PREFIXES = {
     xray = "_xray_section:",
     summary = "_summary_section:",
     analyze = "_analyze_section:",
+    main_points = "main_points_section:",
     key_arguments = "key_arguments_section:",
     counterarguments = "counterarguments_section:",
     discussion_questions = "discussion_questions_section:",
@@ -1122,7 +1124,7 @@ ActionCache.SECTION_PREFIXES = {
 
 -- The non-X-Ray section groups View Artifacts lists, in this order (every
 -- SECTION_PREFIXES key but xray; tests/unit/test_artifact_keys.lua keeps them equal)
-ActionCache.SECTION_GROUP_ORDER = { "summary", "analyze", "key_arguments", "counterarguments",
+ActionCache.SECTION_GROUP_ORDER = { "summary", "analyze", "main_points", "key_arguments", "counterarguments",
     "discussion_questions", "quiz", "extract_insights", "reading_guide" }
 
 -- Human-readable names for section group display (plural for group titles)
@@ -1130,6 +1132,7 @@ ActionCache.SECTION_GROUP_NAMES = {
     xray = _("View Section X-Rays"),
     summary = _("View Section Summaries"),
     analyze = _("View Section Analyses"),
+    main_points = _("View Section Main Points"),
     key_arguments = _("View Section Key Arguments"),
     counterarguments = _("View Section Counterarguments"),
     discussion_questions = _("View Section Discussion Questions"),
@@ -1144,6 +1147,7 @@ ActionCache.SECTION_KIND_NAMES = {
     xray = _("Section X-Rays"),
     summary = _("Section Summaries"),
     analyze = _("Section Analyses"),
+    main_points = _("Section Main Points"),
     key_arguments = _("Section Key Arguments"),
     counterarguments = _("Section Counterarguments"),
     discussion_questions = _("Section Discussion Questions"),
@@ -1157,6 +1161,7 @@ ActionCache.SECTION_TYPE_LABELS = {
     xray = _("X-Ray"),
     summary = _("Summary"),
     analyze = _("Analysis"),
+    main_points = _("Main Points"),
     key_arguments = _("Key Arguments"),
     counterarguments = _("Counterarguments"),
     discussion_questions = _("Discussion Questions"),

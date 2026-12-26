@@ -2924,7 +2924,7 @@ local INPUT_CONTEXTS = {
         -- actions don't belong under a typed-input popup; it stays pickable)
         -- image_words closes it (B965): what is typed in this window is what
         -- to draw; hidden while nobody can draw
-        default_ids = {"book_info", "similar_books", "key_arguments",
+        default_ids = {"book_info", "similar_books", "main_points", "key_arguments",
             "counterarguments", "extract_insights", "discussion_questions", "explain_author",
             "book_reviews", "image_words"},
     },
@@ -2952,8 +2952,10 @@ local INPUT_CONTEXTS = {
         -- (maintainer): the pared highlight MENU covers translate/explain/
         -- summarize with one tap, so the input dialog leads with the actions
         -- that are NOT in that menu; the menu trio closes the list. wiki
-        -- joined the same day (it left the menu defaults).
-        default_ids = {"eli5", "elaborate", "connect", "fact_check", "wiki",
+        -- joined the same day (it left the menu defaults). simplify leads
+        -- (B301): the least of what can be asked about a hard passage, and
+        -- like eli5 it is not in that menu.
+        default_ids = {"simplify", "eli5", "elaborate", "connect", "fact_check", "wiki",
             "counterpoint", "explain_in_context", "translate", "explain", "summarize"},
     },
     xray_chat = {

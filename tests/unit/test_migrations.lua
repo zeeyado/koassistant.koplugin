@@ -723,7 +723,7 @@ TestRunner:test("which built-in actions take the sentence now, and which keep th
     end
     table.sort(follows)
     TestRunner:assertEqual(table.concat(follows, " "),
-        "connect connect_with_notes counterpoint current_context elaborate eli5 explain fact_check grammar quick_explain summarize",
+        "connect connect_with_notes counterpoint current_context elaborate eli5 explain fact_check grammar quick_explain simplify summarize",
         "the actions that follow the setting (a new one: say so in the release notes and the wiki)")
     -- a typed question about a selection follows it too
     TestRunner:assertEqual(Actions.effectiveSurroundingContextMode(nil, {}, shipped), shipped)

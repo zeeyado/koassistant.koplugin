@@ -298,7 +298,7 @@ end
 -- minimal_popup_mode setting (off / "short" = when it fits / always);
 -- everything else keeps its normal view.
 Constants.DEFAULT_MINIMAL_POPUP_ACTIONS = {
-    "translate", "quick_define", "quick_explain",
+    "translate", "quick_define", "quick_explain", "simplify",
 }
 
 --- The actions made for a picture of the page (`picture_only`) whose answers arrive in

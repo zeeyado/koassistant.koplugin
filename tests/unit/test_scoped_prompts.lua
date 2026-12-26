@@ -97,7 +97,7 @@ end
 table.sort(SECTION_ACTION_IDS)
 
 TestRunner:test("every action that can run on a section names the section in its own first line", function()
-    TestRunner:assertEqual(#SECTION_ACTION_IDS, 8, "eight section groups besides the X-Ray's")
+    TestRunner:assertEqual(#SECTION_ACTION_IDS, 9, "nine section groups besides the X-Ray's")
     for _idx, id in ipairs(SECTION_ACTION_IDS) do
         local action = Actions.getById(id)
         assert(action, id .. " is a built-in")
@@ -198,6 +198,10 @@ TestRunner:test("the other section wordings", function()
         "counterarguments")
     assert(section("analyze_full_document"):find("Analyze this part of a document: " .. SECTION_SUBJECT, 1, true), "analysis")
     assert(section("extract_insights"):find("worth taking away from this part of the work.", 1, true), "insights")
+    local points = section("main_points")
+    assert(points:find("Give the main points of " .. SECTION_SUBJECT .. ".", 1, true), "main points")
+    assert(points:find("Say in plain words what this part of the work says, point by point", 1, true), "main points of a part")
+    TestRunner:assertEqual(points:find("what this work says", 1, true), nil, "nothing asks for the whole work")
     assert(section("discussion_questions"):find("Note: These are questions for the part named above alone. ", 1, true),
         "discussion questions")
     assert(section("quiz"):find("Create a comprehension quiz for " .. SECTION_SUBJECT .. ".", 1, true), "quiz")

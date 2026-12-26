@@ -1,6 +1,6 @@
 # Reading Analysis Actions
 
-The book actions that work on what you are reading: Recap to get back into a book, Document Summary and Document Analysis, About, Analyze Notes for your own highlights and notes, Key Arguments and Counterarguments, Discussion Questions, Reading Guide, Extract Key Insights and the Quiz. Most save their result as an artifact you can reopen at any time. This page also covers the chapter-end quiz, the recap reminder and the end-of-book suggestion.
+The book actions that work on what you are reading: Recap to get back into a book, Document Summary and Document Analysis, About, Analyze Notes for your own highlights and notes, Main Points, Key Arguments and Counterarguments, Discussion Questions, Reading Guide, Extract Key Insights and the Quiz. Most save their result as an artifact you can reopen at any time. This page also covers the chapter-end quiz, the recap reminder and the end-of-book suggestion.
 
 ## X-Ray
 
@@ -16,6 +16,7 @@ Most of these actions read your own reading data, so they need the matching sett
 | **X-Ray (Simple)** | AI training knowledge + reading progress | None |
 | **Recap** | Book text up to your current position, or AI knowledge (your choice), + your highlights | Book text (for extracted text), Highlights |
 | **Analyze Notes** | Your highlights and annotations, plus the book's notebook and summary when allowed | Highlights (required); your notes need Annotation notes, the notebook Notebook |
+| **Main Points** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
 | **Key Arguments** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
 | **Counterarguments** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
 | **Discussion Questions** | Full text, summary, or AI knowledge (your choice) | Book text (for full text or summary) |
@@ -43,7 +44,7 @@ Highlight actions use text extraction too: **Explain in Context** and **Analyze 
 
 ## Where to find them
 
-- **Quick Actions panel:** X-Ray, Recap, About, Document Summary, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz and Suggest from Library, in that order, by default.
+- **Quick Actions panel:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz and Suggest from Library, in that order, by default.
 - **The book's input dialog** (Chat/Action) lists several of them; **Show More Actions…** shows the rest.
 - **File browser:** long-press a book. About is one of the long-press buttons by default, and Chat/Action lists the actions that work without opening the book (see [Reading mode and the file browser](#reading-mode-and-the-file-browser)).
 
@@ -103,6 +104,19 @@ Looks at you as a reader, through your highlights and notes, rather than summari
 - When the notebook is allowed it also reads the book's notebook. When the book has a Document Summary and the book's text is allowed, it sends the summary too, so the AI knows what your notes are about.
 - It reads the book's sidecar files, so it also runs from the file browser.
 - The result is saved as an artifact; run it again as you add notes.
+
+## Main Points
+
+What the text says, point by point, in plain words and without judging it: for knowing what is in a chapter before you read it, or instead of reading it. It opens with one or two sentences on what it all comes to; the points follow in the order of the text, each in a sentence or two, without the examples and side details. What is the author's opinion or guess is said to be one. In a story the points are what happens and what comes to light.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/main-points.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/main-points.gif" width="360" alt="Quick Actions, Main Points, one chapter picked under Pick section…, and its main points as they arrive: two sentences, then a list"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
+- **How long it is:** it is asked for three or four points for a page or two, six to ten for a chapter (about one page to read) and at most fifteen for a whole work.
+- **One chapter:** **Pick section…** in the popup that opens first. While [spoiler protection](Spoiler-Protection) is on, it asks once before it says what a chapter you haven't read yet holds.
+- **Which one do I want?** Main Points says what the text says. [Document Summary](#document-summary) is the longer account that other actions can read in place of the book. [Extract Key Insights](#extract-key-insights) picks what is most worth taking away and says why it matters. [Key Arguments](#key-arguments-and-counterarguments) takes the argument apart: its evidence, its assumptions and what critics would say.
+
+Source selection, section scope, saved as an artifact. When it reads the book's text or a summary, it runs without web search.
 
 ## Key Arguments and Counterarguments
 
@@ -202,11 +216,11 @@ Suggest from Library is also an ordinary book action, in Quick Actions by defaul
 
 ## Scope, sections and spoilers
 
-**Whole-document actions.** Document Analysis, Document Summary, Extract Key Insights, Key Arguments, Counterarguments, Discussion Questions, Quiz and Reading Guide (and, on highlights, Explain in Context, Analyze in Context and Thematic Connection) use the entire document as their context. Document Analysis and Document Summary require the book's text and are refused when it is set to Never, like X-Ray. The actions with source selection let you choose full text, a saved summary or AI knowledge only; [Contexts and Chat](Contexts-and-Chat) describes the scope and source popup. They adapt to your content type and work especially well with [domains](Prompts-Behaviors-and-Domains): with a "Linguistics" domain active, analyzing a linguistics paper naturally focuses on the relevant aspects.
+**Whole-document actions.** Document Analysis, Document Summary, Main Points, Extract Key Insights, Key Arguments, Counterarguments, Discussion Questions, Quiz and Reading Guide (and, on highlights, Explain in Context, Analyze in Context and Thematic Connection) use the entire document as their context. Document Analysis and Document Summary require the book's text and are refused when it is set to Never, like X-Ray. The actions with source selection let you choose full text, a saved summary or AI knowledge only; [Contexts and Chat](Contexts-and-Chat) describes the scope and source popup. They adapt to your content type and work especially well with [domains](Prompts-Behaviors-and-Domains): with a "Linguistics" domain active, analyzing a linguistics paper naturally focuses on the relevant aspects.
 
 **Spoiler safety.** Recap, like X-Ray, extracts only up to your current reading position (`{book_text_section}`). The other text-extraction actions default to the full document, but their scope popup also offers **Up to current position**, **From section…** and section ranges, and pre-selects **Up to current position** while spoiler protection is on for the book; running a scope that covers text you haven't read asks once first ([Spoiler Protection](Spoiler-Protection)). For a spoiler-free variant of a custom action, use `{book_text_section}` instead of `{full_document_section}` ([Template Variables](Template-Variables)).
 
-**Sections.** Most text-extraction book actions can focus on a chapter or part instead of the whole document. In the scope popup, **Pick section…** chooses one from a hierarchical TOC picker (in a document without a table of contents, [by its pages](Using-X-Ray#picking-a-part-by-its-pages)), and **Pick section range…** and **From section… (to NN%)** cover spans. Section results are stored as their own artifacts (for example "Section Summary: Chapter 5") and appear as groups in the Artifact Browser ("View Section Summaries (N)" and so on). While you are reading inside a section's page range, a quick **View** button for that section appears in the action's popup. A new name for a section that has a saved result (or for exactly the same pages) asks whether to replace that one; it goes once the new result is saved. Another section on the same page, and a section inside a longer saved result ("Up to 42%", for example), is saved beside it. The section's text reaches the AI under its own heading, naming the section and its pages. Supported actions: Document Summary, Document Analysis, Key Arguments, Counterarguments, Discussion Questions, Quiz, Extract Key Insights and Reading Guide (X-Ray has its own section X-Rays). Section scoping follows KOReader's custom (handmade) TOC: create custom chapter boundaries to define your own scopes.
+**Sections.** Most text-extraction book actions can focus on a chapter or part instead of the whole document. In the scope popup, **Pick section…** chooses one from a hierarchical TOC picker (in a document without a table of contents, [by its pages](Using-X-Ray#picking-a-part-by-its-pages)), and **Pick section range…** and **From section… (to NN%)** cover spans. Section results are stored as their own artifacts (for example "Section Summary: Chapter 5") and appear as groups in the Artifact Browser ("View Section Summaries (N)" and so on). While you are reading inside a section's page range, a quick **View** button for that section appears in the action's popup. A new name for a section that has a saved result (or for exactly the same pages) asks whether to replace that one; it goes once the new result is saved. Another section on the same page, and a section inside a longer saved result ("Up to 42%", for example), is saved beside it. The section's text reaches the AI under its own heading, naming the section and its pages. Supported actions: Document Summary, Document Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Extract Key Insights and Reading Guide (X-Ray has its own section X-Rays). Section scoping follows KOReader's custom (handmade) TOC: create custom chapter boundaries to define your own scopes.
 
 > **Tip:** Make specialized versions for your workflow. Copy a built-in action, adjust the prompt for your field (for example "Focus on methodology and statistical claims" for scientific papers), and pair it with a matching domain. Turn off built-ins you don't use in the Action Manager (tap to toggle). See [Actions and Menus](Actions-and-Menus).
 
@@ -217,7 +231,7 @@ Book actions work in two places: in **reading mode** (the book is open) and from
 - The file browser has the book's **metadata** (title, author, identifiers) plus its **sidecar data** (highlights, annotations, notebook, reading progress), read from the book's files on disk.
 - Reading mode adds the **live document**: extracted text, page text, chapter and TOC information, reading statistics.
 
-**Reading-only actions** (hidden in the file browser): X-Ray, Recap, Document Analysis, Document Summary, and every other action with source selection (Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Extract Key Insights). They need live text extraction or the scope popup, which only exist once the book is open.
+**Reading-only actions** (hidden in the file browser): X-Ray, Recap, Document Analysis, Document Summary, and every other action with source selection (Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Extract Key Insights). They need live text extraction or the scope popup, which only exist once the book is open.
 
 **Available from the file browser:** About, X-Ray (Simple), Analyze Notes, Suggest from Library, and other actions that only need highlights, annotations, the notebook or reading progress. They read the book's sidecar files without opening the document.
 

@@ -362,13 +362,38 @@ Actions.highlight = {
         },
         builtin = true,
     },
+    -- Simplify (B301): the passage once more in plain words, nothing left out and
+    -- nothing added. It is a translation into plain words where ELI5 beside it is an
+    -- explanation with comparisons, so its answer opens in the small popup as a
+    -- translation does (Constants.DEFAULT_MINIMAL_POPUP_ACTIONS). The wording is
+    -- measured: six passages on three models (docs/research/2026-12-26/plain_words).
+    simplify = {
+        id = "simplify",
+        enable_web_search = false,
+        reasoning_config = "off",  -- A rewrite doesn't benefit from reasoning
+        -- No accept_quick_answer: Quick asks for a few short sentences, and this
+        -- prompt for everything the passage says
+        text = _("Simplify"),
+        description = _("Says the passage again in plain words: everything it says, in the same order, with nothing added and nothing left out."),
+        context = "highlight",
+        prompt = [[Say this passage again in plain words:
+
+{highlighted_text}
+
+Keep everything it says, in the same order: every claim, every condition, every fact. Add nothing, leave nothing out, and give no opinion or explanation of your own. Use short sentences, and an everyday word in place of every hard, old or formal one. Only where the meaning depends on a technical term, keep it and say in a few words what it is. Reply with the simpler version alone.]],
+        include_book_context = true,
+        api_params = {
+            temperature = 0.4,
+        },
+        builtin = true,
+    },
     eli5 = {
         id = "eli5",
         enable_web_search = false,
         reasoning_config = "off",  -- Simplification doesn't benefit from reasoning
         accept_quick_answer = true,
         text = _("ELI5"),
-        description = _("Simplifies the passage into everyday language using analogies and concrete examples, without sacrificing accuracy."),
+        description = _("Explains the passage in everyday language with comparisons and concrete examples, without sacrificing accuracy."),
         context = "highlight",
         template = "eli5",
         -- Uses global behavior variant
@@ -2201,7 +2226,7 @@ If you don't recognize this work or the highlights seem insufficient for meaning
         },
         builtin = true,
         -- (in_reading_features removed)
-        in_quick_actions = 5,
+        in_quick_actions = 6,
     },
     -- Related Thinkers: Intellectual landscape and influences
     related_thinkers = {
@@ -2235,6 +2260,53 @@ Aim for the most significant connections, not an exhaustive list. {conciseness_n
             temperature = 0.7,
         },
         builtin = true,
+    },
+    -- Main Points (B301): what the text says, for a reader who wants to know what is in
+    -- a chapter before reading it, or instead. Key Arguments and Extract Key Insights
+    -- judge and connect; this one says nothing that the text does not say, so a run that
+    -- has the text searches no web (no doi_web_override: Research Mode changes nothing).
+    -- The length of a point is said as a shape a model can hold to: "one or two short
+    -- sentences" gave a small model points of a hundred words (measured on three models
+    -- and five texts: docs/research/2026-12-26/plain_words).
+    main_points = {
+        id = "main_points",
+        skip_spoiler = true,
+        enable_web_search = false,
+        text = _("Main Points"),
+        description = _("Says in plain words what the work says, point by point, without judging it. For knowing what is in a chapter before you read it, or instead of reading it. Can target a specific section. Result is saved as an artifact."),
+        context = "book",
+        use_book_text = true,  -- Permission gate (UI: "Allow text extraction")
+        use_summary_cache = true,
+        source_selection = true,  -- Show source selection popup
+        storage_key = "__SKIP__",  -- Result lives in artifact cache, not chat history
+        use_response_caching = true,
+        section_subject = true,
+        part_wording = {
+            { whole = "Say in plain words what this work says, point by point, so that the reader knows its content without having read it.",
+              part = "Say in plain words what this part of the work says, point by point, so that the reader knows its content without having read it." },
+        },
+        prompt = [[Give the main points of "{title}"{author_clause}.{doi_clause}
+
+{document_context_section}
+
+Say in plain words what this work says, point by point, so that the reader knows its content without having read it.
+
+- Begin with one or two sentences that say what it all comes to.
+- Then the points as a bulleted list, in the order of the text: for a page or two, three or four points; for a chapter, six to ten; for a whole work, no more than fifteen.
+- A point is one short sentence, or two, and never more than about thirty words. Leave out the examples, figures and details behind it, unless the point means nothing without them.
+- State the point itself ("Bees find their way by the sun"), never what the text does ("the author explains how bees find their way").
+- Use everyday words, the way you would tell a friend. Keep a term the text depends on, and say in a few words what it means.
+- Stay neutral: no judgment, no praise, no advice, and nothing the text does not say. Where something is the author's opinion or guess and not a fact, say so.
+- In a story, the points are what happens and what comes to light.
+
+{hallucination_nudge}
+
+{text_fallback_nudge}]],
+        api_params = {
+            temperature = 0.4,
+        },
+        builtin = true,
+        in_quick_actions = 5,  -- After Document Summary (4)
     },
     -- Key Arguments: Thesis and argument analysis
     key_arguments = {
@@ -2289,7 +2361,7 @@ This is an overview, not an essay. {conciseness_nudge} {hallucination_nudge}
             temperature = 0.6,
         },
         builtin = true,
-        in_quick_actions = 7,
+        in_quick_actions = 8,
     },
     -- Counterarguments: the adversarial sibling of Key Arguments — prosecutes instead of maps
     counterarguments = {
@@ -2356,7 +2428,7 @@ Adapt to the work's nature:
         source_selection = true,  -- Show source selection popup
         use_response_caching = true,
         storage_key = "__SKIP__",  -- Result lives in artifact cache, not chat history
-        in_quick_actions = 8,     -- Appears in Quick Actions menu
+        in_quick_actions = 9,     -- Appears in Quick Actions menu
         section_subject = true,
         part_wording = {
             { whole = "Note: These are general questions for the complete work. If the reader is partway through, they can ask for spoiler-free questions in the follow-up. ",
@@ -2411,7 +2483,7 @@ Note: These are general questions for the complete work. If the reader is partwa
         storage_key = "__SKIP__",     -- Result lives in artifact cache, not chat history
         interactive_quiz = true,  -- Route to quiz viewer instead of chat viewer
         reasoning_config = "off",  -- Quiz needs deterministic JSON; on adaptive-thinking-default models the thinking tokens bill against max_tokens and truncate the JSON
-        in_quick_actions = 9,
+        in_quick_actions = 10,
         section_subject = true,
         prompt = [[Create a comprehension quiz for "{title}"{author_clause}.
 
@@ -2553,7 +2625,7 @@ Adapt to the work — a novel's insights look different from a research paper's 
             temperature = 0.5,
         },
         builtin = true,
-        in_quick_actions = 6,
+        in_quick_actions = 7,
     },
     -- Reading Guide: Spoiler-free guide for upcoming content
     reading_guide = {
@@ -2634,7 +2706,7 @@ CRITICAL: No spoilers beyond {reading_progress}. Guide attention without reveali
         reasoning_config = { default = "off" },
         builtin = true,
         -- (in_reading_features removed)
-        in_quick_actions = 10,
+        in_quick_actions = 11,
     },
     -- Web-enhanced book actions (force web search on)
     book_reviews = {

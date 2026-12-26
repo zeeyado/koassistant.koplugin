@@ -440,7 +440,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
         local ids, following = Constants.resolveSelectionMenuList(saved, popup)
         return table.concat(ids, " ") .. (following and " (following)" or "")
     end
-    TestRunner:assertEqual(list(nil, nil), "translate quick_define quick_explain (following)")
+    TestRunner:assertEqual(list(nil, nil), "translate quick_define quick_explain simplify (following)")
     TestRunner:assertEqual(list(nil, { "explain" }), "translate explain (following)",
         "the popup's list as the reader has it; a selection can still be translated")
     TestRunner:assertEqual(list({ "grammar", "translate", "grammar" }, { "explain" }), "grammar translate", "its own, in its order, each once")
@@ -458,6 +458,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
             { id = "explain", text = "Explain", context = "highlight" },
             { id = "quick_define", text = "Quick Define", context = "highlight", compact_view = true },
             { id = "quick_explain", text = "Quick Explain", context = "highlight" },
+            { id = "simplify", text = "Simplify", context = "highlight" },
             { id = "translate", text = "Translate", context = "highlight", translate_view = true },
             { id = "xray_lookup", text = "Look up in X-Ray", context = "highlight", local_handler = "xray_lookup" },
             { id = "ask", text = "Ask about it", context = "highlight", requires_input = true },
@@ -496,7 +497,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
 
         -- a reader who never changed the list: Translate, then the Minimal Popup's others by name
         local rows, order, closed = menu()
-        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain | Simplify")
         TestRunner:assertEqual(asked.ctx, "highlight")
         TestRunner:assertEqual(asked.include_disabled, false, "an action the reader turned off is no row")
         TestRunner:assertEqual(asked.has_book, true)
@@ -557,22 +558,22 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
             return table.concat(t, " ")
         end
         TestRunner:assertEqual(following, "popup")
-        TestRunner:assertEqual(shown(), "1:translate 2:quick_define 3:quick_explain -dictionary -explain",
+        TestRunner:assertEqual(shown(), "1:translate 2:quick_define 3:quick_explain 4:simplify -dictionary -explain",
             "what can be a row: no local action, none that wants typed words, no book action")
         TestRunner:assertEqual(service:toggleSelectionMenuAction("explain"), true, "a tap adds it")
         TestRunner:assertEqual(table.concat(features.selection_menu_actions, " "),
-            "translate quick_define quick_explain explain", "and the list is the menu's own from there, starting from what it showed")
+            "translate quick_define quick_explain simplify explain", "and the list is the menu's own from there, starting from what it showed")
         service:moveSelectionMenuAction("explain", "up")
         service:moveSelectionMenuAction("explain", "up")
         service:moveSelectionMenuAction("translate", "up")
         TestRunner:assertEqual(table.concat(features.selection_menu_actions, " "),
-            "translate explain quick_define quick_explain", "moved up twice; the first row does not move up")
+            "translate quick_define explain quick_explain simplify", "moved up twice; the first row does not move up")
         TestRunner:assertEqual(service:toggleSelectionMenuAction("translate"), false, "Translate can be taken off")
         state, following = service:getAllHighlightActionsWithSelectionMenuState()
         TestRunner:assertEqual(following, false)
-        TestRunner:assertEqual(shown(), "1:explain 2:quick_define 3:quick_explain -dictionary -translate")
+        TestRunner:assertEqual(shown(), "1:quick_define 2:explain 3:quick_explain 4:simplify -dictionary -translate")
         rows, order = menu()
-        TestRunner:assertEqual(order, "Copy | Explain | Quick Define | Quick Explain")
+        TestRunner:assertEqual(order, "Copy | Quick Define | Explain | Quick Explain | Simplify")
         -- an id whose action is gone keeps its place and is stepped over
         features.selection_menu_actions = { "explain", "gone_action", "quick_define" }
         service:moveSelectionMenuAction("quick_define", "up")
@@ -580,7 +581,7 @@ TestRunner:test("the selection menu offers the reader's quick actions, each run 
         -- back to following
         service:setSelectionMenuActions(nil)
         rows, order = menu()
-        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain")
+        TestRunner:assertEqual(order, "Copy | Translate | Quick Define | Quick Explain | Simplify")
 
         -- none ticked: no action rows
         features.selection_menu_actions = {}

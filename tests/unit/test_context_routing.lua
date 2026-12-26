@@ -289,6 +289,43 @@ TestRunner:test("input defaults for 'highlight' are valid highlight-context acti
     end
 end)
 
+TestRunner:test("Simplify and Main Points: where they stand as shipped, and what they never do (B301)", function()
+    local function placeIn(list, id)
+        for i, v in ipairs(list) do if v == id then return i end end
+        return nil
+    end
+    local ActionService = require("koassistant.prompts.action_service")
+    local service = createService()
+    service:loadActions()
+    local simplify = service:getAction("highlight", "simplify")
+    local points = service:getAction("book", "main_points")
+    TestRunner:assertNotNil(simplify, "Simplify is an action on a passage")
+    TestRunner:assertNotNil(points, "Main Points is an action on a book")
+
+    -- the window over a selection opens with Simplify; the highlight menu, long
+    -- as it is, has it only when the reader adds it
+    TestRunner:assertEqual(placeIn(service:getInputActions("highlight"), "simplify"), 1)
+    TestRunner:assertEqual(placeIn(service:getHighlightMenuActions(), "simplify"), nil)
+    -- the window about a book: before Key Arguments, which argues where this one tells
+    local book = service:getInputActions("book")
+    TestRunner:assertEqual(placeIn(book, "main_points") + 1, placeIn(book, "key_arguments"))
+    -- the Quick Actions panel: right after Document Summary; every other tile in its old order
+    TestRunner:assertEqual(table.concat(service:getQuickActions(), " "),
+        "xray recap book_info summarize_full_document main_points analyze_highlights extract_insights key_arguments discussion_questions quiz suggest_from_library")
+    -- not where no book is open: it reads the text
+    TestRunner:assertEqual(placeIn(service:getInputActions("book_filebrowser"), "main_points"), nil)
+
+    -- Quick asks for a few short sentences; a passage said again keeps all of it
+    TestRunner:assertEqual(ActionService.takesQuick(simplify), false)
+    -- what the text says needs no web, in Research Mode either (from AI knowledge,
+    -- with no text to hold on to, the reader's own setting decides)
+    for _i, action in ipairs({ simplify, points }) do
+        for _j, research in ipairs({ false, true }) do
+            TestRunner:assertEqual(ActionService.webRule(action, { research = research }), "never", action.id)
+        end
+    end
+end)
+
 TestRunner:test("input defaults for 'library' are valid library-context action IDs", function()
     local service = createService()
     service:loadActions()

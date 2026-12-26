@@ -6,8 +6,8 @@ KOAssistant works in four contexts: a passage you highlight, a book, your librar
 
 | Context | How you start it | Built-in actions |
 |---|---|---|
-| **Highlight** | Select text in a book, then tap **Chat/Action** in the highlight menu. See [Highlight mode](#highlight-mode) | Explain, Quick Explain, ELI5, Summarize, Elaborate, Connect, Connect (With Notes), Explain in Context, Analyze in Context, Thematic Connection, Fact Check, Counterpoint, Current Context, Translate, AI Wiki, Grammar, Dictionary, Quick Define, Deep Analysis, Look up in X-Ray, Generate Image |
-| **Book** | Long-press a book in the file browser, then **Chat/Action**; while reading, Settings → Book Chat/Action or a gesture. See [Book/document mode](#bookdocument-mode) | About, Find Similar, Suggest from Library, About Author, Historical Context, Related Thinkers, Reviews, X-Ray, X-Ray (Simple), Recap, Analyze Notes, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Document Analysis, Document Summary, Extract Key Insights, Generate Image |
+| **Highlight** | Select text in a book, then tap **Chat/Action** in the highlight menu. See [Highlight mode](#highlight-mode) | Explain, Quick Explain, Simplify, ELI5, Summarize, Elaborate, Connect, Connect (With Notes), Explain in Context, Analyze in Context, Thematic Connection, Fact Check, Counterpoint, Current Context, Translate, AI Wiki, Grammar, Dictionary, Quick Define, Deep Analysis, Look up in X-Ray, Generate Image |
+| **Book** | Long-press a book in the file browser, then **Chat/Action**; while reading, Settings → Book Chat/Action or a gesture. See [Book/document mode](#bookdocument-mode) | About, Find Similar, Suggest from Library, About Author, Historical Context, Related Thinkers, Reviews, X-Ray, X-Ray (Simple), Recap, Analyze Notes, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Document Analysis, Document Summary, Extract Key Insights, Generate Image |
 | **Library** | Settings → Library Chat/Action, the Quick Settings panel, a gesture, or several books selected in the file browser. See [Library mode](#library-mode) | Next Read, Discover New, Analyze Library, Challenge My Taste, Compare, Find Common Themes, Analyze Collection, Quick Summaries, Reading Order, Recommend, Analyze Notes |
 | **General** | Settings → General Chat/Action, the Quick Settings panel, or a gesture. See [General chat](#general-chat) | Generate Image, News Update |
 
@@ -36,7 +36,8 @@ Two faster routes skip the dialog:
 |---|---|
 | **Explain** | Detailed explanation of the passage |
 | **Quick Explain** | A short explanation (two or three sentences, on your provider's fast model) meant to land in the [minimal popup](Chat-Windows) rather than the full window. It knows what Explain knows: your domain and the book's Background note go with it. In the highlight menu by default |
-| **ELI5** | Explain Like I'm 5: a simplified explanation |
+| **Simplify** | The passage said again in plain words: everything it says, in the same order, with nothing added and nothing left out. For a sentence that is hard to get through, an old or a foreign one included (the answer is in your language). It is about as long as the passage and lands in the [minimal popup](Chat-Windows#minimal-popup) beside it |
+| **ELI5** | Explain Like I'm 5: what the passage means, in everyday words, with comparisons and examples. (Simplify says the passage; this one explains it.) |
 | **Summarize** | Concise summary of the text |
 | **Elaborate** | Expands on concepts, with additional context and details |
 | **Connect** | Draws connections to other works, thinkers, and broader context |
@@ -56,6 +57,9 @@ Two faster routes skip the dialog:
 | **Look up in X-Ray** | Local, no AI call, works offline: searches the book's X-Rays (the main one and section X-Rays) by name and alias for the selected text. An exact match opens that entry (or its compact entity card first), several entries with the same name give a short chooser, and partial matches open a results list grouped by X-Ray. In the highlight menu and the dictionary popup, only when the book has an X-Ray. See [Using X-Ray](Using-X-Ray) |
 | **Generate Image** | Turns the selected text into an image (below) |
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/simplify.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/simplify.gif" width="360" alt="Two long sentences of an old novel are selected, Chat/Action and Simplify tapped, and the same in plain words opens beside them"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 **Generate Image** is a highlight action like the others, right before Chat/Action in the highlight menu by default, but it goes to an image-generation provider (OpenAI, xAI, Gemini, OpenRouter or Replicate, or another provider of yours that you pick for images) instead of the chat pipeline, with its own provider, model and settings. If nobody can make a picture yet, the first tap asks who makes your images, and you can add an API key right there. You place the button, or take it out, in the Highlight Menu manager like any other highlight action. Where images are kept, the Generated Images gallery and each book's images: [Image Generation](Image-Generation). The book and general windows have a **Generate Image** of their own, which draws what you type ([A picture in your own words](Image-Generation#a-picture-in-your-own-words)).
 
 **Something you cannot select** (a diagram, a table that is a picture, a formula, a word or a passage of a scanned book): [Select from Page](Select-from-Page) runs these actions, and your own questions, on a picture of it.
@@ -66,7 +70,7 @@ Two faster routes skip the dialog:
 
 Surrounding context sends a bounded window of text around your selection with highlight questions and actions, so the AI reads your words in their place: a few selected words often cannot be explained alone ("he", "the latter", a word with two senses). Choose it in Settings → Highlight Settings → Surrounding Context: **Sentence** (the default: the sentence the selection stands in and the one before it), **Paragraph(s)**, **Characters**, or **None** (the selection alone), hard-capped at 2000 characters. Paragraph mode trims to a sentence boundary rather than mid-word.
 
-It goes with a question you type about a selection and with the actions that answer about it: Explain, ELI5, Quick Explain, Elaborate, Summarize, Fact Check, Counterpoint, Connect, Connect (With Notes), Current Context, Grammar, and your own actions unless you set them otherwise. Not affected: dictionary lookups, which have their own **Context Mode** ([Dictionary and Translation](Dictionary-and-Translation)), Translate, which has its own **Include Surrounding Context** switch (off), and actions with their own scope selection. (A word you pick from the picture of a page takes the lines it stands in along for Translate too: [Select from Page](Select-from-Page#what-is-sent).) Whether this text may go at all is the **Text around what you tap** value (Settings → Privacy & Data; Allow by default): on Ask the request asks first, and under Never the window is left out.
+It goes with a question you type about a selection and with the actions that answer about it: Explain, ELI5, Quick Explain, Simplify, Elaborate, Summarize, Fact Check, Counterpoint, Connect, Connect (With Notes), Current Context, Grammar, and your own actions unless you set them otherwise. Not affected: dictionary lookups, which have their own **Context Mode** ([Dictionary and Translation](Dictionary-and-Translation)), Translate, which has its own **Include Surrounding Context** switch (off), and actions with their own scope selection. (A word you pick from the picture of a page takes the lines it stands in along for Translate too: [Select from Page](Select-from-Page#what-is-sent).) Whether this text may go at all is the **Text around what you tap** value (Settings → Privacy & Data; Allow by default): on Ask the request asks first, and under Never the window is left out.
 
 The rows below it in Highlight Settings tune the window:
 
@@ -104,7 +108,7 @@ Several actions let you choose what the AI works from before they run. One popup
 
 **Run or Run in background.** **Run** starts the action, and you wait for its answer in a window. With **Run in background** beside it the action starts behind the page, you go on reading, and you are told when the answer is ready ([Background tasks](Chat-Windows#background-tasks)). It asks the same questions first.
 
-**Actions with source selection:** Explain in Context, Analyze in Context, Thematic Connection, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Extract Key Insights, Document Summary, Document Analysis, Recap.
+**Actions with source selection:** Explain in Context, Analyze in Context, Thematic Connection, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Reading Guide, Extract Key Insights, Document Summary, Document Analysis, Recap.
 
 - For the three highlight actions (Explain in Context, Analyze in Context, Thematic Connection), the scope sets which part of the book's text is sent, or searched, for the highlighted passage; they get the same scope rows as book actions.
 - Document Summary and Document Analysis require text extraction: the other sources are grayed out.
@@ -171,6 +175,7 @@ Some actions work from the file browser, using the document's metadata (title, a
 | **X-Ray (Simple)** | Prose companion guide from AI knowledge: characters, themes, settings, key terms. No text extraction needed. Uses reading progress to avoid spoilers |
 | **Recap** | "Previously on..." style summary to help you resume reading. Source selection: extracted text (with incremental updates) or AI knowledge. Hidden flows limit its scope ([Using X-Ray](Using-X-Ray)). ⚠️ *Best with: book text allowed* |
 | **Analyze Notes** | Patterns and connections in your notes and highlights. ⚠️ *Requires: your highlights or annotation notes (asked the first time; your notes go along only when annotation notes are allowed)* |
+| **Main Points** | What the work, or one chapter of it, says, point by point in plain words, without judging it. For knowing what is in a chapter before you read it, or instead of reading it. Source selection: full text, summary, or AI knowledge. Supports section scope. Saved as an artifact. See [Main Points](Reading-Analysis-Actions#main-points) |
 | **Key Arguments** | Thesis, evidence, assumptions, and counterarguments. Source selection: full text, summary, or AI knowledge. Supports section scope |
 | **Counterarguments** | Prosecutes the case against the work: steelmanned opposing positions, the argument's weakest links, what would falsify it, and who disagrees and why. (Key Arguments maps the argument; this one argues back.) Source selection: full text, summary, or AI knowledge. Supports section scope. Saved as an artifact |
 | **Discussion Questions** | Comprehension, analytical, and interpretive prompts. Source selection: full text, summary, or AI knowledge. Supports section scope |
@@ -270,8 +275,8 @@ Under the text field come, in order:
 
 | Context | Default actions |
 |---|---|
-| **Highlight** | ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint, Explain in Context, Translate, Explain, Summarize |
-| **Book** | About, Find Similar, Key Arguments, Counterarguments, Extract Key Insights, Discussion Questions, About Author, Reviews, Generate Image |
+| **Highlight** | Simplify, ELI5, Elaborate, Connect, Fact Check, AI Wiki, Counterpoint, Explain in Context, Translate, Explain, Summarize |
+| **Book** | About, Find Similar, Main Points, Key Arguments, Counterarguments, Extract Key Insights, Discussion Questions, About Author, Reviews, Generate Image |
 | **Closed Book (file browser)** | About, Find Similar, Analyze Notes, Related Thinkers, About Author, Historical Context, Reviews, Suggest from Library, X-Ray (Simple), Generate Image |
 | **X-Ray Chat** | Explain, Elaborate, ELI5, Fact Check, Connect |
 | **Library** | Next Read, Discover New, Analyze Library, Challenge My Taste, Compare, Find Common Themes, Analyze Collection, Quick Summaries, Reading Order, Recommend, Analyze Notes |
