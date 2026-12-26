@@ -329,8 +329,9 @@ end
 --- Resolve the minimal-popup action registry into a lookup set. PURE.
 --- nil saved list = never customized → defaults (read-through, so new default
 --- registrations reach never-customized users automatically). A user-edited list
---- is taken verbatim — including empty (deliberate "none"); later default
---- additions won't resurrect for editors (discoverable in the picker, accepted).
+--- is taken verbatim — including empty (deliberate "none"). An action that joins
+--- the defaults later is added to an edited list once, behind a stamp
+--- (migrations.lua, `_minimal_popup_simplify_migrated`; test_migrations.lua).
 --- @param saved table|nil features.minimal_popup_actions (array of action ids)
 --- @return table set: { [action_id] = true }
 function Constants.resolveMinimalPopupActions(saved)

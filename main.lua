@@ -1597,6 +1597,8 @@ function AskGPT:initSettings()
       _koa_mark_same_name_migrated = true,
       -- The limits on a book's text that earlier releases shipped (B1058), the same way
       _old_text_limits_migrated = true,
+      -- Simplify among the Minimal Popup's actions (B301), the same way
+      _minimal_popup_simplify_migrated = true,
       -- No wizard has run here yet: the welcome comes also where a key stands
       -- in apikeys.lua already (SetupWizard.faceFor; its last step clears it)
       _wizard_new_install = true,

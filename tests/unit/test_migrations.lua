@@ -178,6 +178,7 @@ TestRunner:test("chain reports changes and stamps every post-0.20.0 guard", func
         "_privacy_ask_migrated", "_stream_autoscroll_off_migrated",
         "_minimal_popup_always_migrated", "_highlight_context_sentence_migrated",
         "_koa_mark_same_name_migrated", "_old_text_limits_migrated",
+        "_minimal_popup_simplify_migrated",
     }) do
         TestRunner:assertEqual(f[stamp], true, stamp)
     end
@@ -848,6 +849,63 @@ TestRunner:test("today's limits are none of the earlier ones; the fresh install 
     local registry = fh:read("*a")
     fh:close()
     TestRunner:assertTrue(registry:find('"_old_text_limits_migrated"', 1, true) ~= nil, "registered")
+end)
+
+TestRunner:suite("Simplify joins a list of the Minimal Popup's actions the reader changed before it existed (B301)")
+
+local function listed(list, id)
+    local n = 0
+    for _idx, one in ipairs(list or {}) do
+        if one == id then n = n + 1 end
+    end
+    return n
+end
+
+TestRunner:test("a changed list gets it once: its answers open in the popup, and the menu inside a window offers it", function()
+    local Constants = require("koassistant.core.constants")
+    local f = { minimal_popup_actions = { "dictionary", "quick_define", "quick_explain", "translate" }, _privacy_ask_migrated = true }
+    TestRunner:assertEqual(Constants.answersInPopup(f, "simplify"), false, "the control: before the step it opens the full window")
+    TestRunner:assertTrue(Migrations.run(f), "a change")
+    TestRunner:assertEqual(#f.minimal_popup_actions, 5, "one more")
+    TestRunner:assertEqual(listed(f.minimal_popup_actions, "dictionary"), 1, "the reader's own tick stays")
+    TestRunner:assertEqual(Constants.answersInPopup(f, "simplify"), true, "in the popup")
+    local menu, following = Constants.resolveSelectionMenuList(nil, f.minimal_popup_actions)
+    TestRunner:assertTrue(following and listed(menu, "simplify") == 1, "and in the menu that follows the list")
+    TestRunner:assertEqual(f._minimal_popup_simplify_migrated, true, "stamped")
+    -- the reader takes it off (AskGPT:_toggleActionList stores the rest)
+    f.minimal_popup_actions = { "dictionary", "quick_define", "quick_explain", "translate" }
+    Migrations.run(f)
+    TestRunner:assertEqual(listed(f.minimal_popup_actions, "simplify"), 0, "taken off afterwards it stays off")
+end)
+
+TestRunner:test("an empty list stays empty, none stored stays none, and one that has it is left as it is", function()
+    local f = { minimal_popup_actions = {}, _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(#f.minimal_popup_actions, 0, "no answer in the popup is the reader's own choice")
+    TestRunner:assertEqual(f._minimal_popup_simplify_migrated, true, "stamped all the same")
+    f = { _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(f.minimal_popup_actions, nil, "nothing written: the defaults are read through")
+    f = { minimal_popup_actions = { "simplify", "translate" }, _privacy_ask_migrated = true }
+    Migrations.run(f)
+    TestRunner:assertEqual(#f.minimal_popup_actions, 2, "never twice")
+end)
+
+TestRunner:test("every action that joined the popup's defaults after v0.26 has such a step; the fresh install and the registry carry its stamp", function()
+    local function source(path)
+        local fh = assert(io.open(path, "r"))
+        local text = fh:read("*a")
+        fh:close()
+        return text
+    end
+    local chain = source("koassistant/storage/migrations.lua")
+    local shipped = { translate = true, quick_define = true, quick_explain = true }   -- v0.26's
+    for _idx, id in ipairs(require("koassistant.core.constants").DEFAULT_MINIMAL_POPUP_ACTIONS) do
+        TestRunner:assertTrue(shipped[id] or chain:find('list[#list + 1] = "' .. id .. '"', 1, true) ~= nil,
+            id .. " joins the lists stored before it")
+    end
+    TestRunner:assertTrue(source("main.lua"):find("_minimal_popup_simplify_migrated = true,", 1, true) ~= nil, "seeded on a fresh install")
+    TestRunner:assertTrue(source("koassistant/storage/storage_registry.lua"):find('"_minimal_popup_simplify_migrated"', 1, true) ~= nil, "registered")
 end)
 
 return TestRunner:summary()

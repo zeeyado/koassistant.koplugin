@@ -598,6 +598,30 @@ function Migrations.run(features)
     needs_save = true
   end
 
+  -- ONE-TIME migration (B301): Simplify came as one of the actions that answer
+  -- in the Minimal Popup (Constants.DEFAULT_MINIMAL_POPUP_ACTIONS). The first
+  -- tick in Actions Using Minimal Popup stores the whole list, so a list
+  -- stored before Simplify existed says nothing about it: it joins that list
+  -- once, and with it the menu of text selected inside a window, which
+  -- follows the list. An empty list (no answer in the popup) stays empty;
+  -- with none stored the defaults are read through. The stamp means that
+  -- unticking it afterwards sticks.
+  if not features._minimal_popup_simplify_migrated then
+    local list = features.minimal_popup_actions
+    if type(list) == "table" and #list > 0 then
+      local listed = false
+      for _idx, id in ipairs(list) do
+        if id == "simplify" then listed = true end
+      end
+      if not listed then
+        list[#list + 1] = "simplify"
+        logger.info("KOAssistant: Simplify joined the Minimal Popup's actions")
+      end
+    end
+    features._minimal_popup_simplify_migrated = true
+    needs_save = true
+  end
+
   return needs_save
 end
 
