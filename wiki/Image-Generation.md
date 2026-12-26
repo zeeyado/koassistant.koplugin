@@ -79,6 +79,9 @@ If the prompt writer fails, nothing is drawn, since the picture would lack what 
 
 ## Changing a picture
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/change-a-picture.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/change-a-picture.gif" width="360" alt="The brush under an image is tapped, 'in winter, with deep snow' typed over the keyboard and Change tapped; the same image opens again with snow on the roof, the trees and the ground"></a><br>
+<sub>KOAssistant 0.27.0. Both images were made by Gemini's default image model.</sub>
+
 A picture you have can be changed. Say what should be different ("without the beard", "at night, with a lamp in the window", "as a pencil sketch"): the image model gets your words and the picture itself, so the rest of it stays as it is. The picture you have is kept, and the changed one is saved beside it.
 
 1. Long-press the picture in [the gallery](#the-gallery) and tap **Change picture…**, or tap **Change…** (the brush) under a picture on the whole screen.
