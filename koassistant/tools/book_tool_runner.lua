@@ -1502,26 +1502,21 @@ end
 -- range that is clearly over budget is skipped without extracting it. (The first
 -- version asked the extractor for the whole range with a size cap; it extracts the
 -- entire range and truncates afterwards, which froze the device on an 18k-page book.)
--- A range that plausibly fits is then extracted page by page with an early exit, and
--- that extraction IS the payload, so nothing is done twice beyond the three samples.
+-- A range that plausibly fits is then measured page by page with an early exit, and
+-- taken in one piece: a page ends in the middle of a sentence, or of a word.
 local WHOLE_TEXT_SAMPLE_PAGES = 3
 local WHOLE_TEXT_ESTIMATE_SLACK = 1.5  -- skip when the estimate exceeds this times the budget
 
 local function estimateReadableBytes(tools, first_page, end_page, limit)
     local span = end_page - first_page + 1
     if span <= WHOLE_TEXT_SAMPLE_PAGES * 2 then return 0 end  -- too small to bother
-    local sampled, count = 0, 0
+    local sampled = 0
     for i = 1, WHOLE_TEXT_SAMPLE_PAGES do
         local page = first_page - 1 + math.floor(span * (i - 0.5) / WHOLE_TEXT_SAMPLE_PAGES)
         page = math.max(first_page, math.min(end_page, page))
-        local ok, text = pcall(tools.getPageText, tools, page, limit + 1)
-        if ok and type(text) == "string" then
-            sampled = sampled + #text
-            count = count + 1
-        end
+        sampled = sampled + #tools:roughPageText(page, limit + 1)
     end
-    if count == 0 then return 0 end
-    return sampled / count * span
+    return sampled / WHOLE_TEXT_SAMPLE_PAGES * span
 end
 
 -- The reader's size ("Text Search: Read Short Texts Whole", B402). false = Off and
@@ -1571,21 +1566,18 @@ local function wholeReadableText(tools, features, fits)
     if fits and estimate > 0 and not fits(estimate / WHOLE_TEXT_ESTIMATE_SLACK) then
         return nil
     end
-    local parts = {}
     local total = 0
     for page = first_page, end_page do
         -- limit + 1 so an oversized single page is seen as such (the default per-page
         -- extraction cap would hide it).
         local ok, text = pcall(tools.getPageText, tools, page, limit + 1)
         if not ok then return nil end
-        if type(text) == "string" and text ~= "" then
-            total = total + #text + 2
-            if total > limit then return nil end
-            table.insert(parts, text)
-        end
+        total = total + #text
+        if total > limit then return nil end
     end
-    local text = table.concat(parts, "\n\n"):gsub("^%s+", ""):gsub("%s+$", "")
-    if #text == 0 then return nil end
+    local ok, whole = pcall(tools.extract, tools, first_page, end_page, limit + 1)
+    local text = ok and whole.text:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    if #text == 0 or #text > limit then return nil end
     if fits and not fits(#text) then return nil end
     return {
         text = text,

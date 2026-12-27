@@ -601,17 +601,24 @@ end
 TestRunner:test("it is supported, and one layout is all it has: its pages, its file's size", function()
     TestRunner:ok(XrayIndex.supported(pdf) and XrayIndex.supported(doc))
     TestRunner:ok(not XrayIndex.supported({ info = {} }) and not XrayIndex.supported(nil))
-    TestRunner:ok(XrayIndex.stamp({ document = pdf }):find("^fixed%+:14:%d+$"), XrayIndex.stamp({ document = pdf }))
+    local fixed = "^fixed" .. FixedPage.READS .. "/"
+    local as_shipped = XrayIndex.stamp({ document = pdf })
+    TestRunner:ok(as_shipped:find(fixed .. "%+:14:%d+$"), as_shipped)
     -- (without the "+" where its lines from the right are read as KOReader has them: other words, so another index)
     local RightToLeft = require("koassistant.request.right_to_left")
     local is_on = RightToLeft.isOn
     RightToLeft.isOn = function() return false end
     local stamp = XrayIndex.stamp({ document = pdf })
     RightToLeft.isOn = is_on
-    TestRunner:ok(stamp:find("^fixed:14:%d+$"), stamp)
+    TestRunner:ok(stamp:find(fixed .. ":14:%d+$"), stamp)
     -- a text without pages that the PDF engine lays out (a plain text file): its pages go by its font size
     local laid_out = MockPdf.new({ {}, {} }, { is_reflowable = true, reflowable_font_size = 22 })
-    TestRunner:ok(XrayIndex.stamp({ document = laid_out }):find("^fixed22:2:%d+$"))
+    TestRunner:ok(XrayIndex.stamp({ document = laid_out }):find(fixed .. "22:2:%d+$"))
+    -- a release that takes other lines for running heads finds every place anew
+    FixedPage.READS = FixedPage.READS + 1
+    local later = XrayIndex.stamp({ document = pdf })
+    FixedPage.READS = FixedPage.READS - 1
+    TestRunner:ok(later ~= as_shipped)
     TestRunner:eq(XrayIndex.pagesInProcess(pdf), 10, "a page takes long to read")
     TestRunner:eq(XrayIndex.pagesInProcess(doc), 120)
 end)

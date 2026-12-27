@@ -620,6 +620,8 @@ This works for EPUB and PDF. The hidden content is simply invisible to KOAssista
 
 **Custom tables of contents.** Mentions and Chapter Appearances use KOReader's active table of contents, including a custom one you made, and section X-Rays are picked from it. In a book with no table of contents the first two fall back to page-range chunks of 20 pages (a twentieth of the book, when that is longer), and a section is [picked by its pages](#picking-a-part-by-its-pages). For better results, in an EPUB as in a PDF, make a custom table of contents with KOReader's **Custom table of contents** (in the settings of its navigation menu): you add chapters in the Page browser by long-pressing a thumbnail, or by selecting text on a page to use as the chapter title.
 
+**The chapter an event is in.** The text an X-Ray is made from says now and then which chapter it is in, in the words of that table of contents: a line like "[Part One, Chapter 3, continued]" about every two printed pages while a chapter goes on. A smaller model loses count without it, and an event of the Story Arc ends up in the chapter before or after its own. A book with no table of contents has no such lines, which is one more reason to make one.
+
 ## Costs and model choice
 
 - **Output size.** An X-Ray is large structured output (often 10K to 30K+ tokens), and the action asks for up to 64K output tokens to avoid truncation. It is a demanding task: weaker models struggle to follow the format, and when they manage it, the content is weaker. Models with low output caps (some Groq models stop at 8K) give shorter, possibly cut-off X-Rays. Use larger models with higher output limits for the best results.

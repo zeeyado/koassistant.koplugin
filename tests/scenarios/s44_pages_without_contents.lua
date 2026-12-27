@@ -140,9 +140,9 @@ end
 
 local pages = {}
 for n = 1, 60 do
-    pages[n] = { "This is page " .. n .. " of the paper on ferry tolls.",
+    pages[n] = { "This is page " .. n .. " of the paper on ferry tolls. Sheet " .. PagedBooks.inLetters(n) .. ".",
         "The keeper wrote the toll down before the boat was made fast,",
-        "and nobody on the quay asked what it was for that year.",
+        "and nobody on the quay asked about boat " .. PagedBooks.inLetters(n) .. " that year.",
         { tostring(n), y = 30, x = 205 } }
 end
 local pdf = PagedBooks.pdf(S.BOOKS .. "/ferry_tolls.pdf", { title = "Ferry Tolls", author = "A. Fixture", pages = pages })

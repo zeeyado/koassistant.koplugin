@@ -249,6 +249,8 @@ Text extraction sends actual book or document content to the AI, enabling featur
 
 **A long PDF or DjVu is read page by page**, which takes a while on an e-reader. A message stands on the screen meanwhile, **Reading pages 1–600… (tap to cancel)**: a tap ends the run before anything is sent. What KOAssistant builds behind the page (an X-Ray's checkpoints, an update in the background, an X-Ray up to your current position from scratch) reads without a message, and you read on.
 
+**Running titles and page numbers stay out.** In a PDF or a DjVu the title over a page, its number and a line up the margin are lines of text like any other. KOAssistant leaves them out of what it sends, and a paragraph that goes on over the end of a page stays in one piece, as in an EPUB, whose text has no such lines. It tells them by the pages around: the same title again, a number that goes on with the pages. So a title stays on the first page that has it, a file of one or two pages keeps everything, and now and then one slips through, mostly where a scan was misread. The AI does not see the printed page numbers then. What Text Search finds is given to it with KOReader's page numbers, and an X-Ray's text says now and then [which chapter it is in](Using-X-Ray#hidden-flows-and-tables-of-contents), in an EPUB too.
+
 ### Background Features
 
 [Automatic X-Ray and X-Ray checkpoint builds](Using-X-Ray) extract text and spend tokens **without a per-request confirmation**, under a standing Allow for book text: the book's own value, Allow for all books, or a trusted provider. See [Background features](#background-features) above for how a book still on Ask is asked once.

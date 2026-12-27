@@ -425,8 +425,7 @@ local function searchDoor(what)
     W.features({ tool_whole_text = "off" })
     local CASES = { -- (two words: a heading and the running head have the first one alone)
         { "2.1 People", "People", 2, { "Method line", "People line", "Tools line" } },
-        -- (the PDF's running head says "Results", apart from the lines but near one: one place)
-        { "2.3 Steps", "Steps", 12, { "Tools line", "Steps line", "Results line" }, what == "PDF" and "1 place, p. " },
+        { "2.3 Steps", "Steps", 12, { "Tools line", "Steps line", "Results line" } },
     }
     local function script(title, queries)
         rounds = {
@@ -441,7 +440,7 @@ local function searchDoor(what)
         local places = count .. " places, p. "
         S.check(window:find('Looked for "' .. queries[1] .. '" (only "line": ' .. places, 1, true) ~= nil
             and window:find('"' .. queries[2] .. '" (' .. places, 1, true) ~= nil
-            and window:find('"' .. queries[3] .. '" (' .. (case[5] or 'only "line": ' .. places), 1, true) ~= nil,
+            and window:find('"' .. queries[3] .. '" (only "line": ' .. places, 1, true) ~= nil,
             what .. ", its window: " .. window:gsub("%s+", " "))
         S.check(window:find("Looked at the table of contents", 1, true) ~= nil and window:find("• Read page", 1, true) ~= nil,
             what .. ": and the two other lookups")

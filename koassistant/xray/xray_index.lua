@@ -109,9 +109,10 @@ function XrayIndex.stamp(ui)
     if not XrayIndex.supported(doc) then return nil end
     local hash
     if isFixed(doc) then
-        -- (a text without pages that KOReader's PDF engine lays out has them by its font size)
-        -- and whether lines from the right are put right (its switch changes what a page says)
-        hash = "fixed" .. tostring(doc.is_reflowable and doc.reflowable_font_size or RightToLeft.reads(doc) and "+" or "")
+        -- What a page says hangs on how it is read, on the switch that puts lines from the right right,
+        -- and in a text without pages, which KOReader's PDF engine lays out, on the font size
+        hash = "fixed" .. FixedPage.READS .. "/"
+            .. tostring(doc.is_reflowable and doc.reflowable_font_size or RightToLeft.reads(doc) and "+" or "")
     else
         if ui.rolling and ui.rolling.rendering_state ~= nil then return nil end
         if doc.isRerenderingDelayed then

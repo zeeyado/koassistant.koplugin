@@ -1,4 +1,5 @@
 local ContextExtractor = require("koassistant.request.context_extractor")
+local FixedPage = require("koassistant.request.fixed_page")
 local ScopeResolver = require("koassistant.request.scope_resolver")
 local logger = require("koassistant.core.logger")
 
@@ -673,7 +674,7 @@ function BookTools:extract(first, last, max_chars)
 end
 
 --- The text of a run of neighbouring pages as the book has it: read in one piece, since a
---- page may end inside a word. (A page of a PDF ends with a whole word.)
+--- page may end inside a word.
 function BookTools:getPagesText(first, last)
     local ok, result = pcall(function()
         return self:extract(first, last, 20000 * (last - first + 1))
@@ -687,22 +688,21 @@ end
 --- @return string|nil the whole sentence; nil when none goes on past the page, or past what
 ---   may be read
 --- @return number|nil how much of it stands on `page` (bytes)
+--- @return number|nil the bytes of the hyphen that stands there after it, where a PDF's page ends
+---   inside a word: in the whole sentence that word is one
 function BookTools:cutSentence(page)
     if page < self:getReadFloor() or page >= (self:getReadCeiling() or 0) then return nil end
     local here = self:getSentences(page)
     local last = here[#here]
-    if not last then return nil end
-    local both
-    if self.ui.document.info.has_pages then
-        both = self:getPageText(page) .. " " .. self:getPageText(page + 1)
-    else
-        both = self:getPagesText(page, page + 1)
+    local whole = last and splitSentences(self:getPagesText(page, page + 1))[#here]
+    if not whole then return nil end
+    local on_page = #last
+    if whole:sub(1, on_page) ~= last then
+        last = last:match("^(.+)%-$") or last:match("^(.+)\226\128\144$") or last:match("^(.+)\194\173$")
+        if not last or whole:sub(1, #last) ~= last then return nil end
     end
-    local whole = splitSentences(both)[#here]
     -- (a mark and no word more is the end of a line or a paragraph: the splitter's full stop)
-    if whole and whole:sub(1, #last) == last and whole:find("[%w\128-\255]", #last + 1) then
-        return whole, #last
-    end
+    if whole:find("[%w\128-\255]", #last + 1) then return whole, #last, on_page - #last end
 end
 
 -- The sentence as the rungs compare it (squeezed, case-folded), folded once per session:
@@ -915,14 +915,31 @@ end
 function BookTools:pageChars()
     local last = self:getReadCeiling() or 0
     if last < 1 then return nil end
-    local first = math.max(self:getReadFloor(), last - 2)
-    -- (whole pages: a part can have a few lines of one)
-    local ok, whole = pcall(function()
-        return self.extractor:getPageRangeText(first, last, { max_chars = 20000 * (last - first + 1) }).text
+    if not self.page_chars then
+        local first, chars = math.max(self:getReadFloor(), last - 2), 0
+        for page = first, last do
+            chars = chars + select(2, squeeze(self:roughPageText(page)):gsub("[^\128-\191]", ""))
+        end
+        self.page_chars = math.floor(chars / (last - first + 1) / 100 + 0.5) * 100
+    end
+    return self.page_chars > 0 and self.page_chars or nil
+end
+
+--- A page's text to estimate by: the whole page, where a part the reader picked has a few lines of
+--- one. Of a PDF's page it is all that is printed there: which lines stand over and under the text
+--- only the pages around it tell, and each of those would have to be read.
+--- @param max_chars number|nil
+--- @return string "" for a page that cannot be read
+function BookTools:roughPageText(page, max_chars)
+    local document = self.ui.document
+    local ok, text = pcall(function()
+        if not document.info.has_pages then
+            return self.extractor:getPageRangeText(page, page, { max_chars = max_chars or 20000 }).text
+        end
+        if document.hasHiddenFlows and document:hasHiddenFlows() and document:getPageFlow(page) ~= 0 then return "" end
+        return FixedPage.text(document, page)
     end)
-    local _text, chars = squeeze(ok and whole or ""):gsub("[^\128-\191]", "")
-    local per_page = math.floor(chars / (last - first + 1) / 100 + 0.5) * 100
-    return per_page > 0 and per_page or nil
+    return ok and text or ""
 end
 
 --- @param opts table|nil { no_outline = without the contents, which are words of the text }
@@ -1549,8 +1566,8 @@ function BookTools:resolveReadTarget(args)
         -- The rest of the sentences its first and last page break cut
         local before, on_page = self:cutSentence(start_page - 1)
         if before then before = before:sub(1, on_page + (before:sub(on_page + 1, on_page + 1) == " " and 1 or 0)) end
-        local after, up_to = self:cutSentence(end_page)
-        local whole = (before or "") .. text .. (after and after:sub(up_to + 1) or "")
+        local after, up_to, hyphen = self:cutSentence(end_page)
+        local whole = (before or "") .. (after and text:sub(1, #text - hyphen) .. after:sub(up_to + 1) or text)
         if #whole <= MAX_READ_CHARS then text = whole end
     end
     local result = {
@@ -1994,7 +2011,7 @@ function BookTools:searchBookAsync(args, on_done, on_tick)
         if not pid or not child_write_fd then return end
         -- (a page the app draws meanwhile: a PDF's file may not be read by two
         -- at once, B1069)
-        pcall(function() require("koassistant.request.fixed_page").ownFile(self.ui.document) end)
+        pcall(function() FixedPage.ownFile(self.ui.document) end)
         local ok, result = pcall(self.searchBook, self, args)
         if not ok then
             result = { ok = false, error = "search failed: " .. tostring(result) }

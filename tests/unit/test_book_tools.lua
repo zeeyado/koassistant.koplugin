@@ -286,10 +286,30 @@ TestRunner:test("a page break at the end of a sentence, a heading or a line join
     TestRunner:assertEqual(tools:searchBook({ query = "heading" }).queries[1].results[1].snippet, "A heading", "the hit as it was")
 end)
 
-TestRunner:test("a page of a PDF ends with a whole word: its sentence is joined with a space (B992)", function()
-    local tools = makeToolsWithPages({ "He pictured the thief with the", "casket in his frozen hand. Nobody came." }, 2, {}, "full")
-    TestRunner:assertEqual(tools:searchBook({ query = "casket" }).queries[1].results[1].snippet,
-        "He pictured the thief with the casket in his frozen hand.", "the whole sentence")
+-- The same for a document of pages alone: a page = its printed lines
+local function makePrinted(pages, page, scope)
+    return BookTools:new({ document = require("mock_pdf").new(pages), view = { state = { page = page or #pages } }, toc = { toc = {} } },
+        { enable_book_text_extraction = true, reading_scope = scope or "full" })
+end
+
+TestRunner:test("a sentence cut by the end of a PDF's page is whole, and so is a word the print broke there (B992, B1117)", function()
+    local whole = "He pictured the thief with the casket in his frozen hand."
+    local tools = makePrinted({ { "He pictured the thief with the" }, { "casket in his frozen hand. Nobody came." } })
+    TestRunner:assertEqual(tools:searchBook({ query = "casket" }).queries[1].results[1].snippet, whole)
+    tools = makePrinted({ { "The door was shut. He pictured the thief with the cas-" }, { "ket in his frozen hand. Nobody came." } })
+    TestRunner:assertEqual(tools:searchBook({ query = "pictured" }).queries[1].results[1].snippet, whole, "found on the page it begins on")
+    TestRunner:assertEqual(tools:searchBook({ query = "frozen" }).queries[1].results[1].snippet, whole, "and on the page it ends on")
+    local function read(page) return tools:readAround({ page = page, before_pages = 0, after_pages = 0 }).text end
+    TestRunner:assertEqual(read(1), "The door was shut. " .. whole)
+    TestRunner:assertEqual(read(2), whole .. " Nobody came.")
+    TestRunner:assertEqual(makePrinted({ { "He pictured the thief with the cas-" }, { "ket in his hand." } }, 1, "current")
+        :searchBook({ query = "pictured" }).queries[1].results[1].snippet, "He pictured the thief with the cas-",
+        "nothing of a page the reader has not reached")
+    -- a hyphen of the word's own, and a dash
+    tools = makePrinted({ { "They came with Jean-" }, { "Luc and the dog." } })
+    TestRunner:assertEqual(read(1), "They came with Jean-Luc and the dog.")
+    tools = makePrinted({ { "Nobody asked." }, { "The door was shut." } })
+    TestRunner:assertEqual(tools:cutSentence(1), nil, "a sentence that ends with its page")
 end)
 
 TestRunner:test("a reading begins and ends with whole sentences (B992)", function()
@@ -747,10 +767,10 @@ TestRunner:test("plainly typed words find what a book prints, in its whole sente
 end)
 
 TestRunner:test("a quotation over a sentence's end is one hit, its two sentences, whatever marks stand between (B1075)", function()
-    local tools = makeToolsWithPages({
-        "It rained. “Stop there!” he said. Nobody moved. The lane was dark and",
-        "wet. The lamp went out.",
-    }, 2, {}, "full")
+    local tools = makePrinted({
+        { "It rained. “|Stop there!” he said. Nobody moved. The lane was dark and" },
+        { "wet. The lamp went out." },
+    })
     local block = tools:searchBook({ query = '"Stop there!" he said' }).queries[1]
     TestRunner:assertEqual(block.total_hits, 1, "its second half is no hit of its own")
     TestRunner:assertEqual(block.results[1].snippet, "“Stop there!” he said.")

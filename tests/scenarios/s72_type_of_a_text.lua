@@ -52,7 +52,8 @@ local older = made("Shelf", "night_boats", "Night Boats")
 local function printed(name, title, count, first)
     local pages = {}
     for n = 1, count do
-        pages[n] = { "This is page " .. n .. " of the study of ferry tolls.", "The keeper wrote the toll down before the boat was made fast." }
+        pages[n] = { "This is page " .. n .. " of the study of ferry tolls. Sheet " .. PagedBooks.inLetters(n) .. ".",
+            "The keeper wrote the toll down before boat " .. PagedBooks.inLetters(n) .. " was made fast." }
     end
     table.insert(pages[1], first)
     return PagedBooks.pdf(S.BOOKS .. "/" .. name .. ".pdf", { title = title, pages = pages })
