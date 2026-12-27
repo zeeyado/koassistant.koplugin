@@ -2546,14 +2546,11 @@ function AskGPT:providerSupportsFetch(provider_id)
   return d ~= nil and type(d.base_url) == "string" and d.base_url ~= ""
 end
 
--- The reader's own servers and every provider marked * have the test (Bedrock's
--- format is its own: it is asked less there, provider_probe.lua); of the ones we
--- have tried, those with OpenAI's chat format.
+-- Every provider has the test but the OpenAI Subscription (Test Connection, in
+-- the Advanced settings, sends that one a message). Which questions it is
+-- asked depends on the format it speaks: provider_probe.lua.
 function AskGPT:providerSupportsTest(provider_id)
-  local d = self:getProviderDescriptor(provider_id)
-  if not d then return false end
-  if require("koassistant.request.model_lists").isUntried(provider_id) then return true end
-  return type(d.base_url) == "string" and d.base_url:find("/chat/completions$") ~= nil
+  return provider_id ~= "openai_codex" and self:getProviderDescriptor(provider_id) ~= nil
 end
 
 -- The request for a provider's live model list (18g; universal since REVISION 2
@@ -2906,8 +2903,8 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change,
   UIManager:show(self._fetched_models_dialog)
 end
 
--- Test provider (providerSupportsTest says who has it): about a dozen small
--- requests, one after the other.
+-- Test provider (providerSupportsTest says who has it): a few to about a dozen
+-- small requests, one after the other.
 -- What is asked and what the answers mean is koassistant/api/provider_probe.lua's;
 -- this sends them, shows what is being tried, keeps what was found for a model
 -- the plugin has not tried (ModelOverrides.recordTested: requests to it are set
@@ -2915,13 +2912,7 @@ end
 function AskGPT:testProvider(provider_id)
   local self_ref = self
   local provider = self:getProviderDescriptor(provider_id)
-  if not provider then return end
-  if not self:providerSupportsTest(provider_id) then
-    UIManager:show(InfoMessage:new{
-      text = _("This provider's wire format isn't covered by the built-in test."),
-    })
-    return
-  end
+  if not provider or not self:providerSupportsTest(provider_id) then return end
   -- Probe the model the next request will really dispatch under (audit B3
   -- follow-up): tapping a model row writes features.model, always for the ACTIVE
   -- provider, and per-minute allowances differ per model (Groq publishes 8,000 a
@@ -2963,10 +2954,10 @@ function AskGPT:testProvider(provider_id)
   local BaseHandler = require("koassistant.api.base")
   local key = BaseHandler.getApiKey(provider_id, self.settings)
   if type(key) ~= "string" or key == "" or BaseHandler.isPlaceholderKey(key) then key = nil end
-  -- Pre-flight: no request to learn that there's no key (custom providers
-  -- marked key-not-required are exempt — local servers)
+  -- Pre-flight: no request to learn that there's no key (Ollama and custom
+  -- providers marked key-not-required are exempt — local servers)
   local cp = self:getCustomProvider(provider_id)
-  local needs_key = not (cp and cp.api_key_required == false)
+  local needs_key = provider_id ~= "ollama" and not (cp and cp.api_key_required == false)
   if needs_key and not key then
     UIManager:show(InfoMessage:new{
       text = T(_("No API key configured for %1.\n\nAdd one in Settings → API Keys & Auth, then test again."),

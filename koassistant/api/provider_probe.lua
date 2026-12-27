@@ -11,7 +11,8 @@
 -- book tools broken on DeepSeek, whose real requests switch thinking off.
 --
 -- An answer is judged by what is in it, never by its "200" alone: many servers
--- take a field they do not know and leave it out without a word.
+-- take a field they do not know and leave it out without a word. A "no" that rests
+-- on a model's words takes two answers: a small one misspells a word now and then.
 -- docs/model_onboarding_plan.md, 12.3
 
 local BaseHandler = require("koassistant.api.base")
@@ -64,6 +65,9 @@ local TOO_LONG = 10000000
 -- reasons (it may be cut); one that is told to reason (a gateway may turn a level
 -- into 4,096 tokens of thinking and refuse less)
 local PLAIN_TOKENS, LEVEL_TOKENS, ANSWER_TOKENS, REASONING_TOKENS, TOLD_TOKENS = 16, 256, 1024, 512, 6000
+-- ...and where nothing but whether it works is asked: its thinking is not seen there, and
+-- an answer it left no room for would look like none
+local ROOMY_TOKENS = 4096
 -- Seconds a request may stay silent: the first shows whether anybody is there,
 -- the others may think on a slow machine of the reader's own
 local FIRST_WAIT, LATER_WAIT = 60, 120
@@ -177,6 +181,11 @@ end
 -- A request
 --------------------------------------------------------------------------------
 
+-- Where a body keeps its settings: at its top, or in one of these (Gemini, Bedrock, Ollama)
+local function settingsOf(body)
+    return { body, body.generationConfig or {}, body.inferenceConfig or {}, body.options or {} }
+end
+
 --- The request one question sends.
 --- @param handler table  the provider's handler (a server of the reader's own: custom_openai)
 --- @param base table  the request config after the router's merge (provider, model,
@@ -187,7 +196,9 @@ end
 ---   too_long = true (asks for TOO_LONG tokens), no_temperature = true, token_field = name,
 ---   thinking_back = true (a turn that asked for the tool goes back with its thinking),
 ---   fresh = true (built as if nothing had been found out about the model yet) }
---- @return table { url, headers, payload, responses } (responses = the Responses endpoint)
+--- @return table { url, headers, payload, responses (the Responses endpoint), temperature
+---   (the one it carries: some models are sent none), forced (the tool has to be called:
+---   a model known to refuse that is left to choose) }
 function ProviderProbe.request(handler, base, ask)
     local config = {}
     for k, v in pairs(base) do config[k] = v end
@@ -203,14 +214,21 @@ function ProviderProbe.request(handler, base, ask)
     if ask.tools then config.tools = { specs = { ProviderProbe.PING }, mode = ask.tools } end
 
     local messages = ask.messages or { { role = "user", content = ask.prompt or ProviderProbe.SHORT } }
-    local function build() return handler:buildRequestBody(messages, config) end
+    local forced
+    local function build()
+        forced = ask.tools == "ANY" and not ModelConstraints.supportsCapability(
+            handler.getConstraintsKey and handler:getConstraintsKey(config) or base.provider,
+            base.model, "no_forced_tool_choice")
+        return handler:buildRequestBody(messages, config)
+    end
     local built = ask.fresh and ModelOverrides.withoutFound(base.provider, base.model, build) or build()
     local body = built.body
     local headers = {}
     for k, v in pairs(built.headers or {}) do headers[k] = v end
-    if ask.no_temperature then
-        body.temperature = nil
-        if body.inferenceConfig then body.inferenceConfig.temperature = nil end  -- (Bedrock's place for it)
+    local temperature
+    for _idx, settings in ipairs(settingsOf(body)) do
+        if ask.no_temperature then settings.temperature = nil end
+        temperature = temperature or settings.temperature
     end
     if ask.token_field and body.max_tokens then
         body[ask.token_field] = body.max_tokens
@@ -232,7 +250,8 @@ function ProviderProbe.request(handler, base, ask)
     end
     local payload = BaseHandler.encodeBody(body)
     headers["Content-Length"] = tostring(#payload)
-    return { url = built.url, headers = headers, payload = payload, responses = built.parser == "openai_responses" }
+    return { url = built.url, headers = headers, payload = payload, responses = built.parser == "openai_responses",
+        temperature = temperature, forced = forced }
 end
 
 --------------------------------------------------------------------------------
@@ -247,7 +266,16 @@ local function serverSays(body)
     return sentence and require("koassistant.request.scope_resolver").utf8Head(sentence, 200) or nil
 end
 
+-- Whether nothing at all came in the time a request has: a server that is busy, or none
+-- (BaseHandler.cannotReach's sentence; one that broke off halfway is lostConnection's)
+local function silent(answer)
+    return not answer.code and tostring(answer.body):find(": .*timed? ?out$") ~= nil
+end
+
 local function failure(answer)
+    if silent(answer) then
+        return T(_("no answer within %1 seconds; it is busy, or cannot be reached"), answer.sent.timeout)
+    end
     if not answer.code then return T(_("network error: %1"), tostring(answer.body)) end
     local detail = serverSays(answer.body)
     if detail then return T(_("HTTP %1 - %2"), answer.code, detail) end
@@ -281,7 +309,7 @@ end
 
 -- Sends one question (main.lua does, while this waits) and reads the reply. A
 -- server that is busy is asked once more after the pause it names.
--- @return table  { code, body, ok (a 200), refused, err ("HTTP 400: ..."),
+-- @return table  { code, body, ok (a 200), refused, err ("HTTP 400: ..."), sent (the request),
 --   kind, text, turn (ProviderProbe.answer), decoded }
 local function put(run, ask)
     ask.no_temperature, ask.token_field, ask.fresh = run.no_temperature, run.token_field, not run.tried
@@ -293,7 +321,7 @@ local function put(run, ask)
         request.pause = pause
         local reply = coroutine.yield(request)
         if reply.fault then error(reply.fault, 0) end
-        answer = { code = tonumber(reply.code), body = reply.body or "" }
+        answer = { code = tonumber(reply.code), body = reply.body or "", sent = request }
         if answer.code == 200 then
             answer.ok = true
             if not ask.stream then
@@ -336,7 +364,7 @@ local STAGES = {}
 -- temperature and with the length of the answer under its usual name. The rest
 -- would only repeat a failure here, so it ends the test.
 STAGES.answers = { label = _("Answers"), run = function(run)
-    local question = { prompt = ProviderProbe.THINK, max_tokens = ANSWER_TOKENS }
+    local question = { prompt = ProviderProbe.THINK, max_tokens = run.room }
     local answer = put(run, question)
     for _try = 1, 2 do
         if run.tried or not answer.refused then break end
@@ -353,7 +381,8 @@ STAGES.answers = { label = _("Answers"), run = function(run)
     run.first = answer
     if answer.ok and answer.kind ~= "unreadable" then
         run.answered = true
-        run.found.temperature = not run.no_temperature
+        -- (a model that is sent none says nothing about it: Claude's newer ones)
+        if run.no_temperature or answer.sent.temperature then run.found.temperature = not run.no_temperature end
         run.found.token_field = run.token_field
         local detail
         if answer.kind == "text" then
@@ -377,6 +406,8 @@ STAGES.answers = { label = _("Answers"), run = function(run)
     end
     -- The server's own explanation where it gives one: NVIDIA retires models with
     -- a 410 whose body names the end-of-life date, which "check base URL" would hide
+    -- (nothing came: whether it works could not be told)
+    if silent(answer) then return say(run, nil, failure(answer)) end
     if not answer.code or serverSays(answer.body) then return say(run, false, failure(answer)) end
     say(run, false, T(_("HTTP %1 - check base URL and model id"), answer.code))
 end }
@@ -397,7 +428,7 @@ STAGES.search = { label = _("Text Search"), run = function(run)
     local messages = { { role = "user", content = USE_PING } }
     local reasoning  -- what these requests say about it: not a word, or off
     local function offer(mode, thinking_back)
-        return put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = mode, reasoning = reasoning,
+        return put(run, { messages = messages, max_tokens = run.room, tools = mode, reasoning = reasoning,
             thinking_back = thinking_back })
     end
     local free = offer("AUTO")
@@ -414,7 +445,7 @@ STAGES.search = { label = _("Text Search"), run = function(run)
         return say(run, false, failure(free))
     end
     local made = offer("ANY")
-    if made.ok or made.refused then run.found.forced_tool = made.kind == "calls" end
+    if made.sent.forced and (made.ok or made.refused) then run.found.forced_tool = made.kind == "calls" end
     local turn = free.turn or made.turn
     if not turn then
         run.found.tools = false
@@ -441,7 +472,8 @@ STAGES.search = { label = _("Text Search"), run = function(run)
         run.found.tools = false
         return say(run, false, failure(answer))
     end
-    if answer.kind == "text" and not answer.text:upper():find(FOUND, 1, true) then
+    local function usesIt(said) return said.kind == "text" and said.text:upper():find(FOUND, 1, true) ~= nil end
+    if answer.kind == "text" and not usesIt(answer) and not usesIt(offer("AUTO", run.found.thinking_back)) then
         run.found.tools = false
         return say(run, false, _("it asks for a tool, but does not use what the tool found"))
     end
@@ -603,19 +635,35 @@ STAGES.longest = { label = _("Longest answer"), run = function(run)
 end }
 
 STAGES.pictures = { label = _("Pictures"), run = function(run)
-    local answer = put(run, { max_tokens = ANSWER_TOKENS, reasoning = run.reasoning_off, messages = { { role = "user",
-        content = { { type = "text", text = USE_PICTURE }, { type = "image_url", image_url = { url = PICTURE } } } } } })
+    local question = { max_tokens = ANSWER_TOKENS, reasoning = run.reasoning_off, messages = { { role = "user",
+        content = { { type = "text", text = USE_PICTURE }, { type = "image_url", image_url = { url = PICTURE } } } } } }
+    local answer = put(run, question)
     if not answer.ok then
         if not ModelConstraints.refusesPicture(answer.err, run.provider, run.model) then return sayUntold(run, answer) end
         run.found.pictures = false
         return say(run, false, _("it takes none"))
     end
     if answer.kind ~= "text" then return say(run, nil, _("answered without a word")) end
-    local read = answer.text:upper():gsub("[^A-Z0-9]", "")
-    run.found.pictures = read:find(PICTURE_WORD, 1, true) ~= nil or read:find(PICTURE_NUMBER, 1, true) ~= nil
+    local function reads(said)
+        local read = (said.text or ""):upper():gsub("[^A-Z0-9]", "")
+        return read:find(PICTURE_WORD, 1, true) ~= nil or read:find(PICTURE_NUMBER, 1, true) ~= nil
+    end
+    run.found.pictures = reads(answer) or reads(put(run, question))
     if run.found.pictures then return say(run, true) end
     say(run, false, _("it takes one, but does not see what is on it"))
 end }
+
+-- Whether a model can be asked all of it, which is asked in OpenAI's chat format: at every
+-- server a person adds and every docs-based provider but Bedrock, and of the providers we
+-- have tried at those whose chat goes to OpenAI's addresses. Anthropic, Gemini, Perplexity,
+-- Ollama and Cohere have a format of their own, as Bedrock has.
+local function speaksChat(handler, base)
+    if require("koassistant.request.model_lists").isUntried(base.provider) then
+        return type(handler.customizeRequestBody) == "function"
+    end
+    local request = ProviderProbe.request(handler, base, {})
+    return request.responses or request.url:find("/chat/completions$") ~= nil
+end
 
 --- Start a test of one model.
 ---   local run = ProviderProbe.start{ handler = , base = }
@@ -635,10 +683,9 @@ function ProviderProbe.start(opts)
     local run = { handler = opts.handler, base = opts.base, provider = provider, model = model,
         results = {}, found = {}, tried = ModelConstraints.isProbed(provider, model) }
     local untried = require("koassistant.request.model_lists").isUntried(provider)
-    -- What is asked about a model is asked in OpenAI's chat format, which every server
-    -- a person adds and every docs-based provider speaks but Bedrock (whose answers come
-    -- whole, and whose handler has no word for reasoning): there, only whether it works
-    local chat = not untried or type(opts.handler.customizeRequestBody) == "function"
+    -- In a format of its own only whether it works is asked, by what its own handler sends
+    local chat = speaksChat(opts.handler, opts.base)
+    run.room = chat and ANSWER_TOKENS or ROOMY_TOKENS
     run.stages = { STAGES.answers }
     if chat then table.insert(run.stages, STAGES.streaming) end
     -- (how a provider we have tried is told to reason is known, and so is what

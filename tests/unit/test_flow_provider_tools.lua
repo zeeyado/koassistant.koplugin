@@ -489,19 +489,64 @@ TestRunner:test("Test provider: a request that cannot be sent is a line of the r
     end)
 end)
 
-TestRunner:test("Test provider: the reader's own servers have it and every provider marked *", function()
+-- The Setup Wizard offers it at whatever provider a new reader picked: at Claude, Gemini,
+-- Perplexity and Ollama its button used to say that the test does not cover them
+TestRunner:test("Test provider: every provider has it but the OpenAI Subscription", function()
     local ConfigHelper = require("koassistant.core.config_helper")
     local function has(id, url)
+        url = url or ConfigHelper.chatUrl(id, {})
         return AskGPT.providerSupportsTest({ getProviderDescriptor = function()
-            return { id = id, base_url = url or ConfigHelper.chatUrl(id, {}) }
+            return url and { id = id, base_url = url } or nil
         end }, id)
     end
-    TestRunner:assertEqual(has("custom_lab", "http://127.0.0.1:1/api"), true, "whatever its address")
-    for provider in pairs(require("koassistant.request.model_lists")._community) do
-        TestRunner:assertEqual(has(provider), true, provider)
+    TestRunner:assertEqual(has("custom_lab", "http://127.0.0.1:1/api"), true, "a server of the reader's own, whatever its address")
+    for _idx, provider in ipairs(require("koassistant.request.model_lists").getAllProviders()) do
+        TestRunner:assertEqual(has(provider), provider ~= "openai_codex", provider)
     end
-    TestRunner:assertEqual(has("deepseek"), true, "OpenAI's chat format")
-    TestRunner:assertEqual(has("anthropic"), false, "a format of its own, tried by us")
+    for _idx, choice in ipairs(require("koassistant.ui.setup_wizard").PROVIDER_CHOICES) do
+        TestRunner:assertEqual(has(choice.id), true, "the Setup Wizard's " .. choice.id)
+    end
+    TestRunner:assertEqual(has("gone"), false, "a provider that is no more")
+end)
+
+TestRunner:test("Test provider at Ollama: no key is asked for, and it is asked in its own format", function()
+    reset()
+    withStore(function()
+        local real_key = BaseHandler.getApiKey
+        BaseHandler.getApiKey = function() return nil end
+        local ok, err = pcall(function()
+            local p = plugin({ id = "ollama", base_url = "http://localhost:11434/api/chat", model = "qwen2.5:0.5b" })
+            p:testProvider("ollama")
+            TestRunner:assertEqual(#sent, 1, topText())
+            while #reports == 0 do
+                local body = json.decode(sent[#sent].opts.body)
+                TestRunner:assertTrue(#sent < 8, "a run ends")
+                TestRunner:assertEqual(sent[#sent].url, "http://localhost:11434/api/chat")
+                TestRunner:assertEqual(body.stream, false, "a whole answer")
+                local last, message = body.messages[#body.messages], { role = "assistant", content = "145" }
+                if last.role == "tool" then
+                    message.content = "It answered with Solvane."
+                elseif body.tools then
+                    message = { role = "assistant", content = "",
+                        tool_calls = { { ["function"] = { name = "ping", arguments = { ping = "page" } } } } }
+                end
+                answer(#sent, 200, json.encode({ model = "qwen2.5:0.5b", message = message, done = true, done_reason = "stop" }))
+            end
+        end)
+        BaseHandler.getApiKey = real_key
+        if not ok then error(err, 0) end
+    end)
+    TestRunner:assertEqual(#reports[1].results, 2, "Answers and Text Search")
+    TestRunner:assertEqual(reports[1].results[1].ok, true, tostring(reports[1].results[1].detail))
+    TestRunner:assertEqual(reports[1].results[2].ok, true, tostring(reports[1].results[2].detail))
+    reset()
+    local no_key = plugin({ id = "gemini", base_url = "http://127.0.0.1:1/v1beta/models", model = "gemini-4-hydrogen" })
+    local real_key = BaseHandler.getApiKey
+    BaseHandler.getApiKey = function() return nil end
+    no_key:testProvider("gemini")
+    BaseHandler.getApiKey = real_key
+    TestRunner:assertEqual(#sent, 0, "the others do need one")
+    TestRunner:assertTrue(topText():find("No API key configured", 1, true) ~= nil, topText())
 end)
 
 TestRunner:test("Test provider: a model the plugin has tried keeps the plugin's settings", function()
