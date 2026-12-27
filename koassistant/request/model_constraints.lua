@@ -2945,15 +2945,15 @@ function ModelConstraints.apply(provider, model, params)
     local user_constraints = ModelOverrides.constraintsFor(provider, model)
 
     -- A temperature this model's provider refused (B953; the lesson of a
-    -- refusal, ModelOverrides.learned) or says the model does not take (its own
-    -- list, for a model the plugin has not tried): left out, on every wire,
-    -- unless the reader's own file sets one
+    -- refusal, ModelOverrides.learned) or that a model the plugin has not tried
+    -- does not take (its provider's list, or what Test provider found out): left
+    -- out, on every wire, unless the reader's own file sets one
     if params.temperature ~= nil and type(model) == "string"
             and not (user_constraints and user_constraints.temperature ~= nil) then
         local learned = ModelOverrides.learned(provider, model)
         local stated = ModelConstraints.statedFacts(provider, model)
         local reason = learned and learned.temperature == false and "refused by the provider"
-            or stated and stated.temperature == false and "not taken, the provider's list says" or nil
+            or stated and stated.temperature == false and "not taken, by the provider's list or by a test" or nil
         if reason then
             adjustments.temperature = { from = params.temperature, reason = reason }
             params.temperature = nil

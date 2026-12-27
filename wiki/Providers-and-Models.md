@@ -260,7 +260,7 @@ Most built-in providers ship a full model list. The community hosts (Cerebras, M
   - **Answers:** whether an answer comes, and in a form KOAssistant can read. If not, the test ends here, with the provider's own explanation where it gives one.
   - **Streaming:** whether an answer can arrive piece by piece.
   - **Text Search:** whether the model asks for a tool and then uses what the tool found, which is what [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) does. Left out for the providers that cannot have it.
-  - **Reasoning:** whether the model reasons by itself or only when it is asked to, whether that can be turned off, and its levels. It tries the different ways servers are told, one after the other.
+  - **Reasoning:** whether the model reasons by itself or only when it is asked to, whether that can be turned off, and its levels. It tries the different ways servers are told, one after the other. Left out for a model you added on a provider without the `*`, whose way is known, and for one your `custom_models.lua` already describes.
   - **Longest answer:** the most the model writes in one answer, where the server names it.
   - **Pictures:** whether the model can read a word in a small picture.
 
