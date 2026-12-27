@@ -206,23 +206,44 @@ TestRunner:test("servers people run themselves, and Ark, in the words they docum
     end
 end)
 
-TestRunner:test("the levels and off: \"none\" or a toggle is an off, levels without it are none", function()
+TestRunner:test("the levels and off: \"none\" or a toggle is an off, levels without them say nothing of it", function()
     for text, want in pairs({
         [ [=[{"reasoning":{"supported_efforts":["none","low","high"]}}]=] ] = "reasons, off, low/high",
-        [ [=[{"reasoning":{"supported_efforts":["low","high"]}}]=] ] = "reasons, no off, low/high",
+        [ [=[{"reasoning":{"supported_efforts":["low","high"]}}]=] ] = "reasons, low/high",
         [ [=[{"supported_reasoning_efforts":["medium","low"],"default_reasoning_effort":"medium"}]=] ] =
-            "reasons, no off, low/medium, default medium",
+            "reasons, low/medium, default medium",
         [ [=[{"reasoning":{"toggle":true}}]=] ] = "reasons, off",
         [ [=[{"capabilities":{"reasoning":{"supported":true,"toggle":true,"effort":["low","high"]}}}]=] ] =
             "reasons, off, low/high",
-        [ [=[{"reasoning_options":[{"type":"budget_tokens"}]}]=] ] = "reasons, no off",
+        [ [=[{"reasoning_options":[{"type":"budget_tokens"}]}]=] ] = "reasons",
         [ [=[{"reasoning":{"mandatory":false,"default_enabled":false}}]=] ] = "reasons, off, quiet unasked",
         [ [=[{"supported_reasoning_efforts":["none","low"],"default_reasoning_effort":"none"}]=] ] =
             "reasons, off, quiet unasked, low",
         [ [=[{"supported_parameters":["reasoning_effort","reasoning"]}]=] ] = "reasons, some level",
         [ [=[{"reasoning":true}]=] ] = "reasons",
+        -- Two providers' own lists, 2026-12-27. DeepSeek's names three levels and no
+        -- "none", and "none" stops this very model when it is sent.
+        [ [=[{"id":"deepseek-flash","object":"model","name":"DeepSeek-V4.1-Flash","context_window":1048576,
+            "max_output_tokens":393216,"input_modalities":["text","image"],"output_modalities":["text"],
+            "effort":{"supported_levels":["low","high","max"],"default_level":"high"}}]=] ] =
+            "reasons, low/high/max, default high, pictures, answer 393216, window 1048576",
+        [ [=[{"id":"mistral-small-latest","capabilities":{"completion_chat":true,"function_calling":true,
+            "reasoning":true,"vision":true,"ocr":false},"max_context_length":262144,"max_images":8,
+            "reasoning_efforts":["none","high"],"deprecation":null,"default_model_temperature":0.3}]=] ] =
+            "reasons, off, high, tools, pictures, window 262144",
     }) do
         TestRunner:assertEqual(said(read(text)), want, text)
+    end
+    -- The two lists that name every way there is: what they leave out is not taken
+    for _idx, provider in ipairs({ "vercel", "requesty" }) do
+        for text, want in pairs({
+            [ [=[{"reasoning":{"supported_efforts":["low","high"]}}]=] ] = "reasons, no off, low/high",
+            [ [=[{"reasoning_options":[{"type":"budget_tokens"}]}]=] ] = "reasons, no off",
+            [ [=[{"reasoning":{"supported_efforts":["none","high"]}}]=] ] = "reasons, off, high",
+            [ [=[{"supports_reasoning":true}]=] ] = "reasons",
+        }) do
+            TestRunner:assertEqual(said(ModelFacts.read(provider, (json.decode(text)))), want, provider .. ": " .. text)
+        end
     end
 end)
 
@@ -490,7 +511,11 @@ TestRunner:test("off, the default and Maximum, on every wire", function()
         { "cerebras", "gpt-oss-120b", "reasoning_effort=low", "reasoning_effort=high" },
         { "cerebras", "qwen-3.8-27b", "reasoning_effort=none", "reasoning_effort=high" },
         { "cerebras", "inkling-2-small", "reasoning_effort=none", "nothing" },
-        { "sambanova", "GLM-5.3", "nothing", "nothing" },
+        -- its list states sizes alone: the rows from SambaNova's own pages
+        { "sambanova", "GLM-5.3", "reasoning_effort=low", "reasoning_effort=max" },
+        { "sambanova", "gpt-oss-120b", "reasoning_effort=low", "reasoning_effort=high" },
+        { "sambanova", "gemma-4-31B-it", "nothing", "chat_template_kwargs={enable_thinking=true}" },
+        { "sambanova", "MiniMax-M3.1-Flash", "nothing", "nothing" },
         -- the two rows from MiniMax's own page (no list of theirs is public)
         { "minimax", "MiniMax-M4", "reasoning_effort=low", "reasoning_effort=max" },
         { "minimax", "MiniMax-M3", "thinking={type=disabled}", "nothing" },

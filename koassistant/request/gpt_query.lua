@@ -1052,11 +1052,13 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     local lookups = type(config._lookups) == "function" and config._lookups() or nil
 
     -- What an earlier refusal taught about this model (B953): parameters baked
-    -- before the lesson go out as the lesson says, on a copy
+    -- before the lesson go out as the lesson says, on a copy; and so do lookups
+    -- for a model that makes them only while it does not reason
     heal.last = config
     do
         local healed = type(dispatch_model) == "string"
-            and ModelConstraints.healedApiParams(provider, dispatch_model, config.api_params)
+            and ModelConstraints.healedApiParams(provider, dispatch_model, config.api_params,
+                type(config.tools) == "table" and config.tools.specs ~= nil)
         if healed then
             -- an answer budget the size repair set stays: the provider stated it
             if max_tokens_retry_done then healed.max_tokens = config.api_params.max_tokens end

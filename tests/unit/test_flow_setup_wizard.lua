@@ -203,7 +203,7 @@ TestRunner:test("the wizard's key box says where a key comes from and how not to
     -- (one window, not a notice under the next question)
     TestRunner:assertEqual(#ui.stack, 1, "one window is up")
     TestRunner:assertTrue(ui:top().title:find("AI provider\nDeepSeek API key saved.", 1, true) == 1
-        and ui:top().title:find("One tiny request shows whether it works.", 1, true) ~= nil, "it says what was done: " .. ui:top().title)
+        and ui:top().title:find("A few small requests show whether it works.", 1, true) ~= nil, "it says what was done: " .. ui:top().title)
     TestRunner:assertEqual(table.concat(ui:texts(), " | "), "Test provider | Continue")
     TestRunner:assertEqual(store.features.provider, "deepseek", "the first key picks its provider")
     TestRunner:assertEqual(store.features.model, "deepseek-default")

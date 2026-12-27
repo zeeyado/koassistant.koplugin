@@ -448,40 +448,6 @@ TestRunner:test("adds reasoning_effort for Qwen3", function()
     TestRunner:assertEqual(result.reasoning_effort, "medium", "reasoning_effort")
 end)
 
-TestRunner:suite("SambaNova thinking injection")
-
-local SambaNovaHandler = require("sambanova")
-
-TestRunner:test("enables thinking when config present", function()
-    local body = { model = "DeepSeek-V3.1", messages = {} }
-    local config = { api_params = { sambanova_thinking = true } }
-    local result = SambaNovaHandler:customizeRequestBody(body, config)
-    TestRunner:assertNotNil(result.chat_template_kwargs, "should set chat_template_kwargs")
-    TestRunner:assertTrue(result.chat_template_kwargs.enable_thinking, "enable_thinking")
-end)
-
-TestRunner:test("omits chat_template_kwargs when config absent (model default)", function()
-    local body = { model = "DeepSeek-V3.1", messages = {} }
-    local config = { api_params = {} }
-    local result = SambaNovaHandler:customizeRequestBody(body, config)
-    TestRunner:assertNil(result.chat_template_kwargs, "should not set chat_template_kwargs (send nothing)")
-end)
-
-TestRunner:test("disables thinking when explicitly false", function()
-    local body = { model = "DeepSeek-V3.1", messages = {} }
-    local config = { api_params = { sambanova_thinking = false } }
-    local result = SambaNovaHandler:customizeRequestBody(body, config)
-    TestRunner:assertNotNil(result.chat_template_kwargs, "should set chat_template_kwargs")
-    TestRunner:assertFalse(result.chat_template_kwargs.enable_thinking, "enable_thinking false")
-end)
-
-TestRunner:test("no thinking for unsupported model", function()
-    local body = { model = "Meta-Llama-3.3-70B-Instruct", messages = {} }
-    local config = { api_params = { sambanova_thinking = true } }
-    local result = SambaNovaHandler:customizeRequestBody(body, config)
-    TestRunner:assertNil(result.chat_template_kwargs, "should not set chat_template_kwargs")
-end)
-
 TestRunner:suite("xAI reasoning injection")
 
 local XAIHandler = require("xai")
@@ -787,17 +753,15 @@ TestRunner:test("Fireworks extracts <think> tags", function()
     TestRunner:assertNotNil(reasoning, "should extract reasoning")
 end)
 
-TestRunner:test("SambaNova extracts <think> tags", function()
-    local response = {
-        choices = { {
-            message = {
-                content = "<think>R1 thinking.</think>Final output.",
-            },
-        } },
-    }
-    local ok, content, reasoning = ResponseParser:parseResponse(response, "sambanova")
-    TestRunner:assertTrue(ok, "should succeed")
-    TestRunner:assertNotNil(reasoning, "should extract reasoning")
+TestRunner:test("SambaNova's thinking: its own field, and <think> tags", function()
+    local key = require("koassistant.api.sambanova"):getResponseParserKey()
+    for _idx, message in ipairs({ { content = "<think>Some thinking.</think>Final output." },
+            { content = "Final output.", reasoning = "Some thinking." } }) do
+        local ok, content, reasoning = ResponseParser:parseResponse({ choices = { { message = message } } }, key)
+        TestRunner:assertTrue(ok, "should succeed")
+        TestRunner:assertEqual(content, "Final output.")
+        TestRunner:assertEqual(reasoning, "Some thinking.")
+    end
 end)
 
 TestRunner:test("Perplexity extracts <think> tags a direct model writes", function()
@@ -833,9 +797,6 @@ local capability_checks = {
     { "together", "meta-llama/Llama-4-Maverick", "reasoning", false },
     { "fireworks", "accounts/fireworks/models/deepseek-v4p1-flash", "reasoning", true },
     { "fireworks", "accounts/fireworks/models/llama-v3p3-70b", "reasoning", false },
-    { "sambanova", "DeepSeek-V3.1", "thinking", true },
-    { "sambanova", "DeepSeek-V3.2", "thinking", true },
-    { "sambanova", "Llama-4-Maverick", "thinking", false },
     { "xai", "grok-4.3", "reasoning", true },
     { "xai", "grok-4.20-0309-reasoning", "reasoning", false },   -- refuses reasoningEffort (2026-09-29)
     { "xai", "grok-4.20-0309-non-reasoning", "reasoning", false },

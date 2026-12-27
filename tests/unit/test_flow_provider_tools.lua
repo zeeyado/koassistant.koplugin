@@ -80,6 +80,7 @@ local function askedBy(req)
     if type(last.content) == "table" then return "picture" end
     if body.reasoning_effort == "no-such-level" then return "levels" end
     if body.reasoning_effort == "none" then return "off" end
+    if body.reasoning_effort then return "level" end
     return last.content:find("300 pages", 1, true) and "easy" or last.content:find("1/2026", 1, true) and "hard" or "ok"
 end
 
@@ -110,6 +111,7 @@ local chunk = table.concat({
     "local AskGPT = {}",
     cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
     cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testProvider"),
+    cut("providerSupportsTest"),
     cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
     cut("showFetchedModelsPicker"), cut("showRefusedSettings"), cut("showProviderTestReport"),
     cut("reasoningModels"), cut("reasoningCapableProviders"),
@@ -311,7 +313,7 @@ local MODEL = {
     stream = { 200, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n' },
     free = { 200, CALL }, made = { 200, CALL }, found = { 200, said("It answered with Solvane.") },
     levels = { 400, '{"error":{"message":"Invalid value: \'no-such-level\'. Supported values are: \'none\', \'low\', and \'high\'."}}' },
-    off = { 200, said("145", { completion_tokens = 3 }) },
+    level = { 200, said("ok") }, off = { 200, said("145", { completion_tokens = 3 }) },
     long = { 400, '{"error":{"message":"max_tokens: 10000000 > 4096, which is the maximum allowed number of output tokens"}}' },
     picture = { 200, said("MARET 4739") },
 }
@@ -346,7 +348,7 @@ TestRunner:test("Test provider: one request at a time, one message for each thin
             order[i] = serve(i, i == 1 and { limit_tokens = "8000" } or nil)
         end
         TestRunner:assertEqual(table.concat(order, " "),
-            "easy stream free made found levels off off long picture", "what was asked, in order")
+            "easy stream levels level level off off free made found long picture", "what was asked, in order")
         TestRunner:assertEqual(#messages, 6, "a message for each thing, not for each request")
         local shown = 0
         for _idx, w in ipairs(ui.shown) do
@@ -382,15 +384,15 @@ TestRunner:test("Test provider: the report in the reader's words", function()
         local p = plugin()
         p.showProviderTestReport = AskGPT.showProviderTestReport
         p:testProvider("custom_stub")
-        for i = 1, 10 do serve(i) end
+        for i = 1, 12 do serve(i) end
         TestRunner:assertEqual(topText(), table.concat({
             "Test results: Stub",
             "Model tested: stub-model",
             "",
             '✓ Answers: "145"',
             "✓ Streaming",
-            "✓ Text Search",
             "✓ Reasoning: can be turned off (low, high)",
+            "✓ Text Search",
             "✓ Longest answer: 4,096 tokens",
             "✓ Pictures",
             "",
@@ -477,7 +479,7 @@ TestRunner:test("Test provider: a request that cannot be sent is a line of the r
         end
         serve(1)
         TestRunner:assertEqual(#sent, 2, "the second sent nothing; the third is out")
-        TestRunner:assertEqual(askedBy(sent[2]), "free")
+        TestRunner:assertEqual(askedBy(sent[2]), "levels")
         TestRunner:assertTrue(topText():find("^Testing 3/6: ") ~= nil, topText())
         while #reports == 0 do serve(#sent) end
         local second = lineOf(reports[1], "Streaming")
@@ -485,6 +487,21 @@ TestRunner:test("Test provider: a request that cannot be sent is a line of the r
         TestRunner:assertTrue(second.detail:find("test error", 1, true) ~= nil and second.detail:find("no such socket", 1, true) ~= nil,
             second.detail)
     end)
+end)
+
+TestRunner:test("Test provider: the reader's own servers have it and every provider marked *", function()
+    local ConfigHelper = require("koassistant.core.config_helper")
+    local function has(id, url)
+        return AskGPT.providerSupportsTest({ getProviderDescriptor = function()
+            return { id = id, base_url = url or ConfigHelper.chatUrl(id, {}) }
+        end }, id)
+    end
+    TestRunner:assertEqual(has("custom_lab", "http://127.0.0.1:1/api"), true, "whatever its address")
+    for provider in pairs(require("koassistant.request.model_lists")._community) do
+        TestRunner:assertEqual(has(provider), true, provider)
+    end
+    TestRunner:assertEqual(has("deepseek"), true, "OpenAI's chat format")
+    TestRunner:assertEqual(has("anthropic"), false, "a format of its own, tried by us")
 end)
 
 TestRunner:test("Test provider: a model the plugin has tried keeps the plugin's settings", function()

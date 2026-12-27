@@ -286,11 +286,12 @@ local STATED_FIELDS = {
     { "retires", "string" }, { "pictures", "boolean" },
 }
 
--- The fields of a `tested` record: the same ones, found by trying, and two that
--- only a trial can tell.
+-- The fields of a `tested` record: the same ones, found by trying, and three
+-- that only a trial can tell.
 --   wire         how a request says to reason or not (api/openai_compatible.lua)
 --   token_field  the name the length of the answer has here, where it is not max_tokens
-local TESTED_FIELDS = { { "wire", "string" }, { "token_field", "string" } }
+--   tools_end_thinking  true: tools are taken only while it does not reason
+local TESTED_FIELDS = { { "wire", "string" }, { "token_field", "string" }, { "tools_end_thinking", "boolean" } }
 for _idx, field in ipairs(STATED_FIELDS) do TESTED_FIELDS[#TESTED_FIELDS + 1] = field end
 
 -- What is said about reasoning is one thing: levels or an "off" of one source

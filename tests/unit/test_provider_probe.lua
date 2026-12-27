@@ -203,12 +203,16 @@ TestRunner:test("what shows that a model reasoned, and what does not", function(
     TestRunner:assertTrue(says({ content = "145", reasoning = "300 x 0.4" }), "reasoning")
     TestRunner:assertTrue(says({ content = "145", reasoning_details = { { type = "reasoning.encrypted" } } }), "reasoning_details")
     TestRunner:assertTrue(says({ content = "<think>300 x 0.4</think>145" }), "think tags")
+    TestRunner:assertTrue(says({ content = { { type = "thinking", thinking = { { type = "text", text = "300 x 0.4" } } },
+        { type = "text", text = "145" } } }), "Mistral's answer in parts")
     TestRunner:assertTrue(says({ content = "145" }, { completion_tokens_details = { reasoning_tokens = 210 } }), "a count of it")
     TestRunner:assertTrue(says({ content = "145" }, { completion_tokens = 240 }), "an answer that cost far more than its words")
     TestRunner:assertTrue(says({}, { completion_tokens = 512 }), "all of the room gone and not a word")
     TestRunner:assertFalse(says({ content = "145" }), "a bare answer")
     TestRunner:assertFalse(says({ content = "145", reasoning_content = "\n\n", reasoning = "" }), "blank fields")
     TestRunner:assertFalse(says({ content = "145", reasoning_details = {} }), "an empty list")
+    TestRunner:assertFalse(says({ content = { { type = "text", text = string.rep("40 percent of 300 is 120. ", 6) } } },
+        { completion_tokens = 80 }), "an answer in parts, none of them a thought")
     TestRunner:assertFalse(says({ content = "<think>\n\n</think>\n145" }), "Qwen's empty tags with its thinking off")
     TestRunner:assertFalse(says({ content = "145" }, { completion_tokens_details = { reasoning_tokens = 1 } }),
         "Kimi counts one with its thinking off")
@@ -467,6 +471,103 @@ TestRunner:test("Ollama names its levels for every model, then says that this on
     TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, nil)
 end)
 
+TestRunner:test("a refusal that lists the levels of the server's format: the ends of it are tried, and what the model says then counts", function()
+    local FORMAT = "'none', 'minimal', 'low', 'medium', 'high', 'xhigh' or 'max'"
+    -- Groq's gpt-oss: always on; the format takes seven levels, this model three
+    local r, bodies = run({ thinks = function() return true end, refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then
+            return "'reasoning_effort' : value is not one of the allowed values ['none','default','minimal','low','medium','high','xhigh','max']"
+        end
+        return checksLevels(body, { low = true, medium = true, high = true }, "'low', 'medium', or 'high'")
+    end })
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high", "this model's own")
+    TestRunner:assertEqual(bodies[4].reasoning_effort, "max", "asked for at the top of the general list")
+    -- Mistral Small: quiet unless asked, "high" alone, and a refusal that writes its server's own names
+    r = run({ thinks = function(body) return body.reasoning_effort == "high" end, refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then return "reasoning_effort: Input should be " .. FORMAT end
+        if body.reasoning_effort and body.reasoning_effort ~= "high" and body.reasoning_effort ~= "none" then
+            return "reasoning_effort='" .. body.reasoning_effort .. "' is not supported for this model. Must be one of "
+                .. "(<ReasoningEffort.none: 'none'>, <ReasoningEffort.high: 'high'>)"
+        end
+        if body.chat_template_kwargs or body.enable_thinking ~= nil or body.thinking or body.reasoning then
+            return "thinking: Extra inputs are not permitted"
+        end
+    end })
+    TestRunner:assertEqual(lineOf(r, "Reasoning").detail, "only when asked (high)")
+    TestRunner:assertEqual(nextRequest(r, { force = "on" }).reasoning_effort, "high")
+    -- Ministral: the same format, and no reasoning at all
+    r = run({ refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then return "reasoning_effort: Input should be " .. FORMAT end
+        if body.reasoning_effort then return "reasoning_effort is not enabled for this model" end
+        if body.chat_template_kwargs or body.enable_thinking ~= nil or body.thinking or body.reasoning then
+            return "thinking: Extra inputs are not permitted"
+        end
+    end })
+    TestRunner:assertEqual(r.found.reasoning, false, "none")
+    -- one end that is not taken, without a list: the others stay
+    r = run({ thinks = function(body) return not off(body) end, refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then return "reasoning_effort: Input should be " .. FORMAT end
+        if body.reasoning_effort == "max" then return "reasoning_effort: 'max' is not a valid value" end
+    end })
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "minimal,low,medium,high,xhigh")
+end)
+
+TestRunner:test("the levels a provider's list states are the model's, whatever more its server takes", function()
+    -- DeepSeek: its list says low, high and max and nothing of "off"; its server knows eight names
+    ModelOverrides._setDerivedForTests({ custom_lab = { ["ds-flash"] = { fetched = 0, params = {},
+        stated = { reasoning = true, efforts = { "low", "high", "max" }, default_effort = "high" } } } })
+    local r = run({ thinks = function(body) return not off(body) end, refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then
+            return "Failed to deserialize the JSON body into the target type: reasoning_effort: unknown variant `no-such-level`, "
+                .. "expected one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `max` at line 1 column 35"
+        end
+    end }, { model = "ds-flash" })
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,high,max")
+    TestRunner:assertEqual(r.found.can_disable, true, "and off is tried although the list does not name it")
+    TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, "none")
+    ModelOverrides._setDerivedForTests(false)
+end)
+
+TestRunner:test("tools taken only while it does not reason: found out, and the app's lookups then go out so", function()
+    -- OpenAI's newer models at their chat address, in its own words
+    local is = { thinks = function(body) return not off(body) end, shows = "count", refuses = function(body)
+        if body.tools and not off(body) then
+            return "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions. To disable "
+                .. "reasoning in Chat, set 'reasoning_effort' to 'none'. For reasoning across tool turns, check whether "
+                .. "/v1/responses supports your model and settings."
+        end
+        return checksLevels(body, { none = true, low = true, high = true }, "'none', 'low', and 'high'")
+    end }
+    local r = run(is)
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.forced_tool, true)
+    TestRunner:assertEqual(r.found.tools_end_thinking, true)
+    TestRunner:assertEqual(lineOf(r, "Text Search").detail, "it looks things up without reasoning")
+    ModelOverrides.recordTested(r.provider, r.model, r.found)
+    TestRunner:assertEqual(ModelConstraints.canLookUpWhileAnswering(r.provider, r.model, false), false)
+    -- a server that refuses tools either way has none
+    is.refuses = function(body) if body.tools then return "tools are not supported" end end
+    r = run(is)
+    TestRunner:assertEqual(r.found.tools, false)
+    TestRunner:assertEqual(r.found.tools_end_thinking, nil)
+    -- and a model that reasons and looks things up is asked nothing twice
+    r = run({ thinks = function(body) return not off(body) end })
+    TestRunner:assertEqual(r.found.tools_end_thinking, false)
+end)
+
+TestRunner:test("an answer in the report is whole words, with a mark where it goes on", function()
+    local function shown(text)
+        local r = ProviderProbe.start{ handler = handlerOf("custom_lab"), base = baseOf("custom_lab", "m-words", LAB) }
+        r.next()
+        r.next({ code = 200, body = json.encode({ choices = { { message = { content = text } } } }) })
+        return r.results[1].detail
+    end
+    TestRunner:assertEqual(shown("145"), '"145"')
+    TestRunner:assertEqual(shown("40% of 300 pages is 300 * 0.4 = 120 pages, and 25 more is 145."),
+        '"40% of 300 pages is 300 * 0.4 = 120…"')
+    TestRunner:assertEqual(shown(string.rep("a", 60)), '"' .. string.rep("a", 40) .. '…"', "one long word is cut")
+end)
+
 TestRunner:test("a temperature refused and a length by another name: both are found out, and the test goes on", function()
     local r, bodies = run({ refuses = function(body)
         if body.max_tokens then
@@ -632,10 +733,41 @@ TestRunner:test("the reader's own profile is not tried again; a provider that ca
     local r = run({}, { model = "mine-1" })
     ModelOverrides._setUserForTests(false)
     TestRunner:assertEqual(#r.results, 5, "no line about reasoning")
-    r = run({}, { provider = "doubao", model = "some-new-model", base = {} })
+    r = run({}, { provider = "zai", model = "some-new-model", base = {} })
     for _idx, line in ipairs(r.results) do
-        TestRunner:assertTrue(line.label ~= "Text Search", "Doubao has no way to search yet")
+        TestRunner:assertTrue(line.label ~= "Text Search", "Z.AI has no way to search yet")
     end
+end)
+
+TestRunner:test("Bedrock, whose format is its own: whether it works and can search, and nothing is guessed from the rest", function()
+    -- (Converse: a sentence of its own for a refusal, blocks for an answer)
+    local asked = {}
+    local r = ProviderProbe.start{ handler = handlerOf("bedrock"), base = baseOf("bedrock", "lab.new-model-v1:0") }
+    local request = r.next()
+    while request do
+        local body = json.decode(request.payload)
+        asked[#asked + 1] = body
+        TestRunner:assertTrue(#asked < 12, "a run ends")
+        local last = body.messages[#body.messages].content[1]
+        local block = { text = last.toolResult and "It answered with Solvane." or "145" }
+        if body.toolConfig and not last.toolResult then
+            block = { toolUse = { toolUseId = "t1", name = "ping", input = { ping = "page" } } }
+        end
+        if body.inferenceConfig.temperature then
+            request = r.next({ code = 400, body = json.encode({ message = "`temperature` is deprecated for this model." }) })
+        else
+            request = r.next({ code = 200, body = json.encode({ stopReason = "end_turn",
+                output = { message = { role = "assistant", content = { block } } } }) })
+        end
+    end
+    TestRunner:assertEqual(#r.results, 2, "two lines")
+    TestRunner:assertEqual(lineOf(r, "Answers").ok, true, tostring(lineOf(r, "Answers").detail))
+    TestRunner:assertEqual(lineOf(r, "Text Search").ok, true, tostring(lineOf(r, "Text Search").detail))
+    TestRunner:assertEqual(#asked, 5, "requests")
+    TestRunner:assertEqual(r.found.temperature, false, "the temperature it refuses, where Converse has it")
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.pictures, nil, "OpenAI's picture block is no question to it")
+    TestRunner:assertEqual(r.found.reasoning, nil)
 end)
 
 TestRunner:test("a docs-based provider: its documented way first, a way of its own is the only one", function()

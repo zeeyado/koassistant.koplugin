@@ -269,6 +269,15 @@ do
         "vLLM context overflow computes room = limit - prompt - margin")
     TestRunner.assert(r and r.cap == nil, "context overflow carries NO cacheable cap")
 
+    -- Z.AI: a range in brackets behind words in Chinese; Together: "(35 input + ...)"
+    -- (both 2026-12-27, tests/lib/blind_probe.lua)
+    r = P("The max_tokens parameter is illegal.：限制数值范围[1,131072]")
+    TestRunner.assert(r and r.kind == "output_cap" and r.cap == 131072, "Z.AI's range")
+    r = P("This model's maximum context length is 1048576 tokens, but the request requires 1048611 tokens (35 input + "
+        .. "1048576 for the completion). Reduce the input length or max_tokens.")
+    TestRunner.assert(r and r.kind == "context" and r.limit == 1048576 and r.prompt == 35
+        and r.retry_at == 1048576 - 35 - 256, "Together's window and the question's own size")
+
     -- Context overflow with no room left: no retry (it cannot help)
     TestRunner.assert(P("This model's maximum context length is 8192 tokens. However, you requested 40000 tokens (7900 in the messages, 32100 in the completion).") == nil,
         "context overflow with < 1024 room -> nil (no pointless retry)")

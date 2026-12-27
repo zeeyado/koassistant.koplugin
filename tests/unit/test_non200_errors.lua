@@ -688,6 +688,19 @@ TestRunner:test("the shapes providers use, on the marker writer and both consume
     TestRunner:assertEqual(sentence('{"Message":"Invalid API Key format: Must start with pre-defined prefix"}'),
         "Invalid API Key format: Must start with pre-defined prefix", "Amazon Bedrock's")
     TestRunner:assertNil(BaseHandler.errorSentence({ choices = {} }), "no error")
+    -- a refused setting that only a field beside the sentence names is said with it, on
+    -- every transport; a field the app has no answer for is not, nor one already named
+    local apart = '{"error":{"message":"Invalid value: \'none\'.","param":"reasoning_effort","code":"invalid_value"}}'
+    TestRunner:assertEqual(sentence(apart), "reasoning_effort: Invalid value: 'none'.", "OpenAI's param")
+    TestRunner:assertEqual(StreamHandler.extractApiError(apart), "reasoning_effort: Invalid value: 'none'. (invalid_value)", "stream: param")
+    TestRunner:assertEqual(BaseHandler.formatNon200(400, apart), "HTTP 400: reasoning_effort: Invalid value: 'none'. (invalid_value)",
+        "marker: param")
+    TestRunner:assertEqual(sentence('{"detail":[{"loc":["body","temperature"],"msg":"Extra inputs are not permitted"}]}'),
+        "temperature: Extra inputs are not permitted", "FastAPI's loc")
+    TestRunner:assertEqual(sentence('{"error":{"message":"Invalid value.","param":"messages[0].content"}}'), "Invalid value.", "another field")
+    TestRunner:assertEqual(sentence('{"error":{"message":"Invalid value.","param":null}}'), "Invalid value.", "no field")
+    TestRunner:assertEqual(sentence('{"error":{"message":"\'temperature\' does not support 0.2.","param":"temperature"}}'),
+        "'temperature' does not support 0.2.", "already named")
     TestRunner:assertEqual(StreamHandler.extractApiError('{"error":"model not found"}'), "model not found", "stream: Ollama")
     TestRunner:assertEqual(StreamHandler.extractApiError('{"detail":"Not authenticated"}'), "Not authenticated", "stream: FastAPI")
     TestRunner:assertEqual(BaseHandler.formatNon200(404, '{"error":"model not found"}'), "HTTP 404: model not found", "marker: Ollama")

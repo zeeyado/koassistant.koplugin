@@ -888,6 +888,17 @@ TestRunner:check("price: the id itself on a gateway",
     select(2, ModelAudit.priceFor(cat, "perplexity", "openai/gpt-6.1-sol")) == 0.00001)
 TestRunner:check("price: a host's own spelling by its last segment (Fireworks 5p3)",
     select(1, ModelAudit.priceFor(cat, "fireworks", "accounts/fireworks/models/glm-5p3")) == 0.000001)
+TestRunner:check("price: a rolling name is its newest dated model, or the catalog's own rolling one", (function()
+    local rolling = {
+        ["mistralai/mistral-small-2501"] = { created = 100, pricing = { prompt = "0.000009", completion = "0.000009" } },
+        ["mistralai/mistral-small-2603"] = { created = 200, pricing = { prompt = "0.0000001", completion = "0.0000003" } },
+        ["mistralai/mistral-small-creative"] = { created = 300, pricing = { prompt = "0.000009", completion = "0.000009" } },
+        ["mistralai/ministral-8b-2512"] = { created = 100, pricing = { prompt = "0.000009", completion = "0.000009" } },
+        ["mistralai/ministral-8b-latest"] = { created = 50, pricing = { prompt = "0.0000002", completion = "0.0000002" } },
+    }
+    return select(1, ModelAudit.priceFor(rolling, "mistral", "mistral-small-latest")) == 0.0000001
+        and select(1, ModelAudit.priceFor(rolling, "mistral", "ministral-8b-latest")) == 0.0000002
+end)())
 TestRunner:check("price: variable pricing, or no match, is unpriced",
     ModelAudit.priceFor(cat, "perplexity", "perplexity/sonar") == nil
         and ModelAudit.priceFor(cat, "kimi", "kimi-k3") == nil)

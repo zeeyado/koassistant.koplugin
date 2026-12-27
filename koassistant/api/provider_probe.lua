@@ -59,10 +59,11 @@ local NO_SUCH_LEVEL = "no-such-level"
 -- More than any model writes: a refusal names the limit
 local TOO_LONG = 10000000
 
--- The room of an answer: a bare "ok"; one that may reason first; one that only
--- has to show whether it reasons (it may be cut); one that is told to reason (a
--- gateway may turn a level into 4,096 tokens of thinking and refuse less)
-local PLAIN_TOKENS, ANSWER_TOKENS, REASONING_TOKENS, TOLD_TOKENS = 16, 1024, 512, 6000
+-- The room of an answer: a bare "ok"; one that only has to show that its level
+-- is taken; one that may reason first; one that only has to show whether it
+-- reasons (it may be cut); one that is told to reason (a gateway may turn a level
+-- into 4,096 tokens of thinking and refuse less)
+local PLAIN_TOKENS, LEVEL_TOKENS, ANSWER_TOKENS, REASONING_TOKENS, TOLD_TOKENS = 16, 256, 1024, 512, 6000
 -- Seconds a request may stay silent: the first shows whether anybody is there,
 -- the others may think on a slow machine of the reader's own
 local FIRST_WAIT, LATER_WAIT = 60, 120
@@ -105,6 +106,13 @@ function ProviderProbe.reasoningEvidence(decoded)
         return "reasoning_details present"
     end
     local content = type(message.content) == "string" and message.content or ""
+    -- (Mistral's reasoning models answer in parts)
+    for _idx, part in ipairs(type(message.content) == "table" and message.content or {}) do
+        if type(part) == "table" then
+            if type(part.thinking) == "table" and #part.thinking > 0 then return "a thinking part in content" end
+            if type(part.text) == "string" then content = content .. part.text end
+        end
+    end
     local _from, to = content:find("<think>", 1, true)
     if to and content:sub(to + 1):gsub("</think>.*$", ""):find("%S") then
         return "<think> tags in content"
@@ -199,7 +207,10 @@ function ProviderProbe.request(handler, base, ask)
     local body = built.body
     local headers = {}
     for k, v in pairs(built.headers or {}) do headers[k] = v end
-    if ask.no_temperature then body.temperature = nil end
+    if ask.no_temperature then
+        body.temperature = nil
+        if body.inferenceConfig then body.inferenceConfig.temperature = nil end  -- (Bedrock's place for it)
+    end
     if ask.token_field and body.max_tokens then
         body[ask.token_field] = body.max_tokens
         body.max_tokens = nil
@@ -233,6 +244,13 @@ local function failure(answer)
     local detail = serverSays(answer.body)
     if detail then return T(_("HTTP %1 - %2"), answer.code, detail) end
     return "HTTP " .. answer.code
+end
+
+-- The start of an answer, for the report: whole words, and a mark where it goes on
+local function startOf(text)
+    local head = require("koassistant.request.scope_resolver").utf8Head(text, 40)
+    if #head == #text then return head end
+    return (head:match("^(.*%S)%s+%S*$") or head) .. "…"
 end
 
 local function grouped(n)
@@ -290,9 +308,10 @@ local function put(run, ask)
 end
 
 -- Whether an answer refuses the setting it was sent, and not the length that
--- went with it
+-- went with it (OpenAI: "because max_tokens or model output limit was reached")
 local function refusesSetting(answer)
     return answer.refused and not ModelConstraints.parseMaxTokensError(answer.err)
+        and not answer.err:lower():find("output limit", 1, true)
 end
 
 -- What a run says about reasoning, as the resolver would decide it: on (with a
@@ -330,7 +349,7 @@ STAGES.answers = { label = _("Answers"), run = function(run)
         run.found.token_field = run.token_field
         local detail
         if answer.kind == "text" then
-            detail = "\"" .. require("koassistant.request.scope_resolver").utf8Head(answer.text, 40) .. "\""
+            detail = "\"" .. startOf(answer.text) .. "\""
         elseif ProviderProbe.reasoningEvidence(answer.decoded) then
             detail = _("it reasons first, and this short test left no room for the answer")
         else
@@ -368,13 +387,24 @@ end }
 -- and uses what the tool found
 STAGES.search = { label = _("Text Search"), run = function(run)
     local messages = { { role = "user", content = USE_PING } }
-    local free = put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = "AUTO" })
+    local reasoning  -- what these requests say about it: not a word, or off
+    local function offer(mode)
+        return put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = mode, reasoning = reasoning })
+    end
+    local free = offer("AUTO")
+    if free.refused and run.reasoning_off then
+        -- OpenAI's newer models take tools at their chat address only while they
+        -- do not reason; the app then looks things up before the answer
+        reasoning = run.reasoning_off
+        local quiet = offer("AUTO")
+        if quiet.ok then free = quiet else reasoning = nil end
+    end
     if not free.ok then
         if not free.refused then return sayUntold(run, free) end
         run.found.tools = false
         return say(run, false, failure(free))
     end
-    local made = put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = "ANY" })
+    local made = offer("ANY")
     if made.ok or made.refused then run.found.forced_tool = made.kind == "calls" end
     local turn = free.turn or made.turn
     if not turn then
@@ -386,7 +416,7 @@ STAGES.search = { label = _("Text Search"), run = function(run)
         executed[#executed + 1] = { call = call, result = { ok = true, word = FOUND } }
     end
     require("koassistant.api.tool_wire").appendToolTurn(run.provider, messages, turn.raw_assistant_turn, executed)
-    local answer = put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = "AUTO" })
+    local answer = offer("AUTO")
     if not answer.ok then
         if not answer.refused then return sayUntold(run, answer) end
         run.found.tools = false
@@ -397,23 +427,70 @@ STAGES.search = { label = _("Text Search"), run = function(run)
         return say(run, false, _("it asks for a tool, but does not use what the tool found"))
     end
     run.found.tools = true
-    say(run, true)
+    run.found.tools_end_thinking = reasoning ~= nil
+    say(run, true, reasoning and _("it looks things up without reasoning") or nil)
 end }
 
--- The levels of reasoning, as a refusal of one that does not exist names them.
+local function isOneOf(list, wanted)
+    for _idx, name in ipairs(list) do
+        if name == wanted then return true end
+    end
+    return false
+end
+
+-- The levels a server names, without the ones the provider's list does not state
+-- for this very model where it states any: a server may take more names than the
+-- model has levels (DeepSeek), or know them for its other models
+local function thisModels(named, stated)
+    local both = {}
+    for _idx, level in ipairs(stated and named or {}) do
+        if isOneOf(stated, level) then both[#both + 1] = level end
+    end
+    return #both > 0 and both or named
+end
+
+-- The levels of reasoning, as the server's refusals name them. A level that does
+-- not exist is refused with a list; it may be every level the server's format has
+-- (Groq, Mistral), so the highest and the lowest of it are asked for too, and a
+-- list that comes back then is this model's own.
+-- @param stated table|nil  the levels the provider's list states for the model
 -- @return table|nil levels, string|nil how ("open": it takes levels without
 --   naming them, "none": it takes no such setting, nil: it could not be told)
-local function levelsOf(run, way)
-    local odd = put(run, { reasoning = told(true, way, NO_SUCH_LEVEL, true) })
-    if not odd.refused then return nil, nil end
-    local levels = ModelConstraints.levelsIn(odd.err)
-    if levels then return levels, nil end
-    local refusal = ModelConstraints.parseSettingRefusal(odd.err,
-        { provider = run.provider, model = run.model, reasoning = "on", effort = NO_SUCH_LEVEL })
-    if refusal and refusal.setting == "reasoning_param" then return nil, "none" end
-    local high = put(run, { max_tokens = TOLD_TOKENS, reasoning = told(true, way, "high", true) })
-    if high.ok then return nil, "open" end
-    return nil, refusesSetting(high) and "none" or nil
+local function levelsOf(run, way, stated)
+    -- "taken", "none" (no such setting), "refused" and the levels it names
+    -- instead, or nil where the answer does not tell
+    local function try(level, room)
+        local answer = put(run, { max_tokens = room, reasoning = told(true, way, level, true) })
+        if answer.ok then return "taken" end
+        if not refusesSetting(answer) then return nil end
+        local refusal = ModelConstraints.parseSettingRefusal(answer.err,
+            { provider = run.provider, model = run.model, reasoning = "on", effort = level })
+        if refusal and refusal.setting == "reasoning_param" then return "none" end
+        local named = ModelConstraints.levelsIn(answer.err)
+        return "refused", named and not isOneOf(named, level) and thisModels(named, stated) or nil
+    end
+    local said, levels = try(NO_SUCH_LEVEL)
+    if said ~= "refused" then return nil, said == "none" and "none" or nil end
+    if not levels then
+        said, levels = try("high", TOLD_TOKENS)
+        if said == "taken" then return nil, "open" end
+        return levels, not levels and said and "none" or nil
+    end
+    local tries, asked = 0, nil
+    for _idx, highest in ipairs({ true, false }) do
+        while #levels > 0 and tries < 4 do
+            local place = highest and #levels or 1
+            if levels[place] == asked then break end
+            asked, tries = levels[place], tries + 1
+            local answer, own = try(asked, LEVEL_TOKENS)
+            if answer == "none" then return nil, "none" end
+            if own then return own end
+            if answer ~= "refused" then break end
+            table.remove(levels, place)
+        end
+    end
+    if #levels == 0 then return nil, "none" end
+    return levels
 end
 
 -- Reasoning: whether the model does it by itself, how it is told to stop or to
@@ -429,7 +506,9 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     end
     -- (false = the provider has a way of its own, which its handler sends)
     local ways = ModelConstraints.reasoningWays(run.provider) or { false }
-    local levels, how = levelsOf(run, ways[1] and "effort")
+    local stated = (ModelOverrides.stated(run.provider, run.model) or {}).efforts
+    local levels, how = levelsOf(run, ways[1] and "effort", stated)
+    if how ~= "none" then levels = levels or stated end
     local works, untold, taken
     for _idx, way in ipairs(ways) do
         if not (way == "effort" and how == "none") then
@@ -474,9 +553,8 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
         found.can_disable = false
     end
     found.wire = works and works.way or ways[1] and how ~= "none" and "effort" or nil
-    local stated = ModelOverrides.stated(run.provider, run.model)
-    found.efforts = levels or how ~= "none" and stated and stated.efforts or nil
-    if how == "open" and not found.efforts then found.open_efforts = true end
+    found.efforts = levels
+    if how == "open" and not levels then found.open_efforts = true end
 
     local detail = not by_itself and _("only when asked")
         or works and _("can be turned off")
@@ -537,15 +615,20 @@ function ProviderProbe.start(opts)
     local provider, model = opts.base.provider, opts.base.model
     local run = { handler = opts.handler, base = opts.base, provider = provider, model = model,
         results = {}, found = {}, tried = ModelConstraints.isProbed(provider, model) }
-    run.stages = { STAGES.answers, STAGES.streaming }
+    local untried = require("koassistant.request.model_lists").isUntried(provider)
+    -- What is asked about a model is asked in OpenAI's chat format, which every server
+    -- a person adds and every docs-based provider speaks but Bedrock (whose answers come
+    -- whole, and whose handler has no word for reasoning): there, only whether it works
+    local chat = not untried or type(opts.handler.customizeRequestBody) == "function"
+    run.stages = { STAGES.answers }
+    if chat then table.insert(run.stages, STAGES.streaming) end
+    -- (how a provider we have tried is told to reason is known, and so is what
+    -- the reader's own file says; before Text Search, which may need it off)
+    if chat and untried and not run.tried and not ModelOverrides.findProfile(provider, model) then
+        table.insert(run.stages, STAGES.reasoning)
+    end
     if require("koassistant.api.tool_wire").hasAdapter(provider) then table.insert(run.stages, STAGES.search) end
-    if not run.tried then
-        -- (how a provider we have tried is told to reason is known, and so is
-        -- what the reader's own file says)
-        if require("koassistant.request.model_lists").isUntried(provider)
-                and not ModelOverrides.findProfile(provider, model) then
-            table.insert(run.stages, STAGES.reasoning)
-        end
+    if chat and not run.tried then
         table.insert(run.stages, STAGES.longest)
         table.insert(run.stages, STAGES.pictures)
     end

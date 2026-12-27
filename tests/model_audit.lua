@@ -67,6 +67,17 @@
 --                                                      # cost, $1 unless said; nothing is sent
 --                                                      # when it could cost more. --out <folder>
 --                                                      # keeps every answer)
+--   lua tests/model_audit.lua --blind [--models p/m,p/m] [--send [--keep]]
+--                                                      # the app's own Test provider on models we
+--                                                      # know, all we know of them hidden (each
+--                                                      # added as a server of the reader's own),
+--                                                      # and what it found against our tables:
+--                                                      # one cheap model of each kind unless
+--                                                      # named; without --send the price alone
+--                                                      # (--budget and --out as above). --keep
+--                                                      # keeps the answers for the unit tests
+--                                                      # (tests/fixtures/blind_answers); run it
+--                                                      # so after a change to what the test asks
 --   Every mode that sends requests ends with SPEND: the tokens each reply reported,
 --   per provider, and an estimate at OpenRouter's list prices (its public catalog,
 --   free). Discovery also lists where a NEW direct id is served but not curated
@@ -125,6 +136,7 @@ local Defaults = require("koassistant.api.defaults")
 local ProviderProbe = require("koassistant.api.provider_probe")
 local TestConfig = require("test_config")
 local VisionProbe = require("vision_probe")
+local BlindProbe = require("blind_probe")
 
 local ModelAudit = {}
 
@@ -853,7 +865,8 @@ end
 -- Pure: OpenRouter's per-token list prices (input, output) for provider/model,
 -- or nil: the id itself (OpenRouter, and gateways that spell ids its way), the
 -- vendor/model spelling (OPENROUTER_PREFIX), then the id's last segment against
--- the catalog's (hosts with their own spellings). Variable prices (-1) are nil.
+-- the catalog's (hosts with their own spellings), then what a rolling name
+-- stands for. Variable prices (-1) are nil.
 function ModelAudit.priceFor(or_models, provider, model)
     if type(or_models) ~= "table" or type(model) ~= "string" then return nil end
     local meta = or_models[model]
@@ -868,6 +881,19 @@ function ModelAudit.priceFor(or_models, provider, model)
         end
         table.sort(ids)
         meta = ids[1] and or_models[ids[1]]
+    end
+    if not meta then
+        -- a rolling name (Mistral's "mistral-small-latest", DeepSeek's own
+        -- "deepseek-flash"): the catalog's rolling id, else its newest dated one
+        local name = tailKey(model):gsub("%-latest$", "")
+        local newest = -1
+        for id, entry in pairs(or_models) do
+            local tail = not id:find(":", 1, true) and tailKey(id) or ""
+            local created = tail == name .. "-latest" and math.huge
+                or tail:sub(1, #name) == name and tail:sub(#name + 1):match("^%-%d%d%d%d$")
+                    and (ModelAudit.modelTimestamp(entry) or 0)
+            if created and created > newest then newest, meta = created, entry end
+        end
     end
     local p = type(meta) == "table" and type(meta.pricing) == "table" and meta.pricing
     local pin, pout = p and tonumber(p.prompt), p and tonumber(p.completion)
@@ -1059,8 +1085,9 @@ local TALLY = {}
 local function httpPostJsonOnce(url, headers, body_tbl)
     local https = require("ssl.https")
     local ltn12 = require("ltn12")
-    -- (a picture's data takes its marker's place, as in the app's own senders)
-    local payload = Pictures.fill(json.encode(body_tbl))
+    -- (a picture's data takes its marker's place, as in the app's own senders;
+    -- Test provider's requests come as text)
+    local payload = type(body_tbl) == "string" and body_tbl or Pictures.fill(json.encode(body_tbl))
     local chunks = {}
     local hdrs = { ["Content-Type"] = "application/json",
                    ["Content-Length"] = tostring(#payload) }
@@ -1080,7 +1107,8 @@ local function httpPostJsonOnce(url, headers, body_tbl)
     if RUN.provider then
         local tin, tout = ModelAudit.usageOf(decoded, text)
         local searched = RUN.provider == "perplexity" and (ModelAudit.agentSearchFacts(decoded))
-        ModelAudit.tallyAdd(TALLY, RUN.provider, body_tbl.model or RUN.model, tin, tout, searched)
+        ModelAudit.tallyAdd(TALLY, RUN.provider, type(body_tbl) == "table" and body_tbl.model or RUN.model,
+            tin, tout, searched)
     end
     return tonumber(code) or code, decoded, text, rheaders
 end
@@ -5256,7 +5284,7 @@ local function visionPages(provider, model, key, folder, cases)
 end
 
 -- A worker's last line: its rows and its spend, for the run that started it
-local WORKER_LINE = "@@VISION "
+local WORKER_LINE = "@@ROWS "
 
 -- Runs one command line per worker, all at once, and prints what each says in
 -- turn. Returns every row; their spend is added to this run's.
@@ -5406,7 +5434,8 @@ end
 --- answer that was paid for is not lost because its folder is not there.
 --- @return file|nil handle, string path
 function ModelAudit.answersFile(out, kind)
-    local path = (out or os.getenv("TMPDIR") or "/tmp"):gsub("/$", "") .. "/koassistant_vision_" .. kind .. ".json"
+    local path = (out or os.getenv("TMPDIR") or "/tmp"):gsub("/$", "") .. "/koassistant_"
+        .. (kind == "blind" and "" or "vision_") .. kind .. ".json"
     return (io.open(path, "w")), path
 end
 
@@ -5519,6 +5548,211 @@ end
 -- (the two runs of one worker, for tests/unit/test_vision_probe.lua)
 ModelAudit._visionWords, ModelAudit._visionPages = visionWords, visionPages
 
+--------------------------------------------------------------------------------
+-- The app's own test, on models we know (--blind, B892, 2026-12-27)
+--------------------------------------------------------------------------------
+-- How close Test provider comes to what we found out by hand: a model we have
+-- tried is added as a server of the reader's own, its list is read and the test
+-- run as the app does both, and what the plugin would then do with it is held
+-- against what it does with the model under its own name. Then what the test does
+-- not show: each level the menu would offer, and the app's own lookups.
+-- One worker per model, never above the budget. tests/lib/blind_probe.lua
+
+local BLIND_COLOR = { same = "green", new = "cyan", open = "yellow", less = "red", more = "cyan", other = "red" }
+local BLIND_WORD = { same = "same", new = "we have no word on it", open = "not found out", less = "LESS than ours",
+    more = "more than ours", other = "OTHER" }
+-- Where the answers are kept that the unit tests run the test against
+local BLIND_KEPT = "tests/fixtures/blind_answers/"
+
+-- Sends one of Test provider's requests: its answer as the app's fetch hands it.
+local function blindSend(request, records, name)
+    if request.pause then sleepSeconds(request.pause) end
+    require("ssl.https").TIMEOUT = request.timeout or 60
+    local code, _decoded, raw = httpPostJsonOnce(request.url,
+        require("koassistant.api.base").withUserAgent(request.headers), request.payload)
+    records[#records + 1] = { name = name, payload = request.payload, code = tonumber(code) or 0, body = raw }
+    return { code = tonumber(code), body = raw }
+end
+
+local function blindModel(provider, model, key)
+    local row = { provider = provider, model = model, records = {} }
+    banner(provider .. "/" .. model .. ", as if we had never seen it")
+    local subject, why = BlindProbe.open(provider, model, key)
+    if not subject then
+        row.err = why
+        printf("  %s%s%s", C.yellow, why, C.off)
+        return row
+    end
+    RUN.provider, RUN.model = provider, model
+    -- What its list states (the address of the one model first, as the app asks)
+    local facts
+    for _i, url in ipairs({ subject.list.one or subject.list.url, subject.list.url }) do
+        local text = httpGetOnce(url, subject.list.headers)
+        facts, row.entry = BlindProbe.stated(subject, text)
+        if facts then break end
+    end
+    ModelOverrides.recordStated(subject.id, { [model] = facts or {} })
+    local said = {}
+    for name, value in pairs(facts or {}) do
+        said[#said + 1] = name .. " " .. (type(value) == "table" and table.concat(value, "/") or tostring(value))
+    end
+    table.sort(said)
+    printf("  its list: %s", #said > 0 and table.concat(said, ", ") or "nothing but the name")
+
+    local run = ProviderProbe.start{ handler = subject.handler, base = subject.base }
+    local request, asked = run.next(), 0
+    while request do
+        asked = asked + 1
+        request = run.next(blindSend(request, row.records, request.label))
+    end
+    ModelOverrides.recordTested(subject.id, model, run.found)
+    row.results, row.asked, row.answered = run.results, asked, run.answered
+    for _i, r in ipairs(run.results) do
+        printf("  %s %s", r.ok == true and "✓" or r.ok == nil and "-" or "✗",
+            r.detail and r.label .. ": " .. ModelAudit.redact(r.detail, 300) or r.label)
+    end
+    if not run.answered then return row end
+
+    row.compared = BlindProbe.compare(BlindProbe.knows(provider, model), BlindProbe.knows(subject.id, model))
+    printf("  %s%-24s %-34s %-34s%s", C.bold, "what the app would do", "under its own name", "found out", C.off)
+    for _i, r in ipairs(row.compared) do
+        printf("    %-22s %-34s %-34s %s%s%s", r.label, r.ours, r.found, C[BLIND_COLOR[r.verdict]],
+            BLIND_WORD[r.verdict], C.off)
+    end
+
+    local ours = { handler = require("koassistant.api." .. provider), base = require("koassistant.core.config_helper")
+        :mergeWithDefaults({ provider = provider, model = model, api_key = key, features = {} }) }
+    row.wires = BlindProbe.wires(ours, subject)
+    local alike = 0
+    for _i, w in ipairs(row.wires) do if w.same then alike = alike + 1 end end
+    printf("  %d of the %d requests a reader's settings make are the tested provider's own%s", alike, #row.wires,
+        alike < #row.wires and not verbose and " (--verbose: the others)" or "")
+    for _i, w in ipairs(verbose and row.wires or {}) do
+        if not w.same then printf("    %-26s %s   %s(ours: %s)%s", w.wish, w.found, C.dim, w.ours or "no such request", C.off) end
+    end
+
+    row.proof = {}
+    for _i, asks in ipairs(BlindProbe.proof(subject, realToolSpecs())) do
+        local reply = blindSend(asks, row.records, asks.name)
+        local out = { name = asks.name, code = reply.code }
+        if reply.code == 200 then
+            out.kind = (ProviderProbe.answer(subject.handler, reply.body, false, subject.id))
+            out.ok = out.kind ~= "unreadable" and (not asks.wants or out.kind == asks.wants)
+            if out.kind == "empty" then out.kind = "taken; its thinking left no room for the answer" end
+        else
+            out.err = ModelAudit.redact(ModelAudit.errText(nil, reply.body), 300)
+        end
+        row.proof[#row.proof + 1] = out
+        printf("  %s%s%s %s: %s", out.ok and C.green or C.red, out.ok and "✓" or "✗", C.off, out.name,
+            out.err and "HTTP " .. tostring(out.code) .. ": " .. out.err or out.kind)
+    end
+    return row
+end
+
+-- The table under a run: a line for each fact, a column for each model.
+local function blindSummary(rows)
+    banner("WHAT THE TEST FOUND, against our own tables")
+    local counts, by_field, order = {}, {}, {}
+    for i, row in ipairs(rows) do
+        printf("  %2d  %s/%s%s", i, row.provider, row.model,
+            row.compared and "" or C.red .. "   it did not answer" .. C.off)
+        for _j, r in ipairs(row.compared or {}) do
+            counts[r.verdict] = (counts[r.verdict] or 0) + 1
+            if not by_field[r.label] then
+                by_field[r.label] = {}
+                order[#order + 1] = r.label
+            end
+            by_field[r.label][i] = r.verdict
+        end
+    end
+    local MARK = { same = "=", new = "+", open = "?", less = "L", more = ">", other = "X" }
+    for _i, label in ipairs(order) do
+        local cells = {}
+        for i = 1, #rows do
+            local verdict = by_field[label][i]
+            cells[#cells + 1] = verdict and C[BLIND_COLOR[verdict]] .. string.format("%3s", MARK[verdict]) .. C.off or "  ."
+        end
+        printf("  %-24s%s", label, table.concat(cells))
+    end
+    printf("  %s= same   + or > the test knows more than we do   ? not found out   L a reader would lose it   X a contradiction%s",
+        C.dim, C.off)
+    local refused = 0
+    for _i, row in ipairs(rows) do
+        for _j, p in ipairs(row.proof or {}) do if not p.ok then refused = refused + 1 end end
+    end
+    local wrong = (counts.less or 0) + (counts.other or 0)
+    printf("\n  %s%d same, %d lost or contradicted, %d of the app's next requests refused%s; %d not found out, %d it knows beyond us",
+        wrong + refused > 0 and C.red or C.green, counts.same or 0, wrong, refused, C.off,
+        counts.open or 0, (counts.more or 0) + (counts.new or 0))
+    return wrong + refused
+end
+
+-- opts: send, worker, models (list of { provider, model }), budget, out, keep
+local function runBlind(apikeys, opts)
+    -- (what is found out stays in this process: no settings folder)
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-model-audit" end }
+    if opts.worker then
+        local rows = {}
+        for _i, m in ipairs(opts.models) do
+            rows[#rows + 1] = blindModel(m.provider, m.model, keyFor(apikeys, m.provider))
+        end
+        print(WORKER_LINE .. json.encode({ rows = rows, tally = TALLY }))
+        TALLY = {}
+        return 0
+    end
+    local models, jobs = {}, {}
+    for _i, m in ipairs(#opts.models > 0 and opts.models or BlindProbe.MODELS) do
+        if not TestConfig.isValidApiKey(keyFor(apikeys, m.provider)) then
+            printf("  %sno API key for %s%s", C.yellow, m.provider, C.off)
+        elseif not BlindProbe.door(m.provider) then
+            printf("  %s%s has no address that speaks OpenAI's chat format%s", C.yellow, m.provider, C.off)
+        else
+            models[#models + 1] = m
+            for _j, job in ipairs(BlindProbe.jobs(m.provider, m.model, BlindProbe.knows(m.provider, m.model).by_itself)) do
+                jobs[#jobs + 1] = job
+            end
+        end
+    end
+    local price = ModelAudit.visionPrice(jobs, ModelAudit.orCatalog())
+    printPrice(price, #models .. " models, as if we had never seen them")
+    if not opts.send then
+        printf("  %snothing was sent to a model. --send runs it.%s", C.dim, C.off)
+        return 0
+    end
+    if price.most > opts.budget then
+        printf("  %snot sent: it could cost %s, over the budget of %s (--budget <dollars>)%s", C.red,
+            money(price.most), money(opts.budget), C.off)
+        return 1
+    end
+    local file, path = ModelAudit.answersFile(opts.out, "blind")
+    if not file then
+        printf("  %snot sent: %s cannot be written (--out names a folder that is there)%s", C.red, path, C.off)
+        return 1
+    end
+    local commands = {}
+    for _i, m in ipairs(models) do
+        commands[#commands + 1] = (arg[-1] or "lua") .. " " .. shellQuote(arg[0]) .. " --blind --send --worker --models "
+            .. shellQuote(m.provider .. "/" .. m.model)
+    end
+    local rows = gatherWorkers(commands)
+    file:write(json.encode(rows))
+    file:close()
+    local wrong = blindSummary(rows)
+    printf("\n  every answer: %s", path)
+    for _i, row in ipairs(opts.keep and rows or {}) do
+        if row.answered then
+            local name = BLIND_KEPT .. row.provider .. "_" .. row.model:gsub("^.*/", "") .. ".json"
+            local kept = io.open(name, "w")
+            if kept then
+                kept:write(BlindProbe.keep(row, os.date("%Y-%m-%d"), function(text) return ModelAudit.redact(text, 400) end))
+                kept:close()
+            end
+            printf("  %s %s", kept and "kept:" or C.red .. "could not be written:" .. C.off, name)
+        end
+    end
+    return (wrong > 0 or #rows < #models) and 1 or 0
+end
+
 -- The SPEND block that ends every run that sent requests.
 local function printSpend()
     if next(TALLY) == nil then return end
@@ -5562,7 +5796,8 @@ local function main()
                   "[--image-probe <provider> <model> [--shape fit|portrait|landscape|square|auto] " ..
                   "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model] [--cases <id or start of ids>,...]] " ..
                   "[--vision [providers] [--models p/m,...] [--pages <folder>] [--send [--budget <dollars>]] " ..
-                  "[--out <folder>]] [--verbose]")
+                  "[--out <folder>]] [--blind [--models p/m,...] [--send [--budget <dollars>] [--keep]] [--out <folder>]] " ..
+                  "[--verbose]")
             os.exit(0)
         elseif a == "--verbose" or a == "-v" then
             verbose = true
@@ -5590,9 +5825,9 @@ local function main()
             mode = "image-writer"
         elseif a == "--fast-model" then
             writer_fast = true
-        elseif a == "--vision" then
-            mode = "vision"
-        elseif a == "--send" or a == "--worker" then
+        elseif a == "--vision" or a == "--blind" then
+            mode = a:sub(3)
+        elseif a == "--send" or a == "--worker" or a == "--keep" then
             vision[a:sub(3)] = true
         elseif a == "--pages" or a == "--out" or a == "--budget" or a == "--models" then
             local value = arg[i + 1]
@@ -5680,6 +5915,10 @@ local function main()
         end
         vision.verbose = verbose
         finish(runVision(providers, apikeys, vision))
+    end
+
+    if mode == "blind" then
+        finish(runBlind(apikeys, vision))
     end
 
     if mode == "image-probe" then

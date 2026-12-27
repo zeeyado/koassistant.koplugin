@@ -416,7 +416,7 @@ TestRunner:test("what a test found comes back from its file, every field, beside
             reasoning = true, can_disable = true, default_on = false, wire = "chat_template",
             efforts = { "low", "high" }, open_efforts = true, tools = true, forced_tool = false,
             temperature = false, token_field = "max_completion_tokens", max_output = 8192, context = 32768,
-            pictures = false,
+            pictures = false, tools_end_thinking = true,
         }
         ModelOverrides.recordStated("custom_lab", { m1 = { tools = false, context = 4096 } })
         TestRunner:assertTrue(ModelOverrides.recordTested("custom_lab", "m1", found), "kept and written")

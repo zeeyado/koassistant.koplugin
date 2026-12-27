@@ -2546,13 +2546,13 @@ function AskGPT:providerSupportsFetch(provider_id)
   return d ~= nil and type(d.base_url) == "string" and d.base_url ~= ""
 end
 
--- The micro probe battery speaks the OpenAI chat wire; customs speak it by
--- construction, built-ins qualify by base_url shape (anthropic/gemini/ollama/
--- cohere are excluded — their curated coverage comes from the local pipeline).
+-- The reader's own servers and every provider marked * have the test (Bedrock's
+-- format is its own: it is asked less there, provider_probe.lua); of the ones we
+-- have tried, those with OpenAI's chat format.
 function AskGPT:providerSupportsTest(provider_id)
   local d = self:getProviderDescriptor(provider_id)
   if not d then return false end
-  if d.is_custom then return true end
+  if require("koassistant.request.model_lists").isUntried(provider_id) then return true end
   return type(d.base_url) == "string" and d.base_url:find("/chat/completions$") ~= nil
 end
 
@@ -2906,8 +2906,8 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change,
   UIManager:show(self._fetched_models_dialog)
 end
 
--- Test provider (any provider whose wire is OpenAI chat-shaped; see
--- providerSupportsTest): about a dozen small requests, one after the other.
+-- Test provider (providerSupportsTest says who has it): about a dozen small
+-- requests, one after the other.
 -- What is asked and what the answers mean is koassistant/api/provider_probe.lua's;
 -- this sends them, shows what is being tried, keeps what was found for a model
 -- the plugin has not tried (ModelOverrides.recordTested: requests to it are set

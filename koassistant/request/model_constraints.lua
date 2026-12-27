@@ -578,10 +578,6 @@ ModelConstraints.capabilities = {
             "deepseek/deepseek-v4.1-flash-1214", "openai/gpt-6.1-terra",
         },
     },
-    sambanova = {
-        -- Models with thinking toggle (chat_template_kwargs.enable_thinking)
-        thinking = { "DeepSeek-V3.1", "DeepSeek-V3.2" },
-    },
     qwen = {
         -- B368 (batteries 2026-10-14, DashScope international): the 3.8, 3.7 and 3.5
         -- models reason by default and turn off with enable_thinking=false, which
@@ -1615,12 +1611,6 @@ ModelConstraints.reasoning_profiles = {
         -- (No bare "glm" family fallback — pre-4.5 ids like glm-4-plus don't think;
         -- "glm-5" above already covers 5.x minors.)
     },
-    sambanova = {
-        { match = "DeepSeek-V3.1", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
-          stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
-        { match = "DeepSeek-V3.2", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
-          stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
-    },
     kimi = {
         -- kimi-k2.6 international (probed 2026-08-15): thinks by DEFAULT
         -- (311 reasoning tokens bare), disable works via thinking
@@ -2188,6 +2178,22 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high" }, default_option = "high", off_option = "none", wire = "effort",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
     },
+    sambanova = {
+        -- From its pages on models, on function calling and on text generation (read
+        -- 2026-12-27): GLM-5.3 takes low, high and max, max by default; Gemma is quiet
+        -- until its switch is on (`stated`: so off is said by sending nothing).
+        -- MiniMax-M3.1-Flash as at MiniMax.
+        { match = "gpt-oss-120b", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "medium", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "high" } } },
+        { match = "GLM-5.3", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "high", "max" }, default_option = "max", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        { match = "gemma-4-31B-it", axis = "binary", default_state = "off", can_disable = true, can_enable = true,
+          wire = "enable_thinking", stated = true,
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
+        { match = "MiniMax-M3.1-Flash", axis = "none", default_state = "on", can_disable = false, can_enable = false },
+    },
     minimax = {
         { match = "MiniMax-M4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "max", wire = "effort",
@@ -2487,14 +2493,17 @@ local TOOLS_END_THINKING = { kimi = true, qwen = true }
 
 --- Whether a model can look things up in the open text while it works on its answer, as
 --- its request is built (B1073). Not where declaring our tools would cost the answer its
---- thinking, nor, with the web search on, where a request cannot hold the provider's own
---- search beside them: Claude's can, and OpenAI's and xAI's through their Responses address.
+--- thinking (so Test provider may have found it too: tools_end_thinking), nor, with the
+--- web search on, where a request cannot hold the provider's own search beside them:
+--- Claude's can, and OpenAI's and xAI's through their Responses address.
 --- @param provider string|nil
 --- @param model string|nil the id the request is sent with (dispatchModel)
 --- @param web boolean whether the request searches the web
 --- @return boolean
 function ModelConstraints.canLookUpWhileAnswering(provider, model, web)
     if TOOLS_END_THINKING[provider] then return false end
+    local known = ModelConstraints.statedFacts(provider, model)
+    if known and known.tools_end_thinking then return false end
     return not web or provider == "anthropic"
         or ModelConstraints.supportsCapability(provider, model, "responses_web_search")
 end
@@ -3126,7 +3135,9 @@ function ModelConstraints.parseMaxTokensError(err_text)
             or err_text:match("(%d+)%s+tokens? in the messages")
             or err_text:match("(%d+)%s+of text input")
             or err_text:match("(%d+)%s+in %a+ prompt")  -- "in the prompt", "in your prompt"
-            or err_text:match("(%d+)%s+input tokens"))
+            or err_text:match("(%d+)%s+input tokens")
+            -- Together: "requires 10000035 tokens (35 input + 10000000 for the completion)"
+            or err_text:match("(%d+)%s+input%s*%+"))
         if limit and prompt and limit > prompt then
             local room = limit - prompt - 256  -- margin for chat template overhead
             if room >= 1024 then
@@ -3148,9 +3159,10 @@ function ModelConstraints.parseMaxTokensError(err_text)
         or err_text:match("maximum allowed number of output tokens[^%d]*(%d+)")
         or err_text:match("[Mm]ax output tokens[^%d]-is[^%d]*(%d+)")
         or err_text:match("max_new_tokens[^%d]-must be[^%d]-at most[^%d]*(%d+)")       -- TGI-family
-        -- DeepSeek "the valid range of max_tokens is [1, 393216]", Qwen's hosts "Range of
-        -- max_tokens should be [1, 8192]"
-        or err_text:match("[Rr]ange of max_tokens[^%d%[]*%[%s*%d+%s*,%s*(%d+)%s*%]")
+        -- A range that ends at the limit: DeepSeek "the valid range of max_tokens is
+        -- [1, 393216]", Qwen's hosts "Range of max_tokens should be [1, 8192]", Z.AI "The
+        -- max_tokens parameter is illegal." and Chinese words before "[1,131072]"
+        or err_text:match("max_tokens[^%d%[]*%[%s*%d+%s*,%s*(%d+)%s*%]")
     local n = tonumber(cap)
     if sane(n) then
         return { kind = "output_cap", cap = n }
@@ -3194,7 +3206,7 @@ local REFUSAL_WORDS = {
     "deprecated", "cannot be disabled", "can't be disabled", "can not be disabled", "mandatory",
     "not allowed", "not permitted", "may not", "unknown", "unrecognized", "unexpected",
     "must be", "should be", "only ", "invalid", "not valid", "not a valid", "always engages",
-    "cannot find field",
+    "cannot find field", "not enabled", "not available", "not one of",
 }
 -- A temperature refused for its VALUE (out of range) or under a condition is
 -- the reader's setting to change, never a fact about the model.
@@ -3219,6 +3231,10 @@ local PARAM_NAMED_AFTER = {
     "unknown name", "unknown field", "unrecognized field", "unexpected field", "unsupported field",
 }
 local PARAM_NAMED_BEFORE = { "extra inputs are not permitted", "extra fields not permitted" }
+-- ...and these right after it: "reasoning_effort is not enabled for this model"
+-- (Mistral), "property 'reasoning_effort' is unsupported" (Groq). The last word of
+-- a path counts: "`thinking.type.enabled` is not supported" refuses a value.
+local PARAM_REFUSED = { "is not enabled", "is not available", "is not supported", "is unsupported" }
 -- The model takes no reasoning setting at all.
 local NO_REASONING_WORDS = {
     "does not support reasoning", "does not support thinking",
@@ -3257,18 +3273,27 @@ end
 -- The levels a refusal lists as the ones the model takes ("Supported levels:
 -- high, low, max, medium."), lowest first, or nil; and whether "none" is one.
 -- Only a list that starts right after its marker counts: "must be at least
--- 1024" lists nothing, and "max_tokens" is no level.
+-- 1024" lists nothing, and "max_tokens" is no level. A name in quotes is part of
+-- the list also where the plugin does not know it (DeepSeek's `ultra`, Groq's
+-- 'default'): it is passed over, and the list goes on. After its first name
+-- nothing but commas, quotes and the like stands between two of its names: vLLM
+-- repeats the refused value behind the list ("..., 'high'", 'input': 'none'").
 local function levelsNamed(l)
+    -- (Mistral writes its server's own: <ReasoningEffort.high: 'high'>)
+    l = l:gsub("<[%w_]+%.[%w_]+:%s*(['\"][%w_]+['\"])>", "%1")
     for _idx, marker in ipairs(LEVEL_LIST_WORDS) do
         local from, to = l:find(marker, 1, true)
         if from then
-            local names = {}
-            for word in l:sub(to + 1):gmatch("[%w_]+") do
+            local names, at = {}, to + 1
+            while true do
+                local first, last, quote, word = l:find("(['\"`]?)([%w_%-]+)", at)
+                if not first or (names[1] and l:sub(at, first - 1):find("[^%s,/|'\"`\\%(%[]")) then break end
                 if word == "none" or listedIn(ModelFacts.EFFORT_ORDER, word) then
                     names[#names + 1] = word
-                elseif not LIST_FILLER[word] then
+                elseif quote == "" and not LIST_FILLER[word] then
                     break
                 end
+                at = last + 1
             end
             local levels, has_none = ModelFacts.sortEfforts(names)
             if levels or has_none then return levels, has_none end
@@ -3310,8 +3335,9 @@ end
 -- supported with reasoning models").
 local function refusesReasoningParam(l)
     local function reasoningName(name)
+        -- (chat_template_kwargs: the switch is all the plugin puts in it)
         return name ~= nil and (name:find("reason", 1, true) or name:find("think", 1, true)
-            or name:find("effort", 1, true)) ~= nil
+            or name:find("effort", 1, true) or name:find("chat_template", 1, true)) ~= nil
     end
     for _idx, phrase in ipairs(PARAM_NAMED_AFTER) do
         local from, to = l:find(phrase, 1, true)
@@ -3320,6 +3346,10 @@ local function refusesReasoningParam(l)
     for _idx, phrase in ipairs(PARAM_NAMED_BEFORE) do
         local from = l:find(phrase, 1, true)
         if from and reasoningName(l:sub(1, from - 1):match("([%w_%.]+)[%s:'\"`%)\\]*$")) then return true end
+    end
+    for _idx, phrase in ipairs(PARAM_REFUSED) do
+        local from = l:find(phrase, 1, true)
+        if from and reasoningName(l:sub(1, from - 1):match("([%w_]+)['\"`\\]*%s*$")) then return true end
     end
     return false
 end
@@ -3381,7 +3411,10 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     local names_effort = l:find("effort", 1, true) or l:find("thinking_level", 1, true)
         or l:find("thinkinglevel", 1, true) or l:find("thinking level", 1, true)
         or l:find("reasoning level", 1, true)
-    if not (names_effort or l:find("thinking", 1, true) or l:find("reasoning", 1, true)) then return nil end
+    if not (names_effort or l:find("thinking", 1, true) or l:find("reasoning", 1, true)
+            or l:find("chat_template", 1, true)) then
+        return nil
+    end
     local supported, takes_none = levelsNamed(l)
     -- Off: the sentence says so in its own words, names the off value that was
     -- sent, or lists the levels the field takes with no "none" among them
@@ -4868,27 +4901,40 @@ ModelConstraints.REASONING_HEADROOM_FLOOR = 16384
 --- a request that says nothing about reasoning, a decision the lesson leaves
 --- as it is). The tool choice and the temperature need no such step: the body
 --- builders ask supportsCapability and apply() at each request.
+--- A request with tools for a model that takes them only while it does not
+--- reason (Test provider found it) goes out with its reasoning off.
 --- @param provider string
 --- @param model string  the exact id the request goes out under
---- @param api_params table|nil  the baked parameters (never changed)
+--- @param api_params table|nil  the baked parameters (never changed); nil for a
+---   search that goes out before its action's request is baked
+--- @param with_tools boolean|nil  whether the request declares tools
 --- @return table|nil
-function ModelConstraints.healedApiParams(provider, model, api_params)
-    if type(api_params) ~= "table" or type(model) ~= "string" then return nil end
-    local learned = ModelOverrides.learned(provider, model)
-    if not learned or (learned.can_disable == nil and learned.reasoning_param == nil
-            and learned.efforts == nil and learned.no_efforts == nil) then
-        return nil
+function ModelConstraints.healedApiParams(provider, model, api_params, with_tools)
+    if type(model) ~= "string" then return nil end
+    api_params = type(api_params) == "table" and api_params or {}
+    local old = type(api_params._reasoning) == "table" and api_params._reasoning or nil
+    local known = with_tools and ModelConstraints.statedFacts(provider, model)
+    local intent
+    if known and known.tools_end_thinking then
+        intent = { force = "off" }
+    else
+        local learned = ModelOverrides.learned(provider, model)
+        if not learned or (learned.can_disable == nil and learned.reasoning_param == nil
+                and learned.efforts == nil and learned.no_efforts == nil) then
+            return nil
+        end
+        if not old or old.send_nothing or old.axis == "none" then return nil end
+        -- what the baked decision asked for, resolved again on the corrected profile
+        intent = old.mode == "off" and { force = "off" }
+            or { force = "on", effort = old.effort, budget = old.budget }
     end
-    local old = api_params._reasoning
-    if type(old) ~= "table" or old.send_nothing or old.axis == "none" then return nil end
-    -- what the baked decision asked for, resolved again on the corrected profile
-    local intent = old.mode == "off" and { force = "off" }
-        or { force = "on", effort = old.effort, budget = old.budget }
     local decision = ModelConstraints.resolveReasoning(provider, model, { action_override = intent })
-    decision.wants_off = decision.wants_off or old.wants_off  -- (what was asked for stays asked for)
-    if decision.mode == old.mode and decision.effort == old.effort
-            and decision.budget == old.budget and decision.axis == old.axis then
-        return nil
+    if old then
+        decision.wants_off = decision.wants_off or old.wants_off  -- (what was asked for stays asked for)
+        if decision.mode == old.mode and decision.effort == old.effort
+                and decision.budget == old.budget and decision.axis == old.axis then
+            return nil
+        end
     end
     local healed = {}
     for key, value in pairs(api_params) do healed[key] = value end
@@ -4913,7 +4959,7 @@ end
 -- dialog inspects them for display.
 ModelConstraints.REASONING_WIRE_KEYS = {
     "thinking", "output_config", "reasoning", "thinking_budget", "thinking_level",
-    "deepseek_thinking", "zai_thinking", "sambanova_thinking", "kimi_thinking", "qwen_thinking",
+    "deepseek_thinking", "zai_thinking", "kimi_thinking", "qwen_thinking",
     "openrouter_reasoning", "requesty_reasoning", "groq_reasoning", "nvidia_reasoning", "mistral_reasoning",
     "together_reasoning", "fireworks_reasoning", "xai_reasoning", "opencode_reasoning",
     "a2agent_reasoning", "nanogpt_reasoning",
@@ -4996,8 +5042,6 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
         if not on then api_params.qwen_thinking = { enabled = false } end
     elseif provider == "zai" then
         api_params.zai_thinking = { type = on and "enabled" or "disabled" }
-    elseif provider == "sambanova" then
-        api_params.sambanova_thinking = on
     elseif provider == "openrouter" then
         -- off reaches here only for disable-CAPABLE backends (mandatory families carry
         -- can_disable=false so their minimal stance resolves to lowest effort, never off).

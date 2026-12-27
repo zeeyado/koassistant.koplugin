@@ -413,11 +413,9 @@ local function general(entry)
         facts.can_disable = not mandatory
     elseif has_none or toggles then
         facts.can_disable = true
-    elseif levels or (ways and #ways > 0) then
-        -- the levels are all named and "none" is not one: off is not taken
-        -- (so for every model of two such lists that was probed elsewhere)
-        facts.can_disable = false
     end
+    -- (levels without a "none" say nothing about off: DeepSeek's list names low, high
+    -- and max for a model that "none" stops. offByList below for the lists where they do)
     local default = firstOf(entry, DEFAULT_LEVEL_NAMES, text)
     facts.default_effort = knownEffort(default)
     local default_on = at(entry, "reasoning.default_enabled")
@@ -429,11 +427,26 @@ local function general(entry)
     return facts
 end
 
+-- For the lists that name every way to steer a model: where "none" and a switch
+-- are missing, off is not taken (so for each of their models that was tried
+-- elsewhere: Vercel's and Requesty's, 2026-12-27)
+local function offByList(facts, entry)
+    if facts.reasoning and facts.can_disable == nil
+            and (facts.efforts or #(tbl(entry.reasoning_options) or {}) > 0) then
+        facts.can_disable = false
+    end
+    return facts
+end
+
 -- Vercel: `max_tokens` is the longest answer, also where it equals the window
 function READERS.vercel(entry)
-    local facts = general(entry)
+    local facts = offByList(general(entry), entry)
     facts.max_output = size(entry.max_tokens) or facts.max_output
     return facts
+end
+
+function READERS.requesty(entry)
+    return offByList(general(entry), entry)
 end
 
 -- The reader of a provider's list: its own; the general one for a server a

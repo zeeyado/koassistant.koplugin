@@ -46,6 +46,22 @@ TestRunner:test("wave-1 providers alias the openai chat-wire adapter", function(
     TestRunner:assertFalse(ToolWire.hasAdapter("zai"), "zai stays out of wave 1")
 end)
 
+TestRunner:test("every docs-based provider has a way to answer a lookup, and its parser reads one", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local ResponseParser = require("koassistant.api.response_parser")
+    for provider in pairs(ModelLists._community) do
+        TestRunner:assertTrue(ToolWire.hasAdapter(provider), provider .. " has an adapter")
+        if provider ~= "bedrock" then  -- (a format of its own: test_bedrock.lua)
+            local handler = require("koassistant.api." .. provider)
+            local ok, turn = ResponseParser:parseResponse({ choices = { { finish_reason = "tool_calls", message = {
+                role = "assistant", tool_calls = { { id = "c1", type = "function",
+                    ["function"] = { name = "search_text", arguments = '{"query":"x"}' } } } } } } }, handler:getResponseParserKey())
+            TestRunner:assertTrue(ok and type(turn) == "table" and turn._tool_calls == true, provider .. ": a call is a call")
+            TestRunner:assertEqual(turn.calls[1].args.query, "x", provider .. ": with what is looked for")
+        end
+    end
+end)
+
 TestRunner:test("OpenAI Subscription reuses Responses replay after transport collection", function()
     TestRunner:assertTrue(ToolWire.hasAdapter("openai_codex"), "adapter registered")
     TestRunner:assertTrue(ToolWire.adapters.openai_codex == ToolWire.adapters.openai,

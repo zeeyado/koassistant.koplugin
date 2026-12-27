@@ -242,6 +242,84 @@ TestRunner:test("other wordings of the same refusals", function()
     TestRunner:assertEqual(r and r.setting, "temperature", "a temperature other than the model's own")
 end)
 
+-- Word for word from the servers of six providers that were asked as if nobody knew them
+-- (2026-12-27; tests/lib/blind_probe.lua): a level no server has, then a real one the model
+-- does not take.
+TestRunner:test("six servers' lists of levels are read to their end", function()
+    local OTHER = on("no-such-level")
+    for _idx, case in ipairs({
+        { "OpenAI", OTHER, "Unsupported value: 'reasoning_effort' does not support 'no-...vel' with this model. "
+            .. "Supported values are: 'none', 'low', 'medium', 'high', and 'xhigh'.", "low,medium,high,xhigh" },
+        { "DeepSeek, past a name of its own", OTHER, "Failed to deserialize the JSON body into the target type: "
+            .. "reasoning_effort: unknown variant `no-such-level`, expected one of `none`, `minimal`, `low`, `medium`, "
+            .. "`high`, `xhigh`, `ultra`, `max` at line 1 column 35", "minimal,low,medium,high,xhigh,max" },
+        { "Groq, past 'default'", OTHER, "'reasoning_effort' : value is not one of the allowed values ['none','default',"
+            .. "'minimal','low','medium','high','xhigh','max']", "minimal,low,medium,high,xhigh,max" },
+        { "Groq, of this model", on("max"), "`reasoning_effort` must be one of `low`, `medium`, or `high`",
+            "low,medium,high" },
+        { "Mistral", OTHER, "reasoning_effort: Input should be 'none', 'minimal', 'low', 'medium', 'high', 'xhigh' or 'max'",
+            "minimal,low,medium,high,xhigh,max" },
+        { "Mistral, of this model", on("max"), "reasoning_effort='max' is not supported for this model. Must be one of "
+            .. "(<ReasoningEffort.none: 'none'>, <ReasoningEffort.high: 'high'>)", "high" },
+        { "Together, up to the words after them", OTHER, "DeepSeek V4.1 reasoning effort must be none, low, medium, high, "
+            .. "xhigh, max or an integer budget from 1 to 100 (the minimal alias is accepted)", "low,medium,high,xhigh,max" },
+        { "Qwen", OTHER, "'reasoning_effort' must be one of: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'",
+            "minimal,low,medium,high,xhigh,max" },
+    }) do
+        local r = read("HTTP 400: " .. case[3], case[2])
+        TestRunner:assertEqual(r and r.setting, "effort", case[1])
+        TestRunner:assertEqual(levels(r.supported), case[4], case[1] .. ": its levels")
+    end
+end)
+
+TestRunner:test("a setting named right before the words that refuse it", function()
+    for _idx, sentence in ipairs({ "reasoning_effort is not enabled for this model", "property 'reasoning' is unsupported",
+            "property 'chat_template_kwargs' is unsupported", "chat_template_kwargs: Extra inputs are not permitted" }) do
+        local r = read("HTTP 400: " .. sentence, on("high"))
+        TestRunner:assertEqual(r and r.setting, "reasoning_param", sentence)
+    end
+    -- a path's last word counts: one value of it is refused, not the setting
+    local r = read("HTTP 400: `thinking.type.enabled` is not supported for this model.", on("high"))
+    TestRunner:assertTrue(not r or r.setting ~= "reasoning_param", "a value")
+    -- OpenAI's words about tools name the setting and refuse no value of it
+    TestRunner:assertEqual(read("HTTP 400: On this model, function tools conflict with the default 'reasoning_effort' in Chat "
+        .. "Completions. To disable reasoning in Chat, set 'reasoning_effort' to 'none'. For reasoning across tool turns, "
+        .. "check whether /v1/responses supports your model and settings.", on("high")), nil, "tools beside reasoning")
+end)
+
+-- The bodies as they come: OpenAI's own (its "param"), a FastAPI host's list (its "loc"),
+-- and a vLLM server of before 2026, whose text holds the whole of it and repeats the
+-- refused value behind the list.
+TestRunner:test("a setting that only a field beside the sentence names", function()
+    local BaseHandler = require("koassistant.api.base")
+    local VLLM = "{\"error\":{\"message\":\"1 validation error:\\n  {'type': 'literal_error', 'loc': ('body', 'reasoning_effort'), "
+        .. "'msg': \\\"Input should be 'low', 'medium' or 'high'\\\", 'input': '%s', 'ctx': {'expected': \\\"'low', 'medium' "
+        .. "or 'high'\\\"}}\",\"type\":\"Bad Request\",\"param\":null,\"code\":400}}"
+    for _idx, case in ipairs({
+        { "OpenAI, off", OFF, [[{"error":{"message":"Invalid value: 'none'. Supported values are: 'low', 'medium', and 'high'.",
+            "type":"invalid_request_error","param":"reasoning_effort","code":"invalid_value"}}]], "reasoning_off", "low,medium,high" },
+        { "OpenAI, a level", on("max"), [[{"error":{"message":"Invalid value: 'max'. Supported values are: 'none', 'low', and 'high'.",
+            "type":"invalid_request_error","param":"reasoning.effort","code":"invalid_value"}}]], "effort", "low,high" },
+        { "FastAPI, off", OFF, [[{"detail":[{"type":"literal_error","loc":["body","reasoning_effort"],
+            "msg":"Input should be 'low', 'medium' or 'high'","input":"none"}]}]], "reasoning_off", "low,medium,high" },
+        { "FastAPI, the setting itself", on("high"), [[{"detail":[{"type":"extra_forbidden","loc":["body","reasoning_effort"],
+            "msg":"Extra inputs are not permitted","input":"high"}]}]], "reasoning_param" },
+        { "vLLM, off", OFF, VLLM:format("none"), "reasoning_off", "low,medium,high" },
+        { "vLLM, a level", on("max"), VLLM:format("max"), "effort", "low,medium,high" },
+        { "a temperature", { temperature = true }, [[{"error":{"message":"Unsupported value: only the default is supported.",
+            "param":"temperature"}}]], "temperature" },
+        { "a forced call", FORCED, [[{"error":{"message":"Unsupported value.","param":"tool_choice"}}]], "forced_tool" },
+        { "another field: nothing", OFF, [[{"error":{"message":"Invalid value: 'none'. Supported values are: 'low' and 'high'.",
+            "param":"verbosity"}}]] },
+        { "no field at all: nothing", OFF, [[{"error":{"message":"Invalid value: 'none'. Supported values are: 'low' and 'high'.",
+            "param":null}}]] },
+    }) do
+        local r = read(BaseHandler.formatNon200(400, case[3]), case[2])
+        TestRunner:assertEqual(r and r.setting, case[4], case[1])
+        TestRunner:assertEqual(r and r.supported and levels(r.supported), case[5], case[1] .. ": its levels")
+    end
+end)
+
 TestRunner:test("the status and the wrapping around the sentence", function()
     local function setting(text, carried)
         local r = read(text, carried)
@@ -773,6 +851,34 @@ TestRunner:test("Anthropic and OpenCode: the same on their own wires", function(
     end)
 end)
 
+TestRunner:test("a model that takes tools only while it does not reason: lookups go out with reasoning off, answers as asked", function()
+    -- (OpenAI's newer models at their chat address; Test provider finds it, provider_probe.lua)
+    local tested = { reasoning = true, can_disable = true, default_on = true, wire = "effort", tools = true,
+        tools_end_thinking = true, efforts = { "low", "high" } }
+    ModelOverrides._setDerivedForTests({ custom_lab = { m1 = { fetched = 0, params = {}, tested = tested } } })
+    local ok, err = pcall(function()
+        local function healed(params, tools) return ModelConstraints.healedApiParams("custom_lab", "m1", params, tools) end
+        local high = baked("custom_lab", "m1", nil, { reasoning_prefs = { stance = "maximum" } }).api_params
+        TestRunner:assertEqual(high.custom_reasoning.effort, "high", "the answer's own setting")
+        TestRunner:assertEqual(healed(high, false), nil, "a request without tools goes out as it is")
+        local lookup = healed(high, true)
+        TestRunner:assertEqual(lookup.custom_reasoning.on, false, "with tools: off")
+        TestRunner:assertEqual(lookup.custom_reasoning.off_option, "none", "in the way that was found")
+        TestRunner:assertEqual(high.custom_reasoning.effort, "high", "on a copy")
+        TestRunner:assertEqual(healed(lookup, true), nil, "already off: nothing to do")
+        local silent = healed({ max_tokens = 1024 }, true)
+        TestRunner:assertEqual(silent.custom_reasoning.on, false, "a request that says nothing reasons by itself")
+        TestRunner:assertEqual(silent.max_tokens, 1024, "the rest stays")
+        TestRunner:assertEqual(ModelConstraints.canLookUpWhileAnswering("custom_lab", "m1", false), false,
+            "so it searches before the answer, not while it writes one")
+        tested.tools_end_thinking = nil
+        TestRunner:assertEqual(healed(high, true), nil, "any other model: its reasoning stays")
+        TestRunner:assertEqual(ModelConstraints.canLookUpWhileAnswering("custom_lab", "m1", false), true)
+    end)
+    ModelOverrides._setDerivedForTests(false)
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("what was asked for stays asked for when a lesson corrects the request", function()
     -- a Claude baked with an action's off, whose lowest level a lesson moves
     withLessons({ anthropic = { ["claude-sonnet-5-6"] = { efforts = { "medium", "high" } } } }, function()
@@ -1078,6 +1184,30 @@ TestRunner:test("a refused off: learned, sent again once as the lowest level, sa
             TestRunner:assertEqual(cfg.api_params, params, "and still on a copy")
         end)
     end)
+end)
+
+TestRunner:test("a lookup's request leaves with reasoning off where the model needs it so, the answer's as it was asked", function()
+    ModelOverrides._setDerivedForTests({ custom_lab = { m1 = { fetched = 0, params = {}, tested = {
+        reasoning = true, can_disable = true, default_on = true, wire = "effort", tools = true,
+        tools_end_thinking = true, efforts = { "low", "high" } } } } })
+    local ok, err = pcall(function()
+        local cfg = baked("custom_lab", "m1", nil, maximum())
+        local query = newQuery("custom_lab", "m1", cfg)
+        query.dispatch(cfg)
+        TestRunner:assertEqual(query.sent[1], cfg, "the answer's own request: untouched")
+        local gather = {}
+        for key, value in pairs(cfg) do gather[key] = value end
+        gather.tools = { specs = SPECS, mode = "ANY" }
+        query.dispatch(gather)
+        TestRunner:assertEqual(query.sent[2].api_params.custom_reasoning.on, false, "the lookup's: off")
+        TestRunner:assertEqual(query.sent[2].tools, gather.tools, "with its tools")
+        gather.api_params = nil  -- (an action's search goes out before its request is baked)
+        query.dispatch(gather)
+        TestRunner:assertEqual(query.sent[3].api_params.custom_reasoning.on, false, "with nothing baked yet too")
+        TestRunner:assertEqual(cfg.api_params.custom_reasoning.effort, "high", "and the reader's level is where it was")
+    end)
+    ModelOverrides._setDerivedForTests(false)
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("each kind of setting is answered once in one query", function()

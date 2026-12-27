@@ -675,7 +675,7 @@ end)
 -- Test OpenAI-compatible providers
 local openai_compatible = {
     "groq", "mistral", "xai", "openrouter", "requesty", "qwen",
-    "kimi", "together", "fireworks", "sambanova", "doubao"
+    "kimi", "together", "fireworks", "doubao"
 }
 
 TestRunner:suite("OpenAI-compatible providers")
@@ -952,7 +952,7 @@ end)
 -- chat-completions wire carries the truncation notice.
 local NULL = function() end
 local OPENAI_WIRE = { "groq", "mistral", "xai", "openrouter", "requesty", "qwen", "kimi",
-    "together", "fireworks", "sambanova", "doubao", "zai", "nvidia", "deepseek" }
+    "together", "fireworks", "doubao", "zai", "nvidia", "deepseek" }
 TestRunner:test("null reasoning and content never escape the OpenAI-wire parsers", function()
     for _idx, key in ipairs(OPENAI_WIRE) do
         local ok, content, reasoning = ResponseParser:parseResponse({ choices = { {
