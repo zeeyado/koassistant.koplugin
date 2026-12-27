@@ -430,7 +430,7 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     -- (false = the provider has a way of its own, which its handler sends)
     local ways = ModelConstraints.reasoningWays(run.provider) or { false }
     local levels, how = levelsOf(run, ways[1] and "effort")
-    local works, untold
+    local works, untold, taken
     for _idx, way in ipairs(ways) do
         if not (way == "effort" and how == "none") then
             -- (a level goes along where the server takes one, and is how "effort" asks)
@@ -439,6 +439,7 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
             local ask = { prompt = question, max_tokens = by_itself and REASONING_TOKENS or TOLD_TOKENS,
                 reasoning = told(not by_itself, way, level, by_itself) }
             local answer = put(run, ask)
+            taken = taken or answer.ok
             if not answer.ok then
                 untold = untold or not refusesSetting(answer)
             elseif (ProviderProbe.reasoningEvidence(answer.decoded) ~= nil) == not by_itself then
@@ -455,9 +456,14 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     end
     local found = run.found
     if not by_itself and not works then
-        -- Nothing showed any reasoning. A server that also refuses the setting
-        -- has none; one that took it may hide it, and nothing is said then
-        if how == "none" and not untold then found.reasoning = false end
+        -- Nothing showed any reasoning. Where the server refuses the setting too
+        -- (its level, or every way of asking: Ollama names its levels and then
+        -- "does not support thinking"), the model has none; a server that took
+        -- it may hide it, and nothing is said then
+        if not untold and (how == "none" or not taken) then
+            found.reasoning = false
+            return say(run, false, _("it has none"))
+        end
         return say(run, nil, _("none seen"))
     end
     found.reasoning = true

@@ -3825,6 +3825,7 @@ function ModelConstraints.isSizeError(err_msg)
         or lowered:find("too large for model", 1, true)
         or lowered:find("context_length_exceeded", 1, true)
         or lowered:find("context length", 1, true)
+        or lowered:find("available context size", 1, true)  -- llama.cpp's server
         or lowered:find("reduce your message size", 1, true)
         or lowered:find("reduce the length of the messages", 1, true)
         -- every per-minute TOKEN spelling, one definition (koassistant_rate_limits)

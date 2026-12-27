@@ -433,10 +433,38 @@ TestRunner:test("a model without reasoning: said only where the server refuses t
         if body.reasoning_effort then return "Unsupported parameter: 'reasoning_effort' is not supported with this model." end
     end })
     TestRunner:assertEqual(r.found.reasoning, false)
-    TestRunner:assertEqual(lineOf(r, "Reasoning").ok, nil, "no fault of the model: neither a tick nor a cross")
+    TestRunner:assertEqual(lineOf(r, "Reasoning").ok, false)
+    TestRunner:assertEqual(lineOf(r, "Reasoning").detail, "it has none")
     TestRunner:assertEqual(nextRequest(r, { force = "on" }).reasoning_effort, nil, "nothing is sent")
     r = run({})
     TestRunner:assertEqual(r.found.reasoning, nil, "a server that takes everything and shows nothing may hide it")
+    TestRunner:assertEqual(lineOf(r, "Reasoning").ok, nil, "neither a tick nor a cross")
+    TestRunner:assertEqual(lineOf(r, "Reasoning").detail, "none seen")
+end)
+
+TestRunner:test("Ollama names its levels for every model, then says that this one does not think", function()
+    -- (its two sentences as a server on a Mac gave them, version 0.40.24, 2026-12-27)
+    local r, bodies = run({ refuses = function(body)
+        local level = body.reasoning_effort or type(body.reasoning) == "table" and body.reasoning.effort
+        if level == "no-such-level" then
+            return 'invalid reasoning value: "no-such-level" (must be "minimal", "low", "medium", "high", '
+                .. '"xhigh", "ultra", "max", or "none")'
+        elseif level and level ~= "none" then
+            return '"qwen2.5:0.5b" does not support thinking'
+        end
+        if type(body.messages[#body.messages].content) == "table" then
+            return "Multimodal data provided, but model does not support multimodal requests."
+        end
+    end })
+    TestRunner:assertEqual(r.found.reasoning, false, "every way of asking is refused: it has none")
+    TestRunner:assertEqual(r.found.efforts, nil, "the levels named are the server's, not this model's")
+    TestRunner:assertEqual(lineOf(r, "Reasoning").detail, "it has none")
+    TestRunner:assertEqual(r.found.pictures, false)
+    TestRunner:assertEqual(lineOf(r, "Longest answer").detail, "the server names no limit")
+    TestRunner:assertEqual(#bodies, 14, "requests")
+    local body = nextRequest(r, { force = "on", effort = "high" })
+    TestRunner:assertEqual(body.reasoning_effort, nil, "an action that wants reasoning is answered all the same")
+    TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, nil)
 end)
 
 TestRunner:test("a temperature refused and a length by another name: both are found out, and the test goes on", function()

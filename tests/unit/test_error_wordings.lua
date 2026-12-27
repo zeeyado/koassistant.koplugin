@@ -507,9 +507,23 @@ local CORPUS = {
         status = 400,
         source = "github.com/continuedev/continue/issues/9797 (llama-server, send_error)",
         text = "the request exceeds the available context size, try increasing it",
+        -- (no number in it to answer with: the text is what is too long)
         expect = { kind = "other", rate_limit = false },
-        hint = "none",
-        ladder = { kind = "other", transient = false },
+        hint = "book_text",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "llamacpp_context_numbers",
+        provider = "llama.cpp",
+        status = 400,
+        source = "llama-server on a Mac, build 13368, 2026-12-27",
+        envelope = '{"error":{"code":400,"message":"...","type":"exceed_context_size_error",'
+            .. '"n_prompt_tokens":60030,"n_ctx":8192}}',
+        text = "request (60030 tokens) exceeds the available context size (8192 tokens), try increasing it",
+        -- It counts the text alone, so no shorter answer would make it fit
+        expect = { kind = "other", rate_limit = false },
+        hint = "book_text",
+        ladder = { kind = "too_large", transient = false },
     },
 
     ----------------------------------------------------------------------------
