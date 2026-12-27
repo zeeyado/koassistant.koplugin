@@ -4,6 +4,10 @@
 -- Turns model updates from archaeology into a reviewed diff:
 --   1. DISCOVERY - fetch each provider's live model list (endpoints from
 --      ModelLists._docs[provider].api_list) and diff against our curated arrays.
+--      The providers we know from their documentation (ModelLists._community) are
+--      read there too, most of them without a key: which of our ids are gone, how
+--      much of the list the app can read, which models we tested elsewhere are
+--      served there, and whether the chat address answers (free).
 --   2. PROBE - for a chosen model, run the empirical capability battery that
 --      /models endpoints do NOT report: temperature acceptance, reasoning
 --      default on/off, effort ladder (incl. xhigh/max), disable support,
@@ -16,6 +20,7 @@
 --
 -- Usage:
 --   lua tests/model_audit.lua                          # discovery diff, all keyed providers
+--                                                      # and all known from their documentation
 --   lua tests/model_audit.lua anthropic gemini         # discovery diff, subset
 --   lua tests/model_audit.lua --probe anthropic claude-opus-5   # probe one model (LIVE calls)
 --   lua tests/model_audit.lua --probe-new              # discovery, then probe each NEW model
@@ -78,6 +83,10 @@
 --                                                      # keeps the answers for the unit tests
 --                                                      # (tests/fixtures/blind_answers); run it
 --                                                      # so after a change to what the test asks
+--   lua tests/model_audit.lua --catalogue [providers]  # a second opinion, free and in seconds:
+--                                                      # what models.dev states of every model on
+--                                                      # our lists, and where our tables say
+--                                                      # something else
 --   Every mode that sends requests ends with SPEND: the tokens each reply reported,
 --   per provider, and an estimate at OpenRouter's list prices (its public catalog,
 --   free). Discovery also lists where a NEW direct id is served but not curated
@@ -130,6 +139,7 @@ local JSON_OK, json = pcall(require, "json")
 local ModelLists = require("koassistant.request.model_lists")
 local ModelConstraints = require("koassistant.request.model_constraints")
 local ModelOverrides = require("koassistant.request.model_overrides")
+local ModelFacts = require("koassistant.request.model_facts")
 local Pictures = require("koassistant.request.pictures")
 local RateLimits = require("koassistant.request.rate_limits")
 local Defaults = require("koassistant.api.defaults")
@@ -968,10 +978,15 @@ ModelAudit.VENDOR_PROVIDER = {
     anthropic = "anthropic", openai = "openai", google = "gemini", mistralai = "mistral",
     ["x-ai"] = "xai", deepseek = "deepseek", ["z-ai"] = "zai", moonshotai = "kimi", qwen = "qwen",
     xai = "xai", zai = "zai", mistral = "mistral", moonshot = "kimi", alibaba = "qwen",
+    -- (the makers' names on Hugging Face, which hosts of open models use)
+    ["deepseek-ai"] = "deepseek", ["zai-org"] = "zai", MiniMaxAI = "minimax", minimax = "minimax",
+    Qwen = "qwen", ["meta-llama"] = "meta",
 }
 -- The vendors' own providers (hosts such as Fireworks or Together serve copies).
 ModelAudit.VENDOR_SET = {}
-for _vendor, provider in pairs(ModelAudit.VENDOR_PROVIDER) do ModelAudit.VENDOR_SET[provider] = true end
+for _vendor, provider in pairs(ModelAudit.VENDOR_PROVIDER) do
+    if ModelLists[provider] and not ModelLists.isCommunity(provider) then ModelAudit.VENDOR_SET[provider] = true end
+end
 ModelAudit.RELEASE_DAYS = 30
 
 -- Pure: OpenRouter catalog ids from a vendor we curate, created within `days`
@@ -1282,7 +1297,6 @@ local DISCOVERY = {
                 marketplace = true },
     -- Keyed providers listed since 2026-09-28 (B334 and the model refresh).
     together = { headers = bearerHeaders, parse = ModelAudit.parseTogetherList },
-    sambanova = { headers = bearerHeaders, parse = parseOpenAIShapedList },
     fireworks = { headers = bearerHeaders, parse = parseOpenAIShapedList },
     kimi = { headers = bearerHeaders, parse = parseOpenAIShapedList },
     -- Model Studio hosts other vendors' models too (DeepSeek, GLM, Kimi): they
@@ -1477,6 +1491,234 @@ local function runDiscovery(provider, api_key, verbose)
         end
     end
     return diff, fetched
+end
+
+--------------------------------------------------------------------------------
+-- The providers known from their documentation (ModelLists._community; `*` in the picker)
+--------------------------------------------------------------------------------
+
+-- Nobody here has a key for them, so their models were never asked anything. Most show
+-- their list to anybody, and all of them have a chat address that refuses a request
+-- without a key: what can be told from these two is looked at on every full run.
+
+-- Where a list is open although the app's own address wants a key, or is longer.
+ModelAudit.OPEN_LIST = {
+    cerebras = "https://api.cerebras.ai/public/v1/models",
+    featherless = "https://api.featherless.ai/v1/models?per_page=1000",
+}
+
+-- What the app takes from a model's entry (ModelFacts), each with its words here.
+local LIST_SAYS = {
+    { "reasoning", function(f) return f.reasoning ~= nil end },
+    { "tools", function(f) return f.tools ~= nil end },
+    { "pictures", function(f) return f.pictures ~= nil end },
+    { "longest answer", function(f) return f.max_output ~= nil end },
+    { "window", function(f) return f.context ~= nil end },
+}
+
+-- The models on a tested provider's list: last segment (tailKey) -> its place there, the
+-- nearest to the top of any list (the defaults and tier picks stand first).
+local function testedElsewhere(lists)
+    local rank = {}
+    for provider, ids in pairs(lists) do
+        if type(ids) == "table" and not provider:match("^_") and not lists.isCommunity(provider) then
+            for at, id in ipairs(ids) do
+                local key = tailKey(id)
+                if not rank[key] or at < rank[key] then rank[key] = at end
+            end
+        end
+    end
+    return rank
+end
+
+-- Pure: what a docs-based provider's decoded list says next to ours.
+-- Returns { total, gone = { ids of ours it no longer has }, says = { { words, how many of its
+-- models }, ... }, tested = { ids it serves of models we tested elsewhere and do not list
+-- there, those at the top of our lists first } }. A copy hosted by somebody else under a
+-- gateway ("azure/...") and a variant ("-batch", ":free") is not one of them.
+function ModelAudit.listNews(provider, ours, decoded, lists)
+    local rows, listed, news = {}, {}, { total = 0, gone = {}, says = {}, tested = {} }
+    for _i, row in ipairs(ModelFacts.rowsOf(decoded)) do
+        if type(row) == "table" and type(row.id) == "string" then rows[row.id] = row end
+    end
+    for id in pairs(rows) do news.total = news.total + 1; listed[#listed + 1] = id end
+    table.sort(listed)
+    local known = {}
+    for _i, id in ipairs(ours) do
+        known[id] = true
+        if not rows[id] then table.insert(news.gone, id) end
+    end
+    for at, what in ipairs(LIST_SAYS) do
+        local n = 0
+        for _i, id in ipairs(listed) do
+            local facts = ModelFacts.read(provider, rows[id])
+            if facts and what[2](facts) then n = n + 1 end
+        end
+        news.says[at] = { what[1], n }
+    end
+    local rank = testedElsewhere(lists)
+    for _i, id in ipairs(listed) do
+        local vendor = id:match("^([^/]+)/")
+        if not known[id] and rank[tailKey(id)] and not id:find(":", 1, true)
+                and (vendor == nil or vendor == provider or ModelAudit.VENDOR_PROVIDER[vendor]) then
+            table.insert(news.tested, id)
+        end
+    end
+    table.sort(news.tested, function(a, b)
+        local x, y = rank[tailKey(a)], rank[tailKey(b)]
+        if x ~= y then return x < y end
+        return a < b
+    end)
+    return news
+end
+
+-- Pure: whether a chat address that was asked without a key is still one: it refuses the
+-- request (the key, the account, the request itself). Not found, moved or nobody there:
+-- it is not.
+function ModelAudit.addressAnswers(code)
+    return code == 200 or code == 400 or code == 401 or code == 402 or code == 403 or code == 422 or code == 429
+end
+
+--------------------------------------------------------------------------------
+-- A second opinion that costs nothing (--catalogue)
+--------------------------------------------------------------------------------
+
+-- models.dev: what each provider serves and what each model can do there, written down by
+-- many people (OpenCode reads it). It knows our dead ids where a provider's own list wants
+-- a key, and where it and our tables part is where to look, or to probe. It has faults of
+-- its own: no row of ours is changed on its word alone.
+ModelAudit.CATALOGUE_URL = "https://models.dev/api.json"
+-- our name of a provider -> its name there (A2Agent, Featherless and Hyperbolic are not in it)
+ModelAudit.CATALOGUE = {
+    anthropic = "anthropic", bedrock = "amazon-bedrock", cerebras = "cerebras", chutes = "chutes",
+    cohere = "cohere", deepinfra = "deepinfra", deepseek = "deepseek", doubao = "volcengine",
+    fireworks = "fireworks-ai", gemini = "google", groq = "groq", kimi = "moonshotai", minimax = "minimax",
+    mistral = "mistral", nanogpt = "nano-gpt", nebius = "nebius", novita = "novita-ai", nvidia = "nvidia",
+    openai = "openai", opencode = "opencode", opencode_go = "opencode-go", openrouter = "openrouter",
+    perplexity = "perplexity-agent", qwen = "alibaba", requesty = "requesty", sambanova = "sambanova",
+    together = "togetherai", vercel = "vercel", xai = "xai", zai = "zai",
+}
+-- What it states of a model (whether it must look something up when told to, and whether it
+-- reasons without being asked, it does not)
+local CATALOGUE_STATES = { tools = true, temperature = true, reasons = true, off = true, levels = true,
+    longest = true, window = true, pictures = true }
+
+local catalogue_read
+local function catalogueOf(provider)
+    if catalogue_read == nil then
+        local text, err = httpGet(ModelAudit.CATALOGUE_URL)
+        local ok, decoded = pcall(json.decode, text or "")
+        catalogue_read = ok and type(decoded) == "table" and decoded or false
+        if not catalogue_read then printf("  %smodels.dev not read: %s%s", C.yellow, tostring(err or "no JSON"), C.off) end
+    end
+    local there = catalogue_read and catalogue_read[ModelAudit.CATALOGUE[provider] or ""]
+    return type(there) == "table" and type(there.models) == "table" and there.models or nil
+end
+
+-- Pure: our ids next to its entries of one provider. Returns { total = models it has there,
+-- missing = { ids of ours it does not have }, parts = { { label, ours, theirs (in words),
+-- ids = {...} }, ... } }: what the plugin does with a model against what it states, where the
+-- two are not the same. A number a twentieth apart is the same one, rounded.
+function ModelAudit.secondOpinion(provider, ours, models)
+    local opinion, by_words = { total = 0, missing = {}, parts = {} }, {}
+    for _id in pairs(models) do opinion.total = opinion.total + 1 end
+    for _i, id in ipairs(ours) do
+        -- (a gateway's ids stand there without their maker)
+        local entry = models[id] or models[id:match("[^/]+$")]
+        if type(entry) ~= "table" then
+            table.insert(opinion.missing, id)
+        else
+            -- (Vercel's list is written in its words: the same reader)
+            ModelOverrides.recordStated("custom_catalogue", { [id] = ModelFacts.read("vercel", entry) or {} })
+            local us, it = BlindProbe.knows(provider, id), BlindProbe.knows("custom_catalogue", id)
+            for _j, r in ipairs(BlindProbe.compare(us, it)) do
+                local a, b = us[r.field], it[r.field]
+                local rounded = type(a) == "number" and type(b) == "number" and math.abs(a - b) <= math.max(a, b) / 20
+                if CATALOGUE_STATES[r.field] and r.verdict ~= "same" and r.verdict ~= "open" and r.verdict ~= "new"
+                        and not rounded then
+                    local key = r.label .. "|" .. r.ours .. "|" .. r.found
+                    if not by_words[key] then
+                        by_words[key] = { label = r.label, ours = r.ours, theirs = r.found, ids = {} }
+                        table.insert(opinion.parts, by_words[key])
+                    end
+                    table.insert(by_words[key].ids, id)
+                end
+            end
+        end
+    end
+    table.sort(opinion.parts, function(a, b)
+        if a.label ~= b.label then return a.label < b.label end
+        if a.ours ~= b.ours then return a.ours < b.ours end
+        return a.theirs < b.theirs
+    end)
+    return opinion
+end
+
+-- One provider's second opinion on the screen; returns how many of our ids it does not have.
+local function runCatalogue(provider)
+    banner(provider .. ", by models.dev")
+    local models = catalogueOf(provider)
+    if not models then
+        printf("  %snot in it%s", C.yellow, C.off)
+        return 0
+    end
+    local opinion = ModelAudit.secondOpinion(provider, ModelLists[provider], models)
+    printf("  %d models there - ours %d, found %d", opinion.total, #ModelLists[provider],
+        #ModelLists[provider] - #opinion.missing)
+    for _i, id in ipairs(opinion.missing) do printf("  %s? NOT THERE%s  %s", C.yellow, C.off, id) end
+    for _i, part in ipairs(opinion.parts) do
+        printf("  %-18s we: %-30s it: %-30s %s%s%s", part.label, part.ours, part.theirs, C.dim,
+            table.concat(part.ids, ", "), C.off)
+    end
+    return #opinion.missing
+end
+
+local function runDocsBased(provider, api_key, verbose)
+    banner(provider .. "  (known from its documentation)")
+    local ours, docs = ModelLists[provider], ModelLists._docs[provider] or {}
+    local keyed = TestConfig.isValidApiKey(api_key)
+    local gone = 0
+    local url = not keyed and ModelAudit.OPEN_LIST[provider] or docs.api_list
+    local text, err
+    if url then text, err = httpGet(url, keyed and bearerHeaders(api_key) or nil) end
+    local ok, decoded = pcall(json.decode, text or "")
+    local news = ok and type(decoded) == "table" and ModelAudit.listNews(provider, ours, decoded, ModelLists) or nil
+    if not news or news.total == 0 then
+        local models = catalogueOf(provider)
+        printf("  %slist not read%s (%s); %s", C.yellow, C.off, keyed and tostring(err) or "it wants a key",
+            models and "our ids by models.dev:" or "nor is it in models.dev: our ids are not checked")
+        local opinion = models and ModelAudit.secondOpinion(provider, ours, models)
+        if opinion then
+            printf("  %d models there - ours %d, found %d", opinion.total, #ours, #ours - #opinion.missing)
+            for _i, id in ipairs(opinion.missing) do
+                printf("  %s? NOT THERE%s  %s  (the provider's own page says whether it is served)", C.yellow, C.off, id)
+            end
+            gone = #opinion.missing
+        end
+    else
+        gone = #news.gone
+        local says = {}
+        for _i, s in ipairs(news.says) do says[#says + 1] = string.format("%s %d", s[1], s[2]) end
+        printf("  %d models listed - ours %d, still there %d", news.total, #ours, #ours - gone)
+        for _i, id in ipairs(news.gone) do
+            printf("  %s- REMOVED%s  %s  %s!! a saved pick of it is refused: ModelLists._retired%s", C.red, C.off, id, C.red, C.off)
+        end
+        printf("  the app reads from it: %s", table.concat(says, ", "))
+        local shown = verbose and #news.tested or math.min(#news.tested, 12)
+        if shown > 0 then
+            printf("  %stested elsewhere, served here and not on our list (%d):%s %s%s", C.dim, #news.tested, C.off,
+                table.concat(news.tested, ", ", 1, shown), shown < #news.tested and ", ... (--verbose: all)" or "")
+        end
+    end
+    local defaults = Defaults.ProviderDefaults[provider]
+    local address = defaults and defaults.base_url
+    if provider == "bedrock" then address = address .. "/model/" .. ours[1] .. "/converse" end
+    local code, _decoded, raw = httpPostJson(address, {},
+        { model = ours[1], messages = { { role = "user", content = "ok" } }, max_tokens = 1 })
+    local answers = ModelAudit.addressAnswers(code)
+    printf("  chat address: %s%s%s", answers and C.green or C.red, answers and "answers" or "CHECK IT", C.off
+        .. string.format("  %s(%s without a key; %s)%s", C.dim, tostring(code or raw):sub(1, 80), address, C.off))
+    return gone + (answers and 0 or 1)
 end
 
 --------------------------------------------------------------------------------
@@ -5797,7 +6039,7 @@ local function main()
                   "[--detail draft|standard|best]] [--image-writer [providers] [--fast-model] [--cases <id or start of ids>,...]] " ..
                   "[--vision [providers] [--models p/m,...] [--pages <folder>] [--send [--budget <dollars>]] " ..
                   "[--out <folder>]] [--blind [--models p/m,...] [--send [--budget <dollars>] [--keep]] [--out <folder>]] " ..
-                  "[--verbose]")
+                  "[--catalogue [providers]] [--verbose]")
             os.exit(0)
         elseif a == "--verbose" or a == "-v" then
             verbose = true
@@ -5825,7 +6067,7 @@ local function main()
             mode = "image-writer"
         elseif a == "--fast-model" then
             writer_fast = true
-        elseif a == "--vision" or a == "--blind" then
+        elseif a == "--vision" or a == "--blind" or a == "--catalogue" then
             mode = a:sub(3)
         elseif a == "--send" or a == "--worker" or a == "--keep" then
             vision[a:sub(3)] = true
@@ -5893,6 +6135,11 @@ local function main()
         os.exit(code)
     end
 
+    -- (what is read about a model stays in this process: no settings folder)
+    if mode == "catalogue" or mode == "discover" then
+        package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-model-audit" end }
+    end
+
     if mode == "probe" then
         local facts = probeModel(probe_provider, probe_model, keyFor(apikeys, probe_provider), verbose)
         finish((facts and facts.reachable) and 0 or 1)
@@ -5919,6 +6166,17 @@ local function main()
 
     if mode == "blind" then
         finish(runBlind(apikeys, vision))
+    end
+
+    if mode == "catalogue" then
+        if #providers == 0 then
+            for p in pairs(ModelAudit.CATALOGUE) do table.insert(providers, p) end
+            table.sort(providers)
+        end
+        local missing = 0
+        for _i, p in ipairs(providers) do missing = missing + runCatalogue(p) end
+        printf("\n%sWhere we and it part is where to look, or to probe: it has faults of its own.%s", C.dim, C.off)
+        finish(missing > 0 and 1 or 0)
     end
 
     if mode == "image-probe" then
@@ -5986,7 +6244,7 @@ local function main()
     if #providers == 0 then
         local skipped = {}
         for _i, p in ipairs(ModelLists.getAllProviders()) do
-            if DISCOVERY[p] then
+            if DISCOVERY[p] or ModelLists.isCommunity(p) then
                 table.insert(providers, p)
             else
                 table.insert(skipped, p)
@@ -6000,7 +6258,9 @@ local function main()
 
     local to_probe, fetched_lists = {}, {}
     for _i, provider in ipairs(providers) do
-        if not DISCOVERY[provider] then
+        if ModelLists.isCommunity(provider) then
+            runDocsBased(provider, keyFor(apikeys, provider), verbose)
+        elseif not DISCOVERY[provider] then
             banner(provider)
             local docs = ModelLists._docs[provider]
             printf("  %sskipped: %s%s", C.dim,

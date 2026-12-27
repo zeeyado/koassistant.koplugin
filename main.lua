@@ -3146,7 +3146,7 @@ function AskGPT:getProviderDisplayName(provider_id)
     minimax = "MiniMax",
     deepinfra = "DeepInfra",
     novita = "Novita AI",
-    nebius = "Nebius AI Studio",
+    nebius = "Nebius Token Factory",
     vercel = "Vercel AI Gateway",
     nanogpt = "NanoGPT",
     opencode = "OpenCode Zen",

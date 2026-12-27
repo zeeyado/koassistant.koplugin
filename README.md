@@ -490,7 +490,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 | **DeepInfra** | Many open models, low prices | Docs-based* | [deepinfra.com](https://deepinfra.com/) |
 | **Novita AI** | Open-model marketplace | Docs-based* | [novita.ai](https://novita.ai/) |
 | **Hyperbolic** | Open-model host | Docs-based* | [app.hyperbolic.ai](https://app.hyperbolic.ai/) |
-| **Nebius AI Studio** | Open-model host | Docs-based* | [studio.nebius.com](https://studio.nebius.com/) |
+| **Nebius Token Factory** | Open-model host | Docs-based* | [tokenfactory.nebius.com](https://tokenfactory.nebius.com/) |
 | **Chutes** | Decentralized GPU marketplace | Docs-based* | [chutes.ai](https://chutes.ai/) |
 | **Featherless** | Huge open-model catalog | Docs-based* | [featherless.ai](https://featherless.ai/) |
 | **Vercel AI Gateway** | 200+ models behind one key | Docs-based* | [vercel.com](https://vercel.com/) |

@@ -19,7 +19,7 @@ Gen.NAMES = {
     together = "Together", mistral = "Mistral", xai = "xAI", openrouter = "OpenRouter", requesty = "Requesty",
     cohere = "Cohere", qwen = "Qwen", kimi = "Kimi", doubao = "Doubao", zai = "Z.AI", perplexity = "Perplexity",
     nvidia = "NVIDIA", cerebras = "Cerebras", minimax = "MiniMax", deepinfra = "DeepInfra", novita = "Novita AI",
-    hyperbolic = "Hyperbolic", nebius = "Nebius AI Studio", chutes = "Chutes", featherless = "Featherless",
+    hyperbolic = "Hyperbolic", nebius = "Nebius Token Factory", chutes = "Chutes", featherless = "Featherless",
     vercel = "Vercel AI Gateway", nanogpt = "NanoGPT", opencode = "OpenCode Zen", opencode_go = "OpenCode Go", a2agent = "A2Agent",
     bedrock = "Amazon Bedrock",
 }

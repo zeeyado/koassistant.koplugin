@@ -32,7 +32,7 @@ local function getDefaultModel(provider)
         fireworks = "accounts/fireworks/models/gpt-oss-120b",
         sambanova = "gpt-oss-120b",
         cohere = "command-a-plus-05-2026",
-        doubao = "doubao-seed-2.0-pro-32k",
+        doubao = "doubao-seed-2-1-pro-260915",
         zai = "glm-5.2",
         perplexity = "perplexity/sonar",
     }
@@ -309,7 +309,7 @@ local ProviderDefaults = {
     nebius = {
         provider = "nebius",
         model = getDefaultModel("nebius"),
-        base_url = "https://api.studio.nebius.com/v1/chat/completions",
+        base_url = "https://api.tokenfactory.nebius.com/v1/chat/completions",
         additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     chutes = {

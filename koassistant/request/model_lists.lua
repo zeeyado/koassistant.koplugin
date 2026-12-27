@@ -332,26 +332,32 @@ local ModelLists = {
         -- global./us./eu. prefixes are cross-region inference profiles). The key
         -- selects what the account and the region serve: "Fetch models" lists
         -- them. A short seed, one or two per vendor, from the contributor's
-        -- ~90-id list probed 2026-09-19 (every id below was in it).
+        -- ~90-id list probed 2026-09-19; "tools probed" is their probe.
+        -- Every id read on its card in Amazon's user guide, 2026-12-27 (no key): each
+        -- is Active there, answers through Converse and is served in the default region
+        -- under the id as written. Left out that day: the bare ids no region serves
+        -- (amazon.nova-2-lite-v1:0, meta.llama4-maverick, moonshotai.kimi-k3: a profile
+        -- alone), those the default region does not (meta.llama3-3-70b, qwen3-235b,
+        -- xai.grok-4.6), and the ones in Amazon's Legacy state, which a new customer
+        -- cannot start with (Llama 3.3 and 4, minimax-m2.1 and gemma-3-27b end 2027-03-30,
+        -- Kimi K3 2027-01-30, GLM-5 2027-04-25). No saved pick is moved from a bare id
+        -- to a profile: a profile sends the text to other regions, which is the reader's
+        -- to choose.
         "deepseek.v3.2",                          -- default; forced tool calls probed
         "openai.gpt-oss-120b-1:0",
         "openai.gpt-oss-20b-1:0",                 -- tools probed
         "amazon.nova-pro-v1:0",                   -- tools probed (the Nova family)
-        "amazon.nova-2-lite-v1:0",
+        "global.amazon.nova-2-lite-v1:0",
         "amazon.nova-micro-v1:0",
+        "global.anthropic.claude-sonnet-5-6",
         "global.anthropic.claude-sonnet-5",
         "global.anthropic.claude-sonnet-4-6",     -- tools probed
+        "global.anthropic.claude-haiku-5-5",
         "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        "meta.llama4-maverick-17b-instruct-v1:0",
-        "meta.llama3-3-70b-instruct-v1:0",
         "mistral.mistral-large-3-675b-instruct",  -- tools probed
-        "qwen.qwen3-235b-a22b-2507-v1:0",
-        "moonshotai.kimi-k3",
-        "minimax.minimax-m2.1",                   -- tools probed
-        "google.gemma-3-27b-it",
         "nvidia.nemotron-nano-3-30b",             -- tools probed
-        "zai.glm-5",
-        "xai.grok-4.6",
+        "global.zai.glm-5.4",
+        "global.xai.grok-4.7",
     },
 
     requesty = {
@@ -513,13 +519,14 @@ local ModelLists = {
     },
 
     doubao = {
-        -- Doubao Seed 2.0 (current, Feb 2026)
-        -- NOTE: native ARK may require date-suffixed snapshot or endpoint IDs;
-        -- verify exact strings in the Volcengine console.
-        "doubao-seed-2.0-pro-32k",      -- flagship (default)
-        "doubao-seed-2.0-pro-256k",
-        "doubao-seed-2.0-lite",         -- fast
-        "doubao-seed-2.0-code",         -- coding
+        -- Ids as Volcengine's own model list spells them (docs 82379/1330310, read
+        -- 2026-12-27, no key): hyphens, and the version's day at the end. The four that
+        -- stood here (doubao-seed-2.0-pro-32k and its like) are on no page of theirs and
+        -- not in models.dev: _retired. All three: 1M context, 256K out, read pictures,
+        -- think unless told not to, call tools.
+        "doubao-seed-2-1-pro-260915",   -- flagship (default); $0.90/$4.50
+        "doubao-seed-2-2-turbo-261215", -- the newest; $0.45/$2.24
+        "doubao-seed-2-1-lite-260915",  -- fast; $0.12/$0.40
     },
 
     -- Perplexity (Agent API, B078): a gateway to its own Sonar and other
@@ -591,10 +598,13 @@ local ModelLists = {
     deepinfra = {
         "meta-llama/Llama-3.3-70B-Instruct-Turbo",  -- live 2026-08-09 (non-Turbo id does not exist)
         "deepseek-ai/DeepSeek-V4-Pro",              -- live 2026-08-09 (bare "DeepSeek-V4" does not exist)
+        "deepseek-ai/DeepSeek-V4.1-Flash",          -- catalog 2026-12-27: $0.14/$0.42
+        "zai-org/GLM-5.4",                          -- catalog 2026-12-27: $1.19/$3.74
     },
     novita = {
         "deepseek/deepseek-v4-pro",                 -- live 2026-08-09 (bare "deepseek-v4" does not exist)
         "deepseek/deepseek-v4.1-flash",             -- catalog 2026-12-08 (meta-llama/llama-3.3-70b-instruct answers 404 MODEL_NOT_FOUND)
+        "zai-org/glm-5.4",                          -- catalog 2026-12-27: $1.40/$4.40
     },
     hyperbolic = {
         -- The new inference API (api.hyperbolic.ai/inference/v1; the .xyz address answers 404
@@ -655,8 +665,13 @@ local ModelLists = {
         --     3/3), but both constraint prompts still hang past 60 s. Still out.
     },
     nebius = {
-        "meta-llama/Llama-3.3-70B-Instruct",        -- seed (unverified)
-        "deepseek-ai/DeepSeek-V4",                  -- seed (unverified)
+        -- Its list wants a key. Its own notices of models that leave (docs, read
+        -- 2026-12-27) say that Llama 3.3 70B, the default here, went on 2026-08-31; no
+        -- "DeepSeek-V4" stands anywhere. The three below are what the notices of November
+        -- and December name as replacements, and models.dev has them: _retired.
+        "deepseek-ai/DeepSeek-V4.1-Flash-1017",     -- $0.30/$1.20, 1M context
+        "zai-org/GLM-5.4",                          -- $1.40/$4.40, 1M context
+        "zai-org/GLM-5.3-Flash",                    -- $0.15/$0.50, 1M context
     },
     chutes = {
         -- Chutes' own live catalog (chutes.ai/app, fetched 2026-08-14) lists
@@ -664,14 +679,22 @@ local ModelLists = {
         -- DeepSeek-V4" appears nowhere in it. The 0731 TEE pick left the
         -- catalog by 2026-12-16 (its public /v1/models): the newest DeepSeek
         -- Flash in the same TEE form takes its place; saved picks move via _retired.
-        "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", -- catalog 2026-12-16 ($0.35/$1.40, 1M context; unverified by request, no key)
+        "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", -- catalog 2026-12-16 (1M context; $0.65/$3.35 on 2026-12-27; unverified by request, no key)
+        "Qwen/Qwen3.8-27B-TEE",                     -- catalog 2026-12-27: $0.075/$1.56, 262K context
+        "zai-org/GLM-5.4",                          -- catalog 2026-12-27: $1.31/$4.11, 1M context
     },
     featherless = {
-        "Qwen/Qwen3-32B",                           -- seed (unverified)
+        "Qwen/Qwen3-32B",                           -- catalog 2026-12-27: 32K context alone
+        "Qwen/Qwen3.8-27B",                         -- catalog 2026-12-27: 262K context, tools, pictures
+        "deepseek-ai/DeepSeek-V4.1-Flash-1214",     -- catalog 2026-12-27: 1M context, tools
     },
     vercel = {
-        "openai/gpt-5.5",                           -- seed (unverified)
-        "anthropic/claude-sonnet-5",                -- seed (unverified)
+        "openai/gpt-5.5",                           -- catalog 2026-12-27: $5/$30
+        "openai/gpt-6-luna",                        -- catalog 2026-12-27: $0.10/$0.50
+        "anthropic/claude-sonnet-5.6",              -- catalog 2026-12-27: $2/$10
+        "anthropic/claude-sonnet-5",                -- the same price
+        "anthropic/claude-haiku-5.5",               -- catalog 2026-12-27: $0.10/$0.50
+        "deepseek/deepseek-v4.1-flash",             -- catalog 2026-12-27: $0.30/$1.20
     },
     nanogpt = {
         -- CURATED since 2026-12-24 (B888): each id GREEN on the full model_audit
@@ -862,12 +885,13 @@ local ModelLists = {
         fireworks  = { "accounts/fireworks/models/deepseek-v4p1-flash", "accounts/fireworks/models/gpt-oss-120b", "accounts/fireworks/models/deepseek-v4-pro", "accounts/fireworks/models/llama4-maverick-instruct-basic" },
         sambanova  = { "gpt-oss-120b", "Llama-4-Maverick-17B-128E-Instruct", "Meta-Llama-4-Maverick-17B-128E-Instruct" },
         cohere     = { "command-a-plus-05-2026", "command-a-03-2025" },
-        doubao     = { "doubao-seed-2.0-pro-32k", "doubao-1.8-pro-32k" },
+        doubao     = { "doubao-seed-2-1-pro-260915", "doubao-seed-2.0-pro-32k", "doubao-1.8-pro-32k" },
         perplexity = { "perplexity/sonar", "fast", "sonar-pro", "sonar" },
         zai        = { "glm-5.2", "glm-5.1", "glm-5-turbo", "glm-5" },
         opencode   = { "deepseek-v4.1-flash", "deepseek-v4-flash" },
         a2agent    = { "deepseek-v4.1-flash-1017", "DeepSeek-V4.1-Flash-1017", "deepseek-v4-flash" },
         chutes     = { "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE", "deepseek-ai/DeepSeek-V4-Flash-0731-TEE" },
+        nebius     = { "deepseek-ai/DeepSeek-V4.1-Flash-1017", "meta-llama/Llama-3.3-70B-Instruct" },
         nvidia     = { "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-super-120b-a12b" },
     },
 
@@ -975,6 +999,19 @@ local ModelLists = {
         },
         cerebras = {
             ["gemma-4-31b"] = "qwen-3.8-27b",
+        },
+        -- 2026-12-27, from the providers' own pages (no key): the lists above say what
+        -- they show. Doubao's old ids were never in Volcengine's list, Nebius's default
+        -- left on 2026-08-31.
+        doubao = {
+            ["doubao-seed-2.0-pro-32k"] = "doubao-seed-2-1-pro-260915",
+            ["doubao-seed-2.0-pro-256k"] = "doubao-seed-2-1-pro-260915",
+            ["doubao-seed-2.0-code"] = "doubao-seed-2-1-pro-260915",
+            ["doubao-seed-2.0-lite"] = "doubao-seed-2-1-lite-260915",
+        },
+        nebius = {
+            ["meta-llama/Llama-3.3-70B-Instruct"] = "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            ["deepseek-ai/DeepSeek-V4"] = "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         },
         -- The new inference API lists no Llama (B885).
         hyperbolic = {
@@ -1130,7 +1167,7 @@ local ModelLists = {
             sambanova = "gpt-oss-120b",              -- Maverick deprecated 2026-06-09
             qwen = "qwen4-max",                      -- 2026-11-16; 3.8-max before it (qwen3-max retired 2026-10-10)
             kimi = "kimi-k3.1-pro",                  -- K3.1 Pro (battery 2026-11-06); k2.6 is closed to new accounts (the old note: kimi-k3 probed on the international platform only; China-region keys exist (the pre-v0.21 migration), tier hints must never 400
-            doubao = "doubao-seed-2.0-pro-32k",
+            doubao = "doubao-seed-2-1-pro-260915",
             zai = "glm-5.4",                         -- 2026-12-08: the new flagship at 5.3's price; always thinks (the 5.2 default can turn it off)
             nvidia = "nvidia/nemotron-3-ultra-550b-a55b",
         },
@@ -1152,7 +1189,7 @@ local ModelLists = {
             sambanova = "gpt-oss-120b",              -- Llama 3.3 left the catalog by 2026-11-18; this is its cheapest model
             qwen = "qwen3.8-flash",                  -- 3.5-plus retires 2027-01-19; this is the replacement Qwen names
             kimi = "kimi-k3",                        -- k2.6 closed to new accounts (2026-11-06)
-            doubao = "doubao-seed-2.0-pro-32k",
+            doubao = "doubao-seed-2-1-pro-260915",
             zai = "glm-5",
             nvidia = "nvidia/nemotron-3.5-super-vl-120b-a12b",   -- super-120b stopped serving 2026-10-20
         },
@@ -1174,7 +1211,7 @@ local ModelLists = {
             sambanova = "gpt-oss-120b",              -- Llama 3.3 left the catalog by 2026-11-18; this is its cheapest model
             qwen = "qwen3.8-flash",                  -- 3.5-flash closes to new accounts 2026-12-30 (offline 2027-03-01); reasoning off for the fast-tier actions
             kimi = "kimi-k3",   -- reasoning off for the fast-tier actions; k2.6 closed to new accounts (2026-11-06)
-            doubao = "doubao-seed-2.0-lite",
+            doubao = "doubao-seed-2-1-lite-260915",
             zai = "glm-5-turbo",
             nvidia = "nvidia/nemotron-3.5-bolt-e4b",  -- 0.2 s (2026-11-18); gpt-oss-20b reached end of life that day (410)
         },
@@ -1196,7 +1233,7 @@ local ModelLists = {
             sambanova = "gpt-oss-120b",              -- Llama 3.3 left the catalog by 2026-11-18; this is its cheapest model
             qwen = "qwen3.8-flash",                  -- the fast pick fills both (3.5-flash until 2026-12-16)
             kimi = "kimi-k3",   -- see the fast tier
-            doubao = "doubao-seed-2.0-lite",
+            doubao = "doubao-seed-2-1-lite-260915",
             zai = "glm-4.7-flash",
             nvidia = "nvidia/nemotron-3.5-bolt-e4b",  -- gpt-oss-20b retired 2026-11-18 (410), nano-30b 2026-09-01; nano-omni and lightning hang
         },
@@ -1307,7 +1344,7 @@ local ModelLists = {
         },
         doubao = {
             keys = "https://console.volcengine.com/",
-            docs = "https://www.volcengine.com/docs/82379/1263482",
+            docs = "https://www.volcengine.com/docs/82379/1330310",   -- the model list
         },
         perplexity = {
             keys = "https://www.perplexity.ai/settings/api",
@@ -1356,9 +1393,9 @@ local ModelLists = {
             docs = "https://build.nvidia.com/",
         },
         nebius = {
-            keys = "https://studio.nebius.com/",
-            api_list = "https://api.studio.nebius.com/v1/models",
-            docs = "https://docs.studio.nebius.com/",
+            keys = "https://tokenfactory.nebius.com/",
+            api_list = "https://api.tokenfactory.nebius.com/v1/models",
+            docs = "https://docs.tokenfactory.nebius.com/",
         },
         chutes = {
             keys = "https://chutes.ai/",

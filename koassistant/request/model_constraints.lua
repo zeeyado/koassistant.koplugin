@@ -45,6 +45,14 @@ local ModelConstraints = {
         ["kimi-k3"] = { temperature = 1.0 },
         ["kimi-k3.1-pro"] = { temperature = 1.0 },   -- prefix: -highspeed too ("only 1 is allowed", battery 2026-11-06)
     },
+    bedrock = {
+        -- Claude from 5 on ("set temperature to 1.0 ... or leave [it] unset": Amazon's card of
+        -- Sonnet 5.6, read 2026-12-27, no key; Anthropic refuses another one for the same
+        -- models). Prefixes: Sonnet 5.5 and 5.6 too. Under another region's prefix the
+        -- refusal teaches it.
+        ["global.anthropic.claude-sonnet-5"] = { temperature = 1.0 },
+        ["global.anthropic.claude-haiku-5-5"] = { temperature = 1.0 },
+    },
     a2agent = {
         -- kimi-k3 (probed 2026-09-27): accepts ONLY temperature 0, 0.6 and 1.0,
         -- in both reasoning modes; the 0.7 default and most action pins 400.
@@ -259,7 +267,7 @@ ModelConstraints.capabilities = {
         tools = {
             "deepseek.v3.2",
             "openai.gpt-oss-20b-1:0",
-            "amazon.nova", "us.amazon.nova", "eu.amazon.nova",
+            "amazon.nova", "us.amazon.nova", "eu.amazon.nova", "global.amazon.nova",
             "global.anthropic.claude-sonnet-4-6",
             "mistral.mistral-large-3-675b-instruct",
             "google.gemma-3-4b-it",
@@ -2378,7 +2386,7 @@ ModelConstraints.picture_models = {
         "command-a-plus", "command-a-vision",
         "sonar",
         "nova-pro", "nova-lite", "nova-premier", "nova-2-lite",
-        "seed-2.0-lite", "seed-2.0-mini", "seed-2-1", "doubao-seed-2.0-lite", "doubao-seed-2.0-mini",
+        "seed-2.0-lite", "seed-2.0-mini", "seed-2-1", "doubao-seed-2-",
         "hy4", "step-5", "step-3.7", "mimo-v2.6", "longcat-2.5", "inkling", "muse-", "ember-1",
         "nemotron-3.5-super-vl",
     },

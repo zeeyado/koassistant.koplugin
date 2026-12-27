@@ -611,7 +611,7 @@ its own provider id in code). `ModelLists.getAllProviders()` is the live list, a
 | deepinfra | Many open models |
 | novita | Open-model marketplace |
 | hyperbolic | Open-model host |
-| nebius | Nebius AI Studio |
+| nebius | Nebius Token Factory |
 | chutes | Decentralized GPU marketplace |
 | featherless | Huge open-model catalog |
 | vercel | Vercel AI Gateway |

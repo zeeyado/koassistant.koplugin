@@ -35,7 +35,7 @@ KOAssistant has **34 built-in providers**: a **curated set** the maintainer test
 | **DeepInfra** (`deepinfra`) | Many open models, low prices | Docs-based* | [deepinfra.com](https://deepinfra.com/) |
 | **Novita AI** (`novita`) | Open-model marketplace | Docs-based* | [novita.ai](https://novita.ai/) |
 | **Hyperbolic** (`hyperbolic`) | Open-model host | Docs-based* | [app.hyperbolic.ai](https://app.hyperbolic.ai/) |
-| **Nebius AI Studio** (`nebius`) | Open-model host | Docs-based* | [studio.nebius.com](https://studio.nebius.com/) |
+| **Nebius Token Factory** (`nebius`) | Open-model host | Docs-based* | [tokenfactory.nebius.com](https://tokenfactory.nebius.com/) |
 | **Chutes** (`chutes`) | Decentralized GPU marketplace | Docs-based* | [chutes.ai](https://chutes.ai/) |
 | **Featherless** (`featherless`) | Huge open-model catalog | Docs-based* | [featherless.ai](https://featherless.ai/) |
 | **Vercel AI Gateway** (`vercel`) | 200+ models behind one key | Docs-based* | [vercel.com](https://vercel.com/) |
@@ -253,7 +253,7 @@ Some providers can't ship as presets because signup or auth is restricted. **Sil
 
 ## Fetching and testing models
 
-Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius AI Studio, Chutes, Featherless, Vercel AI Gateway and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two rows of a provider's model menu fill the gap; pick the provider in **Settings → Model** and add its key in **Settings → API Keys & Auth** first.
+Most built-in providers ship a full model list. The community hosts (Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless, Vercel AI Gateway and Amazon Bedrock) ship only a *seed* list ([Current default models](#current-default-models)), and NanoGPT lists four of its several hundred models. Two rows of a provider's model menu fill the gap; pick the provider in **Settings → Model** and add its key in **Settings → API Keys & Auth** first.
 
 - **Fetch models from provider...** pulls the provider's live model list into a picker. Tap a model to add it to your custom models (✓ marks the ones you already have). Many lists also say what each model takes (whether its reasoning can be turned off, its effort levels, tools, the longest answer). KOAssistant keeps that for the models you add, and for the ones you already have there that it has not tested itself ([Custom models](#custom-models)). **Filter models...** narrows a long list (the picker shows the first 30), and **Add all (N)** appears when 20 or fewer are listed. Every provider has it except the OpenAI Subscription, which has no model list, and Ollama, whose menu already lists the installed models (**Refresh installed models**). Gemini needs a key to list its models. While the list is fetched a waiting message shows the seconds; tap it to stop.
 - **Test provider...** tries the provider's current model and finds out how to ask it. It sends about a dozen small requests one after the other and judges each by the answer, since many servers accept a setting they do not know and ignore it. A message names what is being tried and counts the seconds; tap it to stop. The report has a line for each:
@@ -383,17 +383,17 @@ The community hosts ship short built-in lists (the first id is the default). Som
 |----------|---------------|
 | **SambaNova** | `gpt-oss-120b`, `GLM-5.3`, `MiniMax-M3.1-Flash`, `gemma-4-31B-it` |
 | **Requesty** | `openai/gpt-6-luna`, `openai/gpt-5.5`, `openai/gpt-5.4`, `anthropic/claude-sonnet-5-6`, `anthropic/claude-opus-5-6`, `anthropic/claude-fable-5.2`, `anthropic/claude-haiku-5-5`, `anthropic/claude-sonnet-5-5` and 5 more |
-| **Doubao** | `doubao-seed-2.0-pro-32k`, `doubao-seed-2.0-pro-256k`, `doubao-seed-2.0-lite`, `doubao-seed-2.0-code` |
+| **Doubao** | `doubao-seed-2-1-pro-260915`, `doubao-seed-2-2-turbo-261215`, `doubao-seed-2-1-lite-260915` |
 | **Cerebras** | `gpt-oss-120b`, `qwen-3.8-27b` |
 | **MiniMax** | `MiniMax-M3`, `MiniMax-M4`, `MiniMax-M3.1-Flash` |
-| **DeepInfra** | `meta-llama/Llama-3.3-70B-Instruct-Turbo`, `deepseek-ai/DeepSeek-V4-Pro` |
-| **Novita AI** | `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4.1-flash` |
+| **DeepInfra** | `meta-llama/Llama-3.3-70B-Instruct-Turbo`, `deepseek-ai/DeepSeek-V4-Pro`, `deepseek-ai/DeepSeek-V4.1-Flash`, `zai-org/GLM-5.4` |
+| **Novita AI** | `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4.1-flash`, `zai-org/glm-5.4` |
 | **Hyperbolic** | `deepseek-v4.1-flash`, `glm-5.3-flash` |
-| **Nebius AI Studio** | `meta-llama/Llama-3.3-70B-Instruct`, `deepseek-ai/DeepSeek-V4` |
-| **Chutes** | `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` |
-| **Featherless** | `Qwen/Qwen3-32B` |
-| **Vercel AI Gateway** | `openai/gpt-5.5`, `anthropic/claude-sonnet-5` |
-| **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5`, `global.anthropic.claude-sonnet-4-6` and 11 more |
+| **Nebius Token Factory** | `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `zai-org/GLM-5.4`, `zai-org/GLM-5.3-Flash` |
+| **Chutes** | `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE`, `Qwen/Qwen3.8-27B-TEE`, `zai-org/GLM-5.4` |
+| **Featherless** | `Qwen/Qwen3-32B`, `Qwen/Qwen3.8-27B`, `deepseek-ai/DeepSeek-V4.1-Flash-1214` |
+| **Vercel AI Gateway** | `openai/gpt-5.5`, `openai/gpt-6-luna`, `anthropic/claude-sonnet-5.6`, `anthropic/claude-sonnet-5`, `anthropic/claude-haiku-5.5`, `deepseek/deepseek-v4.1-flash` |
+| **Amazon Bedrock** | `deepseek.v3.2`, `openai.gpt-oss-120b-1:0`, `openai.gpt-oss-20b-1:0`, `amazon.nova-pro-v1:0`, `global.amazon.nova-2-lite-v1:0`, `amazon.nova-micro-v1:0`, `global.anthropic.claude-sonnet-5-6`, `global.anthropic.claude-sonnet-5` and 7 more |
 <!-- /generated: community -->
 
 > **Note:** OpenRouter, Requesty, Together, Fireworks and SambaNova use provider-prefixed or vendor-specific model IDs (`anthropic/claude-sonnet-5.6` on OpenRouter, `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Together); see the provider's own catalog for exact strings, or use **Fetch models from provider...**. The routers spell the same model differently: `anthropic/claude-sonnet-5.6` and `x-ai/grok-4.3` on OpenRouter, `anthropic/claude-sonnet-5-6` and `xai/grok-4.3` on Requesty. Fireworks ids live under `accounts/fireworks/models/` and write a version's dots as "p" (`glm-5p3` is GLM-5.3).
@@ -431,7 +431,7 @@ A named tier is exact: when your provider has no model for it, the request keeps
 
 For a pin that overrides the tier system everywhere (not just one provider), **Settings → Advanced → Tier Models (Global)** locks a tier to one specific provider and model for every tier-hinted request. A pin applies only when an action or Quick Answer asks for a speed tier, and only to that request; normal chats and the models you pick are never affected. Each tier reads "Follow active provider" (the default) or the pinned provider and model, and **Clear all pins** removes them. An unusable pin (missing key) is ignored automatically. A provider's **Model tiers...** names the global pins that outrank it.
 
-Meta-routers (OpenRouter, Requesty, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT, Perplexity) ship without curated tier placements, because a router ladder would hop vendors on a speed hint; so do Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius AI Studio, Chutes, Featherless and Vercel AI Gateway. You can add your own with **Model tiers...** or `custom_models.lua`, custom providers included.
+Meta-routers (OpenRouter, Requesty, OpenCode Zen, OpenCode Go, A2Agent, NanoGPT, Perplexity) ship without curated tier placements, because a router ladder would hop vendors on a speed hint; so do Cerebras, MiniMax, DeepInfra, Novita AI, Hyperbolic, Nebius Token Factory, Chutes, Featherless and Vercel AI Gateway. You can add your own with **Model tiers...** or `custom_models.lua`, custom providers included.
 
 ### Current tier picks
 
@@ -457,7 +457,7 @@ The built-in picks, generated from the plugin's tier table when the page is publ
 | **NVIDIA** |  | `nvidia/nemotron-3-ultra-550b-a55b` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `nvidia/nemotron-3.5-bolt-e4b` | `nvidia/nemotron-3.5-bolt-e4b` |
 | **Together** |  | `zai-org/GLM-5.2` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` |
 | **SambaNova** |  | `gpt-oss-120b` | `gpt-oss-120b` | `gpt-oss-120b` | `gpt-oss-120b` |
-| **Doubao** |  | `doubao-seed-2.0-pro-32k` | `doubao-seed-2.0-pro-32k` | `doubao-seed-2.0-lite` | `doubao-seed-2.0-lite` |
+| **Doubao** |  | `doubao-seed-2-1-pro-260915` | `doubao-seed-2-1-pro-260915` | `doubao-seed-2-1-lite-260915` | `doubao-seed-2-1-lite-260915` |
 <!-- /generated: tiers -->
 
 - **Claude Haiku 5.5** is Anthropic's fast and fastest model, so Translate, Quick Define and Quick Explain run on it when they use the faster model, still with reasoning off. It reads up to 1M tokens (Haiku 4.5: 200K) and costs $0.10 / $0.50 per million tokens, five times that for a request whose prompt passes 100K tokens.
