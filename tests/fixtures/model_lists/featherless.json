@@ -1,0 +1,48 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "meta-models/Muse-Glimmer-1.5-30B",
+   "is_gated": false,
+   "model_class": "glimmer-30b",
+   "owned_by": "Feather",
+   "context_length": 131072,
+   "concurrency_cost": 2,
+   "features": {
+    "image_input": true
+   }
+  },
+  {
+   "id": "Qwen/Qwen4-35B-A3B",
+   "is_gated": false,
+   "model_class": "qwen4-35ba3b",
+   "owned_by": "Feather",
+   "context_length": 1048576,
+   "max_completion_tokens": 32768,
+   "concurrency_cost": 4,
+   "features": {
+    "image_input": true
+   }
+  },
+  {
+   "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+   "is_gated": false,
+   "model_class": "deepseek4-763b",
+   "owned_by": "Feather",
+   "context_length": 1048576,
+   "max_completion_tokens": 32768,
+   "concurrency_cost": 4
+  },
+  {
+   "id": "meta-llama/Llama-3.1-8B-Instruct",
+   "is_gated": true,
+   "model_class": "llama31-8b",
+   "owned_by": "Feather",
+   "context_length": 32768,
+   "concurrency_cost": 1,
+   "features": {
+    "tool_use": true
+   }
+  }
+ ]
+}

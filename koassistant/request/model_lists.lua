@@ -1575,6 +1575,17 @@ function ModelLists.isCommunity(provider)
     return ModelLists._community[provider] == true
 end
 
+--- Whether nobody has tried this provider's models with the plugin (B892): one
+--- known from its documentation alone, or a server the reader added. What its
+--- own list states about a model is then the best word there is, and how a
+--- setting is sent there is a guess that a refusal may correct.
+--- @param provider string|nil
+--- @return boolean
+function ModelLists.isUntried(provider)
+    return type(provider) == "string"
+        and (ModelLists.isCommunity(provider) or provider:match("^custom_") ~= nil)
+end
+
 -- Check if a provider ID is a built-in provider
 -- @param provider_id string - Provider ID to check
 -- @return boolean

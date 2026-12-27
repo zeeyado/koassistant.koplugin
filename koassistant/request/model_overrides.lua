@@ -11,7 +11,7 @@
 --           curated lists), `max_output` (learned from a refusal), `learned`
 --           (what a refusal of a setting taught: ModelOverrides.learned) and `stated`
 --           (what the provider's own model list states, koassistant/request/
---           model_facts.lua; used for a model the plugin does not list, BEFORE
+--           model_facts.lua; used for a model the plugin has not tried, BEFORE
 --           any guess from its name: ModelConstraints.statedFacts).
 --
 -- This module is pure-loadable: no top-level KOReader requires (unit tests run it
@@ -52,6 +52,35 @@ end
 
 function ModelOverrides.setKeyChecker(fn)
     ModelOverrides._key_checker = type(fn) == "function" and fn or nil
+end
+
+-- Reads what a provider's list states about one model and keeps it, in the
+-- background (AskGPT:readStatedFacts, pushed by main.lua like the key checker:
+-- the addresses and the keys are its business).
+ModelOverrides._facts_reader = nil
+
+function ModelOverrides.setFactsReader(fn)
+    ModelOverrides._facts_reader = type(fn) == "function" and fn or nil
+end
+
+-- The models asked about in this app run: "<provider>\n<model>" -> true
+ModelOverrides._facts_asked = {}
+
+--- A model has just answered well: where nothing is known about it yet, what
+--- its provider's list states is read now (B892), so that somebody who chose
+--- their provider long ago, and never picks its model again, gets it too.
+--- Asks once per model and app run at most, and shows nothing.
+--- @param provider string|nil
+--- @param model string|nil  the exact id the request went out under
+function ModelOverrides.factsWanted(provider, model)
+    if not ModelOverrides._facts_reader or type(provider) ~= "string"
+            or type(model) ~= "string" or model == "" then
+        return
+    end
+    local key = provider .. "\n" .. model
+    if ModelOverrides._facts_asked[key] or ModelOverrides.stated(provider, model) then return end
+    ModelOverrides._facts_asked[key] = true
+    ModelOverrides._facts_reader(provider, model)
 end
 
 --- Usable global pin for a tier: shape-checked, then key-checked. A pin whose
@@ -248,6 +277,7 @@ end
 local STATED_FIELDS = {
     { "at", "number" }, { "reasoning", "boolean" }, { "can_disable", "boolean" },
     { "off", "string" }, { "default_on", "boolean" }, { "efforts", "list" },
+    { "open_efforts", "boolean" },
     { "default_effort", "string" }, { "tools", "boolean" }, { "forced_tool", "boolean" },
     { "temperature", "boolean" }, { "max_output", "number" }, { "context", "number" },
     { "retires", "string" }, { "pictures", "boolean" },

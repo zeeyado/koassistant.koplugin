@@ -1,7 +1,8 @@
--- Unit tests for the custom-provider reasoning wire translation (audit quick
--- win): customizeRequestBody turns the neutral api_params.custom_reasoning
--- record into the user-declared wire. Every built-in provider's translation is
--- tested; custom is the highest-variance one and was the only one missing.
+-- Unit tests for the reasoning wires of a provider with none of its own: the
+-- shared base's customizeRequestBody turns the neutral api_params.custom_reasoning
+-- record into the wire it names (koassistant/api/openai_compatible.lua). The
+-- names are the ones a reader may write in custom_models.lua. Which record a
+-- model gets is test_model_facts_general.lua's.
 
 local function setupPaths()
     local info = debug.getinfo(1, "S")
@@ -62,6 +63,65 @@ TestRunner:test("wire=enable_thinking writes a REAL boolean both ways", function
     TestRunner:eq(on.chat_template_kwargs.enable_thinking, true)
     local off = customize({ model = "m" }, { wire = "enable_thinking", on = false })
     TestRunner:eq(off.chat_template_kwargs.enable_thinking, false, "off is boolean false, never nil")
+end)
+
+-- A body's fields as one line, tables opened
+local function line(value)
+    if type(value) ~= "table" then return tostring(value) end
+    local parts = {}
+    for key, v in pairs(value) do parts[#parts + 1] = key .. "=" .. line(v) end
+    table.sort(parts)
+    return "{" .. table.concat(parts, " ") .. "}"
+end
+
+TestRunner:test("the other wires, on, off, and with a level", function()
+    for wire, want in pairs({
+        chat_template = {
+            on = "{chat_template_kwargs={enable_thinking=true thinking=true} model=m}",
+            off = "{chat_template_kwargs={enable_thinking=false thinking=false} model=m}",
+            high = "{chat_template_kwargs={enable_thinking=true thinking=true} model=m reasoning_effort=high}",
+        },
+        enable_thinking_top = {
+            on = "{enable_thinking=true model=m}",
+            off = "{enable_thinking=false model=m}",
+            high = "{enable_thinking=true model=m reasoning_effort=high}",
+        },
+        thinking = {
+            on = "{model=m}",  -- its default: nothing to say
+            off = "{model=m thinking={type=disabled}}",
+            high = "{model=m reasoning_effort=high}",
+        },
+        reasoning = {
+            on = "{model=m reasoning={enabled=true}}",
+            off = "{model=m reasoning={enabled=false}}",
+            high = "{model=m reasoning={effort=high}}",
+        },
+    }) do
+        TestRunner:eq(line(customize({ model = "m" }, { wire = wire, on = true })), want.on, wire .. " on")
+        TestRunner:eq(line(customize({ model = "m" }, { wire = wire, on = false, effort = "low" })), want.off, wire .. " off")
+        TestRunner:eq(line(customize({ model = "m" }, { wire = wire, on = true, effort = "high" })), want.high,
+            wire .. " at high")
+    end
+    TestRunner:eq(line(customize({ model = "m" }, { wire = "thinking", on = true, default_off = true })),
+        "{model=m thinking={type=enabled}}", "a model that is quiet unless asked is asked")
+    TestRunner:eq(line(customize({ model = "m" }, { wire = "no_such_wire", on = true, effort = "high" })), "{model=m}",
+        "a name nobody knows sends nothing")
+end)
+
+TestRunner:test("every name in the sample file is a wire, and every wire is in it", function()
+    local dir = debug.getinfo(1, "S").source:match("@?(.*)/tests/unit/") or "."
+    local handle = assert(io.open(dir .. "/custom_models.lua.sample", "r"))
+    local sample = handle:read("*a")
+    handle:close()
+    local names = {}
+    -- (a name in quotes at a line's start, its request beside it)
+    for name in sample:gmatch('\n%-%-%s+"([%w_]+)"%s%s+%a') do names[#names + 1] = name end
+    table.sort(names)
+    TestRunner:eq(table.concat(names, " "), "chat_template effort enable_thinking enable_thinking_top reasoning thinking")
+    for _idx, name in ipairs(names) do
+        TestRunner:eq(line(customize({ model = "m" }, { wire = name, on = false, off_option = "none" })) ~= "{model=m}",
+            true, name .. " says off")
+    end
 end)
 
 TestRunner:test("needs_temp_1 forces 1.0 only while reasoning is ON", function()

@@ -43,7 +43,10 @@ ModelOverrides._setDerivedForTests(false)  -- no learned capabilities from disk
 
 -- ------------------------------------------------------------------ the fetch
 -- Every request is held: { url, opts, done, cancelled }. answer(i, ...) hands
--- request i its answer, as the fetch does on the UI loop.
+-- request i its answer, as the fetch does on the UI loop: an answer with a reader
+-- of its own (opts.read_body) is read in the child, and what the reader made of it
+-- comes over the pipe (as JSON) in the body's place. unread(i, ...) = the child
+-- could not read it: the body comes as it is.
 local sent = {}
 local saved_async, saved_sync, saved_key = BaseHandler.fetchAsync, BaseHandler.fetchInSubprocess, BaseHandler.getApiKey
 BaseHandler.fetchAsync = function(url, opts, on_done)
@@ -53,10 +56,17 @@ BaseHandler.fetchAsync = function(url, opts, on_done)
 end
 BaseHandler.fetchInSubprocess = function() error("a request was sent while the loop waits") end
 BaseHandler.getApiKey = function() return "unit-test-key" end  -- never the keys file
-local function answer(i, code, body, kept)
+local function unread(i, code, body, kept)
     local req = assert(sent[i], "no request " .. tostring(i))
     assert(not req.cancelled, "request " .. i .. " was stopped: the fetch never answers it")
     req.done(code, body, kept)
+end
+local function answer(i, code, body, kept)
+    local req = assert(sent[i], "no request " .. tostring(i))
+    local read = req.opts.read_body and code == 200 and req.opts.read_body(body)
+    if type(read) ~= "table" then return unread(i, code, body, kept) end
+    assert(not req.cancelled, "request " .. i .. " was stopped: the fetch never answers it")
+    req.done(code, "", kept, (json.decode(json.encode(read))))
 end
 local function probeOf(req)
     local body = json.decode(req.opts.body)
@@ -92,10 +102,11 @@ end
 local chunk = table.concat({
     "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr = ...",
     "local AskGPT = {}",
-    cut("modelListRequest"), cut("parseModelList"), cut("fetchProviderModels"),
-    cut("fetchModelListAsync"), cut("startFetchModels"), cut("testProvider"),
+    cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
+    cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testProvider"),
     cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
     cut("showFetchedModelsPicker"), cut("showRefusedSettings"),
+    cut("reasoningModels"), cut("reasoningCapableProviders"),
     "return AskGPT",
 }, "\n")
 local wifi_on = true
@@ -106,8 +117,8 @@ local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, No
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
 local reports, pickers
--- `at` = { id, base_url, model }: the plugin as a built-in provider at that address
--- (the stub server of the reader's own by default)
+-- `at` = { id, base_url, model, custom_models }: the plugin as a built-in provider at
+-- that address (the stub server of the reader's own by default)
 local function plugin(at)
     reports, pickers = {}, {}
     return setmetatable({
@@ -121,8 +132,8 @@ local function plugin(at)
         end,
         providerSupportsTest = function() return true end,
         getCustomProviders = function() return { STUB } end,
-        getCustomProvider = function() return STUB end,
-        getCustomModels = function() return {} end,
+        getCustomProvider = function() return not at and STUB or nil end,
+        getCustomModels = function() return at and at.custom_models or {} end,
         showProviderTestReport = function(_self, provider, model, results, caps)
             reports[#reports + 1] = { provider = provider, model = model, results = results, caps = caps }
         end,
@@ -471,16 +482,92 @@ TestRunner:test("Fetch models: Add all keeps what the list states of the models 
     end)
 end)
 
+TestRunner:test("a server the reader added: its list is read too, and kept at once for the models they have", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p.getCustomModels = function() return { "beta" } end
+        p:startFetchModels("custom_stub")
+        answer(1, 200, '{"data":[{"id":"alpha","supports_tools":true},{"id":"beta","context_length":9000},'
+            .. '{"id":"stub-model","context_length":8000,"supports_tools":false}]}')
+        TestRunner:assertEqual(pickers[1].facts.alpha.tools, true, "the picker has what the list states")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "stub-model").context, 8000,
+            "the provider's default model")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "beta").context, 9000, "a model they had added")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha"), nil, "the others when they are added")
+        TestRunner:assertTrue(p:keepStatedFacts("custom_stub", pickers[1].facts, { "alpha" }), "as the picker does")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha").tools, true)
+        TestRunner:assertEqual(#notices(), 0, "nothing is said of it")
+    end)
+end)
+
+TestRunner:test("a provider known from its documentation: its own models are kept from its list at once", function()
+    reset()
+    withStore(function()
+        local ModelLists = require("koassistant.request.model_lists")
+        local p = plugin({ id = "novita", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
+        p:startFetchModels("novita")
+        answer(1, 200, fixtureText("novita.json"))
+        local kept = 0
+        for _idx, id in ipairs(ModelLists.novita) do
+            if ModelOverrides.stated("novita", id) then kept = kept + 1 end
+        end
+        TestRunner:assertTrue(kept > 0, "the models of ours that the list names")
+        TestRunner:assertTrue(ModelOverrides.stated("novita", "deepseek/deepseek-v4-pro").tools, "with what it says")
+    end)
+end)
+
 TestRunner:test("a list with no reader hands the picker nothing, and a tap keeps nothing", function()
+    reset()
+    withStore(function()
+        local p = plugin({ id = "openai", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
+        p:startFetchModels("openai")
+        answer(1, 200, '{"data":[{"id":"alpha","context_length":5,"supports_tools":true}]}')
+        TestRunner:assertEqual(pickers[1].facts, nil, "a provider whose models were tried")
+        TestRunner:assertFalse(p:keepStatedFacts("openai", nil, { "alpha" }), "nothing to keep")
+        TestRunner:assertEqual(ModelOverrides.stated("openai", "alpha"), nil)
+    end)
+end)
+
+TestRunner:test("a list too large to be read in the child is read here", function()
     reset()
     withStore(function()
         local p = plugin()
         p:startFetchModels("custom_stub")
-        answer(1, 200, '{"data":[{"id":"alpha","max_tokens":5,"capabilities":{"tools":{"supported":true}}}]}')
-        TestRunner:assertEqual(pickers[1].facts, nil, "a server of the reader's own: its list is not read for facts")
-        TestRunner:assertFalse(p:keepStatedFacts("custom_stub", nil, { "alpha" }), "nothing to keep")
-        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha"), nil)
+        TestRunner:assertTrue(type(sent[1].opts.read_body) == "function", "the premise: the child is asked to read it")
+        unread(1, 200, '{"data":[{"id":"b","context_length":8000},{"id":"a"}]}')
+        TestRunner:assertEqual(table.concat(pickers[1].ids, ","), "a,b", "the same ids")
+        TestRunner:assertEqual(pickers[1].facts.b.context, 8000, "and what is stated")
+        reset()
+        p:startFetchModels("custom_stub")
+        unread(1, 200, "<html>")
+        TestRunner:assertTrue(topText():find("Could not parse the model list response", 1, true) ~= nil, topText())
+        reset()
+        p:startFetchModels("custom_stub")
+        answer(1, 200, '{"data":[]}')
+        TestRunner:assertTrue(topText():find("No models found in the response", 1, true) ~= nil, topText())
     end)
+end)
+
+TestRunner:test("three lists are asked for in their own way, at their own address alone", function()
+    local function urlOf(id, base, model)
+        reset()
+        plugin({ id = id, base_url = base }):fetchModelListAsync(id, function() end)
+        local req = sent[1]
+        return req.url, req.opts.headers and req.opts.headers["Authorization"]
+    end
+    local url, key = urlOf("cerebras", "https://api.cerebras.ai/v1/chat/completions")
+    TestRunner:assertEqual(url, "https://api.cerebras.ai/public/v1/models", "Cerebras: the list that says more")
+    TestRunner:assertEqual(key, nil, "which is public: no key goes there")
+    url, key = urlOf("cerebras", "http://127.0.0.1:1/v1/chat/completions")
+    TestRunner:assertEqual(url, "http://127.0.0.1:1/v1/models", "an address of the reader's own: its list")
+    TestRunner:assertEqual(key, "Bearer unit-test-key")
+    TestRunner:assertEqual(urlOf("nebius", "https://host/v1/chat/completions"), "https://host/v1/models?verbose=true",
+        "Nebius: with what it leaves out otherwise")
+    TestRunner:assertEqual(urlOf("featherless", "https://host/v1/chat/completions"),
+        "https://host/v1/models?per_page=1000", "Featherless: more than fifty")
+    TestRunner:assertEqual(urlOf("vercel", "https://host/v1/chat/completions"), "https://host/v1/models", "the others")
+    reset()
 end)
 
 TestRunner:test("a pick of a model the plugin does not list reads its one entry, once, and says so", function()
@@ -538,13 +625,113 @@ TestRunner:test("a pick: a provider with no address for one model is asked for i
     end)
 end)
 
-TestRunner:test("a pick asks nothing for a listed model, a provider without a reader, or no model", function()
+TestRunner:test("a pick on a server nobody has asked: the model's own address, then the list", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p:readStatedFacts("custom_stub", "stub-model")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/v1/models/stub-model", "where OpenAI has it")
+        TestRunner:assertEqual(sent[1].opts.redirect, false, "which follows no redirect (it carries the key)")
+        answer(1, 404, '{"detail":"Not Found"}')
+        TestRunner:assertEqual(#sent, 2, "it is not there: the list")
+        TestRunner:assertEqual(sent[2].url, "http://127.0.0.1:1/v1/models")
+        TestRunner:assertEqual(sent[2].opts.redirect, false)
+        TestRunner:assertEqual(#ui.stack, 0, "nothing on screen meanwhile")
+        answer(2, 200, '{"data":[{"id":"other","context_length":1},{"id":"stub-model","context_length":32000,'
+            .. '"supports_tools":true}]}')
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "stub-model").context, 32000, "its exact row")
+        TestRunner:assertEqual(table.concat(notices(), "|"), "Model capabilities detected", "one short notice")
+        -- an address that answers with a bare entry (OpenAI's own shape): the list may say more
+        reset()
+        p:readStatedFacts("custom_stub", "lab/bare")
+        answer(1, 200, '{"id":"lab/bare","object":"model","created":1,"owned_by":"lab"}')
+        TestRunner:assertEqual(#sent, 2, "an entry that says nothing: the list")
+        answer(2, 200, '{"data":[{"id":"lab/bare","context_length":64000}]}')
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "lab/bare").context, 64000)
+        -- where the address is known to answer, it is the one request
+        reset()
+        plugin({ id = "vercel", base_url = "https://host/v1/chat/completions" })
+            :readStatedFacts("vercel", "moonshotai/kimi-k3")
+        TestRunner:assertEqual(sent[1].url, "https://host/v1/models/moonshotai/kimi-k3")
+        answer(1, 200, (json.encode(json.decode(fixtureText("vercel.json")).data[1])))
+        TestRunner:assertEqual(#sent, 1)
+        TestRunner:assertEqual(ModelOverrides.stated("vercel", "moonshotai/kimi-k3").can_disable, false)
+        -- and where there is none, the list
+        reset()
+        plugin({ id = "deepinfra", base_url = "https://host/v1/chat/completions" })
+            :readStatedFacts("deepinfra", "openai/gpt-oss-120b")
+        TestRunner:assertEqual(sent[1].url, "https://host/v1/models")
+        reset()
+    end)
+end)
+
+TestRunner:test("a server that says nothing of a model: kept as such, asked again at a pick and never by itself", function()
+    withStore(function()
+        local p = plugin()
+        local function asks(opts)
+            reset()
+            p:readStatedFacts("custom_stub", "m", opts)
+            return #sent
+        end
+        TestRunner:assertEqual(asks({ quiet = true }), 1, "nothing known: asked by itself")
+        answer(1, 404, "no such address")
+        answer(2, 200, '{"data":[{"id":"m","object":"model"}]}')
+        TestRunner:assertEqual(#ui.shown, 0, "without a word")
+        local kept = ModelOverrides.stated("custom_stub", "m")
+        TestRunner:assertTrue(kept ~= nil and kept.at ~= nil, "a record")
+        TestRunner:assertEqual(next(kept, next(kept)), nil, "that holds its date alone")
+        TestRunner:assertEqual(asks({ quiet = true }), 0, "never again by itself")
+        TestRunner:assertEqual(asks(), 1, "a pick asks: the server may say more by now")
+        answer(1, 200, '{"id":"m","max_model_len":4096}')
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "m").context, 4096)
+        TestRunner:assertEqual(asks(), 0, "and then no more")
+        -- a server with no list at all (404 at both) is one that says nothing
+        reset()
+        p:readStatedFacts("custom_stub", "n", { quiet = true })
+        answer(1, 404, "")
+        answer(2, 404, "")
+        TestRunner:assertTrue(ModelOverrides.stated("custom_stub", "n") ~= nil, "kept as such")
+    end)
+end)
+
+TestRunner:test("a server that could not be asked is asked another time", function()
+    for _idx, case in ipairs({ { nil, "connection refused" }, { 500, "oops" }, { 401, '{"error":"key"}' },
+            { 429, "slow down" }, { 200, "<html>" } }) do
+        reset()
+        withStore(function()
+            local p = plugin()
+            p:readStatedFacts("custom_stub", "m", { quiet = true })
+            answer(1, 404, "")
+            answer(2, case[1], case[2])
+            TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "m"), nil, tostring(case[1]) .. ": no record")
+            TestRunner:assertEqual(#ui.shown, 0, "nothing shown")
+        end)
+    end
+    -- no network at the first address: the second is not tried
+    reset()
+    withStore(function()
+        plugin():readStatedFacts("custom_stub", "m", { quiet = true })
+        answer(1, nil, "connection refused")
+        TestRunner:assertEqual(#sent, 1)
+    end)
+end)
+
+TestRunner:test("read by itself: what the list states is kept without a word", function()
+    reset()
+    withStore(function()
+        plugin(OPENROUTER):readStatedFacts("openrouter", "anthropic/claude-opus-5.7", { quiet = true })
+        answer(1, 200, fixtureText("openrouter_one.json"))
+        TestRunner:assertTrue(ModelOverrides.stated("openrouter", "anthropic/claude-opus-5.7") ~= nil, "kept")
+        TestRunner:assertEqual(#ui.shown, 0, "nobody picked it just now: no notice")
+    end)
+end)
+
+TestRunner:test("a pick asks nothing for a model we have tried, a provider without a reader, or no model", function()
     reset()
     withStore(function()
         local ModelLists = require("koassistant.request.model_lists")
         plugin(OPENROUTER):readStatedFacts("openrouter", ModelLists.openrouter[1])
         plugin(ANTHROPIC):readStatedFacts("anthropic", ModelLists.anthropic[1])
-        plugin():readStatedFacts("custom_stub", "stub-model")
         plugin(OPENROUTER):readStatedFacts("openrouter", "")
         plugin(OPENROUTER):readStatedFacts("openrouter", nil)
         plugin({ id = "openai", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
@@ -559,6 +746,11 @@ TestRunner:test("a pick asks nothing for a listed model, a provider without a re
         if not ok then error(err, 0) end
         plugin(OPENROUTER):readStatedFacts("openrouter", "newlab/model-1")
         TestRunner:assertEqual(#sent, 1, "and the next pick, with Wi-Fi on, asks")
+        -- a model on our list of a provider nobody has tried is asked about like any other
+        reset()
+        plugin({ id = "novita", base_url = "https://host/v1/chat/completions" })
+            :readStatedFacts("novita", ModelLists.novita[1])
+        TestRunner:assertEqual(#sent, 1, "a docs-based provider's own model")
     end)
 end)
 
@@ -606,6 +798,50 @@ TestRunner:test("Refresh model capabilities: the list again, kept for the custom
         tapMessage(ui:top())
         TestRunner:assertTrue(sent[1].cancelled, "a tap on the message stops it")
         TestRunner:assertEqual(#ui.stack, 0, "and nothing is shown")
+    end)
+end)
+
+TestRunner:test("the models a reader can pick, and the ones nobody has tried", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local p = plugin()
+    p.getCustomModels = function() return { "mine", "stub-model", "mine" } end
+    TestRunner:assertEqual(table.concat(p:pickableModels("custom_stub"), ","), "mine,stub-model",
+        "a server of theirs: what they added and its default, each once")
+    TestRunner:assertEqual(#p:pickableModels("custom_stub", true), 2, "none of them tried")
+    local own = plugin({ id = "openrouter", base_url = "x", custom_models = { "newlab/m1" } })
+    TestRunner:assertEqual(#own:pickableModels("openrouter"), #ModelLists.openrouter + 1, "ours and theirs")
+    TestRunner:assertEqual(table.concat(own:pickableModels("openrouter", true), ","), "newlab/m1", "ours were tried")
+    local docs = plugin({ id = "novita", base_url = "x", custom_models = { "newlab/m1" } })
+    TestRunner:assertEqual(#docs:pickableModels("novita", true), #ModelLists.novita + 1,
+        "a provider known from its documentation: ours were not")
+end)
+
+TestRunner:test("the reasoning pages: the reader's own servers and models too, where there is something to set", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p.getCustomModels = function(_self, id) return id == "custom_stub" and { "thinker", "plain" }
+            or id == "openrouter" and { "newlab/m1" } or {} end
+        p.getCustomProvider = function(_self, id) return id == "custom_stub" and STUB or nil end
+        local function has(list, id)
+            for _idx, name in ipairs(list) do
+                if name == id then return true end
+            end
+            return false
+        end
+        local providers = p:reasoningCapableProviders()
+        TestRunner:assertFalse(has(providers, "custom_stub"), "nothing known of its models: nothing to set")
+        for _idx, id in ipairs(providers) do
+            TestRunner:assertTrue(#p:reasoningModels(id) > 0, id .. " has a model to set")
+        end
+        TestRunner:assertTrue(has(providers, "anthropic"), "the built-in ones as before")
+        ModelOverrides.recordStated("custom_stub", { thinker = { reasoning = true, efforts = { "low", "high" } },
+            plain = { reasoning = false } })
+        providers = p:reasoningCapableProviders()
+        TestRunner:assertEqual(providers[#providers], "custom_stub", "the reader's own server, last")
+        TestRunner:assertEqual(table.concat(p:reasoningModels("custom_stub"), ","), "thinker",
+            "with the one model there is something to set for")
+        TestRunner:assertTrue(has(p:reasoningModels("openrouter"), "newlab/m1"), "a model they added to one of ours")
     end)
 end)
 

@@ -800,7 +800,13 @@ end
 ---                    run in the child: the small table of plain strings it
 ---                    returns comes back as on_done's third argument (the
 ---                    response's headers do not cross the pipe otherwise)
---- @param on_done function(status_code|nil, body_or_error, kept_headers|nil) —
+---                    read_body = function(body) -> table|nil, run in the child
+---                    on a 200: a plain table (JSON's kinds alone) that crosses
+---                    the pipe in the body's place, as on_done's fourth
+---                    argument, with "" for the body. For an answer too large to
+---                    be decoded on the UI loop (a model list of megabytes).
+---                    With nil, or an error in it, the body crosses as before
+--- @param on_done function(status_code|nil, body_or_error, kept_headers|nil, read|nil) —
 ---        called once on the UI loop; never called after cancel. May be called
 ---        synchronously when the subprocess cannot start.
 --- @return function|nil cancel: terminates the subprocess and suppresses on_done
@@ -822,7 +828,16 @@ function BaseHandler.fetchAsync(url, opts, on_done)
             local k_ok, k = pcall(opts.keep_headers, resp_headers)
             if k_ok and type(k) == "table" then kept = k end
         end
-        local payload = ok
+        local payload
+        if ok and opts.read_body and status_code == 200 and type(body) == "string" then
+            local r_ok, read = pcall(opts.read_body, body)
+            if r_ok and type(read) == "table" then
+                r_ok, payload = pcall(json.encode,
+                    { status_code = status_code, body = "", headers = kept, read = read })
+                if not r_ok then payload = nil end
+            end
+        end
+        payload = payload or ok
             and json.encode({ status_code = status_code, body = body or "", headers = kept })
             or json.encode({ status_code = 0, body = tostring(status_code) })
         BaseHandler.writeAllToFD(child_write_fd, payload)
@@ -857,7 +872,7 @@ function BaseHandler.fetchAsync(url, opts, on_done)
             local kept = type(decoded.headers) == "table" and decoded.headers or nil
             -- The child encodes a transport error as status 0 + message body.
             if status == 0 then status = nil end
-            on_done(status, body, kept)
+            on_done(status, body, kept, type(decoded.read) == "table" and decoded.read or nil)
         else
             on_done(nil, "failed to parse fetch subprocess response")
         end

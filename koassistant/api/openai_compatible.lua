@@ -3,12 +3,14 @@ OpenAI-Compatible Handler Base Class
 
 Shared implementation for providers that follow the OpenAI API format:
 groq, mistral, xai, together, fireworks, sambanova, openrouter, requesty, qwen, kimi, doubao, zai, custom_openai
+and the ones known from their documentation alone (cerebras, novita, vercel, ...)
 
 Child classes override:
 - getProviderName() [REQUIRED] - Display name for errors ("Mistral")
 - getProviderKey() [REQUIRED] - Defaults lookup key ("mistral")
 - customizeHeaders(headers, config) - Add provider-specific headers
-- customizeRequestBody(body, config) - Modify request body
+- customizeRequestBody(body, config) - Modify request body (the base puts on the
+  reasoning setting of a provider with no wire of its own: REASONING_WIRES)
 - customizeUrl(url, config) - Override URL (e.g., regional endpoints)
 - validateConfig(config) - Custom validation (returns bool, error_string)
 - supportsReasoningExtraction() - Return true if <think> tags should be parsed
@@ -57,6 +59,56 @@ function OpenAICompatibleHandler:getProviderKey()
 end
 
 ---------------------------------------------------------------------------
+-- Reasoning, for a provider with no wire of its own
+---------------------------------------------------------------------------
+
+-- The ways an OpenAI-compatible server is told to reason or not. The record
+-- (api_params.custom_reasoning, ModelConstraints.applyReasoningParams) names one:
+-- the reader's own `wire` (custom_models.lua, whose sample lists these names), a
+-- row of ours, or the one chosen for what the provider's list states.
+local REASONING_WIRES = {
+    -- reasoning_effort = <level>, and the level that stands for off
+    effort = function(body, how)
+        body.reasoning_effort = how.off_option
+        if how.on then body.reasoning_effort = how.effort end
+    end,
+    -- a switch the server hands to the model's chat template (vLLM, SGLang)
+    enable_thinking = function(body, how)
+        body.chat_template_kwargs = { enable_thinking = how.on and true or false }
+    end,
+    -- the same for a server with many makers' models: a template reads the name
+    -- it knows (Qwen's and GLM's, or DeepSeek's and Kimi's) and no other
+    chat_template = function(body, how)
+        local on = how.on and true or false
+        body.chat_template_kwargs = { enable_thinking = on, thinking = on }
+        if on then body.reasoning_effort = how.effort end
+    end,
+    -- the same switch as a field of the request itself
+    enable_thinking_top = function(body, how)
+        body.enable_thinking = how.on and true or false
+        if how.on then body.reasoning_effort = how.effort end
+    end,
+    -- thinking = { type = "disabled" }; "enabled" only for a model that is quiet
+    -- unless asked (MiniMax-M3 refuses it)
+    thinking = function(body, how)
+        if not how.on then
+            body.thinking = { type = "disabled" }
+        else
+            if how.default_off then body.thinking = { type = "enabled" } end
+            body.reasoning_effort = how.effort
+        end
+    end,
+    -- OpenRouter's object, which other gateways take as well
+    reasoning = function(body, how)
+        if not how.on then
+            body.reasoning = { enabled = false }
+        else
+            body.reasoning = how.effort and { effort = how.effort } or { enabled = true }
+        end
+    end,
+}
+
+---------------------------------------------------------------------------
 -- Optional hooks (override as needed)
 ---------------------------------------------------------------------------
 
@@ -68,11 +120,19 @@ function OpenAICompatibleHandler:customizeHeaders(headers, config)
     return headers
 end
 
---- Modify request body before encoding
+--- Modify request body before encoding. The base puts on the reasoning setting
+--- of a provider with no wire of its own (api_params.custom_reasoning); a child
+--- that has none and overrides this calls it.
 --- @param body table Request body
 --- @param config table Unified config
 --- @return table body Modified body
 function OpenAICompatibleHandler:customizeRequestBody(body, config)
+    local how = config.api_params and config.api_params.custom_reasoning
+    local put = how and REASONING_WIRES[how.wire]
+    if put then put(body, how) end
+    if how and how.on and how.needs_temp_1 and body.temperature and body.temperature ~= 1.0 then
+        body.temperature = 1.0
+    end
     return body
 end
 

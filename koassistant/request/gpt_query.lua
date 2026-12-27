@@ -944,8 +944,24 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         params = nil,    -- the parameters it went out with
         thinking_count = false,  -- it asked for a running count of its thinking (Anthropic)
         done = {},       -- kind of setting -> true
+        unguided = false,  -- the reasoning setting, a guess for this model, was left out
         answering_now = false,  -- the reader tapped Answer now: this is the second send
     }
+    -- The line that says what was kept about the model
+    local function tellSetting(setting)
+        local f = heal.last.features
+        if f and (f._background_request or f.hidden_streaming) then return end
+        local line = ({
+            reasoning_off = _("This model always reasons: Off now sends its lowest level."),
+            reasoning_param = _("This model takes no reasoning setting: none is sent now."),
+            effort = _("This model lacks that reasoning level: the nearest is sent."),
+            forced_tool = _("This model picks for itself whether to search the text."),
+            temperature = _("This model takes no temperature: it is left out now."),
+        })[setting]
+        if line then
+            require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
+        end
+    end
     local function trySettingSelfHeal(err)
         if type(dispatch_model) ~= "string" or dispatch_model == "" then return false end
         local decision = type(heal.params) == "table" and heal.params._reasoning or nil
@@ -963,7 +979,23 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             temperature = not ModelConstraints.supportsCapability(provider, dispatch_model, "no_sampling_params"),
             thinking_count = heal.thinking_count,
         })
-        if not refusal or heal.done[refusal.kind] then return false end
+        if not refusal or heal.done[refusal.kind] then
+            -- How a model nobody has tried is told to reason is a guess (B892):
+            -- refused in words that name nothing known here, or refused again as
+            -- the lesson has it, the request goes out once more without it. An
+            -- answer then teaches (answered, below)
+            local params = not heal.unguided
+                and ModelConstraints.withoutGuessedReasoning(err, provider, dispatch_model, heal.params)
+            if not params then return false end
+            heal.unguided = true
+            logger.warn("KOAssistant: a request with a reasoning setting was refused by", provider,
+                dispatch_model, "- sending it again without")
+            local plain = {}
+            for k, v in pairs(heal.last) do plain[k] = v end
+            plain.api_params = params
+            dispatchRequest(plain)
+            return true
+        end
         if not ModelConstraints.learnFromRefusal(provider, dispatch_model, refusal) then return false end
         -- Nothing to send differently (the reader's own file decides for this
         -- model): the lesson is kept, the refusal is shown
@@ -978,21 +1010,23 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         heal.done[refusal.kind] = true
         logger.warn("KOAssistant: the provider refused a setting (" .. refusal.setting .. ") for",
             provider, dispatch_model, "- kept for this model, sending again")
-        local f = heal.last.features
-        if not (f and (f._background_request or f.hidden_streaming)) then
-            local line = ({
-                reasoning_off = _("This model always reasons: Off now sends its lowest level."),
-                reasoning_param = _("This model takes no reasoning setting: none is sent now."),
-                effort = _("This model lacks that reasoning level: the nearest is sent."),
-                forced_tool = _("This model picks for itself whether to search the text."),
-                temperature = _("This model takes no temperature: it is left out now."),
-            })[refusal.setting]
-            if line then
-                require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
-            end
-        end
+        tellSetting(refusal.setting)
         dispatchRequest(heal.last)
         return true
+    end
+
+    -- A whole answer came. Where it came only once the guessed reasoning setting
+    -- was left out, the model takes none; and what its provider's list states
+    -- about a model nobody has tried is read now, if that was never done (B892).
+    local function answered()
+        if heal.unguided then
+            heal.unguided = false
+            if ModelConstraints.learnFromRefusal(provider, dispatch_model,
+                    { kind = "reasoning", setting = "reasoning_param" }) then
+                tellSetting("reasoning_param")
+            end
+        end
+        require("koassistant.request.model_overrides").factsWanted(provider, dispatch_model)
     end
 
     -- A model that takes no picture (B085). Nothing is sent again: an answer
@@ -1182,7 +1216,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             provider,
             function(bg_success, content, err, reasoning, web_search_used, usage)
                 if not bg_success and (tryMaxTokensSelfHeal(err) or trySettingSelfHeal(err)) then return end
-                if not bg_success then err = pictureRefusal(err) end
+                if bg_success then answered() else err = pictureRefusal(err) end
                 if on_complete then
                     on_complete(bg_success, content, err, reasoning, web_search_used, usage)
                 end
@@ -1300,6 +1334,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                 -- 3. Otherwise → nil
                 local reasoning_info = reasoning_content or stream_reasoning_requested
 
+                answered()
                 if on_complete then on_complete(true, content, nil, reasoning_info, stream_web_search_used, usage) end
             end
         )

@@ -1790,6 +1790,13 @@ function AskGPT:updateConfigFromSettings(opts)
       return self_ref:isProviderConfigured(provider_id,
         self_ref.getCustomProvider and self_ref:getCustomProvider(provider_id) or nil)
     end)
+    -- What a provider's list states about a model that has just answered for the
+    -- first time (B892). A little later: the answer's window is opening now
+    MO.setFactsReader(function(provider_id, model)
+      UIManager:scheduleIn(3, function()
+        self_ref:readStatedFacts(provider_id, model, { quiet = true })
+      end)
+    end)
   end
 
   -- Log the current configuration for debugging
@@ -2391,10 +2398,32 @@ function AskGPT:fetchDerivedModelCaps(provider, model)
   return false
 end
 
---- Keep what a provider's own model list states about models the reader just
---- added from it (B953): `facts` = the fetched list as ModelFacts read it
---- (id -> facts), `ids` = the ones to keep. One write. The list is in hand, so
---- nothing is fetched.
+--- The models of a provider the reader can pick: the plugin's list, the ones
+--- they added, a custom provider's default model; each once.
+--- @param untried boolean|nil  true: only the ones the plugin has not tried itself
+---        (ModelConstraints.isProbed), whose provider's word counts
+--- @return table ids
+function AskGPT:pickableModels(provider_id, untried)
+  local isProbed = require("koassistant.request.model_constraints").isProbed
+  local ids, seen = {}, {}
+  local function add(list)
+    for _idx, id in ipairs(list) do
+      if type(id) == "string" and id ~= "" and not seen[id] and not (untried and isProbed(provider_id, id)) then
+        seen[id] = true
+        ids[#ids + 1] = id
+      end
+    end
+  end
+  add(require("koassistant.request.model_lists")[provider_id] or {})
+  add(self:getCustomModels(provider_id))
+  local cp = self:getCustomProvider(provider_id)
+  if cp then add({ cp.default_model }) end
+  return ids
+end
+
+--- Keep what a provider's own model list states about some of its models (B953):
+--- `facts` = the fetched list as ModelFacts read it (id -> facts), `ids` = the
+--- ones to keep. One write. The list is in hand, so nothing is fetched.
 --- @return boolean kept
 function AskGPT:keepStatedFacts(provider_id, facts, ids)
   if type(facts) ~= "table" then return false end
@@ -2409,41 +2438,65 @@ function AskGPT:keepStatedFacts(provider_id, facts, ids)
   return require("koassistant.request.model_overrides").recordStated(provider_id, keep)
 end
 
---- Read what a provider's own model list states about ONE model the plugin
---- does not list, and keep it (B953): at a pick, so that a model added by hand
+--- Read what a provider's own model list states about ONE model the plugin has
+--- not tried, and keep it (B953, B892): at a pick, at a change of provider, and
+--- after a model's first good answer (ModelOverrides.factsWanted), so that it
 --- goes out as its provider describes it (whether reasoning can be turned off,
---- the levels, tools, the longest answer) and not as its name suggests. One
---- small request off the UI loop, once per model (a model with a record is
---- left alone; Refresh model capabilities reads again); a failure changes
---- nothing and says nothing, and with Wi-Fi off nothing is asked (the next
---- pick asks). Never at a send.
-function AskGPT:readStatedFacts(provider, model)
+--- the levels, tools, the longest answer) and not as its name suggests. Asked
+--- off the UI loop, at the address of that one model where there is one, else in
+--- the list; once per model (a model with a record is left alone; Refresh model
+--- capabilities and Fetch models read again). A failure changes nothing and says
+--- nothing, and with Wi-Fi off nothing is asked (the next pick asks). Never at a
+--- send.
+--- @param opts table|nil { quiet = true: nobody picked this model just now, so no notice }
+function AskGPT:readStatedFacts(provider, model, opts)
   local ModelFacts = require("koassistant.request.model_facts")
   if not ModelFacts.hasReader(provider) or type(model) ~= "string" or model == "" then return end
   local ModelOverrides = require("koassistant.request.model_overrides")
-  if require("koassistant.request.model_constraints").isListed(provider, model)
-      or ModelOverrides.stated(provider, model) then
-    return
-  end
+  if require("koassistant.request.model_constraints").isProbed(provider, model) then return end
+  local quiet = opts and opts.quiet
+  -- (a record that holds nothing but its date is read again at a pick)
+  local known = ModelOverrides.stated(provider, model)
+  if known and (quiet or next(known, next(known)) ~= nil) then return end
   if not NetworkMgr:isWifiOn() then return end
-  local req = self:modelListRequest(provider, model)
-  if not req then return end
-  -- (no redirect: the request carries the key, and the address may be the reader's own)
-  require("koassistant.api.base").fetchAsync(req.url,
-    { timeout = 15, headers = req.headers, redirect = false },
-    function(code, body)
-      if tonumber(code) ~= 200 or type(body) ~= "string" or body == "" then return end
+  local self_ref = self
+  local function ask(whole_list)
+    local req = self_ref:modelListRequest(provider, not whole_list and model or nil)
+    if not req then return end
+    -- (in the child that fetched it: a list runs to megabytes)
+    local function readEntry(body)
       local ok, decoded = pcall(require("json").decode, body)
-      if not ok or type(decoded) ~= "table" then return end
-      local facts = ModelFacts.read(provider,
-        ModelFacts.entryFor(decoded, model, req.list_field, req.name_field))
-      if facts and ModelOverrides.recordStated(provider, { [model] = facts }) then
-        UIManager:show(Notification:new{
-          text = _("Model capabilities detected"),
-          timeout = 1.5,
-        })
-      end
-    end)
+      if not ok or type(decoded) ~= "table" then return nil end
+      return { facts = ModelFacts.read(provider,
+        ModelFacts.entryFor(decoded, model, req.list_field, req.name_field)) }
+    end
+    -- (no redirect: the request carries the key, and the address may be the reader's own)
+    require("koassistant.api.base").fetchAsync(req.url,
+      { timeout = 15, headers = req.headers, redirect = false, read_body = readEntry },
+      function(code, body, _headers, read)
+        code = tonumber(code)
+        if not code then return end
+        if code == 200 and not read then read = readEntry(body) end
+        local facts = read and read.facts
+        if type(facts) == "table" then
+          if ModelOverrides.recordStated(provider, { [model] = facts }) and not quiet then
+            UIManager:show(Notification:new{
+              text = _("Model capabilities detected"),
+              timeout = 1.5,
+            })
+          end
+        elseif req.unsure then
+          -- no address for one model there, or it says nothing: the list may
+          ask(true)
+        elseif (read or code == 404) and require("koassistant.request.model_lists").isUntried(provider) then
+          -- Read, and nothing is said of this model (or the server has no
+          -- list): kept as such, or every start would ask again. (Where the
+          -- others' lists lack a model, it is newer than the list.)
+          ModelOverrides.recordStated(provider, { [model] = {} })
+        end
+      end)
+  end
+  ask(false)
 end
 
 -- Resolve a provider descriptor for the universal fetch/test tooling (REVISION 2
@@ -2502,9 +2555,10 @@ end
 -- The request for a provider's live model list (18g; universal since REVISION 2
 -- M2): its list endpoint, its auth and the fields its answer names the ids in.
 -- With `model`, the request for that one model's entry where the provider has
--- an address for one (ModelFacts.oneModelUrl), else the list again.
--- Returns { url, headers, list_field, name_field, provider, key_sent }, or nil
--- + error.
+-- an address for one (ModelFacts.oneModelUrl; `unsure` = it may not have it),
+-- else the list again.
+-- Returns { url, headers, list_field, name_field, provider, key_sent, unsure },
+-- or nil + error.
 function AskGPT:modelListRequest(provider_id, model)
   local d = self:getProviderDescriptor(provider_id)
   if not d or not d.base_url or d.base_url == "" then
@@ -2546,21 +2600,62 @@ function AskGPT:modelListRequest(provider_id, model)
     models_url = d.base_url:gsub("/+$", ""):gsub("/chat/completions$", "")
     models_url = models_url:gsub("/+$", "") .. "/models"
     headers = key and { ["Authorization"] = "Bearer " .. key } or nil
+    -- What three lists leave out unless they are asked for it
+    if provider_id == "cerebras" and models_url == "https://api.cerebras.ai/v1/models" then
+      -- the ids alone there; its public list says what each model takes
+      models_url, headers = "https://api.cerebras.ai/public/v1/models", nil
+    elseif provider_id == "nebius" then
+      models_url = models_url .. "?verbose=true"
+    elseif provider_id == "featherless" then
+      models_url = models_url .. "?per_page=1000"  -- (50 otherwise)
+    end
   end
+  local unsure
   if model then
-    models_url = require("koassistant.request.model_facts").oneModelUrl(provider_id, models_url, model)
-      or models_url
+    local one
+    one, unsure = require("koassistant.request.model_facts").oneModelUrl(provider_id, models_url, model)
+    models_url = one or models_url
   end
   return { url = models_url, headers = headers, list_field = list_field, name_field = name_field,
-    provider = provider_id, key_sent = key ~= nil }
+    provider = provider_id, key_sent = key ~= nil, unsure = unsure }
 end
 
--- The ids in a model list's answer (`req` = modelListRequest's): a sorted
--- array, and what the list states about each model where the provider's list
--- has a reader (id -> facts, koassistant/request/model_facts.lua; nil
--- otherwise); or nil + error.
-function AskGPT:parseModelList(req, code, body)
-  local json = require("json")
+-- What the text of a model list's answer holds (`req` = modelListRequest's):
+-- { ids = a sorted array, each once; facts = id -> what the list states about
+-- the model (koassistant/request/model_facts.lua), nil where the provider's list
+-- has no reader }, or nil when it is no list. Run in the child process that
+-- fetched it: a list runs to megabytes, and decoding one holds a slow reader's
+-- loop for seconds.
+function AskGPT:readModelList(req, body)
+  local ModelFacts = require("koassistant.request.model_facts")
+  local ok, decoded = pcall(require("json").decode, body)
+  if not ok or type(decoded) ~= "table" then return nil end
+  -- Type-check every level: luajson decodes JSON null to a truthy function sentinel.
+  local name_field = req.name_field or "id"
+  local ids, seen_ids = {}, {}
+  for _idx, row in ipairs(ModelFacts.rowsOf(decoded, req.list_field)) do
+    local id
+    if type(row) == "table" and type(row[name_field]) == "string" then
+      id = row[name_field]
+    elseif type(row) == "string" then
+      id = row
+    end
+    if id then
+      id = id:gsub("^models/", "")  -- gemini prefixes ids with "models/"
+    end
+    if id and id ~= "" and not seen_ids[id] then
+      seen_ids[id] = true
+      table.insert(ids, id)
+    end
+  end
+  table.sort(ids)
+  return { ids = ids, facts = ModelFacts.fromList(req.provider, decoded, req.list_field, req.name_field) }
+end
+
+-- A model list's answer: the ids and what the list states about each model
+-- (readModelList's two), or nil + error.
+-- @param read table|nil: readModelList's, where the child has already read it
+function AskGPT:parseModelList(req, code, body, read)
   if not tonumber(code) then
     return nil, T(_("Network error: %1"), tostring(body))
   end
@@ -2583,39 +2678,14 @@ function AskGPT:parseModelList(req, code, body)
     end
     return nil, msg
   end
-  local ok, decoded = pcall(json.decode, body)
-  if not ok or type(decoded) ~= "table" then
+  read = read or self:readModelList(req, body)
+  if not read then
     return nil, _("Could not parse the model list response")
   end
-  -- Type-check every level: luajson decodes JSON null to a truthy function sentinel.
-  local rows
-  local list_field, name_field = req.list_field, req.name_field
-  if list_field then
-    rows = type(decoded[list_field]) == "table" and decoded[list_field] or {}
-  else
-    rows = type(decoded.data) == "table" and decoded.data or decoded
-  end
-  local ids, seen_ids = {}, {}
-  for _idx, row in ipairs(rows) do
-    local id
-    if type(row) == "table" and type(row[name_field or "id"]) == "string" then
-      id = row[name_field or "id"]
-    elseif type(row) == "string" then
-      id = row
-    end
-    if id then
-      id = id:gsub("^models/", "")  -- gemini prefixes ids with "models/"
-    end
-    if id and id ~= "" and not seen_ids[id] then
-      seen_ids[id] = true
-      table.insert(ids, id)
-    end
-  end
-  if #ids == 0 then
+  if type(read.ids) ~= "table" or #read.ids == 0 then
     return nil, _("No models found in the response")
   end
-  table.sort(ids)
-  return ids, require("koassistant.request.model_facts").fromList(req.provider, decoded, list_field, name_field)
+  return read.ids, read.facts
 end
 
 -- The live model list, fetched while the caller waits: for the short local
@@ -2646,19 +2716,23 @@ function AskGPT:fetchModelListAsync(provider_id, on_done)
   UIManager:show(note)
   -- (no redirect: the request carries the key, and the address may be the reader's own)
   cancel = require("koassistant.api.base").fetchAsync(req.url,
-    { timeout = 15, headers = req.headers, redirect = false },
-    function(code, body)
+    { timeout = 15, headers = req.headers, redirect = false,
+      read_body = function(body) return self_ref:readModelList(req, body) end },
+    function(code, body, _headers, read)
       note.dismiss_callback = nil  -- our own close is not the reader's tap
       UIManager:close(note)
-      on_done(self_ref:parseModelList(req, code, body))
+      on_done(self_ref:parseModelList(req, code, body, read))
     end)
 end
 
 -- Shared entry for the fetch flow (waiting message -> fetch -> picker/error).
+-- What the list states about the models the reader can pick already is kept at
+-- once, about the others when they add them.
 function AskGPT:startFetchModels(provider_id, on_change)
   local self_ref = self
   self:fetchModelListAsync(provider_id, function(ids, facts_or_err)
     if ids then
+      self_ref:keepStatedFacts(provider_id, facts_or_err, self_ref:pickableModels(provider_id, true))
       self_ref:showFetchedModelsPicker(provider_id, ids, nil, on_change, facts_or_err)
     else
       UIManager:show(InfoMessage:new{
@@ -3545,6 +3619,8 @@ function AskGPT:buildProviderMenu(simplified, show_all, hub)
           self_ref:showApiKeyDialog(prov_id, display_name, false,
             menuRefresher(touchmenu_instance))
         end
+      else
+        self_ref:readStatedFacts(prov_id, features.model, { quiet = true })
       end
     end
   end
@@ -4178,7 +4254,7 @@ function AskGPT:switchModel(provider, model, provider_display_name)
       self:fetchDerivedModelCaps("ollama", model)
     end)
   else
-    -- A model the plugin does not list: what its provider's own list states
+    -- A model the plugin has not tried: what its provider's own list states
     -- about it, once, in the background (B953)
     self:readStatedFacts(provider, model)
   end
@@ -5191,7 +5267,7 @@ function AskGPT:showManageCustomModelsMenu(provider, on_change)
       callback = function()
         UIManager:close(self_ref._manage_models_dialog)
         if has_reader then
-          return self_ref:refreshStatedFacts(provider, custom_models)
+          return self_ref:refreshStatedFacts(provider, self_ref:pickableModels(provider, true))
         end
         local updated = 0
         for _idx, model in ipairs(custom_models) do
@@ -19698,36 +19774,37 @@ local function reasoningPrefSummary(pref)
   return _("Follow global")
 end
 
--- Providers with at least one CONFIGURABLE reasoning model (axis ~= "none").
--- Excludes providers whose only reasoning models always reason with no control
--- (e.g. Mistral Magistral) and providers with no reasoning at all.
-local function reasoningCapableProviders()
+--- The models of a provider whose reasoning can be set (axis ~= "none"), of all
+--- the reader can pick there: a model that always reasons with no control, or
+--- not at all, has nothing to set.
+function AskGPT:reasoningModels(provider)
   local ModelConstraints = require("koassistant.request.model_constraints")
-  local ModelLists = require("koassistant.request.model_lists")
   local out = {}
-  for _idx, p in ipairs(ModelLists.getAllProviders()) do
-    local profiles = ModelConstraints.reasoning_profiles[p]
-    if profiles then
-      for _i, prof in ipairs(profiles) do
-        if prof.axis ~= "none" then
-          out[#out + 1] = p
-          break
-        end
-      end
+  for _idx, model in ipairs(self:pickableModels(provider)) do
+    if ModelConstraints.getReasoningProfile(provider, model).axis ~= "none" then
+      out[#out + 1] = model
     end
   end
+  return out
+end
+
+--- The providers with at least one such model, the reader's own servers last.
+function AskGPT:reasoningCapableProviders()
+  local out = {}
+  local function add(provider)
+    if #self:reasoningModels(provider) > 0 then out[#out + 1] = provider end
+  end
+  for _idx, p in ipairs(require("koassistant.request.model_lists").getAllProviders()) do add(p) end
+  for _idx, cp in ipairs(self:getCustomProviders()) do add(cp.id) end
   return out
 end
 
 --- Reasoning model browser: provider list → configurable-model list (with effective
 --- state) → the same reasoning popup for that model. Lets the Quick Settings popup
 --- reach EVERY model, not just the active one.
---- (Defined after reasoningCapableProviders — local function ordering matters.)
 function AskGPT:showReasoningModelBrowser(on_close_callback, show_all)
   local ButtonDialog = require("ui/widget/buttondialog")
-  local ModelConstraints = require("koassistant.request.model_constraints")
   local ReasoningPrefs = require("koassistant.request.reasoning_prefs")
-  local ModelLists = require("koassistant.request.model_lists")
   local self_ref = self
 
   local function closeBrowser()
@@ -19738,17 +19815,15 @@ function AskGPT:showReasoningModelBrowser(on_close_callback, show_all)
   local function showModels(provider)
     local features = self_ref.settings:readSetting("features") or {}
     local buttons = {}
-    for _idx, model in ipairs(ModelLists[provider] or {}) do
-      if ModelConstraints.getReasoningProfile(provider, model).axis ~= "none" then
-        local m = model
-        table.insert(buttons, {{
-          text = T(_("%1 · %2"), m, ReasoningPrefs.summaryLabel(features, provider, m)),
-          callback = function()
-            closeBrowser()
-            self_ref:showReasoningQuickPopup(on_close_callback, provider, m, "model")
-          end,
-        }})
-      end
+    for _idx, model in ipairs(self_ref:reasoningModels(provider)) do
+      local m = model
+      table.insert(buttons, {{
+        text = T(_("%1 · %2"), m, ReasoningPrefs.summaryLabel(features, provider, m)),
+        callback = function()
+          closeBrowser()
+          self_ref:showReasoningQuickPopup(on_close_callback, provider, m, "model")
+        end,
+      }})
     end
     if #buttons == 0 then
       table.insert(buttons, {{ text = _("No configurable models"), enabled = false }})
@@ -19776,7 +19851,7 @@ function AskGPT:showReasoningModelBrowser(on_close_callback, show_all)
   -- exists at all)
   local has_real_key = self:hasAnyRealApiKey()
   local hidden_count = 0
-  for _idx, provider in ipairs(reasoningCapableProviders()) do
+  for _idx, provider in ipairs(self:reasoningCapableProviders()) do
     local p = provider
     if show_all or not has_real_key or self:isProviderConfigured(p) then
       table.insert(buttons, {{
@@ -19874,7 +19949,7 @@ end
 function AskGPT:buildReasoningModelProviderMenu()
   local self_ref = self
   local items = {}
-  for _idx, provider in ipairs(reasoningCapableProviders()) do
+  for _idx, provider in ipairs(self:reasoningCapableProviders()) do
     local p = provider
     items[#items + 1] = {
       text = self_ref:getProviderDisplayName(p),
@@ -19884,34 +19959,29 @@ function AskGPT:buildReasoningModelProviderMenu()
   return items
 end
 
---- TouchMenu: a provider's CONFIGURABLE models, each opening its per-model control.
---- Models with no controllable reasoning (axis "none" — always-on or no reasoning)
---- are omitted, since there is nothing to set for them.
+--- TouchMenu: a provider's CONFIGURABLE models (reasoningModels), each opening
+--- its per-model control.
 function AskGPT:buildReasoningModelListMenu(provider)
-  local ModelConstraints = require("koassistant.request.model_constraints")
   local ReasoningPrefs = require("koassistant.request.reasoning_prefs")
-  local ModelLists = require("koassistant.request.model_lists")
   local self_ref = self
   local items = {}
-  for _idx, model in ipairs(ModelLists[provider] or {}) do
-    if ModelConstraints.getReasoningProfile(provider, model).axis ~= "none" then
-      local m = model
-      items[#items + 1] = {
-        text_func = function()
-          local f = self_ref.settings:readSetting("features") or {}
-          local pref = ReasoningPrefs.getModelPref(f, provider, m)
-          if pref == nil then
-            -- No override: show what "Follow global" actually resolves to for this
-            -- model, so the list answers "what will it do?" without drilling in.
-            return T(_("%1: Follow global → %2"), m, ReasoningPrefs.summaryLabel(f, provider, m))
-          end
-          return T(_("%1: %2"), m, reasoningPrefSummary(pref))
-        end,
-        sub_item_table_func = function()
-          return self_ref:buildReasoningTargetMenu(provider, m)
-        end,
-      }
-    end
+  for _idx, model in ipairs(self:reasoningModels(provider)) do
+    local m = model
+    items[#items + 1] = {
+      text_func = function()
+        local f = self_ref.settings:readSetting("features") or {}
+        local pref = ReasoningPrefs.getModelPref(f, provider, m)
+        if pref == nil then
+          -- No override: show what "Follow global" actually resolves to for this
+          -- model, so the list answers "what will it do?" without drilling in.
+          return T(_("%1: Follow global → %2"), m, ReasoningPrefs.summaryLabel(f, provider, m))
+        end
+        return T(_("%1: %2"), m, reasoningPrefSummary(pref))
+      end,
+      sub_item_table_func = function()
+        return self_ref:buildReasoningTargetMenu(provider, m)
+      end,
+    }
   end
   if #items == 0 then
     items[#items + 1] = { text = _("No configurable models"), enabled_func = function() return false end }

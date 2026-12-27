@@ -4,8 +4,10 @@ What a provider's own model list states about a model (B953).
 A model the plugin does not list used to be read by its name alone: the row of
 an older model its name starts with, a gateway's catch-all, or nothing. Three
 providers' lists say, per model, most of what that guess got wrong (whether
-reasoning can be turned off, the levels, tools, the longest answer). This file
-checks the three steps between a list and a request:
+reasoning can be turned off, the levels, tools, the longest answer). The servers
+a person adds and the providers known from their documentation alone have the
+general reader, whose tests are test_model_facts_general.lua. This file checks
+the three steps between a list and a request:
 
 - the readers (koassistant/request/model_facts.lua), on entries cut from the
   lists as Anthropic, OpenRouter and OpenCode Zen served them on 2026-12-22
@@ -294,15 +296,28 @@ TestRunner:test("levels: the names the plugin knows, in its order, \"none\" apar
     TestRunner:assertEqual((ModelFacts.sortEfforts("high")), nil, "not a list")
 end)
 
-TestRunner:test("three lists have a reader, and no other provider", function()
-    for _idx, provider in ipairs({ "anthropic", "openrouter", "opencode", "opencode_go" }) do
+TestRunner:test("whose list is read: these, everybody nobody has tried, and no other provider", function()
+    for _idx, provider in ipairs({ "anthropic", "openrouter", "opencode", "opencode_go", "custom_x" }) do
         TestRunner:assertTrue(ModelFacts.hasReader(provider), provider)
     end
-    for _idx, provider in ipairs({ "openai", "gemini", "requesty", "ollama", "custom_x", "" }) do
-        TestRunner:assertFalse(ModelFacts.hasReader(provider), provider)
-        TestRunner:assertEqual(ModelFacts.read(provider, { id = "x", max_tokens = 5 }), nil, provider .. ": nothing read")
-        TestRunner:assertEqual(ModelFacts.fromList(provider, { data = { { id = "x" } } }), nil, provider .. ": no list read")
+    -- known from their documentation alone; Bedrock's API is another one
+    for provider in pairs(ModelLists._community) do
+        TestRunner:assertEqual(ModelFacts.hasReader(provider), provider ~= "bedrock", provider)
     end
+    -- every other one was tried: its own rows come first
+    local tried = 0
+    for _idx, provider in ipairs(ModelLists.getAllProviders()) do
+        if not ModelLists.isUntried(provider) and not LISTS[provider] and provider ~= "opencode_go" then
+            tried = tried + 1
+            TestRunner:assertFalse(ModelFacts.hasReader(provider), provider)
+            TestRunner:assertEqual(ModelFacts.read(provider, { id = "x", context_length = 5 }), nil,
+                provider .. ": nothing read")
+            TestRunner:assertEqual(ModelFacts.fromList(provider, { data = { { id = "x" } } }), nil,
+                provider .. ": no list read")
+        end
+    end
+    TestRunner:assertTrue(tried > 10, "the premise: there are such providers (" .. tried .. ")")
+    TestRunner:assertFalse(ModelFacts.hasReader(""), "no name")
     TestRunner:assertFalse(ModelFacts.hasReader(nil), "no provider")
 end)
 
@@ -351,7 +366,7 @@ TestRunner:test("what was read comes back from its file, every field", function(
         local full = {
             reasoning = true, can_disable = true, off = "between_tools", default_on = false,
             efforts = { "low", "high", "max" }, default_effort = "high",
-            tools = true, forced_tool = false, temperature = false, pictures = true,
+            tools = true, forced_tool = false, temperature = false, pictures = true, open_efforts = true,
             max_output = 128000, context = 1000000, retires = "2027-01-22",
         }
         TestRunner:assertTrue(ModelOverrides.recordDerivedMaxOutput("anthropic", "claude-opus-5-7", 64000),
@@ -641,10 +656,12 @@ TestRunner:test("the stated sizes are the unlisted model's sizes", function()
     TestRunner:assertEqual(ModelConstraints.checkContextWindow("openrouter", "newlab/edge-1", 400000), nil,
         "the premise: nothing known of its window")
     withStated({ openrouter = { ["newlab/edge-1"] = LISTS.openrouter["rekaai/reka-edge"] } }, function()
-        TestRunner:assertEqual(ModelConstraints.resolveMaxTokens("openrouter", "newlab/edge-1", 16384), 14745,
-            "the default answer length is its ceiling")
+        -- (its longest answer is 14,745 of a window of 16,384: asked for whole, 1,639
+        -- tokens would be left for the question)
+        TestRunner:assertEqual(ModelConstraints.resolveMaxTokens("openrouter", "newlab/edge-1", 16384), 8192,
+            "the default answer length leaves half its window to the text")
         TestRunner:assertEqual(ModelConstraints.clampMaxTokens("openrouter", "newlab/edge-1", 32768), 14745,
-            "and a longer wish is cut to it")
+            "a longer wish is cut to its longest answer")
         local exceeded, window = ModelConstraints.checkContextWindow("openrouter", "newlab/edge-1", 400000)
         TestRunner:assertEqual(exceeded, true, "a text larger than its window is known to be")
         TestRunner:assertEqual(window, 16384, "the stated window")

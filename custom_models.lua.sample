@@ -43,12 +43,23 @@
 --       default_option - level used for plain "on"
 --       stance_map     - { minimal = {state=/option=}, maximum = {state=/option=} }
 --       needs_temp_1   - force temperature 1.0 while reasoning is on
---     CUSTOM PROVIDERS ONLY — add `wire` to say how to put the decision on the
---     OpenAI-compatible request body:
---       wire = "effort"          -> sends reasoning_effort = "<level>"
---                                   (vLLM, many gateways/proxies)
---       wire = "enable_thinking" -> sends chat_template_kwargs = { enable_thinking = true/false }
---                                   (vLLM/SGLang Qwen-style thinking toggle)
+--       off_option     - the level that means off, e.g. "none" (wire "effort")
+--       wire           - how the request says it. For CUSTOM providers and the
+--                        built-in ones marked * in the app; the others have a
+--                        way of their own. The names:
+--       "effort"               reasoning_effort = "<level>"
+--                              (most gateways, vLLM)
+--       "reasoning"            reasoning = { effort = "<level>" }, for off
+--                              { enabled = false } (gateways like OpenRouter)
+--       "enable_thinking"      chat_template_kwargs = { enable_thinking = true/false }
+--                              (vLLM and SGLang with a Qwen-style model)
+--       "chat_template"        the same, with thinking = true/false beside it
+--                              (a server with several makers' models)
+--       "enable_thinking_top"  enable_thinking = true/false in the request itself
+--       "thinking"             thinking = { type = "disabled" } for off
+--     Often not needed: where the provider's model list says that a model
+--     reasons, a way is picked by itself, and dropped if the provider refuses
+--     it. Fetch models, or picking the model, reads that list.
 --
 --   constraints[provider][prefix] = { param = forced_value }
 --     e.g. { temperature = 1.0 } for models that reject other temperatures.

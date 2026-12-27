@@ -3,12 +3,14 @@ What a provider's own model list states about one model (B953).
 
 A provider that lists its models often says, per model, what the plugin would
 otherwise guess from the model's name: whether reasoning can be turned off, the
-effort levels, whether tools are taken, the longest answer. One reader per list
-format turns one model's entry into the same few facts whatever the provider.
-The facts are kept per exact model id (ModelOverrides.recordStated) and used
-for a model the plugin does not list itself (ModelConstraints.statedFacts):
-after the reader's own custom_models.lua and the plugin's own rows, before any
-guess from the name's start.
+effort levels, whether tools are taken, the longest answer. A reader turns one
+model's entry into the same few facts whatever the provider: a few lists have a
+reader of their own, and one general reader goes by the names of the fields, for
+the servers a person adds and for the providers the plugin ships from their
+documentation alone (B892). The facts are kept per exact model id
+(ModelOverrides.recordStated) and used for a model the plugin has not tried
+itself (ModelConstraints.statedFacts): after the reader's own custom_models.lua
+and the plugin's own rows, before any guess from the name's start.
 
 A reader states only what its list states. A field the list leaves out stays
 nil ("nothing said"), which is never a "no".
@@ -21,6 +23,7 @@ Facts (every field optional):
                   refused (Anthropic: "between_tools")
   default_on      whether it reasons with nothing sent
   efforts         its effort levels, lowest first, the names the plugin knows
+  open_efforts    true: it takes a level, and the list does not say which
   default_effort  the level used when reasoning is on and none is named
   tools           whether it takes tool declarations
   forced_tool     whether a forced tool call is accepted
@@ -100,6 +103,25 @@ local function takesPictures(kinds)
         if type(kind) == "string" and kind:match("^image") then return true end
     end
     return false
+end
+
+-- The value at a path of field names ("limits.max_context_length"), or nil
+local function at(entry, path)
+    local v = entry
+    for name in path:gmatch("[^%.]+") do
+        if type(v) ~= "table" then return nil end
+        v = v[name]
+    end
+    return v
+end
+
+-- The first of these paths that `take` reads something from
+local function firstOf(entry, paths, take)
+    for _idx, path in ipairs(paths) do
+        local v = take(at(entry, path))
+        if v ~= nil then return v, path end
+    end
+    return nil
 end
 
 local READERS = {}
@@ -245,11 +267,193 @@ function READERS.opencode(entry)
 end
 READERS.opencode_go = READERS.opencode
 
+-- The general reader. A server that speaks OpenAI's chat format lists its models
+-- in OpenAI's shape, and what it adds beside the id goes by a few names, whoever
+-- runs it. Written from the lists of Cerebras, Chutes, DeepInfra, Featherless,
+-- Novita, Requesty, SambaNova, Vercel and four gateways (2026-12-27) and the
+-- fields vLLM, llama.cpp, LM Studio and ByteDance's Ark document.
+-- A list's silence is never a "no": gateways leave out words for things their
+-- models take (one named the temperature for a fifth of them).
+local WINDOW_NAMES = {
+    -- what a local server gave the model, before what the model could have
+    "loaded_context_length", "meta.n_ctx",
+    -- the input alone, where it is stated
+    "max_input_tokens", "limit.input",
+    "context_length", "context_window", "context_size", "max_model_len", "max_context_length",
+    "limit.context", "limits.max_context_length", "token_limits.context_window",
+    "top_provider.context_length", "metadata.context_length", "inputTokenLimit",
+}
+local ANSWER_NAMES = {
+    "max_output_tokens", "max_completion_tokens", "max_output_length", "limit.output",
+    "limits.max_completion_tokens", "token_limits.max_output_token_length",
+    "top_provider.max_completion_tokens", "config.max_output_length", "outputTokenLimit",
+}
+-- Where the words for what a model can do stand: a list of them ("tools",
+-- "function-calling"), or fields that say yes or no
+local WORD_PLACES = {
+    "supported_features", "features", "features.tools", "capabilities", "supported_parameters",
+    "tags", "metadata.tags",
+}
+local WORDS = {
+    tools = { "tools", "tool_use", "tool_calling", "tool_call", "function_calling", "function_call",
+        "supports_tools", "supports_tool_use", "supports_tool_calling", "supports_function_calling" },
+    reasoning = { "reasoning", "thinking", "reasoning_effort", "include_reasoning",
+        "supports_reasoning", "supports_thinking" },
+    pictures = { "vision", "vlm", "image_input", "supports_vision", "supports_image_input", "supports_image_in" },
+    temperature = { "temperature", "supports_temperature" },
+}
+local INPUT_KIND_NAMES = {
+    "input_modalities", "modalities.input", "modalities.input_modalities", "architecture.input_modalities",
+}
+local LEVEL_NAMES = {
+    "reasoning.supported_efforts", "reasoning.efforts", "reasoning.effort.valid", "reasoning.effort.values",
+    "reasoning.effort", "reasoning_efforts", "supported_reasoning_efforts",
+    "capabilities.reasoning.effort", "capabilities.reasoning_effort", "effort.supported_levels",
+}
+local DEFAULT_LEVEL_NAMES = {
+    "reasoning.default_effort", "reasoning.effort.default", "default_reasoning_effort",
+    "capabilities.default_reasoning_effort", "effort.default_level",
+}
+local RETIRES_NAMES = { "expiration_date", "retires_at", "retires", "deprecation_date", "deprecated_at", "shutdown_date" }
+
+local function size(v)
+    if type(v) == "string" then v = tonumber((v:match("^%d+$"))) end
+    return count(v)
+end
+
+local function text(v)
+    return type(v) == "string" and v or nil
+end
+
+-- Every word an entry says of its model: word -> true or false ("tool-use" and
+-- "tool_use" are one word; a yes in one place counts over a no in another).
+local function wordsOf(entry)
+    local said = {}
+    local function say(word, yes)
+        if type(word) ~= "string" then return end
+        word = word:lower():gsub("[%s%-]+", "_")
+        if yes or said[word] == nil then said[word] = yes end
+    end
+    local function take(place)
+        if type(place) ~= "table" then return end
+        for key, value in pairs(place) do
+            if type(key) == "number" then
+                say(value, true)
+            elseif type(value) == "boolean" then
+                say(key, value)
+            elseif type(value) == "table" and type(value.supported) == "boolean" then
+                say(key, value.supported)
+            end
+        end
+    end
+    take(entry)
+    for _idx, path in ipairs(WORD_PLACES) do take(at(entry, path)) end
+    say(entry.type, true)  -- LM Studio: "vlm"
+    return said
+end
+
+-- What a set of words answers: true where one is said, false where one is
+-- denied and none said, nil where the entry has none of them
+local function answerOf(said, words)
+    local answer
+    for _idx, word in ipairs(words) do
+        if said[word] == true then return true end
+        if said[word] == false then answer = false end
+    end
+    return answer
+end
+
+local function general(entry)
+    local said = wordsOf(entry)
+    local facts = {
+        context = firstOf(entry, WINDOW_NAMES, size),
+        max_output = firstOf(entry, ANSWER_NAMES, size),
+        retires = firstOf(entry, RETIRES_NAMES, day),
+        tools = answerOf(said, WORDS.tools),
+        temperature = answerOf(said, WORDS.temperature),
+        pictures = firstOf(entry, INPUT_KIND_NAMES, takesPictures),
+    }
+    -- `max_tokens` is the longest answer in one list and the window in the
+    -- next: it counts as the answer where it is shorter than a stated window
+    local spare = size(entry.max_tokens)
+    if not facts.max_output and spare and facts.context and spare < facts.context then
+        facts.max_output = spare
+    end
+    if facts.pictures == nil then facts.pictures = answerOf(said, WORDS.pictures) end
+    if said.tool_choice == false then facts.forced_tool = false end
+
+    local levels, has_none, toggles
+    firstOf(entry, LEVEL_NAMES, function(list)
+        local names, none = ModelFacts.sortEfforts(list)
+        if not names and not none then return nil end
+        levels, has_none = names, none
+        return true
+    end)
+    -- (Vercel, in models.dev's words: one entry per way to steer it)
+    local ways = tbl(entry.reasoning_options)
+    for _idx, way in ipairs(ways or {}) do
+        if type(way) == "table" and way.type == "toggle" then toggles = true end
+        if type(way) == "table" and way.type == "effort" and not levels then
+            levels, has_none = ModelFacts.sortEfforts(way.values)
+        end
+    end
+    if at(entry, "reasoning.toggle") == true or at(entry, "capabilities.reasoning.toggle") == true then
+        toggles = true
+    end
+    facts.reasoning = answerOf(said, WORDS.reasoning)
+    if levels or has_none or toggles or (ways and #ways > 0) or type(at(entry, "reasoning.mandatory")) == "boolean" then
+        facts.reasoning = true
+    end
+    if not facts.reasoning then return facts end
+
+    facts.efforts = levels
+    if not levels and said.reasoning_effort then facts.open_efforts = true end
+    local mandatory = at(entry, "reasoning.mandatory")
+    if type(mandatory) == "boolean" then
+        facts.can_disable = not mandatory
+    elseif has_none or toggles then
+        facts.can_disable = true
+    elseif levels or (ways and #ways > 0) then
+        -- the levels are all named and "none" is not one: off is not taken
+        -- (so for every model of two such lists that was probed elsewhere)
+        facts.can_disable = false
+    end
+    local default = firstOf(entry, DEFAULT_LEVEL_NAMES, text)
+    facts.default_effort = knownEffort(default)
+    local default_on = at(entry, "reasoning.default_enabled")
+    if type(default_on) == "boolean" then
+        facts.default_on = default_on
+    elseif default == "none" then
+        facts.default_on = false
+    end
+    return facts
+end
+
+-- Vercel: `max_tokens` is the longest answer, also where it equals the window
+function READERS.vercel(entry)
+    local facts = general(entry)
+    facts.max_output = size(entry.max_tokens) or facts.max_output
+    return facts
+end
+
+-- The reader of a provider's list: its own; the general one for a server a
+-- person added and for a provider the plugin has from its documentation alone
+-- (Bedrock speaks another API); nil for the providers whose models were tried
+-- (their rows come first, and what their lists add is not compared yet).
+local function readerOf(provider)
+    if type(provider) ~= "string" then return nil end
+    if READERS[provider] then return READERS[provider] end
+    if provider ~= "bedrock" and require("koassistant.request.model_lists").isUntried(provider) then
+        return general
+    end
+    return nil
+end
+
 --- Whether this provider's list has a reader.
 --- @param provider string|nil
 --- @return boolean
 function ModelFacts.hasReader(provider)
-    return type(provider) == "string" and READERS[provider] ~= nil
+    return readerOf(provider) ~= nil
 end
 
 --- What one entry of a provider's list states.
@@ -257,19 +461,24 @@ end
 --- @param entry table  one model's entry, decoded
 --- @return table|nil facts  nil when there is no reader or the entry states nothing
 function ModelFacts.read(provider, entry)
-    local reader = type(provider) == "string" and READERS[provider]
+    local reader = readerOf(provider)
     if not reader or type(entry) ~= "table" then return nil end
     local facts = reader(entry)
     if type(facts) ~= "table" or next(facts) == nil then return nil end
     return facts
 end
 
--- The rows of a decoded list answer: a named field, `data`, or the answer itself.
-local function rowsOf(decoded, list_field)
+--- The rows of a decoded list answer: a named field, `data`, `models`, or the
+--- answer itself.
+--- @param decoded any
+--- @param list_field string|nil
+--- @return table
+function ModelFacts.rowsOf(decoded, list_field)
     if type(decoded) ~= "table" then return {} end
     if list_field then return tbl(decoded[list_field]) or {} end
-    return tbl(decoded.data) or decoded
+    return tbl(decoded.data) or tbl(decoded.models) or decoded
 end
+local rowsOf = ModelFacts.rowsOf
 
 --- What a whole list states, per model.
 --- @param provider string
@@ -317,26 +526,43 @@ local function pathSafe(id)
     end))
 end
 
--- Where a provider answers for ONE model with the entry its list holds.
+-- OpenAI's own format has an address for one model, under the list's
+local function underTheList(list_url, id) return list_url .. "/" .. id end
+
+-- Where a provider answers for ONE model with the entry its list holds; false =
+-- nowhere (each asked, 2026-12-27).
 local ONE_MODEL = {
-    anthropic = function(list_url, id) return list_url .. "/" .. id end,
+    anthropic = underTheList,
     -- singular "model"; the list itself is close to a megabyte
     openrouter = function(list_url, id) return (list_url:gsub("/models$", "/model/")) .. id end,
+    cerebras = underTheList,
+    featherless = underTheList,
+    novita = underTheList,
+    sambanova = underTheList,
+    vercel = underTheList,
+    chutes = false,
+    deepinfra = false,
+    requesty = false,
 }
 
 --- The address of one model's entry, for a provider that has one.
 --- @param provider string
 --- @param list_url string  the address of the provider's list
 --- @param model string
---- @return string|nil  nil = read the list (ModelFacts.entryFor finds the row)
+--- @return string|nil url  nil = read the list (ModelFacts.entryFor finds the row)
+--- @return boolean|nil unsure  true: nobody has asked this server, which may have no
+---         such address (404) or say nothing there; its list is read then
 function ModelFacts.oneModelUrl(provider, list_url, model)
-    local build = type(provider) == "string" and ONE_MODEL[provider]
-    if not build or type(list_url) ~= "string" or type(model) ~= "string" or model == "" then
+    local reader = readerOf(provider)
+    local build = ONE_MODEL[provider]
+    local unsure = build == nil and reader == general
+    if unsure then build = underTheList end
+    if not reader or not build or type(list_url) ~= "string" or type(model) ~= "string" or model == "" then
         return nil
     end
     -- no model id holds "..": such a path could name another address of the host
     if model:find("..", 1, true) then return nil end
-    return build((list_url:gsub("%?.*$", "")), pathSafe(model))
+    return build((list_url:gsub("%?.*$", "")), pathSafe(model)), unsure or nil
 end
 
 return ModelFacts

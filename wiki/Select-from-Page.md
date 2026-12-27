@@ -144,7 +144,7 @@ When your model is known to read none (DeepSeek's V4 Pro, for example, or Z.AI's
 - **Choose another model this time…** has the same list. The pick is for this picture; in a chat it becomes the chat's model. For a picture you attached to a chat there is only this one, called **Choose another model…**.
 - **Send it anyway** sends it to your model all the same, for when a provider has changed a model and KOAssistant does not know it yet. That is remembered for this model; if the provider refuses the picture, KOAssistant remembers that too and asks again next time.
 
-For a model KOAssistant knows nothing about (a custom provider's, a new one) the picture is sent, and you see the provider's error if it cannot read it.
+For a model nothing is known about (a new one, or a custom provider's whose model list does not mention pictures) the picture is sent, and you see the provider's error if it cannot read it.
 
 A whole page counts for about as much as a few pages of text, a part of a page for less.
 

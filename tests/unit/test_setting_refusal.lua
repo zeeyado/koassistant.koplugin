@@ -19,6 +19,9 @@ steps between such a sentence and every later request:
 - the request every provider's real handler builds after a lesson
 - the router's own code for the resend (koassistant/request/gpt_query.lua),
   cut from the source and run: once per kind of setting, on a copy
+- the same code where how a model is told to reason is a guess (B892: a server
+  the reader added, a provider known from its documentation): one more send
+  without that setting, and what the answer teaches
 
 Run: lua tests/unit/test_setting_refusal.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -1008,10 +1011,10 @@ local function newQuery(provider, model, config, size_repair_done)
         DISPATCH_SRC,
         "    sink(config)",
         "end",
-        "return dispatchRequest, trySettingSelfHeal, heal",
+        "return dispatchRequest, trySettingSelfHeal, heal, answered",
     }, "\n"), "the router's repair"))
     local logger = { warn = function() out.warnings = out.warnings + 1 end, dbg = function() end }
-    out.dispatch, out.refused, out.heal = chunk(ModelConstraints, provider, model, logger,
+    out.dispatch, out.refused, out.heal, out.answered = chunk(ModelConstraints, provider, model, logger,
         function(text) return text end, config, function(cfg) out.sent[#out.sent + 1] = cfg end,
         size_repair_done == true)
     return out
@@ -1210,6 +1213,163 @@ TestRunner:test("the running count refused: sent again without it, kept, and not
     -- where the router learns that a request asked for it
     TestRunner:assertTrue(router_src:find('heal.thinking_count = type(result) == "table" and result._thinking_count == true', 1, true) ~= nil,
         "the handler's word, taken at every dispatch")
+end)
+
+-- ── A setting that is a guess (B892) ────────────────────────────────────────
+
+print("  [a guess]")
+
+local CustomHandler = require("koassistant.api.custom_openai")
+local GUESSED = { reasoning = true, can_disable = true, efforts = { "low", "high" }, temperature = true }
+
+-- A run on a server the reader added, whose list says `facts` of the model
+local function onOwnServer(action, facts, extra)
+    ModelOverrides.recordStated("custom_lab", { m1 = facts or GUESSED })
+    local cfg = baked("custom_lab", "m1", action, nil, { base_url = "http://127.0.0.1:1/v1/chat/completions" })
+    for key, value in pairs(extra or {}) do cfg.api_params[key] = value end
+    local query = newQuery("custom_lab", "m1", cfg)
+    query.dispatch(cfg)
+    return query, cfg
+end
+local function bodyOf(cfg) return CustomHandler:buildRequestBody(MESSAGES, cfg).body end
+
+TestRunner:test("refused in words that name nothing: once more without it, and the answer teaches", function()
+    withStore(function()
+        withNotices(function(shown)
+            local query, cfg = onOwnServer(Actions.highlight.eli5)
+            local first = bodyOf(query.sent[1])
+            TestRunner:assertEqual(first.reasoning_effort, "none", "the premise: an off, as most servers take it")
+            TestRunner:assertEqual(query.refused("HTTP 400: Bad request"), true, "the refusal is answered")
+            TestRunner:assertEqual(#query.sent, 2, "one more request")
+            local again = bodyOf(query.sent[2])
+            TestRunner:assertEqual(again.reasoning_effort, nil, "without the setting")
+            TestRunner:assertEqual(again.temperature, first.temperature, "the temperature as it was")
+            TestRunner:assertEqual(cfg.api_params._reasoning.mode, "off", "the caller's config is not written to")
+            TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1"), nil, "nothing is learned from a refusal")
+            TestRunner:assertEqual(#shown, 0, "and nothing said yet")
+            TestRunner:assertEqual(query.warnings, 1, "the log has its line")
+            query.answered()
+            TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1").reasoning_param, false,
+                "an answer came without it: the lesson")
+            TestRunner:assertEqual(table.concat(shown, "|"),
+                "This model takes no reasoning setting: none is sent now.", "said in one line")
+            query.answered()
+            TestRunner:assertEqual(#shown, 1, "once")
+            local later = baked("custom_lab", "m1", Actions.highlight.eli5, nil, { base_url = cfg.base_url })
+            TestRunner:assertEqual(bodyOf(later).reasoning_effort, nil, "the next request is right the first time")
+        end)
+    end)
+end)
+
+TestRunner:test("refused without it too: the refusal is shown and nothing is kept", function()
+    withStore(function()
+        withNotices(function(shown)
+            local query = onOwnServer(Actions.highlight.eli5)
+            query.refused("HTTP 422: Unprocessable entity")
+            TestRunner:assertEqual(query.refused("HTTP 422: Unprocessable entity"), false, "it was not the setting")
+            TestRunner:assertEqual(#query.sent, 2, "no third request")
+            TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1"), nil, "no lesson")
+            TestRunner:assertEqual(#shown, 0, "no notice")
+        end)
+    end)
+end)
+
+TestRunner:test("a refusal in known words first; refused again as the lesson has it, it goes without", function()
+    withStore(function()
+        withNotices(function(shown)
+            local query = onOwnServer(Actions.highlight.eli5)
+            TestRunner:assertEqual(query.refused("HTTP 400: " .. OPENROUTER_OFF), true, "off refused by name")
+            TestRunner:assertEqual(bodyOf(query.sent[2]).reasoning_effort, "low", "its lowest level")
+            TestRunner:assertEqual(query.refused("HTTP 400: " .. OPENROUTER_OFF), true, "refused all the same")
+            TestRunner:assertEqual(bodyOf(query.sent[3]).reasoning_effort, nil, "nothing about reasoning")
+            query.answered()
+            local lesson = ModelOverrides.learned("custom_lab", "m1")
+            TestRunner:assertEqual(lesson.reasoning_param, false, "the second lesson")
+            TestRunner:assertEqual(lesson.can_disable, false, "beside the first")
+            TestRunner:assertEqual(#shown, 2, "a line for each")
+        end)
+    end)
+end)
+
+TestRunner:test("what is no refusal of a guess is shown as it is", function()
+    withStore(function()
+        withNotices(function(shown)
+            for _idx, text in ipairs({ "HTTP 500: Internal server error", "HTTP 429: Too many requests",
+                    "HTTP 401: Invalid API key", "HTTP 404: Not found", "HTTP 400: " .. ANTHROPIC_SIZE,
+                    "Request cancelled by user.", "connection refused" }) do
+                local query = onOwnServer(Actions.highlight.eli5)
+                TestRunner:assertEqual(query.refused(text), false, text)
+                TestRunner:assertEqual(#query.sent, 1, text .. ": nothing is sent again")
+            end
+            local plain = onOwnServer(nil)
+            TestRunner:assertEqual(bodyOf(plain.sent[1]).reasoning_effort, nil, "the premise: the Default stance")
+            TestRunner:assertEqual(plain.refused("HTTP 400: Bad request"), false, "a request that said nothing of it")
+            local quiet = onOwnServer(Actions.highlight.eli5, { reasoning = false })
+            TestRunner:assertEqual(quiet.refused("HTTP 400: Bad request"), false, "a model with no reasoning")
+            TestRunner:assertEqual(#shown, 0, "nothing said")
+            TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1"), nil, "nothing kept")
+            -- a provider the plugin has tried: what it sends there is no guess
+            local cfg = baked("openrouter", "newlab/m1", Actions.highlight.eli5)
+            local tried = newQuery("openrouter", "newlab/m1", cfg)
+            tried.dispatch(cfg)
+            TestRunner:assertEqual(tried.refused("HTTP 400: Bad request"), false, "OpenRouter")
+            -- the reader wrote the setting themselves
+            ModelOverrides._setUserForTests({ reasoning_profiles = { custom_lab = { { match = "m1", axis = "effort",
+                default_state = "on", can_disable = true, can_enable = true, options = { "low", "high" },
+                default_option = "high", off_option = "none", wire = "effort" } } } })
+            local ok, err = pcall(function()
+                local own = onOwnServer(Actions.highlight.eli5)
+                TestRunner:assertEqual(bodyOf(own.sent[1]).reasoning_effort, "none", "the premise: sent as they say")
+                TestRunner:assertEqual(own.refused("HTTP 400: Bad request"), false, "their file decides")
+            end)
+            ModelOverrides._setUserForTests(false)
+            if not ok then error(err, 0) end
+        end)
+    end)
+end)
+
+TestRunner:test("without the setting a model may reason: a small budget for the answer goes with it", function()
+    withStore(function()
+        withNotices(function()
+            local small = onOwnServer(Actions.highlight.eli5, nil, { max_tokens = 2048 })
+            small.refused("HTTP 400: Bad request")
+            TestRunner:assertEqual(small.sent[1].api_params.max_tokens, 2048, "the premise: a short answer's budget")
+            TestRunner:assertEqual(small.sent[2].api_params.max_tokens, nil, "left to the handler")
+            local roomy = onOwnServer(Actions.highlight.eli5, nil,
+                { max_tokens = ModelConstraints.REASONING_HEADROOM_FLOOR })
+            roomy.refused("HTTP 400: Bad request")
+            TestRunner:assertEqual(roomy.sent[2].api_params.max_tokens, ModelConstraints.REASONING_HEADROOM_FLOOR,
+                "a roomy one stays")
+        end)
+    end)
+end)
+
+TestRunner:test("a first good answer asks for what the list says of its model, once", function()
+    local asked = {}
+    ModelOverrides.setFactsReader(function(provider, model) asked[#asked + 1] = provider .. " " .. model end)
+    local asked_before = ModelOverrides._facts_asked
+    ModelOverrides._facts_asked = {}
+    local ok, err = pcall(withStore, function()
+        local function answerFrom(provider, model)
+            newQuery(provider, model, { features = {} }).answered()
+        end
+        answerFrom("custom_lab", "m1")
+        answerFrom("custom_lab", "m1")
+        TestRunner:assertEqual(table.concat(asked, ", "), "custom_lab m1", "once in a run of the app")
+        answerFrom("novita", "m1")
+        TestRunner:assertEqual(#asked, 2, "per provider and model")
+        ModelOverrides.recordStated("custom_lab", { m2 = { tools = true }, m3 = {} })
+        answerFrom("custom_lab", "m2")
+        answerFrom("custom_lab", "m3")
+        answerFrom("custom_lab", nil)
+        TestRunner:assertEqual(#asked, 2, "never for one that was read, whatever its list said, or without a name")
+    end)
+    ModelOverrides._facts_asked = asked_before
+    ModelOverrides.setFactsReader(nil)
+    if not ok then error(err, 0) end
+    ModelOverrides.factsWanted("custom_lab", "m9")  -- nobody to ask: nothing happens
+    -- both ways an answer can arrive say so (and the function's own first line)
+    TestRunner:assertEqual(select(2, router_src:gsub("answered%(%)", "")), 3, "the two good ends of a request")
 end)
 
 TestRunner:test("each notice is one short line in plain words", function()

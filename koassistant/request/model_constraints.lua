@@ -2175,6 +2175,29 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "medium", off_option = "none",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
     },
+    -- The next two are written from the providers' own pages (read 2026-12-27,
+    -- docs/model_onboarding_plan.md 12.1): nobody has tried them. `wire` is how the
+    -- request says it (koassistant/api/openai_compatible.lua). A refusal corrects
+    -- a row for its model (ModelOverrides.learned), and the list Cerebras publishes
+    -- names no levels, so its rows come before it (baseReasoningProfile).
+    cerebras = {
+        { match = "gpt-oss-120b", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "medium", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "high" } } },
+        { match = "qwen-3.8-27b", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high", off_option = "none", wire = "effort",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
+    },
+    minimax = {
+        { match = "MiniMax-M4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "max", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        -- Always reasons (its own refusal through A2Agent, 2026-11-06); whether it takes
+        -- a level here, no page says. Before M3, whose name it starts with.
+        { match = "MiniMax-M3.1-Flash", axis = "none", default_state = "on", can_disable = false, can_enable = false },
+        { match = "MiniMax-M3", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
+          wire = "thinking", stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
+    },
     xai = {
         -- grok-4.7 (probed 2026-09-28): the grok-4.6 shape — reasons by default,
         -- effort "none" and "max" REJECTED, minimal..xhigh accepted.
@@ -2580,20 +2603,32 @@ function ModelConstraints.isListed(provider, model)
     return false
 end
 
---- What the provider's own model list states about a model the plugin does
---- not list (B953; ModelFacts' shape, read when the model was added or
---- picked). nil for a listed model, whose own rows were probed and come first,
---- and for a model nothing was read for.
+--- Whether the plugin's own word about this model comes before its provider's:
+--- a model it lists (isListed), of a provider it has tried. What it lists for a
+--- provider known from its documentation alone (ModelLists.isCommunity) was
+--- never sent a request, and the provider's own list is the newer word.
+--- @param provider string|nil
+--- @param model string|nil
+--- @return boolean
+function ModelConstraints.isProbed(provider, model)
+    return ModelConstraints.isListed(provider, model)
+        and not require("koassistant.request.model_lists").isCommunity(provider)
+end
+
+--- What the provider's own model list states about a model the plugin has not
+--- tried (B953, B892; ModelFacts' shape, read when the model was added, picked
+--- or first used). nil for a model it has (isProbed), whose own rows come
+--- first, and for a model nothing was read for.
 --- Where a model's facts come from, first answer wins: the reader's
---- custom_models.lua, the plugin's own rows for a listed model, this, the
---- family's unlisted entry, a row matched by the name's start, nothing.
+--- custom_models.lua, the plugin's own rows for a model it has tried, this,
+--- the family's unlisted entry, a row matched by the name's start, nothing.
 --- @param provider string|nil
 --- @param model string|nil
 --- @return table|nil
 function ModelConstraints.statedFacts(provider, model)
     if type(provider) ~= "string" or type(model) ~= "string" then return nil end
     local stated = ModelOverrides.stated(provider, model)
-    if not stated or ModelConstraints.isListed(provider, model) then return nil end
+    if not stated or ModelConstraints.isProbed(provider, model) then return nil end
     return stated
 end
 
@@ -2636,6 +2671,8 @@ local function statedCapability(stated, capability)
         if stated.reasoning ~= nil then return stated.reasoning == true end
     elseif capability == "no_forced_tool_choice" then
         if stated.forced_tool ~= nil then return stated.forced_tool == false end
+    elseif capability == "no_sampling_params" then
+        if stated.temperature ~= nil then return stated.temperature == false end
     end
     return nil
 end
@@ -2903,13 +2940,17 @@ function ModelConstraints.apply(provider, model, params)
     local user_constraints = ModelOverrides.constraintsFor(provider, model)
 
     -- A temperature this model's provider refused (B953; the lesson of a
-    -- refusal, ModelOverrides.learned): left out, on every wire, unless the
-    -- reader's own file sets one
+    -- refusal, ModelOverrides.learned) or says the model does not take (its own
+    -- list, for a model the plugin has not tried): left out, on every wire,
+    -- unless the reader's own file sets one
     if params.temperature ~= nil and type(model) == "string"
             and not (user_constraints and user_constraints.temperature ~= nil) then
         local learned = ModelOverrides.learned(provider, model)
-        if learned and learned.temperature == false then
-            adjustments.temperature = { from = params.temperature, reason = "refused by the provider" }
+        local stated = ModelConstraints.statedFacts(provider, model)
+        local reason = learned and learned.temperature == false and "refused by the provider"
+            or stated and stated.temperature == false and "not taken, the provider's list says" or nil
+        if reason then
+            adjustments.temperature = { from = params.temperature, reason = reason }
             params.temperature = nil
         end
     end
@@ -3224,6 +3265,13 @@ local function levelsNamed(l)
     return nil, false
 end
 
+-- The status an error states in its first line ("HTTP 400: ...", "Error 400"),
+-- as text; nil where it states none.
+local function refusalStatus(err_text)
+    local head = err_text:match("^[^\n]*") or ""
+    return head:match("HTTP%s+(%d%d%d)%s*:") or head:match("^%s*Error:?%s+(%d%d%d)")
+end
+
 -- The provider's own sentence of an error, in lower case: without the hints
 -- added after a blank line, and without the ids the request went out under (a
 -- name like "x-reasoning" or "x-vision" must not read as a word of it).
@@ -3281,8 +3329,7 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     if type(err_text) ~= "string" or err_text == "" then return nil end
     carried = type(carried) == "table" and carried or {}
     -- Where the text states the status, only a 400 or a 422 refuses a field
-    local head = err_text:match("^[^\n]*") or ""
-    local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("^%s*Error:?%s+(%d%d%d)")
+    local status = refusalStatus(err_text)
     if status and status ~= "400" and status ~= "422" then return nil end
     -- A size refusal is the other repair's
     if ModelConstraints.parseMaxTokensError(err_text) then return nil end
@@ -3374,6 +3421,40 @@ function ModelConstraints.learnFromRefusal(provider, model, refusal)
     end
     if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
     return lesson
+end
+
+--- A refused request's parameters without its reasoning setting, where how to
+--- say that setting was a guess (B892): a provider known from its documentation
+--- alone, a server the reader added. nil where the plugin knows how (a provider
+--- it has tried, the reader's own custom_models.lua), where nothing was said
+--- about reasoning, and where the error is no refusal of a field (another
+--- status, a size).
+--- @param err_text string  the error as the router holds it
+--- @param provider string
+--- @param model string|nil  the exact id the request went out under
+--- @param api_params table|nil  the parameters it went out with (never changed)
+--- @return table|nil
+function ModelConstraints.withoutGuessedReasoning(err_text, provider, model, api_params)
+    if type(err_text) ~= "string" or type(provider) ~= "string" or type(model) ~= "string"
+            or type(api_params) ~= "table" then
+        return nil
+    end
+    local decision = api_params._reasoning
+    if type(decision) ~= "table" or decision.send_nothing or decision.axis == "none" then return nil end
+    if not require("koassistant.request.model_lists").isUntried(provider)
+            or ModelOverrides.findProfile(provider, model) then
+        return nil
+    end
+    local status = refusalStatus(err_text)
+    if (status ~= "400" and status ~= "422") or ModelConstraints.parseMaxTokensError(err_text) then return nil end
+    local plain = {}
+    for key, value in pairs(api_params) do plain[key] = value end
+    for _idx, key in ipairs(ModelConstraints.REASONING_WIRE_KEYS) do plain[key] = nil end
+    -- (it may reason now, on an answer's budget meant for one that does not)
+    if type(plain.max_tokens) == "number" and plain.max_tokens < ModelConstraints.REASONING_HEADROOM_FLOOR then
+        plain.max_tokens = nil
+    end
+    return plain
 end
 
 -- How a refusal of a picture reads. A provider says it about the picture
@@ -3515,16 +3596,21 @@ end
 --- min(MAX_TOKENS_TARGET, ceiling); unknown models keep the provider's
 --- field-proven fallback, so missing curation degrades to today's behavior,
 --- never to a 400.
+--- Where the provider's own list states the model's window (statedFacts), the
+--- answer gets half of it at most: a server refuses a request whose text and
+--- answer together are longer than the window, and small ones have 8,192 tokens.
 --- @param provider string
 --- @param model string|nil
 --- @param fallback number: provider default (defaults.lua) for unknown models
 --- @return number
 function ModelConstraints.resolveMaxTokens(provider, model, fallback)
     local ceiling = lookupMaxOutput(provider, model)
-    if ceiling then
-        return math.min(ModelConstraints.MAX_TOKENS_TARGET, ceiling)
+    local value = ceiling and math.min(ModelConstraints.MAX_TOKENS_TARGET, ceiling) or fallback
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if value and stated and type(stated.context) == "number" then
+        value = math.min(value, math.max(math.floor(stated.context / 2), 1))
     end
-    return fallback
+    return value
 end
 
 --- The room a streamed answer gets at Claude's two highest reasoning levels: the
@@ -4268,12 +4354,40 @@ end
 --   off_option   what stands for off on this wire (nil: the wire's own off)
 --   open_ladder  the levels where the list states reasoning with no levels
 --                of its own (OpenRouter: null "imposes no limit")
+--   wire         how the request says it, for a provider with no branch of its
+--                own in applyReasoningParams (api/openai_compatible.lua has the
+--                wires)
+--   try_off      true: where the list says that the model reasons and nothing
+--                about off, off is asked for; a refusal then teaches
 local STATED_SHAPE = {
     anthropic = { family = true },
     openrouter = { axis = "effort", open_ladder = { "low", "medium", "high" } },
     opencode = { axis = "effort", off_option = "none" },
     opencode_go = { axis = "effort", off_option = "none" },
+    requesty = { axis = "effort", open_ladder = { "low", "medium", "high" }, try_off = true },
 }
+
+-- How a provider known from its documentation alone is told to reason or not,
+-- as that documentation says (read 2026-12-27; docs/model_onboarding_plan.md
+-- 12.1): nobody has tried them. One that is not named here, and every server a
+-- person adds, gets the most common way, reasoning_effort with "none" for off.
+local DOCUMENTED_WIRE = {
+    chutes = "chat_template",
+    featherless = "chat_template",
+    novita = "enable_thinking_top",
+    minimax = "thinking",
+    doubao = "thinking",
+}
+
+local function statedShape(provider)
+    if STATED_SHAPE[provider] then return STATED_SHAPE[provider] end
+    if not ModelFacts.hasReader(provider) then return nil end
+    local wire = DOCUMENTED_WIRE[provider] or "effort"
+    return { axis = "effort", wire = wire, off_option = wire == "effort" and "none" or nil, try_off = true }
+end
+
+-- The levels of a model whose list says that it takes one and not which
+local OPEN_LEVELS = { "low", "medium", "high" }
 
 -- The level a profile takes in place of one it does not have: the nearest lower
 -- level it has, its lowest when it has none below (a low wish never becomes a
@@ -4304,7 +4418,7 @@ end
 -- getReasoningProfile then decides, as before). "Cannot be turned off" makes
 -- Off the lowest level; the levels are the stated ones.
 local function statedProfile(provider, model, stated)
-    local shape = STATED_SHAPE[provider]
+    local shape = statedShape(provider)
     if not shape or stated.reasoning == nil then return nil end
     local base
     if shape.family then
@@ -4318,11 +4432,15 @@ local function statedProfile(provider, model, stated)
     end
     local can_disable = stated.can_disable
     if can_disable == nil then can_disable = base and base.can_disable end
+    if can_disable == nil and shape.try_off then can_disable = true end
     if can_disable == nil then return nil end
     local default_state = base and base.default_state or "on"
     if stated.default_on == false and can_disable then default_state = "off" end
     local options = (type(stated.efforts) == "table" and #stated.efforts > 0) and stated.efforts
         or (base and base.options) or shape.open_ladder
+        -- (a model that is quiet unless asked needs a level to be asked with,
+        -- where a level is the only way to ask)
+        or (stated.open_efforts or (shape.wire == "effort" and default_state == "off")) and OPEN_LEVELS or nil
     local axis = base and base.axis or shape.axis
     if not options then
         -- it reasons and the list names no level: off and on where it can be
@@ -4333,7 +4451,7 @@ local function statedProfile(provider, model, stated)
                 can_disable = false, can_enable = false }
         end
         return { match = model, stated = true, axis = "binary", default_state = default_state,
-            can_disable = true, can_enable = true, off_option = shape.off_option,
+            can_disable = true, can_enable = true, off_option = shape.off_option, wire = shape.wire,
             stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } }
     end
     -- The level when reasoning is asked for with none named: the one the list
@@ -4348,7 +4466,7 @@ local function statedProfile(provider, model, stated)
     end
     return { match = model, stated = true, axis = axis, default_state = default_state,
         can_disable = can_disable, can_enable = true,
-        options = options, default_option = default_option,
+        options = options, default_option = default_option, wire = shape.wire,
         off_option = can_disable and (stated.off or shape.off_option) or nil,
         stance_map = {
             minimal = can_disable and { state = "off" } or { state = "on", option = options[1] },
@@ -4437,8 +4555,9 @@ local baseReasoningProfile
 --- ModelOverrides.learned) corrects whatever the steps below give, the
 --- reader's own profile excepted.
 --- Resolution: user profile (custom_models.lua, first match) → for a model the
---- plugin does not list, the profile its provider's own list gives it
---- (ModelConstraints.statedFacts), then its family's unlisted profile (ModelConstraints.unlisted),
+--- plugin has not tried, the profile its provider's own list gives it
+--- (ModelConstraints.statedFacts; for a provider known from its documentation a
+--- row that names this very model first), then its family's unlisted profile (ModelConstraints.unlisted),
 --- never the row of an older model its name starts with → builtin list (first
 --- prefix match; a `generic = true` catch-all yields to derived metadata that says
 --- the model has NO controllable reasoning) → synthetic passthrough for
@@ -4459,8 +4578,16 @@ baseReasoningProfile = function(provider, model)
     if user_profile then
         return user_profile, true
     end
+    local list = provider and ModelConstraints.reasoning_profiles[provider]
     local stated = ModelConstraints.statedFacts(provider, model)
     if stated then
+        -- A row of ours that names this very model, of a provider known from
+        -- its documentation (statedFacts answers for no other listed model):
+        -- it copies what the same model did where it was tried, or a page that
+        -- says more than the list does
+        for _idx, row in ipairs(list or {}) do
+            if row.match ~= "" and isSnapshotOf(model, row.match) then return row end
+        end
         local profile = statedProfile(provider, model, stated)
         if profile then return profile end
     end
@@ -4468,7 +4595,6 @@ baseReasoningProfile = function(provider, model)
     if unlisted then
         return unlisted.profile
     end
-    local list = provider and ModelConstraints.reasoning_profiles[provider]
     if list then
         for _, p in ipairs(list) do
             if prefixMatch(model, p.match) then
@@ -4902,18 +5028,23 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
     elseif provider == "perplexity" then
         if on then api_params.perplexity_reasoning = { effort = decision.effort } end
     else
-        -- Custom providers (no builtin branch): a user profile from custom_models.lua
-        -- may name an OpenAI-compatible wire via `wire`. Emit a neutral record;
-        -- custom_openai.lua translates it onto the request body. Key must stay listed
-        -- in REASONING_WIRE_KEYS (koassistant/ui/dialogs.lua).
-        local wire = decision.profile and decision.profile.wire
-        if wire then
+        -- Every provider with no branch of its own (custom ones, most of the
+        -- docs-based ones): the profile names an OpenAI-compatible wire, whether
+        -- it is the reader's (custom_models.lua), a row of ours or made from what
+        -- the provider's list states. Emit a neutral record; the shared base
+        -- (openai_compatible.lua) puts it onto the request body. Key must stay
+        -- listed in REASONING_WIRE_KEYS (koassistant/ui/dialogs.lua).
+        -- A model its list calls quiet unless asked is off by sending nothing.
+        local profile = decision.profile
+        local quiet = profile and profile.default_state == "off"
+        if profile and profile.wire and not (quiet and profile.stated and not on) then
             api_params.custom_reasoning = {
-                wire = wire,
+                wire = profile.wire,
                 on = on,
                 effort = decision.effort,
                 off_option = decision.off_option,
                 needs_temp_1 = decision.needs_temp_1,
+                default_off = quiet or nil,
             }
         end
     end
