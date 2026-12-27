@@ -279,8 +279,10 @@ function SyncJoin.exchange(door, name, store)
         if not mine then return nil, failed end
         held = memory and follows(file, memory.mark) and memory.held or nil
         r = SyncJoin.join(mine, file.records, held, how)
+        -- (what an earlier round took or deleted here is told with the last one's)
         for id, record in pairs(came) do
-            if r.apply[id] == nil and record then r.came[#r.came + 1] = id end
+            local list = record and r.came or r.gone
+            if r.apply[id] == nil then list[#list + 1] = id end
         end
         if next(r.apply) ~= nil then
             local saved

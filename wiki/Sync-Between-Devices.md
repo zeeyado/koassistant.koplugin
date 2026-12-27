@@ -5,7 +5,7 @@ Your chats, X-Rays and other saved results on each of your e-readers, phones and
 ## What it needs
 
 - **KOReader 2026.07 or newer**, with its **Cloud storage** plugin on (it is, unless you turned it off in KOReader's Plugin management).
-- **An account in Cloud storage** on each device: WebDAV (Koofr, Nextcloud, a NAS and many others), Dropbox or FTP.
+- **An account in Cloud storage** on each device: WebDAV (Koofr, Nextcloud, a NAS and many others), Dropbox or FTP. For Koofr the address is `https://app.koofr.net/dav/Koofr`, the user name is your e-mail address, and the password is an app password you make in Koofr's own settings (Preferences → Password).
 - **The same book file on each device.** Its name and its folder may differ: a book is recognized by what is in the file, as KOReader's Progress sync does it. A book that calibre converted separately for each device is a different file each time, and those copies are not brought together yet. Copy one and the same file to each device.
 
 ## Setting it up
@@ -98,6 +98,7 @@ The choice of the folder is never in a backup, so a restored device does not sta
 The message at the end says what was wrong and what to do. Some that need a word more:
 
 - **"The sync needs KOReader's Cloud storage plugin."** Update KOReader, or turn the plugin on in KOReader's Plugin management.
+- **"The cloud wants a pause before it answers again."** Some clouds shut an account out for a while after a wrong password was tried several times (Koofr for an hour). Put the password right in KOReader's Cloud storage, then wait.
 - **"The connection broke off in the middle."** Nothing came through for fifteen seconds, or the cloud hung up. The other books are synced all the same, and Sync Now tries this one again. All chats of one book are one file, so a book with very many chats meets this first.
 - **"Another device has a newer KOAssistant."** Update KOAssistant on this one; until then its data stays as it is.
 - **A book's chats do not arrive.** Open the book on this device once, then sync. If they still do not come, the two devices have different files of that book.

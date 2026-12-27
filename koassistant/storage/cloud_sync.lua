@@ -106,20 +106,24 @@ end
 
 -- ── The way to it ────────────────────────────────────────────────────────────
 
--- What went wrong, by what the cloud answered (KOReader gives an FTP server's
--- answers the numbers of HTTP)
+-- What went wrong, by what the cloud answered: HTTP's numbers, or an FTP server's
+-- own (530 = the sign-in, 550 and 553 = the folder, 452 and 552 = no room, 421 = too
+-- many at once; tried with Apache, SabreDAV and vsftpd)
 local function reasonOf(code, sending)
     if type(code) ~= "number" then return "unreached" end
-    if code == 401 or code == 403 then return "refused" end
-    if sending and (code == 404 or code == 409 or code == 550) then return "no_folder" end
+    if sending and (code == 403 or code == 404 or code == 409 or code == 550 or code == 553) then return "no_folder" end
+    if code == 401 or code == 403 or code == 530 then return "refused" end
     if code == 413 then return "too_large" end
-    if code == 507 or code == 552 then return "full" end
-    if code == 423 or code == 429 then return "busy" end
+    if code == 507 or code == 452 or code == 552 then return "full" end
+    if code == 429 then return "pause" end
+    if code == 423 or code == 421 then return "busy" end
     return "answered " .. code
 end
+CloudSync._reasonOf = reasonOf  -- (the tests)
 
 -- A reason that ends the whole sync: the next book would meet it too
-local ENDS = { no_plugin = true, no_account = true, unreached = true, refused = true, no_folder = true, full = true }
+local ENDS = { no_plugin = true, no_account = true, unreached = true, refused = true, no_folder = true, full = true,
+    pause = true }
 
 --- What the reader is told about a reason.
 function CloudSync.reason(why)
@@ -128,9 +132,10 @@ function CloudSync.reason(why)
         no_account = _("The account of the cloud folder is no longer in KOReader's Cloud storage. Pick the folder again."),
         unreached = _("The cloud folder could not be reached. Check the connection and try again."),
         refused = _("The cloud refused the sign-in. Check its account in KOReader's Cloud storage."),
-        no_folder = _("The folder is no longer in the cloud. Pick the folder again."),
+        no_folder = _("Nothing can be saved in the folder: it is gone, or you may only read there. Pick a folder again."),
         full = _("There is no room left in the cloud."),
         busy = _("The cloud was busy, or another device was syncing. Try again in a moment."),
+        pause = _("The cloud wants a pause before it answers again. A wrong password tried several times can be the reason: check the account in KOReader's Cloud storage, and sync again later."),
         too_large = _("The cloud does not take a file that large."),
         broke_off = _("The connection broke off in the middle. Try again."),
         newer = _("Another device has a newer KOAssistant. Update it on this one first."),

@@ -6,6 +6,8 @@ sync over this device's books, with a folder in memory and simple stores.
 - the list is a hint: missing, damaged or behind, the next sync puts it right
 - a stop, a connection that goes, one file that fails: what was done stays done,
   the rest comes the next time, and the reader is told in words
+- what the kinds of servers answer: each has its words, and what every book would
+  meet ends the sync at once
 
 (KOReader's own Cloud storage, the windows and two whole devices: tests/scenarios/s75.)
 
@@ -201,6 +203,30 @@ TestRunner:test("one file the cloud does not take: the other books go on, and th
     r = sync(a, cloud)
     TestRunner:assertEqual(r.why, nil)
     TestRunner:assertEqual(r.failed[1] and r.failed[1].why, "broke_off")
+end)
+
+TestRunner:test("a server's answer has its words, an FTP server's too; what every book would meet ends the sync", function()
+    -- (as Apache 2.4, SabreDAV 4.7 and vsftpd 3.0 answer; 429 is Koofr's after some wrong passwords)
+    for _idx, c in ipairs({
+        { 401, false, "refused" }, { 401, true, "refused" }, { 403, false, "refused" },
+        { 530, false, "refused" }, { 530, true, "refused" },
+        { 403, true, "no_folder" }, { 409, true, "no_folder" }, { 550, true, "no_folder" }, { 553, true, "no_folder" },
+        { 507, true, "full" }, { 552, true, "full" }, { 452, true, "full" }, { 413, true, "too_large" },
+        { 429, false, "pause" }, { 429, true, "pause" }, { 423, true, "busy" }, { 421, false, "busy" },
+        { false, false, "unreached" }, { 500, true, "answered 500" },
+    }) do
+        local why = CloudSync._reasonOf(c[1] or nil, c[2])
+        TestRunner:assertEqual(why, c[3], tostring(c[1]) .. (c[2] and " to an upload" or ""))
+        TestRunner:assertFalse(CloudSync.reason(why):find("crash.log", 1, true) ~= nil, "has its words: " .. why)
+    end
+    for _idx, why in ipairs({ "refused", "no_folder", "full", "pause" }) do
+        local cloud = newCloud()
+        cloud.fail = function(way) return (why == "refused" or why == "pause" or way == "put") and why or nil end
+        local r = sync(newDevice(twoBooks()), cloud)
+        TestRunner:assertEqual(r.why, why)
+        TestRunner:assertEqual(#r.failed, 0, why .. ": one word for all books")
+        TestRunner:assertTrue(#cloud.asked <= 5, why .. ": the other books are not tried, " .. #cloud.asked)
+    end
 end)
 
 TestRunner:test("deleted here: gone from the folder and from the other device, and said on both", function()

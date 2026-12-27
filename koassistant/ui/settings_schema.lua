@@ -3568,7 +3568,6 @@ local SettingsSchema = {
                     info_text = _("View and manage existing backups."),
                     callback = "showBackupListDialog",
                     keep_menu_open = true,
-                    separator = true,
                 },
                 {
                     id = "backup_settings_info",

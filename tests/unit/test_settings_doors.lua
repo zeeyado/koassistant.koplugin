@@ -79,6 +79,25 @@ TestRunner:test("a Settings row that opens something keeps its menu; the rows th
     end
 end)
 
+-- A grey line that ends its group asked for a line under it and got none: where the
+-- backups lie read as a part of the sync below it (2026-12-27)
+TestRunner:test("a row that asks for a line under it gets one, a grey one too; the sync stands between two", function()
+    local SettingsManager = require("koassistant.ui.settings_manager")
+    local plain = { settings = { readSetting = function() return {} end } }
+    for _idx, kind in ipairs({ "header", "info", "action" }) do
+        TestRunner:assertEqual(SettingsManager:createMenuItem(plain, { type = kind, text = "x", separator = true }, Schema).separator, true, kind)
+        TestRunner:assertFalse(SettingsManager:createMenuItem(plain, { type = kind, text = "x" }, Schema).separator == true, kind)
+    end
+    local ids, lines = {}, {}
+    for _idx, item in ipairs(Schema:getItemById("backup_and_reset").items) do
+        ids[#ids + 1] = item.id
+        if item.separator then lines[#lines + 1] = item.id end
+    end
+    TestRunner:assertEqual(table.concat(ids, " ", 1, 5),
+        "create_backup restore_backup manage_backups backup_settings_info device_sync")
+    TestRunner:assertEqual(table.concat(lines, " ", 1, 2), "backup_settings_info device_sync")
+end)
+
 -- ------------------------------------------------------------------ the handlers
 local ui = Recorder.install()
 local UIManager = require("ui/uimanager")

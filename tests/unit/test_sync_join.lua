@@ -299,6 +299,28 @@ TestRunner:test("what came in the first round is not taken for this device's own
     TestRunner:assertEqual(a.records.x.title, "Second name")
 end)
 
+TestRunner:test("what a refused round had done is told all the same: came here, deleted here", function()
+    for _i, how in ipairs({ "tags", "confused" }) do
+        local cloud, a, b = newCloud(how), newDevice("a"), newDevice("b")
+        a:say("x", "one"); a:say("y", "two")
+        a:sync(cloud); b:sync(cloud)
+        b.records.x = nil
+        b:say("b", "from b")
+        b:sync(cloud)
+        a:say("a", "from a")
+        -- (one server where another device wrote in between, one that refuses its own tag)
+        if how == "tags" then
+            cloud.before_put = function() b:say("y", "went on"); b:sync(cloud) end
+        end
+        local r = assert(a:sync(cloud))
+        TestRunner:assertEqual(a:ids(), "a b y", how)
+        TestRunner:assertEqual(table.concat(r.gone, " "), "x", how .. ": deleted here")
+        table.sort(r.came)
+        TestRunner:assertEqual(table.concat(r.came, " "), how == "tags" and "b y" or "b", how .. ": came here")
+        TestRunner:assertEqual(table.concat(r.went, " "), "a", how .. ": sent")
+    end
+end)
+
 TestRunner:test("a server that refuses its own tags is written to without them", function()
     local cloud, a, b = newCloud("confused"), newDevice("a"), newDevice("b")
     a:say("x", "one")
