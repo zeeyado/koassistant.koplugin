@@ -1,6 +1,7 @@
--- The underlined names on the pages of a PDF or a DjVu (koassistant/xray/xray_marks.lua, B956), with a
--- stand-in for the document (tests/lib/mock_pdf.lua) and one for KOReader's view, which places a page
--- as KOReader does: zoomed, moved, several under one another.
+-- The underlined names on the pages of a PDF or a DjVu (koassistant/xray/xray_marks.lua, B956) and in an
+-- EPUB that scrolls (B1118), with a stand-in for each document (tests/lib/mock_pdf.lua, mock_flowing.lua)
+-- and one for KOReader's view, which places a page as KOReader does: zoomed, moved, several under one
+-- another.
 --
 --   * a page's names are found once and kept in the page's own measures; every paint and every tap puts
 --     them where that page stands then
@@ -11,9 +12,14 @@
 --   * after a change the old lines stay until the new ones are there
 --   * a line stands under the name, not under the comma or the quote printed at it
 --   * a DjVu's line stands under the word's box; a text laid out anew has its own places
+--   * an EPUB that scrolls: the same, its names kept by where they stand in the book; every page with
+--     text on the screen has its own
+--   * reading an EPUB takes a selection off its page: the scan waits while the reader holds words, while
+--     KOReader searches and while an answer's passage is marked, in both of its views
 --
 -- The rules that decide which names count (capitals, longer names, density) are one function for both
--- kinds of book: tests/unit/test_xray_index.lua. In KOReader's reader: tests/scenarios/s71_*.lua.
+-- kinds of book: tests/unit/test_xray_index.lua. In KOReader's reader: tests/scenarios/s73_*.lua and
+-- s77_*.lua.
 --
 -- Run: lua tests/unit/test_xray_marks.lua  (or lua tests/run_tests.lua --unit)
 
@@ -31,6 +37,7 @@ setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 local MockPdf = require("mock_pdf")
+local MockFlowing = require("mock_flowing")
 local json = require("json")
 local unpack = table.unpack or unpack
 
@@ -43,11 +50,13 @@ local saved = {}
 for _i, name in ipairs(MINE) do saved[name], package.loaded[name] = package.loaded[name], nil end
 
 local queue, dirty = {}, {}
+local top_window  -- what stands over the page (nil = nothing)
 package.loaded[UI] = {
     scheduleIn = function(_s, delay, fn) queue[#queue + 1] = { delay, fn } end,
     unschedule = function() end,
     setDirty = function(_s, _w, mode, region) dirty[#dirty + 1] = { mode, region } end,
-    isWidgetShown = function() return false end,
+    isWidgetShown = function(_s, w) return w.shown end,
+    getTopmostVisibleWidget = function() return top_window end,
 }
 package.loaded[GEOMETRY] = { new = function(_s, o) return o end }
 package.loaded[TIME] = { now = function() return 0 end, to_ms = function(t) return t end }
@@ -66,6 +75,17 @@ local log = require("koassistant.core.logger")
 local asked, known  -- the name index: the last request for it, and the layout it holds
 XrayIndex.request = function(_ui, forms, on_ready) asked = { forms = forms, on_ready = on_ready } end
 XrayIndex.layout = function() return known end
+local read = {}  -- the pages of an EPUB that were looked at, in order
+local pageRun = XrayIndex.pageRun
+XrayIndex.pageRun = function(doc, first, ...)
+    read[#read + 1] = first
+    return pageRun(doc, first, ...)
+end
+local SelectionMark = require("koassistant.ui.selection_mark")
+-- (the book's end is found by measuring the screen: the stand-in says it)
+local ContextExtractor = require("koassistant.request.context_extractor")
+local document_end = ContextExtractor.documentEndXPointer
+ContextExtractor.documentEndXPointer = function(doc) return doc:endXPointer() end
 
 -- ── A PDF of eight-line pages, and KOReader's view of it ────────────────────
 local TEXT = {
@@ -134,11 +154,9 @@ local XRAY = { type = "fiction", characters = {
     { name = "\216\179\216\167\216\177\216\169", description = "d" } },
     locations = {}, themes = {}, lexicon = {}, timeline = {} }
 -- A book opened with this X-Ray and these settings: what the test does with it afterwards
-local function open(features, fields)
-    queue, dirty, asked, known = {}, {}, nil, nil
+local function opened(ui, features)
+    queue, dirty, asked, known, read = {}, {}, nil, nil, {}
     xray = { result = json.encode(XRAY), timestamp = 1, full_document = true }
-    local ui = { document = book(fields), paging = {}, dialog = "the page" }
-    ui.view = viewOf(ui)
     local plugin = { ui = ui, settings = { readSetting = function() return features or {} end } }
     local o = { ui = ui, plugin = plugin, view = ui.view, doc = ui.document }
     XrayMarks.sync(plugin)
@@ -164,12 +182,17 @@ local function open(features, fields)
         return table.concat(out, " ")
     end
     function o.turn(page)
-        ui.view.page_scroll, ui.view.state.page = false, page
+        ui.view.page_scroll, ui.view.state.page, ui.document.current_page = false, page, page
         XrayMarks.onPageTurn(plugin, page)
         return o.paint()
     end
     function o.tap(x, y) return XrayMarks.tapTarget(plugin, { pos = { x = x, y = y } }) end
     return o
+end
+local function open(features, fields)
+    local ui = { document = book(fields), paging = {}, dialog = "the page" }
+    ui.view = viewOf(ui)
+    return opened(ui, features)
 end
 local function eq(got, want, what) TestRunner:assertEqual(got, want, what) end
 -- Line n of a page (0 = its head) stands 24 px under the one before, 20 high, its strip 2: its foot
@@ -463,6 +486,194 @@ TestRunner:test("laid out anew: a name has its own share of the piece KOReader m
     eq(o.paint(), "72-168@" .. foot(1), "as it is printed again")
 end)
 
+-- ── An EPUB, whose lines are 24 px under one another and 20 high ────────────
+local STORY = {
+    "At dusk Mara Quill came", "and so on", "a third line", "a fourth line",       -- page 1
+    "Quill alone",                                                                 -- page 2: one line; page 3 has none
+    "Theodora Lint sat", "nobody", "nobody at all", "and then Mara " .. "Quill went", -- page 4, to the middle of a name
+    "a line", "another", "a third",                                                -- page 5, from there on
+    "at last Mara Quill sat", "a line", "another", "a third", "a fourth", "a fifth", "a sixth", -- page 6
+}
+local STARTS = { { 1, 0 }, { 5, 0 }, false, { 6, 0 }, { 9, 14 }, { 13, 0 } }
+-- 120 px of it on the screen, the status bar over the last 20. `pos`: scrolled so far; nil = page view
+local epubs = 0
+local function openEpub(pos, features)
+    epubs = epubs + 1
+    local ui = { document = MockFlowing.new(STORY, STARTS), rolling = {}, dialog = "the page", highlight = {}, search = {} }
+    ui.document.pos, ui.document.file = pos, "/books/" .. epubs .. ".epub"
+    ui.view = { view_modules = {}, dimen = { w = 400, h = 120 }, footer_visible = true, state = { page = 1 },
+        footer = { getHeight = function() return FOOTER end }, view_mode = pos and "scroll" or "page" }
+    function ui.view:registerViewModule(name, w) w.view, w.ui = self, ui self.view_modules[name] = w end
+    return opened(ui, features)
+end
+-- Where a name is underlined: letters `from` to `to` of line n, the book scrolled by `pos` (a letter is as
+-- wide as a dot and its gap, 3 and 2: the row ends a gap before the box does)
+local function under(n, from, to, pos) return 10 + from * 5 .. "-" .. 10 + to * 5 - 2 .. "@" .. (n - 1) * 24 + 18 - pos end
+
+print("")
+print("  [an EPUB that scrolls]")
+
+TestRunner:test("read once, a third of a second after it was painted; its names move with the text", function()
+    local o = openEpub(0)
+    eq(o.paint(), "", "nothing is known yet")
+    eq(o.doc.calls, 0, "and nothing is read while the page is drawn")
+    eq(queue[1][1], 0.3)
+    o.wait()
+    eq(table.concat(read, " "), "1 2", "the pages with text on the screen")
+    eq(o.paint(), under(1, 8, 18, 0))
+    eq(#dirty, 1)
+    eq(dirty[1][2].x .. " " .. dirty[1][2].y .. " " .. dirty[1][2].w, "50 0 50", "the refresh is of that line")
+    o.doc.pos = 7
+    o.paint() o.rest()
+    eq(table.concat(read, " "), "1 2 3 4 5", "what came in at the foot, and the page after it")
+    local calls = o.doc.calls
+    o.doc.pos = 14
+    eq(o.paint(), under(1, 8, 18, 14), "fourteen pixels further up")
+    eq((o.tap(60, 3)), "Mara Quill")
+    eq(#queue, 0)
+    eq(o.doc.calls, calls, "nothing is read for it")
+end)
+
+TestRunner:test("a line off the screen's top or cut by its foot is not underlined, and no tap is for it", function()
+    local o = openEpub(0)
+    o.paint() o.rest()
+    -- page 2's one line stands at 96 to 116: below 100 is the status bar
+    eq(o.paint(), under(1, 8, 18, 0))
+    eq(o.tap(20, 98), nil)
+    o.doc.pos = 16
+    eq(o.paint(), under(1, 8, 18, 16) .. " " .. under(5, 0, 5, 16), "right above the status bar it has its line")
+    o.doc.pos = 20
+    eq(o.paint(), under(5, 0, 5, 20), "the first line is gone at the top")
+    eq(o.tap(60, 0), nil)
+    eq((o.tap(20, 85)), "Quill")
+end)
+
+TestRunner:test("short pages and one with nothing on it: every page on the screen has its names, a name over a page's end one line", function()
+    local o = openEpub(96)
+    o.paint() o.wait()
+    eq(table.concat(read, " "), "2 3 4 5")
+    eq(o.paint(), under(5, 0, 5, 96) .. " " .. under(6, 0, 13, 96), "the name in line 9 is under the status bar")
+    o.doc.pos = 120
+    eq(o.paint(), under(6, 0, 13, 120) .. " " .. under(9, 9, 19, 120), "both words of it, half of it on either page")
+    o.doc.pos = 192
+    eq(o.doc:getCurrentPage(), 4)
+    eq(o.paint(), under(9, 9, 19, 192))
+end)
+
+TestRunner:test("scrolled on, the next page brings its lines along; scrolled to a new one, the paint asks", function()
+    local o = openEpub(96)
+    o.paint() o.rest()
+    eq(table.concat(read, " "), "2 3 4 5 6", "the page after the ones on the screen too")
+    o.doc.pos = 216
+    eq(o.paint(), under(13, 8, 18, 216))
+    eq(#queue, 0)
+    o.doc.pos = 0
+    o.paint()
+    eq(#queue, 1, "page 1, with no page turn told")
+    o.rest()
+    eq(table.concat(read, " "), "2 3 4 5 6 1")
+    eq(o.paint(), under(1, 8, 18, 0))
+end)
+
+TestRunner:test("other letters, another margin: the old places are gone at once, all that is on the screen is found anew", function()
+    local o = openEpub(0)
+    o.paint() o.rest()
+    o.doc.hash, o.doc.line = 2, 12
+    eq(o.paint(), "")
+    o.wait()
+    -- half as high, twice as much of the book is on the screen
+    eq(o.paint(), "50-98@6 10-33@54 10-73@66", "pages 1, 2 and 4")
+    o.doc.margin = 30
+    eq(o.paint(), "")
+    o.wait()
+    eq(o.paint(), "70-118@6 30-53@54 30-93@66")
+end)
+
+TestRunner:test("a setting changes: the old lines stay until the page was looked at, then all of it is drawn once", function()
+    local features = {}
+    local o = openEpub(120, features)
+    o.paint() o.rest()
+    local before = o.paint()
+    eq(before, under(6, 0, 13, 120) .. " " .. under(9, 9, 19, 120))
+    features.xray_marking_families, dirty = "places", {}
+    known = { stamp = "x", forms = {} }
+    xray = { result = json.encode({ type = "fiction", characters = { { name = "Theodora Lint", description = "d" } }, locations = {},
+        themes = {}, lexicon = {}, timeline = {} }), timestamp = 2, full_document = true }
+    XrayMarks.sync(o.plugin)
+    eq(#dirty, 0)
+    eq(o.paint(), before)
+    o.wait()
+    eq(o.paint(), under(6, 0, 13, 120))
+    eq(#dirty, 1)
+    eq(dirty[1][2], nil, "the whole page")
+    features.xray_marking, dirty = false, {}
+    XrayMarks.sync(o.plugin)
+    eq(o.view.view_modules.koassistant_xray_marks, nil, "switched off")
+    eq(#dirty, 1, "it is drawn without them")
+    eq(o.tap(20, 5), nil)
+end)
+
+TestRunner:test("from page view to the continuous view and back: no line of the other view is left", function()
+    local o = openEpub()
+    o.paint() o.rest()
+    eq(o.paint(), "8-16@28", "as the page stands on the screen")
+    eq(table.concat(read, " "), "1", "page view looks at the page that is there")
+    o.view.view_mode, o.doc.pos = "scroll", 0
+    eq(o.paint(), "")
+    eq((o.tap(12, 25)), nil)
+    o.wait()
+    eq(o.paint(), under(1, 8, 18, 0))
+    o.view.view_mode, o.doc.pos = "page", nil
+    eq(o.turn(1), "")
+    o.wait()
+    eq(o.paint(), "8-16@28")
+end)
+
+print("")
+print("  [a scan would take the reader's selection off an EPUB's page]")
+
+-- Something of the reader's on the page: how it comes, how it goes
+local HELD = {
+    { "words the reader holds", function(o) o.ui.highlight.hold_pos = {} end, function(o) o.ui.highlight.hold_pos = nil end },
+    { "the passage an answer is about", function() SelectionMark.current = { kind = "native" } end, function() SelectionMark.current = nil end },
+    { "KOReader's search", function(o) o.ui.search._koassistant_search_session = true end,
+        function(o) o.ui.search._koassistant_search_session = nil end },
+    { "KOReader's search, its window open", function(o) o.ui.search.search_dialog = { shown = true } end,
+        function(o) o.ui.search.search_dialog.shown = false end },
+    { "KOReader's window that goes through all results", function()
+            top_window = { getButtonById = function(_s, id) return id == "result_counter" and {} or nil end }
+        end, function() top_window = { getButtonById = function() end } end },
+}
+for _i, view in ipairs({ { "the continuous view", 0, under(1, 8, 18, 0) }, { "page view", nil, "8-16@28" } }) do
+    for _j, held in ipairs(HELD) do
+        TestRunner:test(view[1] .. ", " .. held[1] .. ": the scan waits, and the paint after it asks again", function()
+            local o = openEpub(view[2])
+            held[2](o)
+            o.paint() o.rest()
+            eq(o.paint(), "") o.rest()
+            eq(o.doc.calls, 0, "nothing is read, however often the page is drawn")
+            held[3](o)
+            o.paint() o.wait()
+            eq(o.paint(), view[3])
+            top_window = nil
+        end)
+    end
+end
+
+TestRunner:test("page view: a page that was left while it waited is not looked at; in a PDF nothing waits", function()
+    local o = openEpub()
+    o.ui.highlight.hold_pos = {}
+    o.paint() o.rest()
+    o.ui.highlight.hold_pos = nil
+    o.turn(4) o.rest()
+    eq(table.concat(read, " "), "4")
+    o = open()
+    o.ui.highlight, o.ui.search = { hold_pos = {} }, { _koassistant_search_session = true }
+    o.paint() o.wait()
+    eq(o.paint(), "72-168@" .. foot(1))
+end)
+
 for _i, name in ipairs(MINE) do package.loaded[name] = saved[name] end
+ContextExtractor.documentEndXPointer = document_end
 
 return TestRunner:summary()

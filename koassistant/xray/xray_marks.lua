@@ -31,18 +31,21 @@ WAITED on it, device: "page turns very slow"):
 - Spacing (10/25 unseen pages, first appearance only) reads the per-book name
   index (koassistant_xray_index.lua), found in the background; until it
   holds an entity's names, that entity marks once per page.
-- An EPUB is marked in page mode only: scroll mode clears (its boxes are the
-  screen's and go stale mid-scroll, with no per-scroll event granularity
-  worth paying for).
-- A PDF or a DjVu (B956) is marked in every view. The names are found in a
-  page's words the same way (XrayIndex.pagePieces: each word with its place,
-  what is printed over the pages left out), and the marks are kept with their
-  page in the PAGE's measures. The paint and a tap put them where KOReader
-  shows that page at that moment, so a zoom, a pan, a scroll need no event;
-  a page in view that is not known yet asks for its scan by being painted,
-  and one that is known has its marks in its own first paint. A text KOReader
-  lays out anew (its reflow) has the marks of that layout. Nothing stands
-  down for KOReader's search there: its hits are no selection.
+- All that is for an EPUB in page view, where a page has one place on the
+  screen. A PDF or a DjVu (B956) in every view, and an EPUB in the continuous
+  view (B1118), keep the marks with their page instead (keptByPage): a PDF's
+  in the page's own measures, an EPUB's from the top of the book. The paint
+  and a tap put them where KOReader shows that page at that moment, so a
+  zoom, a pan, a scroll need no event; a page in view that is not known yet
+  asks for its scan by being painted, and one that is known has its marks in
+  its own first paint. The names are found the same way (a PDF's words come
+  with their places, XrayIndex.pagePieces, what is printed over the pages
+  left out). A text KOReader lays out anew (a PDF's reflow, an EPUB's font)
+  has the marks of that layout.
+- Reading an EPUB's text takes away what crengine draws of the reader's: the
+  hits of KOReader's search, the words they hold, the passage an answer is
+  about. The scan stands down while one of these is there (inUse). In a PDF
+  none of them is the engine's, and nothing stands down.
 
 Spoiler stance (round 5, per the standing round-7 ruling): the LIVE X-Ray is
 the marking truth in every posture — installed content already reveals
@@ -94,9 +97,14 @@ local SCAN_SETTLE_S = 0.3
 --                      -- contain its own, B266) and `handles` (those forms)
 --   index_rev,         -- bumped when a name-index pass lands (spacing reads it)
 --   page_memo,         -- last few pages' computed marks, keyed by page + state
---   pages,             -- a PDF or a DjVu instead: [page] = { marks (in the page's own
---                      -- measures), gen, layout }, of the pages around the reader's
+--   pages,             -- where they are kept by page instead: [page] = { marks (in the
+--                      -- page's or the book's measures), gen, layout }, of the pages
+--                      -- around the reader's
 --   gen,               -- bumped by forgetPages: marks found before it are out of date
+--   tops, tops_layout, -- the continuous view of an EPUB: where each page asked about
+--                      -- begins in the book, in that layout
+--   owed,              -- the page whose scan stood down for a selection of KOReader's:
+--                      -- the next paint asks for it again
 --   page_marks,        -- current page: { {x,y,w,h, name, text}, ... } — FULL word
 --                      -- boxes, the tap targets (round 2, d2)
 --   paint_boxes,       -- same-line-merged union rects the strips paint from
@@ -106,6 +114,25 @@ local SCAN_SETTLE_S = 0.3
 --                      -- never clash)
 -- }
 local st = nil
+
+-- An EPUB (or another flowing book) in KOReader's continuous view
+local function scrolls(ui)
+  return ui.rolling ~= nil and ui.view ~= nil and ui.view.view_mode == "scroll"
+end
+
+-- Whether a page can stand anywhere on the screen, and its marks are kept with it
+local function keptByPage(ui)
+  return ui.paging ~= nil or scrolls(ui)
+end
+
+-- The one scan ahead, SCAN_SETTLE_S after the last thing that asked for it
+local function scanSoon(plugin, pageno)
+  st.scan_token = (st.scan_token or 0) + 1
+  local token = st.scan_token
+  UIManager:scheduleIn(SCAN_SETTLE_S, function()
+    XrayMarks._scanTick(plugin, pageno, token)
+  end)
+end
 
 -- The paint widget: registerViewModule injects .view/.ui; paintTo runs on
 -- every view repaint, so it must only READ prepared state. Style: gray
@@ -118,12 +145,17 @@ local st = nil
 -- spoiler gate before tapping.
 -- The painter itself is name_links.lua's: a name on an X-Ray's own pages and
 -- cards has the same line under it.
-local pageStrips  -- below: the strips of a PDF's or a DjVu's pages in view
+local pageStrips  -- below: the strips of the pages in view, where they are kept by page
 local paint_widget = {
   paintTo = function(w, bb, _x, _y)
     if not st then return end
     local boxes = st.paint_boxes
-    if w.ui and w.ui.paging then boxes = pageStrips(w.ui) end
+    if w.ui and keptByPage(w.ui) then
+      boxes = pageStrips(w.ui)
+    elseif st.owed then
+      scanSoon(st.plugin, st.owed)
+      st.owed = nil
+    end
     if boxes then require("koassistant.xray.name_links").dots(bb, boxes) end
   end,
 }
@@ -168,20 +200,11 @@ local function pickArtifact()
 end
 
 -- What the marks of a page are found with has changed (the entries, the name
--- index, a setting): each page is looked at again. A PDF's page in view keeps
--- its old marks until then.
+-- index, a setting): each page is looked at again. Marks that are kept by page
+-- stay drawn until then.
 local function forgetPages()
   st.page_memo, st.page_memo_order = nil, nil
   st.gen = (st.gen or 0) + 1
-end
-
--- The one scan ahead, SCAN_SETTLE_S after the last thing that asked for it
-local function scanSoon(plugin, pageno)
-  st.scan_token = (st.scan_token or 0) + 1
-  local token = st.scan_token
-  UIManager:scheduleIn(SCAN_SETTLE_S, function()
-    XrayMarks._scanTick(plugin, pageno, token)
-  end)
 end
 
 --- A name-index pass landed: the spacing may read differently now, so the
@@ -829,7 +852,8 @@ end
 --- The marks of the visible page(s) [pageno, last]: { {x,y,w,h, name, text,
 --- ahead}, ... }. Page-local: the run's text through the one matcher, the
 --- word walk only when a name is on it, boxes for the occurrences on the
---- page. A PDF's or a DjVu's are one page's, in the page's measures.
+--- page. A PDF's or a DjVu's are one page's, in the page's measures; in an
+--- EPUB's continuous view y counts from the top of the book.
 local function computeMarks(state, ui, pageno, last, stamp, dbg)
   if ui.paging then return fixedMarks(state, ui, pageno, stamp, dbg) end
   local XrayParser = require("koassistant.xray.xray_parser")
@@ -859,14 +883,22 @@ local function computeMarks(state, ui, pageno, last, stamp, dbg)
   local pieces, norm = XrayIndex.walkRun(doc, run, hay and stop or nil)
   if not pieces or #pieces == 0 then return {} end
   local screen_h = require("device").screen:getHeight()
+  -- (the engine tells a place from the top of the screen, there for any text of the book)
+  local screen_y = scrolls(ui) and doc._document:getCurrentPos()
   local layout = state.spacing > 1 and XrayIndex.layout(state.file, stamp) or nil
   return marksOf(state, pieces, norm, candidates, pageno, layout, function(first, last_word)
     local we = XrayIndex.wordEnd(doc, pieces[last_word])
     local bok, bxs = pcall(doc.getScreenBoxesFromPositions, doc, pieces[first].ws, we, true)
     local on_page = {}
     for _b, box in ipairs(bok and bxs or {}) do
-      -- Margin words beyond the page land off the screen
-      if box.y and box.h and box.h > 0 and box.y >= 0 and box.y < screen_h then on_page[#on_page + 1] = box end
+      if box.y and box.h and box.h > 0 then
+        if screen_y then
+          on_page[#on_page + 1] = { x = box.x, y = box.y + screen_y, w = box.w, h = box.h }
+        elseif box.y >= 0 and box.y < screen_h then
+          -- Margin words beyond the page land off the screen
+          on_page[#on_page + 1] = box
+        end
+      end
     end
     return on_page
   end, dbg)
@@ -877,33 +909,60 @@ end
 XrayMarks._computeMarks = computeMarks
 XrayMarks._containment = containment  -- the hashed pass, checked against the pairwise one in tests
 
--- How KOReader shows a page of a PDF or a DjVu: "" as it is printed, else
+-- How KOReader shows a page. A PDF's or a DjVu's: "" as it is printed, else
 -- KOReader's own name (its cache's) for the text laid out anew, which every
--- change of its font, margins or the screen changes
-local function layoutOf(doc, page)
+-- change of its font, margins or the screen changes. An EPUB's: the engine's
+-- name for the whole book's layout, with the left margin, which is none of it
+local function layoutOf(ui, page)
+  local doc = ui.document
+  if ui.rolling then
+    return doc._document:getDocumentRenderingHash(true) .. "|" .. doc:getPageMargins().left
+  end
   if not (doc.configurable and doc.configurable.text_wrap == 1) then return "" end
   local name = {}
   doc.koptinterface:getContextHash(doc, page, doc:getPageBBox(page), name)
   return table.concat(name, "|")
 end
 
--- The marks of a PDF's or a DjVu's pages in view, where they are on the screen
--- now, and whether a page is still to be looked at.
+-- The pages on the screen. In an EPUB's continuous view the engine names the
+-- one at the screen's top; each after it is in view when its text begins above
+-- the screen's foot (where it begins is asked for at every paint, so kept).
+local MOST_IN_VIEW = 40  -- a page has a line at least
+local function pagesInView(ui)
+  if ui.paging then return ui.view:getCurrentPageList() end
+  local doc, layout = ui.document, layoutOf(ui)
+  if st.tops_layout ~= layout then st.tops, st.tops_layout = {}, layout end
+  local pages = { doc._document:getCurrentPage() }
+  local foot = doc._document:getCurrentPos() + ui.view.dimen.h
+  for page = pages[1] + 1, math.min(pages[1] + MOST_IN_VIEW, doc.info.number_of_pages) do
+    if not st.tops[page] then
+      local start = require("koassistant.request.context_extractor").startFrom(doc, page)
+      st.tops[page] = start and doc._document:getPosFromXPointer(start) or math.huge
+    end
+    if st.tops[page] >= foot then break end
+    pages[#pages + 1] = page
+  end
+  return pages
+end
+
+-- The marks of the pages in view, where they are on the screen now, and
+-- whether a page is still to be looked at.
 local function inViewNow(ui)
   local SelectionMark = require("koassistant.ui.selection_mark")
   local view, out, unknown = ui.view, {}, false
+  local screen_y = ui.rolling and ui.document._document:getCurrentPos()
   -- KOReader draws a plugin's marks over the status bar: a line of text the
   -- foot of the screen cuts has its underline below what is seen of it
   local foot = view.dimen.h - (view.footer_visible and view.footer:getHeight() or 0)
   -- The engine's box of a DjVu's word ends at the ink: a line inside it would
   -- cover the feet of the letters, so it stands under the box
   local under = ui.document.is_djvu and require("koassistant.xray.name_links").thickness() or 0
-  for _i, page in ipairs(view:getCurrentPageList()) do
-    local known, layout = st.pages[page], layoutOf(ui.document, page)
+  for _i, page in ipairs(pagesInView(ui)) do
+    local known, layout = st.pages[page], layoutOf(ui, page)
     if not (known and known.gen == st.gen and known.layout == layout) then unknown = true end
     for _m, m in ipairs(known and known.layout == layout and known.marks or {}) do
-      local at = SelectionMark.onScreen(ui, page, m)
-      if at and at.y + at.h + under <= foot then
+      local at = screen_y and { x = m.x, y = m.y - screen_y, w = m.w, h = m.h } or SelectionMark.onScreen(ui, page, m)
+      if at and at.y + at.h > 0 and at.y + at.h + under <= foot then
         out[#out + 1] = { x = at.x, y = at.y, w = at.w, h = at.h + under, name = m.name, text = m.text, ahead = m.ahead }
       end
     end
@@ -912,7 +971,7 @@ local function inViewNow(ui)
 end
 
 -- (asked inside KOReader's own paint, where an error would end the app)
-local function fixedInView(ui)
+local function marksInView(ui)
   if st.failed then return {}, false end
   local ok, marks, unknown = pcall(inViewNow, ui)
   if ok then return marks, unknown end
@@ -922,7 +981,7 @@ local function fixedInView(ui)
 end
 
 pageStrips = function(ui)
-  local marks, unknown = fixedInView(ui)
+  local marks, unknown = marksInView(ui)
   if unknown then scanSoon(st.plugin) end
   return mergeLineBoxes(marks)
 end
@@ -930,7 +989,7 @@ end
 -- The marks on the screen now: a tap's targets (the headless scenarios read them too)
 function XrayMarks._pageMarks()
   local ui = st and st.plugin and st.plugin.ui
-  if ui and ui.paging then return (fixedInView(ui)) end
+  if ui and keptByPage(ui) then return (marksInView(ui)) end
   return st and st.page_marks
 end
 
@@ -972,22 +1031,23 @@ local function followLayout(ui)
   return stamp
 end
 
--- The scan of a PDF or a DjVu: the pages in view that are not known yet, or
--- were found with other names, another index, another layout. A page with no
--- mark is remembered too, so that being painted asks once. Once their lines
--- are drawn the page after them is looked at as well (`next_page`): who reads
--- on finds its lines with the page, as KOReader draws that page ahead.
-local function scanFixed(plugin, ui, token, next_page)
+-- The scan where the marks are kept by page: the pages in view that are not
+-- known yet, or were found with other names, another index, another layout. A
+-- page with no mark is remembered too, so that being painted asks once. Once
+-- their lines are drawn the page after them is looked at as well (`next_page`):
+-- who reads on finds its lines with the page.
+local function scanPages(plugin, ui, token, next_page)
   local time = require("ui/time")
   local t0 = time.now()
-  local in_view = ui.view:getCurrentPageList()
-  local pages = next_page and { next_page } or in_view
+  local in_view, pages
   local found, replaced = 0, false
   local ok, err = pcall(function()
+    in_view = pagesInView(ui)
+    pages = next_page and { next_page } or in_view
     ensureIndex(plugin, require("koassistant.request.context_extractor").currentPage(ui))
     local stamp = followLayout(ui)
     for _i, page in ipairs(pages) do
-      local old, layout = st.pages[page], layoutOf(ui.document, page)
+      local old, layout = st.pages[page], layoutOf(ui, page)
       if not (old and old.gen == st.gen and old.layout == layout) then
         local marks = st.entities and dedupeMarks(computeMarks(st, ui, page, page, stamp)) or {}
         st.pages[page] = { marks = marks, gen = st.gen, layout = layout }
@@ -1014,34 +1074,52 @@ local function scanFixed(plugin, ui, token, next_page)
       .. " new marks=" .. found .. " total=" .. string.format("%.0f", time.to_ms(time.now() - t0)) .. "ms")
   end
   if next_page then return end
-  if found > 0 or replaced then repaint(ui, mergeLineBoxes((fixedInView(ui))), replaced) end
-  -- (not where KOReader lays the text out anew: it would have to do so for that page first)
+  if found > 0 or replaced then repaint(ui, mergeLineBoxes((marksInView(ui))), replaced) end
+  -- (not where KOReader lays a PDF's text out anew: it would have to do so for that page first)
   local after = (in_view[#in_view] or 0) + 1
-  if st.entities and after <= ui.document.info.number_of_pages and layoutOf(ui.document, after) == ""
+  if st.entities and after <= ui.document.info.number_of_pages and (ui.rolling or layoutOf(ui, after) == "")
       and not (st.pages[after] and st.pages[after].gen == st.gen) then
     UIManager:scheduleIn(0.1, function() XrayMarks._scanTick(plugin, after, token, true) end)
   end
 end
 
+-- Whether crengine draws something of the reader's on an EPUB's page that a
+-- scan would take away: every range read (getTextFromXPointers) re-selects,
+-- and a selection is how it draws the hits of KOReader's search, the words the
+-- reader holds and the passage an answer is about (selection_mark.lua). It is
+-- missed once the page is drawn anew: KOReader shows its picture of the page
+-- until the reader scrolls or turns it. (The text KOReader calls selected can
+-- stay behind when the selection is gone; the place of the hold does not.)
+local function inUse(ui)
+  local search = ui.search
+  if search and (search._koassistant_search_session
+      or (search.search_dialog and UIManager:isWidgetShown(search.search_dialog))) then
+    return true
+  end
+  -- KOReader's small window that goes through its list of all results is told
+  -- by its button: the search module keeps nothing that names it
+  local top = UIManager:getTopmostVisibleWidget()
+  if top and top.getButtonById and top:getButtonById("result_counter") then return true end
+  local kept = require("koassistant.ui.selection_mark").current
+  return (ui.highlight ~= nil and ui.highlight.hold_pos ~= nil) or (kept ~= nil and kept.kind == "native")
+end
+
 --- One deferred scan step: the visible page's marks (memoized for the last
 --- few pages), then ONE partial refresh sized to the strips — a mark-free
 --- page schedules nothing and refreshes nothing.
---- @param ahead boolean|nil a PDF's or a DjVu's page that is not in view yet
+--- @param ahead boolean|nil a page that is not in view yet, where the marks are kept by page
 function XrayMarks._scanTick(plugin, pageno, token, ahead)
   if not st or st.scan_token ~= token then return end
   local ui = plugin and plugin.ui
   if not (ui and ui.document and (ui.rolling or ui.paging)) then return end
   if ui.document.file ~= st.file then return end
-  if ui.paging then return scanFixed(plugin, ui, token, ahead and pageno or nil) end
-  if ui.view and ui.view.view_mode == "scroll" then return end
-  -- A search session can OPEN between the turn and this tick: every crengine
-  -- range read (getTextFromXPointers) re-selects, which clears the
-  -- selection list the session's hit highlighting lives in (round 3)
-  local search = ui.search
-  if search and (search._koassistant_search_session
-      or (search.search_dialog and UIManager:isWidgetShown(search.search_dialog))) then
+  -- What stands down asks again when the page is next painted: KOReader paints
+  -- it when a selection goes (a search's end scans by itself: syncXrayMarks)
+  if ui.rolling and inUse(ui) then
+    st.owed = pageno
     return
   end
+  if keptByPage(ui) then return scanPages(plugin, ui, token, ahead and pageno or nil) end
   local ok, err = pcall(function()
     local time = require("ui/time")
     local t0 = time.now()
@@ -1119,9 +1197,7 @@ function XrayMarks.onPageTurn(plugin, pageno)
   -- A PDF's marks go with their page. The scan is for the reader's new place:
   -- the upcoming names come from the checkpoint nearest to it
   if ui.paging then return scanSoon(plugin) end
-  st.page_marks = nil
-  st.paint_boxes = nil
-  if ui.view and ui.view.view_mode == "scroll" then return end
+  st.page_marks, st.paint_boxes, st.owed = nil, nil, nil
 
   -- A live search session owns the page visuals: the scan's range reads
   -- (getTextFromXPointers) re-select in crengine, and that clears the
@@ -1197,7 +1273,7 @@ function XrayMarks.refresh(plugin)
   st.full_refresh = true
   local pageno = require("koassistant.request.context_extractor").currentPage(ui)
   if not pageno then return end
-  -- (a search session or the scroll view: the tick stands down itself)
+  -- (a search session, a selection: the tick stands down itself)
   scanSoon(plugin, pageno)
 end
 
@@ -1266,8 +1342,8 @@ function XrayMarks.sync(plugin)
     ui.view:registerViewModule(MODULE_NAME, paint_widget)
   end
   XrayMarks.onPageTurn(plugin, require("koassistant.request.context_extractor").currentPage(ui))
-  -- (a PDF keeps its marks until the scan has the new ones)
-  if ui.dialog and ui.rolling then
+  -- (marks kept by page stay until the scan has the new ones)
+  if ui.dialog and not keptByPage(ui) then
     UIManager:setDirty(ui.dialog, "ui")
   end
 end

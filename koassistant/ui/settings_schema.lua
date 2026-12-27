@@ -1228,7 +1228,7 @@ local SettingsSchema = {
                             text = _("Passive Marking"),
                             path = "features.xray_marking",
                             default = true,
-                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray. An EPUB is marked in page view, not in the continuous view. A PDF or DjVu with text is marked in every view."),
+                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray: EPUBs, and PDFs and DjVu files that have text, in page view and in the continuous view."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
