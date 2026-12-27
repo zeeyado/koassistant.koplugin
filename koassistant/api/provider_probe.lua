@@ -185,6 +185,7 @@ end
 ---   stream = true, tools = "AUTO" | "ANY" (ping is offered, or has to be called),
 ---   reasoning = what to say about it, as resolveReasoning decides it (none: not a word),
 ---   too_long = true (asks for TOO_LONG tokens), no_temperature = true, token_field = name,
+---   thinking_back = true (a turn that asked for the tool goes back with its thinking),
 ---   fresh = true (built as if nothing had been found out about the model yet) }
 --- @return table { url, headers, payload, responses } (responses = the Responses endpoint)
 function ProviderProbe.request(handler, base, ask)
@@ -217,6 +218,13 @@ function ProviderProbe.request(handler, base, ask)
     end
     if ask.too_long then
         body[body.max_completion_tokens and "max_completion_tokens" or "max_tokens"] = TOO_LONG
+    end
+    if ask.thinking_back then
+        for _idx, sent in ipairs(body.messages or {}) do
+            for _k, kept in ipairs(messages) do
+                if sent.tool_calls and sent.tool_calls == kept.tool_calls then sent.reasoning_content = kept.reasoning_content end
+            end
+        end
     end
     if ask.stream then
         body.stream = true
@@ -388,8 +396,9 @@ end }
 STAGES.search = { label = _("Text Search"), run = function(run)
     local messages = { { role = "user", content = USE_PING } }
     local reasoning  -- what these requests say about it: not a word, or off
-    local function offer(mode)
-        return put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = mode, reasoning = reasoning })
+    local function offer(mode, thinking_back)
+        return put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = mode, reasoning = reasoning,
+            thinking_back = thinking_back })
     end
     local free = offer("AUTO")
     if free.refused and run.reasoning_off then
@@ -417,6 +426,16 @@ STAGES.search = { label = _("Text Search"), run = function(run)
     end
     require("koassistant.api.tool_wire").appendToolTurn(run.provider, messages, turn.raw_assistant_turn, executed)
     local answer = offer("AUTO")
+    -- Some servers want the thinking back that the turn came with (Kimi's, DeepSeek's in its
+    -- documents); the others might not know the field
+    local thought = messages[2] and messages[2].reasoning_content
+    if type(thought) == "string" and thought ~= "" then
+        run.found.thinking_back = false
+        if answer.refused then
+            local again = offer("AUTO", true)
+            if again.ok then answer, run.found.thinking_back = again, true end
+        end
+    end
     if not answer.ok then
         if not answer.refused then return sayUntold(run, answer) end
         run.found.tools = false

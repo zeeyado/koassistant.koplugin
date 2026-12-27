@@ -5088,6 +5088,9 @@ function AskGPT:showRefusedSettings(provider, on_change)
     if learned.tools == false then
       lines[#lines + 1] = "• " .. _("Cannot search the text: it takes no tools")
     end
+    if learned.thinking_back then
+      lines[#lines + 1] = "• " .. _("Wants its reasoning sent back after a lookup")
+    end
     if learned.pictures ~= nil then
       lines[#lines + 1] = "• " .. (learned.pictures and _("Is sent pictures, as you chose") or _("Reads no pictures"))
     end

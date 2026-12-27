@@ -2687,6 +2687,8 @@ local function statedCapability(stated, capability)
         if stated.forced_tool ~= nil then return stated.forced_tool == false end
     elseif capability == "no_sampling_params" then
         if stated.temperature ~= nil then return stated.temperature == false end
+    elseif capability == "thinking_back" then
+        return stated.thinking_back
     end
     return nil
 end
@@ -2737,6 +2739,7 @@ function ModelConstraints.supportsCapability(provider, model, capability)
         if capability == "no_forced_tool_choice" and learned.forced_tool == false then return true end
         if capability == "no_sampling_params" and learned.temperature == false then return true end
         if capability == "tools" and learned.tools == false then return false end
+        if capability == "thinking_back" and learned.thinking_back then return true end
     end
 
     local stated = ModelConstraints.statedFacts(provider, model)
@@ -3373,10 +3376,13 @@ end
 ---        { reasoning = "off"|"on"|nil, effort = string|nil, forced_tool = boolean,
 ---          temperature = false where none was sent,
 ---          thinking_count = true where it asked for a running count of the thinking,
+---          thinking_left_out = true where it gave back a turn that asked for a lookup
+---          and not the thinking that came with it,
 ---          provider, model = the ids it went out under (a name like
 ---          "x-reasoning" must not read as a word of the sentence) }
---- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"thinking_count",
----        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"|"thinking_count",
+--- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"thinking_count"|"thinking_back",
+---        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"
+---        |"thinking_count"|"thinking_back",
 ---        level = the refused level, supported = the levels named as taken }
 function ModelConstraints.parseSettingRefusal(err_text, carried)
     if type(err_text) ~= "string" or err_text == "" then return nil end
@@ -3392,6 +3398,12 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     if carried.thinking_count
             and (l:find("anthropic-beta", 1, true) or l:find("thinking-token-count", 1, true)) then
         return { kind = "thinking_count", setting = "thinking_count" }
+    end
+    -- The thinking of a turn that asked for a lookup (B1124): "thinking is enabled but
+    -- reasoning_content is missing in assistant tool call message at index 2". A request
+    -- that left it out is told of this field for no other reason
+    if carried.thinking_left_out and l:find("reasoning_content", 1, true) then
+        return { kind = "thinking_back", setting = "thinking_back" }
     end
     if not findAny(l, REFUSAL_WORDS) then return nil end
 
@@ -3474,6 +3486,8 @@ function ModelConstraints.learnFromRefusal(provider, model, refusal)
         lesson = { temperature = false }
     elseif refusal.setting == "thinking_count" then
         lesson = { thinking_count = false }
+    elseif refusal.setting == "thinking_back" then
+        lesson = { thinking_back = true }
     end
     if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
     return lesson
@@ -3633,7 +3647,8 @@ local MAY_BE_TOOLS_STATUS = {
 --- Whether a message may have been refused for the tools it carried although its error does not
 --- say so (toolsRefusal): it is then worth asking once more without them. Not where the error
 --- says what it is about: the key, the account, a server that is busy, a limit and when it ends.
---- Teaches nothing. Asked only of a message's first request.
+--- Teaches nothing. Asked of a message's first request, and of one that goes back with what a
+--- lookup found (the book search then has it answered from that, by a request with no tools).
 --- @param err_text string|nil, provider string|nil, model string|nil
 --- @return boolean
 function ModelConstraints.mayBeTheTools(err_text, provider, model)

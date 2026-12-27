@@ -394,6 +394,22 @@ TestRunner:test("the running count refused: read as its own, only where the requ
     end
 end)
 
+TestRunner:test("the thinking of a lookup's turn asked for: read only where the request left it out", function()
+    for _idx, sentence in ipairs({
+        "thinking is enabled but reasoning_content is missing in assistant tool call message at index 2",
+        "The `reasoning_content` in the thinking mode must be passed back to the API.",
+        "Missing `reasoning_content` field in the assistant message at message index 2.",
+        "messages[1]: reasoning_content is required for tool call turns in thinking mode",
+    }) do
+        local r = read("HTTP 400: " .. sentence, { thinking_left_out = true, reasoning = "on", effort = "high" })
+        TestRunner:assertEqual(r and r.setting, "thinking_back", sentence)
+        TestRunner:assertEqual(read("HTTP 400: " .. sentence, on("high")), nil, "no such turn: " .. sentence)
+    end
+    -- another refusal of such a request is read as ever
+    local r = read("HTTP 400: " .. OPENROUTER_OFF, { thinking_left_out = true, reasoning = "off" })
+    TestRunner:assertEqual(r and r.setting, "reasoning_off")
+end)
+
 TestRunner:test("what must teach nothing", function()
     for _idx, carried in ipairs({ OFF, on("high"), on("low"), FORCED, {} }) do
         -- a size refusal is the other repair's
@@ -1107,10 +1123,10 @@ local DISPATCH_SRC = router_src:match(
     "dispatchRequest = function%(config%) %-%-luacheck: ignore 431\n(.-)\n    %-%- Plan%-fit budget")
 
 -- A query of its own: the router's two pieces around a recorder of what went out
-local function newQuery(provider, model, config, size_repair_done)
+local function newQuery(provider, model, config, size_repair_done, messages)
     local out = { sent = {}, notices = {}, warnings = 0 }
     local chunk = assert(load(table.concat({
-        "local ModelConstraints, provider, dispatch_model, logger, _, config, sink, max_tokens_retry_done = ...",
+        "local ModelConstraints, provider, dispatch_model, logger, _, config, sink, max_tokens_retry_done, message_history = ...",
         "local dispatchRequest",
         REPAIR_SRC,
         "dispatchRequest = function(config)",
@@ -1122,7 +1138,7 @@ local function newQuery(provider, model, config, size_repair_done)
     local logger = { warn = function() out.warnings = out.warnings + 1 end, dbg = function() end }
     out.dispatch, out.refused, out.heal, out.answered = chunk(ModelConstraints, provider, model, logger,
         function(text) return text end, config, function(cfg) out.sent[#out.sent + 1] = cfg end,
-        size_repair_done == true)
+        size_repair_done == true, messages or { { role = "user", content = "Who wrote it?" } })
     return out
 end
 
@@ -1304,6 +1320,35 @@ TestRunner:test("a run nobody watches says nothing, and the size repair's budget
             repaired.dispatch(sized)
             TestRunner:assertEqual(repaired.sent[1].api_params.max_tokens, 8192, "the size repair's stays")
             TestRunner:assertEqual(repaired.sent[1].api_params._reasoning.mode, "on", "beside the lesson")
+        end)
+    end)
+end)
+
+TestRunner:test("the thinking of a lookup's turn asked for: sent again once, kept, and nothing is said", function()
+    local WANTED = "HTTP 400: thinking is enabled but reasoning_content is missing in assistant tool call message at index 1"
+    local function asked(thinking)
+        return { { role = "user", content = "Who wrote it?" },
+            { role = "assistant", reasoning_content = thinking, tool_calls = { { id = "c1", type = "function",
+                ["function"] = { name = "search_text", arguments = "{}" } } } },
+            { role = "tool", tool_call_id = "c1", content = "Daisy" } }
+    end
+    withStore(function()
+        withNotices(function(shown)
+            local cfg = baked("novita", "deepseek/deepseek-v4-pro")
+            local query = newQuery("novita", "deepseek/deepseek-v4-pro", cfg, false, asked("A letter?"))
+            query.dispatch(cfg)
+            TestRunner:assertEqual(query.refused(WANTED), true)
+            TestRunner:assertEqual(#query.sent, 2)
+            TestRunner:assertEqual(ModelOverrides.learned("novita", "deepseek/deepseek-v4-pro").thinking_back, true)
+            TestRunner:assertEqual(#shown, 0)
+            local built = require("koassistant.api.novita"):buildRequestBody(asked("A letter?"), cfg).body
+            TestRunner:assertEqual(built.messages[#built.messages - 1].reasoning_content, "A letter?", "what the handler builds from there on")
+            TestRunner:assertEqual(query.refused(WANTED), false, "refused with it too: shown")
+            -- a turn that came with none has nothing to give back
+            local other = newQuery("novita", "deepseek/deepseek-v4-flash", cfg, false, asked(nil))
+            other.dispatch(cfg)
+            TestRunner:assertEqual(other.refused(WANTED), false)
+            TestRunner:assertEqual(ModelOverrides.learned("novita", "deepseek/deepseek-v4-flash"), nil)
         end)
     end)
 end)

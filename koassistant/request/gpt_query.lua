@@ -962,6 +962,16 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
         end
     end
+    -- Whether a turn that asked for a lookup went out without the thinking it came with
+    local function leftThinkingOut()
+        for _idx, msg in ipairs(message_history) do
+            if msg.role == "assistant" and msg.tool_calls and type(msg.reasoning_content) == "string"
+                    and msg.reasoning_content ~= "" then
+                return not ModelConstraints.supportsCapability(provider, dispatch_model, "thinking_back")
+            end
+        end
+        return false
+    end
     local function trySettingSelfHeal(err)
         if type(dispatch_model) ~= "string" or dispatch_model == "" then return false end
         local decision = type(heal.params) == "table" and heal.params._reasoning or nil
@@ -978,6 +988,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             -- a model already known to take none was sent none
             temperature = not ModelConstraints.supportsCapability(provider, dispatch_model, "no_sampling_params"),
             thinking_count = heal.thinking_count,
+            thinking_left_out = leftThinkingOut(),
         })
         if not refusal or heal.done[refusal.kind] then
             -- How a model nobody has tried is told to reason is a guess (B892):

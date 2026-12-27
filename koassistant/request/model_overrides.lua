@@ -286,12 +286,17 @@ local STATED_FIELDS = {
     { "retires", "string" }, { "pictures", "boolean" },
 }
 
--- The fields of a `tested` record: the same ones, found by trying, and three
+-- The fields of a `tested` record: the same ones, found by trying, and four
 -- that only a trial can tell.
 --   wire         how a request says to reason or not (api/openai_compatible.lua)
 --   token_field  the name the length of the answer has here, where it is not max_tokens
 --   tools_end_thinking  true: tools are taken only while it does not reason
-local TESTED_FIELDS = { { "wire", "string" }, { "token_field", "string" }, { "tools_end_thinking", "boolean" } }
+--   thinking_back  true: the turn that asked for a tool is refused without the
+--                thinking it came with
+local TESTED_FIELDS = {
+    { "wire", "string" }, { "token_field", "string" }, { "tools_end_thinking", "boolean" },
+    { "thinking_back", "boolean" },
+}
 for _idx, field in ipairs(STATED_FIELDS) do TESTED_FIELDS[#TESTED_FIELDS + 1] = field end
 
 -- What is said about reasoning is one thing: levels or an "off" of one source
@@ -325,12 +330,14 @@ end
 --   pictures = false         a picture was refused; true = the reader said to
 --                            send it pictures all the same
 --   thinking_count = false   a running count of the thinking was refused (Anthropic's beta)
+--   thinking_back = true     the turn that asked for a lookup was refused without
+--                            the thinking it came with: it goes back with it
 --   at                       when the newest lesson was learned
 local LEARNED_FIELDS = {
     { "at", "number" }, { "can_disable", "boolean" }, { "reasoning_param", "boolean" },
     { "efforts", "list" }, { "no_efforts", "list" }, { "forced_tool", "boolean" },
     { "temperature", "boolean" }, { "pictures", "boolean" }, { "thinking_count", "boolean" },
-    { "tools", "boolean" },
+    { "tools", "boolean" }, { "thinking_back", "boolean" },
 }
 
 -- One record of an entry as text: ` <key> = { ... },`, or "" when it holds
@@ -492,7 +499,7 @@ function ModelOverrides.recordTested(provider, model, found)
         if found.reasoning ~= nil then
             kept.can_disable, kept.reasoning_param, kept.efforts, kept.no_efforts = nil, nil, nil, nil
         end
-        for _idx, name in ipairs({ "tools", "forced_tool", "temperature" }) do
+        for _idx, name in ipairs({ "tools", "forced_tool", "temperature", "thinking_back" }) do
             if found[name] ~= nil then kept[name] = nil end
         end
         if found.pictures ~= nil and kept.pictures == false then kept.pictures = nil end

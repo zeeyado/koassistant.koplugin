@@ -219,6 +219,10 @@ function OpenAICompatibleHandler:buildRequestBody(message_history, config)
                 tool_calls = msg.tool_calls,
                 -- OpenRouter reasoning backends need this back verbatim on replay
                 reasoning_details = msg.reasoning_details,
+                -- (a field some servers do not know: only where a refusal asked for
+                -- it or Test provider found that it is wanted)
+                reasoning_content = ModelConstraints.supportsCapability(self:getConstraintsKey(config), model, "thinking_back")
+                    and msg.reasoning_content or nil,
             })
         elseif msg.role ~= "system" and hasContent(msg) then
             table.insert(request_body.messages, {

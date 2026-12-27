@@ -2470,8 +2470,9 @@ function BookToolRunner.run(params)
 
     -- What a request that was refused can still become. The first one: a search in two steps
     -- (a provider that takes no streamed request with tools), or no search (withoutTools). A
-    -- later one: an answer from as much of what was found as fits, or the same request a little
-    -- later.
+    -- later one: an answer from as much of what was found as fits, the same request a little
+    -- later, or, where the server may not have taken what a lookup leaves in it (a turn it
+    -- wants in another shape), an answer from what was found by a request without any of that.
     -- @return boolean  whether it goes on
     local function goesOnAfter(request, err)
         if Constants.isUserCancel(err) then return false end
@@ -2480,7 +2481,12 @@ function BookToolRunner.run(params)
                 startGenerate()
                 return true
             end
-            return waitForPlan(err, request)
+            if waitForPlan(err, request) then return true end
+            if not ModelConstraints.mayBeTheTools(err, provider, ModelConstraints.dispatchModel(config)) then
+                return false
+            end
+            startGenerate()
+            return true
         end
         if not (lookups.streamed and refusesStreamedTools(err)) then return withoutTools(err) end
         refused_streamed_tools[modelKey(config)] = true

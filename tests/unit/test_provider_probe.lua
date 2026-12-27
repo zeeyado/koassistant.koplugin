@@ -233,6 +233,7 @@ print("\n  [Whole runs]")
 --   refuses(body)    the sentence of a 400, or nil; its second value = another status
 --   calls(body)      whether a request with tools is answered by a call (true unless told)
 --   uses_result, sees_pictures = false where the model does not
+--   thinks_first = what it thinks before it asks for the tool
 -- Returns the function that answers a request and the list of the bodies it got.
 local function serverOf(is)
     local bodies = {}
@@ -258,7 +259,7 @@ local function serverOf(is)
         end
         local message, usage = { role = "assistant", content = words }, { completion_tokens = 4 }
         if body.tools and last.role ~= "tool" and (is.calls == nil or is.calls(body)) then
-            message = { role = "assistant", tool_calls = { { id = "c1", type = "function",
+            message = { role = "assistant", reasoning_content = is.thinks_first, tool_calls = { { id = "c1", type = "function",
                 ["function"] = { name = "ping", arguments = '{"ping":"page"}' } } } }
         elseif is.thinks and is.thinks(body) then
             if is.shows == "count" then
@@ -617,6 +618,39 @@ TestRunner:test("Text Search: by itself, when made to, and with what was found",
     TestRunner:assertEqual(tools, false, "it asks, and cannot be told what was found")
     tools = search({ uses_result = false })
     TestRunner:assertEqual(tools, false, "what was found never reaches it")
+end)
+
+TestRunner:test("the thinking a tool's turn came with: given back only where the server refuses the turn without it", function()
+    local function wants(body)
+        local turn = body.messages[#body.messages].role == "tool" and body.messages[#body.messages - 1]
+        if turn and not turn.reasoning_content then
+            return "thinking is enabled but reasoning_content is missing in assistant tool call message at index 1"
+        end
+    end
+    local r, bodies = run({ thinks_first = "I need the tool.", refuses = wants })
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.thinking_back, true)
+    TestRunner:assertEqual(lineOf(r, "Text Search").detail, nil, "nothing to say of it")
+    TestRunner:assertTrue(ModelOverrides.recordTested(r.provider, r.model, r.found) == false, "(no folder to write to in here)")
+    TestRunner:assertEqual(ModelConstraints.supportsCapability(r.provider, r.model, "thinking_back"), true, "the next requests do")
+    local given = 0
+    for _idx, body in ipairs(bodies) do
+        for _i, message in ipairs(body.messages) do
+            if message.reasoning_content then given = given + 1 end
+        end
+    end
+    TestRunner:assertEqual(given, 1, "sent in the one request that tried it")
+
+    r = run({ thinks_first = "I need the tool." })
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.thinking_back, false, "taken without")
+    r = run({})
+    TestRunner:assertEqual(r.found.thinking_back, nil, "there was none to give back")
+    r = run({ thinks_first = "I need the tool.", refuses = function(body)
+        if body.messages[#body.messages].role == "tool" then return "Unexpected role 'tool'" end
+    end })
+    TestRunner:assertEqual(r.found.tools, false, "refused with it too")
+    TestRunner:assertEqual(r.found.thinking_back, false)
 end)
 
 TestRunner:test("pictures: read, refused, or taken and not seen", function()
