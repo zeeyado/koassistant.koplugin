@@ -278,6 +278,8 @@ local ProviderDefaults = {
     --               12288 context, so a bigger ask is an instant 400
     --   chutes      per-chute default is 1024, templates 2048-8192
     --   hyperbolic  no data of any kind; an honest unknown beats a confident guess
+    --   trustedrouter  floor 1024 across the gateway (49 of the 384 text models
+    --               with a published cap are < 16384; public /v1/models, 2026-12-27)
     -- The real fix for these is per-model ceilings (see _max_output_tokens) or a
     -- self-healing retry on a max_tokens 400 -- not a flat number.
     cerebras = {
@@ -341,6 +343,12 @@ local ProviderDefaults = {
         provider = "vercel",
         model = getDefaultModel("vercel"),
         base_url = "https://ai-gateway.vercel.sh/v1/chat/completions",
+        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+    },
+    trustedrouter = {
+        provider = "trustedrouter",
+        model = getDefaultModel("trustedrouter"),
+        base_url = "https://api.trustedrouter.com/v1/chat/completions",
         additional_parameters = { temperature = 0.7, max_tokens = 4096 }
     },
     -- NanoGPT (B888, 2026-12-24): the api. host, which takes long requests (the

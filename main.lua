@@ -3188,6 +3188,7 @@ function AskGPT:getProviderDisplayName(provider_id)
     novita = "Novita AI",
     nebius = "Nebius AI Studio",
     vercel = "Vercel AI Gateway",
+    trustedrouter = "TrustedRouter",
     nanogpt = "NanoGPT",
     opencode = "OpenCode Zen",
     opencode_go = "OpenCode Go",

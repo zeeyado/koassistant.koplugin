@@ -673,6 +673,12 @@ local ModelLists = {
         "openai/gpt-5.5",                           -- seed (unverified)
         "anthropic/claude-sonnet-5",                -- seed (unverified)
     },
+    trustedrouter = {
+        -- vendor/model ids, as its public catalog spells them
+        -- (https://api.trustedrouter.com/v1/models, no key needed).
+        "deepseek/deepseek-v4-flash",               -- catalog 2026-12-27 (unverified by request)
+        "anthropic/claude-sonnet-5.6",              -- catalog 2026-12-27 (unverified by request)
+    },
     nanogpt = {
         -- CURATED since 2026-12-24 (B888): each id GREEN on the full model_audit
         -- battery that day, its reasoning settings measured, and its answers steady
@@ -814,6 +820,7 @@ local ModelLists = {
         cerebras = true, minimax = true, deepinfra = true, novita = true,
         hyperbolic = true, nebius = true, chutes = true, featherless = true,
         vercel = true,
+        trustedrouter = true,
         -- opencode: CURATED from day one (2026-09-05, #107): keyed + battery
         -- green on every seed id; a meta router, so no tier placements.
         -- a2agent: CURATED from day one (2026-09-27, #108), same terms.
@@ -1374,6 +1381,11 @@ local ModelLists = {
             keys = "https://vercel.com/",
             api_list = "https://ai-gateway.vercel.sh/v1/models",
             docs = "https://vercel.com/docs/ai-gateway",
+        },
+        trustedrouter = {
+            keys = "https://trustedrouter.com/console/api-keys?utm_source=koassistant",
+            api_list = "https://api.trustedrouter.com/v1/models",   -- public
+            docs = "https://trustedrouter.com/docs?utm_source=koassistant",
         },
         nanogpt = {
             keys = "https://nano-gpt.com/api",

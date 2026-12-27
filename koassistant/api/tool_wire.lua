@@ -278,6 +278,7 @@ ToolWire.adapters.nebius = ToolWire.adapters.openai
 ToolWire.adapters.chutes = ToolWire.adapters.openai
 ToolWire.adapters.featherless = ToolWire.adapters.openai
 ToolWire.adapters.vercel = ToolWire.adapters.openai
+ToolWire.adapters.trustedrouter = ToolWire.adapters.openai
 ToolWire.adapters.nanogpt = ToolWire.adapters.openai
 ToolWire.adapters.opencode = ToolWire.adapters.openai
 ToolWire.adapters.opencode_go = ToolWire.adapters.openai
