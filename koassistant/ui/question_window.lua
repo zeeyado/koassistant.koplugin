@@ -1,7 +1,7 @@
 --[[
 A question with its answers under it: the ONE window of the Setup Wizard
-(B1063). A bold heading, how far along the reader is, a few lines of text,
-then the answers.
+(B1063), and of the backups (backup_windows.lua). A bold heading, how far
+along the reader is, a few lines of text, then the answers.
 
 KOReader's ButtonDialog does the window itself: its width, the tap outside and
 Back, a long list that scrolls, and the arrow keys of a reader without a touch
@@ -32,8 +32,9 @@ end
 
 -- The answers as KOReader's buttons. One tap is one answer: the window closes
 -- first, and whatever is tapped after that does nothing.
+-- @param shown function the window, once it is there
 -- @return table the button rows, function once(fn)
-local function buttonRows(spec, close)
+local function buttonRows(spec, close, shown)
     local answered = false
     local function once(fn)
         return function()
@@ -48,10 +49,10 @@ local function buttonRows(spec, close)
         for _j, item in ipairs(row) do
             local text = item.text
             if item.on ~= nil then text = (item.on and "● " or "○ ") .. text end
-            local button = { text = text, id = item.id, align = item.align }
+            local button = { text = text, id = item.id, align = item.align, hold_callback = item.hold }
             if item.quiet then button.font_bold = false end
             if item.stays then
-                button.callback = item.run
+                button.callback = function() item.run(shown()) end
             else
                 local run = once(item.run)
                 button.callback = function()
@@ -181,10 +182,13 @@ end
 ---                       name, drawn as it is written)
 ---   after string|list|nil  text under those lines
 ---   note string|nil     a grey line at the end
----   rows list           rows of { text, run, on, quiet, stays, id, align }: run() after
----                       the window has closed; on = true or false draws the picked
----                       and the other choices' mark; quiet = not bold (the way past
----                       a question); stays = the window stays open
+---   rows list           rows of { text, run, on, quiet, stays, id, align, hold }: run()
+---                       after the window has closed; on = true or false draws the
+---                       picked and the other choices' mark; quiet = not bold (the way
+---                       past a question); stays = the window stays open, and run gets
+---                       it (new words for a button of it: WindowButtons.relabel, and
+---                       the same into the item's `text`, for a screen that turns);
+---                       hold = what a long press does. An empty row = a double line
 ---   outside function|nil  a tap beside the window, or Back: it closes by itself
 ---   modal boolean|nil   for a question that comes by itself: a window that
 ---                       opens after it (the answer to what the reader had
@@ -194,7 +198,7 @@ function QuestionWindow.show(spec)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
-    local rows, once = buttonRows(spec, function() UIManager:close(dialog) end)
+    local rows, once = buttonRows(spec, function() UIManager:close(dialog) end, function() return dialog end)
     local words = QuestionWindow.words(spec)
     local drawn = type(ButtonDialog.getAddedWidgetAvailableWidth) == "function"
     dialog = ButtonDialog:new{

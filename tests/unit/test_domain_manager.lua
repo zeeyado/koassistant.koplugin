@@ -134,32 +134,26 @@ TestRunner:test("the row deletes through the method that clears the selection", 
 end)
 
 print("")
-print("  [the sweep of 2026-11-06: ids never reused; a template fills the editor]")
+print("  [ids never reused; a template fills the editor]")
 
-TestRunner:test("a deleted highest id is never given to a new domain", function()
-    local plugin, store = pluginWith({ custom_domains = twoCustom() })
+-- An id is nobody else's: the id of a deleted thing never comes back for another
+-- (a book may still point at it), and no other device makes the same one
+local function assertNobodysId(add, list)
+    local seen = {}
+    for _idx, thing in ipairs(list) do seen[thing.id] = true end
+    for _nth = 1, 50 do
+        local id = add()
+        TestRunner:assertTrue(not seen[id], "given twice: " .. id)
+        TestRunner:assertTrue(id:match("^custom_%d+_%d+$") ~= nil, "the time and a number, never one counted up: " .. id)
+        seen[id] = true
+    end
+end
+
+TestRunner:test("a new domain's id is nobody else's", function()
+    local plugin = pluginWith({ custom_domains = twoCustom() })
     local dm = DomainManager:new(plugin)
     dm:deleteCustomDomain("custom_2")
-    local id = dm:generateDomainId()
-    TestRunner:assertEqual(id, "custom_3", "the counter is seeded past the highest id ever seen")
-    TestRunner:assertEqual(store.features.custom_domain_next_id, 4, "and grows")
-    dm:deleteCustomDomain("custom_1")
-    TestRunner:assertEqual(dm:generateDomainId(), "custom_4", "a Delete all leaves the counter alone")
-    local fresh = DomainManager:new(pluginWith({ custom_domains = twoCustom(), custom_domain_next_id = 9 }))
-    TestRunner:assertEqual(fresh:generateDomainId(), "custom_9", "a stored counter is honoured")
-    local Registry = require("koassistant.storage.storage_registry")
-    local listed = {}
-    for _idx, k in ipairs(Registry.SETTINGS_SUBKEYS.internal) do listed[k] = true end
-    TestRunner:assertTrue(listed.custom_domain_next_id and listed.custom_behavior_next_id, "both counters registered")
-    -- Fresh Start drops the custom domains and keeps every book's own domain
-    -- value: the counters must outlive it, or the next new domain takes an id
-    -- a book still points at (audit 2026-11-12)
-    local kept = {}
-    for _idx, k in ipairs(Registry.freshStartPreserve()) do kept[k] = true end
-    TestRunner:assertTrue(kept["features.custom_domain_next_id"] and kept["features.custom_behavior_next_id"],
-        "both counters survive Fresh Start")
-    TestRunner:assertTrue(not kept["features.custom_domains"] and not kept["features.custom_behaviors"],
-        "the lists themselves do not")
+    assertNobodysId(function() return dm:addCustomDomain("Three", "third") end, twoCustom())
 end)
 
 TestRunner:test("Use as Template while editing fills the editor with the template", function()
@@ -176,7 +170,7 @@ TestRunner:test("Use as Template while editing fills the editor with the templat
     ui:restore()
 end)
 
-TestRunner:test("the behavior manager: the same counter and the same editor rule", function()
+TestRunner:test("the behavior manager: the same ids and the same editor rule", function()
     local STUB2 = { "ui/widget/menu", "ui/widget/confirmbox", "ui/widget/textviewer" }
     local kept = { manager = package.loaded["koassistant.ui.behavior_manager"] }
     for _idx, name in ipairs(STUB2) do
@@ -190,12 +184,10 @@ TestRunner:test("the behavior manager: the same counter and the same editor rule
     package.loaded["koassistant.ui.behavior_manager"] = kept.manager
     for _idx, name in ipairs(STUB2) do package.loaded[name] = kept[name] end
     TestRunner:assertTrue(ok, "the behavior manager loads: " .. tostring(BehaviorManager))
-    local plugin, store = pluginWith({ custom_behaviors = {
-        { id = "custom_1", name = "One", text = "first" }, { id = "custom_2", name = "Two", text = "second" } } })
-    local bm = BehaviorManager:new(plugin)
+    local two = { { id = "custom_1", name = "One", text = "first" }, { id = "custom_2", name = "Two", text = "second" } }
+    local bm = BehaviorManager:new(pluginWith({ custom_behaviors = { two[1], two[2] } }))
     bm:deleteCustomBehavior("custom_2")
-    TestRunner:assertEqual(bm:generateBehaviorId(), "custom_3")
-    TestRunner:assertEqual(store.features.custom_behavior_next_id, 4)
+    assertNobodysId(function() return bm:addCustomBehavior("Three", "third") end, two)
     local Recorder = require("ui_recorder")
     local ui = Recorder.install()
     bm:showBehaviorEditor({ id = "custom_1", name = "One", text = "first" }, "a template text", "Template Name")

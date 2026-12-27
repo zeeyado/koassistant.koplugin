@@ -146,6 +146,99 @@ TestRunner:test("a kind of record this version does not know is left alone", fun
     TestRunner:assertEqual(BookSync.thing("results", "n:Ada"), nil, "and what goes along unnamed is not counted")
 end)
 
+-- ── A backup's books on this device (BookSync.find) ─────────────────────────
+
+local ROOT = os.tmpname()
+os.remove(ROOT)
+ROOT = ROOT .. "_find"
+os.execute("mkdir -p '" .. ROOT .. "/deep'")
+local function file(name, text)
+    local f = assert(io.open(ROOT .. "/" .. name, "w"))
+    f:write(text)
+    f:close()
+    return ROOT .. "/" .. name
+end
+local books, codeOf, saved_settings, time = BookSync.books, BookSync.codeOf, _G.G_reader_settings, os.time
+local saved_scanner = package.loaded["koassistant.books.library_scanner"]
+local known, read, home, walk = {}, {}, ROOT, nil
+BookSync.books = function() return known end
+BookSync.codeOf = function(path)
+    read[#read + 1] = path:match("[^/]+$")
+    local f = assert(io.open(path))
+    local text = f:read("*a")
+    f:close()
+    return "code of " .. text
+end
+_G.G_reader_settings = { readSetting = function(_self, key) return key == "home_dir" and home or nil end }
+package.loaded["koassistant.books.library_scanner"] = { scanFolder = function(folder, files, _seen, _exclude, _depth, opts)
+    return walk(folder, files, opts)
+end }
+local function find(wanted)
+    read = {}
+    return BookSync.find(wanted)
+end
+
+TestRunner:test("a backup's books here: under the path they had, else by the file, opened here or not", function()
+    local same, opened = file("Same place.epub", "aaaa"), file("Opened.epub", "bbbb")
+    local copied, other = file("deep/Under another name.epub", "cccccc"), file("Of the same size.epub", "dddddd")
+    local longer = file("Longer.epub", "eeeeeeeeee")
+    known = { opened }
+    walk = function(folder, files)
+        TestRunner:assertEqual(folder, ROOT)
+        for _idx, path in ipairs({ same, opened, longer, other, copied }) do files[#files + 1] = path end
+        return true
+    end
+    local found = find({
+        [same] = { code = "code of aaaa", size = 4 },
+        ["/there/Opened.epub"] = { code = "code of bbbb", size = 4 },
+        ["/there/Copied.epub"] = { code = "code of cccccc", size = 6 },
+        ["/there/A copy of it.epub"] = { code = "code of cccccc", size = 6 },
+        ["/there/Not here.epub"] = { code = "code of ffffff", size = 6 },
+        ["/there/Not here either.epub"] = { code = "code of ggg", size = 3 },
+    })
+    TestRunner:assertEqual(found[same], same)
+    TestRunner:assertEqual(found["/there/Opened.epub"], opened)
+    TestRunner:assertEqual(found["/there/Copied.epub"], copied)
+    TestRunner:assertEqual(found["/there/A copy of it.epub"], copied, "two there that are one file")
+    TestRunner:assertEqual(found["/there/Not here.epub"], nil)
+    TestRunner:assertEqual(found["/there/Not here either.epub"], nil)
+    TestRunner:assertEqual(table.concat(read, "|"), "Opened.epub|Of the same size.epub|Under another name.epub",
+        "of all the files only the ones of a wanted size are read")
+end)
+
+TestRunner:test("nothing is looked through when every book is known, or when the backup is an older one", function()
+    walk = function() error("no walk") end
+    local opened = ROOT .. "/Opened.epub"
+    known = { opened }
+    TestRunner:assertEqual(find({ ["/there/Opened.epub"] = { code = "code of bbbb", size = 4 } })["/there/Opened.epub"], opened)
+    -- (it has the paths alone)
+    known = {}
+    local found = find({ [opened] = {}, ["/there/Opened.epub"] = {} })
+    TestRunner:assertEqual(found[opened], opened)
+    TestRunner:assertEqual(found["/there/Opened.epub"], nil)
+    TestRunner:assertEqual(#read, 0)
+end)
+
+TestRunner:test("a large folder is looked through for a minute at the most; what was found until then counts", function()
+    local now = 1000
+    os.time = function() return now end -- luacheck: ignore 122
+    walk = function(_folder, files, opts)
+        TestRunner:assertEqual(opts.stop(), false)
+        files[1] = ROOT .. "/deep/Under another name.epub"
+        now = now + 61
+        TestRunner:assertEqual(opts.stop(), true)
+        return true
+    end
+    local found = find({ ["/there/Copied.epub"] = { code = "code of cccccc", size = 6 } })
+    os.time = time -- luacheck: ignore 122
+    TestRunner:assertEqual(found["/there/Copied.epub"], ROOT .. "/deep/Under another name.epub")
+end)
+
+os.execute("rm -rf '" .. ROOT .. "'")
+os.time = time -- luacheck: ignore 122
+BookSync.books, BookSync.codeOf, _G.G_reader_settings = books, codeOf, saved_settings
+package.loaded["koassistant.books.library_scanner"] = saved_scanner
+
 for _idx, name in ipairs(LOADED) do package.loaded[name] = saved[name] end
 package.loaded["ffi/sha2"] = saved_sha2
 

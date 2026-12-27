@@ -163,7 +163,8 @@ end
 --- (B1021).
 --- @param opts table { text, corner, dismiss_callback, dismissable, line = function
 ---   -> the words of the moving line in place of the seconds (how far a run is) }
---- @return table widget
+--- @return table widget; its move() is one step by hand, for a run that holds the
+---   app's loop, where nothing ticks (at most one a second)
 function Waiting.message(opts)
     local dots = Waiting.dots()
     local started = os.time()
@@ -199,21 +200,28 @@ function Waiting.message(opts)
     local text_widget = Waiting.findTextWidget(widget, widget.text)
     if not text_widget then
         logger.dbg("KOAssistant: a waiting message has no text widget to move")
+        widget.move = function() end
         return widget
+    end
+    local function step()
+        text_widget:setText(compose(dots.getNextFrame()))
+        uiManager():setDirty(widget, function()
+            -- No area yet, no refresh (a refresh without one is the whole screen)
+            local region = tickRegion(widget, text_widget, corner)
+            if region then return "fast", region end
+        end)
+    end
+    local moved = started
+    widget.move = function()
+        if os.time() == moved then return end
+        moved = os.time()
+        step()
+        uiManager():forceRePaint()
     end
     local stop
     local onShow, onCloseWidget = widget.onShow, widget.onCloseWidget
     widget.onShow = function(self, ...)
-        if not stop then
-            stop = Waiting.tick(function()
-                text_widget:setText(compose(dots.getNextFrame()))
-                uiManager():setDirty(self, function()
-                    -- No area yet, no refresh (a refresh without one is the whole screen)
-                    local region = tickRegion(self, text_widget, corner)
-                    if region then return "fast", region end
-                end)
-            end)
-        end
+        if not stop then stop = Waiting.tick(step) end
         if onShow then return onShow(self, ...) end
     end
     widget.onCloseWidget = function(self, ...)

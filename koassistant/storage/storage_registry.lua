@@ -35,7 +35,9 @@
                     returning a list of keys (for dockey groups)
       category      credentials | config | assets | conversations | artifacts
                     | notebooks | exports | backups | index | internal
-      backup        true | false | "opt_in"   (does createBackup() include it)
+      backup        true | false   (does createBackup() include it)
+      kind          with `backup`: which row of the backup and restore windows it
+                    is part of (one of Registry.KINDS)
       rebuildable   true for indexes (derivable from on-disk data; safe to clear)
       reset_in      list of presets that FORCE-clear it by default
                     (subset of: "fresh_start", "wipe_all")
@@ -140,11 +142,9 @@ Registry.SETTINGS_SUBKEYS = {
         "rtl_font",                 -- the font of right-to-left text in the Markdown view (nil = Noto Naskh Arabic, a family KOReader knows, false = none; B558)
     },
     internal = {
-        -- The custom behaviors' and domains' id counters (never reused; the
-        -- sweep of 2026-11-06). Internal, not assets: Fresh Start drops the
-        -- assets and keeps every book's own domain value, so a counter that
-        -- started over handed the next domain an id some book still points
-        -- at (audit 2026-11-12)
+        -- The counters the ids of own behaviors and domains came from until
+        -- v0.27 (Constants.newId since): read by nothing, kept for an older
+        -- version, which counts on from them
         "custom_behavior_next_id", "custom_domain_next_id",
         "languages_migrated", "behavior_migrated",
         "_reasoning_v2_migrated",
@@ -161,12 +161,12 @@ Registry.SETTINGS_SUBKEYS = {
         "_last_auto_index_rebuild",  -- the once-a-day auto-rebuild gate (B476 note: a reset dropped it)
         "_qs_layout_v2",
         "_minimal_popup_prev_mode",  -- QS tile ON/OFF toggle: which on-state to restore (main.lua)
-        "_image_gen_action_v1",  -- old Show-Generate-Image toggle → action dismissal seed (main.lua initSettings)
-        "_highlight_buttons_in_list_v1",  -- the switches of Chat/Action and Add to Notebook moved into the highlight menu's list (B1037, main.lua initSettings)
-        "_panels_migrated",  -- the lists of what stands on Quick Settings and Quick Actions became one list for each panel (B501, main.lua initSettings)
-        "_dictionary_action_migrated",  -- the reader's actions that open in a dictionary window got the mark of a dictionary action (B687, main.lua initSettings)
-        "_builtin_edits_tidied",  -- what a built-in action's old Save kept of its shipped values is gone (B571, main.lua initSettings)
-        "_kimi_region_migrated", -- pre-split kimi keys stamped kimi_region="china" (main.lua initSettings, 2026-08-14)
+        "_image_gen_action_v1",  -- old Show-Generate-Image toggle → action dismissal seed (migrations.lua)
+        "_highlight_buttons_in_list_v1",  -- the switches of Chat/Action and Add to Notebook moved into the highlight menu's list (B1037, migrations.lua)
+        "_panels_migrated",  -- the lists of what stands on Quick Settings and Quick Actions became one list for each panel (B501, migrations.lua)
+        "_dictionary_action_migrated",  -- the reader's actions that open in a dictionary window got the mark of a dictionary action (B687, migrations.lua)
+        "_builtin_edits_tidied",  -- what a built-in action's old Save kept of its shipped values is gone (B571, migrations.lua)
+        "_kimi_region_migrated", -- pre-split kimi keys stamped kimi_region="china" (migrations.lua)
         "setup_wizard_completed",                            -- top-level (see TOPLEVEL_SUBKEYS)
         -- Setup Wizard v2 (koassistant/ui/setup_wizard.lua, 2026-08-11; inert
         -- until the release flip). The two _wizard_*_install/_writes records
@@ -207,26 +207,144 @@ Registry.TOPLEVEL_SUBKEYS = {
     _dismissed_gesture_actions = true,
 }
 
+-- ── What a setting is to a backup ────────────────────────────────────────────
+-- A restore asks of every key of koassistant_settings.lua what it is (kindOf)
+-- and, in Merge mode, how it is joined with the one that is here
+-- (Registry.JOIN). A key named nowhere below is one of the reader's settings,
+-- so a new setting travels by itself. A new one gets its line here when it
+-- names actions, is about this device alone, is asked only once, or holds
+-- things the reader adds one by one.
+
+local function setOf(...)
+    local set = {}
+    for _idx, list in ipairs({ ... }) do
+        for _idx2, key in ipairs(list) do set[key] = true end
+    end
+    return set
+end
+
+-- Which actions there are, what the reader changed about them, where they stand
+-- (every key beside `features` is of this kind but the ones kindOf names)
+local ACTION_KEYS = setOf{
+    "panels", "gesture_actions", "action_sources",
+    "minimal_popup_actions", "picture_popup_actions", "auto_note_actions", "anki_export_actions",
+    "selection_menu_actions", "selection_menu_order", "selection_menu_follows", "selection_menu_chat",
+    "highlight_bypass_action", "dictionary_bypass_action",
+}
+
+local CONTENT_KEYS = setOf{ "custom_domains", "custom_behaviors" }
+
+-- What fits one device: its folders and its text sizes
+local DEVICE_KEYS = setOf{
+    "library_scan_folders", "index_scan_folders", "library_recent_folders",
+    "notebook_save_location", "notebook_custom_path", "export_save_directory", "export_custom_path",
+    "markdown_font_size", "minimal_popup_font_size", "chat_window_size",
+}
+
+-- Asked or told once: an answer that came with a backup spares the question
+local ANSWER_KEYS = setOf{
+    "_privacy_decided", "_privacy_notice_pending", "_picture_notice_seen",
+    "_selection_menu_decided", "_dictionary_popup_decided", "_language_prompt_shown",
+    "_hold_hints", "_xray_auto_legacy_optin", "_wizard_version", "setup_wizard_completed",
+}
+
+-- Never taken from a backup, beside the plugin's own marks: whether this device
+-- syncs by itself is asked for on this device
+local STAYS = setOf(Registry.SETTINGS_SUBKEYS.internal, { "cloud_sync_auto" })
+
+--- The setting that says which of a provider's sites a key is for: a key works
+--- at its own alone, so it goes where the key goes.
+Registry.KEY_REGIONS = {
+    kimi_region = "kimi", zai_region = "zai", qwen_region = "qwen", bedrock_region = "bedrock",
+}
+
+local CREDENTIAL_KEYS = setOf(Registry.SETTINGS_SUBKEYS.credentials)
+
+--- What a reader can pick in a backup and in a restore, in the order of the
+--- windows (their names: BackupManager:labelOf).
+---   settings  the plugin's settings, configuration.lua and custom_models.lua
+---   actions   own and changed actions, custom_actions.lua, the menus and panels
+---   content   domains and behaviors, made in the app and as files
+---   books     the groups, and what a book, a folder or a group holds of settings
+---   chats     every chat
+---   results   X-Rays, other saved results, pinned answers, corrected names
+---   notebooks the books' notebooks
+---   api_keys  the keys, the subscription sign-in and apikeys.lua
+Registry.KINDS = { "settings", "actions", "content", "books", "chats", "results", "notebooks", "api_keys" }
+
+--- What a key of the settings file is to a backup.
+--- @param key string
+--- @param top boolean it stands beside `features`, not in it
+--- @return string what the reader picks: "settings", "actions", "content"
+---   (domains and behaviors), "api_keys"; or "region" (of a key), "device" (this
+---   device's own), "answer" (asked once), "stays" (never taken, never cleared)
+function Registry.kindOf(key, top)
+    if ANSWER_KEYS[key] then return "answer" end
+    if STAYS[key] then return "stays" end
+    -- (what begins so is a mark of the plugin's own, or of a run that is on its way)
+    if key:sub(1, 1) == "_" and key:sub(1, 11) ~= "_dismissed_" then return "stays" end
+    if top then return (key == "provider" or key == "model") and "settings" or "actions" end
+    if CREDENTIAL_KEYS[key] then return "api_keys" end
+    if Registry.KEY_REGIONS[key] then return "region" end
+    if DEVICE_KEYS[key] then return "device" end
+    if CONTENT_KEYS[key] then return "content" end
+    if ACTION_KEYS[key] then return "actions" end
+    return "settings"
+end
+
+--- How Merge joins a setting both sides hold (koassistant/storage/settings_join.lua).
+--- One that is not here is the backup's.
+---   things  a list of what the reader made, each with an `id`
+---   each    a table by provider, by tier or by action
+---   list    a list: the backup's order, then what only this device has. With a
+---           `_dismissed_<key>` beside it, what was taken out there stays out
+---   lists   a table of such lists
+---   keys    the keys of each provider, both sides'
+---   panels  koassistant/ui/panel_store.lua's records
+Registry.JOIN = {
+    custom_domains = "things", custom_behaviors = "things",
+    custom_providers = "things", custom_actions = "things",
+    builtin_action_overrides = "each", disabled_actions = "each",
+    gesture_actions = "each", action_sources = "each",
+    api_keys = "keys", api_key_selected = "each",
+    provider_default_models = "each", model_explicit = "each",
+    tier_overrides = "each", global_tier_models = "each",
+    custom_models = "lists",
+    favorite_models = "list", own_work_types = "list",
+    minimal_popup_actions = "list", picture_popup_actions = "list",
+    auto_note_actions = "list", anki_export_actions = "list",
+    selection_menu_actions = "list", selection_menu_order = "list",
+    session_chips = "list", _dismissed_session_chips = "list",
+    panels = "panels",
+}
+
+--- What a book's own settings file holds about files beside the book, which a
+--- backup does not carry: neither taken nor cleared by a restore.
+Registry.BOOK_KEYS_STAY = setOf{
+    "koassistant_notebook_ref", "koassistant_written_notes",
+    "koassistant_story_guide", "koassistant_last_opened",
+}
+
 -- ── The inventory ────────────────────────────────────────────────────────────
 Registry.entries = {
     --========================= Settings-dir files =============================
     {
         id = "settings", label = "Settings & customizations",
         location = "settings_dir", ref = "koassistant_settings.lua",
-        category = "config", backup = true,
+        category = "config", backup = true, kind = "settings",
         reset_in = { "wipe_all" }, uninstall = true,
         notes = "Container file. In-place resets edit its sub-keys (see SETTINGS_SUBKEYS); it is only *deleted* on wipe/uninstall.",
     },
     {
         id = "general_chats", label = "General chats",
         location = "settings_dir", ref = "koassistant_general_chats.lua",
-        category = "conversations", backup = true,
+        category = "conversations", backup = true, kind = "chats",
         reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
     },
     {
         id = "library_chats", label = "Library chats",
         location = "settings_dir", ref = "koassistant_library_chats.lua",
-        category = "conversations", backup = true,
+        category = "conversations", backup = true, kind = "chats",
         reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
     },
     {
@@ -245,26 +363,26 @@ Registry.entries = {
     {
         id = "pinned_general", label = "Pinned (general)",
         location = "settings_dir", ref = "koassistant_pinned_general.lua",
-        category = "artifacts", backup = true, merge = "pins",
+        category = "artifacts", backup = true, kind = "results", merge = "pins",
         reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
     },
     {
         id = "pinned_library", label = "Pinned (library)",
         location = "settings_dir", ref = "koassistant_pinned_library.lua",
-        category = "artifacts", backup = true, merge = "pins",
+        category = "artifacts", backup = true, kind = "results", merge = "pins",
         reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
     },
     {
         id = "book_groups", label = "Groups",
         location = "settings_dir", ref = "koassistant_book_groups.lua",
-        category = "artifacts", backup = true, merge = "groups",
+        category = "artifacts", backup = true, kind = "books", merge = "groups",
         reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
         notes = "User-authored ordered book groups (item 46). NOT an index — never auto-pruned or rebuilt; missing member files stay listed.",
     },
     {
         id = "folder_settings", label = "Folder settings",
         location = "settings_dir", ref = "koassistant_folder_settings.lua",
-        category = "artifacts", backup = true, merge = "folders",
+        category = "artifacts", backup = true, kind = "books", merge = "folders",
         reset_in = { "wipe_all" }, opt_in_reset = true, uninstall = true,
         notes = "The per-book settings a folder holds for the books in it (B108), by the folder's path. Never auto-pruned: a folder that is not there keeps its settings until the reader takes them away.",
     },
@@ -353,43 +471,44 @@ Registry.entries = {
     {
         id = "sidecar_notebook", label = "Per-book notebook",
         location = "sidecar_file", ref = "koassistant_notebook.md",
-        category = "notebooks", backup = "opt_in",
+        category = "notebooks", backup = true, kind = "notebooks",
         index_key = "koassistant_notebook_index",
         opt_in_reset = true,
     },
     {
         id = "sidecar_cache", label = "Per-book artifact cache",
         location = "sidecar_file", ref = "koassistant_cache.lua",
-        category = "artifacts", backup = "opt_in",
+        category = "artifacts", backup = true, kind = "results",
         index_key = "koassistant_artifact_index",
         opt_in_reset = true,
+        notes = "In a backup as the records the sync between devices carries (book_sync.lua, Parts.results and Parts.ahead), with the pins, the corrected names and the versions built ahead.",
     },
     {
         id = "sidecar_user_aliases", label = "Per-book X-Ray search terms + never-merge pairs",
         location = "sidecar_file", ref = "koassistant_user_aliases.lua",
-        category = "artifacts", backup = "opt_in",
+        category = "artifacts", backup = true, kind = "results",
         index_key = "koassistant_artifact_index",  -- best-effort: shares the artifact sidecar dir; has no dedicated index
         opt_in_reset = true,
     },
     {
         id = "sidecar_pinned", label = "Per-book pinned",
         location = "sidecar_file", ref = "koassistant_pinned.lua",
-        category = "artifacts", backup = "opt_in",
+        category = "artifacts", backup = true, kind = "results",
         index_key = "koassistant_pinned_index",
         opt_in_reset = true,
     },
     {
         id = "sidecar_xray_checkpoints", label = "Per-book X-Ray checkpoints",
         location = "sidecar_file", ref = "koassistant_xray_checkpoints.lua",
-        category = "artifacts", backup = "opt_in",
+        category = "artifacts", backup = false,
         index_key = "koassistant_artifact_index",  -- best-effort: shares the artifact sidecar dir (like user_aliases)
         opt_in_reset = true,
-        notes = "Snapshot ring of pre-update X-Ray JSONs (max 5, newest first); deleted with the X-Ray.",
+        notes = "Snapshot ring of pre-update X-Ray JSONs (max 5, newest first); deleted with the X-Ray. Not in a backup and not in the sync: earlier states of an X-Ray that is in them.",
     },
     {
         id = "sidecar_xray_ladder", label = "Per-book X-Ray version ladder",
         location = "sidecar_file", ref = "koassistant_xray_ladder.lua",
-        category = "artifacts", backup = "opt_in",
+        category = "artifacts", backup = true, kind = "results",
         index_key = "koassistant_artifact_index",  -- best-effort: shares the artifact sidecar dir (like user_aliases)
         opt_in_reset = true,
         notes = "Create-ahead prefix versions (rungs, ascending by progress; xray_ecosystem_plan.md §6); promotion source; deleted with the X-Ray.",
@@ -397,10 +516,10 @@ Registry.entries = {
     {
         id = "sidecar_story_guide", label = "Per-book imported story guide",
         location = "sidecar_file", ref = "koassistant_story_guide.storyguide",
-        category = "artifacts", backup = "opt_in",
+        category = "artifacts", backup = false,
         index_key = "koassistant_artifact_index",  -- best-effort: shares the artifact sidecar dir (like user_aliases)
         opt_in_reset = true,
-        notes = "A BookOrbit story guide the reader imported for this book, as the file was (B840; koassistant/xray/story_guide_import.lua GUIDE_FILE): the source every view of it is made from. Its record (where the guide's chapters end in this copy, which view is shown) is the key koassistant_story_guide in the book's own settings file; its views are the book's live X-Ray and one ladder rung, both with the producer story_guide. All of it leaves with Remove the story guide.",
+        notes = "A BookOrbit story guide the reader imported for this book, as the file was (B840; koassistant/xray/story_guide_import.lua GUIDE_FILE): the source every view of it is made from. Its record (where the guide's chapters end in this copy, which view is shown) is the key koassistant_story_guide in the book's own settings file; its views are the book's live X-Ray and one ladder rung, both with the producer story_guide. Not in a backup, nor what is made from it. All of it leaves with Remove the story guide.",
     },
     {
         id = "sidecar_xray_index", label = "Per-book X-Ray name index",
@@ -429,17 +548,17 @@ Registry.entries = {
     {
         id = "sidecar_book_settings", label = "Per-book settings",
         location = "sidecar_file", ref = "koassistant_book_settings.lua",
-        category = "config", backup = true,
+        category = "config", backup = true, kind = "books",
         opt_in_reset = true,
         notes = "Single key `settings` = { koassistant_book_* (BookSettings.SIDECAR_KEYS; and one koassistant_book_source_<action> for each action a source is kept for: BookSettings.SOURCE_PREFIX) + koassistant_notebook_ref + koassistant_doi + koassistant_first_page (what the file's first page said: DOIResolver.resolveDOI) + koassistant_last_opened + koassistant_written_notes (HighlightNote.RECORD_KEY: which of the book's highlight notes the plugin wrote, by the annotation's creation time) + koassistant_story_guide (StoryGuideImport.RECORD_KEY: an imported story guide's record, B840) + koassistant_picture_looks (ImageGenerator.LOOKS_KEY: how the people of the book's X-Ray look in pictures, in the reader's words, by the entry's name, B883) }. No dedicated index (per-book, small). Backed up as koassistant_book_settings.json.",
     },
     {
         id = "sidecar_chats", label = "Per-book chats",
         location = "sidecar_file", ref = "koassistant_chats.lua",
-        category = "conversations", backup = true,  -- backed up as JSON
+        category = "conversations", backup = true, kind = "chats",
         index_key = "koassistant_chat_index",
         opt_in_reset = true,
-        notes = "Single key `chats` = { [chat_id] = chat }. Was the `koassistant_chats` DocSettings key (metadata.lua) until Track 37.",
+        notes = "Backed up as JSON. Single key `chats` = { [chat_id] = chat }. Was the `koassistant_chats` DocSettings key (metadata.lua) until Track 37.",
     },
     {
         id = "sidecar_chat_pictures", label = "Per-book pictures in chats",
@@ -454,26 +573,26 @@ Registry.entries = {
     {
         id = "apikeys", label = "API keys file",
         location = "plugin_file", ref = "apikeys.lua",
-        category = "credentials", backup = "opt_in",
+        category = "credentials", backup = true, kind = "api_keys",
         update_preserve = true, uninstall = true,
         notes = "Removed by KOReader's folder purge on uninstall.",
     },
     {
         id = "configuration", label = "Configuration file",
         location = "plugin_file", ref = "configuration.lua",
-        category = "config", backup = true,
+        category = "config", backup = true, kind = "settings",
         update_preserve = true, uninstall = true,
     },
     {
         id = "custom_actions", label = "Custom actions file",
         location = "plugin_file", ref = "custom_actions.lua",
-        category = "assets", backup = true,
+        category = "assets", backup = true, kind = "actions",
         update_preserve = true, uninstall = true,
     },
     {
         id = "custom_models", label = "Custom model definitions file",
         location = "plugin_file", ref = "custom_models.lua",
-        category = "assets", backup = true,
+        category = "assets", backup = true, kind = "settings",
         update_preserve = true, uninstall = true,
         notes = "User overrides for model capabilities/reasoning profiles/constraints (item 19). See custom_models.lua.sample.",
     },
@@ -482,13 +601,13 @@ Registry.entries = {
     {
         id = "behaviors_dir", label = "Custom behaviors",
         location = "plugin_dir", ref = "behaviors",
-        category = "assets", backup = true,
+        category = "assets", backup = true, kind = "content",
         update_preserve = true, uninstall = true,
     },
     {
         id = "domains_dir", label = "Custom domains",
         location = "plugin_dir", ref = "domains",
-        category = "assets", backup = true,
+        category = "assets", backup = true, kind = "content",
         update_preserve = true, uninstall = true,
     },
 
@@ -613,57 +732,30 @@ function Registry.sidecarFiles()
     return refsForLocation("sidecar_file")
 end
 
--- Plugin-folder config files the backup includes, as { ref, credential }. The
--- `credential` ones (api keys) are gated by include_api_keys at the call site.
--- Single source for the list that used to be hardcoded in BOTH createBackup and
--- restoreBackup.
+-- The files of the plugin's folder that go into a backup, as { ref, kind }. Single
+-- source for the backup and the restore.
 function Registry.backupPluginFiles()
     local out = {}
     for _, e in ipairs(Registry.entries) do
-        if e.location == "plugin_file" and e.backup then
-            out[#out + 1] = { ref = e.ref, credential = (e.category == "credentials") }
-        end
+        if e.location == "plugin_file" and e.backup then out[#out + 1] = { ref = e.ref, kind = e.kind } end
     end
     return out
 end
 
--- Settings-dir files the backup copies as-is under settings/ (pinned stores,
--- groups). The settings file itself and the chat stores are handled by their
--- own paths (settings copy + chats JSON), so they are excluded here. Single
--- source for the list that used to be a hand copy of the two pinned files in
--- BOTH createBackup and restoreBackup (groups were missing from both).
+-- The settings-dir files a backup copies as they are, under settings/, as
+-- { ref, kind, holds }: `holds` = "pins", "groups" or "folders", which says how a
+-- restore joins it (restore.lua). The settings file and the chat stores have ways
+-- of their own.
 function Registry.backupSettingsFiles()
     local out = {}
     for _, e in ipairs(Registry.entries) do
         if e.location == "settings_dir" and e.backup
                 and e.category ~= "config" and e.category ~= "conversations" then
-            out[#out + 1] = e.ref
+            out[#out + 1] = { ref = e.ref, kind = e.kind, holds = e.merge }
         end
     end
     return out
 end
-
---- How a restore in Merge mode joins a backed-up settings-dir store with the
---- one on the device: "pins" (a pin file: its pins by id), "groups" (the book
---- groups file: its groups by id, the id counter never lower), "folders" (the
---- folders that hold settings, by their path), nil = the backup's file replaces
---- the device's.
-function Registry.mergeKind(ref)
-    for _, e in ipairs(Registry.entries) do
-        if e.location == "settings_dir" and e.ref == ref then return e.merge end
-    end
-    return nil
-end
-
---- The settings' lists of things the reader made, each item with an `id`: a
---- restore in Merge mode joins them by id (an item both hold takes the
---- backup's version, an item only the device holds stays).
-Registry.MERGE_BY_ID = { "custom_domains", "custom_behaviors", "custom_providers", "panels" }
-
---- The settings' id counters. No restore, in either mode, lowers one: an id
---- handed out once is never handed out again (a book's own setting or an
---- action may still point at it).
-Registry.ID_COUNTERS = { "custom_domain_next_id", "custom_behavior_next_id" }
 
 -- Plugin-folder dirs the backup includes (domains/, behaviors/).
 function Registry.backupPluginDirs()

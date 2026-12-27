@@ -543,7 +543,7 @@ Your typed text is combined with the action's prompt template; a prompt can also
   - **Reset action edits** reverts your changes to built-in actions, prompts included, and turns disabled actions back on; your own actions stay.
   - **Reset action menus…** offers Reset Highlight Menu, Reset Dictionary Popup, Reset Selection Menu, Reset File Browser Actions, Reset Quick Settings, Reset Quick Actions, Reset Input Dialog Actions (every input dialog but the general one) and Reset All Menus. Your actions stay.
 - Every action list's ☰ menu has **Reset to defaults** for that list alone.
-- **Settings → Backup & Reset → Reset Settings... → Quick: Actions only** resets the same as Restore Defaults and keeps everything else: your settings, API keys, custom behaviors and domains, custom providers and models, gesture registrations and chat history ([Backups and Updates](Backups-and-Updates)).
+- **Settings → Backup, Sync & Reset → Reset Settings... → Quick: Actions only** resets the same as Restore Defaults and keeps everything else: your settings, API keys, custom behaviors and domains, custom providers and models, gesture registrations and chat history ([Backups and Updates](Backups-and-Updates)).
 
 ## Related
 

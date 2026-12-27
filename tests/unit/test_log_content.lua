@@ -100,6 +100,7 @@ local ERROR, DEBUG = "the error a failed pcall gave", "Console Debug writes requ
 local EXCEPTIONS = {
     { "main.lua", "warn", "KOAssistant: could not follow a folder move:", "result", ERROR },
     { "koassistant/request/context_extractor.lua", "warn", "ContextExtractor: Failed", "text", ERROR },
+    { "koassistant/storage/backup_manager.lua", "err", "BackupManager: stopped by an error:", "result", ERROR },
     { "koassistant/tools/book_tools.lua", "dbg", "BookTools diag empty page", "result", ERROR },
     { "koassistant/core/debug_utils.lua", "print", "", "text", DEBUG },
     { "koassistant/request/gpt_query.lua", "warn", "KOAssistant: non-200 raw body:", "body",

@@ -144,7 +144,7 @@ function CloudSync.reason(why)
     }
     local code = why:match("^answered (%d+)$")
     if code then return T(_("The cloud answered with error %1."), code) end
-    return words[why] or _("Something went wrong. KOReader's crash.log says more.")
+    return words[why] or _("An unexpected error occurred. See KOReader's crash.log for details.")
 end
 
 -- sync_join's door, through KOReader's own functions for this kind of cloud. The
@@ -385,6 +385,8 @@ end
 local running, after = false, nil
 -- (a reason is told once in a session where nobody asked for the sync)
 local told = {}
+
+function CloudSync.isRunning() return running end
 
 local function pathsFor(ui, only)
     if only then return { only, BookSync.GENERAL, BookSync.LIBRARY } end

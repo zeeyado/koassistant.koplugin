@@ -53,30 +53,10 @@ function BehaviorManager:saveCustomBehaviors(custom_behaviors)
     self.plugin.settings:flush()
 end
 
--- Generate a unique ID for a new custom behavior
-function BehaviorManager:generateBehaviorId()
-    -- a counter that only grows, as the domains' (ConfigHelper.reserveNextId;
-    -- the sweep of 2026-11-06)
-    local features = self.plugin.settings:readSetting("features") or {}
-    local n = require("koassistant.core.config_helper").reserveNextId(
-        features, features.custom_behaviors, "custom_behavior_next_id")
-    features.custom_behavior_next_id = n + 1
-    self.plugin.settings:saveSetting("features", features)
-    return "custom_" .. n
-end
-
--- The ids in the list stay reserved after a delete
-function BehaviorManager:reserveIds()
-    local features = self.plugin.settings:readSetting("features") or {}
-    require("koassistant.core.config_helper").reserveNextId(
-        features, features.custom_behaviors, "custom_behavior_next_id")
-    self.plugin.settings:saveSetting("features", features)
-end
-
 -- Add a new custom behavior
 function BehaviorManager:addCustomBehavior(name, text)
     local custom = self:getCustomBehaviors()
-    local id = self:generateBehaviorId()
+    local id = require("koassistant.core.constants").newId("custom_")
     table.insert(custom, {
         id = id,
         name = name,
@@ -102,7 +82,6 @@ end
 
 -- Delete a custom behavior
 function BehaviorManager:deleteCustomBehavior(id)
-    self:reserveIds()
     local custom = self:getCustomBehaviors()
     for i, b in ipairs(custom) do
         if b.id == id then
@@ -257,11 +236,6 @@ function BehaviorManager:_showMenuOptions()
                 UIManager:show(ConfirmBox:new{
                     text = _("This will delete all custom behaviors and reset selection to Standard. Continue?"),
                     ok_callback = function()
-                        -- the deleted behaviors' ids stay reserved, as on a
-                        -- single delete: an action pinned to custom_1 must
-                        -- never run a later behavior that took the id
-                        -- (audit 2026-11-12)
-                        self_ref:reserveIds()
                         self_ref:saveCustomBehaviors({})
                         self_ref:setSelectedBehavior("standard")
                         self_ref:refreshMenu()

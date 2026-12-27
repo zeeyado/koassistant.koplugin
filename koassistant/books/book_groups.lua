@@ -16,6 +16,9 @@ read, so the gate lives there rather than in each caller.
 
 Storage: settings_dir/koassistant_book_groups.lua via LuaSettings —
 { version = 1, next_id = N, groups = { { id, name, ordered, books = {…} } } }.
+An id is the time and a number (Constants.newId). Until v0.27 it was "g" and a
+number counted up in `next_id`, so an old one may stand for another group on
+another device (settings_join.lua); `next_id` is kept for an older version.
 `ordered` is absent on every pre-round-27 group and nil means TRUE — existing
 groups keep series behavior untouched.
 A settings-dir FILE (not a G_reader_settings key) because groups are
@@ -114,12 +117,13 @@ end
 --- @return table The created group
 function BookGroups.create(name)
     local data = load()
+    local taken = {}
+    for _idx, group in ipairs(data.groups) do taken[group.id] = true end
     local group = {
-        id = "g" .. data.next_id,
+        id = require("koassistant.core.constants").newId("g", taken),
         name = (type(name) == "string" and name ~= "") and name or "?",
         books = {},
     }
-    data.next_id = data.next_id + 1
     data.groups[#data.groups + 1] = group
     save(data)
     return group

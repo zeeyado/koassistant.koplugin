@@ -22,6 +22,9 @@ What stays on its device: settings (a book's own too), groups, notebooks,
 pictures, the X-Ray's earlier versions, the name index, API keys. An imported
 story guide is made anew from its file on each device.
 
+A backup holds the same parts as the same records, and brings them back through
+the same writers ("In a backup", below; restore.lua).
+
 @module koassistant.storage.book_sync
 ]]
 
@@ -71,7 +74,8 @@ local function broken(file)
     return exists(file) and not readTable(file)
 end
 
--- { folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
+-- { id = this device's (thisDevice),
+--   folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
 --   codes = { [path] = { code, size, time } }, places = { [store] = memory } }
 local device
 local function deviceFile()
@@ -101,6 +105,20 @@ end
 --- The next look reads the file again.
 function BookSync.forgetDevice()
     device = nil
+end
+
+--- What a backup says of the device it was made on.
+--- @return table { id = this device's, made once and never in a backup, so no other
+---   device takes it over; name = what KOReader calls it, or nil }
+function BookSync.thisDevice()
+    local state = deviceState()
+    if not state.id then
+        state.id = require("koassistant.core.constants").newId("device_")
+        BookSync.saveDevice()
+    end
+    local ok, Device = pcall(require, "device")
+    local model = ok and type(Device) == "table" and Device.model
+    return { id = state.id, name = type(model) == "string" and (model:gsub("_", " ")) or nil }
 end
 
 -- ── A book on every device ───────────────────────────────────────────────────
@@ -671,6 +689,17 @@ function BookSync.pending(path, memory, marks)
     return out
 end
 
+-- How the join treats a part's records (SyncJoin.join)
+local function waysOf(kind, ctx)
+    return {
+        print = kind.print,
+        row = kind.row,
+        settle = function(...) return kind.settle(ctx, ...) end,
+        same = kind.same and function(...) return kind.same(ctx, ...) end,
+        leave = function(id) return ctx.left[id] or (kind.knows ~= nil and not kind.knows(id)) end,
+    }
+end
+
 --- A place's part as sync_join.exchange takes it.
 --- @param memory table memoryOf's: what is to be remembered is written into it
 --- @param opts table { ui, features }
@@ -682,13 +711,7 @@ function BookSync.store(path, part, memory, opts)
     local known, stamp = memory.parts[part], nil
     return {
         memory = known and known.mark and known or nil,
-        how = {
-            print = kind.print,
-            row = kind.row,
-            settle = function(...) return kind.settle(ctx, ...) end,
-            same = kind.same and function(...) return kind.same(ctx, ...) end,
-            leave = function(id) return ctx.left[id] or (kind.knows ~= nil and not kind.knows(id)) end,
-        },
+        how = waysOf(kind, ctx),
         read = function()
             stamp = stampOf(path, part)
             for _idx, file in ipairs(kind.files(path)) do
@@ -713,6 +736,115 @@ function BookSync.thing(part, id)
     if part == "chats" then return "chat" end
     if part == "results" and id:match("^[xrp]:") then return "result" end
     return nil
+end
+
+-- ── In a backup ──────────────────────────────────────────────────────────────
+
+--- Whether the files of a part can be read.
+function BookSync.readable(path, part)
+    for _idx, file in ipairs(Parts[part].files(path)) do
+        if broken(file) then return false end
+    end
+    return true
+end
+
+--- What a place has of a part, as a sync would send it.
+--- @return table|nil { [id] = record }; nil = one of its files cannot be read
+function BookSync.records(path, part, ui)
+    if not BookSync.readable(path, part) then return nil end
+    return Parts[part].read({ path = path, ui = ui, left = {} })
+end
+
+-- As long as the files under the home folder are looked through, at the most: seconds
+local SEARCH = 60
+
+--- Where a backup's books are on this device: under the path they had, else by the file
+--- itself, among the books this device knows and then among the files under KOReader's home
+--- folder (on a device they were just copied to, none has been opened yet). Of those only
+--- the ones of a wanted size are read.
+--- @param books table { [path there] = { code, size } } (an older backup has neither)
+--- @return table { [path there] = its path here }
+function BookSync.find(books)
+    local found, wanted, sizes = {}, {}, {}
+    for path, book in pairs(books) do
+        if exists(path) then
+            found[path] = path
+        elseif type(book) == "table" and book.code then
+            wanted[book.code] = wanted[book.code] or {}
+            table.insert(wanted[book.code], path)
+        end
+    end
+    local function look(here)
+        local code = BookSync.codeOf(here)
+        for _idx, path in ipairs(code and wanted[code] or {}) do found[path] = here end
+        if code then wanted[code] = nil end
+    end
+    for _idx, here in ipairs(next(wanted) and BookSync.books() or {}) do look(here) end
+    for _code, paths in pairs(wanted) do
+        for _idx, path in ipairs(paths) do sizes[books[path].size or 0] = true end
+    end
+    local home = next(sizes) and (G_reader_settings:readSetting("home_dir") or require("device").home_dir)
+    if home then
+        local files, enough = {}, os.time() + SEARCH
+        require("koassistant.books.library_scanner").scanFolder(home, files, {}, nil, nil,
+            { stop = function() return os.time() > enough end })
+        for _idx, here in ipairs(files) do
+            if sizes[lfs.attributes(here, "size")] then look(here) end
+        end
+    end
+    return found
+end
+
+--- A record a backup holds with its books' paths in it, as `records` gives them.
+--- @param place function(path there) -> its path here, or nil
+function BookSync.fromPaths(record, place)
+    return rewrite(record, setmetatable({}, { __index = function(_t, path)
+        local here = path:sub(1, #TOKEN) ~= TOKEN and place(path)
+        return here and to_tokens[here] or nil
+    end }))
+end
+
+-- The files that bringing a part here may write
+local function filesOf(path, part)
+    local files = Parts[part].files(path)
+    if STORE_CODES[path] then return files end
+    local BookStore = require("koassistant.storage.book_store")
+    if part == "chats" then
+        files[#files + 1] = BookStore.pathFor(path, require("koassistant.chat.chat_pictures").FILE)
+    elseif part == "results" then
+        files[#files + 1] = require("koassistant.artifacts.action_cache").getXrayCheckpointsPath(path)
+        files[#files + 1] = BookStore.pathFor(path, BookStore.SETTINGS_FILE)
+    end
+    return files
+end
+
+--- Bring a part a backup holds here.
+--- @param records table as `records` gave them, on this device or on another one
+--- @param opts table merge = as in a sync: what only this device has stays, and where
+---   both have a thing nothing of it is lost; else the place has what the backup
+---   has, and an X-Ray that goes is kept among the earlier versions. ui, features,
+---   before(files) = called before those files are written, when there is something new
+--- @return boolean whether it was saved
+function BookSync.restore(path, part, records, opts)
+    local kind = Parts[part]
+    local ctx = { path = path, ui = opts.ui, features = opts.features, replaces_own = not opts.merge,
+        left = kind.inUse and kind.inUse(path) or {} }
+    local mine, how, changes = kind.read(ctx), waysOf(kind, ctx), {}
+    if opts.merge then
+        changes = SyncJoin.join(mine, records, nil, how).apply
+    else
+        for id in pairs(mine) do
+            if records[id] == nil and not how.leave(id) then changes[id] = false end
+        end
+        for id, record in pairs(records) do
+            if not how.leave(id) and not (mine[id] and how.print(id, mine[id]) == how.print(id, record)) then
+                changes[id] = record
+            end
+        end
+    end
+    if next(changes) == nil then return true end
+    if opts.before then opts.before(filesOf(path, part)) end
+    return kind.apply(ctx, changes) == true
 end
 
 BookSync._parts = Parts  -- (the tests: what each kind does with a record changed on both sides)

@@ -22,7 +22,7 @@ A row's type: **toggle** (on or off), **choice** (a list of values), **number**,
 - [Notebook Settings](#notebook-settings)
 - [Privacy & Data](#privacy--data)
 - [Menus & Buttons](#menus--buttons)
-- [Backup & Reset](#backup--reset)
+- [Backup, Sync & Reset](#backup-sync--reset)
 - [Advanced](#advanced)
 
 ## Top rows
@@ -403,23 +403,23 @@ Explained on [Actions and Menus](Actions-and-Menus).
 | Button Rows: One / Two | choice | How many rows of buttons the chat window, a saved result's window and the translate window have. One: the row you picked, and every other button under More…, which leaves the answer the room of the second row. Two: your ticked buttons run over two rows; until you arrange them yourself, the two rows hold most of what they held before, with More… for the rest. A generated image and the Minimal Popup always have one row. Also at the foot of those three windows' lists above. | One row, the rest under More… | One row, the rest under More… / Two rows | [Actions and Menus](Actions-and-Menus) |
 | Button Icons | toggle | Icons in place of words on the buttons of the chat window, a saved result, a translation, a generated image and KOReader's dictionary in the Minimal Popup. The buttons are equally wide then, whatever your language; Reply, → Chat, MD ON and your AI action keep their words. Hold an icon to see its name, or the choices behind it; More… in a window and the lists above show each icon beside its name. Turn this off for words on every button. The window an answer arrives in always has words. The icons are KOReader's own: there is nothing to install. Also at the foot of the lists above. | On |  | [Actions and Menus](Actions-and-Menus) |
 
-## Backup & Reset
+## Backup, Sync & Reset
 
 Explained on [Backups and Updates](Backups-and-Updates).
 
 | Row | Type | Does | Default | Choices | Page |
 |---|---|---|---|---|---|
-| Create Backup | action | Create a backup of your settings, API keys, and custom content. |  |  | [Backups and Updates](Backups-and-Updates) |
-| Restore from Backup | action | Restore settings from a previous backup. |  |  | [Backups and Updates](Backups-and-Updates) |
-| View Backups | action | View and manage existing backups. |  |  | [Backups and Updates](Backups-and-Updates) |
+| Create Backup | action | Saves KOAssistant's data to one file: settings, actions, domains and behaviors, groups and book settings, chats, X-Rays and saved results, notebooks and, if selected, API keys. |  |  | [Backups and Updates](Backups-and-Updates) |
+| Restore from Backup | action | Shows the backups on this device. Tap one to select what to restore. Merge adds it to the existing data, Replace sets it back to the state in the backup. A restore point is created first, so that a restore can be undone. |  |  | [Backups and Updates](Backups-and-Updates) |
+| View Backups | action | Shows the backups on this device with their date and size. Tap one to view, restore or delete it. |  |  | [Backups and Updates](Backups-and-Updates) |
 | **Backups are stored in: koassistant_backups/** | | | | | |
 | Sync Between Devices | submenu |  |  |  | [Sync Between Devices](Sync-Between-Devices) |
-| Sync Between Devices → Cloud Folder: … | action | The folder in your cloud that your devices share: pick the same one on each of them. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP). Chats, X-Rays, saved results and pinned answers are synced. Settings, API keys, notebooks, highlights and pictures stay on each device. |  |  | [Sync Between Devices](Sync-Between-Devices) |
+| Sync Between Devices → Cloud Folder: … | action | The folder in your cloud that your devices share: pick the same one on each of them. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP). Chats, X-Rays, saved results and pinned answers are synced. Settings, API keys, actions, groups and notebooks are not: a backup brings them to another device. Highlights and pictures stay on each device. |  |  | [Sync Between Devices](Sync-Between-Devices) |
 | Sync Between Devices → Sync Now | action | Brings the chats and saved results of all your books together with what your other devices put into the cloud folder. A chat that went on in two places is kept as two chats. |  |  | [Sync Between Devices](Sync-Between-Devices) |
 | Sync Between Devices → Sync When a Book Opens or Closes | toggle | Syncs a book's chats and saved results when you open it and when you close it. Only while there is a connection, and only once a cloud folder is picked. KOReader stands still for a moment while it talks to the cloud. | Off |  | [Sync Between Devices](Sync-Between-Devices) |
 | Validate Data Indexes | action | Checks chat history, artifact, notebook, and pinned indexes for stale entries (books that were moved or deleted outside KOReader) and fixes count mismatches. This runs automatically for individual entries when browsing, but you can run a full validation here if needed. |  |  | [Backups and Updates](Backups-and-Updates) |
 | Rebuild Data Indexes | action | Finds books whose KOAssistant data (artifacts, chats, notebooks, pinned) exists on disk but doesn't show in this device's browsers, e.g. after syncing sidecar files from another device, restoring a backup, or migrating devices. Checks your reading history, KOReader's sidecar locations, and the scan folders configured below, then removes stale entries. Books on unmounted storage get pruned; run again with the storage mounted to re-add them. May take a while on large libraries. |  |  | [Backups and Updates](Backups-and-Updates) |
-| Index Scan Folders: … | submenu | Folders to scan during index rebuild: point this at your synced book folders. Only these folders are ever scanned: by a rebuild, and by a backup or restore point gathering per-book settings. Folders that don't exist on this device are skipped. Note: a settings reset clears this list. |  |  | [Backups and Updates](Backups-and-Updates) |
+| Index Scan Folders: … | submenu | Folders to scan during index rebuild: point this at your synced book folders. A rebuild, and a backup gathering the data of your books, scan only these folders. Folders that don't exist on this device are skipped. Note: a settings reset clears this list. |  |  | [Backups and Updates](Backups-and-Updates) |
 | Auto-Rebuild on Startup | toggle | Also run the index rebuild automatically after KOReader starts: at most once per day, only when scan folders are configured, quietly in the background. | Off |  | [Backups and Updates](Backups-and-Updates) |
 | Reset Settings... | submenu |  |  |  | [Backups and Updates](Backups-and-Updates) |
 | Reset Settings... → Quick: Settings only | action | Resets ALL settings in this menu to defaults: • Provider, model, temperature • Streaming, display, export settings • Dictionary & translation settings • Reasoning & debug settings Keeps: API keys, your languages and selections (behavior, domain, trusted providers, X-Ray defaults, favorite models, toolbar buttons, export folder), what is on the panels, all actions, custom behaviors/domains, custom providers/models, gesture registrations, chat history. |  |  | [Backups and Updates](Backups-and-Updates) |

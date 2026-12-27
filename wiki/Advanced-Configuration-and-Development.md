@@ -107,7 +107,7 @@ lua tests/inspect.lua --compare openai gemini
 lua tests/inspect.lua --export anthropic     # the same thing as JSON
 ```
 
-The inspector reads your actual settings file (`koassistant_settings.lua`), so run KOReader once on the same computer first, or restore a backup from your device there ([Backups and Updates](Backups-and-Updates#moving-settings-to-another-device)), to work with your real languages, behavior and temperature.
+The inspector reads your actual settings file (`koassistant_settings.lua`), so run KOReader once on the same computer first, or restore a backup from your device there ([Backups and Updates](Backups-and-Updates#moving-to-another-device)), to work with your real languages, behavior and temperature.
 
 ## For developers
 

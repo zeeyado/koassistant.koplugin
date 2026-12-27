@@ -503,11 +503,7 @@ ActionService.usableId = usableId
 
 --- An id for a new app-made action. `taken` = a set of ids in use.
 function ActionService.mintId(taken)
-    local id
-    repeat
-        id = "ui_" .. os.time() .. "_" .. math.random(100000, 999999)
-    until not (taken and taken[id])
-    return id
+    return Constants.newId("ui_", taken)
 end
 
 --- Gives every record of the stored list an id of its own, in the record,

@@ -12,7 +12,7 @@ Your chats, X-Rays and other saved results on each of your e-readers, phones and
 
 Do this once on each device, with the same folder each time.
 
-1. **Settings → Backup & Reset → Sync Between Devices → Cloud Folder** opens KOReader's list of cloud accounts. Add yours with the **+** at the top left if it is not there yet.
+1. **Settings → Backup, Sync & Reset → Sync Between Devices → Cloud Folder** opens KOReader's list of cloud accounts. Add yours with the **+** at the top left if it is not there yet.
 2. Tap the account, then long-press the folder you want and tap **Choose**. An empty folder made for this is best.
 3. A question says what goes there and who can read it. **Sync Now** starts the first sync. Tap the message to stop it: what was done by then stays, and the rest follows the next time.
 
@@ -34,7 +34,7 @@ A book you have never opened on this device gets its chats and results at the fi
 
 | On every device | Stays on its device |
 |---|---|
-| Chats of your books, general and library chats, with their titles, tags and stars | Settings, those of a single book, a folder or a group too; API keys; your own actions, behaviors and domains |
+| Chats of your books, general and library chats, with their titles, tags and stars | Settings, those of a single book, a folder or a group too; API keys; your own actions, behaviors and domains (a [backup](#backup-restore-and-reset-beside-a-sync) brings all of these over) |
 | X-Rays, with the versions built ahead, and the names you corrected in them | Earlier versions of an X-Ray; an imported story guide |
 | Summaries, recaps, analyses, quizzes, sections, AI Wiki entries and the other saved results | Groups |
 | Pinned answers | Notebooks, generated images, and the pictures in the chats of an EPUB |
@@ -66,11 +66,11 @@ This is made for one reader with several devices. Everybody who uses the folder 
 
 ## Backup, restore and reset beside a sync
 
-A sync keeps your chats and results the same everywhere. A [backup](Backups-and-Updates#backup-and-restore) carries settings and API keys, once, when you want it.
+A sync keeps your chats and results the same everywhere, again and again. A [backup](Backups-and-Updates#backup-and-restore) carries whatever you select, the settings, groups, notebooks and API keys too, once, when you want it. They get along: what a backup brought and what the cloud folder has are recognized as the same, so nothing arrives twice.
 
-- **A new device, set up like the first one.** Make a backup with settings and API keys, copy the `.koa` file into `koassistant_backups/` on the new device and restore it there ([Moving settings to another device](Backups-and-Updates#moving-settings-to-another-device)). Leave Chat History out. Then pick the cloud folder there: the sync brings the chats, and the X-Rays, which no backup holds. Groups and the settings of single books and of folders fit the new device only if the books lie in the same folders there.
-- **Only the API keys.** In **Create Backup**, set everything but **API Keys** to Exclude, and restore that file on the other device. Its settings stay as they are. Delete the file afterwards: it holds the keys in plain text.
-- **The same settings again, later.** Another backup with Core Settings alone does it. Nothing keeps settings in step by itself.
+- **A new device, set up like the first one.** Create a backup with **API Keys** selected as well, copy the `.koa` file into `koassistant_backups/` on the new device and restore it there ([Moving to another device](Backups-and-Updates#moving-to-another-device)). Then pick the cloud folder there. The books may lie in other folders on the new device.
+- **Only the API keys.** Select nothing but **API Keys** in **Create Backup**, and restore that file on the other device. Its settings stay as they are. Delete the file afterwards: it holds the keys in plain text.
+- **The same settings again, later.** Another backup with only **Settings** and **Actions** selected does it. Nothing keeps settings in step by itself.
 
 What each step means for the other devices:
 

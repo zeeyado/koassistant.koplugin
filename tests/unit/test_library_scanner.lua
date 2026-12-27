@@ -742,6 +742,18 @@ TestRunner:test("scanFolder: this folder alone, and whether it could be read (B1
     mock_lfs.dir = real_dir
 end)
 
+TestRunner:test("scanFolder: a walk that is told to stop ends at the next folder", function()
+    resetMocks()
+    setFilesystem({ ["/test/books"] = { "Vol 1.epub", "extras", "Vol 2.epub" }, ["/test/books/extras"] = { "Tales.epub" } })
+    local found, asked = {}, 0
+    LibraryScanner.scanFolder("/test/books", found, {}, nil, nil, { stop = function()
+        asked = asked + 1
+        return asked > 1
+    end })
+    TestRunner:assertEqual(table.concat(found, " "), "/test/books/Vol 1.epub /test/books/Vol 2.epub")
+    TestRunner:assertEqual(asked, 2)
+end)
+
 TestRunner:test("stats counts are accurate", function()
     resetMocks()
     setFilesystem({

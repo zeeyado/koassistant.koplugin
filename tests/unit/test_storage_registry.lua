@@ -448,23 +448,22 @@ end)
 --------------------------------------------------------------------------------
 TestRunner:suite("Backup entry accessors (drive createBackup/restoreBackup)")
 
-TestRunner:test("backupPluginFiles covers the config files, with credential flag on api keys", function()
-    local by_ref = {}
-    for _, f in ipairs(Registry.backupPluginFiles()) do by_ref[f.ref] = f end
-    TestRunner:assertTrue(by_ref["apikeys.lua"] and by_ref["apikeys.lua"].credential == true,
-        "apikeys.lua must be a credential-gated backup file")
-    TestRunner:assertTrue(by_ref["configuration.lua"] and by_ref["configuration.lua"].credential ~= true,
-        "configuration.lua must be a non-credential backup file")
-    TestRunner:assertTrue(by_ref["custom_actions.lua"] ~= nil, "custom_actions.lua must be backed up")
+TestRunner:test("backupPluginFiles covers the config files, each with the row it is picked by", function()
+    local kinds = {}
+    for _, f in ipairs(Registry.backupPluginFiles()) do kinds[f.ref] = f.kind end
+    TestRunner:assertEqual(kinds["apikeys.lua"], "api_keys", "the keys file goes with the keys alone")
+    TestRunner:assertEqual(kinds["configuration.lua"], "settings")
+    TestRunner:assertEqual(kinds["custom_models.lua"], "settings")
+    TestRunner:assertEqual(kinds["custom_actions.lua"], "actions")
 end)
 
 TestRunner:test("backupSettingsFiles = the settings-dir stores copied as-is (pinned x2, groups, folder settings), never the settings file or chat stores", function()
     local refs = {}
-    for _, ref in ipairs(Registry.backupSettingsFiles()) do refs[ref] = true end
-    TestRunner:assertTrue(refs["koassistant_pinned_general.lua"], "pinned general")
-    TestRunner:assertTrue(refs["koassistant_pinned_library.lua"], "pinned library")
-    TestRunner:assertTrue(refs["koassistant_book_groups.lua"], "groups (missing from every backup before the 2026-09-03 sweep)")
-    TestRunner:assertTrue(refs["koassistant_folder_settings.lua"], "folder settings (B108)")
+    for _, f in ipairs(Registry.backupSettingsFiles()) do refs[f.ref] = f.kind .. " " .. f.holds end
+    TestRunner:assertEqual(refs["koassistant_pinned_general.lua"], "results pins", "pinned general")
+    TestRunner:assertEqual(refs["koassistant_pinned_library.lua"], "results pins", "pinned library")
+    TestRunner:assertEqual(refs["koassistant_book_groups.lua"], "books groups", "groups")
+    TestRunner:assertEqual(refs["koassistant_folder_settings.lua"], "books folders", "folder settings (B108)")
     TestRunner:assertTrue(not refs["koassistant_settings.lua"], "settings file has its own path")
     TestRunner:assertTrue(not refs["koassistant_general_chats.lua"], "chat stores ride the chats JSON")
     TestRunner:assertTrue(not refs["koassistant_library_chats.lua"], "chat stores ride the chats JSON")

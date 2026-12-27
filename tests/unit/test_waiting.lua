@@ -176,6 +176,28 @@ TestRunner:test("a centred message moves from its show to its close, and its clo
     TestRunner:assertEqual(#queue, 0, "and stops the dots")
 end)
 
+TestRunner:test("a run that holds the app's loop moves its message itself, once a second", function()
+    queue, dirty = {}, {}
+    local clock, painted, UI = os.time, 0, package.loaded["ui/uimanager"]
+    local now, was_paint = 100, UI.forceRePaint
+    os.time = function() return now end  -- luacheck: ignore 122
+    UI.forceRePaint = function() painted = painted + 1 end
+    local ok, err = pcall(function()
+        local msg = Waiting.message{ text = "Restoring…", dismissable = false }
+        msg:onShow()
+        msg.move()
+        TestRunner:assertEqual(#dirty + painted, 0, "not twice in one second")
+        now = 103
+        msg.move()
+        msg.move()
+        TestRunner:assertEqual(msg.text_box.text, "Restoring…\nElapsed: 3 s  ..")
+        TestRunner:assertEqual(#dirty .. " " .. painted, "1 1", "drawn at once: nothing else draws while the loop stands")
+        msg:onCloseWidget()
+    end)
+    os.time, UI.forceRePaint = clock, was_paint  -- luacheck: ignore 122
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a corner notice keeps its widest width, so shorter dots leave nothing behind", function()
     queue, dirty = {}, {}
     local trap = Waiting.message{ text = "Explaining", corner = true }
@@ -240,6 +262,7 @@ TestRunner:test("a message whose text widget cannot be found still shows, standi
     package.loaded["ui/widget/infomessage"] = InfoMessageStub
     TestRunner:assertTrue(msg ~= nil, "the widget comes back")
     msg:onShow()
+    msg.move()
     TestRunner:assertEqual(#queue, 0, "nothing ticks")
 end)
 

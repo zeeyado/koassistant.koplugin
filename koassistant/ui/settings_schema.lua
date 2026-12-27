@@ -3538,18 +3538,18 @@ local SettingsSchema = {
             keep_menu_open = true,
             help_text = _("Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows what it is set to."),
         },
-        -- Backup & Reset submenu
+        -- Backup, Sync & Reset submenu
         {
             id = "backup_and_reset",
             type = "submenu",
-            text = _("Backup & Reset"),
+            text = _("Backup, Sync & Reset"),
             emoji = "💾",
             items = {
                 {
                     id = "create_backup",
                     type = "action",
                     text = _("Create Backup"),
-                    info_text = _("Create a backup of your settings, API keys, and custom content."),
+                    help_text = _("Saves KOAssistant's data to one file: settings, actions, domains and behaviors, groups and book settings, chats, X-Rays and saved results, notebooks and, if selected, API keys."),
                     callback = "showCreateBackupDialog",
                     keep_menu_open = true,
                 },
@@ -3557,7 +3557,7 @@ local SettingsSchema = {
                     id = "restore_backup",
                     type = "action",
                     text = _("Restore from Backup"),
-                    info_text = _("Restore settings from a previous backup."),
+                    help_text = _("Shows the backups on this device. Tap one to select what to restore. Merge adds it to the existing data, Replace sets it back to the state in the backup. A restore point is created first, so that a restore can be undone."),
                     callback = "showRestoreBackupDialog",
                     keep_menu_open = true,
                 },
@@ -3565,7 +3565,7 @@ local SettingsSchema = {
                     id = "manage_backups",
                     type = "action",
                     text = _("View Backups"),
-                    info_text = _("View and manage existing backups."),
+                    help_text = _("Shows the backups on this device with their date and size. Tap one to view, restore or delete it."),
                     callback = "showBackupListDialog",
                     keep_menu_open = true,
                 },
@@ -3586,7 +3586,7 @@ local SettingsSchema = {
                             id = "cloud_folder",
                             type = "action",
                             text_func = function() return require("koassistant.storage.cloud_sync").label() end,
-                            help_text = _("The folder in your cloud that your devices share: pick the same one on each of them. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP).\n\nChats, X-Rays, saved results and pinned answers are synced. Settings, API keys, notebooks, highlights and pictures stay on each device."),
+                            help_text = _("The folder in your cloud that your devices share: pick the same one on each of them. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP).\n\nChats, X-Rays, saved results and pinned answers are synced. Settings, API keys, actions, groups and notebooks are not: a backup brings them to another device. Highlights and pictures stay on each device."),
                             callback = "showCloudFolder",
                             keep_menu_open = true,
                         },
@@ -3637,7 +3637,7 @@ local SettingsSchema = {
                             return T(_("Index Scan Folders: %1"), #folders)
                         end
                     end,
-                    help_text = _("Folders to scan during index rebuild: point this at your synced book folders. Only these folders are ever scanned: by a rebuild, and by a backup or restore point gathering per-book settings. Folders that don't exist on this device are skipped.\n\nNote: a settings reset clears this list."),
+                    help_text = _("Folders to scan during index rebuild: point this at your synced book folders. A rebuild, and a backup gathering the data of your books, scan only these folders. Folders that don't exist on this device are skipped.\n\nNote: a settings reset clears this list."),
                     callback = "getIndexScanFoldersMenuItems",
                 },
                 {

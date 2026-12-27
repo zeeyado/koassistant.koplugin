@@ -156,7 +156,7 @@ Chats sit in three places: **book chats** next to the book, in the `.sdr` folder
 
 **Storage modes.** All three of KOReader's metadata storage modes work: "Book folder" (`.sdr` folders beside the books, the default), "KOReader settings folder" (centralized), and "Hash-based". Every per-book file (chats, Book Settings, saved results, notebook, pins, X-Ray search terms) follows the mode, and switching modes moves the files on first access.
 
-**Indexes.** Small indexes map book paths to their chats, notebooks, artifacts, pins and images; a library that got out of step (files copied outside KOReader) heals when you open an affected book, and the Backup & Reset tools validate or rebuild the indexes for a whole folder ([Backups and Updates](Backups-and-Updates#data-indexes)).
+**Indexes.** Small indexes map book paths to their chats, notebooks, artifacts, pins and images; a library that got out of step (files copied outside KOReader) heals when you open an affected book, and the Backup, Sync & Reset tools validate or rebuild the indexes for a whole folder ([Backups and Updates](Backups-and-Updates#data-indexes)).
 
 **Older installs.** Chats and per-book settings kept in KOReader's `metadata.lua` by old versions are moved into the plugin's own files on first launch (the plugin no longer writes to `metadata.lua`); very old installs with chats in hash folders are offered an import (**Migrate Now** or **Later**), with the old files backed up to `koassistant_chats.backup/`.
 

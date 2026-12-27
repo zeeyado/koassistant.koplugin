@@ -1,6 +1,6 @@
 # Backups and Updates
 
-How KOAssistant updates itself and how to update it by hand, what the update checker does, and the backup, restore, index-repair and reset tools under **Settings → Backup & Reset**. Keeping chats and saved results the same on several devices has a page of its own: [Sync Between Devices](Sync-Between-Devices). The lists of what gets backed up, restored, preserved by an update and kept by a settings reset all come from one place in the plugin, its storage registry, so the flows cannot drift apart.
+How KOAssistant updates itself and how to update it by hand, what the update checker does, and the backup, restore, index-repair and reset tools under **Settings → Backup, Sync & Reset**. Keeping chats and saved results the same on several devices has a page of its own: [Sync Between Devices](Sync-Between-Devices). The lists of what gets backed up, restored, preserved by an update and kept by a settings reset all come from one place in the plugin, its storage registry, so the flows cannot drift apart.
 
 ## Updating the plugin
 
@@ -75,26 +75,26 @@ To turn the automatic check off: **Settings → Auto-check for updates on startu
 
 ## Where KOAssistant keeps your data
 
-Everything is on your device, in three places. KOReader's data folder is `.adds/koreader/` on a Kobo (a hidden folder when the device is plugged into a Mac or a Linux computer) and `koreader/` at the top of the storage on Android and Kindle; its settings folder is `settings/` inside it. A book's `.sdr` folder sits beside the book, or in KOReader's `docsettings` or `hashdocsettings` folder, by KOReader's Book metadata location setting.
+Everything is on your device, in three places. The table also says what goes into a [backup](#backup-and-restore) and what [Sync Between Devices](Sync-Between-Devices) keeps the same on all of them. KOReader's data folder is `.adds/koreader/` on a Kobo (a hidden folder when the device is plugged into a Mac or a Linux computer) and `koreader/` at the top of the storage on Android and Kindle; its settings folder is `settings/` inside it. A book's `.sdr` folder sits beside the book, or in KOReader's `docsettings` or `hashdocsettings` folder, by KOReader's Book metadata location setting.
 
-| What | Where | In a backup |
-|---|---|---|
-| Settings, and API keys entered in Settings | settings folder: `koassistant_settings.lua` | yes (API keys only when included) |
-| General and library chats | settings folder: `koassistant_general_chats.lua`, `koassistant_library_chats.lua` | with Chat History |
-| General and library pinned items, book groups | settings folder: `koassistant_pinned_general.lua`, `koassistant_pinned_library.lua`, `koassistant_book_groups.lua` | yes |
-| The settings you made for folders ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)) | settings folder: `koassistant_folder_settings.lua` | yes |
-| A book's chats | the book's `.sdr` folder: `koassistant_chats.lua` | with Chat History |
-| Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | no |
-| A book's settings (its Book Settings picks, its privacy values) | `.sdr`: `koassistant_book_settings.lua` | yes |
-| A book's saved results (X-Rays, summaries and the rest), its X-Ray checkpoints and versions, the names you gave X-Ray entries | `.sdr`: `koassistant_cache.lua`, `koassistant_xray_checkpoints.lua`, `koassistant_xray_ladder.lua`, `koassistant_user_aliases.lua` | no |
-| A book's pinned items | `.sdr`: `koassistant_pinned.lua` | no |
-| A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | no |
-| The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` (built again from the book when missing) | no |
-| The cloud folder this device syncs with, and what its last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own |
-| Exported chats and results | data folder: `koassistant_exports/`, or a folder you pick | no |
-| Generated images | data folder: `koassistant_images/` | no |
-| Backups | data folder: `koassistant_backups/` | |
-| Your own files: `apikeys.lua`, `configuration.lua`, `custom_actions.lua`, `custom_models.lua`, `behaviors/`, `domains/` | the plugin folder | yes (`apikeys.lua` only when API keys are included) |
+| What | Where | In a backup | Synced |
+|---|---|---|---|
+| Settings and menus, the actions, domains and behaviors made in the app, API keys entered in Settings | settings folder: `koassistant_settings.lua` | yes, under **Settings**, **Actions**, **Domains & Behaviors** and **API Keys** | no |
+| General and library chats | settings folder: `koassistant_general_chats.lua`, `koassistant_library_chats.lua` | yes, under **Chats** | yes |
+| General and library pinned answers | settings folder: `koassistant_pinned_general.lua`, `koassistant_pinned_library.lua` | yes, under **X-Rays & Saved Results** | yes |
+| Groups, and the settings you made for folders ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)) | settings folder: `koassistant_book_groups.lua`, `koassistant_folder_settings.lua` | yes, under **Groups & Book Settings** | no |
+| A book's settings (its Book Settings picks, its privacy values) | the book's `.sdr` folder: `koassistant_book_settings.lua` | yes, under **Groups & Book Settings** | no |
+| A book's chats | `.sdr`: `koassistant_chats.lua` | yes, under **Chats** | yes |
+| Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | no | no |
+| A book's saved results (X-Rays, summaries and the rest), its X-Ray checkpoints built ahead, the names you gave X-Ray entries, its pinned answers | `.sdr`: `koassistant_cache.lua`, `koassistant_xray_ladder.lua`, `koassistant_user_aliases.lua`, `koassistant_pinned.lua` | yes, under **X-Rays & Saved Results** | yes |
+| Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | no | no |
+| A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | no |
+| The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` | no, it is built again from the book | no |
+| The cloud folder this device syncs with, and what its last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
+| Exported chats and results | data folder: `koassistant_exports/`, or a folder you pick | no | no |
+| Generated images | data folder: `koassistant_images/` | no | no |
+| Backups | data folder: `koassistant_backups/` | no | no |
+| Your own files: `apikeys.lua`, `configuration.lua`, `custom_actions.lua`, `custom_models.lua`, `behaviors/`, `domains/` | the plugin folder | yes, with the row they belong to ([below](#what-a-backup-holds)) | no |
 
 **Moving a book.** When KOReader moves, renames or copies a book, or a folder of books, the files in its `.sdr` folder go with it and every browser follows. A move made outside KOReader (over USB, by a sync tool) carries them only if the tool moves the `.sdr` folder too; **Rebuild Data Indexes** below finds them again.
 
@@ -102,86 +102,105 @@ Everything is on your device, in three places. KOReader's data folder is `.adds/
 
 ## Backup and restore
 
-### What can be backed up
+A backup is one file with KOAssistant's data and settings, as they were at one moment. Create one before a big change, as a safety copy, or to set up another device like this one. It stays on your device until you copy it somewhere else.
 
-Backups are selective:
+### What a backup holds
 
-| Category | What is included | Default |
-|---|---|---|
-| **Core Settings** | provider and model, behaviors, domains, temperature, languages, every toggle, custom providers, custom models, action menu customizations, general and library pinned artifacts, book groups, folder settings, and the per-book settings of every book KOAssistant can find (the same search as Rebuild Data Indexes) | included |
-| **API Keys** | your API keys, `apikeys.lua` among them if you have one, and an OpenAI Subscription sign-in, in plain text | excluded by default |
-| **Config Files** | `configuration.lua`, `custom_actions.lua`, `custom_models.lua`, if they exist | included if the files exist |
-| **Domains & Behaviors** | your custom domains and behaviors (`.md` and `.txt` files; hidden files such as a macOS `._name.md` companion are left out) | included |
-| **Chat History** | all saved conversations (book, general and library chats) | excluded, can be large |
+**Create Backup** has eight rows, and the window of a backup shows the ones it holds. You select them one by one, when you create a backup and again when you restore it, so one file can serve for a whole device and for a single thing.
 
-API keys are stored in plain text in a backup: include them only when you control who can read the backup files. A backup does not hold notebooks, artifacts (X-Rays and the rest), per-book pinned items, the pictures in a book's chats, generated images or exports.
+| Row | What it holds |
+|---|---|
+| **Settings** | the settings in the menus: provider and model, languages, windows and their buttons, privacy, and added providers and models; the files `configuration.lua` and `custom_models.lua`, if they exist |
+| **Actions** | custom actions, changes to built-in actions, the action menus and the panels; the file `custom_actions.lua`, if it exists |
+| **Domains & Behaviors** | custom domains and behaviors, created in the app or as files (hidden files, such as a macOS `._name.md`, are left out) |
+| **Groups & Book Settings** | your groups, and the settings of single books, groups and folders |
+| **Chats** | all saved chats, with or without a book |
+| **X-Rays & Saved Results** | for each book: the X-Ray with the checkpoints built ahead, other saved results, pinned answers and corrected names; the general and library pinned answers too |
+| **Notebooks** | all KOAssistant notebooks, including those of deleted books |
+| **API Keys** | API keys, the file `apikeys.lua`, if it exists, and the sign-in of an OpenAI subscription, all as plain text |
+
+**Not in a backup:** the pictures in a book's chats, earlier versions of an X-Ray, an imported story guide, generated images and exports. KOReader's own highlights, notes and reading positions are not KOAssistant's and stay where KOReader keeps them. The table [above](#where-koassistant-keeps-your-data) says it file by file.
 
 ### Creating a backup
 
-1. **Settings → Backup & Reset → Create Backup**.
-2. Choose what to include: a tap on a row switches it between Include and Exclude. A single category is enough, the API keys alone for example.
-3. Tap Create Backup. The backup lands in `koassistant_backups/` in KOReader's data folder, named `koassistant_backup_<date>_<time>.koa`.
+1. **Settings → Backup, Sync & Reset → Create Backup**.
+2. Select what to include. A long press on a row says what it holds. Everything is selected at first, except the API keys.
+3. Tap **Create Backup**. The backup is saved in `koassistant_backups/` in KOReader's data folder, as `koassistant_backup_<date>_<time>.koa`.
 
-A backup is a `.koa` file (KOAssistant Archive), a tar.gz holding your settings, content and a `manifest.json` that records what is included, the plugin version and item counts. Good moments: before a major update, before a big change of settings, to move settings to another device, as a periodic snapshot.
+With many books it takes a moment; a tap on the message cancels it, and then no file is left behind. If some data of a book cannot be read, the last message names that book, so that you know what is missing.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup_options.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup_options.png" width="360" alt="What to include in a backup, at its defaults"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+Anyone with access to a file with API keys can use them. Select that row only for a file you keep to yourself, and delete the file when you no longer need it.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-create.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-create.png" width="360" alt="Create Backup: eight rows with a checkbox each, everything selected except the API keys"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 ### Restoring
 
-1. **Settings → Backup & Reset → Restore from Backup**.
-2. Pick a backup from the list, newest first.
-3. Preview what it contains.
-4. Choose what to restore (categories can be left out).
-5. Choose the mode: **Replace** (default, safest: your current settings are replaced outright) or **Merge** (advanced, below).
-6. Tap Restore Now and confirm, then restart KOReader (the last dialog offers Restart Now) for everything to take effect.
+1. **Settings → Backup, Sync & Reset → Restore from Backup** (or **View Backups**, which opens the same list). The newest is at the top. Tap one.
+2. Its window shows its size, the device and the version it was created with, and a row for everything in it. All rows are selected at first; tap the ones you do not want to restore.
+3. Pick **Replace** or **Merge**:
+   - **Replace** sets the selected items back to the state in the backup; what was added later is removed. Books without data in the backup are not changed. This is the way back to an earlier state, and the one selected at first for a backup created on this device.
+   - **Merge** adds the selected items to the existing ones, and nothing is removed. If a setting exists in both, the value from the backup is used. This is the way to bring one device's data to another, and the one selected at first for a backup created on another device.
+4. Tap **Restore**. At the end, restart KOReader (the last window offers it) for all changes to take effect.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/restore_options.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/restore_options.png" width="360" alt="What to restore, and the mode: Replace existing"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png" width="300" alt="The list of backups: two backups and a restore point, with their dates and sizes"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png" width="300" alt="The window of a backup: where it was created, Replace or Merge, and a checkbox for everything in it"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
-A restore point, a full backup with your API keys and chats, is created before every restore; a restore that fails midway rolls back to it on its own, and you can restore it yourself to undo a restore. It holds your API keys even when you left them out of your own backups, because an undo has to bring back everything, and like any backup with keys it keeps them in plain text; the confirmation before a restore says it is a full copy. A backup made before KOAssistant moved chats into the books' own sidecar files is imported into the current storage during the restore, so its chats appear in Chat History without an extra step.
+**A restore can be undone.** Before anything is changed, a restore point is created: a copy of the items the restore is about to change, API keys only when you restore keys. Restore points are in the same list, marked as such, and are deleted after a week. Restore one with **Replace**, and everything is as it was before. A restore that fails returns everything to its previous state by itself and says so.
 
-### Restore modes
+**Not while something is running.** A restore does not start during a sync, while there are unfinished or unopened [background tasks](Chat-Windows#background-tasks), or while an X-Ray is being updated in the background; a message says which it is.
 
-**Replace** replaces the current settings with the backup, after the restore point: what you backed up is exactly what you get. Restoring settings this way without API keys keeps the keys you have (entered in Settings, in `apikeys.lua`, or the OpenAI Subscription sign-in).
+**Your own files.** Where a backup has no `configuration.lua`, `custom_models.lua`, `custom_actions.lua` or `apikeys.lua`, the one on the device stays, even with **Replace**, and the last window says so.
 
-**Merge** combines the backup with what is on the device. Plain settings take the backup's values. The things you made that are kept one by one are joined: custom domains, behaviors and providers created in the app, book groups, folders with settings, general and library pinned answers and chats made after the backup stay, and one that both hold takes the backup's version. Custom actions and the custom model list are taken from the backup wholesale, so an action you made after the backup is removed. API keys merge by provider with the backup winning; domain and behavior files merge by filename.
+**What Merge does with each thing:**
 
-In both modes a restore never hands out an old id again: a custom domain, behavior or book group you create after a restore gets a new id, even when the backup is older than the last one you had made (a book set to a domain or following a group that the restore removed must not silently take a new one).
+- **Settings**: if both have a value, the one from the backup is used. Lists you add to (favorite models, custom providers and models) are joined.
+- **Actions, menus, domains, behaviors, groups**: yours and the backup's are both there. One that both have, by its name or its words, takes the backup's version. A book that uses one of them goes on using the right one.
+- **Chats**: joined one by one. A chat that went on in both places becomes two chats, each whole.
+- **X-Rays and saved results**: where the two differ, the one that reaches further into the book stays in its place and the other is kept beside it, the same way as [in a sync](Sync-Between-Devices#work-on-two-devices-before-they-synced).
+- **Notebooks**: a notebook that is different on both sides becomes one with both texts in it.
+- **API keys**: the keys of both are kept. If a provider has several, the one selected in the backup is used.
+
+**Books are found by the file itself**, not by where it lies: a backup finds its books in any folder and under any name, also ones you have not opened yet on this device. It looks in KOReader's home folder and the folders below it, for a minute at most. The last window names the books it did not find. Copy such a book to the device, open it once, then restore again with **Merge**. Only what belongs to a folder goes by the folder: the settings of a folder this device does not have are left out, and a group that follows such a folder arrives with its books but follows nothing.
+
+**What stays this device's own** when the backup comes from another device: its text sizes, the folders it scans, and where it keeps notebooks and exports. A device that has none of these yet takes over what fits it.
 
 ### Managing backups
 
-**Settings → Backup & Reset → View Backups** lists every backup with its date and size, and the total size in its title. For each: **Info** (the manifest: what is included, version, timestamp), **Restore**, **Delete**. Restore points are in the same list (their names start with `koassistant_restore_point_`), and opening View Backups deletes the ones older than seven days.
+The list shows every backup with its date and size, and all of them together in its title. In a backup's window, **Delete** removes the file. A backup from another device appears as soon as its `.koa` file is in `koassistant_backups/`.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backups-view-backups.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backups-view-backups.png" width="360" alt="View Backups: two backups with their dates and sizes"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+A `.koa` file is an ordinary archive (tar.gz) with your settings and content as text files and a `manifest.json` that says what is in it.
 
-### Moving settings to another device
+### Moving to another device
 
-Create a backup on the main device (settings, API keys, domains and behaviors; leave chat history out to keep it small), copy the `.koa` file from `koassistant_backups/` to the other installation's `koassistant_backups/`, restore it there, and restart KOReader. Useful for setting up a second e-reader, for testing a new version with your real configuration, and for the request inspector on a computer ([Advanced Configuration and Development](Advanced-Configuration-and-Development)).
+1. Create a backup on the first device. To set up the new one just like it, select **API Keys** as well.
+2. Copy the `.koa` file into `koassistant_backups/` in KOReader's data folder on the other device (over USB, with a sync tool, with any cloud app).
+3. Restore it there and restart KOReader.
 
-Your groups and the settings of single books and of folders are kept by where the books lie: they are of use on the other device only if the books are in the same folders there.
+This is also the way to test a new version with your real settings, and to use the request inspector on a computer ([Advanced Configuration and Development](Advanced-Configuration-and-Development)).
 
-**The API keys alone:** set every other row of Create Backup to Exclude. Restored on the other device, that file brings the keys and changes nothing else. From a full backup you can also restore the keys alone, by leaving the other categories out in the restore. Delete such a file when you are done: the keys in it are plain text.
+**Only the API keys:** select nothing but **API Keys** in Create Backup, or restore a full backup with only that row selected. The other device gets the keys, and nothing else changes there.
 
-A backup is a copy at one moment: what you change afterwards stays on the device where you changed it. Chats, X-Rays and other saved results can be kept the same on all your devices with [Sync Between Devices](Sync-Between-Devices), which also says how a backup, a restore and a reset behave beside it.
+A backup is a copy of one moment: what you change afterwards stays on the device where you changed it. To keep chats, X-Rays and other saved results the same on all your devices, use [Sync Between Devices](Sync-Between-Devices). It also says how a backup, a restore and a reset behave beside it.
 
-### What a restore validates
+### Backups from older versions
 
-Custom actions missing a required field are skipped; edits to built-in actions that no longer exist are skipped; a backup from a different plugin version gets a warning in the preview; chats and per-book settings for books not found at the same path on this device are skipped rather than restored as dead entries ([Sync Between Devices](Sync-Between-Devices) knows a book by its file, wherever it lies). Warnings are shown after the restore; valid items are restored, invalid ones skipped.
+A backup created before version 0.27 can be restored as before. It finds its books only in their original folder, and it does not contain X-Rays, saved results or notebooks. Its settings are brought up to date on the way, as an update would do it. Create a new backup after updating.
+
+An action without a name or a prompt, and changes to a built-in action that no longer exists, are skipped in a restore, and the last window says so.
 
 ## Data indexes
 
 The global browsers (artifacts, chats, notebooks, pinned items) run on small device-local indexes, while the data itself lives in the book's `.sdr` sidecar folder, wherever KOReader's Book metadata location setting keeps it (beside the book, or in KOReader's `docsettings` or `hashdocsettings` folder); after a change of that setting, each KOAssistant file moves to the new place the first time it is read. If you move or delete books outside KOReader, or sync sidecar files between devices, the indexes can drift from what is on disk. Two tools keep them right, and a light self-heal runs on its own: each time you open a book, that book's entries in all four indexes are refreshed shortly after it loads, so synced or restored data becomes visible through normal reading.
 
-- **Settings → Backup & Reset → Validate Data Indexes** checks the four indexes for stale entries (books moved or deleted outside KOReader), repairs count mismatches and removes entries whose book file no longer exists.
-- **Settings → Backup & Reset → Rebuild Data Indexes** does the reverse: it finds books whose KOAssistant data is on disk but not in this device's browsers (after a sync, a restore or a migration), from your reading history, KOReader's central sidecar locations and the scan folders below; heals their entries; then prunes stale ones. It never wipes an index. Books on unmounted storage get pruned; run it again with the storage mounted. On a large library it takes a while, and it ends with a report: books checked, books with data, per-index totals, stale entries removed, synced sidecars that matched no local book.
-- **Settings → Backup & Reset → Index Scan Folders** points the rebuild at your synced book folders. Only these are scanned, only by a rebuild or by a backup gathering per-book settings, and folders absent on this device are skipped. A local scan, nothing leaves the device, kept separate from the privacy-gated library scan folders. A settings reset clears the list.
-- **Settings → Backup & Reset → Auto-Rebuild on Startup** (off by default) runs the rebuild after KOReader starts, at most once a day, in the background, and only when scan folders are configured.
+- **Settings → Backup, Sync & Reset → Validate Data Indexes** checks the four indexes for stale entries (books moved or deleted outside KOReader), repairs count mismatches and removes entries whose book file no longer exists.
+- **Settings → Backup, Sync & Reset → Rebuild Data Indexes** does the reverse: it finds books whose KOAssistant data is on disk but not in this device's browsers (after a sync, a restore or a migration), from your reading history, KOReader's central sidecar locations and the scan folders below; heals their entries; then prunes stale ones. It never wipes an index. Books on unmounted storage get pruned; run it again with the storage mounted. On a large library it takes a while, and it ends with a report: books checked, books with data, per-index totals, stale entries removed, synced sidecars that matched no local book.
+- **Settings → Backup, Sync & Reset → Index Scan Folders** points the rebuild at your synced book folders. A rebuild, and a backup gathering the data of your books, scan only these folders; folders absent on this device are skipped. A local scan, nothing leaves the device, kept separate from the privacy-gated library scan folders. A settings reset clears the list.
+- **Settings → Backup, Sync & Reset → Auto-Rebuild on Startup** (off by default) runs the rebuild after KOReader starts, at most once a day, in the background, and only when scan folders are configured.
 
 ## Reset settings
 
-**Settings → Backup & Reset → Reset Settings...** holds the resets. A long press on a row shows what it resets and what it keeps.
+**Settings → Backup, Sync & Reset → Reset Settings...** holds the resets. A long press on a row shows what it resets and what it keeps.
 
 - **Quick: Settings only**: resets the menu's settings (provider, model, temperature, streaming, display, export, dictionary, translation, reasoning, debug) and keeps API keys, your languages (the translation and dictionary languages included), your selections (behavior, domain, trusted providers, the X-Ray defaults, favorite models, toolbar buttons, the export folder, the actions ticked for **Gestures**), all actions, custom behaviors and domains, custom providers and models, KOReader's gesture assignments and chat history.
 - **Quick: Actions only**: resets everything about actions (custom actions, edits to built-in actions, disabled actions, and every action menu: highlight, dictionary, selection, general, file browser and each input dialog's, plus the tiles of the Quick Settings and Quick Actions panels) and keeps the rest, the panels you made included.

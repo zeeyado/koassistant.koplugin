@@ -126,7 +126,7 @@ What you set for a folder counts for every book in it and in its subfolders: the
 
 **When a folder gets another name or place.** Renamed or moved in KOReader, it takes its settings along. Renamed or moved on a computer, KOAssistant does not find it any more, and its settings count for no book. It tells you so once, when you next open a book: **Choose where it is…** gives them to the folder you pick, **Remove its settings** takes them away, **Not now** leaves them in the list in Settings as "not there now", where the same choices are. While a memory card is out, nothing is asked.
 
-A folder's settings stay on this device: the same folder on another one does not have them. They are part of a [backup](Backups-and-Updates).
+A folder's settings stay on this device: the same folder on another one does not have them. A [backup](Backups-and-Updates#backup-and-restore) holds them, and brings them to another device where the folder is there too.
 
 ## The Book Hub
 

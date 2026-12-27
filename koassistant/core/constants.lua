@@ -739,4 +739,17 @@ function Constants.xrayConnectionNames(features)
     return type(features) == "table" and features.xray_entry_connections == "names"
 end
 
+--- An id for something the reader makes (an action, a domain, a behavior, a
+--- group): the time and a number, so that no other device makes the same one
+--- and the id of a deleted thing never comes back for another.
+--- @param prefix string what it begins with
+--- @param taken table|nil a set of ids in use
+function Constants.newId(prefix, taken)
+    local id
+    repeat
+        id = prefix .. os.time() .. "_" .. math.random(100000, 999999)
+    until not (taken and taken[id])
+    return id
+end
+
 return Constants

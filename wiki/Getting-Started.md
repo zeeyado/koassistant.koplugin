@@ -117,7 +117,7 @@ Works with any ChatGPT account that has Codex access, **including free accounts*
 
 This is separate from the OpenAI API-key provider and does not use API credits.
 
-KOAssistant stores the login's access and refresh tokens in its settings and never displays or logs them. They are left out of ordinary backups: switching the **API Keys** option of **Settings → Backup & Reset → Create Backup** to Include includes them. Resetting API keys (**Settings → Backup & Reset → Reset Settings... → Custom reset...**, then **API keys**) disconnects the subscription, and so does **Disconnect** on the OpenAI Subscription screen. Subscription access depends on OpenAI's Codex backend and on what your ChatGPT account includes, so the available models and how the service behaves may change.
+KOAssistant stores the login's access and refresh tokens in its settings and never displays or logs them. They are left out of a backup unless you select **API Keys** in **Settings → Backup, Sync & Reset → Create Backup**. Resetting API keys (**Settings → Backup, Sync & Reset → Reset Settings... → Custom reset...**, then **API keys**) disconnects the subscription, and so does **Disconnect** on the OpenAI Subscription screen. Subscription access depends on OpenAI's Codex backend and on what your ChatGPT account includes, so the available models and how the service behaves may change.
 
 ## 5. Try It Out
 

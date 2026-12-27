@@ -192,7 +192,6 @@ end
 --- @param doc_title string The document title for display
 function NotebookManager:showNotebookOptions(doc_path, doc_title)
     local Notebook = require("koassistant.chat.notebook")
-    local notebook_path = Notebook.getPath(doc_path)
     local self_ref = self
 
     local dialog
@@ -247,20 +246,8 @@ function NotebookManager:showNotebookOptions(doc_path, doc_title)
                             text = _("Delete this notebook?\n\nThis cannot be undone."),
                             ok_text = _("Delete"),
                             ok_callback = function()
-                                -- Delete file
-                                local ok, err = os.remove(notebook_path)
-                                if ok == nil and err then
-                                    logger.warn("KOAssistant Notebook: Failed to delete:", err)
-                                end
-                                -- Drop the book's pointer to it (vault/central modes keep one;
-                                -- it used to outlive the file — storage sweep 2026-09-03)
-                                local ds = doc_path and SafeDocSettings.resolve(doc_path)
-                                if ds then ds:saveSetting("koassistant_notebook_ref", nil) end
-                                -- Update index
-                                local AskGPT = self_ref:getAskGPTInstance()
-                                if AskGPT then
-                                    AskGPT:updateNotebookIndex(doc_path, "remove")
-                                end
+                                Notebook.remove(doc_path)
+                                G_reader_settings:flush()
                                 -- Refresh view (re-show browser)
                                 self_ref:showNotebookBrowser()
                             end,

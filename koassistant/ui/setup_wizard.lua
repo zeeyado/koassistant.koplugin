@@ -1017,18 +1017,14 @@ local function backupDay()
         return require("koassistant.storage.backup_manager"):new():listBackups()
     end)
     for _idx, backup in ipairs(ok and backups or {}) do
-        if not backup.is_restore_point then
-            local day = type(backup.manifest) == "table" and backup.manifest.created_date
-            if type(day) ~= "string" then day = os.date("%Y-%m-%d", tonumber(backup.modified)) end
-            return day:sub(1, 10)
-        end
+        if not backup.is_restore_point then return os.date("%Y-%m-%d", backup.time) end
     end
     return nil
 end
 
 --- The first window. An install with no provider yet and a backup on the
 --- device (a reinstall, a new device) is offered the backup instead: the
---- wizard ends there, and the restore has its own preview and options.
+--- wizard ends there, and the backups have windows of their own.
 function SetupWizard.stepWelcome(plugin, ctx, next_step)
     if ctx.single or ctx.update then return next_step() end
     local day = (ctx.force or not SetupWizard.probe(plugin, "provider")) and backupDay() or nil

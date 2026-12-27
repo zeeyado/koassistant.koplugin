@@ -57,7 +57,7 @@ open()
 chats(6, 7)
 result("main_points")
 
-S.menuPath({ "KOAssistant", "Backup & Reset", "Sync Between Devices" })
+S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
 S.menuTap({ "^Cloud Folder" })
 S.tap("My Cloud")
 local list = assert(S.find("KOAssistant/"), "KOReader's list does not show the folder")
