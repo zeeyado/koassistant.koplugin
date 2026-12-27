@@ -398,6 +398,7 @@ end
 --   about        one sentence under the name: what the feature is
 --   on_close()   the panel was closed (Close, a tap outside)
 --   on_settings()  All Settings… was tapped: the Settings screen opens next
+--   back()       that screen was closed
 --   rows(redraw, close)  the caller's own rows (QuickPanel.rows, `own`)
 -- @return table|nil the dialog, shown
 function QuickPanel.show(plugin, screen_id, opts)
@@ -410,7 +411,7 @@ function QuickPanel.show(plugin, screen_id, opts)
         about = opts.about,
         rows = function(win) return QuickPanel.rows(plugin, screen_id, win, opts.rows) end,
         settings = screen_id,
-        leave = opts.on_settings,
+        leave = opts.on_settings, back = opts.back,
         on_close = opts.on_close and function() opts.on_close() end,
     }
 end

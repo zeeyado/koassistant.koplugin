@@ -767,17 +767,20 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
           self_ref:executeFileBrowserAction(file, title, authors, book_props, fb_action.id)
         end,
         hold_callback = function()
-          -- rows rebuild on the next long-press (separator generator, 2026-08-17)
+          local UIManager = require("ui/uimanager")
+          local menu = UIManager:getTopmostVisibleWidget()
+          -- (KOReader builds this menu anew at the next long press of the file:
+          -- after a change it goes, as it does at a tap)
+          local function closeMenu()
+            if menu then UIManager:close(menu) end
+          end
           require("koassistant.ui.action_hold").show(self_ref, action_for_hold, {
             surface = "file_browser",
             book_file = file,
-            -- Run once with… (B345): close the file dialog like the tap does
+            on_change = closeMenu,
+            -- (once another way, B345)
             run = function(variant, label)
-              local UIManager = require("ui/uimanager")
-              local current_dialog = UIManager:getTopmostVisibleWidget()
-              if current_dialog then
-                UIManager:close(current_dialog)
-              end
+              closeMenu()
               self_ref:executeFileBrowserAction(file, title, authors, book_props, fb_action.id,
                 variant, label)
             end,
@@ -6782,18 +6785,19 @@ function AskGPT:featurePanelRows(screen_id, file)
 end
 
 -- A feature's settings as a short panel (B807) from a door that is no tile: a small
--- popup's own menu, the highlight menu's Select from Page, the X-Ray browser's menu
--- and the X-Ray button's popup, which have no other door to the X-Ray's settings
--- ("xray_settings_menu"). A tile's long press shows the same rows and the same
+-- popup's own menu, an action's long press (koassistant/ui/action_hold.lua), the X-Ray
+-- browser's menu and the X-Ray button's popup, which have no other door to the X-Ray's
+-- settings ("xray_settings_menu"). A tile's long press shows the same rows and the same
 -- sentence (koassistant/ui/panel_tiles.lua).
 -- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
---   on_settings = All Settings… was tapped,
+--   on_settings = All Settings… was tapped, back = those settings were closed,
 --   file = the book the X-Ray's panel was opened for (default: the open book) }
 function AskGPT:showFeaturePanel(screen_id, opts)
   opts = opts or {}
   return require("koassistant.ui.quick_panel").show(self, screen_id, {
     on_close = opts.on_close,
     on_settings = opts.on_settings,
+    back = opts.back,
     about = require("koassistant.ui.panel_tiles").aboutScreen(screen_id),
     rows = self:featurePanelRows(screen_id, opts.file),
   })
@@ -7423,12 +7427,14 @@ function AskGPT:syncDictButtons()
           popup._koassistant_lookup_book)
       end
     end
-    -- Long press: the shared hold menu (the popup keeps its buttons; the next
-    -- lookup re-syncs through the showDict wrap)
+    -- Long press: the window every action has. KOReader builds the popup's rows
+    -- once: after a change its buttons say what a tap does now, and one that was
+    -- moved or taken off is so at the next lookup (the showDict wrap)
     spec.hold_callback = function(popup)
       require("koassistant.ui.action_hold").show(self_ref, act, {
         surface = "dictionary",
-        -- Run once with… (B345): the popup (and the selection) is still open
+        on_change = function() self_ref:_relabelDictButtons(popup, popup_actions) end,
+        -- (once another way, B345: the popup and the selection are still open)
         run = popup and function(variant)
           self_ref:executeDictAction(act, popup.word, popup, popup._koassistant_non_reader,
             popup._koassistant_lookup_book, variant)
@@ -21003,7 +21009,7 @@ function AskGPT:registerHighlightMenuActions()
     -- 90_ comes after KOReader's built-in items
     local dialog_id = string.format("90_%02d_koassistant_slot", i)
 
-    self.ui.highlight:addToHighlightDialog(dialog_id, function(reader_highlight_instance)
+    self.ui.highlight:addToHighlightDialog(dialog_id, function(reader_highlight_instance, index)
       -- Slot 01 refreshes the memo each menu open (current toggle/membership/order);
       -- later slots fall back to resolving only if slot 01 somehow never ran
       if slot_index == 1 or not menu then
@@ -21018,6 +21024,15 @@ function AskGPT:registerHighlightMenuActions()
         end
         menu = ActionButtons.new(self, list, {
           window = function() return reader_highlight_instance.highlight_dialog end,
+          -- (KOReader's own function: ours around it could run the bypass's action
+          -- in the menu's place. The selection stays: only a tap beside the menu
+          -- lets go of it)
+          again = function()
+            UIManager:close(reader_highlight_instance.highlight_dialog)
+            local show = self.ui.highlight._koassistant_original_onShowHighlightMenu
+              or reader_highlight_instance.onShowHighlightMenu
+            show(reader_highlight_instance, index)
+          end,
           mark = function(text, act, features) return Constants.koaLabel(text, "highlight", features, act) end,
         })
       end
@@ -21043,26 +21058,18 @@ function AskGPT:registerHighlightMenuActions()
           selection_chat = function() self:chatAboutSelection(reader_highlight_instance) end,
           add_to_notebook = function() self:addSelectionToNotebook(reader_highlight_instance) end,
         }
-        local function hold()
-          require("koassistant.ui.action_hold").show(self, action, { surface = "highlight",
-            -- (its settings, on the panel that a hold in Quick Actions opens too)
-            rows = action.local_handler == "page_select" and { {
-              text = _("Select from Page Settings…"),
-              callback = function()
-                self:showFeaturePanel("select_from_page_settings", { on_close = hold })
-              end,
-            } } or nil })
-        end
         return {
           id = ActionButtons.id(slot_index),
           text = menu:text(action),
           callback = work[action.local_handler],
-          hold_callback = hold,
+          hold_callback = function()
+            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight", on_change = menu.again })
+          end,
         }
       end
-      -- Tap runs the action as set up; the hold menu's "Run once with:" buttons
-      -- run it once another way (B345) through the same capture, while the
-      -- menu (and so the selection) is still open under the hold dialog
+      -- Tap runs the action as set up; its long press runs it once another way
+      -- (B345) through the same capture, while the menu (and so the selection)
+      -- is still open under that window
       local function runSlot(variant)
         self:runOnSelection(action, reader_highlight_instance, variant, menu.features)
       end
@@ -21072,11 +21079,10 @@ function AskGPT:registerHighlightMenuActions()
         enabled = Device:hasClipboard(),
         allow_hold_when_disabled = true,
         hold_callback = function()
-          -- The menu stays open (the selection lives in it); a removed row leaves
-          -- on the next open
           require("koassistant.ui.action_hold").show(self, action, {
             surface = "highlight",
             run = Device:hasClipboard() and runSlot or nil,
+            on_change = menu.again,
           })
         end,
         callback = function() runSlot(nil) end,

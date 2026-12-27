@@ -400,7 +400,7 @@ TestRunner:test("the menu icon: every manager and this one's place, then Reset t
     TestRunner:assertEqual(data.features.selection_menu_actions, nil, "the list as shipped follows the Minimal Popup's")
     -- every other manager's menu leads here
     local src = source("koassistant/ui/prompts_manager.lua")
-    TestRunner:assertTrue(src:find('{ group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function() self_ref:showSelectionMenuManager() end },',
+    TestRunner:assertTrue(src:find('{ group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function(leave) self_ref:showSelectionMenuManager(leave) end },',
         1, true) ~= nil, "one of the reader popups' managers, in the loop every manager's menu shows")
 end)
 

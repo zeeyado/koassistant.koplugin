@@ -789,11 +789,15 @@ TestRunner:test("the context chip: a tap is this chat's pick, a hold the reader'
         chip.hold_callback()
         local texts = ui:texts()
         TestRunner:assertEqual(table.concat(texts, " | "),
-            "\u{25CF} Whole text when short, else the paragraph | \u{25CB} Whole text | \u{25CB} Paragraph | \u{25CB} Sentence | \u{25CB} Nothing | Close")
+            "\u{25CF} Whole text when short, else the paragraph | \u{25CB} Whole text | \u{25CB} Paragraph | \u{25CB} Sentence | \u{25CB} Nothing | All Settings… | Close")
         ui:tap("\u{25CB} Sentence")
         TestRunner:assertEqual(stored.window_selection_context, "sentence", "the setting itself")
         TestRunner:assertEqual(pushed, 1, "pushed to the running plugin")
         TestRunner:assertEqual(cfg.features._window_chat.mode, "sentence", "a chat with no pick of its own takes it at once")
+        -- the window stays, the pick marked; the button says it once the window is closed
+        TestRunner:assertEqual(ui:texts()[4], "\u{25CF} Sentence")
+        TestRunner:assertEqual(refreshed, 0)
+        ui:tap("Close")
         TestRunner:assertEqual(refreshed, 1)
         TestRunner:assertEqual(WindowChat.defaultMode(cfg.features), "sentence")
         -- a tap: this chat alone

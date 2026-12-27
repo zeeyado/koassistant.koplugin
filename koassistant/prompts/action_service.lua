@@ -2055,6 +2055,8 @@ end
 function ActionService:createDuplicateAction(action)
     local record = ActionFields.copy(action)
     record.text = self:generateUniqueDuplicateName(action.text or "Action")
+    -- (a built-in's one sentence for the reader, where its description explains it)
+    record.description = action.about or record.description
     return record
 end
 

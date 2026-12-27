@@ -235,7 +235,8 @@ function PromptsManager:_refreshActionManagerMenu()
     self.prompts_menu:switchItemTable(_("Manage Actions"), menu_items, -1)
 end
 
-function PromptsManager:showPromptsMenu()
+--- @param on_close function|nil  the screen it was opened from comes back
+function PromptsManager:showPromptsMenu(on_close)
     if not self.prompts then
         self:loadPrompts()
     end
@@ -302,7 +303,9 @@ function PromptsManager:showPromptsMenu()
         end,
         close_callback = function()
             UIManager:close(self.prompts_menu)
+            if on_close then on_close() end
         end,
+        koa_leave = on_close,
         buttons_table = buttons,
     }
 
@@ -463,7 +466,7 @@ end
 
 --- A built-in as it ships: what the reader changed on its page goes, once they
 --- have said yes. A prompt of theirs is named: nothing brings it back.
---- @param after function|nil run when it is done; without one a message says so
+--- @param after function run when it is done
 function PromptsManager:resetBuiltinOverride(action, after)
     local service = self.plugin.action_service
     local edits = service:getBuiltinEdits(action)
@@ -475,11 +478,7 @@ function PromptsManager:resetBuiltinOverride(action, after)
         ok_text = _("Reset"),
         ok_callback = function()
             service:setBuiltinEdits(action, nil)
-            if after then
-                after()
-            else
-                UIManager:show(InfoMessage:new{ text = _("Settings reset to default") })
-            end
+            after()
         end,
     })
 end
@@ -558,29 +557,24 @@ function PromptsManager:_showAnchoredMenu(menu_widget, buttons)
 end
 
 -- Smooth cross-navigation: close anchored menu + current window, open target in nextTick.
--- A list of buttons opened from one of our windows has something to do when
--- the reader leaves the lists (`koa_leave`: the window shows its new row): the
--- next list of buttons takes it along (`hands_on`), any other list ends it here
-function PromptsManager:_navigateToManager(from_field, show_fn, hands_on)
+-- A list opened from one of our windows or menus has something to do when the
+-- reader leaves the lists (`koa_leave`: what it was opened from shows its new row):
+-- the next list takes it along, so that nothing comes up over that one
+function PromptsManager:_navigateToManager(from_field, show_fn)
     if self._anchored_menu then UIManager:close(self._anchored_menu) end
     local menu_to_close = self[from_field]
     self[from_field] = nil
     UIManager:nextTick(function()
         if menu_to_close then UIManager:close(menu_to_close) end
-        local leave = menu_to_close and menu_to_close.koa_leave
-        if leave and not hands_on then
-            leave()
-            leave = nil
-        end
-        show_fn(leave)
+        show_fn(menu_to_close and menu_to_close.koa_leave)
     end)
 end
 
 -- Build a single navigation button row for an anchored menu
-function PromptsManager:_makeNavButton(text, from_field, show_fn, hands_on)
+function PromptsManager:_makeNavButton(text, from_field, show_fn)
     return {
         { text = text, align = "left", callback = function()
-            self:_navigateToManager(from_field, show_fn, hands_on)
+            self:_navigateToManager(from_field, show_fn)
         end },
     }
 end
@@ -602,16 +596,15 @@ function PromptsManager:_managerNavButtons(from)
     -- separates the carousel from the view-local rows (Reset etc.) that every
     -- call site appends.
     local destinations = {
-        { group = 1, field = "prompts_menu", label = _("Manage Actions"), show = function() self_ref:showPromptsMenu() end },
-        { group = 2, field = "highlight_menu_manager", label = _("Highlight Menu"), show = function() self_ref:showHighlightMenuManager() end },
-        { group = 2, field = "dictionary_popup_menu", label = _("Dictionary Popup"), show = function() self_ref:showDictionaryPopupManager() end },
-        { group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function() self_ref:showSelectionMenuManager() end },
+        { group = 1, field = "prompts_menu", label = _("Manage Actions"), show = function(leave) self_ref:showPromptsMenu(leave) end },
+        { group = 2, field = "highlight_menu_manager", label = _("Highlight Menu"), show = function(leave) self_ref:showHighlightMenuManager(leave) end },
+        { group = 2, field = "dictionary_popup_menu", label = _("Dictionary Popup"), show = function(leave) self_ref:showDictionaryPopupManager(leave) end },
+        { group = 2, field = "selection_menu_manager", label = _("Selection Menu"), show = function(leave) self_ref:showSelectionMenuManager(leave) end },
         { group = 3, label = _("Input Dialog Actions"), choose = function() self_ref:showInputActionsChooser({ anchor_field = from }) end },
-        { group = 3, field = "toolbar_buttons_menu", label = _("Toolbar Buttons"), hands_on = true,
-          show = function(leave) self_ref:showToolbarButtonsManager(leave) end },
+        { group = 3, field = "toolbar_buttons_menu", label = _("Toolbar Buttons"), show = function(leave) self_ref:showToolbarButtonsManager(leave) end },
         { group = 3, label = _("Window Buttons"), choose = function() self_ref:showWindowButtonsChooser({ anchor_field = from }) end },
-        { group = 4, field = "panels_page", label = _("Panels"), show = function() self_ref.plugin:showPanels() end },
-        { group = 5, field = "file_browser_menu", label = _("File Browser Items"), show = function() self_ref:showFileBrowserActionsManager() end },
+        { group = 4, field = "panels_page", label = _("Panels"), show = function(leave) require("koassistant.ui.panel_editor").showPanels(self_ref.plugin, leave) end },
+        { group = 5, field = "file_browser_menu", label = _("File Browser Items"), show = function(leave) self_ref:showFileBrowserActionsManager(leave) end },
     }
     local buttons = {}
     local last_group
@@ -638,7 +631,7 @@ function PromptsManager:_managerNavButtons(from)
                   callback = function() end },
             })
         else
-            table.insert(buttons, self:_makeNavButton(dest.label .. " →", from, dest.show, dest.hands_on))
+            table.insert(buttons, self:_makeNavButton(dest.label .. " →", from, dest.show))
         end
     end
     table.insert(buttons, {})
@@ -657,6 +650,7 @@ function PromptsManager:_newActionRow(place, refresh)
 end
 
 -- Confirm and execute a reset action, then reopen the manager via nextTick
+-- (reshow_fn is handed what the list had to do when the reader leaves it)
 function PromptsManager:_confirmAndReset(confirm_text, reset_fn, menu_field, reshow_fn)
     if self._anchored_menu then UIManager:close(self._anchored_menu) end
     UIManager:show(ConfirmBox:new{
@@ -667,7 +661,7 @@ function PromptsManager:_confirmAndReset(confirm_text, reset_fn, menu_field, res
             self[menu_field] = nil
             UIManager:nextTick(function()
                 if menu_to_close then UIManager:close(menu_to_close) end
-                reshow_fn()
+                reshow_fn(menu_to_close and menu_to_close.koa_leave)
             end)
         end,
     })
@@ -748,7 +742,7 @@ function PromptsManager:showHighlightMenuManager(on_close)
                     self_ref:_confirmAndReset(
                         _("Reset highlight menu actions to defaults?\n\nThis restores the default ordering and selection.\n\nYour actions (custom and built-in) are preserved."),
                         function() self_ref.plugin:resetHighlightMenuActions() end,
-                        from, function() self_ref:showHighlightMenuManager(on_close) end)
+                        from, function(leave) self_ref:showHighlightMenuManager(leave) end)
                 end }})
             self_ref:_showAnchoredMenu(self_ref.highlight_menu_manager, buttons)
         end,
@@ -758,6 +752,7 @@ function PromptsManager:showHighlightMenuManager(on_close)
         is_borderless = true,
         is_popout = false,
         close_callback = on_close,
+        koa_leave = on_close,
         onMenuHold = function(_menu_widget, menu_item)
             if menu_item and menu_item.action then
                 if menu_item.in_menu then
@@ -899,7 +894,7 @@ function PromptsManager:_followForSelectionMenu(which)
             service:setSelectionMenuFollows("highlight")
             if self_ref.plugin.updateConfigFromSettings then self_ref.plugin:updateConfigFromSettings() end
         end,
-        "selection_menu_manager", function() self_ref:showSelectionMenuManager() end)
+        "selection_menu_manager", function(leave) self_ref:showSelectionMenuManager(leave) end)
 end
 
 -- Back to following the Minimal Popup's actions: the reader's own list and
@@ -912,7 +907,7 @@ function PromptsManager:_followPopupForSelectionMenu()
             self_ref.plugin.action_service:setSelectionMenuActions(nil)
             if self_ref.plugin.updateConfigFromSettings then self_ref.plugin:updateConfigFromSettings() end
         end,
-        "selection_menu_manager", function() self_ref:showSelectionMenuManager() end)
+        "selection_menu_manager", function(leave) self_ref:showSelectionMenuManager(leave) end)
 end
 
 function PromptsManager:_refreshSelectionMenu(bold_id)
@@ -922,7 +917,8 @@ function PromptsManager:_refreshSelectionMenu(bold_id)
         T(_("Selection Menu (%1 enabled)"), menu_count), menu_items, -1)
 end
 
-function PromptsManager:showSelectionMenuManager()
+--- @param on_close function|nil  the screen it was opened from comes back
+function PromptsManager:showSelectionMenuManager(on_close)
     if not self.plugin.action_service then
         UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
         return
@@ -948,6 +944,8 @@ function PromptsManager:showSelectionMenuManager()
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
+        close_callback = on_close,
+        koa_leave = on_close,
         onMenuHold = function(_menu_widget, menu_item)
             if not menu_item then return end
             if menu_item.follow_row then
@@ -1006,6 +1004,7 @@ function PromptsManager:showSelectionMenuManager()
             end
         end,
     }
+    self.selection_menu_manager.onMenuSelect = _sortingMenuOnSelect
     UIManager:show(self.selection_menu_manager)
 end
 
@@ -1626,7 +1625,7 @@ function PromptsManager:showWindowButtonsChooser(opts)
             enabled = name ~= open_now,
             callback = function()
                 UIManager:close(chooser)
-                self_ref:_navigateToManager(from, show, true)
+                self_ref:_navigateToManager(from, show)
             end,
         } }
     end
@@ -1656,6 +1655,15 @@ local function toolbarButtonWords(id)
     return tostring(id), ""
 end
 
+--- A button of the toolbar goes, or comes (its long press, koassistant/ui/action_hold.lua):
+--- what a tap on its row of the list below does.
+function PromptsManager:toggleToolbarButton(id)
+    local f = self.plugin.settings:readSetting("features") or {}
+    self:_saveFeatures(Constants.toolbarToStore(buttonListToggled(
+        Constants.resolveSessionChips(f.session_chips, f._dismissed_session_chips), id,
+        { [Constants.TOOLBAR_SEND] = true })))
+end
+
 -- The toolbar's buttons (B744): the row under the box where the reader types,
 -- the session chips and Send (Constants.resolveSessionChips). A list of its own
 -- kind: a toolbar has no More…, so what is not ticked is not shown. The box a
@@ -1676,16 +1684,7 @@ function PromptsManager:showToolbarButtonsManager(on_close_callback, not_here)
             local f = features()
             return Constants.resolveSessionChips(f.session_chips, f._dismissed_session_chips)
         end,
-        -- (the chips that are off are kept too: one that is in neither list is new
-        -- to the reader and is shown)
-        save = function(ids)
-            local shown, off = {}, {}
-            for _idx, id in ipairs(ids) do shown[id] = true end
-            for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do
-                if not shown[id] then off[#off + 1] = id end
-            end
-            self_ref:_saveFeatures({ session_chips = ids, _dismissed_session_chips = off })
-        end,
+        save = function(ids) self_ref:_saveFeatures(Constants.toolbarToStore(ids)) end,
         words = function(id)
             local name, what = toolbarButtonWords(id)
             local sign = Constants.SESSION_CHIP_SIGNS[id]
@@ -1798,7 +1797,8 @@ function PromptsManager:_refreshFileBrowserMenu(bold_id)
         T(_("File Browser Items (%1 actions pinned)"), fb_count), menu_items, -1)
 end
 
-function PromptsManager:showFileBrowserActionsManager()
+--- @param on_close function|nil  the screen it was opened from comes back
+function PromptsManager:showFileBrowserActionsManager(on_close)
     if not self.plugin.action_service then
         UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
         return
@@ -1824,7 +1824,7 @@ function PromptsManager:showFileBrowserActionsManager()
                     self_ref:_confirmAndReset(
                         _("Reset file browser actions to defaults?\n\nThis restores the default actions pinned to the file browser.\n\nYour actions (custom and built-in) are preserved."),
                         function() self_ref.plugin:resetFileBrowserActions() end,
-                        from, function() self_ref:showFileBrowserActionsManager() end)
+                        from, function(leave) self_ref:showFileBrowserActionsManager(leave) end)
                 end }})
             self_ref:_showAnchoredMenu(self_ref.file_browser_menu, buttons)
         end,
@@ -1833,6 +1833,8 @@ function PromptsManager:showFileBrowserActionsManager()
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
+        close_callback = on_close,
+        koa_leave = on_close,
         onMenuHold = function(_menu_widget, menu_item)
             if menu_item and menu_item.action then
                 if menu_item.in_file_browser then
@@ -1873,6 +1875,7 @@ function PromptsManager:showFileBrowserActionsManager()
             end
         end,
     }
+    self.file_browser_menu.onMenuSelect = _sortingMenuOnSelect
     UIManager:show(self.file_browser_menu)
 end
 
@@ -1924,7 +1927,8 @@ function PromptsManager:_refreshDictionaryPopupMenu(bold_id)
         T(_("Dictionary Popup (%1 enabled)"), popup_count), menu_items, -1)
 end
 
-function PromptsManager:showDictionaryPopupManager()
+--- @param on_close function|nil  the screen it was opened from comes back
+function PromptsManager:showDictionaryPopupManager(on_close)
     if not self.plugin.action_service then
         UIManager:show(InfoMessage:new{ text = _("Action service not available.") })
         return
@@ -1950,7 +1954,7 @@ function PromptsManager:showDictionaryPopupManager()
                     self_ref:_confirmAndReset(
                         _("Reset dictionary popup actions to defaults?\n\nThis restores the default ordering and selection.\n\nYour actions (custom and built-in) are preserved."),
                         function() self_ref.plugin:resetDictionaryPopupActions() end,
-                        from, function() self_ref:showDictionaryPopupManager() end)
+                        from, function(leave) self_ref:showDictionaryPopupManager(leave) end)
                 end }})
             self_ref:_showAnchoredMenu(self_ref.dictionary_popup_menu, buttons)
         end,
@@ -1959,6 +1963,8 @@ function PromptsManager:showDictionaryPopupManager()
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
+        close_callback = on_close,
+        koa_leave = on_close,
         onMenuHold = function(_menu_widget, menu_item)
             if menu_item and menu_item.action then
                 if menu_item.in_popup then
@@ -1999,6 +2005,7 @@ function PromptsManager:showDictionaryPopupManager()
             end
         end,
     }
+    self.dictionary_popup_menu.onMenuSelect = _sortingMenuOnSelect
     UIManager:show(self.dictionary_popup_menu)
 end
 
@@ -2060,8 +2067,8 @@ function PromptsManager:showInputActionsChooser(opts)
                     UIManager:close(self_ref._input_ctx_chooser)
                     self_ref._input_ctx_chooser = nil
                     if anchor_field then
-                        self_ref:_navigateToManager(anchor_field, function()
-                            self_ref:showInputActionsManager(ctx_name)
+                        self_ref:_navigateToManager(anchor_field, function(leave)
+                            self_ref:showInputActionsManager(ctx_name, leave)
                         end)
                     else
                         self_ref:showInputActionsManager(ctx_name)
@@ -2202,6 +2209,7 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
         is_borderless = true,
         is_popout = false,
         close_callback = on_close_callback,
+        koa_leave = on_close_callback,
         onMenuHold = function(_menu_widget, menu_item)
             if menu_item and menu_item.action then
                 if not menu_item.in_input or is_general then
@@ -2246,6 +2254,43 @@ function PromptsManager:showInputActionsManager(ctx_name, on_close_callback)
     }
     self.input_actions_menu.onMenuSelect = _sortingMenuOnSelect
     UIManager:show(self.input_actions_menu)
+end
+
+-- ============================================================
+-- Move, on the long press of a button (koassistant/ui/action_hold.lua)
+-- ============================================================
+
+-- The list of each menu a button can be moved in: the surface as ActionHold knows it,
+-- the field its list is kept in, and what opens it
+local MOVED_IN = {
+    highlight = { "highlight_menu_manager", function(self, _ctx, done) self:showHighlightMenuManager(done) end },
+    selection = { "selection_menu_manager", function(self, _ctx, done) self:showSelectionMenuManager(done) end },
+    file_browser = { "file_browser_menu", function(self, _ctx, done) self:showFileBrowserActionsManager(done) end },
+    dictionary = { "dictionary_popup_menu", function(self, _ctx, done) self:showDictionaryPopupManager(done) end },
+    input = { "input_actions_menu", function(self, ctx, done) self:showInputActionsManager(ctx, done) end },
+    toolbar = { "toolbar_buttons_menu", function(self, _ctx, done) self:showToolbarButtonsManager(done) end },
+}
+
+--- Does this menu have an order the reader sets? (A general chat's window has none.)
+function PromptsManager.canMove(surface, ctx)
+    return MOVED_IN[surface] ~= nil and not (surface == "input" and ctx == "general")
+end
+
+--- The list of the menu a button stands in, on that button's row, with the window that
+--- moves it open over it.
+--- @param on_close function|nil  runs once, when the reader has left the lists
+function PromptsManager:moveInMenu(surface, ctx, id, on_close)
+    local field, show = MOVED_IN[surface][1], MOVED_IN[surface][2]
+    self[field] = nil
+    -- (the next tick: the list is off the screen first)
+    show(self, ctx, on_close and function() UIManager:nextTick(function() on_close() end) end)
+    local menu = self[field]
+    for i, item in ipairs(menu and menu.item_table or {}) do
+        if (item.button_id or item.action and item.action.id) == id then
+            menu:switchItemTable(nil, menu.item_table, i)
+            return menu:onMenuHold(item)
+        end
+    end
 end
 
 return PromptsManager

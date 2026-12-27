@@ -208,20 +208,25 @@ S.tap("Web OFF", box())
 S.hold("Web ON")
 S.tap("Close", S.top())
 S.check(button("Web") == "Web ON", "a look at Web's default leaves the chat's own tap: " .. tostring(button("Web")))
+-- (the window stays for the next pick: the button follows once it is closed)
+local function pick(row)
+    S.tap(row)
+    S.tap("Close", S.top())
+end
 S.hold("Text ON")
-S.tap("○ Off")
+pick("○ Off")
 S.check(button("Text") == "Text OFF" and S.plugin.settings:readSetting("features").enable_book_tools == false,
     "Text's default turned off for all books: the button follows: " .. tostring(button("Text")))
 S.hold("Text OFF")
-S.tap("○ On")
+pick("○ On")
 S.check(button("Text") == "Text ON", "turned on again: the button follows: " .. tostring(button("Text")))
 S.check(S.plugin.settings:readSetting("features").enable_book_tools == true, "and it is the default of new chats")
 S.hold("Web ON")
-S.tap("● Off")
+pick("● Off")
 S.check(button("Web") == "Web OFF", "Web's default, Off picked again: " .. tostring(button("Web")))
 S.hold("Text ON")
 S.tap("Search Depth: Standard ▾")
-S.tap("○ Thorough (up to 16 lookups)")
+pick("○ Thorough (up to 16 lookups)")
 S.check(viewer().configuration.features.tool_lookup_effort == "thorough", "a depth picked there is this chat's too")
 type_("And who came before?")
 n, searched = send()
@@ -229,11 +234,11 @@ S.check(n > 0 and searched and not sent[#sent].web, "the reply does what the but
 local usual = sent[#sent].model
 replyBox()
 S.hold({ "^Quick" })
-S.tap("● Off")
+pick("● Off")
 S.check(button("Quick") == "Quick" and viewer().configuration.features._session_quick_answer == nil,
     "Quick's default, Off picked again for a chat that is not quick: nothing changes, its own model included")
 S.hold({ "^Quick" })
-S.tap("○ On")
+pick("○ On")
 S.check(button("Quick") == "Quick ON" and button("Text") == "Text OFF*",
     "Quick's default turned on: the chat is quick, and its preset turns the search off, which the asterisk says: "
         .. tostring(button("Quick")) .. ", " .. tostring(button("Text")))
@@ -257,7 +262,7 @@ for _i, look in ipairs({ { "Web", "Web ON" }, { "Text", "Text ON" }, { "\u{F132}
     S.check(button(look[1]) == look[2], "the input window: a look keeps " .. look[2] .. ": " .. tostring(button(look[1])))
 end
 S.hold("Text ON")
-S.tap("● Off")
+pick("● Off")
 S.check(button("Text") == "Text OFF" and button("Web") == "Web ON",
     "the input window: a pick is taken, for its own button alone: " .. button("Text") .. ", " .. button("Web"))
 S.closeAll()

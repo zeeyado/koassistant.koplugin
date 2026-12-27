@@ -40,8 +40,15 @@ local Constants = require("koassistant.core.constants")
 --                      When protected, prompts carrying {spoiler_free_nudge} resolve it
 --                      in place; all others get it as a turn-level message at each send (queryWith)
 --   include_book_context - Include book metadata with highlight context (optional)
+--   about            - What the action does in one sentence, at most about 100 letters:
+--                      under its name where its button is held (action_hold.lua) and on a
+--                      panel. Every built-in has one (test_action_about); an action of the
+--                      reader's own shows the first sentence of its description
 --   description      - Human-readable summary of what the action does (optional, shown at
 --                      the top of the action's page)
+--   settings         - The id of the settings page (or of the one row of it) that is about
+--                      this action: its long press ends with the way there. An id of
+--                      settings_schema.lua, never a path (optional)
 --   enabled          - Default enabled state (default: true)
 --   builtin          - Whether this is a built-in action (default: true for this file)
 --   storage_key      - Override chat save location (optional):
@@ -343,6 +350,7 @@ Actions.highlight = {
         enable_web_search = false,
         accept_quick_answer = true,
         text = _("Explain"),
+        about = _("Explains the passage clearly, in the tone of the text."),
         description = _("Explains the selected passage clearly, matching the tone of the source material."),
         context = "highlight",
         template = "explain",
@@ -367,6 +375,7 @@ Actions.highlight = {
         -- launch surface, and this is the popup's natural resident.
         in_highlight_menu = 4,
         text = _("Quick Explain"),
+        about = _("Explains the passage in two or three sentences, on a fast model."),
         description = _("A two-or-three-sentence plain-language explanation of the selection, on a fast model."),
         context = "highlight",
         prompt = [[Explain this in two or three short sentences, in plain language. If it is a single word or phrase, explain what it means in this context:
@@ -400,6 +409,7 @@ Actions.highlight = {
         -- No accept_quick_answer: Quick asks for a few short sentences, and this
         -- prompt for everything the passage says
         text = _("Simplify"),
+        about = _("Says the passage again in plain words, with nothing added and nothing left out."),
         description = _("Says the passage again in plain words: everything it says, in the same order, with nothing added and nothing left out."),
         context = "highlight",
         prompt = [[Say this passage again in plain words:
@@ -419,6 +429,7 @@ Keep everything it says, in the same order: every claim, every condition, every 
         reasoning_config = "off",  -- Simplification doesn't benefit from reasoning
         accept_quick_answer = true,
         text = _("ELI5"),
+        about = _("The passage in everyday words, with examples."),
         description = _("Explains the passage in everyday language with comparisons and concrete examples, without sacrificing accuracy."),
         context = "highlight",
         template = "eli5",
@@ -435,6 +446,7 @@ Keep everything it says, in the same order: every claim, every condition, every 
         doi_web_override = true,
         reasoning_config = "off",  -- Condensation doesn't benefit from reasoning
         text = _("Summarize"),
+        about = _("The passage's main points, in short."),
         description = _("Condenses the selected passage to its essential points, keeping what matters and trimming the rest."),
         context = "highlight",
         template = "summarize",
@@ -451,6 +463,7 @@ Keep everything it says, in the same order: every claim, every condition, every 
         enable_web_search = false,
         accept_quick_answer = true,
         text = _("Elaborate"),
+        about = _("Says more about the passage: its ideas, its background, what follows from it."),
         description = _("Expands on the passage by unpacking concepts, adding context, and exploring implications."),
         context = "highlight",
         template = "elaborate",
@@ -464,6 +477,7 @@ Keep everything it says, in the same order: every claim, every condition, every 
     connect = {
         id = "connect",
         text = _("Connect"),
+        about = _("Ties the passage to other works, thinkers and ideas."),
         description = _("Finds connections between the passage and broader themes, other works, thinkers, and intellectual traditions."),
         context = "highlight",
         prompt = [[Draw connections from this passage:
@@ -486,6 +500,7 @@ Surface connections that enrich understanding, not tangential trivia. {concisene
         id = "connect_with_notes",
         enable_web_search = false,
         text = _("Connect (With Notes)"),
+        about = _("Ties the passage to your own highlights and notebook."),
         description = _("Connects the passage to your own highlights and notebook entries, revealing patterns and echoes in your reading. Requires annotations and notebook sharing to be enabled."),
         context = "highlight",
         include_book_context = true,
@@ -527,6 +542,7 @@ If I have no prior highlights or notebook entries, just reflect on this passage 
         enable_web_search = false,
         accept_quick_answer = true,
         text = _("Explain in Context"),
+        about = _("Explains the passage with the help of the rest of the text."),
         description = _("Helps you understand what a passage means: its content, context, and the ideas it builds on. Comprehension-focused. Works well for longer or particularly difficult passages that benefit from document context."),
         context = "highlight",
         use_book_text = true,
@@ -559,6 +575,7 @@ Focus on comprehension — help me grasp what I'm reading, not evaluate it. {con
         id = "analyze_in_context",
         enable_web_search = false,
         text = _("Analyze in Context"),
+        about = _("Ties the passage to your own highlights, notes and notebook."),
         description = _("Connects the passage to your own reading: your highlights, annotations, notebook entries, and the threads you've been tracking. Reader-focused, not just content-focused."),
         context = "highlight",
         use_book_text = true,
@@ -603,6 +620,7 @@ This is about what this passage means for ME as a reader — not just what it me
         enable_web_search = false,
         doi_web_override = true,
         text = _("Thematic Connection"),
+        about = _("How the passage is made: its language, its structure, its place in the whole."),
         description = _("Examines the author's craft: how language, structure, and technique achieve the passage's effect, and how it fits into the work's thematic architecture."),
         context = "highlight",
         use_book_text = true,
@@ -641,7 +659,9 @@ Ground the analysis in the specific passage — what makes THIS particular piece
         id = "fact_check",
         enable_web_search = true,  -- Force web search even if global setting is off
         text = _("Fact Check"),
+        about = _("Checks the passage's claims on the web and names its sources."),
         description = _("Searches the web to verify claims in the selected passage, rating accuracy and citing current sources as evidence."),
+        settings = "web_search_submenu",
         context = "highlight",
         include_book_context = true,
         skip_domain = true,  -- Fact-checking format is standardized
@@ -669,6 +689,7 @@ If multiple claims are present, address each separately. If the passage is opini
         id = "counterpoint",
         -- enable_web_search omitted: follows the global setting (published critiques help when on)
         text = _("Counterpoint"),
+        about = _("Argues against the passage: the strongest objections, and whose they are."),
         description = _("Argues against the selected passage: the strongest objections to its claim, reasoning, and framing, and who would disagree. Fact Check verifies accuracy; Counterpoint challenges the argument."),
         context = "highlight",
         include_book_context = true,
@@ -697,7 +718,9 @@ If the passage is descriptive rather than argumentative, challenge its framing a
         id = "current_context",
         enable_web_search = true,  -- Force web search even if global setting is off
         text = _("Current Context"),
+        about = _("Looks up on the web what has changed since this was written."),
         description = _("Searches the web for the latest developments on the topic discussed in the selected passage: what has changed since it was written."),
+        settings = "web_search_submenu",
         context = "highlight",
         include_book_context = true,
         skip_domain = true,  -- Current events format is standardized
@@ -725,6 +748,7 @@ Focus on what's genuinely new or different from what the text describes. If the 
         id = "wiki",
         -- enable_web_search = nil: follows global setting (useful for current topics)
         text = _("AI Wiki"),
+        about = _("An encyclopedia article about what you selected."),
         description = _("Generates a Wikipedia-style encyclopedia entry about the selected text, using AI knowledge and optionally web search for current information."),
         context = "highlight",
         behavior_variant = "none",  -- Prompt controls tone entirely
@@ -765,6 +789,7 @@ Write in an encyclopedic tone: factual, neutral, well-organized. Prioritize accu
         id = "grammar",
         enable_web_search = false,
         text = _("Grammar"),
+        about = _("Explains the sentence: its parts, and what is special about it."),
         description = _("Explains the grammar of the selected text in plain terms: sentence structure, word roles, and anything notable."),
         context = "highlight",
         behavior_variant = "dictionary_detailed",
@@ -793,7 +818,9 @@ Use plain language first, adding the technical term in parentheses when it helps
         id = "xray_lookup",
         enable_web_search = false,
         text = _("Look up in X-Ray"),
+        about = _("Finds what you selected in this book's X-Ray. No request."),
         description = _("Search this book's X-Ray for selected text. Local lookup: no AI call, works offline."),
+        settings = "xray_settings_menu",
         context = "highlight",
         local_handler = "xray_lookup",
         requires_open_book = true,
@@ -814,7 +841,9 @@ Use plain language first, adding the technical term in parentheses when it helps
     image_gen = {
         id = "image_gen",
         text = _("Generate Image"),
+        about = _("Draws the selected passage."),
         description = _("Generate an image of the selected passage."),
+        settings = "image_generation_submenu",
         context = "highlight",
         local_handler = "image_gen",
         local_note = _("With Write the prompt with AI on (the default) it sends two requests: a text model writes the prompt (your chat model, unless Prompt writer names another), then the image provider draws it; with it off, the passage goes straight to the image provider. The Prompt row shows what is sent. A tap opens the picture's options first (a note, X-Ray entries, the style, shape, detail, provider and model; a change there is the setting itself, as in Settings → Advanced → Image Generation)."),
@@ -833,6 +862,7 @@ Use plain language first, adding the technical term in parentheses when it helps
     model_switch = {
         id = "model_switch",
         text = _("Switch model"),
+        about = _("Your model. A tap switches to a favorite or a recent one."),
         description = _("Shows your model. Tap it to switch to a favorite, a recent pick or any other model; the menu stays open. Actions with a model of their own keep it."),
         context = "highlight",
         local_handler = "model_switch",
@@ -854,6 +884,7 @@ Use plain language first, adding the technical term in parentheses when it helps
     quick_switch = {
         id = "quick_switch",
         text = _("Quick Answer"),
+        about = _("Turns Quick Answer on or off: short, fast answers."),
         description = _("Shows whether Quick Answer is on. Tap it to turn it on or off; the menu stays open. While it is on, Explain, Quick Explain and the other actions that take Quick give a short, fast answer, and new chats start with it."),
         context = "highlight",
         local_handler = "quick_switch",
@@ -874,7 +905,9 @@ Use plain language first, adding the technical term in parentheses when it helps
     page_select = {
         id = "page_select",
         text = _("Select from Page"),
+        about = _("Pick a word, a passage or a drawing from the picture of the page."),
         description = _("Shows this page with a frame around your selection, to send a picture of what is inside. For a scanned page, a table, a formula or a figure."),
+        settings = "select_from_page_settings",
         context = "highlight",
         local_handler = "page_select",
         local_note = _("A button, not an action: nothing is sent until you pick an action for the picture or send a message about it. The highlight menu can show it; the tool is also in Quick Actions, and can have a gesture of its own."),
@@ -892,6 +925,7 @@ Use plain language first, adding the technical term in parentheses when it helps
     selection_chat = {
         id = "selection_chat",
         text = _("Chat/Action"),
+        about = _("Asks a question about what you selected, or runs another action on it."),
         description = _("Opens the input window on what you selected: type a question about it, or pick any of your highlight actions."),
         context = "highlight",
         local_handler = "selection_chat",
@@ -907,7 +941,9 @@ Use plain language first, adding the technical term in parentheses when it helps
     add_to_notebook = {
         id = "add_to_notebook",
         text = _("Add to Notebook"),
+        about = _("Puts the selected text into this book's notebook, with page and time."),
         description = _("Saves the selected text to this book's notebook, with the page and the time. The notebook is created if there is none yet."),
+        settings = "notebooks",
         context = "highlight",
         local_handler = "add_to_notebook",
         after_actions = 1,
@@ -929,6 +965,7 @@ Use plain language first, adding the technical term in parentheses when it helps
     lookup_chat = {
         id = "lookup_chat",
         text = _("Chat"),
+        about = _("Asks a question about the entry this window shows."),
         description = _("Opens the input window on the entry this window shows (a dictionary entry, a commentary, a Wikipedia article): type a question about it or pick an action."),
         context = "highlight",
         local_handler = "lookup_chat",
@@ -1792,7 +1829,9 @@ end
 local IMAGE_WORDS = {
     id = "image_words",
     text = _("Generate Image"),
+    about = _("Draws a picture of what you type, or of a scene it looks up in the text."),
     description = _("Draws a picture from your own words: type what to draw, then tap this. With nothing typed, it asks. In a book, the picture can use the book's image style and its X-Ray entries, and the AI can look up a scene in the text first (Search the text)."),
+    settings = "image_generation_submenu",
     context = "book+general",
     local_handler = "image_words",
     local_note = _("Your words go to the image provider as you typed them, after the style (left out when your words say how the picture is made, such as \"a photo of …\"). Prompt → Written by AI, in the popup a tap opens, has the prompt writer turn them into a full prompt first (one more request). In a book, the X-Ray entries on the popup's list go along, and the book's title and author as Send book info says. Search the text, in the same popup, has the AI look up in the open book what you ask for and write the prompt from what it finds (a few more requests). From the general chat nothing about a book goes along."),
@@ -1817,6 +1856,7 @@ Actions.book = {
         -- (beside its Book information), so it keeps its (KOA) mark under the
         -- shipped "only names KOReader has too" (the maintainer, 2026-12-09)
         keeps_koa_mark = true,
+        about = _("What the work is about, its themes and how it reads, from what the AI knows."),
         description = _("Comprehensive overview: what the work is about, its themes, significance, and reading experience. Based on AI knowledge: no book data needed."),
         context = "book",
         template = "book_info",
@@ -1864,6 +1904,7 @@ Be substantive but not exhaustive. {hallucination_nudge}]],
         id = "similar_books",
         doi_web_override = true,
         text = _("Find Similar"),
+        about = _("5 to 7 similar works, with why and for whom."),
         description = _("Recommends 5-7 similar works, explaining what makes each one similar and who would prefer which. When library scanning is enabled, notes which recommendations you already own."),
         context = "book",
         use_library = true,  -- Optional: enriches with "you already own X"
@@ -1893,6 +1934,7 @@ Do not use emojis. {hallucination_nudge}]],
         id = "explain_author",
         reasoning_config = "off",  -- Biographical info doesn't benefit from reasoning
         text = _("About Author"),
+        about = _("The author's life, main works and style, and where to start."),
         description = _("Biography, major works, writing style, and suggested reading order for the author."),
         context = "book",
         template = "explain_author",
@@ -1905,6 +1947,7 @@ Do not use emojis. {hallucination_nudge}]],
         id = "historical_context",
         reasoning_config = "off",  -- Factual/contextual recall doesn't benefit from reasoning
         text = _("Historical Context"),
+        about = _("When it was written, what was going on then, and how it shows."),
         description = _("Explores when the work was written, what was happening at the time, and how it reflects or responds to its era."),
         context = "book",
         template = "historical_context",
@@ -1920,7 +1963,9 @@ Do not use emojis. {hallucination_nudge}]],
         enable_web_search = false,
         doi_web_override = true,  -- When DOI: follow global setting instead of forcing off
         text = _("X-Ray"),
+        about = _("The book's people, places and ideas, up to your page."),
         description = _("A guide to the book's people, places and ideas up to your page, made from its text."),
+        settings = "xray_settings_menu",
         context = "book",
         requires = {"book_text"},       -- Block if text extraction is off
         blocked_hint = _("Or use X-Ray (Simple) for an overview based on AI knowledge."),
@@ -2021,7 +2066,9 @@ CRITICAL: This must remain spoiler-free up to {reading_progress}. Output ONLY va
         skip_spoiler = true,
         doi_web_override = true,
         text = _("X-Ray (Simple)"),
+        about = _("People, places and ideas in plain prose, from what the AI knows. No text is sent."),
         description = _("A prose companion guide from AI knowledge: characters, themes, settings, key terms. No text extraction needed. Uses reading progress to avoid spoilers."),
+        settings = "xray_settings_menu",
         context = "book",
         use_reading_progress = true,    -- For spoiler avoidance
         -- NO use_book_text — intentionally omitted
@@ -2107,7 +2154,9 @@ CRITICAL: Do not reveal ANYTHING beyond {reading_progress}. No foreshadowing, no
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Recap"),
+        about = _("What has happened so far, to get back in after a break."),
         description = _("A 'Previously on...' refresher to help you get back into reading after time away. Covers recent events, active threads, and where you left off. Adapts to fiction or non-fiction. When highlights are shared, weaves in what you found notable. Updates incrementally as you read further."),
+        settings = "enable_recap_reminder",
         context = "book",
         -- Context extraction flags
         use_book_text = true,
@@ -2196,6 +2245,7 @@ CRITICAL: No spoilers beyond {reading_progress}.]],
         enable_web_search = false,
         doi_web_override = true,
         text = _("Analyze Notes"),
+        about = _("What your highlights and notes say about you as a reader."),
         description = _("Analyzes your note-taking and highlighting patterns to reveal what catches your attention, emerging themes, and connections between your notes. This is about understanding you as a reader, not summarizing the work."),
         context = "book",
         requires = {"highlights"},      -- Block if no highlight-type data can reach the prompt
@@ -2258,6 +2308,7 @@ If you don't recognize this work or the highlights seem insufficient for meaning
     related_thinkers = {
         id = "related_thinkers",
         text = _("Related Thinkers"),
+        about = _("Who shaped the author, whom the author shaped, and who works on the same today."),
         description = _("Maps the intellectual landscape: who influenced the author, who the author influenced, and contemporary thinkers working on similar problems. For fiction, focuses on literary influences and movements."),
         context = "book",
         -- No behavior_variant - uses user's global behavior
@@ -2299,6 +2350,7 @@ Aim for the most significant connections, not an exhaustive list. {conciseness_n
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Main Points"),
+        about = _("Says in plain words what the work says, point by point, without judging it."),
         description = _("Says in plain words what the work says, point by point, without judging it. For knowing what is in a chapter before you read it, or instead of reading it. Can target a specific section. Result is saved as an artifact."),
         context = "book",
         use_book_text = true,  -- Permission gate (UI: "Allow text extraction")
@@ -2341,6 +2393,7 @@ Say in plain words what this work says, point by point, so that the reader knows
         enable_web_search = false,
         doi_web_override = true,
         text = _("Key Arguments"),
+        about = _("The thesis, what supports it and what it takes for granted. In fiction: its themes."),
         description = _("Breaks down the work's thesis, supporting arguments, evidence, assumptions, and potential counterarguments. For fiction, analyzes themes and the author's worldview instead. Can target a specific section. Result is saved as an artifact."),
         context = "book",
         use_book_text = true,  -- Permission gate for text extraction
@@ -2396,6 +2449,7 @@ This is an overview, not an essay. {conciseness_nudge} {hallucination_nudge}
         -- enable_web_search omitted: follows the global setting (published critiques help when on)
         doi_web_override = true,
         text = _("Counterarguments"),
+        about = _("Argues against the work: its weakest points, and who disagrees and why."),
         description = _("Prosecutes the case against the work: steelmanned opposing positions, the argument's weakest links, what would falsify it, and who disagrees and why. Key Arguments maps the argument; this one argues back. Can target a specific section. Result is saved as an artifact."),
         context = "book",
         use_book_text = true,  -- Permission gate for text extraction
@@ -2447,6 +2501,7 @@ Adapt to the work's nature:
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Discussion Questions"),
+        about = _("8 to 10 questions to discuss, for a book club or a class."),
         description = _("Generates 8-10 discussion questions spanning comprehension, analysis, interpretation, and personal connection. Good for book clubs or classroom use. Can target a specific section. Result is saved as an artifact."),
         context = "book",
         use_book_text = true,  -- Permission gate for text extraction
@@ -2500,7 +2555,9 @@ Note: These are general questions for the complete work. If the reader is partwa
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Quiz"),
+        about = _("Questions about what you have read, one at a time, with a score."),
         description = _("Interactive comprehension quiz with multiple choice, short answer, and essay questions. Answers one at a time with scoring. Result is saved as an artifact. Can be triggered automatically at chapter ends."),
+        settings = "chapter_quiz_menu",
         context = "book",
         use_book_text = true,  -- Permission gate for text extraction
         use_summary_cache = true,
@@ -2531,6 +2588,7 @@ Note: These are general questions for the complete work. If the reader is partwa
         enable_web_search = false,
         doi_web_override = true,
         text = _("Document Analysis"),
+        about = _("The text's thesis, structure, main insights and audience, kept as an artifact."),
         description = _("Analyzes the document's thesis, structure, key insights, and audience. The result is saved as an Analyze artifact that other actions can reference. Can target a specific section."),
         context = "book",
         requires = {"book_text"},       -- Block if text extraction is off
@@ -2570,6 +2628,7 @@ Provide analysis appropriate to this document's type and purpose. Address what's
         enable_web_search = false,
         doi_web_override = true,
         text = _("Document Summary"),
+        about = _("A full summary of the text, kept for other actions to build on."),
         description = _("Creates a comprehensive summary preserving key details and structure. The result is saved as a Summary artifact, which other actions can use as their document source. Can target a specific section."),
         context = "book",
         requires = {"book_text"},       -- Block if text extraction is off
@@ -2616,6 +2675,7 @@ Provide a comprehensive summary capturing the essential content. Cover the entir
         enable_web_search = false,
         doi_web_override = true,
         text = _("Extract Key Insights"),
+        about = _("The ideas worth remembering from this text."),
         description = _("Distills the most important takeaways: ideas worth remembering, novel perspectives, actionable conclusions, and connections to broader concepts. Can target a specific section. Result is saved as an artifact."),
         context = "book",
         use_book_text = true,  -- Permission gate (UI: "Allow text extraction")
@@ -2658,6 +2718,7 @@ Adapt to the work — a novel's insights look different from a research paper's 
         id = "reading_guide",
         skip_spoiler = true,
         text = _("Reading Guide"),
+        about = _("What to watch for from here on, without spoilers."),
         description = _("A spoiler-free guide to what's ahead: themes developing, questions worth holding, patterns to notice. Uses your reading position to stay safe. Can target a specific section."),
         context = "book",
         use_book_text = true,
@@ -2718,7 +2779,9 @@ CRITICAL: No spoilers beyond {reading_progress}. Guide attention without reveali
     suggest_from_library = {
         id = "suggest_from_library",
         text = _("Suggest from Library"),
+        about = _("What to read next from your own library."),
         description = _("Suggests what to read next from your own library, based on the current book and your reading history."),
+        settings = "reading_and_library",
         context = "book",
         skip_domain = true,
         requires = {"library"},
@@ -2740,7 +2803,9 @@ CRITICAL: No spoilers beyond {reading_progress}. Guide attention without reveali
         reasoning_config = "off",  -- Review aggregation doesn't benefit from reasoning
         enable_web_search = true,  -- Force web search even if global setting is off
         text = _("Reviews"),
+        about = _("Looks up reviews, awards and controversies on the web."),
         description = _("Searches the web for critical and reader reviews, awards, and any controversy about the work."),
+        settings = "web_search_submenu",
         context = "book",
         skip_domain = true,  -- Reviews format is standardized
         -- ...but the reader's stance on the book IS relevant here ("I think this
@@ -2776,7 +2841,9 @@ Actions.library = {
     compare_books = {
         id = "compare_books",
         text = _("Compare"),
+        about = _("How the works you picked differ, and who would like which."),
         description = _("Compares the selected works, focusing on meaningful contrasts: different approaches, unique strengths, and which readers would prefer which."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         template = "compare_books",
@@ -2788,7 +2855,9 @@ Actions.library = {
     common_themes = {
         id = "common_themes",
         text = _("Find Common Themes"),
+        about = _("What the works you picked have in common."),
         description = _("Identifies shared themes, intellectual traditions, and deeper patterns across the selected works: beyond surface-level genre labels."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         template = "common_themes",
@@ -2800,7 +2869,9 @@ Actions.library = {
     collection_summary = {
         id = "collection_summary",
         text = _("Analyze Collection"),
+        about = _("What the books you picked say about your interests."),
         description = _("Analyzes what the collection reveals about the reader's interests, perspective, and what might be missing for a more complete picture."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         template = "collection_summary",
@@ -2813,7 +2884,9 @@ Actions.library = {
         id = "quick_summaries",
         reasoning_config = "off",  -- Brief summaries don't benefit from reasoning
         text = _("Quick Summaries"),
+        about = _("Two or three sentences on each work you picked."),
         description = _("A brief 2-3 sentence summary of each selected work, focusing on premise and appeal."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         template = "quick_summaries",
@@ -2825,7 +2898,9 @@ Actions.library = {
     reading_order = {
         id = "reading_order",
         text = _("Reading Order"),
+        about = _("The best order to read them in."),
         description = _("Suggests an optimal reading order based on conceptual dependencies, difficulty progression, and thematic arc."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         template = "reading_order",
@@ -2837,7 +2912,9 @@ Actions.library = {
     recommend_books = {
         id = "recommend_books",
         text = _("Recommend"),
+        about = _("5 to 8 new works that fit the ones you picked."),
         description = _("Recommends 5-8 new works based on the patterns across your selected works: matching the intersection of your interests, not just similarity to one title. When library scanning is enabled, notes which recommendations you already own and prioritizes books you haven't read."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         use_library = true,  -- Optional: includes library data when scanning is enabled (NOT required)
@@ -2850,7 +2927,9 @@ Actions.library = {
     cross_book_notes = {
         id = "cross_book_notes",
         text = _("Analyze Notes"),
+        about = _("What your highlights and notes have in common across these books."),
         description = _("Analyzes your highlights, annotations, and notes across the selected books: what patterns emerge in what you mark, what you write, and how your thinking connects across works."),
+        settings = "reading_and_library",
         context = "library",
         requires_selected_books = true,
         requires = {"highlights"},
@@ -2868,7 +2947,9 @@ Actions.library = {
     next_from_library = {
         id = "next_from_library",
         text = _("Next Read"),
+        about = _("What to read next from your library."),
         description = _("Suggests what to read next from your library: including books worth revisiting or picking back up. Based on what you've finished recently, what's been sitting unread, and your reading patterns. When advanced stats are enabled, includes engagement context like books you've stalled on or read extensively."),
+        settings = "reading_and_library",
         context = "library",
         skip_domain = true,
         use_library = true,
@@ -2885,7 +2966,9 @@ Actions.library = {
     discover_books = {
         id = "discover_books",
         text = _("Discover New"),
+        about = _("New books for you, from what you own and like."),
         description = _("Suggests new books based on your library: identifies your taste from what you own and recommends works you don't have yet, including a few picks outside your comfort zone. When advanced stats are enabled, uses engagement data to better understand your preferences."),
+        settings = "reading_and_library",
         context = "library",
         skip_domain = true,
         use_library = true,
@@ -2901,7 +2984,9 @@ Actions.library = {
     analyze_library = {
         id = "analyze_library",
         text = _("Analyze Library"),
+        about = _("What your library says about your taste: genres, authors, gaps."),
         description = _("Analyzes your library to reveal genres and authors you gravitate toward, completion patterns, and gaps in your collection. When advanced stats are enabled, includes engagement insights like which books you spent the most time on."),
+        settings = "reading_and_library",
         context = "library",
         skip_domain = true,
         use_library = true,
@@ -2918,7 +3003,9 @@ Actions.library = {
     challenge_my_taste = {
         id = "challenge_my_taste",
         text = _("Challenge My Taste"),
+        about = _("A sharp critic's view of your shelf, with books that would argue with it."),
         description = _("Critiques your reading pattern rather than celebrating it: where your library is one-sided, which voices are missing, and what a sharp critic of your shelf would say: ending with a few books that would argue with it. When advanced stats are enabled, includes engagement patterns."),
+        settings = "reading_and_library",
         context = "library",
         skip_domain = true,
         use_library = true,
@@ -2940,7 +3027,9 @@ Actions.general = {
         id = "news_update",
         reasoning_config = "off",  -- News fetching doesn't benefit from reasoning
         text = _("News Update"),
+        about = _("Today's world news from Al Jazeera, with links."),
         description = _("Fetches today's top global news stories from Al Jazeera with headlines, summaries, and links. Uses web search."),
+        settings = "web_search_submenu",
         context = "general",
         prompt = [[Get me a brief news update from Al Jazeera's most important stories today.
 
@@ -2969,7 +3058,9 @@ Actions.special = {
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Translate"),
+        about = _("Translates what you selected into your translation language."),
         description = _("Translates the selected text into your configured translation language. This action also controls the Translate Current Page function."),
+        settings = "translate_settings",
         context = "highlight",  -- Only for highlighted text
         behavior_variant = "translator_direct",  -- Use built-in translation behavior
         in_highlight_menu = 2,  -- Default in highlight menu (after the model button)
@@ -2993,6 +3084,7 @@ Actions.special = {
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Read as Text"),
+        about = _("Writes out the printed words in the picture you picked."),
         description = _("Writes out the words in the picture you picked on the page, as they are printed. For a scanned page, or for text that cannot be selected."),
         context = "highlight",
         picture_only = true,
@@ -3026,6 +3118,7 @@ Write the text alone, with nothing before it and nothing after it.]],
         enable_web_search = false,
         accept_quick_answer = true,
         text = _("Explain Figure"),
+        about = _("Explains the chart, table or map you picked on the page."),
         description = _("Explains a chart, a table, a diagram or a map you picked on the page: what it shows, what can be read off it and what to take from it."),
         context = "highlight",
         picture_only = true,
@@ -3049,7 +3142,9 @@ Name only what can be seen in it. Be direct and concise.]],
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Quick Define"),
+        about = _("The word's meaning in one line."),
         description = _("A brief, one-line dictionary definition of the selected word in your dictionary language."),
+        settings = "dictionary_settings",
         context = "highlight",  -- Only for highlighted text
         behavior_variant = "dictionary_direct",  -- Use built-in dictionary behavior
         use_surrounding_context = false,  -- {context_section} channel already carries the passage
@@ -3083,7 +3178,9 @@ One line only. No etymology, no synonyms. No headers.]],
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Dictionary"),
+        about = _("A full dictionary entry: sound, meanings, origin, synonyms."),
         description = _("Full dictionary entry with pronunciation, definitions, etymology, and synonyms."),
+        settings = "dictionary_settings",
         context = "highlight",  -- Only for highlighted text
         behavior_variant = "dictionary_direct",  -- Use built-in dictionary behavior
         use_surrounding_context = false,  -- {context_section} channel already carries the passage
@@ -3118,7 +3215,9 @@ All labels and explanations in {dictionary_language}. Inline bold labels, no hea
         dictionary_action = true,
         skip_spoiler = true,
         text = _("Deep Analysis"),
+        about = _("Where the word comes from: its roots, its family, its relatives in other languages."),
         description = _("Deep linguistic analysis covering morphology, word family, etymology, cognates, and cross-language borrowings. Adapts to the word's language family (Semitic roots, Indo-European stems, etc.)."),
+        settings = "dictionary_settings",
         context = "highlight",  -- Only for highlighted text
         behavior_variant = "dictionary_detailed",  -- Use built-in detailed dictionary behavior
         use_surrounding_context = false,  -- {context_section} channel already carries the passage

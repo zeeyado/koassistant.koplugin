@@ -186,5 +186,14 @@ TestRunner:test("empty saved list with all dismissed -> no chips, Send alone", f
     TestRunner:assertEqual(row({}, dismissed), SEND, "user can turn every chip off")
 end)
 
+TestRunner:test("stored and read again it is the same row, whatever is off and wherever Send stands", function()
+    for _idx, shown in ipairs({ ALL, { "send", "scope", "domain" }, { SEND }, { "attach", SEND } }) do
+        local stored = Constants.toolbarToStore(shown)
+        TestRunner:assertEqual(row(stored.session_chips, stored._dismissed_session_chips), table.concat(shown, " "))
+        TestRunner:assertEqual(#stored._dismissed_session_chips, #ALL - #shown, "what is off is named, or it would come back")
+        TestRunner:assertFalse(contains(stored._dismissed_session_chips, SEND), "Send is never off")
+    end
+end)
+
 local ok = TestRunner:summary()
 return ok

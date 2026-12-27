@@ -76,6 +76,23 @@ TestRunner:test("book info: the half that changes the level in effect, only wher
 end)
 
 
+TestRunner:test("With your domain: first of all, only where the action leaves it out, never for an artifact or Send", function()
+    local out = state({ domain = { applies = true } })
+    local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, out)
+    TestRunner:assertEqual(labels(b), "With your domain | Quick answer | claude-haiku-4-5 | No reasoning | With web search")
+    TestRunner:assertEqual(b[1].variant.domain, true, "the variant")
+    out.emoji = true
+    TestRunner:assertEqual(RunOptions.buttons(RunOptions.DEFAULTS, PROSE, out)[1].label, "\u{1F3DB}\u{FE0F} With your domain")
+    out.emoji = false
+    TestRunner:assertEqual(labels(RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state({ domain = { applies = false } }))),
+        "Quick answer | claude-haiku-4-5 | No reasoning | With web search")
+    TestRunner:assertEqual(labels(RunOptions.buttons(RunOptions.DEFAULTS, { id = "summary", use_response_caching = true }, out)),
+        "claude-haiku-4-5", "an artifact builder takes the model")
+    for _idx, e in ipairs(RunOptions.list({}, { send = true })) do
+        TestRunner:assertEqual(e.domain, nil, "Send's window: the toolbar has a button for it")
+    end
+end)
+
 TestRunner:test("defaults: a receptive prose action gets one button per pair", function()
     local b = RunOptions.buttons(RunOptions.DEFAULTS, PROSE, state())
     TestRunner:assertEqual(labels(b), "Quick answer | claude-haiku-4-5 | No reasoning | With web search",
@@ -397,6 +414,65 @@ TestRunner:test("stateFor on something picked from a page: the model the reader 
         base = { provider = "anthropic", model = "claude-haiku-5-5" } }), "anthropic/claude-haiku-5-5")
 end)
 
+-- "With your domain" (B1077): the domain in effect once, for an action that leaves it
+-- out or has another of its own; and what is on, whatever the action takes of it.
+local MINE = { id = "mine", name = "Mine", context = "The reader's field is law." }
+local function withDomain(over)
+    local features = { provider = "anthropic", model = "claude-sonnet-5", selected_domain = "mine",
+        custom_domains = { MINE } }
+    for k, v in pairs(over or {}) do features[k] = v end
+    return features
+end
+
+TestRunner:test("stateFor: With your domain for an action that leaves it out or has another", function()
+    local function applies(action, over, opts)
+        return RunOptions.stateFor(fakePlugin(withDomain(over)), action, opts or { surface = "highlight" }).domain.applies
+    end
+    local LEFT_OUT = { id = "x", context = "highlight", skip_domain = true }
+    TestRunner:assertTrue(applies(LEFT_OUT), "it leaves the domain out")
+    TestRunner:assertTrue(applies({ id = "x", context = "highlight", domain = "synthesis" }), "it has another of its own")
+    TestRunner:assertFalse(applies({ id = "x", context = "highlight", domain = "mine" }), "its own is the reader's")
+    TestRunner:assertFalse(applies({ id = "x", context = "highlight" }), "it takes it anyway")
+    TestRunner:assertFalse(applies(LEFT_OUT, { selected_domain = false }), "no domain is on")
+    TestRunner:assertFalse(applies(LEFT_OUT, { custom_domains = {} }), "one that was deleted")
+    TestRunner:assertFalse(applies({ id = "x", context = "highlight", skip_domain = true, passage_as_text = true }),
+        "the answer is the passage itself")
+    -- (what Google translates goes out with nothing; the AI's Translate takes it)
+    local translate = require("koassistant.prompts.actions").getById("translate")
+    TestRunner:assertTrue(applies(translate), "Translate with the AI")
+    TestRunner:assertFalse(applies(translate, { translate_engine = "machine" }), "with Google")
+    -- Quick that leaves the domain out leaves none to run with
+    local quick = { surface = "highlight", session = { quick = true } }
+    TestRunner:assertTrue(applies({ id = "x", context = "highlight", skip_domain = true, accept_quick_answer = true }, nil, quick))
+    TestRunner:assertFalse(applies({ id = "x", context = "highlight", skip_domain = true, accept_quick_answer = true },
+        { quick_preset_skip_domain = true }, quick))
+    -- the book's own domain, for an action about it; none of it for one about nothing
+    local plugin = fakePlugin(withDomain({ selected_domain = false }))
+    plugin._openBookDS = function()
+        return { readSetting = function(_self, key) if key == "koassistant_book_domain" then return "mine" end end }
+    end
+    TestRunner:assertTrue(RunOptions.stateFor(plugin, LEFT_OUT, { surface = "highlight" }).domain.applies, "the book's")
+    TestRunner:assertFalse(RunOptions.stateFor(plugin, { id = "x", context = "general", skip_domain = true },
+        { surface = "input", ctx = "general" }).domain.applies, "a general chat's action is about no book")
+end)
+
+TestRunner:test("stateFor: what the reader has on, whether the action takes it or not", function()
+    local function standing(action, over, session)
+        local on = RunOptions.stateFor(fakePlugin(withDomain(over)), action,
+            { surface = "input", ctx = "highlight", session = session }).standing
+        return tostring(on.domain) .. " " .. tostring(on.web) .. " " .. tostring(on.quick)
+    end
+    local NONE = { id = "x", context = "highlight", skip_domain = true, enable_web_search = false }
+    TestRunner:assertEqual(standing(NONE), "mine nil nil")
+    TestRunner:assertEqual(standing(NONE, { enable_web_search = true }), "mine true nil", "though it never searches")
+    TestRunner:assertEqual(standing(NONE, nil, { quick = true, web = true }), "mine true true", "the window's buttons")
+    TestRunner:assertEqual(standing(NONE, { enable_web_search = true }, { quick = false, web = false }), "mine nil nil")
+    TestRunner:assertEqual(standing(NONE, { selected_domain = false }), "nil nil nil")
+    -- a model that cannot search has no Web Search to leave out
+    TestRunner:assertFalse(require("koassistant.request.model_constraints").supportsWebSearch("ollama", "llama3.2"))
+    TestRunner:assertEqual(standing(NONE, { provider = "ollama", model = "llama3.2", enable_web_search = true }), "mine nil nil")
+end)
+
 -- ---------------------------------------------------------------- stash
 
 -- createTempConfig's copy: two levels deep, nested per-provider tables shared
@@ -575,6 +651,74 @@ TestRunner:test("bake: a web pick holds under Quick and marks the facet touched"
     local cfg = bake(f, { id = "explain", accept_quick_answer = true })
     TestRunner:assertEqual(cfg.enable_web_search, true, "web stays on")
     TestRunner:assertEqual(f._session_web_touched, true, "replies keep it")
+end)
+
+-- The domain's own way: the dispatch looks it up (its lines, cut from dialogs.lua and
+-- run), the bake builds with what it hands on.
+local function domainOf(features, action)
+    local fh = assert(io.open(assert(package.searchpath("koassistant.ui.dialogs", package.path)), "r"))
+    local src = fh:read("*a")
+    fh:close()
+    local from = assert(src:find("    local domain_context = nil\n    local skip_domain = prompt and prompt.skip_domain\n", 1, true))
+    local last = "            domain_context = domain.context\n        end\n    end\n"
+    local _start, to = assert(src:find(last, from, true))
+    return assert(load("local prompt, temp_config, config, per_book_ds = ...\n" .. src:sub(from, to)
+        .. "return domain_context"))(action, { features = features }, { features = features }, nil)
+end
+
+TestRunner:test("With your domain: the reader's own goes out, whatever the action says of its domain", function()
+    local LEFT_OUT = { id = "x", context = "highlight", skip_domain = true }
+    local OWN = { id = "x", context = "highlight", domain = "synthesis" }
+    local picked = withDomain({ _run_variant = { domain = true } })
+    TestRunner:assertEqual(domainOf(withDomain(), LEFT_OUT), nil, "a tap leaves it out")
+    TestRunner:assertEqual(domainOf(picked, LEFT_OUT), MINE.context)
+    TestRunner:assertTrue(domainOf(withDomain(), OWN) ~= MINE.context, "a tap takes the action's own")
+    TestRunner:assertEqual(domainOf(picked, OWN), MINE.context)
+    TestRunner:assertEqual(domainOf(picked, { id = "summary", skip_domain = true, use_response_caching = true }), nil,
+        "an artifact is built as its action says")
+    -- Quick that leaves the domain out of what it answers leaves this one in: it was asked for
+    local function system(features, action)
+        local cfg = { provider = "anthropic", model = "claude-sonnet-5", provider_settings = {}, features = features }
+        Dialogs._buildUnifiedRequestConfig(cfg, domainOf(features, action), action, nil)
+        return cfg.system.text or ""
+    end
+    local quick = { _quick_answer_active = true, quick_preset_skip_domain = true }
+    local TAKES = { id = "explain", context = "highlight", skip_domain = true, accept_quick_answer = true }
+    TestRunner:assertTrue(system(withDomain(quick), { id = "explain", accept_quick_answer = true }):find(MINE.context, 1, true) == nil,
+        "Quick leaves it out")
+    quick._run_variant = { domain = true }
+    TestRunner:assertTrue(system(withDomain(quick), TAKES):find(MINE.context, 1, true) ~= nil, "asked for: it is in")
+end)
+
+TestRunner:test("With your domain takes the book's Background along, as an action that takes the domain does", function()
+    -- (the copy the builder has: a test before this one may have loaded another)
+    local SafeDocSettings
+    for i = 1, 60 do
+        local name, value = debug.getupvalue(Dialogs._buildUnifiedRequestConfig, i)
+        if name == "SafeDocSettings" then SafeDocSettings = value end
+    end
+    local resolve = SafeDocSettings.resolve
+    SafeDocSettings.resolve = function()
+        return { readSetting = function(_self, key)
+            if key == "koassistant_book_background" then return "I read it for the trade routes." end
+        end }
+    end
+    local function has(action, variant)
+        local features = withDomain({ book_metadata = { file = "/books/a.epub" }, _run_variant = variant })
+        local cfg = { provider = "anthropic", model = "claude-sonnet-5", provider_settings = {}, features = features }
+        Dialogs._buildUnifiedRequestConfig(cfg, domainOf(features, action), action, nil)
+        return (cfg.system.text or ""):find("trade routes", 1, true) ~= nil
+    end
+    local ok, err = pcall(function()
+        local LEFT_OUT = { id = "x", context = "book", skip_domain = true }
+        TestRunner:assertTrue(has({ id = "x", context = "book" }), "an action that takes the domain")
+        TestRunner:assertFalse(has(LEFT_OUT), "one that leaves it out")
+        TestRunner:assertTrue(has(LEFT_OUT, { domain = true }), "asked for")
+        TestRunner:assertFalse(has({ id = "x", context = "book", skip_domain = true, skip_background = true }, { domain = true }),
+            "an action that never takes the note")
+    end)
+    SafeDocSettings.resolve = resolve
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("bake: an artifact action takes the model only", function()

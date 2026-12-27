@@ -1083,7 +1083,7 @@ TestRunner:test("☰: Reset takes the page's changes back and leaves the menus a
     TestRunner:assertTrue(w.data.builtin_action_overrides["highlight:explain"] == nil and w.service:isInDictionaryPopup("explain"))
 end)
 
-TestRunner:test("Reset asks from both doors, and names a prompt of the reader's: nothing brings that back", function()
+TestRunner:test("Reset asks, and names a prompt of the reader's: nothing brings that back", function()
     local w = world()
     local NAMES = "the prompt you wrote is gone"
     w:open("explain"):go("row:web", "tap:Always", "menu", "tap:Reset to shipped…")
@@ -1092,19 +1092,10 @@ TestRunner:test("Reset asks from both doors, and names a prompt of the reader's:
     TestRunner:assertTrue(ui:top().text:find(NAMES, 1, true) ~= nil, ui:top().text)
     w:act("tap:Cancel")
     says(w, "prompt", "Yours", "in black")
-    -- the long press on its button
-    w:act("close")
-    local function hold()
-        require("koassistant.ui.action_hold").run(w.plugin, w:action("explain", "hold"), { id = "reset" }, {})
-    end
-    hold()
-    TestRunner:assertTrue(ui:top().text:find(NAMES, 1, true) ~= nil, "the same question")
-    w:act("tap:Cancel")
     TestRunner:assertTrue(w.data.builtin_action_overrides["highlight:explain"] ~= nil)
-    hold()
-    w:act("tap:Reset")
+    w:go("menu", "tap:Reset to shipped…", "tap:Reset")
     same(w.data.builtin_action_overrides["highlight:explain"], nil)
-    TestRunner:assertTrue(w.said[#w.said]:find("Settings reset to default", 1, true) ~= nil, w.said[#w.said])
+    TestRunner:assertTrue(w:value("prompt") ~= "Yours", w:value("prompt"))
 end)
 
 TestRunner:test("☰: Delete asks, then the page is gone with the action", function()

@@ -735,8 +735,8 @@ local SettingsSchema = {
                     },
                 },
                 -- Quick Answer preset (controls_parity_plan.md §2): what the ⚡ chip's
-                -- tap applies for that chat. Also editable from the chip's hold menu
-                -- ("Preset settings…"). Check patterns: posture toggles are opt-out
+                -- tap applies for that chat. Also editable from the chip's long press
+                -- ("What It Turns Off…"). Check patterns: posture toggles are opt-out
                 -- (~= false), model mode is opt-in (default "none").
                 {
                     id = "quick_answer_preset",

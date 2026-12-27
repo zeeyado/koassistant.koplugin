@@ -4,11 +4,12 @@ docs/run_options_plan.md), plus the dispatch-scoped model stash.
 
 A run option is a one-run pick from an action's hold menu: Quick on/off, a
 model (up to three spots: the reader's favorites, then recent "More models…"
-picks, then the provider's Fast model), no reasoning, web on/off; a long-press
-on Send offers the models and no reasoning. It stands in for the chips
-for that run, so the action's own settings still win over its Quick, reasoning
-and web parts; a picked MODEL also beats the action's own model pin. Artifact
-actions (cached, parsed or incremental) take the model only.
+picks, then the provider's Fast model), no reasoning, web on/off, the reader's
+domain for an action that leaves it out; a long-press on Send offers the models
+and no reasoning. It stands in for the chips for that run, so the action's own
+settings still win over its Quick, reasoning and web parts; a picked MODEL also
+beats the action's own model pin, and "With your domain" the action's own Domain.
+Artifact actions (cached, parsed or incremental) take the model only.
 
 Request side: the pick rides features._run_variant, always with an exact
 provider/model (the Fast tier is resolved here, when the button is built, so
@@ -32,6 +33,9 @@ local RunOptions = {}
 -- The shipped options, in menu order. Each pair shows only the half that
 -- changes something for the run; list() puts the recent picks ahead of Fast.
 RunOptions.DEFAULTS = {
+    -- The domain in effect, for an action that leaves it out or has its own (the
+    -- line "Leaves out: your domain." stands above it: action_hold.lua)
+    { id = "domain_on", domain = true },
     -- Who translates, for the plugin's own Translate alone (B785): the half
     -- that is not the standing choice
     { id = "engine_machine", engine = "machine" },
@@ -84,7 +88,8 @@ function RunOptions.list(features, opts)
             for _idx2, f in ipairs(RunOptions.favoriteModels(features)) do out[#out + 1] = f end
             for _idx2, r in ipairs(RunOptions.recentModels(features)) do out[#out + 1] = r end
         end
-        if not (send and (e.quick ~= nil or e.web ~= nil or e.book_info ~= nil or e.engine ~= nil)) then
+        if not (send and (e.quick ~= nil or e.web ~= nil or e.book_info ~= nil or e.engine ~= nil
+                or e.domain ~= nil)) then
             out[#out + 1] = e
         end
     end
@@ -231,6 +236,8 @@ local function labelFor(v, st)
         return withIcon("\u{1F512}", _("Without book info"), st)
     elseif v.book_info == "on" then
         return withIcon("\u{1F512}", _("With book info"), st)
+    elseif v.domain then
+        return withIcon("\u{1F3DB}\u{FE0F}", _("With your domain"), st)
     elseif v.reasoning == "off" then
         return withIcon("\u{1F9E0}", _("No reasoning"), st)
     elseif v.web == true then
@@ -273,6 +280,9 @@ function RunOptions.button(e, model_only, st)
         v.book_info = e.book_info
     elseif model_only then
         return nil
+    elseif e.domain ~= nil then
+        if not (st.domain and st.domain.applies) then return nil end
+        v.domain = true
     elseif e.quick ~= nil then
         if not st.quick.receptive or (e.quick == true) == st.quick.on then return nil end
         v.quick = e.quick == true
@@ -415,21 +425,35 @@ function RunOptions.stateFor(plugin, action, opts)
     local prof = decision.profile or {}
     local controllable = decision.axis ~= "none"
 
+    -- The book whose own values the request reads (BookSettings.requestBook): the
+    -- open one for a selection too, none for an action about nothing or a library
+    local about_book = action.context ~= "general" and action.context ~= "library" and ds or nil
+    local quickPresetForces = require("koassistant.request.quick_preset").forces
     local web_on
     if session.web ~= nil then
         web_on = session.web == true
     else
-        -- Book entries follow the book's override; highlight and dictionary
-        -- requests carry no book identity to the bake, so they follow the global
-        local book_scoped = opts.surface == "file_browser"
-            or opts.surface == "panel" and action.context ~= "general"
-        web_on = BookSettings.resolveWebSearch(book_scoped and ds or nil, features, base.provider)
+        web_on = BookSettings.resolveWebSearch(about_book, features, base.provider)
+    end
+    local can_search = ModelConstraints.supportsWebSearch(base.provider, base.model)
+    -- What the reader has on for a run from here, whether this action takes it or
+    -- not (ActionHold.leavesOut)
+    local standing = { web = web_on == true and can_search or nil }
+    if session.quick ~= nil then
+        standing.quick = session.quick == true or nil
+    else
+        standing.quick = BookSettings.resolveQuickAnswerDefault(ds, features) or nil
     end
     -- The Quick preset strips web, unless the dialog's Web chip was touched
     -- while Quick was on (pin-beats-preset)
-    if quick_on and not session.web_touched
-            and require("koassistant.ui.dialogs").quickPresetForces("web", true, features, action) then
+    if quick_on and not session.web_touched and quickPresetForces("web", true, features, action) then
         web_on = false
+    end
+    -- The domain in effect, by its id (a deleted one is none)
+    local domain_id = BookSettings.resolveDomain(about_book, features)
+    if domain_id and not quickPresetForces("domain", quick_on, features, action)
+            and require("koassistant.prompts.domain_loader").getDomainById(domain_id, features.custom_domains or {}) then
+        standing.domain = domain_id
     end
 
     -- Book info for this run: a book or highlight action with a book in
@@ -457,11 +481,20 @@ function RunOptions.stateFor(plugin, action, opts)
         engine = { applies = true, current = BookSettings.resolveTranslateEngine(ds, features) }
     end
 
+    -- The domain once, where the action leaves it out or has another of its own.
+    -- Not for what Google translates, nor where the answer is to be the passage
+    -- itself, written out
+    local domain = { applies = standing.domain ~= nil
+        and (action.skip_domain == true or action.domain ~= nil and action.domain ~= standing.domain)
+        and not action.passage_as_text and engine.current ~= "machine" }
+
     -- Key filter, as in every quick picker: disarmed while no real key exists
     local filter_on = plugin.hasAnyRealApiKey and plugin:hasAnyRealApiKey()
     return {
         base = base,
         engine = engine,
+        domain = domain,
+        standing = standing,
         book_info = book_info,
         tier_base = (opts.base and opts.base.provider) or action.provider or global_provider,
         quick = { receptive = receptive, on = quick_on == true },
@@ -473,7 +506,7 @@ function RunOptions.stateFor(plugin, action, opts)
         web = {
             pinned = action.enable_web_search ~= nil,
             on = web_on == true,
-            capable = ModelConstraints.supportsWebSearch(base.provider, base.model),
+            capable = can_search,
         },
         configured = function(p)
             if not filter_on then return true end

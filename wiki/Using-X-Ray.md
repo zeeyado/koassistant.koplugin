@@ -58,7 +58,7 @@ Without an X-Ray, the popup shows **Create X-Ray…**, **Import a story guide…
 
 ### The X-Ray Settings panel
 
-**X-Ray Settings…** is a row of the X-Ray browser's ☰ menu on every page, of the gear menu on an entry's page, of the X-Ray popup, and of the menu a long press on **X-Ray** opens. Each opens the same short panel:
+**X-Ray Settings…** is a row of the X-Ray browser's ☰ menu on every page, of the gear menu on an entry's page, of the X-Ray popup, and of the window a long press on **X-Ray** opens. Each opens the same short panel:
 
 - **Automatic X-Ray: …** for this book ([Automatic X-Ray](#automatic-x-ray): Follow global, On or Off; shown for the open book).
 - **Spoiler protection: …** for this book.

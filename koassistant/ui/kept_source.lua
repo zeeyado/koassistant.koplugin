@@ -485,8 +485,8 @@ end
 
 --- An action's rows in its long-press menu (ActionHold.show): `once` = the popup
 --- for this one run, while a pick is kept (nil otherwise); `always` = what a tap
---- takes, in the open book or, with none open, in all books. nil for an action
---- without the popup.
+--- takes, in the open book or, with none open, in all books (its callback takes a
+--- function(), what its picker comes back to). nil for an action without the popup.
 --- @param opts table ActionHold.show's
 function KeptSource.holdRows(plugin, action, opts)
     if not KeptSource.applies(action) then return nil end
@@ -500,9 +500,9 @@ function KeptSource.holdRows(plugin, action, opts)
         } or nil,
         always = {
             text = T(_("Source: %1 ▾"), KeptSource.label(value)),
-            callback = function()
+            callback = function(done)
                 KeptSource.showPicker({ plugin = plugin, ui = ui, document_path = file, action = action,
-                    on_pick = function() if opts.on_change then opts.on_change() end end })
+                    on_close = done })
             end,
         },
     }

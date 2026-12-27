@@ -48,7 +48,7 @@ With **Show AI buttons** on (the default), KOAssistant adds its dictionary actio
 - Or from **Settings → Actions & Prompts → Manage Actions**: hold an action, then tick **Dictionary popup** under **In menus**.
 - **☰ → New Action…** in that list makes an action of your own that is in the popup at once ([Custom dictionary actions](#custom-dictionary-actions)).
 - The manager only adds, removes and orders. The action the bypass runs is chosen separately, under **Settings → Dictionary Settings → Bypass Action** (Quick Define by default).
-- **Long-press** a KOAssistant button in the popup for the action's long-press menu: run it once another way (another model, no reasoning), remove it from the popup, edit or duplicate it. The popup stays open. See [Actions and Menus](Actions-and-Menus#the-action-hold-menu).
+- **Long-press** a KOAssistant button in the popup for what it does, to run it once another way (another model, no reasoning, with your domain), for its settings, and to move it or take it off (**Move**, **Remove from Popup**). The popup stays open; KOReader's own dictionary window shows a changed row of buttons at the next lookup. See [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
 - A button that could be taken for one of KOReader's own carries a "(KOA)" mark that tells them apart: **Dictionary (KOA)**, and **Chat (KOA)**, which stands among KOReader's own buttons. **Settings → Menus & Buttons → (KOA) Mark** (the row under Dictionary popup) keeps it only on those (as shipped), on every button, or on none (from the next lookup).
 - The AI actions are left off Wikipedia result windows; **Chat (KOA)** is the one KOAssistant button there.
 
@@ -251,7 +251,7 @@ Google Translate is fast and gives the same result every time. An AI model reads
 - **Where the answer shows:** in the same [Minimal Popup](Chat-Windows#minimal-popup) or translate window as a model's, with the same **+** to keep it, **Save to Note**, automatic saving and export for Anki. A saved translation's menu, and the Anki file's Model column, say **Google Translate**.
 - **While it waits:** a small "Translating…" notice in the corner of the screen, for a selection and for a whole page, so the page stays readable. A tap, a swipe or the Back key cancels; a page button does nothing.
 - **The same text with AI:** in the translate window, the first button reads **With AI** in place of → Chat. In the Minimal Popup, long-press the **+** and pick **Translate again with AI**. No AI model has seen the text, so there is no chat to continue; this is the way to one.
-- **For one translation:** long-press **Translate (KOA)** in the highlight menu. It offers **With AI** or **With Google Translate**, whichever is not your setting ([Actions and Menus](Actions-and-Menus#the-action-hold-menu)).
+- **For one translation:** long-press **Translate (KOA)** in the highlight menu. It offers **With AI** or **With Google Translate**, whichever is not your setting ([Actions and Menus](Actions-and-Menus#a-long-press-on-an-action)).
 - **For one book:** Book Settings → Languages → **Translate with** ([Languages](Languages#per-book)).
 - **When it cannot translate:** if Google cannot be reached, refuses (too many translations in a short time), or has no translation for your language (Norwegian Nynorsk, Ancient Greek and Biblical Hebrew among the listed ones), a message says so and offers **Translate with AI**.
 - **Words you type along with Translate** in the input dialog are an instruction, so that translation goes to the AI model.
@@ -404,7 +404,7 @@ A definition from the dictionaries you installed in KOReader can be kept as a no
 |---|---|---|
 | **Wikipedia** | KOReader's Wikipedia window for the word, over the popup | |
 | **Search** | KOReader's own search for the word in the book. The popup closes | |
-| **Translate** | Your [Translate](#translation) action on the word | The action's long-press menu |
+| **Translate** | Your [Translate](#translation) action on the word | The long press of the action |
 | **Quick Define** (your **Bypass Action**, by its name) | Asks the AI about the word, whether the dictionary bypass is on or off | Your other AI actions for a word: tap one to run it this once. Below them, **Always: …** picks what the button runs from now on (it is the **Bypass Action** itself), and **Choose Actions…** opens the list of actions, which is the one of KOReader's dictionary popup ([Choosing the popup's buttons](#choosing-the-popups-buttons)) |
 | **More…** | Every button that is not on the row | The list that picks the row |
 

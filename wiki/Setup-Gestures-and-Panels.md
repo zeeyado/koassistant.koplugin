@@ -42,7 +42,7 @@ After the wizard, complete these steps for the best experience:
 - [ ] **Set your languages** (if you skipped the wizard): KOAssistant detects your KOReader UI language, but you can add more languages or change your primary one in **Settings → AI Language Settings**. See [Languages](Languages).
 - [ ] **Give what you use most a gesture:** any tile of a panel, an action or a setting (hold it, then **Gesture…**). See [Gestures for actions](#gestures-for-actions) and [A gesture for a tile](#a-gesture-for-a-tile).
 - [ ] **Pin actions to the file browser:** add book actions you use often to the file browser's long-press menu (Manage Actions → hold the action → **In menus → File browser**).
-- [ ] **Hold any action button:** in the highlight menu, the dictionary popup, Quick Actions, the input dialog and the file browser menu, a long press on an action opens the same menu: its description; buttons that run it once another way (Quick answer, up to three models: your favorites, then recent picks, then your provider's fast model; No reasoning; with or without web search; **More models…**); then Add to or Remove from that menu, and **Edit…** for all its settings and its other menus. See [Actions and Menus](Actions-and-Menus).
+- [ ] **Long-press any button:** an action in a menu, a tile of a panel, a chip under the box where you type. A small window says what it does and has what you can change there. An action's has buttons that run it once another way (Quick answer, another model, no reasoning, with or without web search), its settings, **Move**, **Remove** and **Edit…**. See [Actions and Menus](Actions-and-Menus#a-long-press-on-an-action).
 - [ ] **Try Generate Image:** turn a highlighted passage into an AI-generated illustration (highlight menu → Generate Image), or type what to draw in a chat window and tap Generate Image there (either way it needs an OpenAI, xAI, Gemini, OpenRouter or Replicate key, which the first tap lets you add, or another provider of yours that makes images (Z.AI, a server of your own) picked for images). See [Image Generation](Image-Generation).
 
 > **Tip:** edit a built-in action to always use the provider and model of your choice, whatever your main settings say. Dictionary actions, for example, benefit from a lighter model for speed. See [Actions and Menus](Actions-and-Menus).
@@ -188,7 +188,7 @@ Where a book can have a value of its own, the window begins with **For this book
 | Any other setting | On or Off, or its value |
 | One of [KOReader's own](#koreaders-own-functions-on-a-panel) | **Another Value…**, where it has a value |
 
-The other tiles say what they open. An action has the menu every action button has, with **Move**, **Remove from Panel** and **Gesture…** in it ([Holding an action button](Actions-and-Menus#the-action-hold-menu)).
+The other tiles say what they open. An action has the window every action's button has: ways to run it once with a change, its settings, and **Edit…** for its page ([A long press on an action](Actions-and-Menus#a-long-press-on-an-action)).
 
 A row that ends with ▾ opens a list; hold a row to read more about that setting. The windows of Minimal Popup, Translate and Dictionary also open from the [Minimal Popup](Chat-Windows#minimal-popup) itself: long-press its **+**, or tap the menu sign that sits there when there is nothing to keep, then **Minimal Popup Settings…**, **Translate Settings…** or **Dictionary Settings…**.
 
@@ -295,7 +295,7 @@ You can also give single things their own gestures for instant one-tap access (h
 
 Any **book** or **general** action can have a gesture, built in or your own.
 
-- **On its page:** hold the action in **Settings → Actions & Prompts → Manage Actions**, or long-press its button and tap **Edit…**. Tap **Gesture**, then **Add a gesture (reader)…** or **Add a gesture (file browser)…**, and pick one ([The gesture picker](#the-gesture-picker)). The row then names the gesture; a tap on it takes the gesture away again or adds another.
+- **From its button or its page:** long-press the button, wherever it stands, and tap **Gesture…**, or hold the action in **Settings → Actions & Prompts → Manage Actions** and tap **Gesture**. Then **Add a gesture (reader)…** or **Add a gesture (file browser)…**, and pick one ([The gesture picker](#the-gesture-picker)). Both name the gesture from then on; there you take it away again or add another.
 - **On a panel:** hold its tile and tap **Gesture…**, for the same window.
 
 A gesture works at once.

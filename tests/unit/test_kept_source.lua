@@ -593,17 +593,17 @@ print("\n  [the long-press menu]")
 
 test("Source, and the popup once while a pick is kept", function()
     fresh()
-    local ran, changed
-    local opts = { run = function(variant) ran = variant end, on_change = function() changed = true end }
+    local ran, back
+    local opts = { run = function(variant) ran = variant end }
     eq(KeptSource.holdRows(plugin, Actions.highlight.explain or { id = "explain", context = "highlight" }, opts), nil,
         "an action without the popup has none")
     local rows = KeptSource.holdRows(plugin, EXPLAIN, opts)
     eq(rows.once, nil, "a tap asks: the popup is the tap")
     eq(rows.always.text, "Source: Ask every time ▾")
-    rows.always.callback()
+    rows.always.callback(function() back = true end)
     ui:tap("○ For this book")
     ui:tap("○ Search the text")
-    ok(changed, "the window behind draws its marks again")
+    ok(back, "and the window it was picked in comes back")
     rows = KeptSource.holdRows(plugin, EXPLAIN, opts)
     eq(rows.always.text, "Source: Search the text ▾")
     eq(rows.once.text, "Scope and source…")

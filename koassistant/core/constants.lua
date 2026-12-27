@@ -200,6 +200,20 @@ function Constants.resolveSessionChips(saved, dismissed)
     return ids
 end
 
+--- The toolbar's list as the settings keep it: the buttons that show, in their order, and
+--- beside them the chips that are off (one that is in neither list is new to the reader
+--- and is shown).
+--- @param ids table the ids that show, in their order
+--- @return table { session_chips, _dismissed_session_chips }
+function Constants.toolbarToStore(ids)
+    local shown, off = {}, {}
+    for _idx, id in ipairs(ids) do shown[id] = true end
+    for _idx, id in ipairs(Constants.SESSION_CHIP_IDS) do
+        if not shown[id] then off[#off + 1] = id end
+    end
+    return { session_chips = ids, _dismissed_session_chips = off }
+end
+
 --- Whether Send stands in the toolbar's first half. A Reply box, whose Send has a row
 --- with Close, has it on the same side.
 --- @param saved any       features.session_chips

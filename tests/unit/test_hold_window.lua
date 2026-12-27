@@ -116,6 +116,44 @@ TestRunner:test("a part nobody gave is not there", function()
     TestRunner:assertEqual(rows(), "All Settings… + Close", "a page that is none of the Settings menu's")
 end)
 
+TestRunner:test("an action's: the settings of the one thing it runs and its place under the double line, Edit… in the foot", function()
+    local log
+    log = open{ settings = "web_search_submenu",
+        rows = function() return { { { text = "Another model" } } } end,
+        own = function(win) return { { { text = "Quiz Settings…", callback = win.redraw } } } end,
+        place = function() return { { text = "Move" }, { text = "Remove" } } end,
+        edit = function(changed) log[#log + 1] = "its page, changed " .. tostring(changed) end,
+    }
+    TestRunner:assertEqual(rows(), "Another model / == / Quiz Settings… / Move + Remove / Edit… + Close", "its page, not the Settings menu's")
+    tap("Edit…")
+    TestRunner:assertEqual(table.concat(log, " | "), "what stands under it closed | its page, changed false")
+    log = open{ own = function(win) return { { { text = "Quiz Settings…", callback = win.redraw } } } end,
+        edit = function(changed) log[#log + 1] = "its page, changed " .. tostring(changed) end }
+    TestRunner:assertEqual(rows(), "Quiz Settings… / Edit… + Close", "nothing over them, no line")
+    tap("Quiz Settings…")
+    tap("Edit…")
+    TestRunner:assertEqual(table.concat(log, " | "), "what stands under it closed | its page, changed true", "it hears of a change before it")
+    open{ place = function() return nil end }
+    TestRunner:assertEqual(rows(), "Close", "no place of its own")
+end)
+
+TestRunner:test("the sentence can be asked for at each drawing, before the rows", function()
+    local asked, on = {}, false
+    open{ about = function()
+        asked[#asked + 1] = "sentence"
+        return on and "On now." or "Off now."
+    end, rows = function(win)
+        asked[#asked + 1] = "rows"
+        return { { { text = "Turn", callback = function() on = true win.redraw() end } } }
+    end }
+    TestRunner:assertEqual(top().added.text, "Off now.")
+    tap("Turn")
+    TestRunner:assertEqual(top().added.text, "On now.")
+    TestRunner:assertEqual(table.concat(asked, " "), "sentence rows sentence rows")
+    open{ about = function() return nil end }
+    TestRunner:assertEqual(top().added, nil)
+end)
+
 TestRunner:test("a KOReader that takes no text between title and buttons has both in the title", function()
     local width = Dialog.getAddedWidgetAvailableWidth
     Dialog.getAddedWidgetAvailableWidth = nil

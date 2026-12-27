@@ -17,7 +17,6 @@ with that window, not listed in a table (AskGPT:syncDictButtons).
 
 local ActionService = require("koassistant.prompts.action_service")
 local Constants = require("koassistant.core.constants")
-local _ = require("koassistant.core.gettext")
 
 local ActionButtons = {}
 ActionButtons.__index = ActionButtons
@@ -25,13 +24,14 @@ ActionButtons.__index = ActionButtons
 --- @param plugin table  the plugin's instance
 --- @param list table  the menu's actions, in their order
 --- @param opts table  window = function() -> the open window that holds the
----   buttons, nil while there is none; mark = function(text, action, features) ->
----   the text as that menu shows it (its (KOA) mark), nil = as it is; picked =
----   the menu is about something picked from a page, which can have a model of
----   its own (Pictures.keptModel)
+---   buttons, nil while there is none; again = function(): the menu anew, with
+---   what the reader's list holds by then, once a long press has changed something;
+---   mark = function(text, action, features) -> the text as that menu shows it (its
+---   (KOA) mark), nil = as it is; picked = the menu is about something picked from
+---   a page, which can have a model of its own (Pictures.keptModel)
 function ActionButtons.new(plugin, list, opts)
-    local self = setmetatable({ plugin = plugin, list = list, window = opts.window, mark = opts.mark,
-        picked = opts.picked }, ActionButtons)
+    local self = setmetatable({ plugin = plugin, list = list, window = opts.window, again = opts.again,
+        mark = opts.mark, picked = opts.picked }, ActionButtons)
     self:_read()
     return self
 end
@@ -96,9 +96,8 @@ function ActionButtons:switch(index)
     local action = self.list[index]
     if not ActionButtons.isSwitch(action) then return nil end
     local plugin = self.plugin
-    local BookSettings = require("koassistant.books.book_settings")
     local function changed() self:relabel() end
-    local tap, rows
+    local tap
     if action.local_handler == "model_switch" then
         tap = function()
             local ModelSwitch = require("koassistant.ui.model_switch")
@@ -106,20 +105,17 @@ function ActionButtons:switch(index)
         end
     else
         tap = function()
-            BookSettings.toggleQuickAnswer(plugin, plugin:_openBookDS())
+            require("koassistant.books.book_settings").toggleQuickAnswer(plugin, plugin:_openBookDS())
             changed()
         end
-        rows = { {
-            text = _("Quick Answer settings…"),
-            callback = function() BookSettings.showQuickAnswerSettings(plugin, plugin.ui, changed) end,
-        } }
     end
     return {
         id = ActionButtons.id(index),
         text = self:text(action),
         callback = tap,
         hold_callback = function()
-            require("koassistant.ui.action_hold").show(plugin, action, { surface = "highlight", rows = rows })
+            require("koassistant.ui.action_hold").show(plugin, action,
+                { surface = "highlight", picture = self.picked, on_change = self.again })
         end,
     }
 end

@@ -3011,12 +3011,8 @@ function ChatGPTViewer:init()
               callback = function() launch(nil) end,
               hold_callback = function()
                 local typed = chat_input:getInputText()
-                if not typed or typed == "" then
-                  holdNotice(_("Type a message first."))
-                  return
-                end
                 require("koassistant.ui.action_hold").showSend(artifact_viewer._plugin, {
-                  run = function(variant) launch(variant) end,
+                  run = typed and typed ~= "" and function(variant) launch(variant) end or nil,
                 })
               end,
             },
@@ -3580,12 +3576,12 @@ function ChatGPTViewer:askAnotherQuestion()
   -- must be about the provider the reply goes to
   local send_cfg = require("koassistant.ui.dialogs").replyView(cfg, self._plugin) or cfg
 
-  -- A long press on Web, Text or Quick opens the picker of its default, as in
-  -- the input window. What is picked there counts for this chat from its next
-  -- reply on (B964): `put(config, on)` writes the button's own part of it
-  -- (`note` = a line under the picker's title: what the asterisk of a button
-  -- that Quick has changed means, or why Text is off here)
-  local function defaultPicker(kind, put, note, preset_settings)
+  -- A long press on Web, Text or Quick opens the window of what it stands for,
+  -- as in the input window. A default picked there counts for this chat from its
+  -- next reply on (B964): `put(config, on)` writes the button's own part of it
+  -- (`note` = a line under its sentence: what the asterisk of a button that
+  -- Quick has changed means, or why Text is off here)
+  local function defaultPicker(kind, put, note)
     local plugin = self._plugin
     if not plugin then return nil end
     return function()
@@ -3593,7 +3589,8 @@ function ChatGPTViewer:askAnotherQuestion()
         plugin = plugin, ui = of_a_book and self._ui or nil, document_path = own_book,
         provider = send_cfg.provider or send_cfg.default_provider,
         note = note,
-        preset_settings = preset_settings,
+        -- (a button hidden on the toolbar stays in this box: replyRows)
+        fixed = true,
         on_close = function(change)
           local own = change and require("koassistant.ui.dialogs").privateChatConfig(current_instance)
           if own then
@@ -3740,9 +3737,8 @@ function ChatGPTViewer:askAnotherQuestion()
   -- Quick (⚡) chip — reply-side "live parts" (parity §8c decision 2026-07-20):
   -- tap toggles the Quick posture for this chat's NEXT replies (reasoning off +
   -- preset model + web/tools off per preset — the brevity nudge is NOT
-  -- retro-applied, the system prompt stays as created); hold opens the quick
-  -- controls menu (reasoning/model picks). State is config-resident on the
-  -- chat's config (_session_* keys), applied at reply dispatch by
+  -- retro-applied, the system prompt stays as created). State is config-resident
+  -- on the chat's config (_session_* keys), applied at reply dispatch by
   -- applyQuickReplyOverrides — sticky until changed, honest revert on clear.
   local quick_btn
   do
@@ -3779,22 +3775,14 @@ function ChatGPTViewer:askAnotherQuestion()
         if not qa_on then turnedOn(own) end
         reopenWithDraft()
       end,
-      -- Book/global DEFAULT picker + "Preset settings…" row (Web/Tools-chip
-      -- shape). The one-shot session reasoning/model menu retired 2026-08-11
-      -- (maintainer: crowded, the preset covers it); the reply ⚡ TAP keeps
-      -- its per-chat toggle, and legacy chats with restored session
-      -- overrides still resolve via applyQuickReplyOverrides.
+      -- (a chat of before 2026-08-11 with a reasoning or model pick of its own
+      -- still resolves via applyQuickReplyOverrides)
       hold_callback = defaultPicker("quick", function(own, on)
         -- (Off for a chat that is not quick is no change: an explicit false
         -- would take it off its own model)
         if on == (own.features._session_quick_answer == true) then return end
         if on then turnedOn(own) end
         own.features._session_quick_answer = on
-      end, nil, function(chain_close)
-        require("koassistant.ui.dialogs").showQuickPresetEditor({
-          plugin = self._plugin,
-          on_close = chain_close,
-        })
       end),
     }
   end
@@ -3828,13 +3816,10 @@ function ChatGPTViewer:askAnotherQuestion()
       font_bold = false,
       opens_menu = true,
       callback = attach_menu.open,
-      hold_callback = function()
-        if require("koassistant.request.attachments").count() > 0 then
-          attach_menu.manage()
-        else
-          attach_menu.open()
-        end
-      end,
+      hold_callback = self._plugin and function()
+        require("koassistant.ui.action_hold").showAttach(self._plugin, attach_menu,
+          { fixed = true, on_change = reopenWithDraft })
+      end or attach_menu.open,
     }
   end
 
@@ -3941,10 +3926,6 @@ function ChatGPTViewer:askAnotherQuestion()
           -- resumed chat keeps it (applyQuickReplyOverrides, captureControlState)
           hold_callback = function()
             local typed = input_dialog:getInputText()
-            if not typed or typed == "" then
-              holdNotice(_("Type a message first."))
-              return
-            end
             local sm = cfg_features._session_model
             local base
             if type(sm) == "table" and sm.provider and not sm.follow then
@@ -3965,7 +3946,7 @@ function ChatGPTViewer:askAnotherQuestion()
               base = base,
               picture = require("koassistant.request.attachments").hasType("picture") or nil,
               session = { quick = cfg_features._session_quick_answer == true },
-              run = function(variant)
+              run = typed and typed ~= "" and function(variant)
                 cfg.features = cfg.features or {}
                 if variant.provider then
                   cfg.features._session_model = { provider = variant.provider, model = variant.model }
@@ -3974,7 +3955,8 @@ function ChatGPTViewer:askAnotherQuestion()
                   cfg.features._session_reasoning = { force = "off" }
                 end
                 sendReply()
-              end,
+              end or nil,
+              on_change = reopenWithDraft,
             })
           end,
         },
@@ -5541,6 +5523,7 @@ end
 function ChatGPTViewer.buildTextSelectionPopup(text, opts)
   local ui = opts.ui
   local plugin = opts.plugin
+  local as_given = { text = text, opts = opts }
   -- The selected words as the window's own text writes them, where the
   -- window handed that text over: KOReader's HTML widget gives a selection
   -- as the words it drew, joined by spaces (a word broken at a line's end
@@ -5819,14 +5802,17 @@ function ChatGPTViewer.buildTextSelectionPopup(text, opts)
     table.insert(flat_buttons, {
       text = row.text,
       callback = row.chat and chatAboutSelection or function() runOnSelectedText(action) end,
-      -- A long-press: the menu every action button has (run it another way
-      -- once, take it off this menu, edit it), whose title says what the
-      -- action follows (B849, B858; the maintainer, 2026-12-08: "Should we
-      -- long press here too?"). The selection menu stays open under it.
+      -- A long press: the window every action button has (B849, B858; the
+      -- maintainer, 2026-12-08: "Should we long press here too?"), with the
+      -- selection menu open under it, which comes back as it is by then
       hold_callback = (not row.chat and action and plugin and plugin.action_service) and function()
         require("koassistant.ui.action_hold").show(plugin, action, {
-          surface = "selection",
+          surface = "selection", book_file = book_path,
           run = function(variant) runOnSelectedText(action, variant) end,
+          on_change = function()
+            UIManager:close(dialog_ref.dialog)
+            ChatGPTViewer.buildTextSelectionPopup(as_given.text, as_given.opts)
+          end,
         })
       end or nil,
     })

@@ -1,19 +1,22 @@
 --[[--
-The window of a long press on a button that stands for a setting, a page or a
-feature (B501, B1077): one shape for all of them. A panel's tile
-(koassistant/ui/panel_tiles.lua) and a Settings screen's short panel
-(koassistant/ui/quick_panel.lua) are drawn by it, and the window that a tap on
-some of those tiles opens.
+The window of a long press on a button (B501, B1077): one shape for all of
+them. A panel's tile (koassistant/ui/panel_tiles.lua), an action wherever its
+button stands (koassistant/ui/action_hold.lua), a button of the input window's
+and the Reply box's toolbar (BookSettings.showChatDefault, ActionHold.showSend,
+showAttach) and a Settings screen's short panel (koassistant/ui/quick_panel.lua)
+are drawn by it, and the window that a tap on some of those tiles opens.
 
 From top to bottom:
 
     the button's name, in bold
     one sentence: what it does
     [For this book | Global], where a book can have a value of its own
-    what can be changed there, a setting to a row
+    what can be changed there, a setting to a row; for an action, what runs it
+    once another way
     ============================================  (a double line)
-    [Move | Remove from Panel], where the button is a panel's tile
-    [Gesture… | All Settings… | Close]
+    an action's own settings
+    [Move | Remove from Panel], or Menu, Window, Toolbar
+    [Gesture… | All Settings… | Close], for an action [Gesture… | Edit… | Close]
 
 Where a gesture can do what a tap on it does, the gestures it has stand under
 the sentence.
@@ -48,12 +51,16 @@ end
 -- @param spec table
 --   plugin    the plugin's instance
 --   name      string: the button's own name
---   about     string|nil: one sentence, what it does
+--   about     string|nil: one sentence, what it does (a line break in it begins
+--             a second line, for what holds now), or function() -> that, asked
+--             first at every drawing
 --   layered   { spec, opts }|nil: a setting a book can have its own value of
 --             (BookSettings.showLayeredPicker's spec and its opts): its tabs
 --             and its values, the first rows
 --   rows      function(win)|nil -> a list of button rows, built anew at every
 --             drawing; an empty one ({}) is a double line
+--   own       function(win)|nil -> likewise, under the double line: the settings
+--             of the one thing the button runs
 --   place     function(win)|nil -> a row of buttons right above the foot: about
 --             where the button itself stands, or where else to go from here
 --   gesture   table|nil: its target (koassistant/ui/gesture_targets.lua), where
@@ -62,6 +69,8 @@ end
 --             foot's All Settings… opens
 --   page      function|nil: what All Settings… opens where its page is no page
 --             of that menu
+--   edit      function(changed)|nil: an action's page, which the foot's Edit…
+--             opens in the place of All Settings…
 --   leave     function|nil: closes what stands under the window, before
 --             something else opens in the place of both
 --   back      function|nil: shows that again, once the settings are closed
@@ -71,7 +80,8 @@ end
 --                window again, with the values as they are now (once: a row's own
 --                code may ask for it, and so may the tap that ran it)
 --   close()      off the screen, for what opens in its place and ends with redraw
---   leave(run)   closed for good, with what stands under it, then run()
+--   leave(run)   closed for good, with what stands under it, then run(changed)
+--                (on_close is not told: what runs shows that place again)
 -- @return table KOReader's dialog; its `text` holds the words under the name
 function HoldWindow.show(spec)
     local ButtonDialog = require("ui/widget/buttondialog")
@@ -95,7 +105,7 @@ function HoldWindow.show(spec)
         alive = false
         hide()
         if spec.leave then spec.leave() end
-        run()
+        run(changed)
     end
 
     local function build()
@@ -107,6 +117,7 @@ function HoldWindow.show(spec)
             draw()
         end }
         local rows, words = {}, spec.about
+        if type(words) == "function" then words = words() end
         if spec.layered then
             local layered, ctx = require("koassistant.books.book_settings").layeredRows(
                 spec.layered.spec, spec.layered.opts, {
@@ -124,6 +135,7 @@ function HoldWindow.show(spec)
         end
         for _idx, row in ipairs(spec.rows and spec.rows(win) or {}) do rows[#rows + 1] = row end
         if #rows > 0 then rows[#rows + 1] = {} end
+        for _idx, row in ipairs(spec.own and spec.own(win) or {}) do rows[#rows + 1] = row end
         if spec.place then rows[#rows + 1] = spec.place(win) end
         local foot = {}
         if spec.gesture then
@@ -135,9 +147,12 @@ function HoldWindow.show(spec)
                 GestureTargets.show(spec.plugin, spec.gesture, win.redraw)
             end }
         end
-        local page = spec.page or spec.settings
+        local page = spec.edit or spec.page or spec.settings
             and function() spec.plugin:onKOAssistantSettings(spec.settings, spec.back) end
-        if page then foot[#foot + 1] = { text = _("All Settings…"), callback = function() leave(page) end } end
+        if page then
+            foot[#foot + 1] = { text = spec.edit and _("Edit…") or _("All Settings…"),
+                callback = function() leave(page) end }
+        end
         foot[#foot + 1] = { text = _("Close"), id = "close", callback = function()
             hide()
             over()

@@ -13,7 +13,7 @@ A book must be in scope, so from the reader or the file browser:
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |
 
-Several per-book values are also reachable from the input dialog's chips: tap **Domain** for the Domain & Type picker, hold **Web** for web search (with its search depth), hold **Text** for Text Search (with its search depth and the read-whole size), hold **Quick** for the Quick answer default (with the preset's settings), hold **Spoiler** for spoiler protection, hold **Scope** for the text that goes with every request (in a highlight chat it reads **Ctx**, and the hold has the highlight context and that); each picker offers a "For this book / Global" target. Book Settings is the full screen; the chip holds are the fast single-setting switches, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
+Several per-book values are also reachable from the input dialog's chips. Long-press **Domain** for the domain, the Type and the Background, **Web** for web search (with its search depth), **Text** for Text Search (with its search depth and the read-whole size), **Quick** for the Quick Answer default (with what it turns off), **Spoiler** for spoiler protection, **Scope** for the text that goes with every request (in a highlight chat it reads **Ctx** and has the context around a highlight as well); each window has **For this book** and **Global**. Book Settings is the full screen; the chips' windows are the quick way to one setting, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
 
 ## What you can set per book
 

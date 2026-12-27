@@ -36,10 +36,9 @@ print("  KOReader's lookup windows: the plugin's buttons, once each")
 print(string.rep("=", 50))
 
 -- What this file replaces, put back at the end (one process runs every file)
-local SAVED = {}
-for _i, name in ipairs({ "util", "ui/widget/dictquicklookup", "koassistant.ui.action_hold" }) do
-    SAVED[name] = package.loaded[name]
-end
+-- (what was not loaded is unloaded again)
+local REPLACED, SAVED = { "util", "ui/widget/dictquicklookup", "koassistant.ui.action_hold" }, {}
+for _i, name in ipairs(REPLACED) do SAVED[name] = package.loaded[name] end
 
 local function deepCopy(t)
     if type(t) ~= "table" then return t end
@@ -321,6 +320,6 @@ TestRunner:test("KOReader still builds a Wikipedia window on its stored layout (
         "the full-page article has its fixed row of two")
 end)
 
-for name, value in pairs(SAVED) do package.loaded[name] = value end
+for _i, name in ipairs(REPLACED) do package.loaded[name] = SAVED[name] end
 
 return TestRunner:summary()

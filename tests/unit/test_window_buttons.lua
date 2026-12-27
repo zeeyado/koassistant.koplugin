@@ -1306,7 +1306,7 @@ TestRunner:test("Window Buttons → asks which window; the open list's own row i
         "Chat Window Buttons / Artifact Window Buttons / Translate Window Buttons / Image Window Buttons / Minimal Popup Buttons / (Entry Page Buttons)")
 end)
 
-TestRunner:test("a window that opened a list hears of it once, when the reader leaves the lists of buttons", function()
+TestRunner:test("a window that opened a list hears of it once, when the reader leaves the lists", function()
     noWindowYet()
     local pm = world()
     local told = 0
@@ -1322,16 +1322,22 @@ TestRunner:test("a window that opened a list hears of it once, when the reader l
     TestRunner:assertEqual(told, 0)
     pm.toolbar_buttons_menu.close_callback()
     TestRunner:assertEqual(told, 1, "closed: the window can show its new row")
-    -- to a list of another kind: at once
+    -- to a list of another kind, and on from there: the last one tells (told at once,
+    -- the window and its keyboard would come up over the list just opened)
     fresh()
     pm:showWindowButtonsManager("chat", leave)
-    local saved = PromptsManager.showHighlightMenuManager
-    local opened = 0
-    PromptsManager.showHighlightMenuManager = function() opened = opened + 1 end
-    pm.window_buttons_menu.onLeftButtonTap()
-    ui:tap("Highlight Menu →")
-    PromptsManager.showHighlightMenuManager = saved
-    TestRunner:assertEqual(told .. " " .. opened, "2 1")
+    local function goOn(field, show, row)
+        local real, handed = PromptsManager[show], nil
+        PromptsManager[show] = function(_self, done) handed = done end
+        pm[field].onLeftButtonTap()
+        ui:tap(row)
+        PromptsManager[show] = real
+        return handed
+    end
+    local handed = goOn("window_buttons_menu", "showHighlightMenuManager", "Highlight Menu →")
+    TestRunner:assertEqual(told, 1, "not yet")
+    handed()
+    TestRunner:assertEqual(told, 2, "that list's to tell")
 end)
 
 print("")

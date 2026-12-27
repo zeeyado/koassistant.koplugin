@@ -3141,37 +3141,20 @@ end
 --- on fresh chat dialogs only; open chats and the session chip are untouched.
 --- Book: Follow global / On / Off (KEY_QUICK_ANSWER). Global: On / Off
 --- (features.quick_answer_default).
---- @param preset_settings function(on_close)|nil adds the "Preset settings…" top row
-function BookSettings.quickAnswerSpec(preset_settings)
+function BookSettings.quickAnswerSpec()
     return {
         title = _("Quick Answer Default"),
         key = BookSettings.KEY_QUICK_ANSWER,
         field = "quick_answer_default",
         global = function(f) return f.quick_answer_default == true end,
         options = ON_OFF,
-        top_rows = function(ctx)
-            if not preset_settings then return {} end
-            -- ⚡ chip / reply-window hold (2026-08-11): the preset editor rides
-            -- on top of the default picker — one popup, Web/Tools-chip shape.
-            return {{{
-                text = _("Preset settings…"),
-                callback = function()
-                    ctx.closeDialog()
-                    -- Hand the picker's on_close down the chain so the editor's
-                    -- Close/dismiss still returns to the launching surface (the
-                    -- QS panel got lost here otherwise)
-                    preset_settings(ctx.on_close)
-                end,
-            }}}
-        end,
     }
 end
 
---- Quick Answer DEFAULT picker (For this book ↔ Global): the ⚡ surfaces' long press
--- (opts.preset_settings = quickAnswerSpec's) and a row of Book Settings.
--- @param opts table: { plugin, ui, document_path, on_close, target_override, preset_settings }
+--- Quick Answer DEFAULT picker (For this book ↔ Global): a row of Book Settings.
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showQuickAnswerDefault(opts)
-    BookSettings.showLayeredPicker(BookSettings.quickAnswerSpec(opts and opts.preset_settings), opts)
+    BookSettings.showLayeredPicker(BookSettings.quickAnswerSpec(), opts)
 end
 
 --- Whether a book has a value of its own under a per-book key, which the one for
@@ -3227,24 +3210,6 @@ function BookSettings.toggleQuickAnswer(plugin, doc_settings)
     BookSettings.sayBookKeepsOwn(doc_settings, BookSettings.KEY_QUICK_ANSWER)
 end
 
---- The long press of both: the default for this book or for all, with Preset
--- settings… on top.
--- @param plugin table the plugin's instance
--- @param ui table|nil KOReader's reader, with a book open
--- @param on_close function|nil runs when the picker, or the preset's editor, closes
-function BookSettings.showQuickAnswerSettings(plugin, ui, on_close)
-    BookSettings.showQuickAnswerDefault({
-        plugin = plugin,
-        ui = ui,
-        preset_settings = function(chain_close)
-            require("koassistant.ui.dialogs").showQuickPresetEditor({
-                plugin = plugin, on_close = chain_close,
-            })
-        end,
-        on_close = on_close,
-    })
-end
-
 --- Spoiler protection as a two-layer setting. Book: Follow global / On / Off
 --- (KEY_SPOILER_FREE). Global: On / Off (features.spoiler_free_chat, default ON).
 function BookSettings.spoilerSpec()
@@ -3281,8 +3246,7 @@ function BookSettings.spoilerSpec()
     }
 end
 
---- Quick spoiler-protection picker (For this book ↔ Global): the Spoiler chip's
--- long press and a row of Book Settings.
+--- Quick spoiler-protection picker (For this book ↔ Global): a row of Book Settings.
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showSpoilerFree(opts)
     BookSettings.showLayeredPicker(BookSettings.spoilerSpec(), opts)
@@ -3377,18 +3341,48 @@ function BookSettings.bookSpecs()
     }
 end
 
--- The defaults a chat starts with, by its button: the picker, the default
--- for a book, and the settings beside it that a chat keeps a copy of
+-- What goes along with a message, behind the toolbar's Scope button: asked about the
+-- whole text, a part of it by itself; beside a passage (the button reads Ctx) how much
+-- of the text around the passage, and that part too. No tile stands for either.
+local function scopeTile()
+    return {
+        name = _("Scope"),
+        about = _("What of the text goes along with every message."),
+        layered = function()
+            local spec = BookSettings.textAlongSpec()
+            spec.columns = 2
+            return spec
+        end,
+        settings = "text_search_submenu",
+    }
+end
+local function contextTile()
+    return {
+        name = _("Context"),
+        about = _("How much text around the passage goes along."),
+        layered = function() return BookSettings.highlightContextSpec() end,
+        settings = "highlight_settings",
+    }
+end
+
+-- The buttons of a chat's toolbar, by what each stands for:
+--   chip   its id on the toolbar
+--   tile   the tile whose window its long press has (koassistant/ui/panel_tiles.lua),
+--          or a function that makes one
+--   tap    what a tap on it does, for that window
+--   on     its default here, for the book the chat is about
+--   dials  the settings beside it that a chat keeps a copy of
+local THIS_CHAT = _("A tap on the button changes this chat alone.")
 local CHAT_DEFAULTS = {
     web = {
-        show = "showWebSearch",
+        chip = "web_search", tile = "web_search", tap = THIS_CHAT,
         on = function(ds, f, provider) return BookSettings.resolveWebSearch(ds, f, provider) end,
         dials = function(ds, f)
             return { web_search_effort = BookSettings.resolveWebEffort(ds, f) }
         end,
     },
     text = {
-        show = "showToolsPosture",
+        chip = "book_tools", tile = "book_tools", tap = THIS_CHAT,
         on = function(ds, f) return (BookSettings.resolveBookTools(ds, f)) end,
         dials = function(ds, f)
             return {
@@ -3402,7 +3396,7 @@ local CHAT_DEFAULTS = {
         end,
     },
     quick = {
-        show = "showQuickAnswerDefault",
+        chip = "quick", tile = "quick_answer", tap = THIS_CHAT,
         on = function(ds, f) return BookSettings.resolveQuickAnswerDefault(ds, f) end,
         dials = function(_ds, f)
             local preset = {}
@@ -3413,44 +3407,47 @@ local CHAT_DEFAULTS = {
         end,
     },
     spoiler = {
-        show = "showSpoilerFree",
+        chip = "spoiler", tile = "spoiler", tap = THIS_CHAT,
         on = function(ds, f) return BookSettings.resolveSpoilerFree(ds, f) end,
-        dials = function() return {} end,
     },
     scope = {
-        show = "showTextAlong",
+        chip = "scope", tile = scopeTile, tap = _("A tap on the button picks it for this chat."),
         on = function(ds, f) return BookSettings.resolveTextAlong(ds, f) end,
-        dials = function() return {} end,
     },
+    context = {
+        chip = "scope", tile = contextTile, tap = _("A tap on the button picks it for this chat."),
+        on = function(ds, f) return BookSettings.resolveHighlightContext(ds, f) end,
+        dials = function(ds, f) return { text_along = BookSettings.resolveTextAlong(ds, f) } end,
+    },
+    -- (a tap opens the same setting: it has no value for one chat)
+    domain = { chip = "domain", tile = "domain" },
 }
 
---- The long press of a chat's own button (Web, Text, Quick, Spoiler, Scope), in the
---- input window and in the Reply box: the picker of its default, and what
---- comes of it for the chat the reader is in (B964). A look changes nothing;
---- neither does a default picked for all books while this one has its own.
--- @param kind string "web" | "text" | "quick" | "spoiler" | "scope"
--- @param opts table: the picker's own (plugin, ui, document_path,
---   preset_settings), and:
+--- The long press of a chat's own button, in the input window and in the Reply box:
+--- the window of what the button stands for, with its default, and what comes of that
+--- for the chat the reader is in (B964). A look changes nothing; neither does a default
+--- picked for all books while this one has its own.
+-- @param kind string "domain" | "web" | "text" | "quick" | "spoiler" | "scope" | "context"
+-- @param opts table: plugin, ui, document_path, and:
 --     provider: who answers this chat (web: Perplexity searches as shipped)
---     note: a line under the picker's title (QuickPreset.note, for a button
---       that Quick has changed)
---     on_close(change): change = nil when nothing here concerns the chat, else
---       { on = the default as it is now, or nil when only the settings beside
---         it changed (how much is looked up, the Quick preset),
---         onto = fn(features): writes those on the chat's copy of them }
+--     note: a line under the sentence in the place of what a tap does (QuickPreset.note,
+--       for a button that Quick has changed)
+--     fixed: true in the Reply box, whose buttons are not taken off the toolbar there
+--     on_close(change): runs once the window, or what it led to, is left; change = nil
+--       when nothing here concerns the chat, else { on = the default as it is now, or
+--       nil when only the settings beside it changed (how much is looked up, the Quick
+--       preset), keys = { [setting] = true }: which of those did,
+--         onto = fn(features): writes them on the chat's copy }
 function BookSettings.showChatDefault(kind, opts)
-    local of = CHAT_DEFAULTS[kind]
+    local of, plugin = CHAT_DEFAULTS[kind], opts.plugin
     local function read()
-        local f = opts.plugin and opts.plugin.settings and opts.plugin.settings:readSetting("features") or {}
+        local f = plugin.settings:readSetting("features") or {}
         local ds = resolveDocSettings(opts.ui, opts.document_path)
-        return of.on(ds, f, opts.provider), of.dials(ds, f)
+        return of.on and of.on(ds, f, opts.provider), of.dials and of.dials(ds, f) or {}
     end
     local was_on, was = read()
     local picked, value = false, nil
-    local picker_opts = {}
-    for k, v in pairs(opts) do picker_opts[k] = v end
-    picker_opts.on_pick = function(val) picked, value = true, val end
-    picker_opts.on_close = function()
+    local function finish()
         local on, now = read()
         local changed = {}
         for k in pairs(was) do changed[k] = was[k] ~= now[k] or nil end
@@ -3462,6 +3459,7 @@ function BookSettings.showChatDefault(kind, opts)
         local change
         if meant or next(changed) then
             change = {
+                keys = changed,
                 onto = function(features)
                     for k in pairs(changed) do features[k] = now[k] end
                 end,
@@ -3470,14 +3468,20 @@ function BookSettings.showChatDefault(kind, opts)
         end
         if opts.on_close then opts.on_close(change) end
     end
-    BookSettings[of.show](picker_opts)
+    require("koassistant.ui.panel_tiles").window(plugin, type(of.tile) == "function" and of.tile() or of.tile, {
+        line = opts.note or of.tap,
+        values = {
+            plugin = plugin, ui = opts.ui, document_path = opts.document_path,
+            on_pick = function(val) picked, value = true, val end,
+        },
+        place = function(win)
+            return require("koassistant.ui.action_hold").place(plugin, win,
+                { surface = "toolbar", id = of.chip, fixed = opts.fixed, on_change = finish })
+        end,
+        on_close = finish, back = finish,
+    })
 end
 
---- Scope-aware highlight-context mode picker (For this book / Global) — the Ctx
--- chip's hold target (flexible_scope_plan.md phase 3 finishing round). Sets the
--- PERSISTENT defaults; the chip's tap sets the session override. Book: Follow
--- global / modes (KEY_HIGHLIGHT_CONTEXT). Global: features.highlight_context_mode.
--- @param opts table: { plugin, ui, document_path, on_close, target_override }
 -- P5 (granularity round 2, maintainer): the spoiler clamp's user-facing pieces,
 -- shared by BOTH context pickers. Note = the title line while protection is on
 -- (says exactly what the configured limit does; nil when the limit is "off").
@@ -3592,36 +3596,56 @@ local function contextAmountExtra(ctx, show_fn, value, selected)
     }
 end
 
-function BookSettings.showHighlightContext(opts)
+--- How much of the text around a passage goes along, as a two-layer setting: the default,
+--- which the toolbar's Ctx button changes for one chat. Book: Follow global / modes
+--- (KEY_HIGHLIGHT_CONTEXT). Global: features.highlight_context_mode. The amounts stand two
+--- to a row, and under them what else goes with every request, which beside a passage is
+--- picked behind that button too.
+function BookSettings.highlightContextSpec()
     local options = {}
     for _idx, m in ipairs({ "none", "sentence", "paragraph", "characters" }) do
-        table.insert(options, { value = m, label = BookSettings.contextModeLabel(m) })
+        options[#options + 1] = { value = m, label = BookSettings.contextModeLabel(m) }
     end
-    BookSettings.showLayeredPicker({
+    return {
+        title = _("Context Around Highlights"),
         -- P5: the spoiler clamp is invisible mechanics — say what it does where
-        -- the mode is picked (label, never gray: the stored pick stays editable).
-        title = function(ctx)
-            local title = _("Context Around Highlights")
-            local note = BookSettings.resolveSpoilerFree(ctx.doc_settings, ctx.features)
+        -- the mode is picked (label, never gray: the stored pick stays editable) and
+        -- is one it cuts: a sentence ends before the clamp does, unless that leaves out
+        -- all that comes after the selection.
+        note = function(ctx)
+            local mode = BookSettings.resolveHighlightContext(ctx.doc_settings, ctx.features)
+            if mode == "none" or mode == "sentence" and ctx.features.spoiler_context_limit ~= "selection" then return nil end
+            return BookSettings.resolveSpoilerFree(ctx.doc_settings, ctx.features)
                 and spoilerContextNote(ctx.features) or nil
-            if note then title = title .. "\n" .. note end
-            return title
         end,
         key = BookSettings.KEY_HIGHLIGHT_CONTEXT,
         field = "highlight_context_mode",
         global = function(f) return f.highlight_context_mode or require("koassistant.core.constants").DEFAULT_HIGHLIGHT_CONTEXT_MODE end,
         value_label = BookSettings.contextModeLabel,
         options = options,
-        option_extra = function(ctx, value, selected)
-            return contextAmountExtra(ctx, BookSettings.showHighlightContext, value, selected)
-        end,
+        columns = 2,
         bottom_rows = function(ctx)
-            local rows = contextGlobalRows(ctx, BookSettings.showHighlightContext)
-            -- (beside a passage the part of the text is picked behind this button too)
-            rows[#rows + 1] = specRow(ctx, _("Send with Every Request"), BookSettings.textAlongSpec())
-            return rows
+            return { specRow(ctx, _("Send with Every Request"), BookSettings.textAlongSpec()) }
         end,
-    }, opts)
+    }
+end
+
+--- The same as a picker of its own, with how many paragraphs or characters, the direction
+--- and what spoiler protection leaves (a row of Book Settings).
+-- @param opts table: { plugin, ui, document_path, on_close, target_override }
+function BookSettings.showHighlightContext(opts)
+    local spec = BookSettings.highlightContextSpec()
+    spec.columns = nil
+    spec.option_extra = function(ctx, value, selected)
+        return contextAmountExtra(ctx, BookSettings.showHighlightContext, value, selected)
+    end
+    local along = spec.bottom_rows
+    spec.bottom_rows = function(ctx)
+        local rows = contextGlobalRows(ctx, BookSettings.showHighlightContext)
+        for _idx, row in ipairs(along(ctx)) do rows[#rows + 1] = row end
+        return rows
+    end
+    BookSettings.showLayeredPicker(spec, opts)
 end
 
 --- Scope-aware dictionary-context mode picker (For this book / Global) — the

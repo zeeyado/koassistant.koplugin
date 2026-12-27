@@ -1,6 +1,6 @@
 # Actions and Menus
 
-Actions are the buttons that ask the AI something: Explain, Translate, X-Ray and the others, plus any you write yourself. This page covers the page every action has, changing and creating actions, the long-press menu every action button shares, and where actions appear: the highlight menu, the dictionary popup, the input dialogs, the Quick Actions panel, the file browser and gestures.
+Actions are the buttons that ask the AI something: Explain, Translate, X-Ray and the others, plus any you write yourself. This page covers the page every action has, changing and creating actions, the window a long press on any action's button opens, and where actions appear: the highlight menu, the dictionary popup, the input dialogs, the Quick Actions panel, the file browser and gestures.
 
 ## Managing actions
 
@@ -35,7 +35,7 @@ The lists that place actions in a menu (Highlight Menu Actions and the others) m
 
 ### An action's page
 
-Hold an action in Manage Actions, or tap **Edit…** in the long-press menu of its button, for its page: the name of each setting at the left, its value at the right. A tap on a row changes it, and the change counts at once; only what you type has a **Save**. The **×** leads back to where you opened the page.
+Hold an action in Manage Actions, or long-press its button and tap **Edit…**, for its page: the name of each setting at the left, its value at the right. A tap on a row changes it, and the change counts at once; only what you type has a **Save**. The **×** leads back to where you opened the page.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page.png" width="360" alt="The page of Explain, a built-in action: its settings in one list, gray where they follow yours, a ⚙ before the one that was changed"></a>
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page_own.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_page_own.png" width="360" alt="The page of an action of the reader's own: the same list, with its name, what it works on and its prompt"></a><br>
@@ -100,60 +100,76 @@ An action from `custom_actions.lua` has the same page, but its settings are chan
 
 Each input dialog has its own action list and order: Book, Closed Book, Highlight, X-Ray Chat, Library and General. Open Settings → Menus & Buttons → Input Dialog Actions, pick the context, then tap an action to show or hide it and hold one to move it (the General list can't be reordered there). The same chooser is in the ☰ menu of every action list, and an input dialog's gear → **Choose and Sort Actions…** opens that dialog's own list. The default lists are in [Contexts and Chat](Contexts-and-Chat#actions-in-the-input-dialog).
 
-## The action hold menu
+## A long press on an action
 
-Long-press an action button in the highlight menu, the dictionary popup, the Quick Actions panel, an input dialog, the file browser's long-press menu or the menu a text selection gets inside a window, and the same menu opens. Its title is the action's description, then one line that says which of the input dialog's chips (and of the settings behind them) the action follows: see [What the action follows](#what-the-action-follows) below. It also opens on a grayed-out button (a library selection action before you add books, for example), without the run buttons.
+Long-press an action's button and a small window opens, the same one wherever the button stands: in the highlight menu, the dictionary popup, a panel, an input dialog, the file browser's long-press menu, the menu of [Select from Page](Select-from-Page#what-you-can-do-with-it), or the menu a text selection gets inside a window. It changes nothing by itself: look, and tap **Close**.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_hold_menu.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/action_hold_menu.png" width="360" alt="Explain held in the highlight menu: ways to run it once, then Remove, Edit… and More…"></a><br>
-<sub>KOAssistant 0.26.0</sub>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long_press_action.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long_press_action.png" width="360" alt="A long press on Explain in the highlight menu: what it does in one sentence, the ways to run it once, then Move, Remove from Menu and Edit…"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
-**Run it once another way.** The buttons at the top run the action this one time with a change, and change no setting:
+From top to bottom it has:
 
+- **The action's name and one sentence**, what it does. The whole description is on [its page](#an-actions-page). For an action a gesture starts, the gesture stands there too.
+- **Leaves out: …**, only when you have something on that this action does not take: your domain, Web Search, Quick Answer or, in an input dialog, what you attached ([more](#what-an-action-takes-of-your-settings)).
+- The ways to **run it once another way**.
+- Under a double line, what **changes it for good**.
+
+It also opens on a grayed-out button (a library selection action before you add books, for example), without the buttons that run it.
+
+**Run it once another way.** These buttons run the action this one time with a change, and change no setting:
+
+- **With your domain**, for an action that leaves your [domain](Prompts-Behaviors-and-Domains) out or has one of its own, while you have one: the answer is given from your domain, and the book's background note goes along.
 - **With AI** or **With Google Translate**, for Translate alone: whichever is not your **Translate With** setting, for this one translation ([Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai)).
-- **Quick answer**, or **Without Quick** where Quick is already on, for an action that accepts the Quick Answer posture (among the built-ins: Explain, Quick Explain, ELI5, Elaborate and Explain in Context). See [Contexts and Chat](Contexts-and-Chat#quick-answer-and-its-preset).
+- **Quick answer**, or **Without Quick** where Quick is already on, for an action that takes it (among the built-ins: Explain, Quick Explain, ELI5, Elaborate and Explain in Context). See [Contexts and Chat](Contexts-and-Chat#quick-answer-and-its-preset).
 - **Without book info**, or **With book info** where None is in effect (the book's own level, Settings → Privacy & Data → Book info, or the dialog's **Send book info** switch), for any action that names the book (a book action, or a highlight action that sends the book info or names the title; the artifact builders included; not Translate, Quick Define, Dictionary, Deep Analysis or Grammar, which never do): nothing that names the book goes with that one run, or the title and author do. Not offered for the actions that answer from what the AI knows about the book, which cannot run without the title, nor for X-Ray, which is built and updated by many requests where this choice is for one: set Book info for that book instead ([Privacy and Data](Privacy-and-Data#what-gets-sent)).
 - Up to three model buttons: your favorite models first, then the models you picked lately through **More models…** (newest first), then your provider's fast model while a spot is free. A model whose provider has no API key, or the model a plain tap would use anyway, is left out.
 - **No reasoning**, when the action would reason, its model can turn reasoning off, and the action doesn't set reasoning itself.
 - **With web search** or **Without web search**, when the model can search and the action doesn't decide that itself.
-- **Scope and source…**, for an action on selected text that has [that popup](Contexts-and-Chat#source-selection) (Explain in Context, Analyze in Context, Thematic Connection, and any you gave it) while a tap on it runs with a source you [kept](Contexts-and-Chat#always-run-like-this): the popup, for this one run. It stands just above the double line.
-- **Open the X-Ray popup…**, for X-Ray alone, where a tap opens the X-Ray itself ([The X-Ray popup](Using-X-Ray#the-x-ray-popup)): the popup with its update, version and section rows. It stands just above the double line.
 - **More models…**: any model you have a key for. It opens on the models of the provider a tap would use, with **Other provider…** at the top and your favorites after it. A model you pick there joins your recent picks (the five latest are kept).
+- **Open the X-Ray popup…**, for X-Ray alone, where a tap opens the X-Ray itself ([The X-Ray popup](Using-X-Ray#the-x-ray-popup)): the popup with its update, version and section rows. It stands just above the double line.
+- **Scope and source…**, for an action on selected text that has [that popup](Contexts-and-Chat#source-selection) (Explain in Context, Analyze in Context, Thematic Connection, and any you gave it) while a tap on it runs with a source you [kept](Contexts-and-Chat#always-run-like-this): the popup, for this one run. It stands just above the double line.
 
-Only the buttons that would change something appear. With emoji icons on, they carry the chips' icons (⚡ Quick, 🤖 models, 🧠 reasoning, 🌐 web) and 🔒 for the book info. In an input dialog they run on top of that dialog's chips.
+Only the buttons that would change something appear. With emoji icons on, they carry the chips' icons (🏛️ domain, ⚡ Quick, 🤖 models, 🧠 reasoning, 🌐 web) and 🔒 for the book info. In an input dialog they run on top of that dialog's chips.
 
 The action's own settings still apply: an action that turns reasoning off, or always or never searches, keeps that; only a model you pick overrides a model pinned on the action. Artifact actions (summaries, recaps, the quiz, AI Wiki) get the model buttons and the book info button only, X-Ray the model buttons alone (its form asks about the book info), and the pick carries through their View / Update / Redo popup (for X-Ray, the X-Ray popup) to the run that tap starts, section X-Rays and section summaries included (checkpoint builds and automatic updates keep your default model); on AI Wiki it writes a new entry, which replaces the saved one once it succeeds. Replies in the chat that opens stay on the picked model, a chat you resume later keeps it, and the next action you run uses your defaults again.
 
-**Change the action for good.** Below a double line:
+**Change it for good.** Under the double line:
 
-- **Add to …** or **Remove from …**, naming this menu: "the highlight menu", "the dictionary popup", "this input dialog", "the file browser menu" or "the selection menu". On a panel, **Move** and **Remove from Panel** ([Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel)).
-- **Source: … ▾**, for the same actions: what a tap takes of the text, for this book or for all books. **Ask every time**, as shipped, opens their popup; the others run at once ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)).
-- **X-Ray Settings…**, for X-Ray alone: [its settings panel](Using-X-Ray#the-x-ray-settings-panel). Closing the panel comes back to this menu.
-- **Gesture…**, on a panel: gives the action a gesture or takes one away, at once. The gestures it has stand under the description ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)).
-- **Edit…** opens [the action's page](#an-actions-page), with all its settings and the other menus it can stand in. Closing it comes back here.
-- **Duplicate** makes a copy of your own and opens its page (not for X-Ray, whose result needs the X-Ray browser). For a built-in you have changed there is **More…** instead, with **Duplicate** and **Reset to default**.
+- **Source: … ▾**, for the actions with the scope and source popup: what a tap takes of the text, for this book or for all books. **Ask every time**, as shipped, opens their popup; the others run at once ([Contexts and Chat](Contexts-and-Chat#always-run-like-this)).
+- **The settings of what it runs**, for an action that has some: **X-Ray Settings…** for X-Ray ([its panel](Using-X-Ray#the-x-ray-settings-panel)), **Translate Settings…** for Translate, **Dictionary Settings…** for the dictionary actions, and likewise for the quiz, web search, pictures, notebooks and your library. Recap has its one setting there: **Remind to Recap on Book Open**. Closing the settings comes back to this window.
+- **Move** opens the list of that menu, on this button, with the arrows that move it. Closing the list brings the menu back in its new order. A panel has [its own way](Setup-Gestures-and-Panels#arranging-a-panel).
+- **Remove from Menu** (**from Popup**, **from Window**, **from Panel**) takes the button off the place it stands in, and nothing else: the action stays in your other menus. A button in a window that lists it only for now (**Show More Actions…**) has **Add to this input dialog** instead.
+- **Gesture…** gives the action a gesture or takes one away, at once, for an action about a book or a general one ([Gestures for actions](Setup-Gestures-and-Panels#gestures-for-actions)).
+- **Edit…** opens [the action's page](#an-actions-page): its prompt, all its settings, and the other menus it can stand in. **Duplicate** and **Reset to shipped…** are there, behind **☰**. Closing the page comes back to where you were.
 
-### What the action follows
+### What an action takes of your settings
 
-The chips of an input dialog (your domain, Web, Text, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action follows a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. (A chip that reads **OFF\*** was turned off by Quick. Only an action that follows Quick takes that; the others go by the chip's own value.) The line under the description says which:
+The chips of an input dialog (your domain, Web, Text, Quick, Ctx, Attach, Spoiler Protection) describe the message you type. An action takes a chip, or the setting behind it when you start the action somewhere else, only where its own definition leaves that open. On [its page](#an-actions-page) a gray value is yours and a black one is the action's own. (A chip that reads **OFF\*** was turned off by Quick. Only an action that takes Quick goes by that; the others go by the chip's own value.)
 
-- **Follows:** the chips whose state the action takes. Explain reads "Follows: your domain, Quick, Ctx, Attach, Spoiler Protection. Never: Web, Text Search."
-- **Always:** what the action does whatever the chip says (Fact Check always searches the web).
-- **Never:** what it leaves out whatever the chip says. Text Search is for a typed message, so it is among them for every action but those that can search the text themselves. Those (Explain in Context, Analyze in Context, and an action on selected text whose page says **You pick each time**) ask you when they start, or take the source you kept for them, whatever the chip says, so their line leaves it out. An action that saves a result (X-Ray, Summary and the like) never takes Quick.
-- **Its own domain: …** an action with a domain of its own (the **Domain** row of its page) uses that one whatever yours is, and "your domain" is under Never.
-- **Follows none of the toolbar chips:** Translate sends the selected words and nothing else. A [dictionary action](Dictionary-and-Translation#dictionary-actions), Quick Define for one, adds **Its context: Dictionary Settings**: the sentence around the word goes by Dictionary Settings → Context Mode, not by Ctx.
+- **Most actions on selected text** take your domain, the text around the selection, what you attached and Spoiler Protection. Explain takes Quick as well, and never searches the web.
+- **Some do a thing whatever you set.** Fact Check always searches the web.
+- **An action with a domain of its own** (the **Domain** row of its page) uses that one, whatever yours is.
+- **An action that saves a result** (X-Ray, Summary and the like) never takes Quick.
+- **Text Search is for a typed message.** The actions that can search the text themselves (Explain in Context, Analyze in Context, and an action on selected text whose page says **You pick each time**) ask you when they start, or take the source you kept for them, whatever the chip says.
+- **Translate** sends the selected words and nothing else. A [dictionary action](Dictionary-and-Translation#dictionary-actions), Quick Define for one, sends the sentence around the word as Dictionary Settings → Context Mode says, not as Ctx does.
 
-Change what an action follows on its page (**Edit…**): **Domain**, **Web search**, **Takes Quick Answer** and what it may use.
+When you have something on that the action does not take, its long press says so: "Leaves out: your domain, Web Search." To have your domain this once, tap **With your domain** there. To change it for good, open its page (**Edit…**): **Domain**, **Web search**, **Takes Quick Answer** and what it may use.
 
-Look up in X-Ray, Generate Image, the model button and the Quick Answer button are no plain actions: their menu has **Remove from …** and **Edit…** (what they do and their other menus), with no Duplicate, no run buttons and no such line (the Quick Answer button's starts with its settings). Generate Image's choices are all in the popup its tap opens (a note or your own words, X-Ray entries, what you attached, the style and the rest: [Image Generation](Image-Generation)), as an action's with a scope popup are.
+### The other buttons
 
-A long-press on **Send** (in an input dialog, the reply window, or a chat about an artifact) offers the model buttons, **No reasoning** and **More models…** for that message and the rest of the chat: see [Contexts and Chat](Contexts-and-Chat#managing-the-input-dialog). To make a model a favorite, long-press it in any model list; ♥ marks favorites ([Providers and Models](Providers-and-Models#favorite-models)).
+- **Look up in X-Ray** and **Generate Image** have the same window without the ways to run them. Generate Image's choices are all in the popup its tap opens (a note or your own words, X-Ray entries, what you attached, the style and the rest: [Image Generation](Image-Generation)), as an action's with a scope popup are.
+- **The model button** and **the Quick Answer button** have the window of their setting ([the model button](#the-model-button), [the Quick Answer button](#the-quick-answer-button)).
+- **The buttons of the toolbar**, under the box where you type, have a window each with what you can set there: [Contexts and Chat](Contexts-and-Chat#session-controls-chips). A long press on **Send** offers the model buttons, **No reasoning** and **More models…** for that message and the rest of the chat.
+- **The tiles of a panel** that are no actions: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#a-long-press-on-a-tile).
+
+To make a model a favorite, long-press it in any model list; ♥ marks favorites ([Providers and Models](Providers-and-Models#favorite-models)).
 
 ## Tuning built-in actions
 
 Don't like how a built-in action behaves? Change its settings or its prompt, or make a copy and leave the original as it is.
 
-- **Its page** (hold it in Manage Actions, or **Edit…** in a long-press menu) changes the action itself: its [prompt](#changing-a-built-ins-prompt), its model, reasoning, web search, behavior, domain, the window its answer opens in, what it may use. The action is then marked ⚙ in Manage Actions, and **☰ → Reset to shipped…** takes your changes back, a prompt you wrote included; its menus stay as they are. What you did not change keeps following new releases.
-- **Duplicate** (☰ on its page, or its long-press menu) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt, behavior, domain, model settings, Takes Quick Answer, the spoiler and surrounding-text settings, the window, the tick **Dictionary action** and what it may use, the [scope and source popup](Contexts-and-Chat#source-selection) included. Its places in the menus and saving the result as an artifact stay with the original: a copy answers in a chat. A copy that should start at once instead of asking: set **The book's text** on its page to **Yes**. X-Ray and KOAssistant's own buttons have no Duplicate.
+- **Its page** (hold it in Manage Actions, or long-press its button and tap **Edit…**) changes the action itself: its [prompt](#changing-a-built-ins-prompt), its model, reasoning, web search, behavior, domain, the window its answer opens in, what it may use. The action is then marked ⚙ in Manage Actions, and **☰ → Reset to shipped…** takes your changes back, a prompt you wrote included; its menus stay as they are. What you did not change keeps following new releases.
+- **Duplicate** (☰ on its page) saves a copy at once as your own action, named "Explain Copy" for Explain (then "Explain Copy (2)" and so on), and opens the copy's page. The copy keeps the prompt, behavior, domain, model settings, Takes Quick Answer, the spoiler and surrounding-text settings, the window, the tick **Dictionary action** and what it may use, the [scope and source popup](Contexts-and-Chat#source-selection) included. Its places in the menus and saving the result as an artifact stay with the original: a copy answers in a chat. A copy that should start at once instead of asking: set **The book's text** on its page to **Yes**. X-Ray and KOAssistant's own buttons have no Duplicate.
 
 **Common tweaks:**
 
@@ -382,7 +398,7 @@ Propagation runs one way. A built-in that gains a default placement **is** injec
 3. Tap **In menus** and tick **Highlight menu**.
 4. The change takes effect the next time the highlight menu opens (no restart needed).
 
-In the highlight menu, KOAssistant's buttons sit among KOReader's own. A button whose name KOReader has too ends with "(KOA)": "Translate (KOA)" beside KOReader's Translate, "Dictionary (KOA)" beside its Dictionary; the others read "Explain", "Quick Explain" and so on. Which buttons carry the mark is yours to say: **Settings → Menus & Buttons → (KOA) Mark** keeps it only on the ones whose name KOReader has too (as shipped), on every KOAssistant button, or on none. The dictionary popup and the file browser have their own row, and the Setup Wizard's Button marks step sets all three at once: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#setup-wizard). Long-press any of them to run it once another way, or for its description plus **Remove from the highlight menu** and **Edit…**: [The action hold menu](#the-action-hold-menu).
+In the highlight menu, KOAssistant's buttons sit among KOReader's own. A button whose name KOReader has too ends with "(KOA)": "Translate (KOA)" beside KOReader's Translate, "Dictionary (KOA)" beside its Dictionary; the others read "Explain", "Quick Explain" and so on. Which buttons carry the mark is yours to say: **Settings → Menus & Buttons → (KOA) Mark** keeps it only on the ones whose name KOReader has too (as shipped), on every KOAssistant button, or on none. The dictionary popup and the file browser have their own row, and the Setup Wizard's Button marks step sets all three at once: [Setup, Gestures and Panels](Setup-Gestures-and-Panels#setup-wizard). Long-press any of them for what it does, to run it once another way, to move it or take it off: [A long press on an action](#a-long-press-on-an-action).
 
 **Managing the menu:**
 
@@ -404,7 +420,7 @@ The first KOAssistant button of the highlight menu shows your model: 🤖 and it
 
 - **Tap** the button for your [favorite models](Providers-and-Models#favorite-models) (♥) and your recent picks, then **More models…** (with neither yet, the full model picker opens at once). A pick changes your model, the button and the marks beside the actions update, and the menu and your selection stay open, so the next action you tap runs on it. Long-press a model in that list to add it to or remove it from your favorites.
 - Actions with a model of their own keep it. To run one action once on another model, long-press the action instead.
-- **Long-press** the button itself for **Remove from the highlight menu** and **Edit…** (its other menus).
+- **Long-press** the button itself for the provider, the reasoning and your API keys, and for **Move** and **Remove from Menu**, which change its place.
 - **Dictionary Popup Actions** has the same entry for the dictionary popup (off there by default; to try another model on one lookup, long-press the action instead).
 - Turning off **Show quick actions** hides the button with the rest of KOAssistant's action buttons.
 
@@ -418,7 +434,7 @@ Tick **Quick Answer** in Settings → Menus & Buttons → Highlight Menu Actions
 - **Tap** it to turn Quick Answer on or off. The menu and your selection stay open, so the next action you tap already goes by it, and the marks beside the actions update.
 - **What it changes:** in the menu as shipped, Explain and Quick Explain; also ELI5, Elaborate, Explain in Context and your own actions that take the Quick preset, once they are in the menu. The other actions run as usual. New chats start with their ⚡ Quick chip on or off, as the button says.
 - **"(book)"** after the value means that this book has a value of its own, which is what counts here. A tap then changes your other books alone, and says so.
-- **Long-press** it for **Quick Answer settings…** (on or off for this book or for all books, and **Preset settings…** for what Quick changes), **Remove from the highlight menu** and **Edit…** (its other menus).
+- **Long-press** it to turn Quick Answer on or off for this book or for all books. **What It Turns Off…** there has what Quick changes; **Move** and **Remove from Menu** change the button's place.
 
 > **Prefer a cleaner menu?** In Settings → Menus & Buttons, turn off **Show quick actions**: of KOAssistant's buttons only **Chat/Action** is left (and **Add to Notebook**, if you added it). To take KOAssistant out of the highlight menu altogether, untick those two in Highlight Menu Actions as well.
 
@@ -477,7 +493,7 @@ To give an action a gesture, tap **Gesture** on [its page](#an-actions-page); a 
 ### Text selection in viewers
 
 - **Enhance text selection** (off; the Setup Wizard's Text selection topic recommends it, and an update asks once): dictionary lookup and KOAssistant's selection menu for text you select in KOReader's own windows: its dictionary popup, its text viewers and its footnote popups (a book's footnotes, and popups other plugins show the same way). A change applies to the next window you open. A single word goes to the dictionary; a long-press on a word, or a selection of several words, opens the menu with Copy, Dictionary, Translate and your quick actions. Text in those windows is then also selected as in KOAssistant's own: in a line that mixes Arabic and English the word under your finger is the one taken. See [Chat Windows](Chat-Windows#selecting-text-in-a-window).
-- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with the switch above, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you add or remove an action, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define, Quick Explain and Simplify by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. The second row, **Follow the highlight menu's actions**, makes the menu offer what your highlight menu holds instead, in the highlight menu's order. Left out are Switch model and the other buttons that are no actions, Generate Image and an action that needs something typed; Look up in X-Ray keeps the row of its own that this menu has. A change in the highlight menu then shows here at once. Moving a row keeps it following: the order is yours, and what is in the menu is still the followed list. With neither row ticked the list is your own, and Translate is a row like the others: move it or take it off. Going back to a followed list drops your own selection and order for this menu, so it asks first. A long-press on a row of the selection menu itself opens [the action hold menu](#the-action-hold-menu), with **Remove from the selection menu**. **Chat/Action** is a row of the list too, last until you move it: it is no action but opens the input window on the selected words ([Chat Windows](Chat-Windows#chataction-on-selected-words)). Its tick is a switch of its own, on by default, so turning it off or on never changes whether the list follows the Minimal Popup's.
+- **Selection Menu Actions**: which actions that menu offers as rows, and in which order, in KOAssistant's windows and, with the switch above, in KOReader's. It is a list like the Highlight Menu's: tap an action to tick it, hold a ticked one to move it, and the ☰ icon leads to the other lists and holds **Reset to defaults**. Until you add or remove an action, the list follows the Minimal Popup's own actions with Translate first (Translate, Quick Define, Quick Explain and Simplify by default); its first row, **Follow the Minimal Popup's actions**, shows that and takes you back there. The second row, **Follow the highlight menu's actions**, makes the menu offer what your highlight menu holds instead, in the highlight menu's order. Left out are Switch model and the other buttons that are no actions, Generate Image and an action that needs something typed; Look up in X-Ray keeps the row of its own that this menu has. A change in the highlight menu then shows here at once. Moving a row keeps it following: the order is yours, and what is in the menu is still the followed list. With neither row ticked the list is your own, and Translate is a row like the others: move it or take it off. Going back to a followed list drops your own selection and order for this menu, so it asks first. A long press on a row of the selection menu itself opens [the action's window](#a-long-press-on-an-action), with **Move** and **Remove from Menu**. **Chat/Action** is a row of the list too, last until you move it: it is no action but opens the input window on the selected words ([Chat Windows](Chat-Windows#chataction-on-selected-words)). Its tick is a switch of its own, on by default, so turning it off or on never changes whether the list follows the Minimal Popup's.
 - **Text Sent Along from a Window**: how much of a window's own text goes along as context with a chat or an action about words selected in it: **Whole text when short, else the paragraph** (the default; short is up to 8,000 characters, and up to 2,000 for a footnote, which is the book's own text), **Whole text** (whatever its length), **Paragraph**, **Sentence** or **Nothing**. It is the window's counterpart of Highlight Settings → Surrounding Context: an action takes it where it would take the text around a selection in the book (Translate takes none unless its own **Include Surrounding Context** is on; the dictionary actions take the words' sentence as Dictionary Settings say). The Ctx chip of the input window changes it for one chat, and a long-press on that chip changes this setting. See [Chat Windows](Chat-Windows#what-an-action-is-given-in-a-window).
 
 ### Window buttons
@@ -517,7 +533,7 @@ An action started from a gesture, a panel or the highlight menu runs at once wit
 3. Type your extra instructions in the text field (for example "esp. focus on X aspect").
 4. Tap the action.
 
-Your typed text is combined with the action's prompt template; a prompt can also place it exactly where it wants with `{user_input}` ([Template Variables](Template-Variables)). To run an action once with another model or without reasoning instead, long-press it ([The action hold menu](#the-action-hold-menu)).
+Your typed text is combined with the action's prompt template; a prompt can also place it exactly where it wants with `{user_input}` ([Template Variables](Template-Variables)). To run an action once with another model or without reasoning instead, long-press it ([A long press on an action](#a-long-press-on-an-action)).
 
 ## Resetting actions and menus
 

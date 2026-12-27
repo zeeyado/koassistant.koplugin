@@ -600,11 +600,19 @@ local function actionText(state, action, features)
         ActionService.tapIndicatorOpts(state.plugin, features))
 end
 
--- An action's long-press menu, as on its button in KOReader's window
-local function holdAction(state, popup, action)
+local showActions
+
+-- An action's long press, as on its button in KOReader's window. After a change
+-- the popup comes back with what its buttons say by then, and with the list the
+-- action was held in
+-- @param id string|nil the button that list hangs from
+local function holdAction(state, popup, action, id)
     require("koassistant.ui.action_hold").show(state.plugin, action, {
         surface = "dictionary",
         run = function(variant) runAction(state, popup, action, variant) end,
+        on_change = function()
+            if popup:reopen() ~= false and id then showActions(state, state.popup, id) end
+        end,
     })
 end
 
@@ -620,10 +628,10 @@ end
 
 -- The reader's actions for a word (the list of KOReader's window, Dictionary
 -- Popup, with the AI button's own where that list lacks it): a tap runs one
--- for this word, a hold on one is its long-press menu. Under the double line
+-- for this word, a hold on one opens its window. Under the double line
 -- what the button runs from now on, and that list.
 -- @param id string the button the list hangs from
-local function showActions(state, popup, id)
+showActions = function(state, popup, id)
     local ButtonDialog = require("ui/widget/buttondialog")
     local plugin = state.plugin
     local features = plugin.settings:readSetting("features") or {}
@@ -647,7 +655,7 @@ local function showActions(state, popup, id)
     local function actionRow(action)
         listed[action.id] = true
         row(actionText(state, action, features), function() runAction(state, popup, action) end,
-            function() holdAction(state, popup, action) end)
+            function() holdAction(state, popup, action, id) end)
     end
     local open = state.ui and state.ui.document
     local own = bypassAction(plugin, features)

@@ -1233,9 +1233,14 @@ TestRunner:test("the AI button: a tap runs it, a hold lists the reader's other a
             TestRunner:assertEqual(rec.closed[1], dialog)
             TestRunner:assertEqual(log.ran[1].action, "dictionary")
             TestRunner:assertEqual(popup.closed, 1)
-            -- a hold on one: its own long-press menu
+            -- a hold on one: its own window. Something was changed there: the popup and
+            -- the list it was held in, as they are by then
             dialog.buttons[3][1].hold_callback()
             TestRunner:assertEqual(parts.held[1].action.id, "translate")
+            parts.held[1].opts.on_change()
+            TestRunner:assertEqual(popup.reopened, 1)
+            TestRunner:assertEqual(rowTexts(rec.shown[2]), rowTexts(dialog))
+            popup.reopened = 0
             -- what the button runs from now on: the setting's own picker, then the popup again
             dialog.buttons[5][1].callback()
             TestRunner:assertEqual(parts.panel.asked.id, "dictionary_bypass_action", "one setting: the bypass runs it too")
@@ -1248,8 +1253,8 @@ TestRunner:test("the AI button: a tap runs it, a hold lists the reader's other a
             -- the reader's list has it already: it stands where they put it, once
             log.list = { log.actions.dictionary, log.actions.quick_define }
             defs.ai_actions.callback()
-            TestRunner:assertEqual(rowTexts(rec.shown[2]), "Dictionary | Quick Define |  | Always: Quick Define | Choose Actions…")
-            TestRunner:assertEqual(rec.shown[2].anchor().of, "ai_actions", "from the button that opened it")
+            TestRunner:assertEqual(rowTexts(rec.shown[3]), "Dictionary | Quick Define |  | Always: Quick Define | Choose Actions…")
+            TestRunner:assertEqual(rec.shown[3].anchor().of, "ai_actions", "from the button that opened it")
         end)
     end)
 end)

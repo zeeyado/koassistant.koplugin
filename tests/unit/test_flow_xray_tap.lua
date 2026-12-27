@@ -68,8 +68,8 @@ local AskGPT = assert(load(table.concat({
 
 -- ---------------------------------------------------------------- the fixture
 local FILE = "/books/mock.epub"
-local ACTION = { id = "xray", text = "X-Ray", cache_as_xray = true, description = "Who is who.",
-    use_response_caching = true }
+local ACTION = { id = "xray", text = "X-Ray", cache_as_xray = true, about = "Who is who.",
+    use_response_caching = true, settings = require("koassistant.prompts.actions").getById("xray").settings }
 local entry
 local kept = {}
 for name, fn in pairs({
@@ -205,7 +205,7 @@ package.loaded[HOLD] = nil
 local ActionHold = require(HOLD)
 local RunOptions = require("koassistant.request.run_options")
 local kept_state, kept_list = RunOptions.stateFor, RunOptions.list
-RunOptions.stateFor = function() return { base = {} } end
+RunOptions.stateFor = function() return { base = {}, engine = {}, standing = {} } end
 RunOptions.list = function() return {} end
 
 local ROW = "Open the X-Ray popup…"
@@ -214,6 +214,7 @@ local function hold(p, action, opts)
     p.action_service = { settings = p.settings, getAction = function() return ACTION end }
     -- (the action's tile on a panel)
     opts.surface, opts.ctx = "panel", { panel = "quick_actions", tile = "action:" .. action.id }
+    opts.move = function() end
     ActionHold.show(p, action, opts)
     return ui:top()
 end

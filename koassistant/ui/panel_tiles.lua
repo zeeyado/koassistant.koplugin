@@ -35,9 +35,13 @@ A tile:
     run     what KOReader is given to run (koassistant/ui/koreader_functions.lua)
 
 Its long press opens one window over the panel (PanelTiles.hold,
-koassistant/ui/hold_window.lua):
+koassistant/ui/hold_window.lua). A button elsewhere that stands for the same
+setting (the input window's and the Reply box's toolbar, the highlight menu)
+has the same window (PanelTiles.window):
 
     about   one sentence: what it is or does. EVERY tile has one
+    help    more than that, where there is more to say: a long press on its row in the
+            lists a tile is picked from
     title   its name there, where the one on the tile is cut short
     layered function(ctx) -> spec: a setting a book can have its own value of
             (BookSettings' spec of it), as the window's first rows
@@ -988,7 +992,8 @@ local function actionTile(plugin, entry)
     end
     local tile_id = PanelStore.idOf(entry)
     return {
-        id = tile_id, kind = "action", action = action, name = action.text or action.id, about = action.description,
+        id = tile_id, kind = "action", action = action, name = action.text or action.id,
+        about = require("koassistant.ui.action_hold").about(action), help = action.description,
         needs = not anywhere and "book" or nil,
         -- (its id as a list of actions has it)
         action_tile = PanelStore.actionId(action.id, general),
@@ -999,7 +1004,6 @@ local function actionTile(plugin, entry)
         hold = function(ctx)
             require("koassistant.ui.action_hold").show(plugin, action, {
                 surface = "panel", ctx = { panel = ctx.panel, name = PanelStore.name(ctx.features, ctx.panel), tile = tile_id },
-                gesture = GestureTargets().offered() and GestureTargets().forAction(plugin, action) or nil,
                 on_change = ctx.redraw,
                 move = function()
                     ctx.close()
@@ -1338,12 +1342,13 @@ end
 -- A tile's window, over the panel, which is drawn again once something was changed:
 -- the one of its long press, or the one a tap opens
 -- @param o { rows, place = function(win)|nil, and what else the long press has: about,
---   layered, gesture }
+--   layered, gesture; name = another than the tile's, on_close = in place of drawing
+--   the panel again }
 local function showWindow(tile, ctx, o)
     local plugin = ctx.plugin
     require("koassistant.ui.hold_window").show{
         plugin = plugin,
-        name = tile.title or tile.name,
+        name = o.name or tile.title or tile.name,
         about = o.about, layered = o.layered, gesture = o.gesture,
         rows = function(win)
             -- (what the panel has read by now may be what was changed)
@@ -1358,7 +1363,7 @@ local function showWindow(tile, ctx, o)
         settings = tile.panel or tile.settings,
         page = tile.page and function() tile.page(plugin) end or nil,
         leave = ctx.close, back = ctx.reopen,
-        on_close = function(changed) if changed then ctx.redraw() end end,
+        on_close = o.on_close or function(changed) if changed then ctx.redraw() end end,
     }
 end
 
@@ -1400,6 +1405,33 @@ function PanelTiles.hold(tile, ctx)
             }
         end,
         gesture = GestureTargets().offered() and GestureTargets().forTile(plugin, tile) or nil,
+    })
+end
+
+--- The window of a tile for a button that is no tile and stands for the same setting:
+--- the tile's words, values and page, with what the button's own place gives.
+-- @param tile string the tile's id, or a table with what the window needs of one (name,
+--   about, layered, rows, settings), for a button no tile stands for
+-- @param o table
+--   name, about  in the place of the tile's
+--   line     string|nil under the sentence: what a tap on the button does, or why it
+--            shows what it shows
+--   values   table|nil the opts of what a book can have its own value of (plugin, ui,
+--            document_path, on_pick: BookSettings.layeredRows); nil = the open book's
+--   place    function(win)|nil the row about the button itself
+--   on_close function(changed) runs once, when the reader closes it
+--   back     function() runs once the settings behind All Settings… are closed
+function PanelTiles.window(plugin, tile, o)
+    if type(tile) == "string" then tile = BY_ID[tile] end
+    local ctx = PanelTiles.context(plugin)
+    local function nothing() end
+    ctx.close, ctx.dialog, ctx.redraw = nothing, nothing, nothing
+    ctx.reopen = o.back or nothing
+    local about = o.about or tile.about
+    showWindow(tile, ctx, {
+        name = o.name, about = o.line and about .. "\n" .. o.line or about,
+        layered = tile.layered and { spec = tile.layered(ctx), opts = o.values or { plugin = plugin, ui = ctx.ui } },
+        rows = tile.rows, place = o.place, on_close = o.on_close,
     })
 end
 
