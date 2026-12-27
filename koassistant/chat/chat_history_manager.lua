@@ -470,6 +470,44 @@ function ChatHistoryManager:findChats(pass, places)
     return found
 end
 
+--- One place's chats as they are stored, and their one write: for what brings a
+--- whole place together (the sync between devices). A chat by itself is read and
+--- saved through the functions below.
+--- @param document_path string a book, or a store that is no book's
+--- @return table { [id] = chat }
+function ChatHistoryManager:readStore(document_path)
+    local file = self:storeFile(document_path)
+    if file then return LuaSettings:open(file):readSetting("chats") or {} end
+    return BookStore.readChats(document_path)
+end
+
+--- @return boolean ok
+function ChatHistoryManager:writeStore(document_path, chats, ui)
+    local file = self:storeFile(document_path)
+    local ok, err
+    if file then
+        ok, err = safeWriteToLuaSettings(file, chats)
+    else
+        ok, err = safeWriteChats(document_path, chats)
+    end
+    if not ok then
+        logger.warn("KOAssistant: a place's chats were not written:", err or "write failed")
+        return false
+    end
+    if not file then
+        local ds = SafeDocSettings.resolve(document_path, ui)
+        self:updateChatIndex(document_path, "arrived", nil, chats,
+            { has_props = true, doc_props = ds:readSetting("doc_props") })
+    end
+    return true
+end
+
+--- The file of a store that is no book's, nil for a book.
+function ChatHistoryManager:storeFile(document_path)
+    return document_path == GENERAL_CHATS and self.GENERAL_CHAT_FILE
+        or document_path == LIBRARY_CHATS and self.LIBRARY_CHAT_FILE or nil
+end
+
 -- Get a specific chat by ID
 function ChatHistoryManager:getChatById(document_path, chat_id)
     if not document_path or not chat_id then return nil end
@@ -1718,6 +1756,9 @@ function ChatHistoryManager:updateChatIndex(document_path, operation, chat_id, c
         if operation == "save" then
             -- Actual modification - use current time
             timestamp = os.time()
+        elseif operation == "arrived" then
+            -- From another device: as new as its newest chat
+            timestamp = math.max(max_timestamp, index[document_path] and index[document_path].last_modified or 0)
         elseif operation == "delete" or operation == "refresh" then
             -- Preserve existing timestamp or use max chat timestamp
             -- This prevents spurious timestamp updates on book open/refresh

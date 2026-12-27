@@ -1,0 +1,720 @@
+--[[--
+What KOAssistant keeps about a book, as the sync between devices carries it
+(B506). No network and no screen here: cloud_sync.lua has both.
+
+A PLACE is a book, or one of the two chat stores that are no book's. It has up to
+three PARTS, each a file of its own in the cloud folder, so that a small change
+never sends everything again:
+
+  chats     the saved chats
+  ahead     the X-Ray's versions built ahead
+  results   saved results, the X-Ray, pinned answers, the names the reader
+            corrected in an X-Ray
+
+A part is a set of records by id; how two devices' records become one is
+sync_join.lua's. This file reads the records from their stores and writes them
+back through the stores' own writers, and it says what happens to a record both
+sides changed. Nothing a reader made or paid for is dropped there: a chat that
+went on in two places becomes two chats, a result that was made twice is kept
+twice, a replaced X-Ray goes among its earlier versions.
+
+What stays on its device: settings (a book's own too), groups, notebooks,
+pictures, the X-Ray's earlier versions, the name index, API keys. An imported
+story guide is made anew from its file on each device.
+
+@module koassistant.storage.book_sync
+]]
+
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("koassistant.core.logger")
+local SyncJoin = require("koassistant.storage.sync_join")
+local T = require("ffi/util").template
+local _ = require("koassistant.core.gettext")
+
+local BookSync = {}
+
+BookSync.GENERAL, BookSync.LIBRARY = "__GENERAL_CHATS__", "__LIBRARY_CHATS__"
+-- (the versions built ahead before the X-Ray: which of them shows is judged by
+-- the joined list, Parts.results.same)
+BookSync.PARTS = { "chats", "ahead", "results" }
+--- What a device remembers of its last sync: beside a book in its .sdr, and one
+--- in the settings folder, which holds the cloud folder too. Neither is ever in a
+--- backup: they are about this device
+BookSync.MEMORY_FILE = "koassistant_sync.lua"
+
+local STORE_CODES = { [BookSync.GENERAL] = "general", [BookSync.LIBRARY] = "library" }
+
+local fingerprint = SyncJoin.fingerprint
+
+-- ── This device's own file ───────────────────────────────────────────────────
+
+local function readTable(file)
+    local ok, data = pcall(dofile, file)
+    return ok and type(data) == "table" and data or nil
+end
+
+local function writeTable(file, data)
+    require("util").makePath(file:match("^(.*)/"))
+    local out = io.open(file .. ".tmp", "w")
+    if not out then return false end
+    out:write("return ", require("dump")(data), "\n")
+    return out:close() and os.rename(file .. ".tmp", file) or false
+end
+
+local function exists(file)
+    return file ~= nil and lfs.attributes(file, "mode") == "file"
+end
+
+-- A store's file that is there and cannot be read. Its store then reads as
+-- empty, and an empty store would look as if all in it had been deleted
+local function broken(file)
+    return exists(file) and not readTable(file)
+end
+
+-- { folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
+--   codes = { [path] = { code, size, time } }, places = { [store] = memory } }
+local device
+local function deviceFile()
+    return require("datastorage"):getSettingsDir() .. "/" .. BookSync.MEMORY_FILE
+end
+--- This device's own file, as a table to read and to write into (saveDevice).
+function BookSync.device()
+    if not device then
+        device = readTable(deviceFile()) or {}
+        device.codes, device.places = device.codes or {}, device.places or {}
+    end
+    return device
+end
+local deviceState = BookSync.device
+
+--- Write what was learned of this device's books and of the two stores.
+--- @param only table|nil { [path] = true }: the codes worth keeping (after a look
+---   at every book; a book that is gone leaves the file)
+function BookSync.saveDevice(only)
+    if not device then return end
+    for path in pairs(device.codes) do
+        if only and not only[path] then device.codes[path] = nil end
+    end
+    writeTable(deviceFile(), device)
+end
+
+--- The next look reads the file again.
+function BookSync.forgetDevice()
+    device = nil
+end
+
+-- ── A book on every device ───────────────────────────────────────────────────
+
+--- What a place is called on every device: a book by the code KOReader gives its
+--- file (and keeps in the book's own settings, so a PDF that got highlights
+--- written into it is the same book still), a store by its name.
+--- @return string|nil nil = no such file
+function BookSync.codeOf(path, ui)
+    if STORE_CODES[path] then return STORE_CODES[path] end
+    local attr = lfs.attributes(path)
+    if not attr or attr.mode ~= "file" then return nil end
+    local codes = deviceState().codes
+    local known = codes[path]
+    if known and known[2] == attr.size and known[3] == attr.modification then return known[1] end
+    local ok, code = pcall(function()
+        return require("koassistant.storage.doc_settings").resolve(path, ui):readSetting("partial_md5_checksum")
+    end)
+    if not ok or type(code) ~= "string" or code == "" then code = require("util").partialMD5(path) end
+    if code then codes[path] = { code, attr.size, attr.modification } end
+    return code
+end
+
+--- Every book this device knows: the ones that were read, the latest first, the
+--- ones with something saved, the members of a group.
+--- @return table paths
+function BookSync.books()
+    local seen, out = {}, {}
+    local function add(path)
+        if type(path) ~= "string" or path:sub(1, 2) == "__" or seen[path] then return end
+        seen[path] = true
+        if exists(path) then out[#out + 1] = path end
+    end
+    local ok, history = pcall(require, "readhistory")
+    for _idx, item in ipairs(ok and type(history) == "table" and history.hist or {}) do add(item.file) end
+    for _idx, index in ipairs({ "koassistant_chat_index", "koassistant_artifact_index", "koassistant_pinned_index" }) do
+        for path in pairs(G_reader_settings:readSetting(index) or {}) do add(path) end
+    end
+    for _idx, group in ipairs(require("koassistant.books.book_groups").all()) do
+        for _jdx, path in ipairs(group.books or {}) do add(path) end
+    end
+    return out
+end
+
+-- A book of another device in a record: "/koassistant.book/<its code>" stands
+-- where that device had its path (B509: the links between the books of a group,
+-- a chat's book). It begins as a path does, so what looks for paths finds it.
+local TOKEN = "/koassistant.book/"
+
+local to_tokens = setmetatable({}, { __index = function(_t, path)
+    if type(path) ~= "string" or path:sub(1, #TOKEN) == TOKEN then return nil end
+    local code = BookSync.codeOf(path)
+    return code and TOKEN .. code or nil
+end })
+
+-- (by the codes this device has looked up. A book it does not have, or has not
+-- seen yet, keeps its token: it reads as a book that is not there, and stands so
+-- until that record is written anew)
+local to_paths = setmetatable({}, { __index = function(_t, token)
+    local code = type(token) == "string" and token:sub(1, #TOKEN) == TOKEN and token:sub(#TOKEN + 1)
+    if not code then return nil end
+    for path, known in pairs(deviceState().codes) do
+        if known[1] == code and exists(path) then return path end
+    end
+    return nil
+end })
+
+-- A copy of a record with every book's path in the other form. A saved result's
+-- text is JSON for an X-Ray: the paths in it stand in quotes
+local function rewrite(value, moves, key)
+    if type(value) == "table" then
+        local out = {}
+        for k, v in pairs(value) do out[k] = rewrite(v, moves, k) end
+        return out
+    elseif type(value) == "string" then
+        if key == "result" then return (require("koassistant.xray.xray_merge").replacePaths(value, moves)) end
+        if value:sub(1, 1) == "/" and #value < 1024 then return moves[value] or value end
+    end
+    return value
+end
+
+--- A book's title and author, for the list in the cloud folder.
+function BookSync.nameOf(path, ui)
+    if STORE_CODES[path] then return nil end
+    local SafeDocSettings = require("koassistant.storage.doc_settings")
+    local ds = SafeDocSettings.resolve(path, ui)
+    local props = SafeDocSettings.effectiveProps(ds:readSetting("doc_props"), path, ui, { no_open = true }) or {}
+    return props.title, props.authors
+end
+
+-- ── The parts ────────────────────────────────────────────────────────────────
+
+local Parts = {}
+
+local function otherVersion(name)
+    return T(_("%1 (other version)"), name)
+end
+
+-- Which of two saved results stays where both sides made one: the one that
+-- reaches further into the book, then the newer one
+local function further(a, b)
+    local function reach(entry)
+        return entry.full_document and 1 or tonumber(entry.progress_decimal) or 0
+    end
+    local ra, rb = reach(a), reach(b)
+    if math.abs(ra - rb) > 1e-6 then return ra > rb end
+    return (tonumber(a.timestamp) or 0) >= (tonumber(b.timestamp) or 0)
+end
+
+-- Chats: a record is the chat as it is stored, without its place
+
+Parts.chats = {}
+
+function Parts.chats.files(path)
+    local BookStore = require("koassistant.storage.book_store")
+    return { require("koassistant.chat.chat_history_manager"):storeFile(path)
+        or BookStore.pathFor(path, BookStore.CHATS_FILE) }
+end
+
+function Parts.chats.read(ctx)
+    local records = {}
+    for id, chat in pairs(require("koassistant.chat.chat_history_manager"):new():readStore(ctx.path)) do
+        records[id] = rewrite(chat, to_tokens)
+        records[id].document_path = nil
+    end
+    return records
+end
+
+function Parts.chats.apply(ctx, changes)
+    local manager = require("koassistant.chat.chat_history_manager"):new()
+    local chats = manager:readStore(ctx.path)
+    for id, record in pairs(changes) do
+        if not record then
+            chats[id] = nil
+        elseif type(record.messages) == "table" and type(record.timestamp) == "number" then
+            local chat = rewrite(record, to_paths)
+            chat.id, chat.document_path = id, ctx.path
+            chats[id] = chat
+        end
+    end
+    return manager:writeStore(ctx.path, chats, ctx.ui)
+end
+
+-- A chat that waits for an answer in the background, or has one nobody has seen:
+-- the answer is still to be written behind the messages that are there now. And
+-- one that is open in a window: it saves the messages it knows at its next answer
+function Parts.chats.inUse()
+    local left = {}
+    for id in pairs(require("koassistant.ui.background_tasks").held("chat")) do left[id] = true end
+    for _idx, shown in ipairs(require("ui/uimanager")._window_stack or {}) do
+        local history = type(shown.widget) == "table" and shown.widget.original_history
+        if type(history) == "table" and history.chat_id then left[history.chat_id] = true end
+    end
+    return left, next(left) ~= nil
+end
+
+function Parts.chats.print(_id, chat)
+    return fingerprint(chat)
+end
+
+-- What a chat is called: its title, its tags, its star
+local function head(chat)
+    local tags = {}
+    for _idx, tag in ipairs(type(chat.tags) == "table" and chat.tags or {}) do tags[#tags + 1] = tag end
+    table.sort(tags)
+    return fingerprint({ chat.title or "", tags, chat.starred and true or false })
+end
+
+function Parts.chats.row(_id, chat)
+    return head(chat)
+end
+
+local function goesOnFrom(chat, start)
+    if #chat.messages < #start.messages then return false end
+    for i, message in ipairs(start.messages) do
+        local other = chat.messages[i]
+        if message.role ~= other.role
+                or (message.content ~= other.content and fingerprint(message.content) ~= fingerprint(other.content)) then
+            return false
+        end
+    end
+    return true
+end
+
+function Parts.chats.settle(_ctx, id, a, b, row)
+    local newer, older = a, b
+    if (b.timestamp or 0) > (a.timestamp or 0) then newer, older = b, a end
+    local stays = goesOnFrom(newer, older) and newer or goesOnFrom(older, newer) and older or nil
+    if not stays then
+        -- It went on in both places: two chats, the newer one under its own id
+        local copy = {}
+        for k, v in pairs(older) do copy[k] = v end
+        copy.id = id .. "-" .. fingerprint(older.messages):sub(1, 6)
+        copy.title = otherVersion(older.title or _("Chat"))
+        return newer, { [copy.id] = copy }
+    end
+    -- The same conversation. A new title, a tag or a star given in one place
+    -- goes with the messages that came in the other
+    local out = {}
+    for k, v in pairs(stays) do out[k] = v end
+    local named = head(a) ~= row[3] and head(b) == row[3] and a or head(b) ~= row[3] and head(a) == row[3] and b
+    if named then
+        out.title, out.tags, out.starred = named.title, named.tags, named.starred
+    elseif head(a) ~= head(b) then
+        local tags, had = {}, {}
+        for _idx, chat in ipairs({ a, b }) do
+            for _jdx, tag in ipairs(type(chat.tags) == "table" and chat.tags or {}) do
+                if not had[tag] then had[tag] = true; tags[#tags + 1] = tag end
+            end
+        end
+        out.title, out.tags, out.starred = newer.title, tags, a.starred or b.starred
+    end
+    return out
+end
+
+-- Results. The ids: "x:xray" the live X-Ray, "r:<key>" any other saved result by
+-- the name it is stored under, "p:<id>" a pinned answer, "n:<name>" what the
+-- reader set for one name of the X-Ray, "l:<list>:<fingerprint>" one element of
+-- the lists that lie among those names (pairs never to merge, and the like)
+
+Parts.results = {}
+
+local XRAY = "x:xray"
+
+local function nameLists()
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    return { [ActionCache.NEVER_MERGE_KEY] = true, [ActionCache.DEDUP_OFFERED_KEY] = true,
+        [ActionCache.REMOVED_STUBS_KEY] = true, [ActionCache.PROMOTED_STUBS_KEY] = true }
+end
+
+function Parts.results.files(path)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local pins = require("koassistant.artifacts.pinned_manager").getPath(path)
+    if STORE_CODES[path] then return { pins } end
+    return { pins, ActionCache.getPath(path), ActionCache.getUserAliasesPath(path) }
+end
+
+function Parts.results.read(ctx)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local records = {}
+    for _idx, pin in ipairs(require("koassistant.artifacts.pinned_manager").getPinnedForDocument(ctx.path)) do
+        local record = rewrite(pin, to_tokens)
+        record.document_path = nil
+        if type(pin.id) == "string" and pin.id ~= "" then records["p:" .. pin.id] = record end
+    end
+    if STORE_CODES[ctx.path] then return records end
+    local entries = ActionCache.allEntries(ctx.path)
+    local live = entries[ActionCache.XRAY_CACHE_KEY] or entries.xray
+    entries[ActionCache.XRAY_CACHE_KEY], entries.xray = nil, nil
+    if ActionCache.isStoryGuide(live) then
+        -- (the file it was imported from is this device's: neither sent, nor
+        -- written over, nor taken for a deleted X-Ray)
+        ctx.left[XRAY] = true
+    elseif type(live) == "table" and live.result then
+        records[XRAY] = rewrite(live, to_tokens)
+    end
+    for key, entry in pairs(entries) do
+        if type(entry) == "table" and entry.result then records["r:" .. key] = rewrite(entry, to_tokens) end
+    end
+    local lists = nameLists()
+    for name, entry in pairs(ActionCache.getUserAliases(ctx.path)) do
+        if lists[name] then
+            for _idx, element in ipairs(entry) do
+                records["l:" .. name .. ":" .. fingerprint(element)] = { value = element }
+            end
+        else
+            records["n:" .. name] = entry
+        end
+    end
+    return records
+end
+
+local function applyXray(ctx, entry)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    if not entry then
+        ActionCache.deleteXray(ctx.path, { keep_versions = true })
+        require("koassistant.books.book_settings").clearXrayLineageState(
+            require("koassistant.storage.doc_settings").resolve(ctx.path, ctx.ui))
+        return true
+    end
+    -- The one it replaces goes among the earlier versions, as at an update; at
+    -- least one place there when it was no older state of the same X-Ray
+    local limit = ActionCache.checkpointLimitFromFeatures(ctx.features)
+    if ctx.replaces_own then limit = math.max(limit, 1) end
+    return require("koassistant.xray.artifact_writeback").commitXray(ctx.path, entry.result,
+        entry.progress_decimal, entry, { limit = limit })
+end
+
+function Parts.results.apply(ctx, changes)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local PinnedManager = require("koassistant.artifacts.pinned_manager")
+    local lists = nameLists()
+    local entries, names, pins, xray = {}, nil, nil, nil
+    local ok = true
+    for id, record in pairs(changes) do
+        local kind, key = id:match("^(%a):(.*)$")
+        local value = record and rewrite(record, to_paths)
+        if kind == "x" then
+            xray = { value }
+        elseif kind == "r" then
+            if value then entries[key] = value else ok = ActionCache.clear(ctx.path, key) and ok end
+        elseif kind == "n" or kind == "l" then
+            names = names or ActionCache.getUserAliases(ctx.path)
+            if kind == "n" then
+                names[key] = value or nil
+            else
+                local list, print = key:match("^(.*):(%x+)$")
+                local elements = {}
+                for _idx, element in ipairs(lists[list] and names[list] or {}) do
+                    if fingerprint(element) ~= print then elements[#elements + 1] = element end
+                end
+                if value then elements[#elements + 1] = value.value end
+                if lists[list] then names[list] = elements end
+            end
+        elseif kind == "p" then
+            if not pins then
+                pins = PinnedManager.getPinnedForDocument(ctx.path)
+                table.sort(pins, function(a, b) return (a.timestamp or 0) < (b.timestamp or 0) end)
+            end
+            local at = #pins + 1
+            for i, pin in ipairs(pins) do
+                if pin.id == key then at = i end
+            end
+            if value then
+                value.document_path = ctx.path
+                pins[at] = value
+            elseif pins[at] then
+                table.remove(pins, at)
+            end
+        end
+    end
+    if names then ok = ActionCache.setUserAliases(ctx.path, names) ~= false and ok end
+    if pins then ok = PinnedManager.saveAll(ctx.path, pins) and ok end
+    if next(entries) ~= nil then ok = ActionCache.putEntries(ctx.path, entries) and ok end
+    if xray then ok = applyXray(ctx, xray[1]) and ok end
+    return ok
+end
+
+-- An X-Ray says the same on two devices when its own entries do. What the books
+-- of a group gave it (the carried list, their lines on its entries) each device
+-- works out from its own groups, by itself and with a new time stamp: counted
+-- in, two devices with different groups would send it back and forth
+local function xrayPrint(entry)
+    local XrayParser = require("koassistant.xray.xray_parser")
+    local own = XrayParser.isJSON(entry.result) and XrayParser.parse(entry.result)
+    if type(own) == "table" and not own.error then
+        own[XrayParser.DORMANT_KEY] = nil
+        require("koassistant.xray.xray_entry").strip(own)
+        XrayParser.dropModelBackground(own)
+    else
+        own = entry.result
+    end
+    return fingerprint({ own, entry.progress_decimal or 0, entry.full_document or false, entry.intro or false,
+        entry.merged_from_books or "", entry.scope_label or "" })
+end
+
+function Parts.results.print(id, record)
+    if id == XRAY or id:sub(1, 16) == "r:_xray_section:" then return xrayPrint(record) end
+    return fingerprint(record)
+end
+
+function Parts.results.knows(id)
+    return id:match("^[xrpnl]:") ~= nil
+end
+
+-- One of the versions built ahead, as it was built or with what the books of a
+-- group gave it since
+local function isVersion(path, entry)
+    local at = tonumber(entry.progress_decimal)
+    for _idx, version in ipairs(at and require("koassistant.artifacts.action_cache").getXrayLadder(path) or {}) do
+        if math.abs((tonumber(version.progress_decimal) or -1) - at) < 1e-6 then
+            return version.timestamp == entry.timestamp or xrayPrint(version) == xrayPrint(entry)
+        end
+    end
+    return false
+end
+
+-- An X-Ray made in checkpoints: which of the versions built ahead a device shows
+-- goes by the reader's place there and by its spoiler protection. Both devices
+-- have all of them, so neither's pick is news to the other
+function Parts.results.same(ctx, id, a, b)
+    return id == XRAY and isVersion(ctx.path, a) and isVersion(ctx.path, b)
+end
+
+-- A result under two names: a section's as a second section, any other text as a
+-- pinned answer
+local function besides(ctx, key, entry)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local print = fingerprint(entry.result):sub(1, 6)
+    for _type, prefix in pairs(ActionCache.SECTION_PREFIXES) do
+        if key:sub(1, #prefix) == prefix then
+            local copy = {}
+            for k, v in pairs(entry) do copy[k] = v end
+            copy.scope_label = otherVersion(entry.scope_label or key:sub(#prefix + 1))
+            return { ["r:" .. key .. "-" .. print] = copy }
+        end
+    end
+    -- (a quiz is played, not read: the newer one stays)
+    if key:sub(1, #ActionCache.WIKI_PREFIX) == ActionCache.WIKI_PREFIX or key == "quiz" then return nil end
+    local name = ActionCache.ARTIFACT_NAMES[key] or key
+    local title, author = BookSync.nameOf(ctx.path, ctx.ui)
+    local id = "pin_" .. (tonumber(entry.timestamp) or 0) .. "_" .. print
+    return { ["p:" .. id] = { id = id, action_id = key, action_text = name, name = otherVersion(name),
+        result = entry.result, user_prompt = "", timestamp = entry.timestamp, model = entry.model,
+        provider = entry.provider, used_book_text = entry.used_book_text, used_highlights = entry.used_highlights,
+        used_annotations = entry.used_annotations, used_notebook = entry.used_notebook,
+        context_type = "book", book_title = title, book_author = author } }
+end
+
+-- Two lists as one, each thing once
+local function united(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a or b end
+    local out, had = {}, {}
+    for _idx, list in ipairs({ a, b }) do
+        for _jdx, thing in ipairs(list) do
+            local print = fingerprint(thing)
+            if not had[print] then had[print] = true; out[#out + 1] = thing end
+        end
+    end
+    return out
+end
+
+function Parts.results.settle(ctx, id, a, b)
+    local kind, key = id:match("^(%a):(.*)$")
+    if kind == "x" then
+        if further(a, b) then return a end
+        ctx.replaces_own = true
+        return b
+    elseif kind == "r" then
+        if further(a, b) then return a, besides(ctx, key, b) end
+        return b, besides(ctx, key, a)
+    elseif kind == "n" then
+        -- What was set for a name in two places: both, this device's own word
+        -- where only one can count
+        local out = {}
+        for k, v in pairs(b) do out[k] = v end
+        for k, v in pairs(a) do out[k] = v end
+        for _idx, list in ipairs({ "add", "ignore", "typed" }) do out[list] = united(a[list], b[list]) end
+        return out
+    end
+    return a
+end
+
+-- Versions built ahead: one record, the whole list. A build adds to it and the
+-- reader's own changes stamp it, so its versions' stamps say what it holds
+
+Parts.ahead = {}
+
+local LADDER = "ladder"
+
+function Parts.ahead.files(path)
+    if STORE_CODES[path] then return {} end
+    return { require("koassistant.artifacts.action_cache").getXrayLadderPath(path) }
+end
+
+function Parts.ahead.read(ctx)
+    if STORE_CODES[ctx.path] then return {} end
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local rungs = ActionCache.getXrayLadder(ctx.path)
+    for _idx, rung in ipairs(rungs) do
+        if ActionCache.isStoryGuide(rung) then ctx.left[LADDER] = true end
+    end
+    if #rungs == 0 or ctx.left[LADDER] then return {} end
+    return { [LADDER] = { rungs = rewrite(rungs, to_tokens) } }
+end
+
+function Parts.ahead.apply(ctx, changes)
+    local ActionCache = require("koassistant.artifacts.action_cache")
+    local record = changes[LADDER]
+    if record == nil then return true end
+    if not record then return ActionCache.clearXrayLadder(ctx.path) end
+    return ActionCache.saveXrayLadder(ctx.path, rewrite(record.rungs or {}, to_paths))
+end
+
+function Parts.ahead.print(_id, record)
+    local out = {}
+    for _idx, rung in ipairs(record.rungs or {}) do
+        out[#out + 1] = { rung.progress_decimal or 0, rung.timestamp or 0, rung.edited_at or 0 }
+    end
+    return fingerprint(out)
+end
+
+function Parts.ahead.knows(id)
+    return id == LADDER
+end
+
+function Parts.ahead.settle(_ctx, _id, a, b)
+    local highest = require("koassistant.artifacts.action_cache").highestXrayLadderProgress
+    local ra, rb = highest(a.rungs) or 0, highest(b.rungs) or 0
+    if ra ~= rb then return ra > rb and a or b end
+    return #a.rungs >= #b.rungs and a or b
+end
+
+-- A build that runs writes both: the list, and the X-Ray it installs from it
+local function building(path)
+    local build = require("koassistant.xray.xray_auto").ladderBuild()
+    return build ~= nil and require("koassistant.storage.doc_settings").samePath(build.file, path)
+end
+
+function Parts.ahead.inUse(path)
+    if STORE_CODES[path] or not building(path) then return {}, false end
+    return { [LADDER] = true }, true
+end
+
+function Parts.results.inUse(path)
+    if STORE_CODES[path] or not building(path) then return {}, false end
+    return { [XRAY] = true }, true
+end
+
+-- ── What a device remembers ──────────────────────────────────────────────────
+
+-- A part's files as they are now: an untouched one costs no reading
+local function stampOf(path, part)
+    local out, any = {}, false
+    for _idx, file in ipairs(Parts[part].files(path)) do
+        local attr = lfs.attributes(file)
+        any = any or attr ~= nil
+        out[#out + 1] = attr and attr.modification .. ":" .. attr.size or "-"
+    end
+    return any and table.concat(out, " ") or nil
+end
+
+local function memoryFile(path)
+    return require("koassistant.storage.book_store").pathFor(path, BookSync.MEMORY_FILE)
+end
+
+--- What this device remembers of a place's last sync.
+--- @param key string the folder it syncs with: what was remembered of another
+---   one, or before a backup was restored, counts for nothing
+--- @return table { key, parts = { [part] = { mark, stamp, held } } }
+function BookSync.memoryOf(path, key)
+    local memory
+    if STORE_CODES[path] then
+        memory = deviceState().places[path]
+    else
+        local file = memoryFile(path)
+        if file and not exists(file) then
+            require("koassistant.storage.storage_registry").migrateSidecarFile(path, file, BookSync.MEMORY_FILE)
+        end
+        memory = file and readTable(file)
+    end
+    if type(memory) ~= "table" or memory.key ~= key or type(memory.parts) ~= "table" then
+        memory = { key = key, parts = {} }
+    end
+    return memory
+end
+
+function BookSync.saveMemory(path, memory)
+    if STORE_CODES[path] then
+        deviceState().places[path] = memory
+        return
+    end
+    local file = memoryFile(path)
+    if file and not writeTable(file, memory) then
+        logger.warn("KOAssistant sync: what was synced could not be noted, the next sync looks at it all again")
+    end
+end
+
+--- The parts of a place that a sync has to look at: changed here since the last
+--- one, or, by the marks in the folder's list, changed there.
+--- @param marks table|nil { [part] = mark } the list's
+function BookSync.pending(path, memory, marks)
+    local out = {}
+    for _idx, part in ipairs(BookSync.PARTS) do
+        local known = memory.parts[part] or {}
+        if stampOf(path, part) ~= known.stamp or (marks or {})[part] ~= known.mark then out[#out + 1] = part end
+    end
+    return out
+end
+
+--- A place's part as sync_join.exchange takes it.
+--- @param memory table memoryOf's: what is to be remembered is written into it
+--- @param opts table { ui, features }
+function BookSync.store(path, part, memory, opts)
+    local kind = Parts[part]
+    local left, again = {}, false
+    if kind.inUse then left, again = kind.inUse(path) end
+    local ctx = { path = path, ui = opts.ui, features = opts.features, left = left }
+    local known, stamp = memory.parts[part], nil
+    return {
+        memory = known and known.mark and known or nil,
+        how = {
+            print = kind.print,
+            row = kind.row,
+            settle = function(...) return kind.settle(ctx, ...) end,
+            same = kind.same and function(...) return kind.same(ctx, ...) end,
+            leave = function(id) return ctx.left[id] or (kind.knows ~= nil and not kind.knows(id)) end,
+        },
+        read = function()
+            stamp = stampOf(path, part)
+            for _idx, file in ipairs(kind.files(path)) do
+                if broken(file) then return nil, "unreadable_here" end
+            end
+            return kind.read(ctx)
+        end,
+        apply = function(changes)
+            if kind.apply(ctx, changes) then return true end
+            return nil, "not_saved"
+        end,
+        remember = function(mark, held)
+            -- (what was in use is looked at again next time)
+            memory.parts[part] = { mark = mark, stamp = again and "again" or stamp, held = held }
+        end,
+    }
+end
+
+--- What a reader calls a record: "chat", "result", or nil for what goes along
+--- unnamed (corrected names, versions built ahead).
+function BookSync.thing(part, id)
+    if part == "chats" then return "chat" end
+    if part == "results" and id:match("^[xrp]:") then return "result" end
+    return nil
+end
+
+BookSync._parts = Parts  -- (the tests: what each kind does with a record changed on both sides)
+
+return BookSync

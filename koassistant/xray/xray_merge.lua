@@ -4099,6 +4099,11 @@ local function replacePaths(s, moves)
     return out, changed
 end
 
+--- The books named in a saved X-Ray's text, each path by its own name in
+--- `moves` ({ [old path] = new path }, or a table that looks it up): a moved
+--- book, and the sync between devices, where a book has another path on each.
+XrayMerge.replacePaths = replacePaths
+
 -- A record's own path (merged_from rows): exact equality
 local function rekeyRecords(list, moves)
     local changed = false

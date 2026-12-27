@@ -10,6 +10,8 @@ This is not privacy theater: the "threat model" is simply users including sensit
 
 Everything below goes to the AI provider a request is sent to. One feature sends text somewhere else, and only when you choose it: **Settings → Translate Settings → Translate With → Google Translate (no AI)** sends the text you translate, and the two languages, to Google's translation service (the one KOReader's own Translate button uses) in place of your AI provider. Nothing else goes with it: no prompt, no book info, no text around your selection, no key. A page translated that way counts as the text around what you tap, and the text of an X-Ray entry (**Translate** in the window of a chat about it) follows what the X-Ray was built from; the question names Google Translate. See [Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai). The same holds for **Take Over KOReader's Translate** (off by default): KOReader's own Translate already sends your selection to Google, and with that switch on KOAssistant sends it in KOReader's place, the same text and nothing more ([KOReader's own Translate in KOAssistant's windows](Dictionary-and-Translation#koreaders-own-translate-in-koassistants-windows)).
 
+[Sync Between Devices](Sync-Between-Devices) sends nothing to an AI provider. Once you pick a folder for it in your own cloud, your chats and saved results go to that folder, as files that whoever can open it can read; without a folder nothing goes anywhere.
+
 ### Always sent (cannot be disabled)
 
 - Your question or prompt.

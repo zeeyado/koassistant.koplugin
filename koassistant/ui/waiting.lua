@@ -161,7 +161,8 @@ end
 --- a tap, a key or a swipe dismisses it) with the dots after its text, held at
 --- the width of its widest frame (holdWidth). A page key does nothing on either
 --- (B1021).
---- @param opts table { text, corner, dismiss_callback, dismissable }
+--- @param opts table { text, corner, dismiss_callback, dismissable, line = function
+---   -> the words of the moving line in place of the seconds (how far a run is) }
 --- @return table widget
 function Waiting.message(opts)
     local dots = Waiting.dots()
@@ -178,7 +179,8 @@ function Waiting.message(opts)
         holdWidth(widget.frame)
     else
         compose = function(frame)
-            return base .. "\n" .. Waiting.line(os.time() - started, frame)
+            local line = opts.line and opts.line() .. "  " .. frame
+            return base .. "\n" .. (line or Waiting.line(os.time() - started, frame))
         end
         widget = require("ui/widget/infomessage"):new{
             text = compose(dots.getNextFrame()),

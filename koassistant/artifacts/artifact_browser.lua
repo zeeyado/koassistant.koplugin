@@ -553,7 +553,8 @@ function ArtifactBrowser:showDocumentOptions(doc, opts)
                     callback = function()
                         UIManager:close(dialog)
                         UIManager:show(ConfirmBox:new{
-                            text = _("Delete all artifacts for this document?\n\nThis cannot be undone."),
+                            text = _("Delete all artifacts for this document?\n\nThis cannot be undone.")
+                                .. require("koassistant.storage.cloud_sync").deleteNote(),
                             ok_text = _("Delete"),
                             ok_callback = function()
                                 local AskGPT = self_ref:getAskGPTInstance()

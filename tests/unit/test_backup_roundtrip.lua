@@ -1040,6 +1040,84 @@ TestRunner:test("nothing stored: an empty list", function()
     TestRunner:assertTrue(#warnings == 0, tostring(#warnings))
 end)
 
+-- ---------------------------------------------------------------------------
+-- The API keys alone, out of a full backup and as a backup of their own (B1122):
+-- a second device gets the keys and keeps the settings it has
+-- ---------------------------------------------------------------------------
+TestRunner:suite("the API keys alone (B1122)")
+do
+    local SETTINGS = TMP .. "/settings/koassistant_settings.lua"
+    local KEYS_FILE = "return { gemini = \"from the file\" }\n"
+    local function backupOf(options)
+        wipeTmp()
+        seed()
+        writeFile(TMP .. "/plugin/apikeys.lua", KEYS_FILE)
+        return freshManager():createBackup(options)
+    end
+    -- The other device: its own settings, a key of its own for another provider
+    local function onOtherDevice(backup, merge)
+        writeFile(SETTINGS, 'return { ["provider"] = "gemini", ["features"] = { ["theme"] = "mine", '
+            .. '["api_keys"] = { ["groq"] = "gsk-mine" }, ["api_key_selected"] = { ["groq"] = "fp-g" } } }\n')
+        os.remove(TMP .. "/plugin/apikeys.lua")
+        writeFile(TMP .. "/plugin/configuration.lua", "-- mine\nreturn {}\n")
+        local result = freshManager():restoreBackup(backup.backup_path, { restore_settings = false,
+            restore_api_keys = true, restore_configs = false, restore_content = false, merge_mode = merge })
+        return result, LuaSettingsStub:open(SETTINGS)
+    end
+    for _idx, case in ipairs({
+        { name = "out of a full backup", options = { include_settings = true, include_api_keys = true,
+            include_configs = true, include_content = true } },
+        { name = "a backup of the keys alone", options = { include_settings = false, include_api_keys = true } },
+    }) do
+        TestRunner:test(case.name .. ": the keys arrive, everything else stays as it was", function()
+            local backup = backupOf(case.options)
+            TestRunner:assertTrue(backup and backup.success, "no backup: " .. tostring(backup and backup.error))
+            local result, live = onOtherDevice(backup, true)
+            TestRunner:assertTrue(result and result.success, "restore failed: " .. tostring(result and result.error))
+            local f = live:readSetting("features")
+            TestRunner:assertTrue(f.api_keys and f.api_keys.anthropic == "sk-secret", "the key typed into Settings came")
+            TestRunner:assertTrue(f.api_keys.groq == "gsk-mine", "merged: this device's own key stays")
+            TestRunner:assertTrue(f.openai_codex_oauth and f.openai_codex_oauth.access_token == "oauth-access", "the sign-in came")
+            TestRunner:assertTrue(f.theme == "mine" and live:readSetting("provider") == "gemini", "the settings are this device's")
+            TestRunner:assertTrue(readFile(TMP .. "/plugin/apikeys.lua") == KEYS_FILE, "the keys file came")
+            TestRunner:assertTrue((readFile(TMP .. "/plugin/configuration.lua") or ""):find("mine", 1, true) ~= nil,
+                "the configuration file is this device's")
+        end)
+    end
+    TestRunner:test("Merge with the settings too: a key only this device has stays, and so does which key is in use", function()
+        local backup = backupOf({ include_settings = true, include_api_keys = true })
+        writeFile(SETTINGS, 'return { ["features"] = { ["api_keys"] = { ["groq"] = "gsk-mine" }, '
+            .. '["api_key_selected"] = { ["groq"] = "fp-g" } } }\n')
+        local result = freshManager():restoreBackup(backup.backup_path, { restore_api_keys = true, merge_mode = true })
+        TestRunner:assertTrue(result and result.success, tostring(result and result.error))
+        local f = LuaSettingsStub:open(SETTINGS):readSetting("features")
+        TestRunner:assertTrue(f.api_keys.anthropic == "sk-secret", "the backup's key came")
+        TestRunner:assertTrue(f.api_keys.groq == "gsk-mine", "this device's own key stays")
+        TestRunner:assertTrue(f.api_key_selected and f.api_key_selected.groq == "fp-g", "and its pick")
+    end)
+    TestRunner:test("Replace existing: the backup's keys are the keys, the settings still stay", function()
+        local _result, live = onOtherDevice(backupOf({ include_settings = false, include_api_keys = true }), false)
+        local f = live:readSetting("features")
+        TestRunner:assertTrue(f.api_keys.anthropic == "sk-secret" and f.api_keys.groq == nil, "the backup's keys")
+        TestRunner:assertTrue(f.theme == "mine", "the settings are this device's")
+    end)
+    TestRunner:test("a backup of the keys alone holds nothing else of the settings", function()
+        local backup = backupOf({ include_settings = false, include_api_keys = true })
+        local check = TMP .. "/check_keys"
+        mkdirs(check)
+        TestRunner:assertTrue(sh(string.format('tar -xzf "%s" -C "%s"', backup.backup_path, check)), "archive should extract")
+        local held = LuaSettingsStub:open(check .. "/settings/koassistant_settings.lua")
+        TestRunner:assertTrue(held:readSetting("provider") == nil, "no other setting")
+        TestRunner:assertTrue(not exists(check .. "/settings/koassistant_book_groups.lua"), "no groups")
+        TestRunner:assertTrue(not exists(check .. "/configs/configuration.lua"), "no configuration file")
+        local manifest = readFile(check .. "/manifest.json") or ""
+        TestRunner:assertTrue(manifest:find('"api_keys":%s*true') ~= nil and manifest:find('"settings":%s*false') ~= nil, manifest)
+    end)
+    TestRunner:test("nothing ticked is still no backup", function()
+        TestRunner:assertTrue(freshManager():createBackup({}).success == false)
+    end)
+end
+
 wipeTmp()  -- the folder is this run's alone: nothing is left behind
 restoreMocks()
 return TestRunner:summary()

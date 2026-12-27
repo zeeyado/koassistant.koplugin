@@ -326,13 +326,29 @@ function PinnedManager.addPin(document_path, entry)
 
     local pinned = loadPinned(document_path)
     table.insert(pinned, entry)
+    return PinnedManager.saveAll(document_path, pinned)
+end
 
-    local ok = savePinned(document_path, pinned)
+--- Write a store's whole list, with what lists it: an empty one leaves no file.
+--- @param document_path string Document path or special key
+--- @param pinned table Array of pinned entries
+--- @return boolean success
+function PinnedManager.saveAll(document_path, pinned)
+    local ok
+    if #pinned == 0 then
+        local path = PinnedManager.getPath(document_path)
+        if path then
+            os.remove(path)
+            ok = true
+        end
+    else
+        ok = savePinned(document_path, pinned)
+    end
     if ok then
-        updatePinnedIndex(document_path, pinned)
+        updatePinnedIndex(document_path, #pinned > 0 and pinned or nil)
         invalidateFileDialogCache()
     end
-    return ok
+    return ok or false
 end
 
 --- Remove a pinned artifact by ID.
@@ -353,24 +369,7 @@ function PinnedManager.removePin(document_path, pin_id)
     end
 
     if not found then return false end
-
-    local ok
-    if #pinned == 0 then
-        -- Remove file entirely
-        local path = PinnedManager.getPath(document_path)
-        if path then
-            os.remove(path)
-            ok = true
-        end
-    else
-        ok = savePinned(document_path, pinned)
-    end
-
-    if ok then
-        updatePinnedIndex(document_path, #pinned > 0 and pinned or nil)
-        invalidateFileDialogCache()
-    end
-    return ok or false
+    return PinnedManager.saveAll(document_path, pinned)
 end
 
 --- Update fields on an existing pinned artifact.

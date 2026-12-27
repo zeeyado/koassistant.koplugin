@@ -467,6 +467,10 @@ function AskGPT:init()
           self:_askAboutGoneFolder()
         end
       end)
+      -- What another device has for this book (before an X-Ray update by itself is due)
+      UIManager:scheduleIn(3, function()
+        if self.ui and self.ui.document and self.ui.document.file == heal_file then self:_syncBookByItself(heal_file) end
+      end)
     end
   end
   
@@ -18544,6 +18548,9 @@ function AskGPT:onCloseDocument()
   -- book starts fresh. A stop's pause stays (B362): the same step would fail again
   if self.ui and self.ui.document and self.ui.document.file then
     XrayAuto.liftPauseOnClose(self.ui.document.file)
+    -- What was done here goes to the other devices
+    local file = self.ui.document.file
+    UIManager:scheduleIn(1, function() liveInstance(self):_syncBookByItself(file) end)
   end
 end
 
@@ -20051,6 +20058,38 @@ end
 -- A tile that has a gesture of its own: what a tap on it does
 function AskGPT:onKOAssistantTile(tile_id)
   return require("koassistant.ui.panel_tiles").run(self, tile_id)
+end
+
+--- Sync between devices (koassistant/storage/cloud_sync.lua): the row of the cloud
+--- folder, and Sync Now, which asks for a folder where there is none.
+function AskGPT:showCloudFolder(touchmenu_instance)
+  require("koassistant.storage.cloud_sync").showFolder(self, function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
+function AskGPT:syncNow()
+  require("koassistant.storage.cloud_sync").sync(self)
+end
+
+--- A book's data by itself, where the reader turned that on: when it is opened
+--- and when it was closed (by then another instance is on screen).
+function AskGPT:_syncBookByItself(file)
+  local features = self.settings:readSetting("features") or {}
+  if features.cloud_sync_auto ~= true then return end
+  require("koassistant.storage.cloud_sync").sync(self, { path = file, quiet = true })
+end
+
+--- A sync has ended.
+--- @param changed table { [path] = true }: where something came or went on this device
+function AskGPT:afterSync(changed)
+  self._file_dialog_row_cache = { file = nil, rows = nil }
+  local file = self.ui and self.ui.document and self.ui.document.file
+  if not (file and changed[file]) then return end
+  -- The open book: its X-Ray and the versions built ahead may be others now, and
+  -- the one for the reader's place is installed as at an opening
+  self:_refreshXrayAutoState()
+  if self._xray_auto_state and self._xray_auto_state.rung_progress then self:_scheduleXrayLadderPromotion() end
 end
 
 --- The list of background tasks (koassistant/ui/background_tasks.lua): what
@@ -22938,6 +22977,8 @@ end
 
 -- Clear all chat history
 function AskGPT:clearAllChatHistory()
+  -- A reset is this device's: the others keep their chats (the question said so)
+  require("koassistant.storage.cloud_sync").turnOff()
   local ChatHistoryManager = require("koassistant.chat.chat_history_manager")
   local chat_manager = ChatHistoryManager:new()
   local total_deleted, docs_deleted = chat_manager:deleteAllChats()
@@ -23242,6 +23283,8 @@ function AskGPT:quickResetFreshStart()
   self:resetCustomActions(true)   -- custom_actions / custom_prompts
   self:resetActionEdits(true)     -- builtin_action_overrides, disabled_actions
   self:resetActionMenus(true)     -- highlight/dict/general/file-browser/input menus, the panels
+  -- the cloud folder this device syncs with is a choice like the settings
+  local sync_ended = require("koassistant.storage.cloud_sync").turnOff()
   -- Fresh start: clear the completion flag and offer the welcome chain below
   -- (B519: with a key kept, the next start shows no face by itself)
   self.settings:delSetting("setup_wizard_completed")
@@ -23274,7 +23317,9 @@ function AskGPT:quickResetFreshStart()
   UIManager:nextTick(function()
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
-      text = _("Fresh start complete. Your API keys, languages and chats are kept.\n\nRun the Setup Wizard now? It asks every question again."),
+      text = _("Fresh start complete. Your API keys, languages and chats are kept.") .. "\n\n"
+        .. (sync_ended and _("Sync between devices is off until you pick its cloud folder again.") .. "\n\n" or "")
+        .. _("Run the Setup Wizard now? It asks every question again."),
       ok_text = _("Run the wizard"),
       cancel_text = _("Later"),
       ok_callback = function()
@@ -24019,8 +24064,17 @@ function AskGPT:_showBackupOptionsDialog(backup_manager, notes, state)
   local buttons = {
     {
       {
-        text = _("Core Settings: ✓ Included"),
-        enabled = false,
+        text = include_settings and _("Core Settings: ✓ Include") or _("Core Settings: ✗ Exclude"),
+        callback = function()
+          UIManager:close(dialog)
+          self:_showBackupOptionsDialog(backup_manager, notes, {
+            include_settings = not include_settings,
+            include_api_keys = include_api_keys,
+            include_configs = include_configs,
+            include_content = include_content,
+            include_chats = include_chats,
+          })
+        end,
       },
     },
     {
@@ -24092,6 +24146,7 @@ function AskGPT:_showBackupOptionsDialog(backup_manager, notes, state)
     {
       {
         text = _("Create Backup"),
+        enabled = include_settings or include_api_keys or include_configs or include_content or include_chats,
         callback = function()
           UIManager:close(dialog)
 
@@ -24568,6 +24623,10 @@ function AskGPT:_performRestore(backup_manager, backup, options)
         -- Show success with restart option
         local ButtonDialog = require("ui/widget/buttondialog")
         local success_text = _("Restore completed successfully!\n\nIt's recommended to restart KOReader for all changes to take effect.")
+        if require("koassistant.storage.cloud_sync").folder() then
+          success_text = success_text .. "\n\n"
+            .. _("Sync between devices stays on. What your cloud folder has and this backup did not comes back at the next sync.")
+        end
 
         if #result.warnings > 0 then
           success_text = success_text .. "\n\n⚠ " .. _("Warnings:") .. "\n• " .. table.concat(result.warnings, "\n• ")

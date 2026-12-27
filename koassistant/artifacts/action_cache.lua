@@ -603,6 +603,25 @@ function ActionCache.rewriteEntries(document_path, fn)
     return saveCache(document_path, cache)
 end
 
+--- Every entry a book has, as it is stored (the sync between devices reads
+--- them all; a list or a run asks for the one it needs).
+--- @return table { [key] = entry }
+function ActionCache.allEntries(document_path)
+    return loadCache(document_path)
+end
+
+--- Entries another device made (sync), each written as it is and all in one
+--- save. A live X-Ray is no matter of this: WriteBack.commitXray archives the
+--- one it replaces and tells who shows it.
+--- @param document_path string The document file path
+--- @param entries table { [key] = entry }
+--- @return boolean success
+function ActionCache.putEntries(document_path, entries)
+    local cache = loadCache(document_path)
+    for key, entry in pairs(entries) do cache[key] = entry end
+    return saveCache(document_path, cache)
+end
+
 --- Update a field on an existing cached entry without rebuilding it.
 --- Used for quiz_state persistence (answers, scores) without overwriting the full entry.
 --- @param document_path string The document file path
