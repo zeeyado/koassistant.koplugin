@@ -1,5 +1,5 @@
 --[[--
-Nebius AI Studio API Handler (community set — M1, model_management_strategy.md
+Nebius Token Factory (formerly AI Studio) API Handler (community set — M1, model_management_strategy.md
 "End-state REVISION 2"). Plain OpenAI-compatible chat wire; capabilities come
 from family fallbacks and the derived layer ("Test this provider"), not
 curated lists.
@@ -12,7 +12,7 @@ local OpenAICompatibleHandler = require("koassistant.api.openai_compatible")
 local Handler = OpenAICompatibleHandler:new()
 
 function Handler:getProviderName()
-    return "Nebius AI Studio"
+    return "Nebius Token Factory"
 end
 
 function Handler:getProviderKey()

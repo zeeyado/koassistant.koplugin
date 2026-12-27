@@ -795,16 +795,17 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
 
     -- max_tokens self-heal (item 27): when the provider rejects the request
     -- because our max_tokens exceeds the model's real output cap or context
-    -- room, the 400 states its numbers — parse them, retry ONCE at exactly the
-    -- stated value, and (for output caps) persist the ceiling into the derived
-    -- caps cache so every later request on this model resolves right the first
-    -- time. Curated data can't cover an open-ended model space ("Fetch models",
-    -- custom providers); this converts each wrong guess into one extra second,
+    -- room, the 400 states its numbers — parse them, resend at what they leave,
+    -- and (for output caps) persist the ceiling into the derived caps cache so
+    -- every later request on this model resolves right the first time. Curated
+    -- data can't cover an open-ended model space ("Fetch models", custom
+    -- providers); this converts each wrong guess into one extra second,
     -- permanently. Runs from both completion paths' failure branches, AFTER the
-    -- user-cancel checks; the once-flag makes a wrong parse fail loudly on the
-    -- second attempt instead of looping.
+    -- user-cancel checks. One resend a query, two where the second refusal says
+    -- more than the first (tryMaxTokensSelfHeal): a wrong parse then fails
+    -- loudly instead of looping.
     local dispatchRequest
-    local max_tokens_retry_done = false
+    local max_tokens_retry_done = false  -- or true, or the kind of refusal it answered
     -- Per-minute admission limits (docs/tpm_admission_plan.md): byte size of
     -- everything we send as text, for the plan-fit budget and the honest
     -- refusal arithmetic. Also feeds the stream settings' truncation check.
@@ -830,8 +831,12 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- had just refused (verified against the stub: byte-identical resend).
     local exact_prompt_tokens = nil
     local function tryMaxTokensSelfHeal(err)
-        if max_tokens_retry_done then return false end
         local parsed = ModelConstraints.parseMaxTokensError(err)
+        -- Once a query, and once more where the server says more the second time: the model's
+        -- longest answer or its window first, then how much of the window the text takes
+        local says_more = parsed and (max_tokens_retry_done == "output_cap" and parsed.kind ~= "output_cap"
+            or max_tokens_retry_done == "window" and parsed.kind == "context")
+        if max_tokens_retry_done and not says_more then return false end
         if not parsed then
             -- Per-minute refusal. Two kinds, and only one of them is worth
             -- resending (audit B1):
@@ -901,10 +906,10 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             dispatchRequest(retry_config)
             return true
         end
-        max_tokens_retry_done = true
+        max_tokens_retry_done = parsed.kind
         if parsed.kind == "output_cap" and dispatch_model then
             ModelConstraints.learnMaxOutput(provider, dispatch_model, parsed.cap)
-        elseif parsed.kind == "context" and parsed.limit then
+        elseif parsed.limit then
             -- The model's context window binds prompt + budget exactly like a
             -- per-minute allowance does; remember it for the session so the
             -- next request on this model is sized up front instead of failing
@@ -913,6 +918,16 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             RateLimits.record(provider, dispatch_model, { limit_tokens = parsed.limit }, "context")
         end
         local retry_at = parsed.cap or parsed.retry_at
+        if parsed.kind == "window" then
+            -- How long the text is the server did not say: the plugin's estimate, which
+            -- is on the long side, and half of what was asked where even that is short.
+            -- Nothing left beside the text: it is too long by itself
+            retry_at = RateLimits.roomBeside(parsed.limit,
+                math.max(RateLimits.estimateTokens(prompt_chars), parsed.prompt or 0))
+            if not retry_at then return false end
+            local sent = sent_budget or ModelConstraints.effectiveMaxTokens(provider, dispatch_model, config)
+            if sent then retry_at = math.min(retry_at, math.floor(sent / 2)) end
+        end
         if parsed.kind == "context" then exact_prompt_tokens = parsed.prompt end
         logger.warn("KOAssistant: max_tokens self-heal (" .. parsed.kind .. "), retrying at",
             retry_at, "for", provider, dispatch_model or "?")
@@ -945,8 +960,34 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         params = nil,    -- the parameters it went out with
         thinking_count = false,  -- it asked for a running count of its thinking (Anthropic)
         done = {},       -- kind of setting -> true
+        unguided = false,  -- the reasoning setting, a guess for this model, was left out
         answering_now = false,  -- the reader tapped Answer now: this is the second send
     }
+    -- The line that says what was kept about the model
+    local function tellSetting(setting)
+        local f = heal.last.features
+        if f and (f._background_request or f.hidden_streaming) then return end
+        local line = ({
+            reasoning_off = _("This model always reasons: Off now sends its lowest level."),
+            reasoning_param = _("This model takes no reasoning setting: none is sent now."),
+            effort = _("This model lacks that reasoning level: the nearest is sent."),
+            forced_tool = _("This model picks for itself whether to search the text."),
+            temperature = _("This model takes no temperature: it is left out now."),
+        })[setting]
+        if line then
+            require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
+        end
+    end
+    -- Whether a turn that asked for a lookup went out without the thinking it came with
+    local function leftThinkingOut()
+        for _idx, msg in ipairs(message_history) do
+            if msg.role == "assistant" and msg.tool_calls and type(msg.reasoning_content) == "string"
+                    and msg.reasoning_content ~= "" then
+                return not ModelConstraints.supportsCapability(provider, dispatch_model, "thinking_back")
+            end
+        end
+        return false
+    end
     local function trySettingSelfHeal(err)
         if type(dispatch_model) ~= "string" or dispatch_model == "" then return false end
         local decision = type(heal.params) == "table" and heal.params._reasoning or nil
@@ -963,8 +1004,25 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             -- a model already known to take none was sent none
             temperature = not ModelConstraints.supportsCapability(provider, dispatch_model, "no_sampling_params"),
             thinking_count = heal.thinking_count,
+            thinking_left_out = leftThinkingOut(),
         })
-        if not refusal or heal.done[refusal.kind] then return false end
+        if not refusal or heal.done[refusal.kind] then
+            -- How a model nobody has tried is told to reason is a guess (B892):
+            -- refused in words that name nothing known here, or refused again as
+            -- the lesson has it, the request goes out once more without it. An
+            -- answer then teaches (answered, below)
+            local params = not heal.unguided
+                and ModelConstraints.withoutGuessedReasoning(err, provider, dispatch_model, heal.params)
+            if not params then return false end
+            heal.unguided = true
+            logger.warn("KOAssistant: a request with a reasoning setting was refused by", provider,
+                dispatch_model, "- sending it again without")
+            local plain = {}
+            for k, v in pairs(heal.last) do plain[k] = v end
+            plain.api_params = params
+            dispatchRequest(plain)
+            return true
+        end
         if not ModelConstraints.learnFromRefusal(provider, dispatch_model, refusal) then return false end
         -- Nothing to send differently (the reader's own file decides for this
         -- model): the lesson is kept, the refusal is shown
@@ -979,21 +1037,23 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         heal.done[refusal.kind] = true
         logger.warn("KOAssistant: the provider refused a setting (" .. refusal.setting .. ") for",
             provider, dispatch_model, "- kept for this model, sending again")
-        local f = heal.last.features
-        if not (f and (f._background_request or f.hidden_streaming)) then
-            local line = ({
-                reasoning_off = _("This model always reasons: Off now sends its lowest level."),
-                reasoning_param = _("This model takes no reasoning setting: none is sent now."),
-                effort = _("This model lacks that reasoning level: the nearest is sent."),
-                forced_tool = _("This model picks for itself whether to search the text."),
-                temperature = _("This model takes no temperature: it is left out now."),
-            })[refusal.setting]
-            if line then
-                require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
-            end
-        end
+        tellSetting(refusal.setting)
         dispatchRequest(heal.last)
         return true
+    end
+
+    -- A whole answer came. Where it came only once the guessed reasoning setting
+    -- was left out, the model takes none; and what its provider's list states
+    -- about a model nobody has tried is read now, if that was never done (B892).
+    local function answered()
+        if heal.unguided then
+            heal.unguided = false
+            if ModelConstraints.learnFromRefusal(provider, dispatch_model,
+                    { kind = "reasoning", setting = "reasoning_param" }) then
+                tellSetting("reasoning_param")
+            end
+        end
+        require("koassistant.request.model_overrides").factsWanted(provider, dispatch_model)
     end
 
     -- A model that takes no picture (B085). Nothing is sent again: an answer
@@ -1019,11 +1079,13 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     local lookups = type(config._lookups) == "function" and config._lookups() or nil
 
     -- What an earlier refusal taught about this model (B953): parameters baked
-    -- before the lesson go out as the lesson says, on a copy
+    -- before the lesson go out as the lesson says, on a copy; and so do lookups
+    -- for a model that makes them only while it does not reason
     heal.last = config
     do
         local healed = type(dispatch_model) == "string"
-            and ModelConstraints.healedApiParams(provider, dispatch_model, config.api_params)
+            and ModelConstraints.healedApiParams(provider, dispatch_model, config.api_params,
+                type(config.tools) == "table" and config.tools.specs ~= nil)
         if healed then
             -- an answer budget the size repair set stays: the provider stated it
             if max_tokens_retry_done then healed.max_tokens = config.api_params.max_tokens end
@@ -1183,7 +1245,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
             provider,
             function(bg_success, content, err, reasoning, web_search_used, usage)
                 if not bg_success and (tryMaxTokensSelfHeal(err) or trySettingSelfHeal(err)) then return end
-                if not bg_success then err = pictureRefusal(err) end
+                if bg_success then answered() else err = pictureRefusal(err) end
                 if on_complete then
                     on_complete(bg_success, content, err, reasoning, web_search_used, usage)
                 end
@@ -1301,6 +1363,7 @@ It is about %1 tokens (an estimate) and your %2 plan allows about %3 tokens a mi
                 -- 3. Otherwise → nil
                 local reasoning_info = reasoning_content or stream_reasoning_requested
 
+                answered()
                 if on_complete then on_complete(true, content, nil, reasoning_info, stream_web_search_used, usage) end
             end
         )

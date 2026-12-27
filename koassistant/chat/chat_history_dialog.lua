@@ -79,7 +79,8 @@ function ChatHistoryDialog:showChatListMenuOptions(ui, document, chat_history_ma
         rows[#rows + 1] = { text = _("Delete all chats for this book"), callback = function()
             UIManager:show(ConfirmBox:new{
                 text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), document.title)
-                    .. chat_history_manager:waitingNote({ document.path }),
+                    .. chat_history_manager:waitingNote({ document.path })
+                    .. require("koassistant.storage.cloud_sync").deleteNote(),
                 ok_text = _("Delete"),
                 ok_callback = function()
                     local deleted_count = chat_history_manager:deleteAllChatsForDocument(document.path)
@@ -145,7 +146,8 @@ function ChatHistoryDialog:_showViewMenu(ui, chat_history_manager, config, here,
         rows[#rows + 1] = { text = _("Delete all chats"), callback = function()
             UIManager:show(ConfirmBox:new{
                 text = _("Delete all saved chats?\n\nThis action cannot be undone.")
-                    .. chat_history_manager:waitingNote(),
+                    .. chat_history_manager:waitingNote()
+                    .. require("koassistant.storage.cloud_sync").deleteNote(),
                 ok_text = _("Delete"),
                 ok_callback = function()
                     local total_deleted, docs_deleted = chat_history_manager:deleteAllChats()
@@ -939,7 +941,8 @@ function ChatHistoryDialog:showDocumentHoldOptions(ui, doc, chat_history_manager
                 safeClose(dialog)
                 UIManager:show(ConfirmBox:new{
                     text = T(_("Delete all chats for \"%1\"?\n\nThis action cannot be undone."), doc.title)
-                        .. chat_history_manager:waitingNote({ doc.path }),
+                        .. chat_history_manager:waitingNote({ doc.path })
+                        .. require("koassistant.storage.cloud_sync").deleteNote(),
                     ok_text = _("Delete"),
                     ok_callback = function()
                         local deleted_count = chat_history_manager:deleteAllChatsForDocument(doc.path)

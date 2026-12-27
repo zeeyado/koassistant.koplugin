@@ -710,8 +710,6 @@ TestRunner:test("every model the plugin lists has an answer, but for those named
     -- Asked of the probe (tests/model_audit.lua --vision); sent the picture until then.
     -- Ollama's names stand for whatever the reader's server holds: it is asked itself.
     local UNKNOWN = {
-        ["doubao/doubao-seed-2.0-pro-32k"] = true, ["doubao/doubao-seed-2.0-pro-256k"] = true,
-        ["doubao/doubao-seed-2.0-code"] = true,
         ["nvidia/nvidia/nemotron-3.5-bolt-e4b"] = true,
         ["ollama/mistral"] = true,
     }
@@ -730,15 +728,14 @@ TestRunner:test("every model the plugin lists has an answer, but for those named
     TestRunner:assertEqual(table.concat(stale, ", "), "", "no longer unknown, or no longer listed")
 end)
 
-TestRunner:test("every provider has a listed model that reads pictures, or is named here", function()
-    local NONE = { deepinfra = true, featherless = true, nebius = true }
+TestRunner:test("every provider has a listed model that reads pictures", function()
     for _idx, provider in ipairs(ModelLists.getAllProviders()) do
         local any = false
         for _i, id in ipairs(ModelLists[provider] or {}) do
             if ModelConstraints.readsPictures(provider, id) ~= false then any = true end
         end
         if #(ModelLists[provider] or {}) > 0 then
-            TestRunner:assertEqual(any, not NONE[provider], provider)
+            TestRunner:assertEqual(any, true, provider)
         end
     end
 end)

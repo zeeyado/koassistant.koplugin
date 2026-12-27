@@ -122,6 +122,29 @@ function BaseHandler.encodeBody(body)
 end
 
 
+-- The settings a refusal is answered for (ModelConstraints.parseSettingRefusal and
+-- parseMaxTokensError), by a piece of their names
+local NAMED_APART = { "reason", "think", "effort", "chat_template", "temperature", "tool_choice", "_tokens" }
+
+--- A sentence with the setting it is about in front of it, where only a field beside
+--- it names that setting: "Invalid value: 'none'. Supported values are: 'low', ..."
+--- with "param": "reasoning_effort" (OpenAI), "Extra inputs are not permitted" with
+--- "loc": ["body", "reasoning_effort"] (FastAPI). Any other field stays unsaid.
+--- @param sentence string|nil
+--- @param fields table|nil  what the field holds: names, outermost first
+--- @return string|nil
+local function namedApart(sentence, fields)
+    if not sentence or type(fields) ~= "table" then return sentence end
+    for _idx, name in ipairs(fields) do
+        if type(name) == "string" and name:match("^[%w_%.]+$") and not sentence:find(name, 1, true) then
+            for _k, piece in ipairs(NAMED_APART) do
+                if name:lower():find(piece, 1, true) then return name .. ": " .. sentence end
+            end
+        end
+    end
+    return sentence
+end
+
 --- Format a non-200 HTTP error body into a SINGLE-LINE message.
 --- The streaming reader consumes the PROTOCOL_NON_200 marker line-by-line, so a
 --- multi-line JSON body (e.g. Gemini's {\n "error": {...}}) would be truncated to
@@ -136,7 +159,9 @@ end
 --- Cerebras), {"Message":"..."} (Amazon Bedrock), and {"detail":"..."} or
 --- {"detail":[{"msg":...}]} (FastAPI hosts: Mistral, NVIDIA, vLLM).
 --- The marker writer and both error consumers (gpt_query, stream_handler) read
---- through this, so a shape is handled on every transport or on none.
+--- through this, so a shape is handled on every transport or on none. A refused
+--- setting that only a field of its own names (OpenAI's "param", FastAPI's "loc")
+--- is put before the sentence (namedApart).
 --- @param j table  the decoded body
 --- @return string|nil sentence
 --- @return table|nil err  the error OBJECT when the body has one (its machine codes)
@@ -146,11 +171,14 @@ function BaseHandler.errorSentence(j)
     local e = j.error
     if e == nil and type(j[1]) == "table" then e = j[1].error end
     if type(e) == "table" then
-        return str(e.message) or (e.code and ("API error " .. tostring(e.code))) or str(e.status), e
+        return namedApart(str(e.message), { e.param })
+            or (e.code and ("API error " .. tostring(e.code))) or str(e.status), e
     end
-    local detail = j.detail
-    if type(detail) == "table" and type(detail[1]) == "table" then detail = detail[1].msg end
-    return str(e) or str(j.message) or str(j.Message) or str(detail), nil
+    local detail, loc = j.detail, nil
+    if type(detail) == "table" and type(detail[1]) == "table" then
+        detail, loc = detail[1].msg, detail[1].loc
+    end
+    return str(e) or str(j.message) or str(j.Message) or namedApart(str(detail), loc), nil
 end
 
 function BaseHandler.formatNon200(code, err_body)
@@ -163,7 +191,7 @@ function BaseHandler.formatNon200(code, err_body)
                 msg = sentence
                 -- The machine code rides with the sentence (see RateLimits.withErrorCode):
                 -- this line is what the macOS streaming path shows and classifies.
-                if e and type(e.message) == "string" then msg = RateLimits.withErrorCode(e.message, e) end
+                if e and type(e.message) == "string" then msg = RateLimits.withErrorCode(sentence, e) end
             end
         end
     end
@@ -800,7 +828,13 @@ end
 ---                    run in the child: the small table of plain strings it
 ---                    returns comes back as on_done's third argument (the
 ---                    response's headers do not cross the pipe otherwise)
---- @param on_done function(status_code|nil, body_or_error, kept_headers|nil) —
+---                    read_body = function(body) -> table|nil, run in the child
+---                    on a 200: a plain table (JSON's kinds alone) that crosses
+---                    the pipe in the body's place, as on_done's fourth
+---                    argument, with "" for the body. For an answer too large to
+---                    be decoded on the UI loop (a model list of megabytes).
+---                    With nil, or an error in it, the body crosses as before
+--- @param on_done function(status_code|nil, body_or_error, kept_headers|nil, read|nil) —
 ---        called once on the UI loop; never called after cancel. May be called
 ---        synchronously when the subprocess cannot start.
 --- @return function|nil cancel: terminates the subprocess and suppresses on_done
@@ -822,7 +856,16 @@ function BaseHandler.fetchAsync(url, opts, on_done)
             local k_ok, k = pcall(opts.keep_headers, resp_headers)
             if k_ok and type(k) == "table" then kept = k end
         end
-        local payload = ok
+        local payload
+        if ok and opts.read_body and status_code == 200 and type(body) == "string" then
+            local r_ok, read = pcall(opts.read_body, body)
+            if r_ok and type(read) == "table" then
+                r_ok, payload = pcall(json.encode,
+                    { status_code = status_code, body = "", headers = kept, read = read })
+                if not r_ok then payload = nil end
+            end
+        end
+        payload = payload or ok
             and json.encode({ status_code = status_code, body = body or "", headers = kept })
             or json.encode({ status_code = 0, body = tostring(status_code) })
         BaseHandler.writeAllToFD(child_write_fd, payload)
@@ -857,7 +900,7 @@ function BaseHandler.fetchAsync(url, opts, on_done)
             local kept = type(decoded.headers) == "table" and decoded.headers or nil
             -- The child encodes a transport error as status 0 + message body.
             if status == 0 then status = nil end
-            on_done(status, body, kept)
+            on_done(status, body, kept, type(decoded.read) == "table" and decoded.read or nil)
         else
             on_done(nil, "failed to parse fetch subprocess response")
         end

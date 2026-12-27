@@ -17,6 +17,7 @@ local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 local ScopeResolver = require("koassistant.request.scope_resolver")
 local FixedPage = require("koassistant.request.fixed_page")
+local ChapterMarks = require("koassistant.request.chapter_marks")
 
 local ContextExtractor = {}
 
@@ -482,12 +483,58 @@ function ContextExtractor.rangeEndXPointer(document, end_page, total_pages)
     return nil
 end
 
+-- Can a text begin or end at this place of a reflowable document?
+local function placeKnown(document, xp)
+    return type(xp) == "string" and xp ~= ""
+        and not (document.isXPointerInDocument and not document:isXPointerInDocument(xp))
+end
+
 -- The text between two places of a reflowable document. From a place to itself there is
 -- none, where crengine answers with one letter: "the book up to here" on its first page,
 -- or a page with nothing on it (B1000).
-local function textBetween(document, from, to)
+-- `chapters` (ChapterMarks.titles) = the text is to say now and then which chapter it is in: it is
+-- then read chapter by chapter.
+local function textBetween(document, from, to, chapters)
     if not from or not to or from == to then return "" end
-    return document:getTextFromXPointers(from, to) or ""
+    if not chapters then return document:getTextFromXPointers(from, to) or "" end
+    -- 1 = the first is earlier, 0 = one place, nil = a place this document does not have
+    local function order(a, b) return document:compareXPointers(a, b) end
+    -- The chapter the text begins in, and those that begin in it, each after the one before. The page of
+    -- a heading tells for most of them without the engine's word: in a book of a thousand chapters each
+    -- question costs
+    local first, last = document:getPageFromXPointer(from), document:getPageFromXPointer(to)
+    local parts, heading = { { from = from } }, nil
+    for _i, chapter in ipairs(chapters) do
+        local page, xp = chapter.page or first, chapter.xpointer
+        if page > last then break end
+        if page < first then
+            parts[1].title, parts[1].inside, heading = chapter.title, true, nil
+        elseif xp and xp ~= "" then
+            local comes = order(parts[#parts].from, xp)
+            if comes == 1 then
+                parts[#parts + 1] = { from = xp, title = chapter.title }
+            elseif comes and (#parts == 1 or order(from, xp) ~= 1) then
+                parts[1].title, heading = chapter.title, xp
+            end
+        end
+    end
+    while #parts > 1 and order(parts[#parts].from, to) ~= 1 do parts[#parts] = nil end
+    -- A heading at the very top of the page the text begins with is before it by the engine's order (the
+    -- element before its first letter), with nothing between the two: the text has it
+    if heading then
+        parts[1].inside = order(heading, from) == 1
+            and (document:getTextFromXPointers(heading, from) or ""):find("%S") ~= nil
+    end
+    local out, size = {}, 0
+    for i, part in ipairs(parts) do
+        local text = document:getTextFromXPointers(part.from, parts[i + 1] and parts[i + 1].from or to) or ""
+        if text ~= "" and size > 0 and not out[#out]:find("\n$") then
+            out[#out + 1], size = "\n", size + 1
+        end
+        part.at = size + 1
+        out[#out + 1], size = text, size + #text
+    end
+    return ChapterMarks.apply(table.concat(out), parts)
 end
 
 --- The text of the raw pages first_page..last_page of a reflowable document, ""
@@ -498,17 +545,12 @@ end
 --- @param total_pages number|nil Page count (defaults to document.info.number_of_pages)
 --- @param from_xp string|nil the text begins here, not at the first page's top
 --- @param upto_xp string|nil the text ends here, not at the last page's end
+--- @param chapters table|nil the text says which chapter it is in (textBetween)
 --- @return string text
-function ContextExtractor.rangeText(document, first_page, last_page, total_pages, from_xp, upto_xp)
+function ContextExtractor.rangeText(document, first_page, last_page, total_pages, from_xp, upto_xp, chapters)
     local from = from_xp or ContextExtractor.startFrom(document, first_page)
     return textBetween(document, from,
-        from and (upto_xp or ContextExtractor.rangeEndXPointer(document, last_page, total_pages)))
-end
-
--- Can a text begin or end at this place of a reflowable document?
-local function placeKnown(document, xp)
-    return type(xp) == "string" and xp ~= ""
-        and not (document.isXPointerInDocument and not document:isXPointerInDocument(xp))
+        from and (upto_xp or ContextExtractor.rangeEndXPointer(document, last_page, total_pages)), chapters)
 end
 
 -- The two headings a part's text stands between (ScopeResolver.section), as far as they fit these
@@ -588,13 +630,14 @@ end
 --- @param total_pages number Total pages in document
 --- @param from table|nil the heading the first range begins with (partEnds)
 --- @param upto table|nil the heading the last range ends before
+--- @param chapters table|nil the text says which chapter it is in (textBetween)
 --- @return string text
-local function extractVisibleText(document, ranges, total_pages, from, upto)
+local function extractVisibleText(document, ranges, total_pages, from, upto, chapters)
     local parts = {}
     for _idx, r in ipairs(ranges) do
         local text = ContextExtractor.rangeText(document, r.start_page, r.end_page, total_pages,
             from and r.start_page == from.page and from.xpointer or nil,
-            upto and r.end_page == upto.page and upto.xpointer or nil)
+            upto and r.end_page == upto.page and upto.xpointer or nil, chapters)
         if text ~= "" then table.insert(parts, text) end
     end
     return table.concat(parts, "\n")
@@ -798,8 +841,16 @@ function ContextExtractor:isBookTextExtractionEnabled()
     return Gates.allows("book_text", self:gateContext())
 end
 
+-- The headings a text names now and then (ChapterMarks), for a caller that asks for it with
+-- `options.chapters`; nil for a document without chapters. Those on pages the reader has hidden too:
+-- the text after such pages may be the middle of their chapter
+function ContextExtractor:_chaptersFor(options)
+    if not (options and options.chapters) or #ContextExtractor.contents(self.ui) == 0 then return nil end
+    return ChapterMarks.titles(self.ui.toc.toc)
+end
+
 --- Get book text up to current reading position.
--- @param options table { max_chars = 1000000, max_pages = 500 }
+-- @param options table { max_chars = 1000000, max_pages = 500, chapters = true (ChapterMarks) }
 -- @return table { text, truncated, char_count, disabled, coverage_start, coverage_end }
 --   coverage_start/coverage_end are percentages (0-100) when truncated, nil otherwise (tellCut)
 function ContextExtractor:getBookText(options)
@@ -847,7 +898,7 @@ function ContextExtractor:getBookText(options)
                 local current_page = ContextExtractor.readerPage(document)
                 if not current_page then return "" end
                 local ranges = ContextExtractor.getVisiblePageRanges(document, 1, current_page)
-                return extractVisibleText(document, ranges, total_pages)
+                return extractVisibleText(document, ranges, total_pages, nil, nil, self:_chaptersFor(options))
             end)
             if success then
                 book_text = text
@@ -876,7 +927,7 @@ function ContextExtractor:getBookText(options)
                 -- Return to current position
                 document:gotoXPointer(here)
                 -- Extract text between start and current
-                return textBetween(document, start_xp, here)
+                return textBetween(document, start_xp, here, self:_chaptersFor(options))
             end)
             restorePlace(self.ui.document, place)
             if success then
@@ -891,7 +942,7 @@ function ContextExtractor:getBookText(options)
         local current_page = ContextExtractor.currentPage(self.ui) or 1
         local start_page, cut = firstWithinLimit(document, 1, current_page, max_pages)
         if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
-        book_text = FixedPage.rangeText(document, start_page, current_page)
+        book_text = FixedPage.rangeText(document, start_page, current_page, nil, nil, nil, self:_chaptersFor(options))
     end
 
     -- (saved_progress: captured before the EPUB's navigation, which moves the position)
@@ -909,7 +960,7 @@ end
 -- Used to extract only the "delta" of new content since a cached position.
 -- @param from_progress number Start position as decimal (0.0-1.0)
 -- @param to_progress number End position as decimal (0.0-1.0)
--- @param options table { max_chars = 1000000, max_pages = 500 }
+-- @param options table { max_chars = 1000000, max_pages = 500, chapters = true (ChapterMarks) }
 -- @return table { text, truncated, char_count, disabled, coverage_start, coverage_end }
 --   coverage_start/coverage_end are percentages (0-100) when truncated, nil otherwise (tellCut)
 function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
@@ -966,7 +1017,7 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
             -- Flow-aware path: extract only visible (flow 0) pages in range
             local success, text = pcall(function()
                 local ranges = ContextExtractor.getVisiblePageRanges(document, from_page, to_page)
-                return extractVisibleText(document, ranges, total_pages)
+                return extractVisibleText(document, ranges, total_pages, nil, nil, self:_chaptersFor(options))
             end)
             if success then
                 book_text = text
@@ -994,7 +1045,7 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
                     and ContextExtractor.documentEndXPointer(document, total_pages)
                 if not end_xp then end_xp = topOf(to_page) end
 
-                return textBetween(document, start_xp, end_xp)
+                return textBetween(document, start_xp, end_xp, self:_chaptersFor(options))
             end)
             restorePlace(document, place)
             if success then
@@ -1014,7 +1065,7 @@ function ContextExtractor:getBookTextRange(from_progress, to_progress, options)
         local cut
         from_page, cut = firstWithinLimit(document, from_page, to_page, max_pages)
         if cut then read_from = (from_page - 1) / total_pages end
-        book_text = FixedPage.rangeText(document, from_page, to_page)
+        book_text = FixedPage.rangeText(document, from_page, to_page, nil, nil, nil, self:_chaptersFor(options))
     end
 
     result.text = ContextExtractor.tellCut(result, book_text, {
@@ -1030,7 +1081,7 @@ end
 
 --- Get full document text (entire document, ignores reading position).
 -- Used for short content analysis (papers, articles) where AI should see everything.
--- @param options table { max_chars = 1000000, max_pages = 500 }
+-- @param options table { max_chars = 1000000, max_pages = 500, chapters = true (ChapterMarks) }
 -- @return table { text, truncated, char_count, disabled, coverage_start, coverage_end }
 function ContextExtractor:getFullDocumentText(options)
     options = options or {}
@@ -1075,7 +1126,7 @@ function ContextExtractor:getFullDocumentText(options)
             -- Flow-aware path: extract only visible (flow 0) pages
             local success, text = pcall(function()
                 local ranges = ContextExtractor.getVisiblePageRanges(document, 1, total_pages)
-                return extractVisibleText(document, ranges, total_pages)
+                return extractVisibleText(document, ranges, total_pages, nil, nil, self:_chaptersFor(options))
             end)
             if success then
                 book_text = text
@@ -1095,7 +1146,7 @@ function ContextExtractor:getFullDocumentText(options)
                 local start_xp = document:getXPointer()
                 if start_xp == "" then start_xp = ContextExtractor.startFrom(document, 1) end
 
-                return textBetween(document, start_xp, end_xp)
+                return textBetween(document, start_xp, end_xp, self:_chaptersFor(options))
             end)
             restorePlace(document, place)
             if success then
@@ -1109,7 +1160,7 @@ function ContextExtractor:getFullDocumentText(options)
         local document = self.ui.document
         local start_page, cut = firstWithinLimit(document, 1, total_pages, max_pages)
         if cut then read_from = ContextExtractor.flowFraction(document, start_page - 1) end
-        book_text = FixedPage.rangeText(document, start_page, total_pages)
+        book_text = FixedPage.rangeText(document, start_page, total_pages, nil, nil, nil, self:_chaptersFor(options))
     end
 
     result.text = ContextExtractor.tellCut(result, book_text, {
@@ -1130,7 +1181,7 @@ end
 -- @param start_page number Start page (inclusive)
 -- @param end_page number End page (inclusive)
 -- @param options table { max_chars = 1000000, starts_at, ends_at = the two headings,
---   place = the reader's page for a run that keeps to it (partEnds) }
+--   place = the reader's page for a run that keeps to it (partEnds), chapters = true (ChapterMarks) }
 -- @return table { text, truncated, char_count, disabled }
 function ContextExtractor:getPageRangeText(start_page, end_page, options)
     options = options or {}
@@ -1175,7 +1226,7 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
             -- Flow-aware: only visible pages within range
             local success, text = pcall(function()
                 local ranges = ContextExtractor.getVisiblePageRanges(document, start_page, upto and upto.page or end_page)
-                return extractVisibleText(document, ranges, total_pages, from, upto)
+                return extractVisibleText(document, ranges, total_pages, from, upto, self:_chaptersFor(options))
             end)
             if success then
                 book_text = text
@@ -1185,7 +1236,7 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
         else
             -- Standard: XPointer-based range extraction
             local success, text = pcall(ContextExtractor.rangeText, document, start_page, end_page, total_pages,
-                from and from.xpointer, upto and upto.xpointer)
+                from and from.xpointer, upto and upto.xpointer, self:_chaptersFor(options))
             if success then
                 book_text = text
             else
@@ -1194,7 +1245,7 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
         end
     else
         -- PDF: extract specified page range
-        book_text = FixedPage.rangeText(document, start_page, end_page, nil, from, upto)
+        book_text = FixedPage.rangeText(document, start_page, end_page, nil, from, upto, self:_chaptersFor(options))
     end
 
     -- (no page limit here: the pages were picked)
@@ -1221,7 +1272,8 @@ end
 --- Get text of the current visible page.
 -- Uses same extraction approach as translateCurrentPage():
 --   EPUB/CRE: screen coordinates (getTextFromPositions) for exact visible content
---   PDF/DjVu: the page's printed lines (getTextBoxes) as running text, getTextFromPositions fallback
+--   PDF/DjVu: the page's text as every run of pages has it, without the titles and numbers printed
+--   over and under it (FixedPage.body)
 -- Exempt from text extraction gating (single page is minimal data).
 -- @return table { text, char_count }
 function ContextExtractor:getVisiblePageText()
@@ -1270,33 +1322,12 @@ function ContextExtractor:getVisiblePageText()
             end
         end
     else
-        -- PDF/DjVu: the page's printed lines
+        -- PDF/DjVu, where KOReader takes the page's words from the file (never with its Forced OCR on)
         local current_page = self.ui.view and self.ui.view.state and self.ui.view.state.page or 1
-
-        local success, text_boxes = pcall(document.getTextBoxes, document, current_page)
-        if success and text_boxes and #text_boxes > 0 then
-            page_text = FixedPage.asText(text_boxes)
-
-            -- Fallback: try getTextFromPositions with text box bounds
-            if (not page_text or page_text == "") then
-                local first_line = text_boxes[1]
-                local last_line = text_boxes[#text_boxes]
-                if first_line and #first_line > 0 and last_line and #last_line > 0 then
-                    local first_word = first_line[1]
-                    local last_word = last_line[#last_line]
-                    if first_word and last_word then
-                        local pos0 = { x = first_word.x0 or 0, y = first_word.y0 or 0, page = current_page }
-                        local pos1 = { x = last_word.x1 or 0, y = last_word.y1 or 0, page = current_page }
-                        local ok, pos_result = pcall(document.getTextFromPositions, document, pos0, pos1)
-                        if ok and pos_result and pos_result.text then
-                            page_text = pos_result.text
-                        end
-                    end
-                end
-            end
+        if FixedPage.hasWords(document, current_page) then
+            local success, text = pcall(FixedPage.body, document, current_page)
+            if success then page_text = text end
         end
-        -- (a page whose letters are missing has no text, as in every range)
-        if FixedPage.lettersMissing(page_text) then page_text = nil end
     end
 
     page_text = page_text or ""
@@ -1954,7 +1985,8 @@ function ContextExtractor:extractForAction(action)
     -- Flag "use_book_text" renamed to "Allow text extraction" in UI
     -- Also gated by enable_book_text_extraction setting (checked in extraction methods)
     if action.use_book_text then
-        local options = {}
+        -- (an X-Ray's answer names the chapter of each event, one of a section's too)
+        local options = { chapters = action.cache_as_xray or action.id == "section_xray" }
         if action.max_book_text_chars then
             options.max_chars = action.max_book_text_chars
         end
@@ -2014,7 +2046,8 @@ function ContextExtractor:extractForAction(action)
                 -- Section scope: extract only the scoped page range
                 local scope = action._section_scope
                 full_doc_result = self:getPageRangeText(scope.start_page, scope.end_page, {
-                    max_chars = options.max_chars, starts_at = scope.starts_at, ends_at = scope.ends_at,
+                    max_chars = options.max_chars, chapters = options.chapters,
+                    starts_at = scope.starts_at, ends_at = scope.ends_at,
                     place = self.settings._notes_stop_at_place
                         and ContextExtractor.lastPageOnScreen(self.ui) or nil,
                 })

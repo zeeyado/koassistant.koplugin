@@ -1228,7 +1228,7 @@ local SettingsSchema = {
                             text = _("Passive Marking"),
                             path = "features.xray_marking",
                             default = true,
-                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray. An EPUB is marked in page view, not in the continuous view. A PDF or DjVu with text is marked in every view."),
+                            help_text = _("Discreetly underline words on the page that match an X-Ray entity's name or alias, as you read (dotted gray, drawn shortly after the page settles; entirely on-device). Tap a marked word to open its entry. Only for books that have an X-Ray: EPUBs, and PDFs and DjVu files that have text, in page view and in the continuous view."),
                             on_change = function(new_value, plugin)
                                 if plugin.syncXrayMarks then
                                     local UIManager = require("ui/uimanager")
@@ -3568,13 +3568,45 @@ local SettingsSchema = {
                     info_text = _("View and manage existing backups."),
                     callback = "showBackupListDialog",
                     keep_menu_open = true,
-                    separator = true,
                 },
                 {
                     id = "backup_settings_info",
                     type = "header",
                     text = _("Backups are stored in: koassistant_backups/"),
                     separator = true,
+                },
+                -- Sync through a cloud folder (koassistant/storage/cloud_sync.lua)
+                {
+                    id = "device_sync",
+                    type = "submenu",
+                    text = _("Sync Between Devices"),
+                    separator = true,
+                    items = {
+                        {
+                            id = "cloud_folder",
+                            type = "action",
+                            text_func = function() return require("koassistant.storage.cloud_sync").label() end,
+                            help_text = _("The folder in your cloud that your devices share: pick the same one on each of them. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP).\n\nChats, X-Rays, saved results and pinned answers are synced. Settings, API keys, notebooks, highlights and pictures stay on each device."),
+                            callback = "showCloudFolder",
+                            keep_menu_open = true,
+                        },
+                        {
+                            id = "sync_now",
+                            type = "action",
+                            text = _("Sync Now"),
+                            help_text = _("Brings the chats and saved results of all your books together with what your other devices put into the cloud folder. A chat that went on in two places is kept as two chats."),
+                            callback = "syncNow",
+                            keep_menu_open = true,
+                        },
+                        {
+                            id = "cloud_sync_auto",
+                            type = "toggle",
+                            text = _("Sync When a Book Opens or Closes"),
+                            path = "features.cloud_sync_auto",
+                            default = false,
+                            help_text = _("Syncs a book's chats and saved results when you open it and when you close it. Only while there is a connection, and only once a cloud folder is picked.\n\nKOReader stands still for a moment while it talks to the cloud."),
+                        },
+                    },
                 },
                 -- Maintenance
                 {
@@ -3674,6 +3706,7 @@ local SettingsSchema = {
                             confirm_text = function()
                                 return _("Delete all chat history?\n\nThis removes all saved conversations across all books.\n\nThis cannot be undone.")
                                     .. require("koassistant.chat.chat_history_manager"):new():waitingNote()
+                                    .. require("koassistant.storage.cloud_sync").clearNote()
                             end,
                             callback = "clearAllChatHistory",
                         },

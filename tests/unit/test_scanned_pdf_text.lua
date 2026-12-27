@@ -73,7 +73,7 @@ TestRunner:test("a PDF with a text layer keeps its text, joined as before", func
     TestRunner:assertEqual(r.char_count, #r.text)
     -- one page with text among blank ones is text
     r = extractor(4, function(p) return p == 3 and "Only here." or "" end):getFullDocumentText()
-    TestRunner:assertEqual(r.text, "\n\nOnly here.\n", "the blank pages' joins are kept around real text")
+    TestRunner:assertEqual(r.text, "Only here.", "and the blank ones add nothing to it")
 end)
 
 print(string.format("\n  test_scanned_pdf_text: %d passed, %d failed", TestRunner.passed, TestRunner.failed))

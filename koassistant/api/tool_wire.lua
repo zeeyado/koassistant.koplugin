@@ -164,9 +164,9 @@ end
 -- result, keyed by tool_call_id, with string content. reasoning_details rides along on the
 -- echo: OpenRouter's reasoning backends (Anthropic thinking, Gemini thought signatures)
 -- require it back verbatim on replayed tool-call turns. reasoning_content rides along too:
--- DeepSeek V3.2+ 400s when a replayed tool-call turn is missing it (each provider's
--- message-copy loop decides whether it actually goes on the wire — only deepseek.lua
--- forwards it).
+-- some servers refuse a replayed tool-call turn without it (each provider's message-copy
+-- loop decides whether it goes on the wire: deepseek.lua's always, openai_compatible.lua's
+-- for a model known to want it, the capability thinking_back).
 ToolWire.adapters.openai = {
     appendToolTurn = function(messages, raw_assistant_turn, executed)
         if raw_assistant_turn and type(raw_assistant_turn._responses_output) == "table" then
@@ -279,6 +279,9 @@ ToolWire.adapters.chutes = ToolWire.adapters.openai
 ToolWire.adapters.featherless = ToolWire.adapters.openai
 ToolWire.adapters.vercel = ToolWire.adapters.openai
 ToolWire.adapters.trustedrouter = ToolWire.adapters.openai
+ToolWire.adapters.sambanova = ToolWire.adapters.openai
+ToolWire.adapters.requesty = ToolWire.adapters.openai
+ToolWire.adapters.doubao = ToolWire.adapters.openai
 ToolWire.adapters.nanogpt = ToolWire.adapters.openai
 ToolWire.adapters.opencode = ToolWire.adapters.openai
 ToolWire.adapters.opencode_go = ToolWire.adapters.openai

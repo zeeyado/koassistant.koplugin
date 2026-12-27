@@ -154,9 +154,9 @@ end
 -- begins, and what the first one is
 local function firstWord(row)
     if row.first_width then return row.first_width end
-    local spans = {}
+    local spans, dx = {}, row.dx or 0
     for i, w in ipairs(row.words) do
-        spans[i] = row.leftwards and { -w.x1, -w.x0, w.word } or { w.x0, w.x1, w.word }
+        spans[i] = row.leftwards and { -w.x1 - dx, -w.x0 - dx, w.word } or { w.x0 + dx, w.x1 + dx, w.word }
     end
     table.sort(spans, function(a, b) return a[1] < b[1] end)
     local upto, word = spans[1][2], spans[1][3]
@@ -359,8 +359,7 @@ local function hangs(page, a, b)
 end
 
 -- Everything about a page that a single line does not show; nil where there is nothing to tell apart
-local function lookAt(lines)
-    local rows = rowsOf(lines)
+local function lookAt(rows)
     if #rows < 2 then return nil end
     local page = { rows = rows, runs = runsOf(rows) }
     local pitches, heights = {}, {}
@@ -471,18 +470,61 @@ local function sign(page, a, b)
 end
 
 --- The lines of a page that begin a paragraph. The page's first line is none of them: whether it
---- goes on from the page before is not for this page to say.
+--- goes on from the page before is not for this page to say (PageParagraphs.seam).
 --- @param lines table array of lines as KOReader hands them over, each an array of
 ---   { word, x0, y0, x1, y1 }; the whole page's, since the lines around one tell what it is
 --- @return table  { [the line's own table] = the sign it was told by }
+--- @return table  the page's rows, for `seam`
 function PageParagraphs.starts(lines)
-    local found = {}
-    local page = lookAt(lines)
-    for i = 2, page and #page.rows or 0 do
-        local row = page.rows[i]
-        found[row.line] = sign(page, page.rows[i - 1], row)
+    local found, rows = {}, rowsOf(lines)
+    local page = lookAt(rows)
+    for i = 2, page and #rows or 0 do
+        found[rows[i].line] = sign(page, rows[i - 1], rows[i])
     end
-    return found
+    return found, rows
+end
+
+-- From one page to the next ----------------------------------------------------------------------
+
+-- So many rows of either page tell how the text is set at the seam, and with fewer than these on both
+-- together nothing does but a word cut in two: a page's one line is full only beside others
+local AT_SEAM, TOO_FEW = 14, 9
+
+-- A row as it would stand elsewhere on a page
+local function moved(row, dx, dy)
+    local cells, along = {}, row.leftwards and -dx or dx
+    for i, cell in ipairs(row.cells) do cells[i] = { cell[1] + dx, cell[2] + dx } end
+    return { line = row.line, words = row.words, dx = dx, cells = cells, x0 = row.x0 + dx, x1 = row.x1 + dx,
+        y0 = row.y0 + dy, y1 = row.y1 + dy, foot = row.foot + dy, from = row.from + along, to = row.to + along,
+        h = row.h, weight = row.weight, letters = row.letters, right = row.right, left = row.left, cjk = row.cjk,
+        leftwards = row.leftwards, is_cjk = row.is_cjk, broken = row.broken }
+end
+
+--- Does a page's first line begin a paragraph, or does the one at the end of the page before go on
+--- in it? The first column of the one page is put under the last column of the other, at the usual
+--- distance and edge to edge (left and right pages have margins of their own), and its first line is
+--- asked about like any other.
+--- @param before table the rows of the page before (starts)
+--- @param after table the page's own
+--- @return string|nil the sign it was told by; nil = the paragraph goes on, for all that the print
+---   shows
+--- @return number|nil for the sign "size": how the size of the one line stands to the other's
+function PageParagraphs.seam(before, after)
+    local last, first = before[#before], after[1]
+    if not (last and first) then return "empty" end
+    if last.leftwards ~= first.leftwards then return "direction" end
+    if not alike(last, first) then return "size", first.h / last.h end
+    -- (a page of one row has no column)
+    local a, b = last.run or before, first.run or after
+    local one, two = last.body or { from = last.from }, first.body or { from = first.from }
+    local dx = one.from - two.from
+    if last.leftwards then dx = -dx end
+    local dy = last.foot + (one.pitch or two.pitch or 1.3 * last.h) - first.foot
+    local rows = {}
+    for i = math.max(1, #a - AT_SEAM + 1), #a do rows[#rows + 1] = moved(a[i], 0, 0) end
+    local at = #rows + 1
+    for i = 1, math.min(#b, AT_SEAM) do rows[#rows + 1] = moved(b[i], dx, dy) end
+    return sign(lookAt(rows), rows[at - 1], rows[at]) or not last.broken and #rows < TOO_FEW and "few" or nil
 end
 
 return PageParagraphs

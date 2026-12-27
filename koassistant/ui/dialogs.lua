@@ -6099,7 +6099,7 @@ if prune_book_text then
                         or ContextExtractor.rawPageAt(ui.document, current_progress) or 0
                     local from_raw = total_pages > 0 and from_page / total_pages or cached_progress
                     local to_raw = total_pages > 0 and to_page / total_pages or current_progress
-                    local range_result = extractor:getBookTextRange(from_raw, to_raw)
+                    local range_result = extractor:getBookTextRange(from_raw, to_raw, { chapters = prompt.cache_as_xray })
                     message_data.incremental_book_text = range_result.text
                     logger.dbg("KOAssistant: Extracted incremental book text:", range_result.char_count, "chars")
                     -- Nothing readable in what is new, for an action that updates from it (Step 0.5)
@@ -6397,6 +6397,11 @@ if prune_book_text then
             and (web_search_used.web_search == true)
             or (web_search_used == true)
         if success and answer and answer ~= "" then
+            -- An X-Ray's text says which chapter it is in, and a model may name one in our words
+            if action.cache_as_xray or action.id == "section_xray" then
+                answer = require("koassistant.request.chapter_marks").without(answer,
+                    require("koassistant.request.context_extractor").contents(ui))
+            end
             -- For X-Ray: parse structured JSON response and prepare display/cache versions
             -- display_answer = rendered markdown for chat history (human-readable)
             -- cache_answer = raw response for cache storage (JSON for structured browsing)

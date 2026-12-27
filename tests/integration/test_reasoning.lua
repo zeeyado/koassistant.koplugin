@@ -160,10 +160,10 @@ local REASONING_TESTS = {
     },
     {
         provider = "sambanova",
-        name = "SambaNova thinking",
-        model = "Qwen3-32B",
+        name = "SambaNova reasoning",
+        model = "GLM-5.3",
         config = function()
-            return { sambanova_thinking = true }
+            return { custom_reasoning = { wire = "effort", on = true, effort = "low" } }
         end,
         expect_reasoning = "maybe",
     },

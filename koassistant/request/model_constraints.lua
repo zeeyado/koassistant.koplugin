@@ -45,6 +45,14 @@ local ModelConstraints = {
         ["kimi-k3"] = { temperature = 1.0 },
         ["kimi-k3.1-pro"] = { temperature = 1.0 },   -- prefix: -highspeed too ("only 1 is allowed", battery 2026-11-06)
     },
+    bedrock = {
+        -- Claude from 5 on ("set temperature to 1.0 ... or leave [it] unset": Amazon's card of
+        -- Sonnet 5.6, read 2026-12-27, no key; Anthropic refuses another one for the same
+        -- models). Prefixes: Sonnet 5.5 and 5.6 too. Under another region's prefix the
+        -- refusal teaches it.
+        ["global.anthropic.claude-sonnet-5"] = { temperature = 1.0 },
+        ["global.anthropic.claude-haiku-5-5"] = { temperature = 1.0 },
+    },
     a2agent = {
         -- kimi-k3 (probed 2026-09-27): accepts ONLY temperature 0, 0.6 and 1.0,
         -- in both reasoning modes; the 0.7 default and most action pins 400.
@@ -259,7 +267,7 @@ ModelConstraints.capabilities = {
         tools = {
             "deepseek.v3.2",
             "openai.gpt-oss-20b-1:0",
-            "amazon.nova", "us.amazon.nova", "eu.amazon.nova",
+            "amazon.nova", "us.amazon.nova", "eu.amazon.nova", "global.amazon.nova",
             "global.anthropic.claude-sonnet-4-6",
             "mistral.mistral-large-3-675b-instruct",
             "google.gemma-3-4b-it",
@@ -577,10 +585,6 @@ ModelConstraints.capabilities = {
             "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.6",
             "deepseek/deepseek-v4.1-flash-1214", "openai/gpt-6.1-terra",
         },
-    },
-    sambanova = {
-        -- Models with thinking toggle (chat_template_kwargs.enable_thinking)
-        thinking = { "DeepSeek-V3.1", "DeepSeek-V3.2" },
     },
     qwen = {
         -- B368 (batteries 2026-10-14, DashScope international): the 3.8, 3.7 and 3.5
@@ -1615,12 +1619,6 @@ ModelConstraints.reasoning_profiles = {
         -- (No bare "glm" family fallback — pre-4.5 ids like glm-4-plus don't think;
         -- "glm-5" above already covers 5.x minors.)
     },
-    sambanova = {
-        { match = "DeepSeek-V3.1", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
-          stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
-        { match = "DeepSeek-V3.2", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
-          stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
-    },
     kimi = {
         -- kimi-k2.6 international (probed 2026-08-15): thinks by DEFAULT
         -- (311 reasoning tokens bare), disable works via thinking
@@ -2175,6 +2173,45 @@ ModelConstraints.reasoning_profiles = {
           options = { "low", "medium", "high", "xhigh", "max" }, default_option = "medium", off_option = "none",
           stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "max" } } },
     },
+    -- The next two are written from the providers' own pages (read 2026-12-27,
+    -- docs/model_onboarding_plan.md 12.1): nobody has tried them. `wire` is how the
+    -- request says it (koassistant/api/openai_compatible.lua). A refusal corrects
+    -- a row for its model (ModelOverrides.learned), and the list Cerebras publishes
+    -- names no levels, so its rows come before it (baseReasoningProfile).
+    cerebras = {
+        { match = "gpt-oss-120b", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "medium", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "high" } } },
+        { match = "qwen-3.8-27b", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "high", off_option = "none", wire = "effort",
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on", option = "high" } } },
+    },
+    sambanova = {
+        -- From its pages on models, on function calling and on text generation (read
+        -- 2026-12-27): GLM-5.3 takes low, high and max, max by default; Gemma is quiet
+        -- until its switch is on (`stated`: so off is said by sending nothing).
+        -- MiniMax-M3.1-Flash as at MiniMax.
+        { match = "gpt-oss-120b", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high" }, default_option = "medium", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "high" } } },
+        { match = "GLM-5.3", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "high", "max" }, default_option = "max", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        { match = "gemma-4-31B-it", axis = "binary", default_state = "off", can_disable = true, can_enable = true,
+          wire = "enable_thinking", stated = true,
+          stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
+        { match = "MiniMax-M3.1-Flash", axis = "none", default_state = "on", can_disable = false, can_enable = false },
+    },
+    minimax = {
+        { match = "MiniMax-M4", axis = "effort", default_state = "on", can_disable = false, can_enable = true,
+          options = { "low", "medium", "high", "xhigh", "max" }, default_option = "max", wire = "effort",
+          stance_map = { minimal = { state = "on", option = "low" }, maximum = { state = "on", option = "max" } } },
+        -- Always reasons (its own refusal through A2Agent, 2026-11-06); whether it takes
+        -- a level here, no page says. Before M3, whose name it starts with.
+        { match = "MiniMax-M3.1-Flash", axis = "none", default_state = "on", can_disable = false, can_enable = false },
+        { match = "MiniMax-M3", axis = "binary", default_state = "on", can_disable = true, can_enable = true,
+          wire = "thinking", stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } },
+    },
     xai = {
         -- grok-4.7 (probed 2026-09-28): the grok-4.6 shape — reasons by default,
         -- effort "none" and "max" REJECTED, minimal..xhigh accepted.
@@ -2349,7 +2386,7 @@ ModelConstraints.picture_models = {
         "command-a-plus", "command-a-vision",
         "sonar",
         "nova-pro", "nova-lite", "nova-premier", "nova-2-lite",
-        "seed-2.0-lite", "seed-2.0-mini", "seed-2-1", "doubao-seed-2.0-lite", "doubao-seed-2.0-mini",
+        "seed-2.0-lite", "seed-2.0-mini", "seed-2-1", "doubao-seed-2-",
         "hy4", "step-5", "step-3.7", "mimo-v2.6", "longcat-2.5", "inkling", "muse-", "ember-1",
         "nemotron-3.5-super-vl",
     },
@@ -2464,14 +2501,17 @@ local TOOLS_END_THINKING = { kimi = true, qwen = true }
 
 --- Whether a model can look things up in the open text while it works on its answer, as
 --- its request is built (B1073). Not where declaring our tools would cost the answer its
---- thinking, nor, with the web search on, where a request cannot hold the provider's own
---- search beside them: Claude's can, and OpenAI's and xAI's through their Responses address.
+--- thinking (so Test provider may have found it too: tools_end_thinking), nor, with the
+--- web search on, where a request cannot hold the provider's own search beside them:
+--- Claude's can, and OpenAI's and xAI's through their Responses address.
 --- @param provider string|nil
 --- @param model string|nil the id the request is sent with (dispatchModel)
 --- @param web boolean whether the request searches the web
 --- @return boolean
 function ModelConstraints.canLookUpWhileAnswering(provider, model, web)
     if TOOLS_END_THINKING[provider] then return false end
+    local known = ModelConstraints.statedFacts(provider, model)
+    if known and known.tools_end_thinking then return false end
     return not web or provider == "anthropic"
         or ModelConstraints.supportsCapability(provider, model, "responses_web_search")
 end
@@ -2498,7 +2538,7 @@ function ModelConstraints.ownServerRoom(provider, model, features)
     for _idx, server in ipairs(features and features.custom_providers or {}) do
         if server.id == provider then
             if server.api_key_required ~= false then return false end
-            local stated = ModelOverrides.stated(provider, model)
+            local stated = ModelConstraints.statedFacts(provider, model)
             return true, stated and tonumber(stated.context) or nil
         end
     end
@@ -2580,21 +2620,38 @@ function ModelConstraints.isListed(provider, model)
     return false
 end
 
---- What the provider's own model list states about a model the plugin does
---- not list (B953; ModelFacts' shape, read when the model was added or
---- picked). nil for a listed model, whose own rows were probed and come first,
---- and for a model nothing was read for.
+--- Whether the plugin's own word about this model comes before its provider's:
+--- a model it lists (isListed), of a provider it has tried. What it lists for a
+--- provider known from its documentation alone (ModelLists.isCommunity) was
+--- never sent a request, and the provider's own list is the newer word.
+--- @param provider string|nil
+--- @param model string|nil
+--- @return boolean
+function ModelConstraints.isProbed(provider, model)
+    return ModelConstraints.isListed(provider, model)
+        and not require("koassistant.request.model_lists").isCommunity(provider)
+end
+
+--- What is known about a model the plugin has not tried (B953, B892; ModelFacts'
+--- shape): what the provider's own model list states (read when the model was
+--- added, picked or first used), and over it what Test provider found out by
+--- trying (ModelOverrides.recordTested; `tried` = the reasoning fields are a
+--- test's). nil for a model the plugin has tried (isProbed), whose own rows come
+--- first, and for a model nothing is known of.
 --- Where a model's facts come from, first answer wins: the reader's
---- custom_models.lua, the plugin's own rows for a listed model, this, the
---- family's unlisted entry, a row matched by the name's start, nothing.
+--- custom_models.lua, the plugin's own rows for a model it has tried, this,
+--- the family's unlisted entry, a row matched by the name's start, nothing.
 --- @param provider string|nil
 --- @param model string|nil
 --- @return table|nil
 function ModelConstraints.statedFacts(provider, model)
     if type(provider) ~= "string" or type(model) ~= "string" then return nil end
-    local stated = ModelOverrides.stated(provider, model)
-    if not stated or ModelConstraints.isListed(provider, model) then return nil end
-    return stated
+    local stated, tested = ModelOverrides.stated(provider, model), ModelOverrides.tested(provider, model)
+    if not (stated or tested) or ModelConstraints.isProbed(provider, model) then return nil end
+    if not tested then return stated end
+    local known = ModelOverrides.layOver(stated, tested)
+    known.tried = tested.reasoning ~= nil or nil
+    return known
 end
 
 -- The provider's entry of ModelConstraints.unlisted when it stands for this
@@ -2620,7 +2677,7 @@ end
 
 -- Capabilities that can be granted by derived provider metadata after a curated
 -- miss, mapped to the wire-parameter name the metadata reports (Ollama's
--- capabilities, Test provider's findings). Derived data never overrides a
+-- capabilities; what Test provider recorded before v0.27). Derived data never overrides a
 -- curated grant.
 local DERIVED_PARAM_FOR_CAP = {
     tools = "tools",
@@ -2636,6 +2693,10 @@ local function statedCapability(stated, capability)
         if stated.reasoning ~= nil then return stated.reasoning == true end
     elseif capability == "no_forced_tool_choice" then
         if stated.forced_tool ~= nil then return stated.forced_tool == false end
+    elseif capability == "no_sampling_params" then
+        if stated.temperature ~= nil then return stated.temperature == false end
+    elseif capability == "thinking_back" then
+        return stated.thinking_back
     end
     return nil
 end
@@ -2686,6 +2747,7 @@ function ModelConstraints.supportsCapability(provider, model, capability)
         if capability == "no_forced_tool_choice" and learned.forced_tool == false then return true end
         if capability == "no_sampling_params" and learned.temperature == false then return true end
         if capability == "tools" and learned.tools == false then return false end
+        if capability == "thinking_back" and learned.thinking_back then return true end
     end
 
     local stated = ModelConstraints.statedFacts(provider, model)
@@ -2903,13 +2965,17 @@ function ModelConstraints.apply(provider, model, params)
     local user_constraints = ModelOverrides.constraintsFor(provider, model)
 
     -- A temperature this model's provider refused (B953; the lesson of a
-    -- refusal, ModelOverrides.learned): left out, on every wire, unless the
-    -- reader's own file sets one
+    -- refusal, ModelOverrides.learned) or that a model the plugin has not tried
+    -- does not take (its provider's list, or what Test provider found out): left
+    -- out, on every wire, unless the reader's own file sets one
     if params.temperature ~= nil and type(model) == "string"
             and not (user_constraints and user_constraints.temperature ~= nil) then
         local learned = ModelOverrides.learned(provider, model)
-        if learned and learned.temperature == false then
-            adjustments.temperature = { from = params.temperature, reason = "refused by the provider" }
+        local stated = ModelConstraints.statedFacts(provider, model)
+        local reason = learned and learned.temperature == false and "refused by the provider"
+            or stated and stated.temperature == false and "not taken, by the provider's list or by a test" or nil
+        if reason then
+            adjustments.temperature = { from = params.temperature, reason = reason }
             params.temperature = nil
         end
     end
@@ -3021,12 +3087,16 @@ end
 
 --- OpenAI's newer model families (GPT-5.x, o-series, GPT-4.1) take
 --- max_completion_tokens and reject max_tokens outright. ONE rule for every
---- body that names the output budget: the OpenAI handler, custom providers
---- (a user-defined endpoint serving these ids) and the Test provider probe.
+--- body that names the output budget: the OpenAI handler and custom providers
+--- (a user-defined endpoint serving these ids, or serving them under names of
+--- its own: Test provider then finds it out).
 --- @param model string|nil
+--- @param provider string|nil  a custom provider's id
 --- @return boolean
-function ModelConstraints.usesMaxCompletionTokens(model)
+function ModelConstraints.usesMaxCompletionTokens(model, provider)
     if type(model) ~= "string" then return false end
+    local known = provider and ModelConstraints.statedFacts(provider, model)
+    if known and known.token_field then return known.token_field == "max_completion_tokens" end
     -- gpt-5 onward (gpt-6 refuses max_tokens too, probed 2026-09-28)
     return model:match("^gpt%-[5-9]") ~= nil or model:match("^o%d") ~= nil
         or model:match("^gpt%-4%.1") ~= nil
@@ -3049,14 +3119,26 @@ ModelConstraints.MAX_TOKENS_TARGET = 32768
 --- @param err_text string|nil the error message as surfaced to the user
 --- @return table|nil  { kind = "output_cap", cap = N }  — model's stated output
 ---                    limit; safe to CACHE and retry at
----                    { kind = "context", retry_at = N } — context overflow with
----                    computable completion room; retry ONCE, never cache (the
----                    number depends on this request's prompt length)
+---                    { kind = "context", retry_at = N, limit =, prompt = } — context
+---                    overflow with computable completion room; retry ONCE, never
+---                    cache (the number depends on this request's prompt length)
+---                    { kind = "window", limit =, prompt = } — the text and the answer
+---                    asked for are longer than the window, and how long the text is the
+---                    server does not say (prompt = "at least", or nil): the caller
+---                    goes by its own estimate
 function ModelConstraints.parseMaxTokensError(err_text)
     if type(err_text) ~= "string" or err_text == "" then return nil end
     -- One definition of "a token count that could be real", shared with the
     -- per-minute memo's sanity check (it rejects the same misparses there).
     local sane = require("koassistant.request.rate_limits").saneTokenCount
+
+    -- What is left for the answer in a window the text is counted in
+    local function room(limit, prompt)
+        local left = limit and prompt and limit - prompt - 256  -- margin for chat template overhead
+        if left and left >= 1024 then
+            return { kind = "context", retry_at = left, limit = limit, prompt = prompt }
+        end
+    end
 
     -- vLLM-family context overflow (Novita, Featherless, local servers, ...):
     -- "This model's maximum context length is 12288 tokens. However, you
@@ -3072,33 +3154,72 @@ function ModelConstraints.parseMaxTokensError(err_text)
         or err_text:match("context length of only (%d+)")
     if ctx then
         local limit = tonumber(ctx)
+        -- vLLM stops counting where a text no longer fits: "you requested 16384 output tokens
+        -- and your prompt contains at least 1 input tokens", or "contains 210 characters (more
+        -- than 0 characters, which is the upper bound for 0 input tokens)". With no answer named
+        -- the text is too long by itself.
+        local least = tonumber(err_text:match("at least (%d+) input tokens"))
+        if least or err_text:find("upper bound for %d+ input tokens") then
+            if not err_text:find("you requested %d+ output tokens") or not room(limit, least or 0) then return nil end
+            return { kind = "window", limit = limit, prompt = least }
+        end
         local prompt = tonumber(err_text:match("(%d+)%s+in the messages")
             or err_text:match("(%d+)%s+tokens? in the messages")
             or err_text:match("(%d+)%s+of text input")
-            or err_text:match("(%d+)%s+in the prompt")
-            or err_text:match("(%d+)%s+input tokens"))
-        if limit and prompt and limit > prompt then
-            local room = limit - prompt - 256  -- margin for chat template overhead
-            if room >= 1024 then
-                return { kind = "context", retry_at = room, limit = limit, prompt = prompt }
-            end
-        end
-        return nil  -- context overflow but no computable room: retrying can't help
+            or err_text:match("(%d+)%s+in %a+ prompt")  -- "in the prompt", "in your prompt"
+            or err_text:match("(%d+)%s+input tokens")
+            -- Together: "requires 10000035 tokens (35 input + 10000000 for the completion)"
+            or err_text:match("(%d+)%s+input%s*%+")
+            -- SGLang: "You requested a total of 8692 tokens: 500 tokens from the input messages
+            -- and 8192 tokens for the completion"
+            or err_text:match("(%d+) tokens from the input messages"))
+        return room(limit, prompt)  -- nil = no computable room: retrying can't help
     end
+    -- TGI: "`inputs` tokens + `max_new_tokens` must be <= 4096. Given: 500 `inputs` tokens and ..."
+    local total, given = err_text:match("%+ `max_new_tokens` must be <= (%d+)%. Given: (%d+)")
+    if total then return room(tonumber(total), tonumber(given)) end
+    -- Anthropic: "input length and max_tokens exceed context limit: 154690 + 64000 > 200000"
+    given, total = err_text:match("exceed context limit: (%d+) %+ %d+ > (%d+)")
+    if total then return room(tonumber(total), tonumber(given)) end
+
+    -- The answer asked for fills the window by itself, before the text is counted: vLLM
+    -- "max_tokens=16384 cannot be greater than max_model_len=8192", Featherless "max_tokens=32768
+    -- leaves no room for the prompt in the model's context size of 32768 tokens", and SGLang,
+    -- whose sentence is OpenAI's but for a space: "max_completion_tokens is too large: 16384.This
+    -- model supports at most 8192 completion tokens."
+    local window = tonumber(err_text:match("max_[%a_]*tokens=%d+ cannot be greater than max_[%a_]+=(%d+)")
+        or err_text:match("no room for the prompt in the model's context size of (%d+)")
+        or err_text:match("is too large: %d+%.This model supports at most (%d+) completion tokens"))
+    if window then return sane(window) and room(window, 0) and { kind = "window", limit = window } or nil end
 
     -- Output-cap statements, most specific first. Each pattern anchors on
     -- wording that only appears in a max-output rejection.
     local cap = err_text:match("supports at most (%d+) completion tokens")            -- OpenAI
         or err_text:match("supports at most (%d+) output tokens")
         or err_text:match("max_tokens: %d+ > (%d+)")                                   -- Anthropic
-        -- Groq et al; Cohere writes "max tokens" (probed 2026-09-29)
-        or err_text:match("max[_ ]tokens[^%d]-must be less than or equal to[^%d]*(%d+)")
-        or err_text:match("max_completion_tokens[^%d]-must be less than or equal to[^%d]*(%d+)")
+        -- Groq et al ("must be"), FastAPI hosts ("should be"); Cohere writes "max tokens"
+        -- (probed 2026-09-29)
+        or err_text:match("max[_ ]tokens[^%d]-less than or equal to[^%d]*(%d+)")
+        or err_text:match("max_completion_tokens[^%d]-less than or equal to[^%d]*(%d+)")
+        -- Amazon Bedrock, whose second address (and the gateways behind it) says it the other way
+        or err_text:match("maximum tokens you requested exceeds the model limit of (%d+)")
+        or err_text:match("max_[%a_]*tokens' %(%d+%) exceeds model maximum %((%d+)%)")
         or err_text:match("max_tokens[^%d]-cannot exceed[^%d]*(%d+)")
         or err_text:match("maximum allowed number of output tokens[^%d]*(%d+)")
         or err_text:match("[Mm]ax output tokens[^%d]-is[^%d]*(%d+)")
         or err_text:match("max_new_tokens[^%d]-must be[^%d]-at most[^%d]*(%d+)")       -- TGI-family
+        or err_text:match("max_new_tokens` must be <= (%d+)")
+        or err_text:match("max_[%a_]*tokens is limited to (%d+)")                      -- Scaleway
+        or err_text:match("max_[%a_]*tokens exceeds the limit of (%d+)")               -- Agnes AI
+        -- A range that ends at the limit: DeepSeek "the valid range of max_tokens is
+        -- [1, 393216]", Qwen's hosts "Range of max_tokens should be [1, 8192]", Z.AI "The
+        -- max_tokens parameter is illegal." and Chinese words before "[1,131072]"
+        or err_text:match("max_tokens[^%d%[]*%[%s*%d+%s*,%s*(%d+)%s*%]")
     local n = tonumber(cap)
+    -- Gemini: "a maxOutputTokens value of 828858 but the supported range is from 1 (inclusive) to
+    -- 65537 (exclusive)"
+    local past = not n and tonumber(err_text:match("maxOutputTokens value of %d+ but .- to (%d+) %(exclusive%)"))
+    if past then n = past - 1 end
     if sane(n) then
         return { kind = "output_cap", cap = n }
     end
@@ -3141,7 +3262,7 @@ local REFUSAL_WORDS = {
     "deprecated", "cannot be disabled", "can't be disabled", "can not be disabled", "mandatory",
     "not allowed", "not permitted", "may not", "unknown", "unrecognized", "unexpected",
     "must be", "should be", "only ", "invalid", "not valid", "not a valid", "always engages",
-    "cannot find field",
+    "cannot find field", "not enabled", "not available", "not one of",
 }
 -- A temperature refused for its VALUE (out of range) or under a condition is
 -- the reader's setting to change, never a fact about the model.
@@ -3166,6 +3287,10 @@ local PARAM_NAMED_AFTER = {
     "unknown name", "unknown field", "unrecognized field", "unexpected field", "unsupported field",
 }
 local PARAM_NAMED_BEFORE = { "extra inputs are not permitted", "extra fields not permitted" }
+-- ...and these right after it: "reasoning_effort is not enabled for this model"
+-- (Mistral), "property 'reasoning_effort' is unsupported" (Groq). The last word of
+-- a path counts: "`thinking.type.enabled` is not supported" refuses a value.
+local PARAM_REFUSED = { "is not enabled", "is not available", "is not supported", "is unsupported" }
 -- The model takes no reasoning setting at all.
 local NO_REASONING_WORDS = {
     "does not support reasoning", "does not support thinking",
@@ -3204,24 +3329,40 @@ end
 -- The levels a refusal lists as the ones the model takes ("Supported levels:
 -- high, low, max, medium."), lowest first, or nil; and whether "none" is one.
 -- Only a list that starts right after its marker counts: "must be at least
--- 1024" lists nothing, and "max_tokens" is no level.
+-- 1024" lists nothing, and "max_tokens" is no level. A name in quotes is part of
+-- the list also where the plugin does not know it (DeepSeek's `ultra`, Groq's
+-- 'default'): it is passed over, and the list goes on. After its first name
+-- nothing but commas, quotes and the like stands between two of its names: vLLM
+-- repeats the refused value behind the list ("..., 'high'", 'input': 'none'").
 local function levelsNamed(l)
+    -- (Mistral writes its server's own: <ReasoningEffort.high: 'high'>)
+    l = l:gsub("<[%w_]+%.[%w_]+:%s*(['\"][%w_]+['\"])>", "%1")
     for _idx, marker in ipairs(LEVEL_LIST_WORDS) do
         local from, to = l:find(marker, 1, true)
         if from then
-            local names = {}
-            for word in l:sub(to + 1):gmatch("[%w_]+") do
+            local names, at = {}, to + 1
+            while true do
+                local first, last, quote, word = l:find("(['\"`]?)([%w_%-]+)", at)
+                if not first or (names[1] and l:sub(at, first - 1):find("[^%s,/|'\"`\\%(%[]")) then break end
                 if word == "none" or listedIn(ModelFacts.EFFORT_ORDER, word) then
                     names[#names + 1] = word
-                elseif not LIST_FILLER[word] then
+                elseif quote == "" and not LIST_FILLER[word] then
                     break
                 end
+                at = last + 1
             end
             local levels, has_none = ModelFacts.sortEfforts(names)
             if levels or has_none then return levels, has_none end
         end
     end
     return nil, false
+end
+
+-- The status an error states in its first line ("HTTP 400: ...", "Error 400"),
+-- as text; nil where it states none.
+local function refusalStatus(err_text)
+    local head = err_text:match("^[^\n]*") or ""
+    return head:match("HTTP%s+(%d%d%d)%s*:") or head:match("^%s*Error:?%s+(%d%d%d)")
 end
 
 -- The provider's own sentence of an error, in lower case: without the hints
@@ -3250,8 +3391,9 @@ end
 -- supported with reasoning models").
 local function refusesReasoningParam(l)
     local function reasoningName(name)
+        -- (chat_template_kwargs: the switch is all the plugin puts in it)
         return name ~= nil and (name:find("reason", 1, true) or name:find("think", 1, true)
-            or name:find("effort", 1, true)) ~= nil
+            or name:find("effort", 1, true) or name:find("chat_template", 1, true)) ~= nil
     end
     for _idx, phrase in ipairs(PARAM_NAMED_AFTER) do
         local from, to = l:find(phrase, 1, true)
@@ -3261,7 +3403,22 @@ local function refusesReasoningParam(l)
         local from = l:find(phrase, 1, true)
         if from and reasoningName(l:sub(1, from - 1):match("([%w_%.]+)[%s:'\"`%)\\]*$")) then return true end
     end
+    for _idx, phrase in ipairs(PARAM_REFUSED) do
+        local from = l:find(phrase, 1, true)
+        if from and reasoningName(l:sub(1, from - 1):match("([%w_]+)['\"`\\]*%s*$")) then return true end
+    end
     return false
+end
+
+--- The reasoning levels a refusal lists as the ones it takes, lowest first, or
+--- nil. For a request whose level alone was wrong on purpose (Test provider):
+--- not every server says which setting it means ("Invalid value: 'x'. Supported
+--- values are: 'none', 'low', ...").
+--- @param err_text string|nil
+--- @return table|nil
+function ModelConstraints.levelsIn(err_text)
+    if type(err_text) ~= "string" then return nil end
+    return (levelsNamed(err_text:lower()))
 end
 
 --- Read a provider's refusal of a setting this request carried.
@@ -3272,17 +3429,19 @@ end
 ---        { reasoning = "off"|"on"|nil, effort = string|nil, forced_tool = boolean,
 ---          temperature = false where none was sent,
 ---          thinking_count = true where it asked for a running count of the thinking,
+---          thinking_left_out = true where it gave back a turn that asked for a lookup
+---          and not the thinking that came with it,
 ---          provider, model = the ids it went out under (a name like
 ---          "x-reasoning" must not read as a word of the sentence) }
---- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"thinking_count",
----        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"|"thinking_count",
+--- @return table|nil  { kind = "reasoning"|"forced_tool"|"temperature"|"thinking_count"|"thinking_back",
+---        setting = "reasoning_off"|"reasoning_param"|"effort"|"forced_tool"|"temperature"
+---        |"thinking_count"|"thinking_back",
 ---        level = the refused level, supported = the levels named as taken }
 function ModelConstraints.parseSettingRefusal(err_text, carried)
     if type(err_text) ~= "string" or err_text == "" then return nil end
     carried = type(carried) == "table" and carried or {}
     -- Where the text states the status, only a 400 or a 422 refuses a field
-    local head = err_text:match("^[^\n]*") or ""
-    local status = head:match("HTTP%s+(%d%d%d)%s*:") or head:match("^%s*Error:?%s+(%d%d%d)")
+    local status = refusalStatus(err_text)
     if status and status ~= "400" and status ~= "422" then return nil end
     -- A size refusal is the other repair's
     if ModelConstraints.parseMaxTokensError(err_text) then return nil end
@@ -3292,6 +3451,12 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     if carried.thinking_count
             and (l:find("anthropic-beta", 1, true) or l:find("thinking-token-count", 1, true)) then
         return { kind = "thinking_count", setting = "thinking_count" }
+    end
+    -- The thinking of a turn that asked for a lookup (B1124): "thinking is enabled but
+    -- reasoning_content is missing in assistant tool call message at index 2". A request
+    -- that left it out is told of this field for no other reason
+    if carried.thinking_left_out and l:find("reasoning_content", 1, true) then
+        return { kind = "thinking_back", setting = "thinking_back" }
     end
     if not findAny(l, REFUSAL_WORDS) then return nil end
 
@@ -3311,7 +3476,10 @@ function ModelConstraints.parseSettingRefusal(err_text, carried)
     local names_effort = l:find("effort", 1, true) or l:find("thinking_level", 1, true)
         or l:find("thinkinglevel", 1, true) or l:find("thinking level", 1, true)
         or l:find("reasoning level", 1, true)
-    if not (names_effort or l:find("thinking", 1, true) or l:find("reasoning", 1, true)) then return nil end
+    if not (names_effort or l:find("thinking", 1, true) or l:find("reasoning", 1, true)
+            or l:find("chat_template", 1, true)) then
+        return nil
+    end
     local supported, takes_none = levelsNamed(l)
     -- Off: the sentence says so in its own words, names the off value that was
     -- sent, or lists the levels the field takes with no "none" among them
@@ -3371,9 +3539,45 @@ function ModelConstraints.learnFromRefusal(provider, model, refusal)
         lesson = { temperature = false }
     elseif refusal.setting == "thinking_count" then
         lesson = { thinking_count = false }
+    elseif refusal.setting == "thinking_back" then
+        lesson = { thinking_back = true }
     end
     if not lesson or not ModelOverrides.recordLearned(provider, model, lesson) then return nil end
     return lesson
+end
+
+--- A refused request's parameters without its reasoning setting, where how to
+--- say that setting was a guess (B892): a provider known from its documentation
+--- alone, a server the reader added. nil where the plugin knows how (a provider
+--- it has tried, the reader's own custom_models.lua), where nothing was said
+--- about reasoning, and where the error is no refusal of a field (another
+--- status, a size).
+--- @param err_text string  the error as the router holds it
+--- @param provider string
+--- @param model string|nil  the exact id the request went out under
+--- @param api_params table|nil  the parameters it went out with (never changed)
+--- @return table|nil
+function ModelConstraints.withoutGuessedReasoning(err_text, provider, model, api_params)
+    if type(err_text) ~= "string" or type(provider) ~= "string" or type(model) ~= "string"
+            or type(api_params) ~= "table" then
+        return nil
+    end
+    local decision = api_params._reasoning
+    if type(decision) ~= "table" or decision.send_nothing or decision.axis == "none" then return nil end
+    if not require("koassistant.request.model_lists").isUntried(provider)
+            or ModelOverrides.findProfile(provider, model) then
+        return nil
+    end
+    local status = refusalStatus(err_text)
+    if (status ~= "400" and status ~= "422") or ModelConstraints.parseMaxTokensError(err_text) then return nil end
+    local plain = {}
+    for key, value in pairs(api_params) do plain[key] = value end
+    for _idx, key in ipairs(ModelConstraints.REASONING_WIRE_KEYS) do plain[key] = nil end
+    -- (it may reason now, on an answer's budget meant for one that does not)
+    if type(plain.max_tokens) == "number" and plain.max_tokens < ModelConstraints.REASONING_HEADROOM_FLOOR then
+        plain.max_tokens = nil
+    end
+    return plain
 end
 
 -- How a refusal of a picture reads. A provider says it about the picture
@@ -3496,7 +3700,8 @@ local MAY_BE_TOOLS_STATUS = {
 --- Whether a message may have been refused for the tools it carried although its error does not
 --- say so (toolsRefusal): it is then worth asking once more without them. Not where the error
 --- says what it is about: the key, the account, a server that is busy, a limit and when it ends.
---- Teaches nothing. Asked only of a message's first request.
+--- Teaches nothing. Asked of a message's first request, and of one that goes back with what a
+--- lookup found (the book search then has it answered from that, by a request with no tools).
 --- @param err_text string|nil, provider string|nil, model string|nil
 --- @return boolean
 function ModelConstraints.mayBeTheTools(err_text, provider, model)
@@ -3512,19 +3717,25 @@ end
 --- Default max_tokens for a request that carries no explicit value (no action
 --- pin, no user api_param). Raise-where-known: models with a KNOWN output
 --- ceiling (custom_models.lua override or the curated table) get
---- min(MAX_TOKENS_TARGET, ceiling); unknown models keep the provider's
---- field-proven fallback, so missing curation degrades to today's behavior,
---- never to a 400.
+--- min(MAX_TOKENS_TARGET, ceiling); unknown models get the provider's
+--- fallback. One that takes less than that refuses the first request, which
+--- goes out again at the length the refusal states, and is known from then on
+--- (parseMaxTokensError, learnMaxOutput).
+--- Where the provider's own list states the model's window (statedFacts), the
+--- answer gets half of it at most: a server refuses a request whose text and
+--- answer together are longer than the window, and small ones have 8,192 tokens.
 --- @param provider string
 --- @param model string|nil
 --- @param fallback number: provider default (defaults.lua) for unknown models
 --- @return number
 function ModelConstraints.resolveMaxTokens(provider, model, fallback)
     local ceiling = lookupMaxOutput(provider, model)
-    if ceiling then
-        return math.min(ModelConstraints.MAX_TOKENS_TARGET, ceiling)
+    local value = ceiling and math.min(ModelConstraints.MAX_TOKENS_TARGET, ceiling) or fallback
+    local stated = ModelConstraints.statedFacts(provider, model)
+    if value and stated and type(stated.context) == "number" then
+        value = math.min(value, math.max(math.floor(stated.context / 2), 1))
     end
-    return fallback
+    return value
 end
 
 --- The room a streamed answer gets at Claude's two highest reasoning levels: the
@@ -3716,6 +3927,9 @@ function ModelConstraints.isSizeError(err_msg)
         or lowered:find("too large for model", 1, true)
         or lowered:find("context_length_exceeded", 1, true)
         or lowered:find("context length", 1, true)
+        or lowered:find("available context size", 1, true)  -- llama.cpp's server
+        or lowered:find("the model's context size", 1, true)  -- Featherless
+        or lowered:find("max_model_len", 1, true)  -- vLLM
         or lowered:find("reduce your message size", 1, true)
         or lowered:find("reduce the length of the messages", 1, true)
         -- every per-minute TOKEN spelling, one definition (koassistant_rate_limits)
@@ -3731,37 +3945,35 @@ end
 --- _xray_chat_active for X-Ray chat), so name only what the reader can reach.
 --- A nil config (some callers pass none) falls back to the book wording.
 --- @param config table|nil: unified request config
+--- @param larger string|nil what else takes more (default: a larger per-minute limit)
 --- @return string one plain-language sentence
-local function sizeLeverSentence(config)
+local function sizeLeverSentence(config, larger)
+    larger = larger or "a plan or provider with a larger per-minute limit"
     local f = type(config) == "table" and type(config.features) == "table" and config.features or nil
     if f then
         -- Library action: no scope popup and no source choice, the folder list
         -- is the only dial it has.
         if f.is_library_context then
             return "Options: pick fewer folders or books for the library scan " ..
-                "(Settings, Library scanning), or switch to a plan or provider with a larger " ..
-                "per-minute limit."
+                "(Settings, Library scanning), or switch to " .. larger .. "."
         end
         -- General chat: no book, so the size is the conversation plus attachments.
         if f.is_general_context then
-            return "Options: start a new chat, attach less (the Attach button), or switch to a " ..
-                "plan or provider with a larger per-minute limit."
+            return "Options: start a new chat, attach less (the Attach button), or switch to " .. larger .. "."
         end
         -- Artifact chat (launchArtifactChat marks it with an explicit false):
         -- the artifact is the prompt, so there is nothing to narrow.
         if f._spoiler_live == false then
             return "This chat carries the whole artifact, so only a shorter artifact (a section " ..
-                "X-Ray instead of one for the whole book), or a plan or provider with a larger " ..
-                "per-minute limit, can run it."
+                "X-Ray instead of one for the whole book), or " .. larger .. ", can run it."
         end
         if f._xray_chat_active then
-            return "Options: start a new X-Ray chat, or switch to a plan or provider with a " ..
-                "larger per-minute limit."
+            return "Options: start a new X-Ray chat, or switch to " .. larger .. "."
         end
     end
     return "Options: use a smaller scope (a section, \"Up to current position\", or " ..
         "\"AI knowledge only\" where the action offers a source choice), start a new chat if " ..
-        "this one has grown long, or switch to a plan or provider with a larger per-minute limit."
+        "this one has grown long, or switch to " .. larger .. "."
 end
 
 --- Append an actionable tip when a request fails because the prompt (usually
@@ -3795,17 +4007,17 @@ function ModelConstraints.maybeAppendContextLimitHint(err_msg, provider, model, 
     -- dictionary lookup was told to lower "Max Text Characters"); say what
     -- actually happened, with the provider's own numbers.
     local RateLimits = require("koassistant.request.rate_limits")
-    -- Context overflow where the PROMPT fits comfortably: the answer budget was the
-    -- problem (OpenRouter free models with small contexts against the 32,768
-    -- default). The book-text advice below would be wrong for that case too.
+    -- The window does not hold the text and an answer. Seen where the router found no
+    -- length that fits beside the text (kind "window"), or where its resend was refused
+    -- too: say how much the model takes, with the provider's own number.
     local overflow = ModelConstraints.parseMaxTokensError(err_msg)
-    if overflow and overflow.kind == "context" and overflow.prompt and overflow.limit then
+    if overflow and overflow.limit then
+        local larger = "a model with a larger context window"
         return err_msg .. "\n\n" ..
             "What happened: this model's context window is " .. tostring(overflow.limit) ..
-            " tokens and the request asked for an answer budget (max_tokens) that, together with the " ..
-            tostring(overflow.prompt) .. "-token prompt, exceeds it. KOAssistant resends such a request once " ..
-            "with a smaller answer budget and remembers this model's window for the session. If you keep " ..
-            "seeing this, pick a model with a larger context window."
+            " tokens, for the text it is sent and its answer together, and this request needs more. " ..
+            (overflow.kind == "window" and sizeLeverSentence(config, larger)
+                or "If you keep seeing this, pick " .. larger .. ".")
     end
 
     local kind = RateLimits.refusalKind(err_msg)
@@ -4268,12 +4480,60 @@ end
 --   off_option   what stands for off on this wire (nil: the wire's own off)
 --   open_ladder  the levels where the list states reasoning with no levels
 --                of its own (OpenRouter: null "imposes no limit")
+--   wire         how the request says it, for a provider with no branch of its
+--                own in applyReasoningParams (api/openai_compatible.lua has the
+--                wires)
+--   try_off      true: where the list says that the model reasons and nothing
+--                about off, off is asked for; a refusal then teaches
 local STATED_SHAPE = {
     anthropic = { family = true },
     openrouter = { axis = "effort", open_ladder = { "low", "medium", "high" } },
     opencode = { axis = "effort", off_option = "none" },
     opencode_go = { axis = "effort", off_option = "none" },
+    requesty = { axis = "effort", open_ladder = { "low", "medium", "high" }, try_off = true },
 }
+
+-- How a provider known from its documentation alone is told to reason or not,
+-- as that documentation says (read 2026-12-27; docs/model_onboarding_plan.md
+-- 12.1): nobody has tried them. One that is not named here, and every server a
+-- person adds, gets the most common way, reasoning_effort with "none" for off.
+local DOCUMENTED_WIRE = {
+    chutes = "chat_template",
+    featherless = "chat_template",
+    novita = "enable_thinking_top",
+    minimax = "thinking",
+    doubao = "thinking",
+}
+
+--- The ways a request may tell this provider's models to reason or not (the
+--- wires of api/openai_compatible.lua), the likeliest first: Test provider tries
+--- them one after the other. nil for a provider with a way of its own, whose
+--- branch of applyReasoningParams is the only one it has.
+--- @param provider string
+--- @return table|nil
+function ModelConstraints.reasoningWays(provider)
+    local params = {}
+    ModelConstraints.applyReasoningParams(provider, params,
+        { mode = "on", axis = "effort", effort = "high", profile = { wire = "effort" } })
+    if not params.custom_reasoning then return nil end
+    local documented = DOCUMENTED_WIRE[provider] or "effort"
+    local ways = { documented }
+    -- ("enable_thinking" alone is part of "chat_template")
+    for _idx, way in ipairs({ "effort", "chat_template", "enable_thinking_top", "thinking", "reasoning" }) do
+        if way ~= documented then ways[#ways + 1] = way end
+    end
+    return ways
+end
+
+local function statedShape(provider)
+    if STATED_SHAPE[provider] then return STATED_SHAPE[provider] end
+    if not ModelFacts.hasReader(provider) then return nil end
+    local wire = DOCUMENTED_WIRE[provider] or "effort"
+    return { axis = "effort", wire = wire, off_option = wire == "effort" and "none" or nil, try_off = true }
+end
+
+-- The levels of a model whose list says that it takes one and not which
+local OPEN_LEVELS = { "low", "medium", "high" }
 
 -- The level a profile takes in place of one it does not have: the nearest lower
 -- level it has, its lowest when it has none below (a low wish never becomes a
@@ -4299,13 +4559,19 @@ local function nearestLevel(profile, wanted)
     return below or lowest or profile.default_option or profile.options[1]
 end
 
--- The reasoning profile a provider's statement gives a model the plugin does
--- not list, or nil where the statement does not settle one (the next step of
--- getReasoningProfile then decides, as before). "Cannot be turned off" makes
--- Off the lowest level; the levels are the stated ones.
+-- The reasoning profile a provider's statement, or a test (`tried`), gives a
+-- model the plugin does not list, or nil where neither settles one (the next
+-- step of getReasoningProfile then decides, as before). "Cannot be turned off"
+-- makes Off the lowest level; the levels are the stated ones, and the way to say
+-- it is the one a test found to work, else the provider's documented one.
 local function statedProfile(provider, model, stated)
-    local shape = STATED_SHAPE[provider]
+    local shape = statedShape(provider)
     if not shape or stated.reasoning == nil then return nil end
+    local wire, off_option = shape.wire, shape.off_option
+    if stated.wire then
+        wire = stated.wire
+        off_option = wire == "effort" and "none" or nil
+    end
     local base
     if shape.family then
         local entry = unlistedDefault(provider, model)
@@ -4318,11 +4584,15 @@ local function statedProfile(provider, model, stated)
     end
     local can_disable = stated.can_disable
     if can_disable == nil then can_disable = base and base.can_disable end
+    if can_disable == nil and shape.try_off then can_disable = true end
     if can_disable == nil then return nil end
     local default_state = base and base.default_state or "on"
     if stated.default_on == false and can_disable then default_state = "off" end
     local options = (type(stated.efforts) == "table" and #stated.efforts > 0) and stated.efforts
         or (base and base.options) or shape.open_ladder
+        -- (a model that is quiet unless asked needs a level to be asked with,
+        -- where a level is the only way to ask)
+        or (stated.open_efforts or (wire == "effort" and default_state == "off")) and OPEN_LEVELS or nil
     local axis = base and base.axis or shape.axis
     if not options then
         -- it reasons and the list names no level: off and on where it can be
@@ -4333,7 +4603,7 @@ local function statedProfile(provider, model, stated)
                 can_disable = false, can_enable = false }
         end
         return { match = model, stated = true, axis = "binary", default_state = default_state,
-            can_disable = true, can_enable = true, off_option = shape.off_option,
+            can_disable = true, can_enable = true, off_option = off_option, wire = wire,
             stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } }
     end
     -- The level when reasoning is asked for with none named: the one the list
@@ -4348,8 +4618,8 @@ local function statedProfile(provider, model, stated)
     end
     return { match = model, stated = true, axis = axis, default_state = default_state,
         can_disable = can_disable, can_enable = true,
-        options = options, default_option = default_option,
-        off_option = can_disable and (stated.off or shape.off_option) or nil,
+        options = options, default_option = default_option, wire = wire,
+        off_option = can_disable and (stated.off or off_option) or nil,
         stance_map = {
             minimal = can_disable and { state = "off" } or { state = "on", option = options[1] },
             maximum = { state = "on", option = options[#options] },
@@ -4437,8 +4707,10 @@ local baseReasoningProfile
 --- ModelOverrides.learned) corrects whatever the steps below give, the
 --- reader's own profile excepted.
 --- Resolution: user profile (custom_models.lua, first match) → for a model the
---- plugin does not list, the profile its provider's own list gives it
---- (ModelConstraints.statedFacts), then its family's unlisted profile (ModelConstraints.unlisted),
+--- plugin has not tried, the profile a test or its provider's own list gives it
+--- (ModelConstraints.statedFacts; for a provider known from its documentation a
+--- row that names this very model comes after a test and before the list), then
+--- its family's unlisted profile (ModelConstraints.unlisted),
 --- never the row of an older model its name starts with → builtin list (first
 --- prefix match; a `generic = true` catch-all yields to derived metadata that says
 --- the model has NO controllable reasoning) → synthetic passthrough for
@@ -4459,8 +4731,16 @@ baseReasoningProfile = function(provider, model)
     if user_profile then
         return user_profile, true
     end
+    local list = provider and ModelConstraints.reasoning_profiles[provider]
     local stated = ModelConstraints.statedFacts(provider, model)
     if stated then
+        -- A row of ours that names this very model, of a provider known from
+        -- its documentation (statedFacts answers for no other listed model):
+        -- it copies what the same model did where it was tried, or a page that
+        -- says more than the list does
+        for _idx, row in ipairs(not stated.tried and list or {}) do
+            if row.match ~= "" and isSnapshotOf(model, row.match) then return row end
+        end
         local profile = statedProfile(provider, model, stated)
         if profile then return profile end
     end
@@ -4468,7 +4748,6 @@ baseReasoningProfile = function(provider, model)
     if unlisted then
         return unlisted.profile
     end
-    local list = provider and ModelConstraints.reasoning_profiles[provider]
     if list then
         for _, p in ipairs(list) do
             if prefixMatch(model, p.match) then
@@ -4691,27 +4970,40 @@ ModelConstraints.REASONING_HEADROOM_FLOOR = 16384
 --- a request that says nothing about reasoning, a decision the lesson leaves
 --- as it is). The tool choice and the temperature need no such step: the body
 --- builders ask supportsCapability and apply() at each request.
+--- A request with tools for a model that takes them only while it does not
+--- reason (Test provider found it) goes out with its reasoning off.
 --- @param provider string
 --- @param model string  the exact id the request goes out under
---- @param api_params table|nil  the baked parameters (never changed)
+--- @param api_params table|nil  the baked parameters (never changed); nil for a
+---   search that goes out before its action's request is baked
+--- @param with_tools boolean|nil  whether the request declares tools
 --- @return table|nil
-function ModelConstraints.healedApiParams(provider, model, api_params)
-    if type(api_params) ~= "table" or type(model) ~= "string" then return nil end
-    local learned = ModelOverrides.learned(provider, model)
-    if not learned or (learned.can_disable == nil and learned.reasoning_param == nil
-            and learned.efforts == nil and learned.no_efforts == nil) then
-        return nil
+function ModelConstraints.healedApiParams(provider, model, api_params, with_tools)
+    if type(model) ~= "string" then return nil end
+    api_params = type(api_params) == "table" and api_params or {}
+    local old = type(api_params._reasoning) == "table" and api_params._reasoning or nil
+    local known = with_tools and ModelConstraints.statedFacts(provider, model)
+    local intent
+    if known and known.tools_end_thinking then
+        intent = { force = "off" }
+    else
+        local learned = ModelOverrides.learned(provider, model)
+        if not learned or (learned.can_disable == nil and learned.reasoning_param == nil
+                and learned.efforts == nil and learned.no_efforts == nil) then
+            return nil
+        end
+        if not old or old.send_nothing or old.axis == "none" then return nil end
+        -- what the baked decision asked for, resolved again on the corrected profile
+        intent = old.mode == "off" and { force = "off" }
+            or { force = "on", effort = old.effort, budget = old.budget }
     end
-    local old = api_params._reasoning
-    if type(old) ~= "table" or old.send_nothing or old.axis == "none" then return nil end
-    -- what the baked decision asked for, resolved again on the corrected profile
-    local intent = old.mode == "off" and { force = "off" }
-        or { force = "on", effort = old.effort, budget = old.budget }
     local decision = ModelConstraints.resolveReasoning(provider, model, { action_override = intent })
-    decision.wants_off = decision.wants_off or old.wants_off  -- (what was asked for stays asked for)
-    if decision.mode == old.mode and decision.effort == old.effort
-            and decision.budget == old.budget and decision.axis == old.axis then
-        return nil
+    if old then
+        decision.wants_off = decision.wants_off or old.wants_off  -- (what was asked for stays asked for)
+        if decision.mode == old.mode and decision.effort == old.effort
+                and decision.budget == old.budget and decision.axis == old.axis then
+            return nil
+        end
     end
     local healed = {}
     for key, value in pairs(api_params) do healed[key] = value end
@@ -4736,7 +5028,7 @@ end
 -- dialog inspects them for display.
 ModelConstraints.REASONING_WIRE_KEYS = {
     "thinking", "output_config", "reasoning", "thinking_budget", "thinking_level",
-    "deepseek_thinking", "zai_thinking", "sambanova_thinking", "kimi_thinking", "qwen_thinking",
+    "deepseek_thinking", "zai_thinking", "kimi_thinking", "qwen_thinking",
     "openrouter_reasoning", "requesty_reasoning", "groq_reasoning", "nvidia_reasoning", "mistral_reasoning",
     "together_reasoning", "fireworks_reasoning", "xai_reasoning", "opencode_reasoning",
     "a2agent_reasoning", "nanogpt_reasoning",
@@ -4819,8 +5111,6 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
         if not on then api_params.qwen_thinking = { enabled = false } end
     elseif provider == "zai" then
         api_params.zai_thinking = { type = on and "enabled" or "disabled" }
-    elseif provider == "sambanova" then
-        api_params.sambanova_thinking = on
     elseif provider == "openrouter" then
         -- off reaches here only for disable-CAPABLE backends (mandatory families carry
         -- can_disable=false so their minimal stance resolves to lowest effort, never off).
@@ -4902,18 +5192,23 @@ function ModelConstraints.applyReasoningParams(provider, api_params, decision)
     elseif provider == "perplexity" then
         if on then api_params.perplexity_reasoning = { effort = decision.effort } end
     else
-        -- Custom providers (no builtin branch): a user profile from custom_models.lua
-        -- may name an OpenAI-compatible wire via `wire`. Emit a neutral record;
-        -- custom_openai.lua translates it onto the request body. Key must stay listed
-        -- in REASONING_WIRE_KEYS (koassistant/ui/dialogs.lua).
-        local wire = decision.profile and decision.profile.wire
-        if wire then
+        -- Every provider with no branch of its own (custom ones, most of the
+        -- docs-based ones): the profile names an OpenAI-compatible wire, whether
+        -- it is the reader's (custom_models.lua), a row of ours or made from what
+        -- the provider's list states. Emit a neutral record; the shared base
+        -- (openai_compatible.lua) puts it onto the request body. Key must stay
+        -- listed in REASONING_WIRE_KEYS (koassistant/ui/dialogs.lua).
+        -- A model its list calls quiet unless asked is off by sending nothing.
+        local profile = decision.profile
+        local quiet = profile and profile.default_state == "off"
+        if profile and profile.wire and not (quiet and profile.stated and not on) then
             api_params.custom_reasoning = {
-                wire = wire,
+                wire = profile.wire,
                 on = on,
                 effort = decision.effort,
                 off_option = decision.off_option,
                 needs_temp_1 = decision.needs_temp_1,
+                default_off = quiet or nil,
             }
         end
     end

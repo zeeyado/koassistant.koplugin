@@ -888,6 +888,17 @@ TestRunner:check("price: the id itself on a gateway",
     select(2, ModelAudit.priceFor(cat, "perplexity", "openai/gpt-6.1-sol")) == 0.00001)
 TestRunner:check("price: a host's own spelling by its last segment (Fireworks 5p3)",
     select(1, ModelAudit.priceFor(cat, "fireworks", "accounts/fireworks/models/glm-5p3")) == 0.000001)
+TestRunner:check("price: a rolling name is its newest dated model, or the catalog's own rolling one", (function()
+    local rolling = {
+        ["mistralai/mistral-small-2501"] = { created = 100, pricing = { prompt = "0.000009", completion = "0.000009" } },
+        ["mistralai/mistral-small-2603"] = { created = 200, pricing = { prompt = "0.0000001", completion = "0.0000003" } },
+        ["mistralai/mistral-small-creative"] = { created = 300, pricing = { prompt = "0.000009", completion = "0.000009" } },
+        ["mistralai/ministral-8b-2512"] = { created = 100, pricing = { prompt = "0.000009", completion = "0.000009" } },
+        ["mistralai/ministral-8b-latest"] = { created = 50, pricing = { prompt = "0.0000002", completion = "0.0000002" } },
+    }
+    return select(1, ModelAudit.priceFor(rolling, "mistral", "mistral-small-latest")) == 0.0000001
+        and select(1, ModelAudit.priceFor(rolling, "mistral", "ministral-8b-latest")) == 0.0000002
+end)())
 TestRunner:check("price: variable pricing, or no match, is unpriced",
     ModelAudit.priceFor(cat, "perplexity", "perplexity/sonar") == nil
         and ModelAudit.priceFor(cat, "kimi", "kimi-k3") == nil)
@@ -1308,6 +1319,107 @@ do
         and ids("look-from-prompt") == "look-from-prompt" and ids("words-few,words-few") == "words-few")
     local _some, missing = ModelAudit.benchCases("words,nothing-like-it")
     TestRunner:check("--cases: a word no case starts with is said", missing == "nothing-like-it")
+end
+
+--==========================================================================
+TestRunner:suite("The providers known from their documentation, and a second opinion on every list")
+
+do
+    local ModelLists = require("koassistant.request.model_lists")
+    local Defaults = require("koassistant.api.defaults")
+    local json = require("json")
+    local tests_dir = debug.getinfo(1, "S").source:match("@?(.*)"):match("(.+)/unit/[^/]+$") or "tests"
+    local function kept(provider)
+        local handle = assert(io.open(tests_dir .. "/fixtures/model_lists/" .. provider .. ".json", "rb"))
+        local text = handle:read("*a")
+        handle:close()
+        return json.decode(text)
+    end
+    local function says(news)
+        local out = {}
+        for _i, s in ipairs(news.says) do out[#out + 1] = s[1] .. " " .. s[2] end
+        return table.concat(out, ", ")
+    end
+
+    -- What a list says next to ours (real entries of these lists, 2026-12-27)
+    local novita = ModelAudit.listNews("novita", { "deepseek/deepseek-v4-pro", "meta-llama/llama-3.3-70b-instruct" },
+        kept("novita"), ModelLists)
+    TestRunner:check("an id the list no longer has is named, one it has is not",
+        table.concat(novita.gone, ",") == "meta-llama/llama-3.3-70b-instruct" and novita.total == 2,
+        table.concat(novita.gone, ","))
+    TestRunner:check("how much of a list the app can read: all of it",
+        says(novita) == "reasoning 2, tools 2, pictures 2, longest answer 2, window 2", says(novita))
+    local deepinfra = ModelAudit.listNews("deepinfra", {}, kept("deepinfra"), ModelLists)
+    TestRunner:check("a list that says nothing of tools shows it", says(deepinfra):find("tools 0", 1, true) ~= nil, says(deepinfra))
+    local function tested(provider, ours, ids)
+        local rows = {}
+        for _i, id in ipairs(ids) do rows[#rows + 1] = { id = id } end
+        return table.concat(ModelAudit.listNews(provider, ours, { data = rows }, ModelLists).tested, " ")
+    end
+    TestRunner:check("served there and tested elsewhere: the ones at the top of our lists first",
+        tested("novita", { "zai-org/glm-5.4" }, { "zai-org/glm-5.4", "zai-org/glm-5.1", "deepseek/deepseek-v4.1-flash", "maker/new-1" })
+            == "deepseek/deepseek-v4.1-flash zai-org/glm-5.1",
+        tested("novita", { "zai-org/glm-5.4" }, { "zai-org/glm-5.4", "zai-org/glm-5.1", "deepseek/deepseek-v4.1-flash", "maker/new-1" }))
+    TestRunner:check("a free variant and a copy at another host under a gateway are not among them",
+        tested("vercel", {}, { "deepseek/deepseek-v4.1-flash:free", "azure/gpt-6-luna" }) == "")
+
+    -- The chat address, asked without a key
+    for _i, code in ipairs({ 200, 400, 401, 402, 403, 422, 429 }) do
+        TestRunner:check("HTTP " .. code .. " without a key: the address is there", ModelAudit.addressAnswers(code))
+    end
+    for _i, code in ipairs({ 301, 404, 410, 500, 503 }) do
+        TestRunner:check("HTTP " .. code .. " without a key: look at it", not ModelAudit.addressAnswers(code))
+    end
+    TestRunner:check("nobody there: look at it", not ModelAudit.addressAnswers("host not found") and not ModelAudit.addressAnswers(nil))
+
+    -- Every one of them can be looked at, and its default is on its list
+    local without = {}
+    for provider in pairs(ModelLists._community) do
+        local defaults = Defaults.ProviderDefaults[provider]
+        if not (defaults and tostring(defaults.base_url):match("^https://"))
+                or not (ModelLists._docs[provider] and ModelLists._docs[provider].docs)
+                or defaults.model ~= ModelLists[provider][1] then
+            without[#without + 1] = provider
+        end
+    end
+    TestRunner:check("each has a chat address, a page to read, and the first of its list for a default", #without == 0,
+        table.concat(without, ", "))
+    local dead = {}
+    for provider, map in pairs(ModelLists._retired) do
+        for _i, id in ipairs(ModelLists[provider] or {}) do
+            if map[id] then dead[#dead + 1] = provider .. "/" .. id end
+        end
+    end
+    TestRunner:check("no list holds an id that is retired there", #dead == 0, table.concat(dead, ", "))
+
+    -- models.dev next to our tables (its entries as it writes them)
+    local unknown = {}
+    for provider in pairs(ModelAudit.CATALOGUE) do
+        if not ModelLists[provider] or not Defaults.ProviderDefaults[provider] then unknown[#unknown + 1] = provider end
+    end
+    TestRunner:check("the catalogue's names are of providers we have", #unknown == 0, table.concat(unknown, ", "))
+    local flash = { id = "deepseek-flash", reasoning = true, tool_call = true, temperature = true,
+        reasoning_options = { { type = "toggle" }, { type = "effort", values = { "low", "high", "max" } } },
+        limit = { context = 1048576, output = 393216 }, modalities = { input = { "text", "image" }, output = { "text" } } }
+    local function opinion(provider, ids, models)
+        local o = ModelAudit.secondOpinion(provider, ids, models)
+        local out = {}
+        for _i, p in ipairs(o.parts) do out[#out + 1] = p.label .. ": " .. p.ours .. " / " .. p.theirs .. " (" .. table.concat(p.ids, " ") .. ")" end
+        return table.concat(out, "; "), o
+    end
+    local same = opinion("deepseek", { "deepseek-flash" }, { ["deepseek-flash"] = flash })
+    TestRunner:check("where it says what we say, nothing is shown", same == "", same)
+    local other = {}
+    for k, v in pairs(flash) do other[k] = v end
+    other.tool_call, other.limit = false, { context = 1000000, output = 8192 }
+    local parted, o = opinion("deepseek", { "deepseek-flash", "gone-1" }, { ["deepseek-flash"] = other, ["another"] = flash })
+    TestRunner:check("where it says something else, both words stand there, with the models",
+        parted == "Text Search: yes / no (deepseek-flash); longest answer: 393216 / 8192 (deepseek-flash)", parted)
+    TestRunner:check("(a window of 1,000,000 for 1,048,576 is the same number, rounded)", not parted:find("window", 1, true))
+    TestRunner:check("an id of ours it does not have is named, and its models are counted",
+        table.concat(o.missing, ",") == "gone-1" and o.total == 2)
+    TestRunner:check("a gateway's id is found without its maker",
+        #ModelAudit.secondOpinion("requesty", { "openai/gpt-6-luna" }, { ["gpt-6-luna"] = flash }).missing == 0)
 end
 
 -- Summary

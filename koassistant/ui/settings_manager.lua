@@ -41,6 +41,7 @@ function SettingsManager:createMenuItem(plugin, item, schema)
             text = item.text,
             enabled = false,
             bold = true,
+            separator = item.separator,  -- (a line that ends its group)
             callback = function() end,  -- Empty callback to prevent any action
         }
     elseif item.type == "info" then
@@ -48,6 +49,7 @@ function SettingsManager:createMenuItem(plugin, item, schema)
         return {
             text = item.text,
             enabled = false,
+            separator = item.separator,
             callback = function() end,  -- Empty callback to prevent any action
         }
     end

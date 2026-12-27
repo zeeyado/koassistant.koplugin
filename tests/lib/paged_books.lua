@@ -34,6 +34,12 @@ local function winAnsi(text)
     return (text:gsub("[%(%)\\]", "\\%0"))
 end
 
+--- A number in letters, for words that one page alone has: a row that says the same on page after page
+--- but for a number that goes on with them is a running title (page_heads.lua), and no request has it.
+function PagedBooks.inLetters(n)
+    return (tostring(n):gsub("%d", function(d) return ("abdefghjkn"):sub(d + 1, d + 1) end))
+end
+
 local function write(path, data)
     local f = assert(io.open(path, "wb"), "cannot write " .. path)
     f:write(data)

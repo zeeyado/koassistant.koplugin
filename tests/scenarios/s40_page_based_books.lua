@@ -7,6 +7,8 @@ On a book of invented pages, written by the scenario itself (tests/lib/paged_boo
      quote, so "don’t" used to go out as "don’ t" and a word the print broke as "for- gotten". A
      file that counts a page it does not hold lost the text of every page of the range; a DjVu
      gave none at all. Nothing in the file says where a paragraph begins: the page's look does.
+     Nor does it say which lines are a running title or the page's number: they are in none of the
+     text, and a paragraph goes on over the end of a page (B1117).
   2. Two headings on one page: the section picker listed the first one as "pp 5–4", and its saved
      X-Ray was never the one of the page the reader is on.
   3. An X-Ray built anew up to the reader's place: one request behind the page, refused on a PDF as
@@ -49,9 +51,9 @@ end
 -- Twelve pages and a thirteenth the file counts and does not hold
 local pages = {}
 for n = 1, 12 do
-    pages[n] = { "This is page " .. n .. " of the paper on ferry tolls.",
+    pages[n] = { "This is page " .. n .. " of the paper on ferry tolls. Sheet " .. PagedBooks.inLetters(n) .. ".",
         "The keeper wrote the toll down before the boat was made fast,",
-        "and nobody on the quay asked what it was for that year." }
+        "and nobody on the quay asked about boat " .. PagedBooks.inLetters(n) .. " that year." }
 end
 pages[2] = { "This is page 2 of the paper on ferry tolls.", "The keeper didn’t count the “night boats”, and the for-",
     "gotten tolls of 1914-", "1918 are in Jean-", "Luc’s hand." }
@@ -107,10 +109,56 @@ S.check(pagesIn(extractor():getBookText().text) == "1 2 3 4 5 6", "up to the rea
 S.check(pagesIn(extractor():getPageRangeText(4, 7).text) == "4 5 6 7", "a run of pages")
 local two = "This is page 8 of the paper on ferry tolls. The keeper wrote the toll down before the boat was made fast, and nobody on "
     .. "the quay asked what it was for.\nNobody had seen the other book, which lay under the lamp and had no tolls in it at all, "
-    .. "only the names of the boats.\n8"
+    .. "only the names of the boats."
 S.check(extractor():getPageRangeText(8, 8).text == two, "a page's paragraphs stand apart: " .. extractor():getPageRangeText(8, 8).text:gsub("\n", " / "))
 goTo(8)
 S.check(extractor():getVisiblePageText().text == two, "on the page in front of the reader too (Translate Page)")
+
+-- A book set as books are: a title and a number over each page, a chapter's first page with its number
+-- under the text, each paragraph's first line set in, twenty rows a page wherever a paragraph stands
+local SAID = { "The keeper wrote down what the crew of %s owed him that night.", "Nobody asked about %s, though the whole quay had seen it.",
+    "It was cold, and %s lay low in the water.", "What the miller paid for %s he never told his wife, who asked him twice a week.",
+    "Then the lamp went out over %s!", "Old Jean-Luc, who had known %s for thirty-four years, said that a ferry is not a boat but a habit." }
+local written, rows = {}, {}
+for i = 1, 40 do
+    local said, row, first = {}, "", true
+    for k = 1, 2 + i * 7 % 5 do said[k] = SAID[(i * 5 + k * k) % #SAID + 1]:format("boat " .. PagedBooks.inLetters(i * 10 + k)) end
+    written[i] = table.concat(said, " ")
+    local function set() rows[#rows + 1] = { row, x = first and 58 or 40 } end
+    for word in written[i]:gmatch("%S+") do
+        if #row + #word > (first and 53 or 57) then
+            set()
+            row, first = word, false
+        else row = row == "" and word or row .. " " .. word end
+    end
+    set()
+end
+local set_pages = {}
+for n = 1, math.ceil(#rows / 20) do
+    local opens = n % 6 == 1
+    local head = opens and "" or n % 2 == 0 and n + 90 .. "   THE FERRY BOOK" or "THE KEEPER'S YEARS   " .. n + 90
+    set_pages[n] = { head ~= "" and { head, y = 575, x = n % 2 == 0 and 40 or 240 } or nil }
+    for r = 1, 20 do
+        local row = rows[(n - 1) * 20 + r]
+        if row then table.insert(set_pages[n], { row[1], x = row.x, y = 555 - r * 15 }) end
+    end
+    if opens then table.insert(set_pages[n], { tostring(n + 90), y = 30, x = 205 }) end
+end
+S.close()
+ui = S.open(PagedBooks.pdf(S.BOOKS .. "/ferry_years.pdf", { title = "Ferry Years", pages = set_pages }))
+local all_of_it = table.concat(written, "\n")
+local got = extractor():getFullDocumentText().text
+local at = 0
+for i = 1, #all_of_it do if got:byte(i) ~= all_of_it:byte(i) then at = i break end end
+S.check(#set_pages >= 9 and got == all_of_it, #set_pages .. " pages as they were written, without titles and numbers, each paragraph whole"
+    .. (at > 0 and ": not at “" .. got:sub(math.max(at - 60, 1), at + 60):gsub("\n", " / ") .. "”" or ""))
+goTo(4)
+local seen = extractor():getVisiblePageText().text
+S.check(all_of_it:find(seen, 1, true) ~= nil and #seen > 900, "the page in front of the reader: " .. seen:sub(1, 60):gsub("\n", " / ") .. "…")
+local from, to = extractor():getPageRangeText(2, 3).text, extractor():getPageRangeText(4, 5).text
+S.check(all_of_it:find(from .. " " .. to, 1, true) ~= nil or all_of_it:find(from .. "\n" .. to, 1, true) ~= nil, "and runs of pages that follow each other")
+S.close()
+ui = S.open(pdf)
 
 -- ── 2. Two headings on one page ─────────────────────────────────────────────
 -- The menu inside a full page's container

@@ -822,6 +822,21 @@ local function keepCounters(target, other)
     end
 end
 
+-- The API keys and the subscription sign-in of one settings table put into
+-- another (B1122). `merge`: a provider only the target has a key for keeps it.
+local function credentialsInto(target, from, merge)
+    for _idx, name in ipairs(StorageRegistry.SETTINGS_SUBKEYS.credentials) do
+        local mine, theirs = target[name], from[name]
+        -- (keys and which of several is in use are kept by provider, a sign-in is one)
+        if merge and name ~= "openai_codex_oauth" and type(mine) == "table" and type(theirs) == "table" then
+            for provider, value in pairs(theirs) do mine[provider] = value end
+        elseif theirs ~= nil or not merge then
+            target[name] = theirs
+        end
+    end
+    return target
+end
+
 --- The book groups file of a backup onto the device's. Replace: the backup's
 --- file as it is. Merge: its groups joined with the device's by id (a group
 --- made after the backup stays). In both, the id counter is never lowered: a
@@ -1005,7 +1020,8 @@ end
 function BackupManager:createBackup(options)
     -- Validate options
     options = options or {}
-    if not options.include_settings and not options.include_configs and not options.include_content and not options.include_chats then
+    if not options.include_settings and not options.include_api_keys and not options.include_configs
+            and not options.include_content and not options.include_chats then
         return { success = false, error = "No backup options selected" }
     end
 
@@ -1140,12 +1156,28 @@ function BackupManager:createBackup(options)
         end
     end
 
-    -- Copy config files (registry-driven; credential files gated by include_api_keys)
-    if options.include_configs then
+    -- The keys without the settings (B1122): what of them was typed into Settings, in a
+    -- settings file that holds nothing else, so that a restore finds them in one place
+    if options.include_api_keys and not options.include_settings then
+        local settings_dir = temp_dir .. "/settings"
+        lfs.mkdir(settings_dir)
+        local features = LuaSettings:open(self.SETTINGS_DIR .. "/koassistant_settings.lua"):readSetting("features") or {}
+        local keys = LuaSettings:open(settings_dir .. "/koassistant_settings.lua")
+        keys:saveSetting("features", credentialsInto({}, features))
+        keys:flush()
+        if not failure and (lfs.attributes(settings_dir .. "/koassistant_settings.lua", "size") or 0) == 0 then
+            failure = "Could not write the API keys"
+        end
+    end
+
+    -- Copy config files (registry-driven; the file with the API keys goes with the keys)
+    if options.include_configs or options.include_api_keys then
         local configs_dir = temp_dir .. "/configs"
         lfs.mkdir(configs_dir)
         for _idx, entry in ipairs(StorageRegistry.backupPluginFiles()) do
-            if not entry.credential or options.include_api_keys then
+            local wanted = options.include_configs
+            if entry.credential then wanted = options.include_api_keys end
+            if wanted then
                 local src = self.PLUGIN_DIR .. "/" .. entry.ref
                 if lfs.attributes(src, "mode") == "file" then
                     copyChecked(src, configs_dir .. "/" .. entry.ref)
@@ -1671,6 +1703,10 @@ function BackupManager:restoreBackup(backup_path, options)
     -- Wrap restore operations in pcall for atomic rollback
     local pcall_success, pcall_err = pcall(function()
 
+    -- What this device remembers of its syncs is about what it had until now: with
+    -- it, whatever the backup does not hold would look deleted by the reader (B506)
+    require("koassistant.storage.cloud_sync").startOver()
+
     -- Restore settings
     if options.restore_settings ~= false and manifest.contents.book_settings then
         local bs_json = temp_dir .. "/settings/koassistant_book_settings.json"
@@ -1707,18 +1743,13 @@ function BackupManager:restoreBackup(backup_path, options)
                     require("koassistant.prompts.action_service").tidyBuiltinEdits(backup_settings)
                 end
 
-                -- Merge API keys and subscription OAuth credentials if requested
+                -- The API keys and the subscription sign-in, if requested: added to
+                -- the ones here, never by the loop over the other features below
                 if options.restore_api_keys and manifest.contents.api_keys then
-                    if backup_features.api_keys then
-                        current_features.api_keys = current_features.api_keys or {}
-                        for provider, key in pairs(backup_features.api_keys) do
-                            current_features.api_keys[provider] = key
-                        end
-                    end
-                    if backup_features.openai_codex_oauth then
-                        current_features.openai_codex_oauth = backup_features.openai_codex_oauth
-                    end
+                    credentialsInto(current_features, backup_features, true)
                 end
+                local credential = {}
+                for _idx, key in ipairs(StorageRegistry.SETTINGS_SUBKEYS.credentials) do credential[key] = true end
 
                 -- Merge other features (backup takes precedence). The lists of
                 -- things the reader made are joined by id, and no id counter
@@ -1727,10 +1758,7 @@ function BackupManager:restoreBackup(backup_path, options)
                 for _idx, key in ipairs(StorageRegistry.MERGE_BY_ID) do had[key] = current_features[key] end
                 for _idx, key in ipairs(StorageRegistry.ID_COUNTERS) do had[key] = current_features[key] end
                 for key, value in pairs(backup_features) do
-                    local credential = key == "api_keys" or key == "openai_codex_oauth"
-                    if not credential or (options.restore_api_keys and manifest.contents.api_keys) then
-                        current_features[key] = value
-                    end
+                    if not credential[key] then current_features[key] = value end
                 end
                 for _idx, key in ipairs(StorageRegistry.MERGE_BY_ID) do
                     current_features[key] = mergeListById(had[key], backup_features[key])
@@ -1879,11 +1907,26 @@ function BackupManager:restoreBackup(backup_path, options)
         end
     end
 
-    -- Restore config files (registry-driven; credential files gated)
-    if options.restore_configs ~= false and manifest.contents.config_files then
-        local restore_creds = options.restore_api_keys and manifest.contents.api_keys
+    -- The keys without the settings (B1122): beside the settings that are here
+    local restore_creds = options.restore_api_keys and manifest.contents.api_keys
+    if restore_creds and not (options.restore_settings ~= false and manifest.contents.settings) then
+        local backup_settings_file = temp_dir .. "/settings/koassistant_settings.lua"
+        if lfs.attributes(backup_settings_file, "mode") == "file" then
+            local from = LuaSettings:open(backup_settings_file):readSetting("features") or {}
+            local settings = LuaSettings:open(self.SETTINGS_DIR .. "/koassistant_settings.lua")
+            settings:saveSetting("features",
+                credentialsInto(settings:readSetting("features") or {}, from, options.merge_mode))
+            settings:flush()
+        end
+    end
+
+    -- Restore config files (registry-driven; the file with the API keys goes with the keys)
+    local restore_files = options.restore_configs ~= false and manifest.contents.config_files
+    if restore_files or restore_creds then
         for _idx, entry in ipairs(StorageRegistry.backupPluginFiles()) do
-            if not entry.credential or restore_creds then
+            local wanted = restore_files
+            if entry.credential then wanted = restore_creds end
+            if wanted then
                 local src = temp_dir .. "/configs/" .. entry.ref
                 if lfs.attributes(src, "mode") == "file" then
                     local ok, e = self:_copyFile(src, self.PLUGIN_DIR .. "/" .. entry.ref)

@@ -269,6 +269,13 @@ Registry.entries = {
         notes = "The per-book settings a folder holds for the books in it (B108), by the folder's path. Never auto-pruned: a folder that is not there keeps its settings until the reader takes them away.",
     },
     {
+        id = "sync_device", label = "Sync between devices",
+        location = "settings_dir", ref = "koassistant_sync.lua",
+        category = "internal", backup = false,
+        reset_in = { "wipe_all" }, uninstall = true,
+        notes = "This device's own (B506; koassistant/storage/book_sync.lua, device()): the cloud folder it syncs with (its account by a fingerprint, never a password), the codes of its books by path, and what was last synced of the general and library chats. Never in a backup: another device picks its own folder, and what was synced is remembered of this one alone.",
+    },
+    {
         id = "legacy_multi_book_chats", label = "Legacy multi-book chats",
         location = "settings_dir", ref = "koassistant_multi_book_chats.lua",
         category = "conversations", backup = false, legacy = true,
@@ -404,6 +411,15 @@ Registry.entries = {
         notes = "Where each X-Ray name form occurs, page by page, per layout (two kept); koassistant_xray_index.lua, xray_marks_freeze_plan.md round 4. Derived from the book text: found again in the background when missing, never backed up. Keyed by name form, so it outlives X-Ray deletes and rebuilds harmlessly.",
     },
 
+    {
+        id = "sidecar_sync", label = "Per-book memory of the last sync",
+        location = "sidecar_file", ref = "koassistant_sync.lua",
+        category = "internal", backup = false, rebuildable = true,
+        index_key = "koassistant_artifact_index",  -- best-effort, as for the name index
+        opt_in_reset = true,
+        notes = "What this device and the cloud folder held of the book at the last sync, as fingerprints (B506; koassistant/storage/book_sync.lua, memoryOf). It counts only for the folder and the device it was written for. Missing, the next sync takes both sides together and deletes nothing.",
+    },
+
     --========================= Plugin per-book files (Track 37, 2026-09-02) ===
     -- Everything the plugin used to keep INSIDE KOReader's metadata.lua (the
     -- Book Settings keys, chats, notebook ref, DOI cache, last-opened stamp,
@@ -525,6 +541,13 @@ Registry.entries = {
         category = "internal", backup = false, rebuildable = true,
         reset_in = { "wipe_all" }, uninstall = true,
         notes = "The picture of a page, or of a part of it, for the moment KOReader's encoder needs a file (koassistant/ui/page_capture.lua): written, read and removed in one go, so it exists only if the app ended in that moment. The next picture replaces it.",
+    },
+    {
+        id = "sync_files", label = "Files on their way to or from the cloud",
+        location = "data_dir", ref = "koassistant_sync",
+        category = "internal", backup = false, rebuildable = true,
+        reset_in = { "wipe_all" }, uninstall = true,
+        notes = "A file of the sync between devices for the moment KOReader's Cloud storage sends or fetches it (koassistant/storage/cloud_sync.lua): removed at once, so one is here only if the app ended in that moment. The next transfer of that file replaces it.",
     },
     {
         id = "notebooks_vault_dir", label = "Notebook vault (default)",

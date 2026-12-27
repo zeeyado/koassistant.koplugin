@@ -162,8 +162,8 @@ return {
     -- (the key looks like "nvapi-...")
     nvidia = "YOUR_NVIDIA_API_KEY",
 
-    -- Nebius AI Studio (open-model host)
-    -- Get from: https://studio.nebius.com/
+    -- Nebius Token Factory (open-model host; AI Studio before)
+    -- Get from: https://tokenfactory.nebius.com/
     nebius = "YOUR_NEBIUS_API_KEY",
 
     -- Chutes (decentralized GPU marketplace)

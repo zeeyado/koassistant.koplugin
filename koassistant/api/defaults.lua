@@ -32,7 +32,7 @@ local function getDefaultModel(provider)
         fireworks = "accounts/fireworks/models/gpt-oss-120b",
         sambanova = "gpt-oss-120b",
         cohere = "command-a-plus-05-2026",
-        doubao = "doubao-seed-2.0-pro-32k",
+        doubao = "doubao-seed-2-1-pro-260915",
         zai = "glm-5.2",
         perplexity = "perplexity/sonar",
     }
@@ -46,8 +46,7 @@ These are the base defaults for each provider. They define:
 - Base API URLs
 - Default models (via getDefaultModel from koassistant/request/model_lists.lua)
 - Default temperature (0.7 for most providers)
-- FALLBACK max_tokens (16384 curated / 4096 community — community models often
-  cap low and have no ceiling data, so their low fallback is load-bearing).
+- FALLBACK max_tokens (16384 everywhere).
   Since item 27 (2026-08-06) the fallback only applies to UNKNOWN models:
   handlers route defaults through ModelConstraints.resolveMaxTokens, which
   raises known-ceiling models to min(32768, ceiling) so reasoning/thinking
@@ -152,15 +151,15 @@ local ProviderDefaults = {
     },
     -- Amazon Bedrock (PR #113, community): the Converse API on the runtime host
     -- of the region setting (koassistant/api/bedrock.lua builds the URL; this
-    -- base_url is the default region's). The community fallback of 4096:
-    -- Bedrock serves models whose output caps differ by an order of magnitude
-    -- (the Nova family low, Claude high), and a per-model ceiling is learned by
-    -- the max_tokens self-heal or declared in custom_models.lua.
+    -- base_url is the default region's). Bedrock serves models whose output caps
+    -- differ by an order of magnitude (Llama and Nova low, Claude high): one that
+    -- takes less than the fallback says so, and its ceiling is learned by the
+    -- max_tokens self-heal (or declared in custom_models.lua).
     bedrock = {
         provider = "bedrock",
         model = getDefaultModel("bedrock"),
         base_url = "https://bedrock-runtime.us-east-1.amazonaws.com",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     requesty = {
         provider = "requesty",
@@ -261,27 +260,14 @@ local ProviderDefaults = {
     -- Community set (M1, model_management_strategy.md "End-state REVISION 2"):
     -- docs-based, no maintainer key yet.
     --
-    -- These fallbacks are the LAST resort — they apply only to a model with no
-    -- ceiling entry in ModelConstraints._max_output_tokens. Raising one is the
-    -- single riskiest edit in this file: too high is an unconditional 400 on
-    -- every request, and there is no in-app way for a user to lower it. Prefer
-    -- adding a ceiling entry (which can only help) over raising a fallback.
-    --
-    -- Round 3 (2026-08-09) raised the three where documentation is strong:
-    -- cerebras/minimax/deepinfra 4096 -> 16384. The rest deliberately STAY at
-    -- 4096, against the instinct to flatten them, because their live catalogs
-    -- disprove it:
-    --   vercel      floor 4000 across the gateway (30 of 209 models < 16384) --
-    --               4096 already exceeds 5 Mistral models; needs ceiling entries
-    --   featherless 2048 context floor over a ~21k-model catalog (~35% < 16384)
-    --   novita      floor 3200; llama-3.3-70b-instruct's output cap EQUALS its
-    --               12288 context, so a bigger ask is an instant 400
-    --   chutes      per-chute default is 1024, templates 2048-8192
-    --   hyperbolic  no data of any kind; an honest unknown beats a confident guess
-    --   trustedrouter  floor 1024 across the gateway (49 of the 384 text models
-    --               with a published cap are < 16384; public /v1/models, 2026-12-27)
-    -- The real fix for these is per-model ceilings (see _max_output_tokens) or a
-    -- self-healing retry on a max_tokens 400 -- not a flat number.
+    -- Their fallback is for a model with no ceiling entry in ModelConstraints._max_output_tokens
+    -- and none in its provider's own list, and it is everybody's 16384: with the 4096 these had, a
+    -- model that thinks first could spend the whole answer on thinking. Some models take less (by
+    -- the lists of 2026-12-27 34 of 332 at Vercel, 49 of 384 at TrustedRouter, one of 41 at Novita,
+    -- none of 41 at Chutes; a third of Featherless's have a window of 16384 or less). Such a request
+    -- is refused in words that state the limit, goes out once more as it fits, and the limit is kept:
+    -- ModelConstraints.parseMaxTokensError, which reads what the servers behind these hosts say
+    -- (each sentence with its source: tests/unit/test_error_wordings.lua).
     cerebras = {
         provider = "cerebras",
         model = getDefaultModel("cerebras"),
@@ -304,58 +290,56 @@ local ProviderDefaults = {
         provider = "novita",
         model = getDefaultModel("novita"),
         base_url = "https://api.novita.ai/openai/chat/completions",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     hyperbolic = {
         provider = "hyperbolic",
         model = getDefaultModel("hyperbolic"),
         base_url = "https://api.hyperbolic.ai/inference/v1/chat/completions",  -- the .xyz API answers 404 "decommissioned" (B885)
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     nvidia = {
         provider = "nvidia",
         model = getDefaultModel("nvidia"),
         base_url = "https://integrate.api.nvidia.com/v1/chat/completions",
-        -- 16384 like the other curated providers (was the community 4096): the curated
-        -- Nemotron models reason by default, and reasoning shares this budget with the
-        -- answer; all three accepted a 10M ask (clamped silently, 2026-09-30)
+        -- The curated Nemotron models reason by default, and reasoning shares this budget
+        -- with the answer; all three accepted a 10M ask (clamped silently, 2026-09-30)
         additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     nebius = {
         provider = "nebius",
         model = getDefaultModel("nebius"),
-        base_url = "https://api.studio.nebius.com/v1/chat/completions",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        base_url = "https://api.tokenfactory.nebius.com/v1/chat/completions",
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     chutes = {
         provider = "chutes",
         model = getDefaultModel("chutes"),
         base_url = "https://llm.chutes.ai/v1/chat/completions",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     featherless = {
         provider = "featherless",
         model = getDefaultModel("featherless"),
         base_url = "https://api.featherless.ai/v1/chat/completions",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     vercel = {
         provider = "vercel",
         model = getDefaultModel("vercel"),
         base_url = "https://ai-gateway.vercel.sh/v1/chat/completions",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     trustedrouter = {
         provider = "trustedrouter",
         model = getDefaultModel("trustedrouter"),
         base_url = "https://api.trustedrouter.com/v1/chat/completions",
-        additional_parameters = { temperature = 0.7, max_tokens = 4096 }
+        additional_parameters = { temperature = 0.7, max_tokens = 16384 }
     },
     -- NanoGPT (B888, 2026-12-24): the api. host, which takes long requests (the
-    -- website's own host answers 413 above about 4.5 MB). 16384, not the 4096 of
-    -- the hosts above: its catalog states a lower limit for 35 of 590 models, and
-    -- its docs say a larger ask is trimmed to what the model gives. With 4096 a
-    -- model that thinks first could spend the whole answer on thinking.
+    -- website's own host answers 413 above about 4.5 MB). Its catalog states a
+    -- longest answer under 16384 for 35 of 590 models, and its docs say a larger
+    -- ask is trimmed to what the model gives.
     nanogpt = {
         provider = "nanogpt",
         model = getDefaultModel("nanogpt"),

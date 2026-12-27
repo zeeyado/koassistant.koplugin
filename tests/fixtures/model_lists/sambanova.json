@@ -1,0 +1,21 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "context_length": 1048576,
+   "id": "GLM-5.3",
+   "max_completion_tokens": 1048576,
+   "object": "model",
+   "owned_by": "no-reply@sambanova.ai",
+   "sn_metadata": {}
+  },
+  {
+   "context_length": 131072,
+   "id": "gpt-oss-120b",
+   "max_completion_tokens": 131072,
+   "object": "model",
+   "owned_by": "no-reply@sambanova.ai",
+   "sn_metadata": {}
+  }
+ ]
+}

@@ -50,7 +50,7 @@ local words, thinks, asks, ENDS, LONG = H.words, H.thinks, H.asks, H.ENDS, H.LON
 
 -- Each request as its provider's handler builds it, and nothing sent
 local wire
-local HANDLERS = { "deepseek", "anthropic", "gemini" }
+local HANDLERS = { "deepseek", "anthropic", "gemini", "novita" }
 local real_query = {}
 for _idx, provider in ipairs(HANDLERS) do
     local Handler = require("koassistant.api." .. provider)
@@ -100,7 +100,7 @@ BookTools.executeAsync = function(self, name, args, done, on_wait)
     return function() killed = true end
 end
 
-local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k" } } end }
+local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k", novita = "k" } } end }
 local DocSettings = require("koassistant.storage.doc_settings")
 local real_resolve = DocSettings.resolve
 DocSettings.resolve = function() return ui.doc_settings end
@@ -414,6 +414,90 @@ TestRunner:test("a server that takes no streamed request with tools: two steps, 
     TestRunner:assertFalse(BookToolRunner.oneConversation(cfg), "remembered")
     cfg.model = "deepseek-flash"
     TestRunner:assertTrue(BookToolRunner.oneConversation(cfg), "for that model alone")
+end)
+
+-- (a provider known from its documents, whose list says that the model takes tools)
+local HOSTED = { provider = "novita", model = "deepseek/deepseek-v4-pro" }
+local function hosted(learned)
+    ModelOverrides._setDerivedForTests({ version = 1, novita = { [HOSTED.model] = { fetched = 0, params = {},
+        stated = { tools = true }, learned = learned } } })
+end
+local WANTS_IT = '{"error":{"message":"thinking is enabled but reasoning_content is missing in assistant tool call message at index 2",'
+    .. '"type":"invalid_request_error"}}\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n'
+-- the turn that asked for the lookup, as request `n` gives it back
+local function turnOf(n)
+    for _idx, message in ipairs(wire[n].body.messages) do
+        if message.tool_calls then return message end
+    end
+end
+
+TestRunner:test("a server that wants the thinking of a lookup's turn back: sent again with it, and kept", function()
+    hosted()
+    local run = ask({
+        { { thinks("A letter?") .. asks("letter") } },
+        { { WANTS_IT } },
+        { { words("It was Daisy.") .. ENDS } },
+    }, HOSTED)
+    H.advance(20)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "It was Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+    TestRunner:assertEqual(#wire, 3)
+    TestRunner:assertEqual(turnOf(2).reasoning_content, nil, "a field many servers do not know: not sent unasked")
+    TestRunner:assertEqual(turnOf(3).reasoning_content, "A letter?")
+    TestRunner:assertEqual(standing("notification"), nil, "nothing the reader could do anything with")
+    TestRunner:assertEqual((ModelOverrides.learned("novita", HOSTED.model) or {}).thinking_back, true)
+
+    -- The next message is right the first time
+    hosted({ thinking_back = true })
+    run = ask({ { { thinks("A letter?") .. asks("letter") } }, { { words("It was Daisy.") .. ENDS } } }, HOSTED)
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "It was Daisy.")
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(turnOf(2).reasoning_content, "A letter?")
+    ModelOverrides._setDerivedForTests(false)
+end)
+
+TestRunner:test("the turn after a lookup refused for no reason that is read: answered from what was found", function()
+    hosted()
+    local run = ask({
+        { { asks("letter") } },
+        { { '{"error":{"message":"Invalid messages."}}\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n' } },
+        { { words("It was Daisy.") .. ENDS } },
+    }, HOSTED)
+    H.advance(20)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "It was Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 1)
+    TestRunner:assertEqual(#wire, 3)
+    TestRunner:assertEqual(wire[3].body.tools, nil, "by a request with no tools")
+    TestRunner:assertEqual(turnOf(3), nil, "and none of their turns")
+    TestRunner:assertTrue(has(dump(wire[3].body.messages), "Daisy was mentioned in a letter"), "with what was found")
+    TestRunner:assertEqual(BookToolRunner.oneConversation(run.cfg), true, "nothing is held against the search")
+
+    -- refused as well: that error, once
+    run = ask({
+        { { asks("letter") } },
+        { { '{"error":{"message":"Invalid messages."}}\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n' } },
+        { { '{"error":{"message":"No such luck."}}\r\nX-NON-200-STATUS:Error 400: Bad Request\n\n' } },
+    }, HOSTED)
+    H.advance(20)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertTrue(has(run.err, "No such luck."), run.err)
+    TestRunner:assertEqual(#wire, 3)
+
+    -- the account is empty: told at once
+    run = ask({
+        { { asks("letter") } },
+        { { '{"error":{"message":"Insufficient balance."}}\r\nX-NON-200-STATUS:Error 402: Payment Required\n\n' } },
+    }, HOSTED)
+    H.advance(20)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertTrue(has(run.err, "Insufficient balance."), run.err)
+    TestRunner:assertEqual(#wire, 2)
+    ModelOverrides._setDerivedForTests(false)
 end)
 
 TestRunner:test("any other failure is told, once", function()

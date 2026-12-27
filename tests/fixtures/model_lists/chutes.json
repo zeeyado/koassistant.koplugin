@@ -1,0 +1,115 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "Qwen/Qwen3-30B-A3B-Instruct-2507-TEE",
+   "root": "NVFP4/Qwen3-30B-A3B-Instruct-2507-FP4",
+   "object": "model",
+   "parent": null,
+   "chute_id": "dbccddac-c54f-5c07-b045-1ae2f047a046",
+   "owned_by": "vllm",
+   "openrouter": {
+    "slug": "qwen/qwen3-30b-a3b-instruct-2507"
+   },
+   "quantization": "fp4",
+   "max_model_len": 262144,
+   "context_length": 262144,
+   "input_modalities": [
+    "text"
+   ],
+   "max_output_length": 65536,
+   "output_modalities": [
+    "text"
+   ],
+   "supported_features": [
+    "json_mode",
+    "structured_outputs",
+    "tools"
+   ],
+   "confidential_compute": true,
+   "supported_sampling_parameters": [
+    "temperature",
+    "top_p",
+    "top_k",
+    "repetition_penalty",
+    "frequency_penalty",
+    "presence_penalty",
+    "stop",
+    "seed"
+   ]
+  },
+  {
+   "id": "Qwen/Qwen3.8-27B-TEE",
+   "root": "Qwen/Qwen3.8-27B-FP8",
+   "object": "model",
+   "parent": null,
+   "chute_id": "9ecb73cc-909b-5334-9cd8-74985945cff5",
+   "owned_by": "vllm",
+   "quantization": "fp8",
+   "max_model_len": 262144,
+   "context_length": 262144,
+   "discount_to_user": 0,
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "max_output_length": 65536,
+   "output_modalities": [
+    "text"
+   ],
+   "supported_features": [
+    "json_mode",
+    "tools",
+    "structured_outputs",
+    "reasoning"
+   ],
+   "confidential_compute": true,
+   "supported_sampling_parameters": [
+    "temperature",
+    "top_p",
+    "top_k",
+    "repetition_penalty",
+    "frequency_penalty",
+    "presence_penalty",
+    "stop",
+    "seed"
+   ]
+  },
+  {
+   "id": "zai-org/GLM-5.1-TEE",
+   "root": "zai-org/GLM-5.1-FP8",
+   "object": "model",
+   "parent": null,
+   "chute_id": "b048fe26-0352-5c46-acf7-335e527e7f3d",
+   "owned_by": "sglang",
+   "quantization": "fp8",
+   "max_model_len": 202752,
+   "context_length": 202752,
+   "discount_to_user": 0,
+   "input_modalities": [
+    "text"
+   ],
+   "max_output_length": 65535,
+   "output_modalities": [
+    "text"
+   ],
+   "supported_features": [
+    "json_mode",
+    "structured_outputs",
+    "tools",
+    "reasoning"
+   ],
+   "confidential_compute": true,
+   "supported_sampling_parameters": [
+    "temperature",
+    "top_p",
+    "top_k",
+    "repetition_penalty",
+    "frequency_penalty",
+    "presence_penalty",
+    "stop",
+    "seed"
+   ]
+  }
+ ]
+}

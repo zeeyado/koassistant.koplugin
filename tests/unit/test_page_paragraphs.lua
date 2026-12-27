@@ -459,8 +459,8 @@ TestRunner:test("Chinese: first lines two characters in, and a last line", funct
 end)
 
 TestRunner:test("of a page's first line, and of one line alone, nothing is said", function()
-    TestRunner:assertEqual(next(PageParagraphs.starts({})), nil)
-    TestRunner:assertEqual(next(PageParagraphs.starts((draw("|    Only this.")))), nil)
+    TestRunner:assertEqual(next((PageParagraphs.starts({}))), nil)
+    TestRunner:assertEqual(next((PageParagraphs.starts((draw("|    Only this."))))), nil)
     local lines = draw("|    Set in, and the first.\n|And a second one that runs on for longer than the first did.")
     TestRunner:assertEqual(PageParagraphs.starts(lines)[lines[1]], nil)
 end)
@@ -477,7 +477,91 @@ TestRunner:test("words without boxes, empty lines and other things in a page do 
     table.insert(lines, { { word = "flat", x0 = 0, x1 = 20, y0 = 60, y1 = 60 } })
     table.remove(expected)
     compare(lines, expected)
-    TestRunner:assertEqual(next(PageParagraphs.starts({ { { word = "no" } }, { { word = "box" } } })), nil)
+    TestRunner:assertEqual(next((PageParagraphs.starts({ { { word = "no" } }, { { word = "box" } } }))), nil)
+end)
+
+-- From one page to the next -----------------------------------------------------------------------
+
+-- Two pages, each drawn by itself: what does the rule say of the place where the one ends and the
+-- other begins? nil = the paragraph goes on
+local function rowsOf(text, opts)
+    local _starts, rows = PageParagraphs.starts((draw(text, opts)))
+    return rows
+end
+local function seam(before, after, opts, opts_after)
+    return PageParagraphs.seam(rowsOf(before, opts), rowsOf(after, opts_after or opts))
+end
+
+local FULL = [[
+|    The keeper wrote the toll down before the boat was made
+|fast, and nobody on the quay asked what it was for that year,
+|since everybody knew it well and had no use for another sum.
+|    The next day the river stood high and the boat stayed in,
+|and the keeper wrote nothing down at all, for the first time]]
+local NEXT = [[
+|in all the years that anybody on the quay could remember it,
+|so that the page of that day stands empty in the ledger, and
+|whoever turns to it now takes it for one that was forgotten.
+|    Then the frost came, and the boat was drawn up on land to
+|be tarred, which took the men of the quay two weeks or more.]]
+
+TestRunner:test("a page ends in the middle of a paragraph: it goes on in the next page (B1117)", function()
+    TestRunner:assertEqual(seam(FULL, NEXT, { edge = 62 }), nil, "a full line, and one that begins at the edge")
+    TestRunner:assertEqual(seam(FULL, NEXT, { edge = 62 }, { edge = 62, at = { 90, 40 } }), nil,
+        "left and right pages have margins of their own")
+    TestRunner:assertEqual(seam(FULL, NEXT, { edge = 62, script = "ar" }, { edge = 62, script = "ar", at = { 40, 0 } }), nil,
+        "lines from the right")
+end)
+
+TestRunner:test("a page ends with a paragraph's last line", function()
+    TestRunner:assertEqual(seam(FULL .. "\n|in his life.~", NEXT, { edge = 62 }), "short", "it ends before the edge")
+    TestRunner:assertEqual(seam(FULL .. "\n|in his life.~", NEXT, { edge = 62, script = "ar" }), "short")
+    -- (not set to an edge: the longest line near it tells)
+    TestRunner:assertEqual(seam([[
+|The keeper wrote the toll down before the boat was made fast,
+|and nobody on the quay asked what it was for that
+|year, since everybody there knew it well enough and had
+|no use for a sum.]], [[
+|The next day the river stood high and the boat stayed
+|in, so that he wrote nothing down at all, for the first time
+|in his life, and shut the book again before it
+|was noon, and went up to the house, where the fire was out.]]), "room", "the next word had room in it")
+    TestRunner:assertEqual(seam(FULL, NEXT:gsub("^|in all", "|    In"), { edge = 62 }), "indent",
+        "a full line, and a first line that is set in")
+end)
+
+TestRunner:test("a word the page's end cuts in two goes on whatever the print looks like", function()
+    TestRunner:assertEqual(seam(FULL .. "\n|in his whole for-~", NEXT:gsub("^|in all", "|gotten"), { edge = 62 }), nil)
+end)
+
+TestRunner:test("a heading on either side, another size of type, another direction", function()
+    local sign, size = seam(FULL, "|A New Year\n\n" .. NEXT, { edge = 62 }, { edge = 62, big = { 1.5 } })
+    TestRunner:assertEqual(sign, "size", "a chapter's title begins the next page")
+    TestRunner:assertTrue(math.abs(size - 1.5) < 0.01, "and by how much it is larger: " .. tostring(size))
+    TestRunner:assertEqual(seam(FULL .. "\n\n|1 A note about the toll of those years, in small print, to~", NEXT,
+        { edge = 62, big = { [6] = 0.8 } }, { edge = 62 }), "size", "a note at the page's foot")
+    TestRunner:assertEqual(seam(FULL, NEXT, { edge = 62 }, { edge = 62, script = "ar" }), "direction")
+end)
+
+TestRunner:test("too little print to tell by, and none", function()
+    TestRunner:assertEqual(seam("|Nobody asked", "|what it was"), "few", "two pages of a line each")
+    TestRunner:assertEqual(seam(FULL, "|in all the years that anybody on the quay could remember it.", { edge = 62 }), "few",
+        "six rows in all")
+    TestRunner:assertEqual(seam("|Nobody asked Jean-", "|Luc what it was"), nil, "but for a word that is cut in two")
+    TestRunner:assertEqual(PageParagraphs.seam({}, rowsOf(NEXT)), "empty")
+    TestRunner:assertEqual(PageParagraphs.seam(rowsOf(FULL), {}), "empty")
+end)
+
+TestRunner:test("two columns: the last one of the page goes on in the first one of the next", function()
+    local function columns(left, right, opts)
+        local lines, more = draw(left, { edge = opts.edge }), draw(right, { edge = opts.edge, at = { 400, 0 } })
+        for _i, line in ipairs(more) do lines[#lines + 1] = line end
+        return select(2, PageParagraphs.starts(lines))
+    end
+    local short = NEXT .. "\n|or so they said.~"
+    TestRunner:assertEqual(PageParagraphs.seam(columns(short, FULL, { edge = 62 }), columns(NEXT, short, { edge = 62 })), nil,
+        "though the first column ends with a short line")
+    TestRunner:assertEqual(PageParagraphs.seam(columns(FULL, short, { edge = 62 }), columns(NEXT, FULL, { edge = 62 })), "short")
 end)
 
 return TestRunner:summary()

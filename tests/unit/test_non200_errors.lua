@@ -626,10 +626,23 @@ TestRunner:test("context overflow caused by the budget: honest tip, no book-text
     local out = ModelConstraints.decorateRequestError(
         "This endpoint's maximum context length is 32768 tokens. However, you requested about 33002 tokens (234 of text input, 32768 in the output).",
         "openrouter", "some/free-model:free", { features = {} })
-    TestRunner:assertContains(out, "context window is 32768", "names the window")
-    TestRunner:assertContains(out, "234-token prompt", "names the prompt size")
-    TestRunner:assertContains(out, "resends such a request once", "says what the plugin does")
+    TestRunner:assertContains(out, "context window is 32768 tokens, for the text it is sent and its answer together", "names the window")
+    TestRunner:assertContains(out, "pick a model with a larger context window", "says what to do")
+    TestRunner:assertEqual(out:find("smaller scope", 1, true), nil, "the text is short: no scope advice")
     TestRunner:assertEqual(out:find("Max Text Characters", 1, true), nil, "book-text advice gone")
+end)
+
+TestRunner:test("a window with no room beside the text: how much it holds, and what to send less of", function()
+    -- (seen when nothing would fit: such a request is not sent again, and the tip promises no resend)
+    local refusal = "max_tokens=65536 cannot be greater than max_model_len=4096. Please request fewer output tokens."
+    local out = ModelConstraints.decorateRequestError(refusal, "custom_home", "m", { features = {} })
+    TestRunner:assertContains(out, "context window is 4096 tokens, for the text it is sent and its answer together", "names the window")
+    TestRunner:assertContains(out, "use a smaller scope", "in a book: the scope")
+    TestRunner:assertContains(out, "or switch to a model with a larger context window.", "or another model")
+    TestRunner:assertEqual(out:find("per-minute", 1, true), nil, "nothing about a plan")
+    TestRunner:assertEqual(out:find("resends", 1, true), nil, "no resend promise")
+    out = ModelConstraints.decorateRequestError(refusal, "custom_home", "m", { features = { is_general_context = true } })
+    TestRunner:assertContains(out, "attach less (the Attach button), or switch to a model with a larger context window.", "in a general chat")
 end)
 
 TestRunner:test("context overflow where the prompt itself is too big keeps the scope advice", function()
@@ -688,6 +701,21 @@ TestRunner:test("the shapes providers use, on the marker writer and both consume
     TestRunner:assertEqual(sentence('{"Message":"Invalid API Key format: Must start with pre-defined prefix"}'),
         "Invalid API Key format: Must start with pre-defined prefix", "Amazon Bedrock's")
     TestRunner:assertNil(BaseHandler.errorSentence({ choices = {} }), "no error")
+    -- a refused setting that only a field beside the sentence names is said with it, on
+    -- every transport; a field the app has no answer for is not, nor one already named
+    local apart = '{"error":{"message":"Invalid value: \'none\'.","param":"reasoning_effort","code":"invalid_value"}}'
+    TestRunner:assertEqual(sentence(apart), "reasoning_effort: Invalid value: 'none'.", "OpenAI's param")
+    TestRunner:assertEqual(StreamHandler.extractApiError(apart), "reasoning_effort: Invalid value: 'none'. (invalid_value)", "stream: param")
+    TestRunner:assertEqual(BaseHandler.formatNon200(400, apart), "HTTP 400: reasoning_effort: Invalid value: 'none'. (invalid_value)",
+        "marker: param")
+    TestRunner:assertEqual(sentence('{"detail":[{"loc":["body","temperature"],"msg":"Extra inputs are not permitted"}]}'),
+        "temperature: Extra inputs are not permitted", "FastAPI's loc")
+    TestRunner:assertEqual(sentence('{"detail":[{"loc":["body","max_tokens"],"msg":"Input should be less than or equal to 8192"}]}'),
+        "max_tokens: Input should be less than or equal to 8192", "FastAPI's loc, a length")
+    TestRunner:assertEqual(sentence('{"error":{"message":"Invalid value.","param":"messages[0].content"}}'), "Invalid value.", "another field")
+    TestRunner:assertEqual(sentence('{"error":{"message":"Invalid value.","param":null}}'), "Invalid value.", "no field")
+    TestRunner:assertEqual(sentence('{"error":{"message":"\'temperature\' does not support 0.2.","param":"temperature"}}'),
+        "'temperature' does not support 0.2.", "already named")
     TestRunner:assertEqual(StreamHandler.extractApiError('{"error":"model not found"}'), "model not found", "stream: Ollama")
     TestRunner:assertEqual(StreamHandler.extractApiError('{"detail":"Not authenticated"}'), "Not authenticated", "stream: FastAPI")
     TestRunner:assertEqual(BaseHandler.formatNon200(404, '{"error":"model not found"}'), "HTTP 404: model not found", "marker: Ollama")

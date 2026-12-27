@@ -1325,6 +1325,10 @@ local RESPONSE_TRANSFORMERS = {
             -- Requesty normalizes reasoning to message.reasoning (like OpenRouter);
             -- fall back to reasoning_content used by some backends.
             local reasoning = str(message.reasoning) or str(message.reasoning_content)
+            local calls = extractOpenAIToolCalls(message)
+            if calls then
+                return true, { _tool_calls = true, calls = calls, raw_assistant_turn = message }, reasoning
+            end
             return true, finishChat(str(content), response.choices[1]), reasoning
         end
         return false, "Unexpected response format"
@@ -1506,19 +1510,6 @@ local RESPONSE_TRANSFORMERS = {
         return false, "Unexpected response format"
     end,
 
-    sambanova = function(response)
-        if response.error then
-            return false, response.error.message or response.error.type or "Unknown error"
-        end
-        if response.choices and response.choices[1] and response.choices[1].message then
-            local content = str(response.choices[1].message.content)
-            -- Extract <think> tags from R1 models
-            local clean_content, reasoning = extractThinkTags(content)
-            return true, finishChat(clean_content, response.choices[1]), reasoning
-        end
-        return false, "Unexpected response format"
-    end,
-
     cohere = function(response)
         -- Cohere v2 API response format
         if response.error then
@@ -1572,6 +1563,10 @@ local RESPONSE_TRANSFORMERS = {
             local message = response.choices[1].message
             -- Passive extraction: Doubao thinking models return reasoning_content
             local reasoning = str(message.reasoning_content)
+            local calls = extractOpenAIToolCalls(message)
+            if calls then
+                return true, { _tool_calls = true, calls = calls, raw_assistant_turn = message }, reasoning
+            end
             return true, finishChat(str(message.content), response.choices[1]), reasoning
         end
         return false, "Unexpected response format"

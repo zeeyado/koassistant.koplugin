@@ -95,15 +95,14 @@ for _idx, c in ipairs(unknown) do
         c[1] .. "/" .. c[2] .. " (unknown ceiling) keeps the fallback")
 end
 
--- Community providers with NO ceiling data keep their conservative fallback.
--- Their live catalogs justify it and disprove a flat raise: vercel's gateway
--- floor is 4000, featherless has a 2048 context floor, hyperbolic published
--- nothing at all (checked 2026-08-09; its new API's page states 64,000 and up
--- per model since, unconfirmed here: no key, B885); trustedrouter's floor is
--- 1024 (checked 2026-12-27).
-for _idx, prov in ipairs({ "hyperbolic", "featherless", "vercel", "chutes", "bedrock", "trustedrouter" }) do
-    TestRunner.assert(ModelConstraints.resolveMaxTokens(prov, "some-model", 4096) == 4096,
-        prov .. " has no ceiling data -> keeps its conservative 4096 fallback")
+-- One fallback for every provider, the docs-based ones too: with the 4096 seven of them
+-- had, a model that thinks first could spend the whole answer on thinking. A model that
+-- takes less says so and is asked once more (tests/unit/test_dispatch_sizing.lua).
+for prov, default in pairs(require("koassistant.api.defaults").ProviderDefaults) do
+    local fallback = (default.additional_parameters or {}).max_tokens
+    if prov ~= "gemini" and prov ~= "ollama" then  -- (their handlers hold it, or need none)
+        TestRunner.assert(fallback == 16384, prov .. ": the fallback is " .. tostring(fallback))
+    end
 end
 
 -- Community hosts WITH catalog-verified ceilings do get the raise, including
@@ -118,14 +117,14 @@ TestRunner.assert(ModelConstraints.resolveMaxTokens("deepinfra", "anything", 163
 -- A per-model ceiling must WIN over the provider-wide raise, and must cap an
 -- explicit pin. novita's llama-3.3-70b-instruct is the sharp case: its output
 -- cap equals its entire 12288 context, so anything larger is an instant 400.
-TestRunner.assert(ModelConstraints.resolveMaxTokens("novita", "meta-llama/llama-3.3-70b-instruct", 4096) == 12288,
+TestRunner.assert(ModelConstraints.resolveMaxTokens("novita", "meta-llama/llama-3.3-70b-instruct", FALLBACK) == 12288,
     "novita llama-3.3 resolves to its real 12288 cap")
 TestRunner.assert(ModelConstraints.clampMaxTokens("novita", "meta-llama/llama-3.3-70b-instruct", 65536) == 12288,
     "X-Ray's 65536 pin clamps to novita llama-3.3's 12288 cap instead of 400ing")
-TestRunner.assert(ModelConstraints.resolveMaxTokens("novita", "deepseek/deepseek-v4-pro", 4096) == TARGET,
+TestRunner.assert(ModelConstraints.resolveMaxTokens("novita", "deepseek/deepseek-v4-pro", FALLBACK) == TARGET,
     "novita deepseek-v4 prefix entry (393216) reaches the target")
-TestRunner.assert(ModelConstraints.resolveMaxTokens("novita", "gryphe/mythomax-l2-13b", 4096) == 4096,
-    "an unlisted novita model keeps the conservative fallback (its real cap is 3200)")
+TestRunner.assert(ModelConstraints.resolveMaxTokens("novita", "gryphe/mythomax-l2-13b", FALLBACK) == FALLBACK,
+    "an unlisted novita model gets the fallback")
 
 -- clampMaxTokens still protects explicit pins with the same table
 TestRunner.assert(ModelConstraints.clampMaxTokens("openrouter", "qwen/qwen3-235b-a22b", 65536) == 8192,
@@ -269,6 +268,15 @@ do
     TestRunner.assert(r and r.kind == "context" and r.retry_at == 12288 - 8192 - 256,
         "vLLM context overflow computes room = limit - prompt - margin")
     TestRunner.assert(r and r.cap == nil, "context overflow carries NO cacheable cap")
+
+    -- Z.AI: a range in brackets behind words in Chinese; Together: "(35 input + ...)"
+    -- (both 2026-12-27, tests/lib/blind_probe.lua)
+    r = P("The max_tokens parameter is illegal.：限制数值范围[1,131072]")
+    TestRunner.assert(r and r.kind == "output_cap" and r.cap == 131072, "Z.AI's range")
+    r = P("This model's maximum context length is 1048576 tokens, but the request requires 1048611 tokens (35 input + "
+        .. "1048576 for the completion). Reduce the input length or max_tokens.")
+    TestRunner.assert(r and r.kind == "context" and r.limit == 1048576 and r.prompt == 35
+        and r.retry_at == 1048576 - 35 - 256, "Together's window and the question's own size")
 
     -- Context overflow with no room left: no retry (it cannot help)
     TestRunner.assert(P("This model's maximum context length is 8192 tokens. However, you requested 40000 tokens (7900 in the messages, 32100 in the completion).") == nil,

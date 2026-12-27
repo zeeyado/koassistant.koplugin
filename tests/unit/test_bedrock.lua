@@ -45,7 +45,7 @@ TestRunner:test("a plain request: the Converse shape on the default region", fun
     assert(built.body.system[1].text == "Be brief.")
     assert(built.body.messages[1].role == "user")
     assert(built.body.messages[1].content[1].text == "Hello")
-    assert(built.body.inferenceConfig.maxTokens == 4096, "the community fallback")
+    assert(built.body.inferenceConfig.maxTokens == 16384, "the fallback")
     assert(built.body.inferenceConfig.temperature == 0.7)
 end)
 

@@ -43,7 +43,10 @@ ModelOverrides._setDerivedForTests(false)  -- no learned capabilities from disk
 
 -- ------------------------------------------------------------------ the fetch
 -- Every request is held: { url, opts, done, cancelled }. answer(i, ...) hands
--- request i its answer, as the fetch does on the UI loop.
+-- request i its answer, as the fetch does on the UI loop: an answer with a reader
+-- of its own (opts.read_body) is read in the child, and what the reader made of it
+-- comes over the pipe (as JSON) in the body's place. unread(i, ...) = the child
+-- could not read it: the body comes as it is.
 local sent = {}
 local saved_async, saved_sync, saved_key = BaseHandler.fetchAsync, BaseHandler.fetchInSubprocess, BaseHandler.getApiKey
 BaseHandler.fetchAsync = function(url, opts, on_done)
@@ -53,18 +56,32 @@ BaseHandler.fetchAsync = function(url, opts, on_done)
 end
 BaseHandler.fetchInSubprocess = function() error("a request was sent while the loop waits") end
 BaseHandler.getApiKey = function() return "unit-test-key" end  -- never the keys file
-local function answer(i, code, body, kept)
+local function unread(i, code, body, kept)
     local req = assert(sent[i], "no request " .. tostring(i))
     assert(not req.cancelled, "request " .. i .. " was stopped: the fetch never answers it")
     req.done(code, body, kept)
 end
-local function probeOf(req)
+local function answer(i, code, body, kept)
+    local req = assert(sent[i], "no request " .. tostring(i))
+    local read = req.opts.read_body and code == 200 and req.opts.read_body(body)
+    if type(read) ~= "table" then return unread(i, code, body, kept) end
+    assert(not req.cancelled, "request " .. i .. " was stopped: the fetch never answers it")
+    req.done(code, "", kept, (json.decode(json.encode(read))))
+end
+-- What a request of Test provider asks
+local function askedBy(req)
     local body = json.decode(req.opts.body)
+    local last = body.messages[#body.messages]
     if body.stream then return "stream" end
-    if body.tool_choice == "required" then return "forced_tools" end
-    if body.tools then return "tools" end
-    if body.reasoning_effort or body.reasoning then return "effort" end
-    return "plain"
+    if last.role == "tool" then return "found" end
+    if body.tool_choice == "required" then return "made" end
+    if body.tools then return "free" end
+    if body.max_tokens > 1000000 then return "long" end
+    if type(last.content) == "table" then return "picture" end
+    if body.reasoning_effort == "no-such-level" then return "levels" end
+    if body.reasoning_effort == "none" then return "off" end
+    if body.reasoning_effort then return "level" end
+    return last.content:find("300 pages", 1, true) and "easy" or last.content:find("1/2026", 1, true) and "hard" or "ok"
 end
 
 -- ------------------------------------------------------------------ the plugin
@@ -90,24 +107,27 @@ local function cut(name)
     return main_src:sub(s + 1, e + 4)
 end
 local chunk = table.concat({
-    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr = ...",
+    "local UIManager, InfoMessage, Notification, T, _, logger, configuration, NetworkMgr, Screen = ...",
     "local AskGPT = {}",
-    cut("modelListRequest"), cut("parseModelList"), cut("fetchProviderModels"),
-    cut("fetchModelListAsync"), cut("startFetchModels"), cut("testProvider"),
+    cut("modelListRequest"), cut("readModelList"), cut("parseModelList"), cut("fetchProviderModels"),
+    cut("fetchModelListAsync"), cut("startFetchModels"), cut("pickableModels"), cut("testProvider"),
+    cut("providerSupportsTest"),
     cut("keepStatedFacts"), cut("readStatedFacts"), cut("refreshStatedFacts"),
-    cut("showFetchedModelsPicker"), cut("showRefusedSettings"),
+    cut("showFetchedModelsPicker"), cut("showRefusedSettings"), cut("showProviderTestReport"),
+    cut("reasoningModels"), cut("reasoningCapableProviders"),
     "return AskGPT",
 }, "\n")
 local wifi_on = true
 local configuration = {}  -- configuration.lua, as main.lua holds it
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, Notification, T, _, logger, configuration,
-    { isWifiOn = function() return wifi_on end })
+    { isWifiOn = function() return wifi_on end },
+    { getWidth = function() return 1072 end, getHeight = function() return 1448 end })
 
 local STUB = { id = "custom_stub", name = "Stub", base_url = "http://127.0.0.1:1/v1/chat/completions",
     default_model = "stub-model", api_key_required = false }
 local reports, pickers
--- `at` = { id, base_url, model }: the plugin as a built-in provider at that address
--- (the stub server of the reader's own by default)
+-- `at` = { id, base_url, model, custom_models }: the plugin as a built-in provider at
+-- that address (the stub server of the reader's own by default)
 local function plugin(at)
     reports, pickers = {}, {}
     return setmetatable({
@@ -121,10 +141,10 @@ local function plugin(at)
         end,
         providerSupportsTest = function() return true end,
         getCustomProviders = function() return { STUB } end,
-        getCustomProvider = function() return STUB end,
-        getCustomModels = function() return {} end,
-        showProviderTestReport = function(_self, provider, model, results, caps)
-            reports[#reports + 1] = { provider = provider, model = model, results = results, caps = caps }
+        getCustomProvider = function() return not at and STUB or nil end,
+        getCustomModels = function() return at and at.custom_models or {} end,
+        showProviderTestReport = function(_self, provider, model, results, closing)
+            reports[#reports + 1] = { provider = provider, model = model, results = results, closing = closing }
         end,
         showFetchedModelsPicker = function(_self, provider_id, ids, _filter, _on_change, facts)
             pickers[#pickers + 1] = { provider = provider_id, ids = ids, facts = facts }
@@ -261,142 +281,6 @@ TestRunner:test("with an address of the reader's own in configuration.lua neithe
     if not ok then error(err, 0) end
 end)
 
--- ------------------------------------------------------------------ Test provider
-TestRunner:test("Test provider: five steps, one at a time, each behind its own message", function()
-    reset()
-    RateLimits.forget("custom_stub", "stub-model")
-    local p = plugin()
-    p:testProvider("custom_stub")
-    local order = {}
-    for step = 1, 5 do
-        TestRunner:assertEqual(#sent, step, "step " .. step .. ": its request is out, the next one is not")
-        TestRunner:assertTrue(topText():find("^Testing " .. step .. "/5: ") ~= nil, "its message is up: " .. topText())
-        TestRunner:assertEqual(#ui.stack, 1, "alone on screen")
-        TestRunner:assertEqual(sent[step].opts.method, "POST")
-        TestRunner:assertEqual(sent[step].opts.keep_headers, RateLimits.safeFields,
-            "the answer's rate limit headers are asked back from the fetch")
-        order[step] = probeOf(sent[step])
-        local body = order[step] == "stream" and 'data: {"choices":[{"delta":{"content":"pong"}}]}\n\ndata: [DONE]\n\n'
-            or '{"choices":[{"message":{"role":"assistant","content":"pong"},"finish_reason":"stop"}]}'
-        answer(step, 200, body, step == 1 and { limit_tokens = "8000" } or nil)
-    end
-    TestRunner:assertEqual(table.concat(order, " "), "plain stream tools forced_tools effort", "the steps in order")
-    TestRunner:assertEqual(#ui.stack, 0, "the last message is closed")
-    TestRunner:assertEqual(#reports, 1, "one report")
-    local r = reports[1]
-    TestRunner:assertEqual(r.model, "stub-model")
-    TestRunner:assertEqual(#r.results, 5)
-    for i, result in ipairs(r.results) do
-        TestRunner:assertEqual(result.ok, true, "step " .. i .. " passes: " .. tostring(result.detail))
-    end
-    TestRunner:assertTrue(r.results[1].detail:find('answered "pong"', 1, true) ~= nil, r.results[1].detail)
-    TestRunner:assertTrue(r.caps.tools == true and r.caps.reasoning == true, "what it found, for Record")
-    local known = RateLimits.known("custom_stub", "stub-model")
-    TestRunner:assertEqual(known and known.limit_tokens, 8000, "the plan's allowance, from the headers the fetch kept")
-    RateLimits.forget("custom_stub", "stub-model")
-end)
-
-TestRunner:test("Test provider: a refused key ends it at the first step", function()
-    reset()
-    local p = plugin()
-    p:testProvider("custom_stub")
-    answer(1, 401, '{"error":{"message":"bad key"}}')
-    TestRunner:assertEqual(#sent, 1, "no later step is sent")
-    TestRunner:assertEqual(#reports, 1)
-    TestRunner:assertEqual(reports[1].results[1].ok, false)
-    TestRunner:assertTrue(reports[1].results[1].detail:find("auth failed (HTTP 401)", 1, true) ~= nil, reports[1].results[1].detail)
-    TestRunner:assertEqual(#ui.stack, 0)
-end)
-
-TestRunner:test("Test provider: tools refused, so the forced step is not sent", function()
-    reset()
-    local p = plugin()
-    p:testProvider("custom_stub")
-    answer(1, 200, '{"choices":[{"message":{"role":"assistant","content":"pong"}}]}')
-    answer(2, 200, "data: {}\n\n")
-    answer(3, 400, '{"error":{"message":"tools are not supported"}}')
-    TestRunner:assertEqual(#sent, 4, "the fourth request is the effort step's")
-    TestRunner:assertEqual(probeOf(sent[4]), "effort")
-    TestRunner:assertTrue(topText():find("^Testing 5/5: ") ~= nil, topText())
-    answer(4, 400, '{"error":{"message":"unknown parameter"}}')
-    local results = reports[1].results
-    TestRunner:assertEqual(#results, 5, "the skipped step is still a line of the report")
-    TestRunner:assertEqual(results[3].ok, false)
-    TestRunner:assertTrue(results[3].detail:find("tools are not supported", 1, true) ~= nil, results[3].detail)
-    TestRunner:assertEqual(results[4].ok, nil, "skipped")
-    TestRunner:assertTrue(results[4].detail:find("skipped", 1, true) ~= nil, tostring(results[4].detail))
-    TestRunner:assertEqual(results[5].ok, false)
-    TestRunner:assertTrue(reports[1].caps.tools == nil and reports[1].caps.reasoning == nil, "nothing to record")
-end)
-
-TestRunner:test("Test provider: a forced call refused takes the tools finding back", function()
-    reset()
-    local p = plugin()
-    p:testProvider("custom_stub")
-    answer(1, 200, '{"choices":[{"message":{"role":"assistant","content":"pong"}}]}')
-    answer(2, 200, "data: {}\n\n")
-    answer(3, 200, "{}")
-    answer(4, 400, '{"error":{"message":"tool_choice required is not supported"}}')
-    answer(5, 200, "{}")
-    TestRunner:assertEqual(reports[1].results[4].ok, false)
-    TestRunner:assertEqual(reports[1].caps.tools, nil, "Record must not grant tools")
-    TestRunner:assertEqual(reports[1].caps.reasoning, true)
-end)
-
-TestRunner:test("Test provider: a tap on a step's message stops the test", function()
-    reset()
-    local p = plugin()
-    p:testProvider("custom_stub")
-    answer(1, 200, '{"choices":[{"message":{"role":"assistant","content":"pong"}}]}')
-    TestRunner:assertTrue(topText():find("^Testing 2/5: ") ~= nil, topText())
-    tapMessage(ui:top())
-    TestRunner:assertTrue(sent[2].cancelled, "the running request is stopped")
-    TestRunner:assertEqual(#sent, 2, "no further step")
-    TestRunner:assertEqual(#reports, 0, "and no report")
-    TestRunner:assertEqual(#ui.stack, 0)
-end)
-
-TestRunner:test("Test provider: a step that cannot be built is a line of the report, never a silent stop", function()
-    reset()
-    local p = plugin()
-    local ProviderProbe = require("koassistant.api.provider_probe")
-    local real = ProviderProbe.request
-    local calls = 0
-    ProviderProbe.request = function(...)
-        calls = calls + 1
-        if calls == 2 then error("no such step") end
-        return real(...)
-    end
-    local ok, err = pcall(function()
-        p:testProvider("custom_stub")
-        answer(1, 200, '{"choices":[{"message":{"role":"assistant","content":"pong"}}]}')
-    end)
-    ProviderProbe.request = real
-    TestRunner:assertTrue(ok, "the test goes on: " .. tostring(err))
-    TestRunner:assertEqual(#sent, 2, "the second step sent nothing; the third is out")
-    TestRunner:assertEqual(probeOf(sent[2]), "tools")
-    TestRunner:assertTrue(topText():find("^Testing 3/5: ") ~= nil, topText())
-    answer(2, 200, "{}")
-    answer(3, 200, "{}")
-    answer(4, 200, "{}")
-    local second = reports[1].results[2]
-    TestRunner:assertEqual(second.ok, false)
-    TestRunner:assertTrue(second.detail:find("test error", 1, true) ~= nil and second.detail:find("no such step", 1, true) ~= nil,
-        second.detail)
-end)
-
--- ------------------------------------------------------------------ what a list states (B953)
--- The answers are the providers' own, cut from their lists (tests/fixtures/model_lists/)
-local function fixtureText(name)
-    local f = assert(io.open(PLUGIN_DIR .. "/tests/fixtures/model_lists/" .. name, "rb"))
-    local text = f:read("*a")
-    f:close()
-    return text
-end
-local OPENROUTER = { id = "openrouter", base_url = "http://127.0.0.1:1/openrouter/v1/chat/completions" }
-local ANTHROPIC = { id = "anthropic", base_url = "http://127.0.0.1:1/anthropic/v1/messages" }
-local OPENCODE = { id = "opencode", base_url = "http://127.0.0.1:1/opencode/v1/chat/completions" }
-
 -- Runs `fn` with the record's file in a folder of this run's own
 local function withStore(fn)
     local saved = package.loaded["datastorage"]
@@ -411,6 +295,238 @@ local function withStore(fn)
     ModelOverrides._setDerivedForTests(false)
     if not ok then error(err, 0) end
 end
+
+-- ------------------------------------------------------------------ Test provider
+-- What is asked and what the answers mean is test_provider_probe's; here, that the
+-- requests go out one at a time behind one message for each thing that is tried, and
+-- what becomes of what was found.
+local function said(words, usage)
+    return json.encode({ choices = { { message = { role = "assistant", content = words }, finish_reason = "stop" } }, usage = usage })
+end
+local CALL = '{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function",'
+    .. '"function":{"name":"ping","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}'
+-- A model that reasons unless it is told "none", with two levels, reads pictures,
+-- calls tools and writes 4,096 tokens at most
+local MODEL = {
+    easy = { 200, said("145", { completion_tokens = 150, completion_tokens_details = { reasoning_tokens = 140 } }) },
+    hard = { 200, said("5", { completion_tokens = 300, completion_tokens_details = { reasoning_tokens = 290 } }) },
+    stream = { 200, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n' },
+    free = { 200, CALL }, made = { 200, CALL }, found = { 200, said("It answered with Solvane.") },
+    levels = { 400, '{"error":{"message":"Invalid value: \'no-such-level\'. Supported values are: \'none\', \'low\', and \'high\'."}}' },
+    level = { 200, said("ok") }, off = { 200, said("145", { completion_tokens = 3 }) },
+    long = { 400, '{"error":{"message":"max_tokens: 10000000 > 4096, which is the maximum allowed number of output tokens"}}' },
+    picture = { 200, said("MARET 4739") },
+}
+-- Answers request i as that model would; returns what it asked
+local function serve(i, kept)
+    local what = askedBy(assert(sent[i], "no request " .. i))
+    answer(i, MODEL[what][1], MODEL[what][2], kept)
+    return what
+end
+local function lineOf(report, label)
+    for _idx, line in ipairs(report.results) do
+        if line.label == label then return line end
+    end
+    error("no line " .. label)
+end
+
+TestRunner:test("Test provider: one request at a time, one message for each thing that is tried", function()
+    reset()
+    RateLimits.forget("custom_stub", "stub-model")
+    withStore(function()
+        local p = plugin()
+        p:testProvider("custom_stub")
+        local order, messages, i = {}, {}, 0
+        while #reports == 0 do
+            i = i + 1
+            TestRunner:assertEqual(#sent, i, "request " .. i .. " is out, the next one is not")
+            TestRunner:assertEqual(#ui.stack, 1, "one message, alone on screen")
+            TestRunner:assertEqual(sent[i].opts.method, "POST")
+            TestRunner:assertEqual(sent[i].opts.keep_headers, RateLimits.safeFields,
+                "the answer's rate limit headers are asked back from the fetch")
+            if messages[#messages] ~= topText() then messages[#messages + 1] = topText() end
+            order[i] = serve(i, i == 1 and { limit_tokens = "8000" } or nil)
+        end
+        TestRunner:assertEqual(table.concat(order, " "),
+            "easy stream levels level level off off free made found long picture", "what was asked, in order")
+        TestRunner:assertEqual(#messages, 6, "a message for each thing, not for each request")
+        local shown = 0
+        for _idx, w in ipairs(ui.shown) do
+            if tostring(w.text):find("^Testing ") then shown = shown + 1 end
+        end
+        TestRunner:assertEqual(shown, 6, "which stays up between them (no flash)")
+        TestRunner:assertTrue(messages[1]:find("^Testing 1/6: Answers") ~= nil, messages[1])
+        TestRunner:assertTrue(messages[6]:find("^Testing 6/6: Pictures") ~= nil, messages[6])
+        TestRunner:assertEqual(#ui.stack, 0, "the last message is closed")
+        local r = reports[1]
+        TestRunner:assertEqual(r.model, "stub-model")
+        for _idx, line in ipairs(r.results) do
+            TestRunner:assertEqual(line.ok, true, line.label .. ": " .. tostring(line.detail))
+        end
+        TestRunner:assertEqual(lineOf(r, "Answers").detail, '"145"')
+        local known = RateLimits.known("custom_stub", "stub-model")
+        TestRunner:assertEqual(known and known.limit_tokens, 8000, "the plan's allowance, from the headers the fetch kept")
+        RateLimits.forget("custom_stub", "stub-model")
+        -- what it found is kept for this exact model, without a question
+        ModelOverrides._setDerivedForTests(nil)  -- (the next read loads the file)
+        local tested = ModelOverrides.tested("custom_stub", "stub-model")
+        TestRunner:assertTrue(tested ~= nil, "kept, in the file too")
+        TestRunner:assertEqual(tested.max_output, 4096)
+        TestRunner:assertEqual(tested.wire, "effort")
+        TestRunner:assertEqual(table.concat(tested.efforts, ","), "low,high")
+        TestRunner:assertTrue(r.closing:find("keeps this", 1, true) ~= nil, tostring(r.closing))
+    end)
+end)
+
+TestRunner:test("Test provider: the report in the reader's words", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p.showProviderTestReport = AskGPT.showProviderTestReport
+        p:testProvider("custom_stub")
+        for i = 1, 12 do serve(i) end
+        TestRunner:assertEqual(topText(), table.concat({
+            "Test results: Stub",
+            "Model tested: stub-model",
+            "",
+            '✓ Answers: "145"',
+            "✓ Streaming",
+            "✓ Reasoning: can be turned off (low, high)",
+            "✓ Text Search",
+            "✓ Longest answer: 4,096 tokens",
+            "✓ Pictures",
+            "",
+            "KOAssistant keeps this for this model and asks it accordingly from now on.",
+        }, "\n"))
+        TestRunner:assertEqual(ui:top().timeout, nil, "it stays until it is tapped")
+        tapMessage(ui:top())
+        TestRunner:assertEqual(#ui.stack, 0, "and there is nothing to decide")
+    end)
+end)
+
+TestRunner:test("Test provider: a refused key ends it at the first step, and nothing is kept", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p:testProvider("custom_stub")
+        answer(1, 401, '{"error":{"message":"bad key"}}')
+        TestRunner:assertEqual(#sent, 1, "nothing more is sent")
+        TestRunner:assertEqual(#reports, 1)
+        TestRunner:assertEqual(reports[1].results[1].ok, false)
+        TestRunner:assertTrue(reports[1].results[1].detail:find("auth failed (HTTP 401)", 1, true) ~= nil, reports[1].results[1].detail)
+        TestRunner:assertEqual(reports[1].closing, nil, "nothing follows from it")
+        TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
+        TestRunner:assertEqual(#ui.stack, 0)
+    end)
+end)
+
+TestRunner:test("Test provider: a tap on the message stops the test, and nothing is kept", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p:testProvider("custom_stub")
+        serve(1)
+        serve(2)
+        TestRunner:assertTrue(topText():find("^Testing 3/6: ") ~= nil, topText())
+        serve(3)  -- (the second request behind this message)
+        tapMessage(ui:top())
+        TestRunner:assertTrue(sent[4].cancelled, "the running request is stopped")
+        TestRunner:assertEqual(#sent, 4, "nothing more is sent")
+        TestRunner:assertEqual(#reports, 0, "and there is no report")
+        TestRunner:assertEqual(ModelOverrides.tested("custom_stub", "stub-model"), nil)
+        TestRunner:assertEqual(#ui.stack, 0)
+    end)
+end)
+
+TestRunner:test("Test provider: the pause of a busy server is waited for behind the message, and a tap ends it", function()
+    reset()
+    local waiting, stopped = {}, {}
+    local real_in, real_un = UIManager.scheduleIn, UIManager.unschedule
+    UIManager.scheduleIn = function(_um, seconds, fn) waiting[#waiting + 1] = { seconds = seconds, fn = fn } end
+    UIManager.unschedule = function(_um, fn) stopped[#stopped + 1] = fn end
+    local ok, err = pcall(withStore, function()
+        local p = plugin()
+        p:testProvider("custom_stub")
+        waiting = {}
+        answer(1, 429, '{"error":{"message":"Rate limit reached. Please try again in 6s"}}')
+        TestRunner:assertEqual(#sent, 1, "not sent again yet")
+        TestRunner:assertEqual(waiting[1] and waiting[1].seconds, 6, "in the time the server named")
+        TestRunner:assertTrue(topText():find("^Testing 1/6: ") ~= nil, "the message is still up: " .. topText())
+        waiting[1].fn()
+        TestRunner:assertEqual(#sent, 2, "then the same question once more")
+        TestRunner:assertEqual(askedBy(sent[2]), "easy")
+        serve(2)
+        waiting = {}
+        answer(3, 429, '{"error":{"message":"Rate limit reached. Please try again in 6s"}}')
+        tapMessage(ui:top())
+        TestRunner:assertEqual(stopped[#stopped], waiting[1].fn, "a tap during the pause takes the request off")
+        TestRunner:assertEqual(#sent, 3)
+        TestRunner:assertEqual(#reports, 0)
+    end)
+    UIManager.scheduleIn, UIManager.unschedule = real_in, real_un
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Test provider: a request that cannot be sent is a line of the report, never a silent stop", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p:testProvider("custom_stub")
+        local real = BaseHandler.fetchAsync
+        BaseHandler.fetchAsync = function()
+            BaseHandler.fetchAsync = real
+            error("no such socket")
+        end
+        serve(1)
+        TestRunner:assertEqual(#sent, 2, "the second sent nothing; the third is out")
+        TestRunner:assertEqual(askedBy(sent[2]), "levels")
+        TestRunner:assertTrue(topText():find("^Testing 3/6: ") ~= nil, topText())
+        while #reports == 0 do serve(#sent) end
+        local second = lineOf(reports[1], "Streaming")
+        TestRunner:assertEqual(second.ok, false)
+        TestRunner:assertTrue(second.detail:find("test error", 1, true) ~= nil and second.detail:find("no such socket", 1, true) ~= nil,
+            second.detail)
+    end)
+end)
+
+TestRunner:test("Test provider: the reader's own servers have it and every provider marked *", function()
+    local ConfigHelper = require("koassistant.core.config_helper")
+    local function has(id, url)
+        return AskGPT.providerSupportsTest({ getProviderDescriptor = function()
+            return { id = id, base_url = url or ConfigHelper.chatUrl(id, {}) }
+        end }, id)
+    end
+    TestRunner:assertEqual(has("custom_lab", "http://127.0.0.1:1/api"), true, "whatever its address")
+    for provider in pairs(require("koassistant.request.model_lists")._community) do
+        TestRunner:assertEqual(has(provider), true, provider)
+    end
+    TestRunner:assertEqual(has("deepseek"), true, "OpenAI's chat format")
+    TestRunner:assertEqual(has("anthropic"), false, "a format of its own, tried by us")
+end)
+
+TestRunner:test("Test provider: a model the plugin has tried keeps the plugin's settings", function()
+    reset()
+    withStore(function()
+        local p = plugin(QWEN)
+        p:testProvider("qwen")
+        while #reports == 0 do serve(#sent) end
+        TestRunner:assertEqual(#reports[1].results, 3, "answers, streaming, Text Search")
+        TestRunner:assertTrue(reports[1].closing:find("stay as they are", 1, true) ~= nil, tostring(reports[1].closing))
+        TestRunner:assertEqual(ModelOverrides.tested("qwen", "qwen4-max"), nil, "nothing is kept")
+    end)
+end)
+
+-- ------------------------------------------------------------------ what a list states (B953)
+-- The answers are the providers' own, cut from their lists (tests/fixtures/model_lists/)
+local function fixtureText(name)
+    local f = assert(io.open(PLUGIN_DIR .. "/tests/fixtures/model_lists/" .. name, "rb"))
+    local text = f:read("*a")
+    f:close()
+    return text
+end
+local OPENROUTER = { id = "openrouter", base_url = "http://127.0.0.1:1/openrouter/v1/chat/completions" }
+local ANTHROPIC = { id = "anthropic", base_url = "http://127.0.0.1:1/anthropic/v1/messages" }
+local OPENCODE = { id = "opencode", base_url = "http://127.0.0.1:1/opencode/v1/chat/completions" }
 
 local function notices()
     local out = {}
@@ -471,16 +587,92 @@ TestRunner:test("Fetch models: Add all keeps what the list states of the models 
     end)
 end)
 
+TestRunner:test("a server the reader added: its list is read too, and kept at once for the models they have", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p.getCustomModels = function() return { "beta" } end
+        p:startFetchModels("custom_stub")
+        answer(1, 200, '{"data":[{"id":"alpha","supports_tools":true},{"id":"beta","context_length":9000},'
+            .. '{"id":"stub-model","context_length":8000,"supports_tools":false}]}')
+        TestRunner:assertEqual(pickers[1].facts.alpha.tools, true, "the picker has what the list states")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "stub-model").context, 8000,
+            "the provider's default model")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "beta").context, 9000, "a model they had added")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha"), nil, "the others when they are added")
+        TestRunner:assertTrue(p:keepStatedFacts("custom_stub", pickers[1].facts, { "alpha" }), "as the picker does")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha").tools, true)
+        TestRunner:assertEqual(#notices(), 0, "nothing is said of it")
+    end)
+end)
+
+TestRunner:test("a provider known from its documentation: its own models are kept from its list at once", function()
+    reset()
+    withStore(function()
+        local ModelLists = require("koassistant.request.model_lists")
+        local p = plugin({ id = "novita", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
+        p:startFetchModels("novita")
+        answer(1, 200, fixtureText("novita.json"))
+        local kept = 0
+        for _idx, id in ipairs(ModelLists.novita) do
+            if ModelOverrides.stated("novita", id) then kept = kept + 1 end
+        end
+        TestRunner:assertTrue(kept > 0, "the models of ours that the list names")
+        TestRunner:assertTrue(ModelOverrides.stated("novita", "deepseek/deepseek-v4-pro").tools, "with what it says")
+    end)
+end)
+
 TestRunner:test("a list with no reader hands the picker nothing, and a tap keeps nothing", function()
+    reset()
+    withStore(function()
+        local p = plugin({ id = "openai", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
+        p:startFetchModels("openai")
+        answer(1, 200, '{"data":[{"id":"alpha","context_length":5,"supports_tools":true}]}')
+        TestRunner:assertEqual(pickers[1].facts, nil, "a provider whose models were tried")
+        TestRunner:assertFalse(p:keepStatedFacts("openai", nil, { "alpha" }), "nothing to keep")
+        TestRunner:assertEqual(ModelOverrides.stated("openai", "alpha"), nil)
+    end)
+end)
+
+TestRunner:test("a list too large to be read in the child is read here", function()
     reset()
     withStore(function()
         local p = plugin()
         p:startFetchModels("custom_stub")
-        answer(1, 200, '{"data":[{"id":"alpha","max_tokens":5,"capabilities":{"tools":{"supported":true}}}]}')
-        TestRunner:assertEqual(pickers[1].facts, nil, "a server of the reader's own: its list is not read for facts")
-        TestRunner:assertFalse(p:keepStatedFacts("custom_stub", nil, { "alpha" }), "nothing to keep")
-        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "alpha"), nil)
+        TestRunner:assertTrue(type(sent[1].opts.read_body) == "function", "the premise: the child is asked to read it")
+        unread(1, 200, '{"data":[{"id":"b","context_length":8000},{"id":"a"}]}')
+        TestRunner:assertEqual(table.concat(pickers[1].ids, ","), "a,b", "the same ids")
+        TestRunner:assertEqual(pickers[1].facts.b.context, 8000, "and what is stated")
+        reset()
+        p:startFetchModels("custom_stub")
+        unread(1, 200, "<html>")
+        TestRunner:assertTrue(topText():find("Could not parse the model list response", 1, true) ~= nil, topText())
+        reset()
+        p:startFetchModels("custom_stub")
+        answer(1, 200, '{"data":[]}')
+        TestRunner:assertTrue(topText():find("No models found in the response", 1, true) ~= nil, topText())
     end)
+end)
+
+TestRunner:test("three lists are asked for in their own way, at their own address alone", function()
+    local function urlOf(id, base, model)
+        reset()
+        plugin({ id = id, base_url = base }):fetchModelListAsync(id, function() end)
+        local req = sent[1]
+        return req.url, req.opts.headers and req.opts.headers["Authorization"]
+    end
+    local url, key = urlOf("cerebras", "https://api.cerebras.ai/v1/chat/completions")
+    TestRunner:assertEqual(url, "https://api.cerebras.ai/public/v1/models", "Cerebras: the list that says more")
+    TestRunner:assertEqual(key, nil, "which is public: no key goes there")
+    url, key = urlOf("cerebras", "http://127.0.0.1:1/v1/chat/completions")
+    TestRunner:assertEqual(url, "http://127.0.0.1:1/v1/models", "an address of the reader's own: its list")
+    TestRunner:assertEqual(key, "Bearer unit-test-key")
+    TestRunner:assertEqual(urlOf("nebius", "https://host/v1/chat/completions"), "https://host/v1/models?verbose=true",
+        "Nebius: with what it leaves out otherwise")
+    TestRunner:assertEqual(urlOf("featherless", "https://host/v1/chat/completions"),
+        "https://host/v1/models?per_page=1000", "Featherless: more than fifty")
+    TestRunner:assertEqual(urlOf("vercel", "https://host/v1/chat/completions"), "https://host/v1/models", "the others")
+    reset()
 end)
 
 TestRunner:test("a pick of a model the plugin does not list reads its one entry, once, and says so", function()
@@ -538,13 +730,113 @@ TestRunner:test("a pick: a provider with no address for one model is asked for i
     end)
 end)
 
-TestRunner:test("a pick asks nothing for a listed model, a provider without a reader, or no model", function()
+TestRunner:test("a pick on a server nobody has asked: the model's own address, then the list", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p:readStatedFacts("custom_stub", "stub-model")
+        TestRunner:assertEqual(sent[1].url, "http://127.0.0.1:1/v1/models/stub-model", "where OpenAI has it")
+        TestRunner:assertEqual(sent[1].opts.redirect, false, "which follows no redirect (it carries the key)")
+        answer(1, 404, '{"detail":"Not Found"}')
+        TestRunner:assertEqual(#sent, 2, "it is not there: the list")
+        TestRunner:assertEqual(sent[2].url, "http://127.0.0.1:1/v1/models")
+        TestRunner:assertEqual(sent[2].opts.redirect, false)
+        TestRunner:assertEqual(#ui.stack, 0, "nothing on screen meanwhile")
+        answer(2, 200, '{"data":[{"id":"other","context_length":1},{"id":"stub-model","context_length":32000,'
+            .. '"supports_tools":true}]}')
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "stub-model").context, 32000, "its exact row")
+        TestRunner:assertEqual(table.concat(notices(), "|"), "Model capabilities detected", "one short notice")
+        -- an address that answers with a bare entry (OpenAI's own shape): the list may say more
+        reset()
+        p:readStatedFacts("custom_stub", "lab/bare")
+        answer(1, 200, '{"id":"lab/bare","object":"model","created":1,"owned_by":"lab"}')
+        TestRunner:assertEqual(#sent, 2, "an entry that says nothing: the list")
+        answer(2, 200, '{"data":[{"id":"lab/bare","context_length":64000}]}')
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "lab/bare").context, 64000)
+        -- where the address is known to answer, it is the one request
+        reset()
+        plugin({ id = "vercel", base_url = "https://host/v1/chat/completions" })
+            :readStatedFacts("vercel", "moonshotai/kimi-k3")
+        TestRunner:assertEqual(sent[1].url, "https://host/v1/models/moonshotai/kimi-k3")
+        answer(1, 200, (json.encode(json.decode(fixtureText("vercel.json")).data[1])))
+        TestRunner:assertEqual(#sent, 1)
+        TestRunner:assertEqual(ModelOverrides.stated("vercel", "moonshotai/kimi-k3").can_disable, false)
+        -- and where there is none, the list
+        reset()
+        plugin({ id = "deepinfra", base_url = "https://host/v1/chat/completions" })
+            :readStatedFacts("deepinfra", "openai/gpt-oss-120b")
+        TestRunner:assertEqual(sent[1].url, "https://host/v1/models")
+        reset()
+    end)
+end)
+
+TestRunner:test("a server that says nothing of a model: kept as such, asked again at a pick and never by itself", function()
+    withStore(function()
+        local p = plugin()
+        local function asks(opts)
+            reset()
+            p:readStatedFacts("custom_stub", "m", opts)
+            return #sent
+        end
+        TestRunner:assertEqual(asks({ quiet = true }), 1, "nothing known: asked by itself")
+        answer(1, 404, "no such address")
+        answer(2, 200, '{"data":[{"id":"m","object":"model"}]}')
+        TestRunner:assertEqual(#ui.shown, 0, "without a word")
+        local kept = ModelOverrides.stated("custom_stub", "m")
+        TestRunner:assertTrue(kept ~= nil and kept.at ~= nil, "a record")
+        TestRunner:assertEqual(next(kept, next(kept)), nil, "that holds its date alone")
+        TestRunner:assertEqual(asks({ quiet = true }), 0, "never again by itself")
+        TestRunner:assertEqual(asks(), 1, "a pick asks: the server may say more by now")
+        answer(1, 200, '{"id":"m","max_model_len":4096}')
+        TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "m").context, 4096)
+        TestRunner:assertEqual(asks(), 0, "and then no more")
+        -- a server with no list at all (404 at both) is one that says nothing
+        reset()
+        p:readStatedFacts("custom_stub", "n", { quiet = true })
+        answer(1, 404, "")
+        answer(2, 404, "")
+        TestRunner:assertTrue(ModelOverrides.stated("custom_stub", "n") ~= nil, "kept as such")
+    end)
+end)
+
+TestRunner:test("a server that could not be asked is asked another time", function()
+    for _idx, case in ipairs({ { nil, "connection refused" }, { 500, "oops" }, { 401, '{"error":"key"}' },
+            { 429, "slow down" }, { 200, "<html>" } }) do
+        reset()
+        withStore(function()
+            local p = plugin()
+            p:readStatedFacts("custom_stub", "m", { quiet = true })
+            answer(1, 404, "")
+            answer(2, case[1], case[2])
+            TestRunner:assertEqual(ModelOverrides.stated("custom_stub", "m"), nil, tostring(case[1]) .. ": no record")
+            TestRunner:assertEqual(#ui.shown, 0, "nothing shown")
+        end)
+    end
+    -- no network at the first address: the second is not tried
+    reset()
+    withStore(function()
+        plugin():readStatedFacts("custom_stub", "m", { quiet = true })
+        answer(1, nil, "connection refused")
+        TestRunner:assertEqual(#sent, 1)
+    end)
+end)
+
+TestRunner:test("read by itself: what the list states is kept without a word", function()
+    reset()
+    withStore(function()
+        plugin(OPENROUTER):readStatedFacts("openrouter", "anthropic/claude-opus-5.7", { quiet = true })
+        answer(1, 200, fixtureText("openrouter_one.json"))
+        TestRunner:assertTrue(ModelOverrides.stated("openrouter", "anthropic/claude-opus-5.7") ~= nil, "kept")
+        TestRunner:assertEqual(#ui.shown, 0, "nobody picked it just now: no notice")
+    end)
+end)
+
+TestRunner:test("a pick asks nothing for a model we have tried, a provider without a reader, or no model", function()
     reset()
     withStore(function()
         local ModelLists = require("koassistant.request.model_lists")
         plugin(OPENROUTER):readStatedFacts("openrouter", ModelLists.openrouter[1])
         plugin(ANTHROPIC):readStatedFacts("anthropic", ModelLists.anthropic[1])
-        plugin():readStatedFacts("custom_stub", "stub-model")
         plugin(OPENROUTER):readStatedFacts("openrouter", "")
         plugin(OPENROUTER):readStatedFacts("openrouter", nil)
         plugin({ id = "openai", base_url = "http://127.0.0.1:1/openai/v1/chat/completions" })
@@ -559,6 +851,11 @@ TestRunner:test("a pick asks nothing for a listed model, a provider without a re
         if not ok then error(err, 0) end
         plugin(OPENROUTER):readStatedFacts("openrouter", "newlab/model-1")
         TestRunner:assertEqual(#sent, 1, "and the next pick, with Wi-Fi on, asks")
+        -- a model on our list of a provider nobody has tried is asked about like any other
+        reset()
+        plugin({ id = "novita", base_url = "https://host/v1/chat/completions" })
+            :readStatedFacts("novita", ModelLists.novita[1])
+        TestRunner:assertEqual(#sent, 1, "a docs-based provider's own model")
     end)
 end)
 
@@ -606,6 +903,50 @@ TestRunner:test("Refresh model capabilities: the list again, kept for the custom
         tapMessage(ui:top())
         TestRunner:assertTrue(sent[1].cancelled, "a tap on the message stops it")
         TestRunner:assertEqual(#ui.stack, 0, "and nothing is shown")
+    end)
+end)
+
+TestRunner:test("the models a reader can pick, and the ones nobody has tried", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local p = plugin()
+    p.getCustomModels = function() return { "mine", "stub-model", "mine" } end
+    TestRunner:assertEqual(table.concat(p:pickableModels("custom_stub"), ","), "mine,stub-model",
+        "a server of theirs: what they added and its default, each once")
+    TestRunner:assertEqual(#p:pickableModels("custom_stub", true), 2, "none of them tried")
+    local own = plugin({ id = "openrouter", base_url = "x", custom_models = { "newlab/m1" } })
+    TestRunner:assertEqual(#own:pickableModels("openrouter"), #ModelLists.openrouter + 1, "ours and theirs")
+    TestRunner:assertEqual(table.concat(own:pickableModels("openrouter", true), ","), "newlab/m1", "ours were tried")
+    local docs = plugin({ id = "novita", base_url = "x", custom_models = { "newlab/m1" } })
+    TestRunner:assertEqual(#docs:pickableModels("novita", true), #ModelLists.novita + 1,
+        "a provider known from its documentation: ours were not")
+end)
+
+TestRunner:test("the reasoning pages: the reader's own servers and models too, where there is something to set", function()
+    reset()
+    withStore(function()
+        local p = plugin()
+        p.getCustomModels = function(_self, id) return id == "custom_stub" and { "thinker", "plain" }
+            or id == "openrouter" and { "newlab/m1" } or {} end
+        p.getCustomProvider = function(_self, id) return id == "custom_stub" and STUB or nil end
+        local function has(list, id)
+            for _idx, name in ipairs(list) do
+                if name == id then return true end
+            end
+            return false
+        end
+        local providers = p:reasoningCapableProviders()
+        TestRunner:assertFalse(has(providers, "custom_stub"), "nothing known of its models: nothing to set")
+        for _idx, id in ipairs(providers) do
+            TestRunner:assertTrue(#p:reasoningModels(id) > 0, id .. " has a model to set")
+        end
+        TestRunner:assertTrue(has(providers, "anthropic"), "the built-in ones as before")
+        ModelOverrides.recordStated("custom_stub", { thinker = { reasoning = true, efforts = { "low", "high" } },
+            plain = { reasoning = false } })
+        providers = p:reasoningCapableProviders()
+        TestRunner:assertEqual(providers[#providers], "custom_stub", "the reader's own server, last")
+        TestRunner:assertEqual(table.concat(p:reasoningModels("custom_stub"), ","), "thinker",
+            "with the one model there is something to set for")
+        TestRunner:assertTrue(has(p:reasoningModels("openrouter"), "newlab/m1"), "a model they added to one of ours")
     end)
 end)
 
@@ -731,6 +1072,25 @@ TestRunner:test("Forget refused settings: a long list names six models and count
         local _n, line_count = text:gsub("\n", "\n")
         TestRunner:assertTrue(line_count + 1 <= 17, "which keeps the question on one screen: " .. (line_count + 1) .. " lines")
     end)
+end)
+
+TestRunner:test("the model menu lists the model a server of the reader's own was set up with", function()
+    -- the list's own lines of buildModelMenu
+    local block = cut("buildModelMenu"):match("\n(  local all_models = {}\n.-)\n  if provider == \"ollama\" then\n    %-%- Keep the SELECTED")
+    TestRunner:assertTrue(block ~= nil, "buildModelMenu has the list's block, before Ollama's own")
+    local build = assert(load("local is_custom_provider, system_default, custom_models, models = ...\n" .. block
+        .. "\nreturn all_models", "=the list (cut)"))
+    local function rows(...)
+        local out = {}
+        for i, m in ipairs(build(...)) do out[i] = (m.is_custom and "* " or "") .. m.name end
+        return table.concat(out, ", ")
+    end
+    TestRunner:assertEqual(rows(true, "llama-at-home", { "lab/b" }, {}), "llama-at-home, * lab/b",
+        "after another model was added there is a way back to it")
+    TestRunner:assertEqual(rows(true, "llama-at-home", {}, {}), "llama-at-home", "and it is there from the start")
+    TestRunner:assertEqual(rows(true, "lab/b", { "lab/a", "lab/b" }, {}), "* lab/a, * lab/b", "added too: one row, where it was")
+    TestRunner:assertEqual(rows(true, "", { "lab/a" }, {}), "* lab/a", "none was typed in")
+    TestRunner:assertEqual(rows(false, "gpt", { "mine" }, { "gpt", "mini" }), "* mine, gpt, mini", "a built-in provider's as before")
 end)
 
 TestRunner:test("the model menu shows the row while there is a lesson, and only then", function()

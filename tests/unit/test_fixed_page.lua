@@ -144,30 +144,14 @@ TestRunner:test("a line break stands before each paragraph, in every text of a p
     local lines = page(table.unpack(TWO))
     TestRunner:assertEqual(FixedPage.join(lines), "The keeper wrote the forgotten toll down. Nobody asked him what it was for.", "the lines alone run on")
     TestRunner:assertEqual(FixedPage.join(lines, PageParagraphs.starts(lines)), TWO_TEXT)
-    TestRunner:assertEqual(FixedPage.asText(lines), TWO_TEXT)
-    TestRunner:assertEqual(FixedPage.asText(lines, { lines[3], lines[4] }), "Nobody asked him what it was for.")
-    TestRunner:assertEqual(FixedPage.asText(lines, { lines[2], lines[3] }), "gotten toll down.\nNobody asked him",
-        "a part of a page: its paragraphs are the page's")
-    -- (two short lines: that there was room at the first one's end, the lines above them show)
-    local said = page({ "The", "keeper", "wrote", "the", "toll", "down", "in", "the" }, { "book", "and", "shut", "it." },
-        { "Nobody", "asked." }, { "Why?" })
-    TestRunner:assertEqual(FixedPage.asText(said, { said[3], said[4] }), "Nobody asked.\nWhy?")
-    TestRunner:assertEqual(FixedPage.asText("a text"), "a text", "a document that answers with its text")
-    TestRunner:assertEqual(FixedPage.asText(nil), "")
-    -- the page in front of the reader (Translate Page)
-    local doc = { getTextBoxes = function() return lines end }
-    local got = ContextExtractor:new({ document = doc, view = { state = { page = 1 } } }, {}):getVisiblePageText()
-    TestRunner:assertEqual(got.text, TWO_TEXT)
-    TestRunner:assertEqual(got.char_count, #TWO_TEXT)
+    local function answers(got) return { provider = "mupdf", getPageText = function() return got end } end
+    TestRunner:assertEqual(FixedPage.text(answers(lines), 1), TWO_TEXT)
+    TestRunner:assertEqual(FixedPage.text(answers("a text"), 1), "a text", "a document that answers with its text")
+    TestRunner:assertEqual(FixedPage.text(answers(nil), 1), "")
     -- a page's text beside its printed lines (the signs of a paper)
-    local text, printed = FixedPage.textAndLines({ provider = "mupdf", getPageText = function() return lines end }, 1)
+    local text, printed = FixedPage.textAndLines(answers(lines), 1)
     TestRunner:assertEqual(text, TWO_TEXT)
     TestRunner:assertEqual(table.concat(printed, "|"), "The keeper wrote the for-|gotten toll down.|Nobody asked him|what it was for.")
-    -- (a page whose boxes KOReader found in its picture has no words: KOReader is asked for them)
-    local scan = { getTextBoxes = function() return { { { x0 = 0, y0 = 0, x1 = 9, y1 = 9 } } } end,
-        getTextFromPositions = function() return { text = "read from the picture" } end }
-    TestRunner:assertEqual(ContextExtractor:new({ document = scan, view = { state = { page = 1 } } }, {}):getVisiblePageText().text,
-        "read from the picture")
 end)
 
 -- A document as KOReader's are: `lines(p)` = what the engine gives for a page
@@ -187,7 +171,18 @@ local function extractor(doc, at)
     return ContextExtractor:new({ document = doc, view = { state = { page = at or doc.info.number_of_pages } } },
         { enable_book_text_extraction = true })
 end
-local function numbered(p) return page({ "Text", "of", "page", tostring(p) .. "." }) end
+-- Pages of one line each. Their numbers are in letters (none of them a Roman figure): a line that says
+-- the same on every page but for a number that goes on with them is a running head (page_heads.lua)
+local function inLetters(p)
+    return (tostring(p):gsub("%d", function(d) return ("abdefghjkn"):sub(d + 1, d + 1) end))
+end
+local function numbered(p) return page({ "Text", "of", "page", inLetters(p) .. "." }) end
+-- What the pages of these numbers say, one after the other
+local function said_by(...)
+    local out = {}
+    for i, p in ipairs({ ... }) do out[i] = "Text of page " .. inLetters(p) .. "." end
+    return table.concat(out, "\n")
+end
 local function warnings(fn)
     local said, was = {}, logger.warn
     logger.warn = function(...)
@@ -203,10 +198,10 @@ end
 
 TestRunner:test("a DjVu has its text, from every one of the four extractions", function()
     local ex = extractor(djvu(4, numbered), 3)
-    TestRunner:assertEqual(ex:getBookText().text, "Text of page 1.\nText of page 2.\nText of page 3.", "up to the reader")
-    TestRunner:assertEqual(ex:getFullDocumentText().text:sub(-16), "\nText of page 4.", "the whole book")
-    TestRunner:assertEqual(ex:getPageRangeText(2, 3).text, "Text of page 2.\nText of page 3.", "a section")
-    TestRunner:assertEqual(ex:getBookTextRange(0.75, 1).text, "Text of page 4.", "what was read since")
+    TestRunner:assertEqual(ex:getBookText().text, said_by(1, 2, 3), "up to the reader")
+    TestRunner:assertEqual(ex:getFullDocumentText().text, said_by(1, 2, 3, 4), "the whole book")
+    TestRunner:assertEqual(ex:getPageRangeText(2, 3).text, said_by(2, 3), "a section")
+    TestRunner:assertEqual(ex:getBookTextRange(0.75, 1).text, said_by(4), "what was read since")
 end)
 
 TestRunner:test("what follows a text that ended on a page begins with the next page, so that nothing is read twice", function()
@@ -215,9 +210,9 @@ TestRunner:test("what follows a text that ended on a page begins with the next p
     for _i, part in ipairs({ ex:getBookText(), ex:getBookTextRange(7 / 20, 8 / 20), ex:getBookTextRange(8 / 20, 15 / 20),
         ex:getBookTextRange(15 / 20, 1) }) do read[#read + 1] = part.text end
     TestRunner:assertEqual(table.concat(read, "\n"), ex:getFullDocumentText().text, "to the reader, then three updates")
-    TestRunner:assertEqual(read[2], "Text of page 8.", "one page on")
+    TestRunner:assertEqual(read[2], said_by(8), "one page on")
     -- a checkpoint made from nothing starts with the first page
-    TestRunner:assertEqual(ex:getBookTextRange(0, 2 / 20).text, "Text of page 1.\nText of page 2.")
+    TestRunner:assertEqual(ex:getBookTextRange(0, 2 / 20).text, said_by(1, 2))
 end)
 
 TestRunner:test("a page that cannot be loaded costs its own text, not the book's", function()
@@ -228,16 +223,16 @@ TestRunner:test("a page that cannot be loaded costs its own text, not the book's
     local ex = extractor(doc)
     local said = warnings(function()
         local whole = ex:getFullDocumentText()
-        TestRunner:assertEqual(whole.text, "Text of page 1.\nText of page 2.\nText of page 4.\nText of page 5.")
+        TestRunner:assertEqual(whole.text, said_by(1, 2, 4, 5))
         TestRunner:assertEqual(whole.char_count, #whole.text)
     end)
     TestRunner:assertEqual(#said, 1, "one line in the log for the range")
     TestRunner:assertTrue(said[1]:find("1 of 5", 1, true) ~= nil and said[1]:find("cannot open page #3", 1, true) ~= nil, said[1])
     said = warnings(function()
         TestRunner:assertEqual(ex:getBookText().char_count > 0, true)
-        TestRunner:assertEqual(ex:getPageRangeText(3, 4).text, "Text of page 4.")
+        TestRunner:assertEqual(ex:getPageRangeText(3, 4).text, said_by(4))
         TestRunner:assertEqual(ex:getPageRangeText(3, 3).char_count, 0, "a range of that page alone is empty")
-        TestRunner:assertEqual(ex:getBookTextRange(0.4, 0.8).text, "Text of page 4.")
+        TestRunner:assertEqual(ex:getBookTextRange(0.4, 0.8).text, said_by(4))
     end)
     TestRunner:assertEqual(#said, 4)
 end)
@@ -245,14 +240,14 @@ end)
 TestRunner:test("the pages the reader has hidden are left out", function()
     local doc = pdf(4, numbered, { hasHiddenFlows = function() return true end,
         getPageFlow = function(_self, p) return p == 2 and 1 or 0 end })
-    TestRunner:assertEqual(FixedPage.rangeText(doc, 1, 4), "Text of page 1.\nText of page 3.\nText of page 4.")
+    TestRunner:assertEqual(FixedPage.rangeText(doc, 1, 4), said_by(1, 3, 4))
 end)
 
 TestRunner:test("a byte budget stops the reading at the page that fills it", function()
     local read = 0
     local doc = pdf(50, function(p) read = read + 1; return numbered(p) end)
-    TestRunner:assertEqual(FixedPage.rangeText(doc, 1, 50, 30), "Text of page 1.\nText of page 2.")
-    TestRunner:assertEqual(read, 2, "no page more is read")
+    TestRunner:assertEqual(FixedPage.rangeText(doc, 1, 50, 30), said_by(1, 2))
+    TestRunner:assertEqual(read, 7, "besides these two the five that tell what is printed over them and how the second goes on")
 end)
 
 -- The letters of a font whose file does not say which letters its signs are: KOReader answers with
@@ -282,9 +277,9 @@ TestRunner:test("a page whose letters are missing is a page without text, wherev
     local function mixed(p) return p == 2 and lost or numbered(p) end
     for _i, doc in ipairs({ pdf(3, mixed), djvu(3, mixed) }) do
         local ex = extractor(doc)
-        TestRunner:assertEqual(ex:getFullDocumentText().text, "Text of page 1.\n\nText of page 3.", "it costs its own text alone, as a blank page")
+        TestRunner:assertEqual(ex:getFullDocumentText().text, said_by(1, 3), "it costs its own text alone, as a blank page")
         TestRunner:assertEqual(ex:getPageRangeText(2, 2).char_count, 0)
-        TestRunner:assertEqual(ex:getBookTextRange(1 / 3, 1).text, "\nText of page 3.", "what was read since")
+        TestRunner:assertEqual(ex:getBookTextRange(1 / 3, 1).text, said_by(3), "what was read since")
         TestRunner:assertEqual(FixedPage.text(doc, 2), "")
     end
     local seen = pdf(2, function() return lost end, { configurable = {},
@@ -464,10 +459,11 @@ local function slowly(opts, body)
         beside = function(text, task)
             seen.asked[#seen.asked + 1] = text
             if opts.none then return false end
+            if opts.silent then return true end
             in_child = true
             local got = task()
             in_child = false
-            return true, not opts.silent and got or nil
+            return true, got
         end,
     }
     package.loaded["ffi/mupdf"] = { openDocument = function(file)
@@ -490,10 +486,10 @@ local function slowly(opts, body)
     FixedPage.shared_file = nil
     if not ok then error(err, 0) end
 end
-local function through(n)
-    local out = {}
-    for p = 1, n do out[p] = "Text of page " .. p .. "." end
-    return table.concat(out, "\n")
+local function through(n, first)
+    local pages = {}
+    for p = first or 1, n do pages[#pages + 1] = p end
+    return said_by(table.unpack(pages))
 end
 
 TestRunner:test("a long run: the app reads for a moment, a child process the rest", function()
@@ -526,7 +522,7 @@ TestRunner:test("where no child can do it the app reads on, and the text is the 
     end
 end)
 
-TestRunner:test("what the child is not asked for: hidden pages and the headings' own", function()
+TestRunner:test("what the child reads: no hidden page for its text, and the headings' pages cut at their headings", function()
     slowly({}, function(seen)
         local doc = seen.doc(100, function(p)
             if p == 1 or p == 61 then
@@ -537,14 +533,14 @@ TestRunner:test("what the child is not asked for: hidden pages and the headings'
         local text = FixedPage.rangeText(doc, 1, 60, nil, { title = "Heading 1", page = 1 }, { title = "Heading 61", page = 61 })
         TestRunner:assertEqual(text:match("^[^\n]*"), "Heading 1 After 1")
         TestRunner:assertEqual(text:match("[^\n]*$"), "Before 61", "the lines above the next heading, on the page after")
-        TestRunner:assertTrue(text:find("page 49.\nText of page 51.", 1, true) ~= nil, "a hidden page is none of it")
-        TestRunner:assertEqual(#seen.child + #seen.app, 60, "each page once: " .. #seen.child)
-        TestRunner:assertEqual(seen.app[#seen.app], 61, "the page of a heading is cut line by line, by the app")
+        TestRunner:assertTrue(text:find(said_by(49, 51), 1, true) ~= nil, "a hidden page is none of it")
+        TestRunner:assertEqual(#seen.child + #seen.app, 66, "each page once, the five after the last one too: " .. #seen.child)
+        TestRunner:assertEqual(#seen.app, 15, "nothing is left for the app to read after it")
     end)
     slowly({}, function(seen)
         local text = FixedPage.rangeText(seen.doc(100), 1, 100, 400)
         TestRunner:assertTrue(#text >= 400 and #text < 440, "a byte budget holds in the child too: " .. #text)
-        TestRunner:assertTrue(#seen.child < 12, "no page more is read there: " .. #seen.child)
+        TestRunner:assertTrue(#seen.child < 18, "no page more is read there than those that tell about the last one: " .. #seen.child)
     end)
 end)
 
@@ -556,32 +552,38 @@ TestRunner:test("a page the child cannot read costs its own text alone", functio
         end)
         local text
         local said = warnings(function() text = FixedPage.rangeText(doc, 1, 100) end)
-        TestRunner:assertTrue(text:find("page 69.\nText of page 71.", 1, true) ~= nil and text:sub(-17) == "Text of page 100.")
+        TestRunner:assertTrue(text:find(said_by(69, 71), 1, true) ~= nil and text:sub(-#said_by(100)) == said_by(100))
         TestRunner:assertTrue(#said == 1 and said[1]:find("1 of 100", 1, true) ~= nil, said[1])
     end)
 end)
 
 TestRunner:test("the pages read last are kept while the document is open", function()
     slowly({}, function(seen)
-        local doc = seen.doc(60)
-        FixedPage.rangeText(doc, 1, 60)
-        local first = #seen.app + #seen.child
-        TestRunner:assertEqual(FixedPage.rangeText(doc, 21, 60, nil, nil, nil), through(60):match("Text of page 21%..*"))
-        TestRunner:assertEqual(#seen.app + #seen.child, first, "an update's new part is not read again")
-        TestRunner:assertEqual(#seen.asked, 0, "sixty pages at 20 ms: no message")
-        FixedPage.rangeText(seen.doc(60), 1, 1)
-        TestRunner:assertEqual(#seen.app + #seen.child, first + 1, "another document is another one")
-        local laid_out = seen.doc(3, nil, { is_reflowable = true })
+        local doc = seen.doc(50)
+        FixedPage.rangeText(doc, 1, 50)
+        TestRunner:assertEqual(#seen.app, 50, "each page is read once, although nine others are asked about it")
+        TestRunner:assertEqual(#seen.asked, 0, "fifty pages at 20 ms: no message")
+        TestRunner:assertEqual(FixedPage.rangeText(doc, 21, 50), through(50, 21))
+        TestRunner:assertEqual(#seen.app, 50, "an update's new part is not read again")
+        FixedPage.rangeText(seen.doc(50), 1, 1)
+        TestRunner:assertEqual(#seen.app, 56, "another document is another one")
+        local laid_out = seen.doc(3, nil, { is_reflowable = true, reflowable_font_size = 22 })
         FixedPage.rangeText(laid_out, 1, 3)
         FixedPage.rangeText(laid_out, 1, 3)
-        TestRunner:assertEqual(#seen.app + #seen.child, first + 7, "a text laid out by its font size is read as it is now")
+        TestRunner:assertEqual(#seen.app, 59)
+        laid_out.reflowable_font_size = 24
+        FixedPage.rangeText(laid_out, 1, 3)
+        TestRunner:assertEqual(#seen.app, 62, "a text laid out by its font size is read as it is now")
     end)
     slowly({ none = true }, function(seen)
-        local long = string.rep("a", 300 * 1024)
-        local doc = seen.doc(8, function() return page({ long }) end)
+        local doc = seen.doc(8, function(p) return page({ string.rep(inLetters(p), 300 * 1024) }) end)
         FixedPage.rangeText(doc, 1, 8)
+        collectgarbage()
+        local first = #seen.app
+        FixedPage.rangeText(doc, 1, 6)
+        TestRunner:assertEqual(#seen.app, first, "two megabytes of it, six of these pages")
         FixedPage.rangeText(doc, 1, 8)
-        TestRunner:assertEqual(#seen.app, 10, "two megabytes of it, six of these pages")
+        TestRunner:assertTrue(#seen.app > first, "and no more")
     end)
 end)
 
@@ -662,12 +664,15 @@ TestRunner:test("a page word by word: put together the pieces are its text, each
 end)
 
 -- Pages of eight printed lines: `outer(p)` = the first and the last of them, the rest is the page's own
-local function headed(total, outer, broken)
+-- but for one line that stands on every page. Its last line ends early, unless the text `runs_on`
+local function headed(total, outer, broken, runs_on)
     return pdf(total, function(p)
         if p == broken then error("cannot open page #" .. p) end
         local first, last = outer(p)
-        local n = tostring(p)
-        return page(first, { "A", n }, { "B", n }, { "he", "said", "nothing" }, { "C", n }, { "D", n }, { "E", n }, last)
+        local n = inLetters(p)
+        return page(first, { "bread" .. n, "and", "salt" }, { "oil" .. n, "and", "wood" }, { "he", "said", "nothing", "more" },
+            { "wine" .. n, "for", "two" }, { "beer" .. n, "for", "all" },
+            runs_on and { "corn" .. n, "and", "oats", "or" } or { "corn" .. n, "too." }, last)
     end)
 end
 local function bodies(doc, first, last)
@@ -677,57 +682,57 @@ local function bodies(doc, first, last)
         left[#left + 1] = p .. ":" .. (left_out and table.concat(left_out, ".") or "")
         local ok, again = pcall(FixedPage.text, doc, p, left_out)
         TestRunner:assertEqual(text, ok and again or "", "read again it is the same text")
+        local same, body = pcall(FixedPage.body, doc, p)
+        TestRunner:assertEqual(text, same and body or "", "and so is the page in front of the reader")
     end)
     return out, table.concat(left, " ")
 end
 
-TestRunner:test("the line a book prints again on its left pages, and the one on its right pages, are no part of what is read there", function()
+TestRunner:test("what a book prints over and under the text of its pages is no part of what is read there (B1117)", function()
     local doc = headed(12, function(p)
         if p % 2 == 0 then return { tostring(p), "The", "Long", "Road" }, { "Printed", "in", "Ulm" } end
         return { "THE", "FERRY", tostring(p) }, { tostring(p) }
     end)
     local out, left = bodies(doc, 1, 12)
-    TestRunner:assertEqual(left, "1:1 2:1.8 3:1 4:1.8 5:1 6:1.8 7:1 8:1.8 9:1 10:1.8 11:1 12:1.8")
-    TestRunner:assertEqual(out[6], "6: A 6 B 6 he said nothing C 6 D 6 E 6")
-    TestRunner:assertEqual(out[7], "7: A 7 B 7 he said nothing C 7 D 7 E 7 7", "a number alone names nobody, and what is said on every page inside it stays")
-    TestRunner:assertTrue(FixedPage.text(doc, 6):find("^6 The Long Road A 6") ~= nil, "the page's whole text has them")
-    -- a few pages in the middle of the book, and its last ones
-    TestRunner:assertEqual(select(2, bodies(doc, 6, 7)), "6:1.8 7:1")
+    TestRunner:assertEqual(left, "1:1.8 2:1 3:1.8 4:1.8 5:1.8 6:1.8 7:1.8 8:1.8 9:1.8 10:1.8 11:1.8 12:1.8",
+        "a line without the page's number stays where it stands for the first time")
+    TestRunner:assertEqual(out[6], "6: breadh and salt oilh and wood he said nothing more wineh for two beerh for all cornh too.",
+        "what is said on every page inside it stays")
+    TestRunner:assertTrue(FixedPage.text(doc, 6):find("^6 The Long Road breadh") ~= nil, "the page's whole text has them")
+    -- whatever run is asked for: a few pages in the middle of the book, its last one
+    TestRunner:assertEqual(select(2, bodies(doc, 6, 7)), "6:1.8 7:1.8")
     TestRunner:assertEqual(select(2, bodies(doc, 12, 12)), "12:1.8")
+    -- the text of a run of them, and of the one in front of the reader (Translate Page)
+    local ex = extractor(doc, 6)
+    local text = ex:getPageRangeText(5, 7).text
+    TestRunner:assertEqual(text, (out[5] .. "\n" .. out[6] .. "\n" .. out[7]):gsub("%f[%d]%d: ", ""))
+    doc.configurable, doc.getPageTextBoxes = {}, doc.getPageText
+    local seen = ex:getVisiblePageText()
+    TestRunner:assertEqual(seen.text, (out[6]:gsub("^6: ", "")))
+    TestRunner:assertEqual(seen.char_count, #seen.text)
+    doc.configurable.forced_ocr = 1
+    TestRunner:assertEqual(ex:getVisiblePageText().text, "", "KOReader's Forced OCR on: the page's words are not to be believed")
 end)
 
-TestRunner:test("a chapter's own running head goes with its chapter; its title, set lower or once, stays", function()
-    local doc = headed(16, function(p)
-        return { p <= 8 and "Ferry" or "Storm", p <= 8 and "Night" or "Morning" }, { tostring(p) }
-    end)
-    TestRunner:assertEqual(select(2, bodies(doc, 7, 10)), "7:1 8:1 9:1 10:1")
-    -- the same words once
-    doc = headed(16, function(p) return { p == 8 and "Ferry" or "Line" .. string.char(96 + p), "Night" }, { tostring(p) } end)
-    TestRunner:assertEqual(select(2, bodies(doc, 6, 10)), "6: 7: 8: 9: 10:")
-    -- and at another height on every page
-    doc = headed(16, function() return { "Ferry", "Night" }, { "x" } end)
-    local lines_of = doc.getPageText
-    function doc:getPageText(p)
-        local lines = lines_of(self, p)
-        for _i, w in ipairs(lines[1]) do w.y0, w.y1 = w.y0 - p % 4 * 15, w.y1 - p % 4 * 15 end
-        return lines
+TestRunner:test("a chapter's title over its pages stays once, on the first of them, unless the text goes on across it", function()
+    local function chapters(runs_on)
+        return headed(16, function(p)
+            return { p <= 8 and "Ferry" or "Storm", p <= 8 and "Night" or "Morning" }, { tostring(p) }
+        end, nil, runs_on)
     end
-    TestRunner:assertEqual(select(2, bodies(doc, 6, 10)), "6:1 7:1 8:1 9:1 10:1", "(every fourth page has it at one height)")
-    function doc:getPageText(p)
-        local lines = lines_of(self, p)
-        for _i, w in ipairs(lines[1]) do w.y0, w.y1 = w.y0 - p * 15, w.y1 - p * 15 end
-        return lines
-    end
-    TestRunner:assertEqual(select(2, bodies(doc, 6, 10)), "6: 7: 8: 9: 10:")
+    TestRunner:assertEqual(select(2, bodies(chapters(false), 7, 10)), "7:1.8 8:1.8 9:8 10:1.8")
+    TestRunner:assertEqual(select(2, bodies(chapters(true), 7, 10)), "7:1.8 8:1.8 9:1.8 10:1.8",
+        "over a paragraph's middle it is printed like any other")
 end)
 
-TestRunner:test("a short document has no running head to tell, and a page that cannot be read costs its own text", function()
+TestRunner:test("a short document, a page that cannot be read, and pages that are no lines", function()
     local function same() return { "The", "Long", "Road" }, { "end" } end
-    TestRunner:assertEqual(select(2, bodies(headed(4, same), 1, 4)), "1: 2: 3: 4:")
+    TestRunner:assertEqual(select(2, bodies(headed(4, same), 1, 4)), "1: 2:1.8 3:1.8 4:1.8")
+    TestRunner:assertEqual(select(2, bodies(headed(2, same), 1, 2)), "1: 2:", "two pages tell nothing")
     local doc, out, left = headed(12, same, 6), nil, nil
     local said = warnings(function() out, left = bodies(doc, 5, 8) end)
-    TestRunner:assertEqual(left, "5:1.8 6: 7:1.8 8:1.8", "8 has two of its side left: 4 and 10")
-    TestRunner:assertEqual(out[2]:sub(1, 3), "6: ")
+    TestRunner:assertEqual(left, "5:1.8 6: 7:1.8 8:1.8")
+    TestRunner:assertEqual(out[2]:sub(1, 3), "6: ", "it costs its own text")
     TestRunner:assertTrue(#said == 1 and said[1]:find("cannot open page #6", 1, true) ~= nil, "one line in the log")
     -- a document that answers with a text instead of lines, a picture, a blank page
     local odd = pdf(9, function(p) return p % 3 == 0 and "plain text" or p % 3 == 1 and {} or nil end)

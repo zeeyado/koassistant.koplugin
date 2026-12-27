@@ -10,6 +10,8 @@ This is not privacy theater: the "threat model" is simply users including sensit
 
 Everything below goes to the AI provider a request is sent to. One feature sends text somewhere else, and only when you choose it: **Settings → Translate Settings → Translate With → Google Translate (no AI)** sends the text you translate, and the two languages, to Google's translation service (the one KOReader's own Translate button uses) in place of your AI provider. Nothing else goes with it: no prompt, no book info, no text around your selection, no key. A page translated that way counts as the text around what you tap, and the text of an X-Ray entry (**Translate** in the window of a chat about it) follows what the X-Ray was built from; the question names Google Translate. See [Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai). The same holds for **Take Over KOReader's Translate** (off by default): KOReader's own Translate already sends your selection to Google, and with that switch on KOAssistant sends it in KOReader's place, the same text and nothing more ([KOReader's own Translate in KOAssistant's windows](Dictionary-and-Translation#koreaders-own-translate-in-koassistants-windows)).
 
+[Sync Between Devices](Sync-Between-Devices) sends nothing to an AI provider. Once you pick a folder for it in your own cloud, your chats and saved results go to that folder, as files that whoever can open it can read; without a folder nothing goes anywhere.
+
 ### Always sent (cannot be disabled)
 
 - Your question or prompt.
@@ -246,6 +248,8 @@ Text extraction sends actual book or document content to the AI, enabling featur
 - **Don't warn about large extractions**: when unchecked (the default), a warning appears before sending a request with over 500K characters (~125K tokens) of extracted text, and below that size when the text likely exceeds the current model's known context window. A model refuses a request larger than it can take ([how much each takes](Artifacts-and-Caching#text-extraction-limits-context-windows-and-costs)), and a large one costs more. The warning offers Cancel or Continue; this setting is the way to turn it off.
 
 **A long PDF or DjVu is read page by page**, which takes a while on an e-reader. A message stands on the screen meanwhile, **Reading pages 1–600… (tap to cancel)**: a tap ends the run before anything is sent. What KOAssistant builds behind the page (an X-Ray's checkpoints, an update in the background, an X-Ray up to your current position from scratch) reads without a message, and you read on.
+
+**Running titles and page numbers stay out.** In a PDF or a DjVu the title over a page, its number and a line up the margin are lines of text like any other. KOAssistant leaves them out of what it sends, and a paragraph that goes on over the end of a page stays in one piece, as in an EPUB, whose text has no such lines. It tells them by the pages around: the same title again, a number that goes on with the pages. So a title stays on the first page that has it, a file of one or two pages keeps everything, and now and then one slips through, mostly where a scan was misread. The AI does not see the printed page numbers then. What Text Search finds is given to it with KOReader's page numbers, and an X-Ray's text says now and then [which chapter it is in](Using-X-Ray#hidden-flows-and-tables-of-contents), in an EPUB too.
 
 ### Background Features
 

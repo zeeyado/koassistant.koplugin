@@ -263,6 +263,7 @@ local function sentenceEndPos(text, from, need_space)
     end
     return stop
 end
+ScopeResolver.sentenceEndPos = sentenceEndPos
 
 --- The string with every byte that is not part of a valid UTF-8 sequence
 --- replaced by "?": the SAME length, so a position found in the result

@@ -247,6 +247,20 @@ function RateLimits.estimateTokens(chars)
     return math.ceil(n / RateLimits.BYTES_PER_TOKEN)
 end
 
+--- What a limit leaves for the answer beside a text of this many tokens, or nil when that
+--- is not worth asking for.
+function RateLimits.roomBeside(limit, used)
+    local room = limit - used - RateLimits.MARGIN
+    -- `not (room >= FLOOR)`, never `room < FLOOR`: every comparison with NaN is
+    -- false, so the `<` form would return a NaN cap, and a NaN pinned onto
+    -- max_tokens is written by the JSON encoder as a bare `NaN` that costs the
+    -- whole request (issue #112 class). saneTokenCount is what keeps a
+    -- non-finite allowance out of the memo today; this form does not depend on
+    -- it holding, and LuaJIT's tonumber does read "nan"/"inf" out of a header.
+    if not (room >= RateLimits.FLOOR) then return nil end  --luacheck: ignore 581
+    return math.floor(room)
+end
+
 --- The largest answer budget the plan admits for a prompt of this size, or nil when the
 --- plan is unknown OR the prompt itself leaves no usable room (then the request goes out
 --- unchanged and the provider's refusal explains it honestly).
@@ -258,16 +272,7 @@ end
 function RateLimits.budgetCap(provider, model, prompt_chars, prompt_tokens)
     local k = memo[key(provider, model)]
     if not k then return nil end
-    local used = prompt_tokens or RateLimits.estimateTokens(prompt_chars)
-    local room = k.limit_tokens - used - RateLimits.MARGIN
-    -- `not (room >= FLOOR)`, never `room < FLOOR`: every comparison with NaN is
-    -- false, so the `<` form would return a NaN cap, and a NaN pinned onto
-    -- max_tokens is written by the JSON encoder as a bare `NaN` that costs the
-    -- whole request (issue #112 class). saneTokenCount is what keeps a
-    -- non-finite allowance out of the memo today; this form does not depend on
-    -- it holding, and LuaJIT's tonumber does read "nan"/"inf" out of a header.
-    if not (room >= RateLimits.FLOOR) then return nil end  --luacheck: ignore 581
-    return math.floor(room)
+    return RateLimits.roomBeside(k.limit_tokens, prompt_tokens or RateLimits.estimateTokens(prompt_chars))
 end
 
 --- Byte size of everything we send as text: the system prompt plus every message

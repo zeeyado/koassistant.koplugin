@@ -60,7 +60,7 @@ end
 local PAGES, PACE = 160, 15 -- a page takes the engine this many milliseconds
 local pages = {}
 for n = 1, PAGES do
-    pages[n] = { "This is page " .. n .. " of the harbour log.", "The keeper wrote the toll down before the boat",
+    pages[n] = { "This is page " .. n .. " of the harbour log. Sheet " .. PagedBooks.inLetters(n) .. ".", "The keeper wrote the toll down before the boat",
         "was made fast, and nobody on the quay asked", "what it was for. Entry " .. n * 7 .. "." }
 end
 local pdf = PagedBooks.pdf(S.BOOKS .. "/harbour_log.pdf", { title = "Harbour Log", author = "A. Fixture", pages = pages,

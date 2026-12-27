@@ -502,6 +502,8 @@ do
     local saved_stream = package.loaded["koassistant.request.stream_handler"]
     -- What the fake provider refuses with, per case: a function of the budget sent.
     local refusal_for = nil
+    -- A server that refuses every request that does not fit: a function of the answer asked for
+    local server = nil
     -- What the last streaming window was told
     local window
     handler.query = function(_self, _message_history, cfg)
@@ -513,10 +515,15 @@ do
             return {
                 showStreamDialog = function(_s, _fn, _prov, _model, settings, cb)
                     window = settings
-                    if #calls == 1 and refusal_for then
-                        local sent = calls[1].max_tokens
-                            or ModelConstraints.effectiveMaxTokens("ollama",
-                                ModelConstraints.dispatchModel(calls[1].cfg), calls[1].cfg)
+                    local call = calls[#calls]
+                    -- (as the handlers make it: a pin is cut to the longest answer that is known)
+                    local sent = ModelConstraints.effectiveMaxTokens("ollama",
+                        ModelConstraints.dispatchModel(call.cfg), call.cfg)
+                    call.asked = sent
+                    local refused = server and server(sent)
+                    if refused then
+                        cb(false, nil, "HTTP 400: " .. refused)
+                    elseif #calls == 1 and refusal_for then
                         cb(false, nil, refusal_for(sent))
                     else
                         cb(true, "done", nil)
@@ -606,6 +613,139 @@ do
         runStreaming({ provider = "ollama", features = {} }, 300)
         TestRunner:assertEqual(#calls, 1, "nothing worth resending at")
     end)
+
+    -- Servers as their own source (or a measured answer) words it: tests/unit/test_error_wordings.lua
+    -- has where each sentence was read. Each refuses what does not fit, until it does.
+    -- says(ask, text, limit): the refusal of an answer of `ask` tokens beside a text of `text`,
+    -- or nil; limit = the window of the text and the answer, or the longest answer (`longest`)
+    local LEAST = "This model's maximum context length is %d tokens. However, you requested %d output tokens and "
+        .. "your prompt contains at least %d input tokens, for a total of at least %d tokens. Please reduce the "
+        .. "length of the input prompt or the number of requested output tokens."
+    local UNCOUNTED = "This model's maximum context length is %d tokens. However, you requested %d output tokens and "
+        .. "your prompt contains 1500 characters (more than 0 characters, which is the upper bound for 0 input "
+        .. "tokens). Please reduce the length of the input prompt or the number of requested output tokens."
+    local function vllmLeast(ask, text, limit)
+        if ask >= limit then return UNCOUNTED:format(limit, ask) end
+        if ask + text > limit then return LEAST:format(limit, ask, limit + 1 - ask, limit + 1) end
+    end
+    local SERVERS = {
+        { "vLLM today", function(ask, _text, limit)
+            if ask > limit then
+                return ("max_tokens=%d cannot be greater than max_model_len=%d. Please request fewer output tokens."):format(ask, limit)
+            end
+        end },
+        { "vLLM of the year before", vllmLeast },
+        { "the oldest vLLM", function(ask, text, limit)
+            if ask + text > limit then
+                return ("This model's maximum context length is %d tokens. However, you requested %d tokens (%d in the "
+                    .. "messages, %d in the completion). Please reduce the length of the messages or completion."):format(
+                    limit, ask + text, text, ask)
+            end
+        end },
+        { "SGLang", twice = true, function(ask, text, limit)
+            if ask > limit then
+                return ("max_completion_tokens is too large: %d.This model supports at most %d completion tokens."):format(ask, limit)
+            elseif ask + text > limit then
+                return ("Requested token count exceeds the model's maximum context length. This model's maximum context "
+                    .. "length is %d tokens on this server. You requested a total of %d tokens: %d tokens from the input "
+                    .. "messages and %d tokens for the completion. Please reduce the number of tokens in the input messages "
+                    .. "or the completion to fit within the limit."):format(limit, ask + text, text, ask)
+            end
+        end },
+        { "Featherless", function(ask, text, limit)
+            if ask + text > limit then
+                return ("max_tokens=%d leaves no room for the prompt in the model's context size of %d tokens for "
+                    .. "'lab/m'. Set max_tokens below %d, leaving room for the prompt."):format(ask, limit, limit)
+            end
+        end },
+        { "TGI", function(ask, text, limit)
+            if ask + text > limit then
+                return ("`inputs` tokens + `max_new_tokens` must be <= %d. Given: %d `inputs` tokens and %d "
+                    .. "`max_new_tokens`"):format(limit, text, ask)
+            end
+        end },
+        { "Anthropic", function(ask, text, limit)
+            if ask + text > limit then
+                return ("input length and max_tokens exceed context limit: %d + %d > %d, decrease input length or "
+                    .. "max_tokens and try again"):format(text, ask, limit)
+            end
+        end },
+        { "Amazon Bedrock", longest = true, function(ask, _text, limit)
+            if ask > limit then
+                return ("The maximum tokens you requested exceeds the model limit of %d. Try again with a maximum "
+                    .. "tokens value that is lower than %d."):format(limit, limit)
+            end
+        end },
+        { "a vLLM behind Bedrock's other address", twice = true, longest = true, function(ask, text, limit)
+            if ask > limit then return ("'max_tokens' (%d) exceeds model maximum (%d)"):format(ask, limit) end
+            return vllmLeast(ask, text, limit)
+        end },
+    }
+
+    -- What was asked for, one request after the other
+    local function ask(says, text, limit, pin, bytes)
+        refusal_for = nil
+        server = function(sent) return says(sent, text, limit) end
+        runQuery({ provider = "ollama", features = {}, api_params = pin and { max_tokens = pin } or nil },
+            string.rep("x", bytes or text * 3))
+        server = nil
+        local list = {}
+        for i, call in ipairs(calls) do list[i] = call.asked end
+        return list, ModelConstraints.dispatchModel(calls[1].cfg)
+    end
+
+    local Overrides = require("koassistant.request.model_overrides")
+    local saved_store = package.loaded["datastorage"]
+    -- (what is learned is kept for this run alone)
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent/koa_dispatch_sizing" end }
+
+    for _idx, case in ipairs(SERVERS) do
+        local says = case[2] or case[1]
+        TestRunner:test("a length that does not fit, refused by " .. case[1] .. ": sent again as it fits", function()
+            for _k, pin in ipairs({ false, 65536 }) do
+                RL._reset()
+                Overrides._setDerivedForTests({ version = 1 })
+                local sent = ask(says, 500, 8192, pin or nil)
+                local most = case.twice and 3 or 2
+                TestRunner:assertTrue(#sent <= most, "in " .. most .. " requests at most: " .. table.concat(sent, ", "))
+                TestRunner:assertTrue(sent[1] > 8192, "fixture: the first one was too long")
+                TestRunner:assertNil(says(sent[#sent], 500, 8192), "the last one fits: " .. sent[#sent])
+                TestRunner:assertTrue(sent[#sent] >= 4096, "and leaves a whole answer room: " .. sent[#sent])
+                local later = ask(says, 500, 8192, pin or nil)
+                TestRunner:assertEqual(#later, 1, "the next one is right the first time: " .. table.concat(later, ", "))
+            end
+        end)
+    end
+
+    TestRunner:test("a text the plugin takes for shorter than it is: half of what was asked", function()
+        RL._reset()
+        Overrides._setDerivedForTests({ version = 1 })
+        -- 3,000 tokens in 3,000 bytes (digits, a script of its own): estimated at 1,000
+        local sent = ask(vllmLeast, 3000, 20000, 18000, 3000)
+        TestRunner:assertEqual(table.concat(sent, ", "), "18000, 9000", "the estimate alone would ask for 18,744 again")
+        TestRunner:assertNil(vllmLeast(sent[2], 3000, 20000), "and that fits")
+    end)
+
+    TestRunner:test("a text that is too long by itself is not sent again", function()
+        RL._reset()
+        Overrides._setDerivedForTests({ version = 1 })
+        TestRunner:assertEqual(#ask(SERVERS[1][2], 9000, 8192), 1, "the text alone fills the window")
+        TestRunner:assertEqual(#ask(SERVERS[7][2], 9000, 8192), 1, "and where the server counted it")
+    end)
+
+    TestRunner:test("the same refusal twice is shown", function()
+        for _k, says in ipairs({
+            function(sent) return ("max_tokens=%d cannot be greater than max_model_len=8192. Please request fewer output tokens."):format(sent) end,
+            function() return "The maximum tokens you requested exceeds the model limit of 8192. Try again with a maximum tokens value that is lower than 8192." end,
+        }) do
+            RL._reset()
+            Overrides._setDerivedForTests({ version = 1 })
+            TestRunner:assertEqual(#ask(says, 500, 8192), 2, "once more and no further")
+        end
+    end)
+
+    Overrides._setDerivedForTests(false)
+    package.loaded["datastorage"] = saved_store
 
     -- Stop in the streaming window (B1030): stream_handler.lua keeps the words
     -- where the router says so

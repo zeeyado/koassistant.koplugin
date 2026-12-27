@@ -1,0 +1,61 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "openai/gpt-oss-120b",
+   "object": "model",
+   "owned_by": "deepinfra",
+   "root": "openai/gpt-oss-120b",
+   "parent": null,
+   "metadata": {
+    "context_length": 131072,
+    "max_tokens": 131072,
+    "tags": [
+     "chat",
+     "prompt_cache",
+     "reasoning_effort",
+     "reasoning"
+    ],
+    "default_width": null,
+    "default_height": null,
+    "default_iterations": null
+   }
+  },
+  {
+   "id": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+   "object": "model",
+   "owned_by": "deepinfra",
+   "root": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+   "parent": null,
+   "metadata": {
+    "context_length": 131072,
+    "max_tokens": 131072,
+    "tags": [
+     "chat"
+    ],
+    "default_width": null,
+    "default_height": null,
+    "default_iterations": null
+   }
+  },
+  {
+   "id": "deepseek-ai/DeepSeek-V4-Pro",
+   "object": "model",
+   "owned_by": "deepinfra",
+   "root": "deepseek-ai/DeepSeek-V4-Pro",
+   "parent": null,
+   "metadata": {
+    "context_length": 1048576,
+    "max_tokens": 1048576,
+    "tags": [
+     "chat",
+     "prompt_cache",
+     "reasoning"
+    ],
+    "default_width": null,
+    "default_height": null,
+    "default_iterations": null
+   }
+  }
+ ]
+}

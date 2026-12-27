@@ -19,9 +19,13 @@ letters its signs are. They count as pages without text (lettersMissing).
 A part of the book that begins or ends at a heading is cut on the heading's page at the line it is
 printed on (FixedPage.between).
 
-The line a book prints again at the head or the foot of its pages (the chapter's title, the author's
-name) is part of the page's text and not of what is read there: where a name is looked for, such
-lines are left out (FixedPage.eachBody).
+What a book prints over and under the text of its pages (the chapter's title, the author's name, the
+page's number: page_heads.lua) is part of the page and not of the text. One page read by itself has it
+(FixedPage.text); what a reader's request takes, one page (body) or a run of them (rangeText), and
+whatever looks for names (eachBody) goes without. In a run a page's end is no end of the text either:
+where the paragraph goes on in the next page, so does the line, and a word cut in two is whole again.
+What a page's text is and how it goes on hangs on the document alone, never on the run that was asked
+for.
 
 A long run of pages is read by a child process while the screen goes on (rangeText), where the code
 that asks can wait for it.
@@ -31,11 +35,18 @@ No settings and no gate: who may read the text is the caller's question.
 @module koassistant.request.fixed_page
 ]]
 
+local ChapterMarks = require("koassistant.request.chapter_marks")
 local logger = require("koassistant.core.logger")
+local PageHeads = require("koassistant.request.page_heads")
 local PageParagraphs = require("koassistant.request.page_paragraphs")
 local RightToLeft = require("koassistant.request.right_to_left")
 
 local FixedPage = {}
+
+-- Raised whenever a page's text comes out another one than before, by a change here or in
+-- page_heads.lua, page_paragraphs.lua: the name index keeps places in it (XrayIndex.stamp), and then
+-- finds them anew
+FixedPage.READS = 2
 
 -- The widest gap inside a word cut by KOReader, in shares of the line's height. Measured on 20
 -- PDFs: inside a word the gap is 0, the narrowest space of a tight font 0.10.
@@ -336,70 +347,6 @@ function FixedPage.between(lines, from, upto)
     return kept, first ~= nil, last ~= nil
 end
 
--- A running head or foot ----------------------------------------------------------------------
--- What a book prints again on page after page is known by its place: the same letters at the same
--- height, among the outermost lines, on at least two of the four nearest pages of the same side of
--- the sheet (left and right pages have their own). Measured on 22 PDFs and DjVus with text: 13 have
--- one on most of their pages, and next to nothing else answers to this.
-
--- Lines from either end of a page that can be one
-local OUTER = 3
-local SAME_SIDE = { -4, -2, 2, 4 }
-local AROUND = 4
-
-local function outerLines(lines)
-    local rows, outer = {}, {}
-    for i, line in ipairs(lines) do
-        local box = lineBox(line)
-        if box then rows[#rows + 1] = { line = i, y = (box.y0 + box.y1) / 2, height = box.y1 - box.y0 } end
-    end
-    table.sort(rows, function(a, b)
-        if a.y ~= b.y then return a.y < b.y end
-        return a.line < b.line
-    end)
-    for i, row in ipairs(rows) do
-        if i <= OUTER or i > #rows - OUTER then
-            -- (without its digits: the page's number is another one each time)
-            row.letters = capitals(bare(FixedPage.lineText(lines[row.line]))):gsub("%d", "")
-            if #row.letters >= 3 then outer[#outer + 1] = row end
-        end
-    end
-    return outer
-end
-
--- The numbers of a page's lines that are its running head and foot, ascending; nil without any
-local function runningLines(outer, page)
-    local found
-    for _i, row in ipairs(outer[page]) do
-        local times = 0
-        for _j, off in ipairs(SAME_SIDE) do
-            for _k, other in ipairs(outer[page + off] or {}) do
-                if other.letters == row.letters
-                        and math.abs(other.y - row.y) <= math.max(other.height, row.height) then
-                    times = times + 1
-                    break
-                end
-            end
-        end
-        if times >= 2 then
-            found = found or {}
-            found[#found + 1] = row.line
-        end
-    end
-    if found then table.sort(found) end
-    return found
-end
-
-local function without(lines, left_out)
-    if not left_out or type(lines) ~= "table" then return lines end
-    local out, kept_lines = {}, {}
-    for _i, n in ipairs(left_out) do out[n] = true end
-    for i, line in ipairs(lines) do
-        if not out[i] then kept_lines[#kept_lines + 1] = line end
-    end
-    return kept_lines
-end
-
 -- What stands where a letter should: the sign for "no letter known" (KOReader's PDF engine puts it
 -- for every letter of a font that comes without its table of letters), the ranges a font may use
 -- as it likes, and codes that are no signs at all
@@ -426,26 +373,33 @@ local function pageLines(document, page)
     return document:getPageText(page)
 end
 
---- What KOReader hands over for a page, as its text.
---- @param got table|string|nil the page's printed lines, or its text where a document answers so
---- @param part table|nil the lines that are asked for, when not all are: where a paragraph begins is
----   told by the whole page
---- @return string "" for a page without text, or one whose letters are missing
-function FixedPage.asText(got, part)
-    local text = type(got) == "table" and FixedPage.join(part or got, PageParagraphs.starts(got))
-        or type(got) == "string" and got or ""
+-- Lines as text, "" where their letters are missing
+local function textOf(lines, starts)
+    local text = type(lines) == "table" and FixedPage.join(lines, starts) or type(lines) == "string" and lines or ""
     return FixedPage.lettersMissing(text) and "" or text
 end
 
---- The text of one page. Raises an error where the page cannot be read.
+-- What KOReader hands over for a page, as its text
+local function asText(got) return textOf(got, type(got) == "table" and PageParagraphs.starts(got) or nil) end
+
+local function without(lines, left_out)
+    if not left_out or type(lines) ~= "table" then return lines end
+    local out, rest = {}, {}
+    for _i, n in ipairs(left_out) do out[n] = true end
+    for i, line in ipairs(lines) do
+        if not out[i] then rest[#rest + 1] = line end
+    end
+    return rest
+end
+
+--- The text of one page, all that is printed on it. Raises an error where the page cannot be read.
 --- @param document table KOReader's document
 --- @param page number raw page
 --- @param left_out table|nil the numbers of the lines that are not to be in it (eachBody)
 --- @return string "" for a page without text (a scan, a picture, a blank page, one whose letters
 ---   are missing)
 function FixedPage.text(document, page, left_out)
-    local got = pageLines(document, page)
-    return FixedPage.asText(got, without(got, left_out))
+    return asText(without(pageLines(document, page), left_out))
 end
 
 --- That text, and its printed lines one by one: for what is told by how a page is set (a heading
@@ -453,7 +407,7 @@ end
 --- @return string, table the lines as strings, those without words left out
 function FixedPage.textAndLines(document, page)
     local got = pageLines(document, page)
-    local text, printed = FixedPage.asText(got), {}
+    local text, printed = asText(got), {}
     if type(got) ~= "table" then
         for line in text:gmatch("[^\r\n]+") do printed[#printed + 1] = line end
     elseif text ~= "" then
@@ -470,40 +424,184 @@ end
 --- @return table { { text = the word as it is kept and what stands after it, word = the printed
 ---   word: { word, x0, y0, x1, y1 } on the page }, ... }; a word the print broke is two of them
 function FixedPage.pieces(document, page, left_out)
-    local got, pieces = pageLines(document, page), {}
-    local lines = without(got, left_out)
+    local lines, pieces = without(pageLines(document, page), left_out), {}
     if type(lines) ~= "table" or FixedPage.lettersMissing(FixedPage.join(lines)) then return pieces end
-    eachRunning(lines, PageParagraphs.starts(got), function(kept, between, word)
+    eachRunning(lines, (PageParagraphs.starts(lines)), function(kept, between, word)
         pieces[#pieces + 1] = { text = kept .. between, word = word }
     end)
     return pieces
 end
 
---- Every page of a run in turn: its text without its running head and foot, for whoever looks for
---- names in it. A page that cannot be read has no text. It reads a few pages around the run too.
+-- A page among its neighbours ------------------------------------------------------------------
+-- What is printed over and under a page's text, and whether its last paragraph goes on, the pages
+-- around it tell. Those around the one asked about last are held, so that page after page is read
+-- from the file once.
+
+-- Pages on either side that are held: PageHeads asks for the four on either side, where a title is
+-- seen once for those around them too, and the paragraph's end for the next page's. Of those further
+-- behind than this only their outermost rows are still needed
+local HELD, BEHIND = 9, 4
+
+-- Pages as a run has them, per open document: a run can need the same ones twice (an update reads to
+-- the reader's place, then what is new), and the next run on the book most of them again
+local KEEP_BYTES = 2 * 1024 * 1024
+local kept = setmetatable({}, { __mode = "k" })
+
+-- What the reading of a page is handed: the document, `kept` = its pages' texts and their size, `sheets`
+-- = the pages held (sheetOf), `reads` = how many pages this run has read from the file. The pages held
+-- (some megabytes) outlive a run for the next one, until Lua clears its memory
+local function startRun(document)
+    -- (what a page says changes with the plugin's switch for lines from the right, and in a text that
+    -- MuPDF lays out itself with the size of the type)
+    local as = tostring(RightToLeft.reads(document)) .. tostring(document.reflowable_font_size)
+    local of = kept[document]
+    if not of or of.as ~= as then
+        of = { as = as, texts = {}, size = 0, around = setmetatable({}, { __mode = "v" }) }
+        kept[document] = of
+    end
+    local sheets = of.around.sheets or {}
+    of.around.sheets = sheets
+    return { document = document, kept = of, sheets = sheets, reads = 0 }
+end
+
+-- Lets go of what is far from the page that is asked about now
+local function moveTo(run, page)
+    for p, sheet in pairs(run.sheets) do
+        if math.abs(p - page) > HELD then run.sheets[p] = nil
+        elseif page - p > BEHIND then run.sheets[p] = { outer = sheet.outer } end
+    end
+end
+
+-- A page as it was read: { lines = its printed lines (or its text where a document answers with that),
+-- outer = its outermost rows (PageHeads.look), why = the error of one that cannot be read }. nil
+-- before the first page and after the last
+local function sheetOf(run, page, with_lines)
+    local sheet = run.sheets[page]
+    if sheet and (sheet.lines or not with_lines) then return sheet end
+    local total = run.document.info and run.document.info.number_of_pages
+    if page < 1 or total and page > total then return nil end
+    local ok, got = pcall(pageLines, run.document, page)
+    run.reads = run.reads + 1
+    sheet = { lines = ok and got or {}, why = not ok and tostring(got) or nil, outer = sheet and sheet.outer }
+    sheet.outer = sheet.outer or PageHeads.look(type(sheet.lines) == "table" and sheet.lines or {})
+    run.sheets[page] = sheet
+    return sheet
+end
+
+-- Wider than high, as a slide is?
+local function isWide(document, page)
+    -- (a DjVu's page would be decoded to say so)
+    if document.provider == "djvulibre" then return false end
+    local ok, size = pcall(document.getNativePageDimensions, document, page)
+    return ok and type(size) == "table" and (tonumber(size.w) or 0) > (tonumber(size.h) or 0)
+end
+
+-- The page without what is printed over and under its text. Added to it: out = { [number of a line] =
+-- true } for those, first = the same for a row this page is the first to have (PageHeads.find), core =
+-- the lines without either, starts and rows = how these are set (PageParagraphs.starts)
+local function coreOf(run, page)
+    local sheet = sheetOf(run, page, true)
+    if not sheet or sheet.core or type(sheet.lines) ~= "table" then return sheet end
+    sheet.out, sheet.first = PageHeads.find(function(p)
+        local other = sheetOf(run, p)
+        return other and other.outer
+    end, page, function(p) return isWide(run.document, p) end)
+    sheet.core = {}
+    for i, line in ipairs(sheet.lines) do
+        if not sheet.out[i] and not sheet.first[i] then sheet.core[#sheet.core + 1] = line end
+    end
+    sheet.starts, sheet.rows = PageParagraphs.starts(sheet.core)
+    return sheet
+end
+
+-- The words at the two ends of some lines
+local function lastWord(lines)
+    local last
+    for i = #lines, 1, -1 do
+        eachWord(lines[i], function(w) last = w.word end)
+        if last then return last end
+    end
+end
+local function firstWord(lines)
+    local first
+    for i = 1, #lines do
+        eachWord(lines[i], function(w) first = first or w.word end)
+        if first then return first end
+    end
+end
+
+-- Type of another size at a page's end is a note's or a heading's; up to this much, a line of a formula
+-- or one with a sign from another font can seem to be
+local SAME_SIZE = 0.13
+
+-- Do the words say that a sentence goes on from one line to the next, whatever the print looks like?
+-- The one stops in the middle of it, and the other begins as no paragraph does
+local function inMidSentence(last, first)
+    local head = last:gsub("[\"')%]]+$", ""):gsub("\226\128[\153\157]$", ""):gsub("\194\187$", "")   -- ’ ” »
+    if head:find("[%.!%?:;]$") or head:find("\226\128\166$") or head:find("\216\159$") then return false end   -- … ؟
+    if first:find("^%(?%w[%.%)]") then return false end   -- (a list's "a)")
+    return startsSmall(first) or first:find("^[,;:%.%)%]]") ~= nil
+        or first:find("^\194\187") ~= nil or first:find("^\226\128\157") ~= nil   -- » ”
+        or first:find("^\216[\140\155]") ~= nil                                   -- ، ؛
+end
+
+-- Does the paragraph at this page's end go on in the next page?
+local function goesOn(run, page)
+    local here, after = coreOf(run, page), coreOf(run, page + 1)
+    if not (here and here.core and after and after.core) then return false end
+    if here.goes_on == nil then
+        here.goes_on = false
+        local last, first = lastWord(here.core), firstWord(after.core)
+        if last and first then
+            local sign, size = PageParagraphs.seam(here.rows, after.rows)
+            here.goes_on = (not sign or sign ~= "direction" and sign ~= "empty" and inMidSentence(last, first)
+                    and (sign ~= "size" or math.abs(size - 1) <= SAME_SIZE))
+                -- (a slide's text ends with the slide)
+                and not isWide(run.document, page) and not isWide(run.document, page + 1)
+        end
+    end
+    return here.goes_on
+end
+
+-- The page as it is read among others: body = its lines with a row it is the first to have, unless the
+-- paragraph goes on across that row, which is then printed over the text like the others
+local function bodyOf(run, page)
+    local sheet = coreOf(run, page)
+    if not sheet or not sheet.core or sheet.body then return sheet end
+    sheet.body = sheet.core
+    if next(sheet.first) then
+        local over, under = goesOn(run, page - 1), goesOn(run, page)
+        local stays = false
+        for i, end_ in pairs(sheet.first) do
+            if end_ == "top" and over or end_ == "foot" and under then sheet.out[i] = true else stays = true end
+        end
+        if stays then
+            sheet.body = {}
+            for i, line in ipairs(sheet.lines) do
+                if not sheet.out[i] then sheet.body[#sheet.body + 1] = line end
+            end
+            sheet.starts = PageParagraphs.starts(sheet.body)
+        end
+    end
+    return sheet
+end
+
+--- Every page of a run in turn: its text without what is printed over and under it, for whoever looks
+--- for names in it. A page that cannot be read has no text. It reads a few pages around the run too.
 --- @param document table KOReader's document
 --- @param first number
 --- @param last number
 --- @param fn function fn(page, text, left_out): the numbers of the lines left out, nil for none
 function FixedPage.eachBody(document, first, last, fn)
-    local total = document.info and document.info.number_of_pages or last
-    local lines, outer, unread, why = {}, {}, 0, nil
+    local run, unread, why = startRun(document), 0, nil
     for page = first, last do
-        for near = math.max(1, page - AROUND), math.min(total, page + AROUND) do
-            if not outer[near] then
-                local ok, got = pcall(pageLines, document, near)
-                local inside = near >= first and near <= last
-                if not ok then
-                    if inside then unread, why = unread + 1, got end
-                    got = nil
-                end
-                outer[near] = type(got) == "table" and outerLines(got) or {}
-                if inside then lines[near] = got or {} end
-            end
-        end
-        local left_out = runningLines(outer, page)
-        fn(page, FixedPage.asText(lines[page], without(lines[page], left_out)), left_out)
-        lines[page], outer[page - AROUND] = nil, nil
+        moveTo(run, page)
+        local sheet = bodyOf(run, page) or {}
+        if sheet.why then unread, why = unread + 1, sheet.why end
+        local left_out = {}
+        for i in pairs(sheet.out or {}) do left_out[#left_out + 1] = i end
+        table.sort(left_out)
+        fn(page, textOf(sheet.body or sheet.lines, sheet.starts), left_out[1] and left_out or nil)
     end
     if unread > 0 then
         logger.warn("FixedPage: pages that could not be read:", unread, "of", last - first + 1, why)
@@ -554,35 +652,78 @@ function FixedPage.ownFile(document)
     return true
 end
 
--- The pages read last, per open document: a run can need the same ones twice (an update reads to
--- the reader's place, then what is new), and the next run on the book most of them again
-local KEEP_BYTES = 2 * 1024 * 1024
-local kept = setmetatable({}, { __mode = "k" })
-local function keptOf(document)
-    local of, repaired = kept[document], RightToLeft.reads(document)
-    -- (its switch, flipped in between, changes what the pages say)
-    if not of or of.repaired ~= repaired then
-        of = { texts = {}, size = 0, repaired = repaired }
-        kept[document] = of
-    end
-    return of
+-- Keeps a page as a run has it. `key` = its number, or what cutText makes of one that a heading cuts;
+-- `got` = false for none of it
+local function keepText(run, key, got)
+    local of, size = run.kept, got and #got.text or 0
+    if of.texts[key] ~= nil or of.size + size > KEEP_BYTES then return end
+    of.texts[key], of.size = got, of.size + size
 end
-local function keptText(document, page) return keptOf(document).texts[page] end
-local function keepText(document, page, text)
-    -- (MuPDF lays such a text out anew with every font size)
-    if document.is_reflowable then return end
-    local of = keptOf(document)
-    if of.texts[page] or of.size + #text > KEEP_BYTES then return end
-    of.texts[page], of.size = text, of.size + #text
+
+-- A page as a run of pages has it. Raises an error where it cannot be read.
+-- @return table { text, cut, link }: where the next page's text follows, `cut` bytes of this one's end
+--   go (its last word's hyphen with the word) and `link` stands between the two
+local function runningText(run, page)
+    local got = run.kept.texts[page]
+    if got then return got end
+    moveTo(run, page)
+    local sheet = bodyOf(run, page)
+    if not sheet then return { text = "", cut = 0, link = "\n" } end
+    if sheet.why then error(sheet.why, 0) end
+    got = { text = textOf(sheet.body or sheet.lines, sheet.starts), cut = 0, link = "\n" }
+    if got.text ~= "" and goesOn(run, page) then
+        local last = lastWord(sheet.core)
+        local word, between = acrossLines(last, firstWord(coreOf(run, page + 1).core))
+        if word == last then got.link = between
+        else got.cut, got.link = #last, word .. between end
+    end
+    keepText(run, page, got)
+    return got
+end
+
+--- The text of one page as a run of pages has it: without what is printed over and under it, which the
+--- pages around it tell. Raises an error where the page cannot be read.
+--- @param document table KOReader's document
+--- @param page number raw page
+--- @return string "" for a page without text
+function FixedPage.body(document, page)
+    return runningText(startRun(document), page).text
+end
+
+-- What of it stands between two headings: false where the one it ends before is not on the page, and
+-- `unless_found` it is no page of the run. `apart` = it does not begin with the page's first line, so
+-- the page before does not go on in it
+local function cutText(run, page, begin, stop, unless_found)
+    local key = table.concat({ page, begin or "", stop or "", unless_found and "?" or "" }, "\n")
+    local got = run.kept.texts[key]
+    if got ~= nil then return got end
+    got = runningText(run, page)
+    moveTo(run, page)
+    local sheet = bodyOf(run, page)
+    if sheet and sheet.body then
+        local lines, _found, stopped = FixedPage.between(sheet.body, begin, stop)
+        if unless_found and not (stopped and #lines > 0) then
+            got = false
+        else
+            local ends = lines[#lines] == sheet.body[#sheet.body]
+            got = { text = textOf(lines, sheet.starts), cut = ends and got.cut or 0, link = ends and got.link or "\n",
+                apart = lines[1] ~= sheet.body[1] }
+        end
+    elseif unless_found then
+        got = false
+    end
+    keepText(run, key, got)
+    return got
 end
 
 -- When the rest of a run goes to a child process, in milliseconds: once the app has read for SOON
 -- and the rest would take it LONG, or in a run nobody watches as much again
 local SOON, LONG = 300, 1000
 
---- The text of a run of raw pages, a line break between two. The pages the reader has hidden are
---- left out, and a page that cannot be read costs its own text alone. In a run that can wait
---- (Waiting.run) a long one is read by a child process, and the screen goes on.
+--- The text of a run of raw pages, without what is printed over and under each: where a paragraph
+--- goes on in the next page the text runs on, else a line break stands between two. The pages the
+--- reader has hidden are left out, and a page that cannot be read costs its own text alone. In a run
+--- that can wait (Waiting.run) a long one is read by a child process, and the screen goes on.
 --- @param document table KOReader's document
 --- @param from_page number
 --- @param to_page number
@@ -590,53 +731,39 @@ local SOON, LONG = 300, 1000
 --- @param from table|nil the heading the text begins with, { title, page } (ScopeResolver.section)
 --- @param upto table|nil the heading it ends before. Where that one stands on the page after
 ---   `to_page`, the lines above it there belong to the text; none of that page where it is not found
+--- @param chapters table|nil the text says now and then which of these it is in (ChapterMarks.titles)
 --- @return string
-function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto)
+function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto, chapters)
+    local run = startRun(document)
     local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
     local function hidden(page) return has_hidden and document:getPageFlow(page) ~= 0 end
     -- the headings on a page that the text begins with or ends before
     local function headings(page)
         return from and from.page == page and from.title, upto and upto.page == page and upto.title
     end
-    local pages, size, unread, why = {}, 0, 0, nil
-    local by_child, read_here = {}, 0
+    local size, unread, why = 0, 0, nil
+    local by_child = {}
+    -- nil or false for a page that is not in the text
     local function visibleText(page)
-        if hidden(page) then return nil end
+        if by_child[page] ~= nil then return by_child[page] end
         local begin, stop = headings(page)
-        if begin or stop then
-            local got, part, ends_here = pageLines(document, page), nil, page <= to_page
-            if type(got) == "table" then
-                local lines, _found, stopped = FixedPage.between(got, begin, stop)
-                part, ends_here = lines, ends_here or stopped and #lines > 0
-            end
-            return ends_here and FixedPage.asText(got, part) or nil
-        end
-        if page > to_page then return nil end
-        local text = by_child[page] or keptText(document, page)
-        if not text then
-            text = FixedPage.text(document, page)
-            read_here = read_here + 1
-            keepText(document, page, text)
-        end
-        return text
+        if hidden(page) or page > to_page and not stop then return nil end
+        if not (begin or stop) then return runningText(run, page) end
+        return cutText(run, page, begin, stop, page > to_page)
     end
-    -- The whole pages from here on, read by a child process
+    -- The pages from here on, read by a child process
     local Waiting = package.loaded["koassistant.ui.waiting"]
+    local last_page = upto and upto.page == to_page + 1 and upto.page or to_page
     local function readBeside(first)
-        local rest = {}
-        for page = first, to_page do
-            local begin, stop = headings(page)
-            if not (begin or stop or hidden(page) or keptText(document, page)) then rest[#rest + 1] = page end
-        end
         local _ = require("koassistant.core.gettext")
         local message = require("ffi/util").template(_("Reading pages %1–%2… (tap to cancel)"), from_page, to_page)
         local done, texts = Waiting.beside(message, function()
             if not FixedPage.ownFile(document) then return nil end
             local read, bytes = {}, size
-            for _i, page in ipairs(rest) do
-                local ok, text = pcall(FixedPage.text, document, page)
+            for page = first, last_page do
+                local ok, got = pcall(visibleText, page)
                 if ok then
-                    read[page], bytes = text, bytes + #text
+                    read[page], bytes = got or false, bytes + #(got and got.text or "")
                     if max_bytes and bytes >= max_bytes then break end
                 end
             end
@@ -644,35 +771,65 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto
         end)
         if not done or type(texts) ~= "table" then return end
         by_child = texts
-        for page, text in pairs(texts) do keepText(document, page, text) end
+        for page, got in pairs(texts) do
+            local begin, stop = headings(page)
+            if got and not (begin or stop) then keepText(run, page, got) end
+        end
     end
     local wait = Waiting and Waiting.canWait()
     local started = clock()
-    local last_page = upto and upto.page == to_page + 1 and upto.page or to_page
+    local pages, out, before, page_before = 0, {}, nil, nil
+    -- Where in the text its chapters begin: on the page the heading is on, wherever on it (`sure` = by
+    -- that page's end), or in the middle of the chapter where that page is not in the text. Of two at one
+    -- place the later one counts, but a text that begins with a chapter's last lines has both
+    local starts, length, coming = {}, 0, 1
+    local function chapterAt(page, text)
+        while chapters and chapters[coming] and (chapters[coming].page or 0) <= page do
+            local chapter, last = chapters[coming], starts[#starts]
+            local here, own_heading = chapter.page == page, from and from.page == page
+            if last and last.at > length then
+                local above = last.inside and here and cutText(run, page, nil, chapter.own, true)
+                if not (above and above.text:find("%S")) then starts[#starts] = nil end
+            end
+            starts[#starts + 1] = { at = length + 1, title = chapter.title, inside = not here and not own_heading,
+                sure = here and length + #text or nil }
+            coming = coming + 1
+        end
+    end
     for page = from_page, last_page do
-        if wait and read_here > 0 then
+        if wait and run.reads > 0 then
             local spent = clock() - started
-            if spent >= SOON and spent / read_here * (last_page - page + 1) >= (wait == "quiet" and SOON or LONG) then
+            if spent >= SOON and spent / run.reads * (last_page - page + 1) >= (wait == "quiet" and SOON or LONG) then
                 wait = nil
                 readBeside(page)
             end
         end
-        local ok, text = pcall(visibleText, page)
+        local ok, got = pcall(visibleText, page)
         if not ok then
-            unread, why = unread + 1, text
-        elseif text then
-            pages[#pages + 1] = text
-            size = size + #text
+            unread, why = unread + 1, got
+        elseif got and got.text ~= "" then
+            pages = pages + 1
+            if before then
+                local link = page_before == page - 1 and not got.apart and before.link or "\n"
+                if link ~= "\n" and before.cut > 0 then
+                    out[#out], length = out[#out]:sub(1, #out[#out] - before.cut), length - before.cut
+                end
+                out[#out + 1], length = link, length + #link
+            end
+            chapterAt(page, got.text)
+            out[#out + 1], length = got.text, length + #got.text
+            before, page_before = got, page
+            size = size + #got.text
             if max_bytes and size >= max_bytes then break end
         end
     end
     if unread > 0 then
         logger.warn("FixedPage: pages that could not be read:", unread, "of", last_page - from_page + 1, why)
     end
-    if #pages > 20 then
-        logger.dbg("FixedPage: read", #pages, "pages,", size, "bytes, in", clock() - started, "ms,", read_here, "by the app")
+    if pages > 20 then
+        logger.dbg("FixedPage: read", pages, "pages,", size, "bytes, in", clock() - started, "ms,", run.reads, "by the app")
     end
-    return table.concat(pages, "\n")
+    return ChapterMarks.apply(table.concat(out), starts)
 end
 
 return FixedPage

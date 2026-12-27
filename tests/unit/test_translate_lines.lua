@@ -128,10 +128,12 @@ TestRunner:test("the hand-off: a page of either kind comes with a line break bet
         end
         return line
     end
-    local pdf = { getTextBoxes = function()
+    local function printed()
         return { row(1, 0, "The keeper wrote the toll down before the"), row(2, 0, "boat was made fast."),
             row(3, 15, "Nobody asked what it was for, and it"), row(4, 0, "was the last one.") }
-    end }
+    end
+    local pdf = { provider = "mupdf", info = { number_of_pages = 1, has_pages = true }, configurable = {},
+        getPageTextBoxes = printed, getPageText = printed }
     local page = ContextExtractor:new({ document = pdf, view = { state = { page = 1 } } }, {}):getVisiblePageText()
     TestRunner:assertEqual(page.text, "The keeper wrote the toll down before the boat was made fast.\nNobody asked what it was for, and it was the last one.")
     TestRunner:assertEqual(lines(page.text), (page.text:gsub("\n", "\n\n")))

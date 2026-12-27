@@ -1,0 +1,68 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "deepseek/deepseek-v4-pro",
+   "object": "model",
+   "owned_by": "novita",
+   "root": "",
+   "parent": "",
+   "has_self_hosted": false,
+   "is_tiered_billing": false,
+   "tags": [],
+   "context_size": 1048576,
+   "status": 1,
+   "model_type": "chat",
+   "max_output_tokens": 393216,
+   "features": [
+    "serverless",
+    "function-calling",
+    "structured-outputs",
+    "reasoning"
+   ],
+   "endpoints": [
+    "chat/completions",
+    "anthropic",
+    "responses"
+   ],
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "text"
+   ]
+  },
+  {
+   "id": "deepseek/deepseek-v4.1-flash",
+   "object": "model",
+   "owned_by": "novita",
+   "root": "",
+   "parent": "",
+   "has_self_hosted": false,
+   "is_tiered_billing": false,
+   "tags": [],
+   "context_size": 1048576,
+   "status": 1,
+   "model_type": "chat",
+   "max_output_tokens": 393216,
+   "features": [
+    "serverless",
+    "function-calling",
+    "structured-outputs",
+    "reasoning"
+   ],
+   "endpoints": [
+    "chat/completions",
+    "anthropic",
+    "responses"
+   ],
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "text"
+   ]
+  }
+ ]
+}

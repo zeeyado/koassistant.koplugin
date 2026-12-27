@@ -794,6 +794,14 @@ local PAGES = {
         tap = opens(function(plugin) plugin:showBackgroundTasks() end),
     },
     {
+        id = "sync_now", name = _("Sync Now"), emoji = "\u{2601}\u{FE0F}",
+        title = _("Sync Between Devices"),
+        about = _("Brings your chats and saved results together with your other devices, through a folder in your cloud."),
+        rows = { setting("cloud_sync_auto") },
+        settings = "device_sync",
+        tap = opens(function(plugin) plugin:syncNow() end),
+    },
+    {
         id = "book_groups", name = _("Groups"), emoji = "\u{1F5C2}\u{FE0F}",
         about = _("Your series and other groups of books."),
         rows = {

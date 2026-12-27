@@ -1108,7 +1108,7 @@ function SetupWizard.stepProvider(plugin, ctx, next_step)
         }
         ask(ctx, {
             title = _("AI provider"),
-            text = { words, _("One tiny request shows whether it works.") },
+            text = { words, _("A few small requests show whether it works.") },
             rows = rows,
             outside = next_step,
         })

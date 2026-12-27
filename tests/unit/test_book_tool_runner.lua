@@ -1256,6 +1256,24 @@ TestRunner:test("gatherForAction: a readable text that fits is returned whole", 
     TestRunner:assertEqual(info_out.tool_calls, 0, "no lookups")
 end)
 
+TestRunner:test("gatherForAction: a text returned whole is one piece, wherever its pages end (B1117)", function()
+    local function wholeOf(document)
+        local result
+        BookToolRunner.gatherForAction({
+            question = "Task: Explain",
+            query_fn = function(_m, _c, callback) callback(true, doneAnswer()) end,
+            config = { provider = "gemini", features = { is_book_context = true, spoiler_free_chat = false } },
+            ui = { document = document, view = { state = { page = document.info.number_of_pages } } },
+            on_complete = function(bundle) result = bundle end,
+        })
+        return result:match("in full%]\n\n(.-)\n\n%[End of the readable text%]")
+    end
+    local text = "The keeper held a lantern up. Then he left.\nNobody asked."
+    TestRunner:assertEqual(wholeOf(require("paged_text_doc").new(text, { 0, 21, 35 })), text, "a book KOReader lays out")
+    local pdf = require("mock_pdf").new({ { "The keeper held a lan-" }, { "tern up. Then he left." }, { "Nobody asked." } })
+    TestRunner:assertEqual(wholeOf(pdf), text, "a PDF, a word of which stands on two pages")
+end)
+
 TestRunner:test("the whole-text size is the reader's setting, not the effort's (B402)", function()
     local L = BookToolRunner.wholeTextLimit
     TestRunner:assertEqual(L({}), 64000, "default: Medium")
@@ -1946,11 +1964,12 @@ TestRunner:test("gatherForAction: a part that fits is returned whole, however lo
     local bundle, info = gather({ start_page = 2, end_page = 3 })
     TestRunner:assertEqual(calls, 0, "no gather request")
     TestRunner:assertEqual(info.whole_text, true)
-    TestRunner:assertTrue(bundle:find("[The part of the text the reader chose, in full]\n\nThe garden is dark.\n\nA lantern burns.", 1, true) ~= nil, bundle)
+    TestRunner:assertTrue(bundle:find("[The part of the text the reader chose, in full]\n\nThe garden is dark.\nA lantern burns.\n\n[End", 1, true) ~= nil, bundle)
     TestRunner:assertTrue(bundle:find("Pages 2-3 of 6, the part the reader chose for this task; the rest of the text is not given here.", 1, true) ~= nil, bundle)
     TestRunner:assertEqual(bundle:find("The book's readable text", 1, true), nil, "it is not called the book's text")
     TestRunner:assertEqual(info.trace[1], "Read all of the part you picked (p. 2–3)")
-    TestRunner:assertTrue(not (read[1] or read[4] or read[5] or read[6]), "no page beside the part is read")
+    -- (a page around it is asked at most once: how a page goes on, the next one tells)
+    for page = 1, 6 do TestRunner:assertTrue((read[page] or 0) <= 1, "page " .. page .. " read again") end
     -- the whole of that text does not fit, and a part of it that does not fit either is searched
     gather("full")
     TestRunner:assertTrue(calls > 0, "the whole text: a gather request")
