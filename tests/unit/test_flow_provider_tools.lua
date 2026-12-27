@@ -654,7 +654,7 @@ TestRunner:test("a list too large to be read in the child is read here", functio
     end)
 end)
 
-TestRunner:test("three lists are asked for in their own way, at their own address alone", function()
+TestRunner:test("four lists are asked for in their own way, at their own address alone", function()
     local function urlOf(id, base, model)
         reset()
         plugin({ id = id, base_url = base }):fetchModelListAsync(id, function() end)
@@ -671,6 +671,8 @@ TestRunner:test("three lists are asked for in their own way, at their own addres
         "Nebius: with what it leaves out otherwise")
     TestRunner:assertEqual(urlOf("featherless", "https://host/v1/chat/completions"),
         "https://host/v1/models?per_page=1000", "Featherless: more than fifty")
+    TestRunner:assertEqual(urlOf("trustedrouter", "https://host/v1/chat/completions"),
+        "https://host/v1/models?view=compact", "TrustedRouter: the short rows")
     TestRunner:assertEqual(urlOf("vercel", "https://host/v1/chat/completions"), "https://host/v1/models", "the others")
     reset()
 end)

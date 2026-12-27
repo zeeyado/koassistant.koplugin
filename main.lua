@@ -2612,6 +2612,9 @@ function AskGPT:modelListRequest(provider_id, model)
       models_url = models_url .. "?verbose=true"
     elseif provider_id == "featherless" then
       models_url = models_url .. "?per_page=1000"  -- (50 otherwise)
+    elseif provider_id == "trustedrouter" then
+      -- the same models and facts at 0.9 MB instead of 2.5
+      models_url = models_url .. "?view=compact"
     end
   end
   local unsure

@@ -63,7 +63,7 @@ print(string.rep("=", 50))
 print("  Any provider's model list, read by its names (B892)")
 print(string.rep("=", 50))
 
-local PUBLIC = { "cerebras", "chutes", "deepinfra", "featherless", "novita", "requesty", "sambanova", "vercel" }
+local PUBLIC = { "cerebras", "chutes", "deepinfra", "featherless", "novita", "requesty", "sambanova", "trustedrouter", "vercel" }
 local LISTS = {}
 for _idx, provider in ipairs(PUBLIC) do
     local handle = assert(io.open(tests_dir .. "/fixtures/model_lists/" .. provider .. ".json", "rb"))
@@ -105,7 +105,7 @@ end
 
 print("  [the reader]")
 
-TestRunner:test("eight public lists: what each says of its models, and nothing more", function()
+TestRunner:test("nine public lists: what each says of its models, and nothing more", function()
     local EXPECT = {
         cerebras = {
             ["gpt-oss-120b"] = "reasons, tools, temperature, no pictures, answer 40960, window 131072",
@@ -143,6 +143,14 @@ TestRunner:test("eight public lists: what each says of its models, and nothing m
         sambanova = {
             ["GLM-5.3"] = "answer 1048576, window 1048576",
             ["gpt-oss-120b"] = "answer 131072, window 131072",
+        },
+        trustedrouter = {
+            ["deepseek/deepseek-v4-flash"] =
+                "reasons, off, quiet unasked, high/xhigh, default high, tools, temperature, no pictures, answer 393216, window 1048576",
+            ["anthropic/claude-sonnet-5.6"] =
+                "reasons, no off, quiet unasked, low/medium/high/xhigh/max, default medium, tools, pictures, answer 128000, window 1000000",
+            ["openai/gpt-oss-safeguard-120b"] = "reasons, tools, no pictures, answer 16000, window 131072",
+            ["trustedrouter/zdr"] = "tools, pictures, window 1048576",
         },
         vercel = {
             ["moonshotai/kimi-k3"] =
@@ -309,7 +317,7 @@ TestRunner:test("the address of one model: where there is one, and where nobody 
     TestRunner:assertEqual(unsure, true, "which may not be there: the list is read then")
     TestRunner:assertEqual(ModelFacts.oneModelUrl("featherless", "https://host/v1/models?per_page=1000", "a/b"),
         "https://host/v1/models/a/b", "without the list's own question")
-    for _idx, provider in ipairs({ "chutes", "deepinfra", "requesty", "bedrock", "openai" }) do
+    for _idx, provider in ipairs({ "chutes", "deepinfra", "requesty", "trustedrouter", "bedrock", "openai" }) do
         TestRunner:assertEqual(ModelFacts.oneModelUrl(provider, "https://host/v1/models", "m"), nil,
             provider .. ": the list, or nothing")
     end

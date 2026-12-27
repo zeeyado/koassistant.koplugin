@@ -1,0 +1,234 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "deepseek/deepseek-v4-flash",
+   "name": "DeepSeek: DeepSeek V4 Flash 0423",
+   "created": 0,
+   "description": "DeepSeek: DeepSeek V4 Flash 0423 via TrustedRouter",
+   "context_length": 1048576,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ],
+    "tokenizer": "unknown",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000009495",
+    "completion": "0.0000001899",
+    "input_cache_read": "0.00000001899"
+   },
+   "top_provider": {
+    "context_length": 1048576,
+    "max_completion_tokens": 393216,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [
+    "tools",
+    "tool_choice",
+    "parallel_tool_calls",
+    "max_tokens",
+    "temperature",
+    "top_p",
+    "top_k",
+    "min_p",
+    "reasoning",
+    "reasoning_effort",
+    "include_reasoning",
+    "structured_outputs",
+    "response_format",
+    "stop",
+    "frequency_penalty",
+    "presence_penalty",
+    "repetition_penalty",
+    "seed",
+    "logit_bias",
+    "logprobs",
+    "top_logprobs"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": false,
+    "supported_efforts": [
+     "xhigh",
+     "high",
+     "none"
+    ],
+    "default_effort": "high"
+   },
+   "trustedrouter": {
+    "provider": "deepseek",
+    "route_kind": "model",
+    "open_weights": true,
+    "standard": true,
+    "privacy_tier": 2,
+    "available_privacy_tier": 2,
+    "zero_data_retention_available": true,
+    "us_provider_available": true
+   }
+  },
+  {
+   "id": "anthropic/claude-sonnet-5.6",
+   "name": "Anthropic: Claude Sonnet 5.6",
+   "created": 0,
+   "description": "Anthropic: Claude Sonnet 5.6 via TrustedRouter",
+   "context_length": 1000000,
+   "architecture": {
+    "modality": "text+image->text",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ],
+    "tokenizer": "unknown",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000211",
+    "completion": "0.00001055",
+    "input_cache_read": "0.0000001055"
+   },
+   "top_provider": {
+    "context_length": 1000000,
+    "max_completion_tokens": 128000,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [
+    "tools",
+    "tool_choice",
+    "parallel_tool_calls",
+    "max_tokens",
+    "reasoning",
+    "reasoning_effort",
+    "include_reasoning",
+    "structured_outputs",
+    "response_format",
+    "stop",
+    "verbosity"
+   ],
+   "reasoning": {
+    "mandatory": true,
+    "default_enabled": false,
+    "supported_efforts": [
+     "max",
+     "xhigh",
+     "high",
+     "medium",
+     "low"
+    ],
+    "default_effort": "medium"
+   },
+   "trustedrouter": {
+    "provider": "anthropic",
+    "route_kind": "model",
+    "open_weights": false,
+    "standard": true,
+    "privacy_tier": 2,
+    "available_privacy_tier": 2,
+    "zero_data_retention_available": true,
+    "us_provider_available": true
+   }
+  },
+  {
+   "id": "openai/gpt-oss-safeguard-120b",
+   "name": "GPT-OSS Safeguard 120B",
+   "created": 0,
+   "description": "GPT-OSS Safeguard 120B via TrustedRouter",
+   "context_length": 131072,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ],
+    "tokenizer": "unknown",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.00000015825",
+    "completion": "0.000000633"
+   },
+   "top_provider": {
+    "context_length": 131072,
+    "max_completion_tokens": 16000,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [
+    "tools",
+    "max_tokens",
+    "reasoning",
+    "include_reasoning"
+   ],
+   "trustedrouter": {
+    "provider": "openai",
+    "route_kind": "model",
+    "open_weights": true,
+    "standard": true,
+    "privacy_tier": 4,
+    "available_privacy_tier": 4,
+    "zero_data_retention_available": true,
+    "us_provider_available": true
+   }
+  },
+  {
+   "id": "trustedrouter/zdr",
+   "name": "TrustedRouter ZDR",
+   "created": 0,
+   "description": "TrustedRouter ZDR via TrustedRouter",
+   "context_length": 1048576,
+   "architecture": {
+    "modality": "text+image->text",
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ],
+    "tokenizer": "unknown",
+    "instruct_type": null
+   },
+   "pricing": {
+    "prompt": "0.0000000422",
+    "completion": "0.00000015403",
+    "prompt_max": "0.0000058025",
+    "completion_max": "0.0000290125"
+   },
+   "top_provider": {
+    "context_length": 1048576,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "per_request_limits": null,
+   "supported_parameters": [
+    "tools",
+    "tool_choice",
+    "max_tokens",
+    "structured_outputs",
+    "response_format"
+   ],
+   "trustedrouter": {
+    "provider": "trustedrouter",
+    "route_kind": "zdr_pool",
+    "open_weights": false,
+    "standard": true,
+    "privacy_tier": 4,
+    "available_privacy_tier": 4,
+    "zero_data_retention_available": false,
+    "us_provider_available": true
+   }
+  }
+ ]
+}
