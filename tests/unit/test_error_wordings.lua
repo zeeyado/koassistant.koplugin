@@ -80,6 +80,9 @@ local XrayAuto = require("koassistant.xray.xray_auto")
 --            kind "context" WITHOUT retry_at: parseMaxTokensError -> nil,
 --                which is correct: the prompt alone does not fit (or the
 --                message states no prompt number), so no resend can help.
+--            kind "window": parseMaxTokensError -> {window, limit, prompt}: the
+--                answer asked for was too long, and the server did not count the
+--                prompt (prompt = its "at least", or absent).
 --            kind "admission"/"burst" with limit+requested:
 --                parseRefusal -> {limit, requested, used}
 --            kind "admission"/"burst" without them: parseRefusal -> nil
@@ -184,9 +187,8 @@ local CORPUS = {
             .. "supported range is from 1 (inclusive) to 65537 (exclusive).",
         -- Range is exclusive at the top, so the real ceiling is 65536.
         expect = { kind = "output_cap", limit = 65536, rate_limit = false },
-        known_miss = true,
         hint = "none",
-        ladder = { kind = "other", transient = false },
+        ladder = { kind = "too_large", transient = false },
     },
     {
         id = "dashscope_max_tokens_range",
@@ -198,6 +200,72 @@ local CORPUS = {
         envelope = '{"error":{"code":"invalid_parameter_error","param":null,"message":"...","type":"invalid_request_error"},"id":"chatcmpl-..."}',
         text = "Range of max_tokens should be [1, 131072]",
         expect = { kind = "output_cap", limit = 131072, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "bedrock_model_limit",
+        provider = "bedrock",
+        status = 400,
+        source = "github.com/aws-samples/sample-per-model-bedrock pull 159 (Llama 4 on Converse, 2026-10-12; "
+            .. "8192 itself is accepted)",
+        envelope = '{"message":"..."}',
+        text = "The maximum tokens you requested exceeds the model limit of 8192. Try again with a maximum "
+            .. "tokens value that is lower than 8192.",
+        expect = { kind = "output_cap", limit = 8192, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "bedrock_model_maximum",
+        provider = "bedrock",
+        status = 400,
+        source = "the same repository, pulls 168, 202 and 300 (Bedrock's OpenAI-compatible address, and what a "
+            .. "model there answers through Converse)",
+        text = "'max_completion_tokens' (200000) exceeds model maximum (131072)",
+        expect = { kind = "output_cap", limit = 131072, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "tgi_max_new_tokens",
+        provider = "tgi",
+        status = 422,
+        source = "github.com/huggingface/text-generation-inference router/src/validation.rs (MaxNewTokens)",
+        text = "`max_new_tokens` must be <= 4096. Given: 16384",
+        expect = { kind = "output_cap", limit = 4096, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "fastapi_less_than_or_equal",
+        provider = "vllm-family",
+        status = 422,
+        source = "pydantic's own sentence for a field with an upper bound; the field stands in \"loc\" alone and is "
+            .. "put before it (BaseHandler.errorSentence)",
+        envelope = '{"detail":[{"type":"less_than_equal","loc":["body","max_tokens"],"msg":"...","input":16384}]}',
+        text = "max_tokens: Input should be less than or equal to 8192",
+        expect = { kind = "output_cap", limit = 8192, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "scaleway_limited_to",
+        provider = "scaleway",
+        status = 400,
+        source = "github.com/NousResearch/hermes-agent agent/model_metadata.py, read 2026-12-27",
+        text = "max_completion_tokens is limited to 16384 for glm-5.2",
+        expect = { kind = "output_cap", limit = 16384, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "agnes_exceeds_the_limit",
+        provider = "agnes",
+        status = 400,
+        source = "github.com/NousResearch/hermes-agent issue 150519",
+        text = "max_tokens exceeds the limit of 4096",
+        expect = { kind = "output_cap", limit = 4096, rate_limit = false },
         hint = "none",
         ladder = { kind = "too_large", transient = false },
     },
@@ -252,11 +320,107 @@ local CORPUS = {
         text = "This model's maximum context length is 128000 tokens. However, you requested 65535 output "
             .. "tokens and your prompt contains at least 62466 input tokens, for a total of at least "
             .. "128001 tokens.",
-        -- Parsed only because of the "N input tokens" alternative; the older
-        -- "(N in the messages, M in the completion)" shape is gone here.
-        expect = { kind = "context", limit = 128000, prompt = 62466, retry_at = 128000 - 62466 - 256,
+        -- "At least" is no size: vLLM stops counting where the prompt no longer fits, one
+        -- token past what the answer leaves (62466 = 128000 + 1 - 65535).
+        expect = { kind = "window", limit = 128000, prompt = 62466, rate_limit = false },
+        hint = "context",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "vllm_context_counted",
+        provider = "vllm-family",
+        status = 400,
+        source = "the same function of vllm/renderers/params.py, for a prompt it could count",
+        text = "This model's maximum context length is 16384 tokens. However, you requested 12000 output "
+            .. "tokens and your prompt contains 5000 input tokens, for a total of 17000 tokens. Please "
+            .. "reduce the length of the input prompt or the number of requested output tokens.",
+        expect = { kind = "context", limit = 16384, prompt = 5000, retry_at = 16384 - 5000 - 256,
             rate_limit = false },
         hint = "context",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "vllm_context_characters",
+        provider = "vllm-family",
+        status = 400,
+        source = "github.com/aws-samples/sample-per-model-bedrock pull 202 (Kimi K2.5 behind Bedrock, 2026-10-14)",
+        text = "This model's maximum context length is 262144 tokens. However, you requested 262144 output "
+            .. "tokens and your prompt contains 210 characters (more than 0 characters, which is the upper "
+            .. "bound for 0 input tokens). Please reduce the length of the input prompt or the number of "
+            .. "requested output tokens. (parameter=input_text, value=210)",
+        expect = { kind = "window", limit = 262144, rate_limit = false },
+        hint = "context",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "vllm_max_model_len",
+        provider = "vllm-family",
+        status = 400,
+        source = "github.com/vllm-project/vllm vllm/renderers/params.py (TokenizeParams), read 2026-12-27; "
+            .. "what still fits is trimmed by the server itself since",
+        text = "max_tokens=16384 cannot be greater than max_model_len=8192. Please request fewer output tokens.",
+        expect = { kind = "window", limit = 8192, rate_limit = false },
+        hint = "context",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "vllm_prompt_alone",
+        provider = "vllm-family",
+        status = 400,
+        source = "the same file (_token_len_check), read 2026-12-27",
+        text = "This model's maximum context length is 8192 tokens. However, your prompt contains at least 8193 "
+            .. "input tokens, which exceeds this limit even without any output tokens. Please reduce the "
+            .. "length of the input prompt.",
+        expect = { kind = "context", limit = 8192, rate_limit = false },
+        hint = "book_text",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "featherless_no_room",
+        provider = "featherless",
+        status = 400,
+        source = "featherless.ai/docs/api-reference-error-codes (an observed response), read 2026-12-27",
+        envelope = '{"error":{"message":"...","type":"invalid_request_error","param":"max_tokens",'
+            .. '"code":"max_tokens_too_large"}}',
+        text = "max_tokens=32768 leaves no room for the prompt in the model's context size of 32768 tokens for "
+            .. "'Qwen/Qwen3.8-27B'. Set max_tokens below 32768, leaving room for the prompt.",
+        expect = { kind = "window", limit = 32768, rate_limit = false },
+        hint = "context",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "sglang_larger_than_window",
+        provider = "sglang",
+        status = 400,
+        source = "github.com/sgl-project/sglang python/sglang/srt/entrypoints/openai/serving_chat.py, read "
+            .. "2026-12-27 (the number is the window, and the space is missing there)",
+        text = "max_completion_tokens is too large: 16384.This model supports at most 8192 completion tokens.",
+        expect = { kind = "window", limit = 8192, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "sglang_context_room",
+        provider = "sglang",
+        status = 400,
+        source = "github.com/sgl-project/sglang python/sglang/srt/managers/tokenizer_manager.py, read 2026-12-27",
+        text = "Requested token count exceeds the model's maximum context length. This model's maximum context "
+            .. "length is 8192 tokens on this server. You requested a total of 8692 tokens: 500 tokens from the "
+            .. "input messages and 8192 tokens for the completion. Please reduce the number of tokens in the input "
+            .. "messages or the completion to fit within the limit.",
+        expect = { kind = "context", limit = 8192, prompt = 500, retry_at = 8192 - 500 - 256, rate_limit = false },
+        hint = "context",
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "tgi_total_tokens",
+        provider = "tgi",
+        status = 422,
+        source = "github.com/huggingface/text-generation-inference router/src/validation.rs (MaxTotalTokens)",
+        text = "`inputs` tokens + `max_new_tokens` must be <= 4096. Given: 500 `inputs` tokens and 16384 "
+            .. "`max_new_tokens`",
+        expect = { kind = "context", limit = 4096, prompt = 500, retry_at = 4096 - 500 - 256, rate_limit = false },
+        hint = "none",
         ladder = { kind = "too_large", transient = false },
     },
     {
@@ -473,9 +637,8 @@ local CORPUS = {
         -- and budget are all stated and a resend at 45054 would succeed.
         expect = { kind = "context", limit = 200000, prompt = 154690, retry_at = 200000 - 154690 - 256,
             rate_limit = false },
-        known_miss = true,
         hint = "none",
-        ladder = { kind = "other", transient = false },
+        ladder = { kind = "too_large", transient = false },
     },
 
     ----------------------------------------------------------------------------
@@ -1009,6 +1172,16 @@ local function checkEntry(entry)
         return true, "output_cap " .. tostring(mt.cap)
     end
 
+    if e.kind == "window" then
+        if rf ~= nil then return false, "parseRefusal fired on a context overflow" end
+        if not mt then return false, "parseMaxTokensError returned nil" end
+        if mt.kind ~= "window" or mt.limit ~= e.limit or mt.prompt ~= e.prompt or mt.retry_at then
+            return false, string.format("kind %s, limit %s, prompt %s, retry_at %s", tostring(mt.kind),
+                tostring(mt.limit), tostring(mt.prompt), tostring(mt.retry_at))
+        end
+        return true, "window " .. tostring(mt.limit)
+    end
+
     if e.kind == "context" then
         if rf ~= nil then return false, "parseRefusal fired on a context overflow" end
         if e.retry_at == nil then
@@ -1178,7 +1351,7 @@ do
         kinds[entry.expect.kind] = (kinds[entry.expect.kind] or 0) + 1
         providers[entry.provider] = true
     end
-    for _idx, k in ipairs({ "output_cap", "context", "admission", "burst", "other" }) do
+    for _idx, k in ipairs({ "output_cap", "context", "window", "admission", "burst", "other" }) do
         TestRunner.assert((kinds[k] or 0) > 0, "corpus still covers the " .. k .. " class")
     end
     for _idx, p in ipairs({ "openai", "anthropic", "gemini", "groq", "openrouter", "vllm-family" }) do

@@ -3111,14 +3111,26 @@ ModelConstraints.MAX_TOKENS_TARGET = 32768
 --- @param err_text string|nil the error message as surfaced to the user
 --- @return table|nil  { kind = "output_cap", cap = N }  — model's stated output
 ---                    limit; safe to CACHE and retry at
----                    { kind = "context", retry_at = N } — context overflow with
----                    computable completion room; retry ONCE, never cache (the
----                    number depends on this request's prompt length)
+---                    { kind = "context", retry_at = N, limit =, prompt = } — context
+---                    overflow with computable completion room; retry ONCE, never
+---                    cache (the number depends on this request's prompt length)
+---                    { kind = "window", limit =, prompt = } — the text and the answer
+---                    asked for are longer than the window, and how long the text is the
+---                    server does not say (prompt = "at least", or nil): the caller
+---                    goes by its own estimate
 function ModelConstraints.parseMaxTokensError(err_text)
     if type(err_text) ~= "string" or err_text == "" then return nil end
     -- One definition of "a token count that could be real", shared with the
     -- per-minute memo's sanity check (it rejects the same misparses there).
     local sane = require("koassistant.request.rate_limits").saneTokenCount
+
+    -- What is left for the answer in a window the text is counted in
+    local function room(limit, prompt)
+        local left = limit and prompt and limit - prompt - 256  -- margin for chat template overhead
+        if left and left >= 1024 then
+            return { kind = "context", retry_at = left, limit = limit, prompt = prompt }
+        end
+    end
 
     -- vLLM-family context overflow (Novita, Featherless, local servers, ...):
     -- "This model's maximum context length is 12288 tokens. However, you
@@ -3134,39 +3146,72 @@ function ModelConstraints.parseMaxTokensError(err_text)
         or err_text:match("context length of only (%d+)")
     if ctx then
         local limit = tonumber(ctx)
+        -- vLLM stops counting where a text no longer fits: "you requested 16384 output tokens
+        -- and your prompt contains at least 1 input tokens", or "contains 210 characters (more
+        -- than 0 characters, which is the upper bound for 0 input tokens)". With no answer named
+        -- the text is too long by itself.
+        local least = tonumber(err_text:match("at least (%d+) input tokens"))
+        if least or err_text:find("upper bound for %d+ input tokens") then
+            if not err_text:find("you requested %d+ output tokens") or not room(limit, least or 0) then return nil end
+            return { kind = "window", limit = limit, prompt = least }
+        end
         local prompt = tonumber(err_text:match("(%d+)%s+in the messages")
             or err_text:match("(%d+)%s+tokens? in the messages")
             or err_text:match("(%d+)%s+of text input")
             or err_text:match("(%d+)%s+in %a+ prompt")  -- "in the prompt", "in your prompt"
             or err_text:match("(%d+)%s+input tokens")
             -- Together: "requires 10000035 tokens (35 input + 10000000 for the completion)"
-            or err_text:match("(%d+)%s+input%s*%+"))
-        if limit and prompt and limit > prompt then
-            local room = limit - prompt - 256  -- margin for chat template overhead
-            if room >= 1024 then
-                return { kind = "context", retry_at = room, limit = limit, prompt = prompt }
-            end
-        end
-        return nil  -- context overflow but no computable room: retrying can't help
+            or err_text:match("(%d+)%s+input%s*%+")
+            -- SGLang: "You requested a total of 8692 tokens: 500 tokens from the input messages
+            -- and 8192 tokens for the completion"
+            or err_text:match("(%d+) tokens from the input messages"))
+        return room(limit, prompt)  -- nil = no computable room: retrying can't help
     end
+    -- TGI: "`inputs` tokens + `max_new_tokens` must be <= 4096. Given: 500 `inputs` tokens and ..."
+    local total, given = err_text:match("%+ `max_new_tokens` must be <= (%d+)%. Given: (%d+)")
+    if total then return room(tonumber(total), tonumber(given)) end
+    -- Anthropic: "input length and max_tokens exceed context limit: 154690 + 64000 > 200000"
+    given, total = err_text:match("exceed context limit: (%d+) %+ %d+ > (%d+)")
+    if total then return room(tonumber(total), tonumber(given)) end
+
+    -- The answer asked for fills the window by itself, before the text is counted: vLLM
+    -- "max_tokens=16384 cannot be greater than max_model_len=8192", Featherless "max_tokens=32768
+    -- leaves no room for the prompt in the model's context size of 32768 tokens", and SGLang,
+    -- whose sentence is OpenAI's but for a space: "max_completion_tokens is too large: 16384.This
+    -- model supports at most 8192 completion tokens."
+    local window = tonumber(err_text:match("max_[%a_]*tokens=%d+ cannot be greater than max_[%a_]+=(%d+)")
+        or err_text:match("no room for the prompt in the model's context size of (%d+)")
+        or err_text:match("is too large: %d+%.This model supports at most (%d+) completion tokens"))
+    if window then return sane(window) and room(window, 0) and { kind = "window", limit = window } or nil end
 
     -- Output-cap statements, most specific first. Each pattern anchors on
     -- wording that only appears in a max-output rejection.
     local cap = err_text:match("supports at most (%d+) completion tokens")            -- OpenAI
         or err_text:match("supports at most (%d+) output tokens")
         or err_text:match("max_tokens: %d+ > (%d+)")                                   -- Anthropic
-        -- Groq et al; Cohere writes "max tokens" (probed 2026-09-29)
-        or err_text:match("max[_ ]tokens[^%d]-must be less than or equal to[^%d]*(%d+)")
-        or err_text:match("max_completion_tokens[^%d]-must be less than or equal to[^%d]*(%d+)")
+        -- Groq et al ("must be"), FastAPI hosts ("should be"); Cohere writes "max tokens"
+        -- (probed 2026-09-29)
+        or err_text:match("max[_ ]tokens[^%d]-less than or equal to[^%d]*(%d+)")
+        or err_text:match("max_completion_tokens[^%d]-less than or equal to[^%d]*(%d+)")
+        -- Amazon Bedrock, whose second address (and the gateways behind it) says it the other way
+        or err_text:match("maximum tokens you requested exceeds the model limit of (%d+)")
+        or err_text:match("max_[%a_]*tokens' %(%d+%) exceeds model maximum %((%d+)%)")
         or err_text:match("max_tokens[^%d]-cannot exceed[^%d]*(%d+)")
         or err_text:match("maximum allowed number of output tokens[^%d]*(%d+)")
         or err_text:match("[Mm]ax output tokens[^%d]-is[^%d]*(%d+)")
         or err_text:match("max_new_tokens[^%d]-must be[^%d]-at most[^%d]*(%d+)")       -- TGI-family
+        or err_text:match("max_new_tokens` must be <= (%d+)")
+        or err_text:match("max_[%a_]*tokens is limited to (%d+)")                      -- Scaleway
+        or err_text:match("max_[%a_]*tokens exceeds the limit of (%d+)")               -- Agnes AI
         -- A range that ends at the limit: DeepSeek "the valid range of max_tokens is
         -- [1, 393216]", Qwen's hosts "Range of max_tokens should be [1, 8192]", Z.AI "The
         -- max_tokens parameter is illegal." and Chinese words before "[1,131072]"
         or err_text:match("max_tokens[^%d%[]*%[%s*%d+%s*,%s*(%d+)%s*%]")
     local n = tonumber(cap)
+    -- Gemini: "a maxOutputTokens value of 828858 but the supported range is from 1 (inclusive) to
+    -- 65537 (exclusive)"
+    local past = not n and tonumber(err_text:match("maxOutputTokens value of %d+ but .- to (%d+) %(exclusive%)"))
+    if past then n = past - 1 end
     if sane(n) then
         return { kind = "output_cap", cap = n }
     end
@@ -3664,9 +3709,10 @@ end
 --- Default max_tokens for a request that carries no explicit value (no action
 --- pin, no user api_param). Raise-where-known: models with a KNOWN output
 --- ceiling (custom_models.lua override or the curated table) get
---- min(MAX_TOKENS_TARGET, ceiling); unknown models keep the provider's
---- field-proven fallback, so missing curation degrades to today's behavior,
---- never to a 400.
+--- min(MAX_TOKENS_TARGET, ceiling); unknown models get the provider's
+--- fallback. One that takes less than that refuses the first request, which
+--- goes out again at the length the refusal states, and is known from then on
+--- (parseMaxTokensError, learnMaxOutput).
 --- Where the provider's own list states the model's window (statedFacts), the
 --- answer gets half of it at most: a server refuses a request whose text and
 --- answer together are longer than the window, and small ones have 8,192 tokens.
@@ -3874,6 +3920,8 @@ function ModelConstraints.isSizeError(err_msg)
         or lowered:find("context_length_exceeded", 1, true)
         or lowered:find("context length", 1, true)
         or lowered:find("available context size", 1, true)  -- llama.cpp's server
+        or lowered:find("the model's context size", 1, true)  -- Featherless
+        or lowered:find("max_model_len", 1, true)  -- vLLM
         or lowered:find("reduce your message size", 1, true)
         or lowered:find("reduce the length of the messages", 1, true)
         -- every per-minute TOKEN spelling, one definition (koassistant_rate_limits)
@@ -3889,37 +3937,35 @@ end
 --- _xray_chat_active for X-Ray chat), so name only what the reader can reach.
 --- A nil config (some callers pass none) falls back to the book wording.
 --- @param config table|nil: unified request config
+--- @param larger string|nil what else takes more (default: a larger per-minute limit)
 --- @return string one plain-language sentence
-local function sizeLeverSentence(config)
+local function sizeLeverSentence(config, larger)
+    larger = larger or "a plan or provider with a larger per-minute limit"
     local f = type(config) == "table" and type(config.features) == "table" and config.features or nil
     if f then
         -- Library action: no scope popup and no source choice, the folder list
         -- is the only dial it has.
         if f.is_library_context then
             return "Options: pick fewer folders or books for the library scan " ..
-                "(Settings, Library scanning), or switch to a plan or provider with a larger " ..
-                "per-minute limit."
+                "(Settings, Library scanning), or switch to " .. larger .. "."
         end
         -- General chat: no book, so the size is the conversation plus attachments.
         if f.is_general_context then
-            return "Options: start a new chat, attach less (the Attach button), or switch to a " ..
-                "plan or provider with a larger per-minute limit."
+            return "Options: start a new chat, attach less (the Attach button), or switch to " .. larger .. "."
         end
         -- Artifact chat (launchArtifactChat marks it with an explicit false):
         -- the artifact is the prompt, so there is nothing to narrow.
         if f._spoiler_live == false then
             return "This chat carries the whole artifact, so only a shorter artifact (a section " ..
-                "X-Ray instead of one for the whole book), or a plan or provider with a larger " ..
-                "per-minute limit, can run it."
+                "X-Ray instead of one for the whole book), or " .. larger .. ", can run it."
         end
         if f._xray_chat_active then
-            return "Options: start a new X-Ray chat, or switch to a plan or provider with a " ..
-                "larger per-minute limit."
+            return "Options: start a new X-Ray chat, or switch to " .. larger .. "."
         end
     end
     return "Options: use a smaller scope (a section, \"Up to current position\", or " ..
         "\"AI knowledge only\" where the action offers a source choice), start a new chat if " ..
-        "this one has grown long, or switch to a plan or provider with a larger per-minute limit."
+        "this one has grown long, or switch to " .. larger .. "."
 end
 
 --- Append an actionable tip when a request fails because the prompt (usually
@@ -3953,17 +3999,17 @@ function ModelConstraints.maybeAppendContextLimitHint(err_msg, provider, model, 
     -- dictionary lookup was told to lower "Max Text Characters"); say what
     -- actually happened, with the provider's own numbers.
     local RateLimits = require("koassistant.request.rate_limits")
-    -- Context overflow where the PROMPT fits comfortably: the answer budget was the
-    -- problem (OpenRouter free models with small contexts against the 32,768
-    -- default). The book-text advice below would be wrong for that case too.
+    -- The window does not hold the text and an answer. Seen where the router found no
+    -- length that fits beside the text (kind "window"), or where its resend was refused
+    -- too: say how much the model takes, with the provider's own number.
     local overflow = ModelConstraints.parseMaxTokensError(err_msg)
-    if overflow and overflow.kind == "context" and overflow.prompt and overflow.limit then
+    if overflow and overflow.limit then
+        local larger = "a model with a larger context window"
         return err_msg .. "\n\n" ..
             "What happened: this model's context window is " .. tostring(overflow.limit) ..
-            " tokens and the request asked for an answer budget (max_tokens) that, together with the " ..
-            tostring(overflow.prompt) .. "-token prompt, exceeds it. KOAssistant resends such a request once " ..
-            "with a smaller answer budget and remembers this model's window for the session. If you keep " ..
-            "seeing this, pick a model with a larger context window."
+            " tokens, for the text it is sent and its answer together, and this request needs more. " ..
+            (overflow.kind == "window" and sizeLeverSentence(config, larger)
+                or "If you keep seeing this, pick " .. larger .. ".")
     end
 
     local kind = RateLimits.refusalKind(err_msg)

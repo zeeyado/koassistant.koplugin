@@ -122,9 +122,9 @@ function BaseHandler.encodeBody(body)
 end
 
 
--- The settings a refusal is answered for (ModelConstraints.parseSettingRefusal), by
--- a piece of their names
-local NAMED_APART = { "reason", "think", "effort", "chat_template", "temperature", "tool_choice" }
+-- The settings a refusal is answered for (ModelConstraints.parseSettingRefusal and
+-- parseMaxTokensError), by a piece of their names
+local NAMED_APART = { "reason", "think", "effort", "chat_template", "temperature", "tool_choice", "_tokens" }
 
 --- A sentence with the setting it is about in front of it, where only a field beside
 --- it names that setting: "Invalid value: 'none'. Supported values are: 'low', ..."

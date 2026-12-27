@@ -103,8 +103,8 @@ local CASES = {
     { "a2agent",    "koassistant.api.a2agent",           "deepseek-v4-flash",           nil },
     -- NanoGPT (B888): the ceiling its own model list states for a model we ship.
     { "nanogpt",    "koassistant.api.nanogpt",           "z-ai/glm-5.4",              131072 },
-    -- Amazon Bedrock (PR #113): no curated ceiling, the community 4096 fallback
-    -- (its models' caps differ by an order of magnitude); maxTokens under inferenceConfig.
+    -- Amazon Bedrock (PR #113): no curated ceiling (its models' caps differ by an order of
+    -- magnitude, and the self-heal learns them); maxTokens under inferenceConfig.
     { "bedrock",    "koassistant.api.bedrock",           "deepseek.v3.2",               nil },
 }
 

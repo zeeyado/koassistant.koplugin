@@ -794,16 +794,17 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
 
     -- max_tokens self-heal (item 27): when the provider rejects the request
     -- because our max_tokens exceeds the model's real output cap or context
-    -- room, the 400 states its numbers — parse them, retry ONCE at exactly the
-    -- stated value, and (for output caps) persist the ceiling into the derived
-    -- caps cache so every later request on this model resolves right the first
-    -- time. Curated data can't cover an open-ended model space ("Fetch models",
-    -- custom providers); this converts each wrong guess into one extra second,
+    -- room, the 400 states its numbers — parse them, resend at what they leave,
+    -- and (for output caps) persist the ceiling into the derived caps cache so
+    -- every later request on this model resolves right the first time. Curated
+    -- data can't cover an open-ended model space ("Fetch models", custom
+    -- providers); this converts each wrong guess into one extra second,
     -- permanently. Runs from both completion paths' failure branches, AFTER the
-    -- user-cancel checks; the once-flag makes a wrong parse fail loudly on the
-    -- second attempt instead of looping.
+    -- user-cancel checks. One resend a query, two where the second refusal says
+    -- more than the first (tryMaxTokensSelfHeal): a wrong parse then fails
+    -- loudly instead of looping.
     local dispatchRequest
-    local max_tokens_retry_done = false
+    local max_tokens_retry_done = false  -- or true, or the kind of refusal it answered
     -- Per-minute admission limits (docs/tpm_admission_plan.md): byte size of
     -- everything we send as text, for the plan-fit budget and the honest
     -- refusal arithmetic. Also feeds the stream settings' truncation check.
@@ -829,8 +830,12 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     -- had just refused (verified against the stub: byte-identical resend).
     local exact_prompt_tokens = nil
     local function tryMaxTokensSelfHeal(err)
-        if max_tokens_retry_done then return false end
         local parsed = ModelConstraints.parseMaxTokensError(err)
+        -- Once a query, and once more where the server says more the second time: the model's
+        -- longest answer or its window first, then how much of the window the text takes
+        local says_more = parsed and (max_tokens_retry_done == "output_cap" and parsed.kind ~= "output_cap"
+            or max_tokens_retry_done == "window" and parsed.kind == "context")
+        if max_tokens_retry_done and not says_more then return false end
         if not parsed then
             -- Per-minute refusal. Two kinds, and only one of them is worth
             -- resending (audit B1):
@@ -900,10 +905,10 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             dispatchRequest(retry_config)
             return true
         end
-        max_tokens_retry_done = true
+        max_tokens_retry_done = parsed.kind
         if parsed.kind == "output_cap" and dispatch_model then
             ModelConstraints.learnMaxOutput(provider, dispatch_model, parsed.cap)
-        elseif parsed.kind == "context" and parsed.limit then
+        elseif parsed.limit then
             -- The model's context window binds prompt + budget exactly like a
             -- per-minute allowance does; remember it for the session so the
             -- next request on this model is sized up front instead of failing
@@ -912,6 +917,16 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             RateLimits.record(provider, dispatch_model, { limit_tokens = parsed.limit }, "context")
         end
         local retry_at = parsed.cap or parsed.retry_at
+        if parsed.kind == "window" then
+            -- How long the text is the server did not say: the plugin's estimate, which
+            -- is on the long side, and half of what was asked where even that is short.
+            -- Nothing left beside the text: it is too long by itself
+            retry_at = RateLimits.roomBeside(parsed.limit,
+                math.max(RateLimits.estimateTokens(prompt_chars), parsed.prompt or 0))
+            if not retry_at then return false end
+            local sent = sent_budget or ModelConstraints.effectiveMaxTokens(provider, dispatch_model, config)
+            if sent then retry_at = math.min(retry_at, math.floor(sent / 2)) end
+        end
         if parsed.kind == "context" then exact_prompt_tokens = parsed.prompt end
         logger.warn("KOAssistant: max_tokens self-heal (" .. parsed.kind .. "), retrying at",
             retry_at, "for", provider, dispatch_model or "?")

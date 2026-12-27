@@ -98,7 +98,7 @@ function Handler:buildRequestBody(message_history, config)
     local api_params = config.api_params or {}
     local default_params = defaults.additional_parameters or {}
     local max_tokens = api_params.max_tokens
-        or ModelConstraints.resolveMaxTokens("bedrock", model, default_params.max_tokens or 4096)
+        or ModelConstraints.resolveMaxTokens("bedrock", model, default_params.max_tokens or 16384)
 
     local request_body = {
         messages = converseMessages(message_history, model),
