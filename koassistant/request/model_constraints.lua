@@ -2521,7 +2521,7 @@ function ModelConstraints.ownServerRoom(provider, model, features)
     for _idx, server in ipairs(features and features.custom_providers or {}) do
         if server.id == provider then
             if server.api_key_required ~= false then return false end
-            local stated = ModelOverrides.stated(provider, model)
+            local stated = ModelConstraints.statedFacts(provider, model)
             return true, stated and tonumber(stated.context) or nil
         end
     end
@@ -2615,10 +2615,12 @@ function ModelConstraints.isProbed(provider, model)
         and not require("koassistant.request.model_lists").isCommunity(provider)
 end
 
---- What the provider's own model list states about a model the plugin has not
---- tried (B953, B892; ModelFacts' shape, read when the model was added, picked
---- or first used). nil for a model it has (isProbed), whose own rows come
---- first, and for a model nothing was read for.
+--- What is known about a model the plugin has not tried (B953, B892; ModelFacts'
+--- shape): what the provider's own model list states (read when the model was
+--- added, picked or first used), and over it what Test provider found out by
+--- trying (ModelOverrides.recordTested; `tried` = the reasoning fields are a
+--- test's). nil for a model the plugin has tried (isProbed), whose own rows come
+--- first, and for a model nothing is known of.
 --- Where a model's facts come from, first answer wins: the reader's
 --- custom_models.lua, the plugin's own rows for a model it has tried, this,
 --- the family's unlisted entry, a row matched by the name's start, nothing.
@@ -2627,9 +2629,12 @@ end
 --- @return table|nil
 function ModelConstraints.statedFacts(provider, model)
     if type(provider) ~= "string" or type(model) ~= "string" then return nil end
-    local stated = ModelOverrides.stated(provider, model)
-    if not stated or ModelConstraints.isProbed(provider, model) then return nil end
-    return stated
+    local stated, tested = ModelOverrides.stated(provider, model), ModelOverrides.tested(provider, model)
+    if not (stated or tested) or ModelConstraints.isProbed(provider, model) then return nil end
+    if not tested then return stated end
+    local known = ModelOverrides.layOver(stated, tested)
+    known.tried = tested.reasoning ~= nil or nil
+    return known
 end
 
 -- The provider's entry of ModelConstraints.unlisted when it stands for this
@@ -2655,7 +2660,7 @@ end
 
 -- Capabilities that can be granted by derived provider metadata after a curated
 -- miss, mapped to the wire-parameter name the metadata reports (Ollama's
--- capabilities, Test provider's findings). Derived data never overrides a
+-- capabilities; what Test provider recorded before v0.27). Derived data never overrides a
 -- curated grant.
 local DERIVED_PARAM_FOR_CAP = {
     tools = "tools",
@@ -3062,12 +3067,16 @@ end
 
 --- OpenAI's newer model families (GPT-5.x, o-series, GPT-4.1) take
 --- max_completion_tokens and reject max_tokens outright. ONE rule for every
---- body that names the output budget: the OpenAI handler, custom providers
---- (a user-defined endpoint serving these ids) and the Test provider probe.
+--- body that names the output budget: the OpenAI handler and custom providers
+--- (a user-defined endpoint serving these ids, or serving them under names of
+--- its own: Test provider then finds it out).
 --- @param model string|nil
+--- @param provider string|nil  a custom provider's id
 --- @return boolean
-function ModelConstraints.usesMaxCompletionTokens(model)
+function ModelConstraints.usesMaxCompletionTokens(model, provider)
     if type(model) ~= "string" then return false end
+    local known = provider and ModelConstraints.statedFacts(provider, model)
+    if known and known.token_field then return known.token_field == "max_completion_tokens" end
     -- gpt-5 onward (gpt-6 refuses max_tokens too, probed 2026-09-28)
     return model:match("^gpt%-[5-9]") ~= nil or model:match("^o%d") ~= nil
         or model:match("^gpt%-4%.1") ~= nil
@@ -3116,7 +3125,7 @@ function ModelConstraints.parseMaxTokensError(err_text)
         local prompt = tonumber(err_text:match("(%d+)%s+in the messages")
             or err_text:match("(%d+)%s+tokens? in the messages")
             or err_text:match("(%d+)%s+of text input")
-            or err_text:match("(%d+)%s+in the prompt")
+            or err_text:match("(%d+)%s+in %a+ prompt")  -- "in the prompt", "in your prompt"
             or err_text:match("(%d+)%s+input tokens"))
         if limit and prompt and limit > prompt then
             local room = limit - prompt - 256  -- margin for chat template overhead
@@ -3139,6 +3148,9 @@ function ModelConstraints.parseMaxTokensError(err_text)
         or err_text:match("maximum allowed number of output tokens[^%d]*(%d+)")
         or err_text:match("[Mm]ax output tokens[^%d]-is[^%d]*(%d+)")
         or err_text:match("max_new_tokens[^%d]-must be[^%d]-at most[^%d]*(%d+)")       -- TGI-family
+        -- DeepSeek "the valid range of max_tokens is [1, 393216]", Qwen's hosts "Range of
+        -- max_tokens should be [1, 8192]"
+        or err_text:match("[Rr]ange of max_tokens[^%d%[]*%[%s*%d+%s*,%s*(%d+)%s*%]")
     local n = tonumber(cap)
     if sane(n) then
         return { kind = "output_cap", cap = n }
@@ -3310,6 +3322,17 @@ local function refusesReasoningParam(l)
         if from and reasoningName(l:sub(1, from - 1):match("([%w_%.]+)[%s:'\"`%)\\]*$")) then return true end
     end
     return false
+end
+
+--- The reasoning levels a refusal lists as the ones it takes, lowest first, or
+--- nil. For a request whose level alone was wrong on purpose (Test provider):
+--- not every server says which setting it means ("Invalid value: 'x'. Supported
+--- values are: 'none', 'low', ...").
+--- @param err_text string|nil
+--- @return table|nil
+function ModelConstraints.levelsIn(err_text)
+    if type(err_text) ~= "string" then return nil end
+    return (levelsNamed(err_text:lower()))
 end
 
 --- Read a provider's refusal of a setting this request carried.
@@ -4379,6 +4402,26 @@ local DOCUMENTED_WIRE = {
     doubao = "thinking",
 }
 
+--- The ways a request may tell this provider's models to reason or not (the
+--- wires of api/openai_compatible.lua), the likeliest first: Test provider tries
+--- them one after the other. nil for a provider with a way of its own, whose
+--- branch of applyReasoningParams is the only one it has.
+--- @param provider string
+--- @return table|nil
+function ModelConstraints.reasoningWays(provider)
+    local params = {}
+    ModelConstraints.applyReasoningParams(provider, params,
+        { mode = "on", axis = "effort", effort = "high", profile = { wire = "effort" } })
+    if not params.custom_reasoning then return nil end
+    local documented = DOCUMENTED_WIRE[provider] or "effort"
+    local ways = { documented }
+    -- ("enable_thinking" alone is part of "chat_template")
+    for _idx, way in ipairs({ "effort", "chat_template", "enable_thinking_top", "thinking", "reasoning" }) do
+        if way ~= documented then ways[#ways + 1] = way end
+    end
+    return ways
+end
+
 local function statedShape(provider)
     if STATED_SHAPE[provider] then return STATED_SHAPE[provider] end
     if not ModelFacts.hasReader(provider) then return nil end
@@ -4413,13 +4456,19 @@ local function nearestLevel(profile, wanted)
     return below or lowest or profile.default_option or profile.options[1]
 end
 
--- The reasoning profile a provider's statement gives a model the plugin does
--- not list, or nil where the statement does not settle one (the next step of
--- getReasoningProfile then decides, as before). "Cannot be turned off" makes
--- Off the lowest level; the levels are the stated ones.
+-- The reasoning profile a provider's statement, or a test (`tried`), gives a
+-- model the plugin does not list, or nil where neither settles one (the next
+-- step of getReasoningProfile then decides, as before). "Cannot be turned off"
+-- makes Off the lowest level; the levels are the stated ones, and the way to say
+-- it is the one a test found to work, else the provider's documented one.
 local function statedProfile(provider, model, stated)
     local shape = statedShape(provider)
     if not shape or stated.reasoning == nil then return nil end
+    local wire, off_option = shape.wire, shape.off_option
+    if stated.wire then
+        wire = stated.wire
+        off_option = wire == "effort" and "none" or nil
+    end
     local base
     if shape.family then
         local entry = unlistedDefault(provider, model)
@@ -4440,7 +4489,7 @@ local function statedProfile(provider, model, stated)
         or (base and base.options) or shape.open_ladder
         -- (a model that is quiet unless asked needs a level to be asked with,
         -- where a level is the only way to ask)
-        or (stated.open_efforts or (shape.wire == "effort" and default_state == "off")) and OPEN_LEVELS or nil
+        or (stated.open_efforts or (wire == "effort" and default_state == "off")) and OPEN_LEVELS or nil
     local axis = base and base.axis or shape.axis
     if not options then
         -- it reasons and the list names no level: off and on where it can be
@@ -4451,7 +4500,7 @@ local function statedProfile(provider, model, stated)
                 can_disable = false, can_enable = false }
         end
         return { match = model, stated = true, axis = "binary", default_state = default_state,
-            can_disable = true, can_enable = true, off_option = shape.off_option, wire = shape.wire,
+            can_disable = true, can_enable = true, off_option = off_option, wire = wire,
             stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } }
     end
     -- The level when reasoning is asked for with none named: the one the list
@@ -4466,8 +4515,8 @@ local function statedProfile(provider, model, stated)
     end
     return { match = model, stated = true, axis = axis, default_state = default_state,
         can_disable = can_disable, can_enable = true,
-        options = options, default_option = default_option, wire = shape.wire,
-        off_option = can_disable and (stated.off or shape.off_option) or nil,
+        options = options, default_option = default_option, wire = wire,
+        off_option = can_disable and (stated.off or off_option) or nil,
         stance_map = {
             minimal = can_disable and { state = "off" } or { state = "on", option = options[1] },
             maximum = { state = "on", option = options[#options] },
@@ -4555,9 +4604,10 @@ local baseReasoningProfile
 --- ModelOverrides.learned) corrects whatever the steps below give, the
 --- reader's own profile excepted.
 --- Resolution: user profile (custom_models.lua, first match) → for a model the
---- plugin has not tried, the profile its provider's own list gives it
+--- plugin has not tried, the profile a test or its provider's own list gives it
 --- (ModelConstraints.statedFacts; for a provider known from its documentation a
---- row that names this very model first), then its family's unlisted profile (ModelConstraints.unlisted),
+--- row that names this very model comes after a test and before the list), then
+--- its family's unlisted profile (ModelConstraints.unlisted),
 --- never the row of an older model its name starts with → builtin list (first
 --- prefix match; a `generic = true` catch-all yields to derived metadata that says
 --- the model has NO controllable reasoning) → synthetic passthrough for
@@ -4585,7 +4635,7 @@ baseReasoningProfile = function(provider, model)
         -- its documentation (statedFacts answers for no other listed model):
         -- it copies what the same model did where it was tried, or a page that
         -- says more than the list does
-        for _idx, row in ipairs(list or {}) do
+        for _idx, row in ipairs(not stated.tried and list or {}) do
             if row.match ~= "" and isSnapshotOf(model, row.match) then return row end
         end
         local profile = statedProfile(provider, model, stated)

@@ -403,6 +403,99 @@ TestRunner:test("what was read comes back from its file, every field", function(
     ModelOverrides._setDerivedForTests(false)
     if not ok then error(err, 0) end
 end)
+-- What Test provider found out by trying (koassistant/api/provider_probe.lua) stands
+-- beside what the list states, in a record of its own.
+TestRunner:test("what a test found comes back from its file, every field, beside the list's word", function()
+    local saved = package.loaded["datastorage"]
+    local dir = string.format("%s/koa_model_tested_%d_%d", os.getenv("TMPDIR") or "/tmp", os.time(), math.random(1, 1e9))
+    os.execute('mkdir -p "' .. dir .. '"')
+    package.loaded["datastorage"] = { getSettingsDir = function() return dir end }
+    ModelOverrides._setDerivedForTests({ version = 1 })
+    local ok, err = pcall(function()
+        local found = {
+            reasoning = true, can_disable = true, default_on = false, wire = "chat_template",
+            efforts = { "low", "high" }, open_efforts = true, tools = true, forced_tool = false,
+            temperature = false, token_field = "max_completion_tokens", max_output = 8192, context = 32768,
+            pictures = false,
+        }
+        ModelOverrides.recordStated("custom_lab", { m1 = { tools = false, context = 4096 } })
+        TestRunner:assertTrue(ModelOverrides.recordTested("custom_lab", "m1", found), "kept and written")
+        ModelOverrides.recordStated("custom_lab", { m1 = { tools = false, context = 4096 } })
+        ModelOverrides.recordDerived("custom_lab", "m1", { tools = true })
+        ModelOverrides._setDerivedForTests(nil)  -- forget: the next read loads the file
+        local back = ModelOverrides.tested("custom_lab", "m1")
+        TestRunner:assertTrue(back ~= nil, "read back, after its list was read again and its parameters fetched")
+        for name, value in pairs(found) do
+            if type(value) == "table" then
+                TestRunner:assertEqual(table.concat(back[name] or {}, ","), table.concat(value, ","), name)
+            else
+                TestRunner:assertEqual(back[name], value, name)
+            end
+        end
+        TestRunner:assertTrue(type(back.at) == "number" and back.at > 0, "when it was tested")
+        TestRunner:assertEqual(ModelOverrides.stated("custom_lab", "m1").tools, false, "the list's own word stays")
+        TestRunner:assertEqual(ModelOverrides.tested("custom_lab", "m"), nil, "never by the name's start")
+        TestRunner:assertFalse(ModelOverrides.recordTested("custom_lab", "m1", {}), "nothing found, nothing written")
+    end)
+    os.remove(dir .. "/koassistant_model_caps.lua")
+    os.remove(dir)
+    package.loaded["datastorage"] = saved
+    ModelOverrides._setDerivedForTests(false)
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a test lies over the list, an earlier test and the lessons it tried again", function()
+    local saved = package.loaded["datastorage"]
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-unit-test" end }
+    ModelOverrides._setDerivedForTests({ version = 1 })
+    local ok, err = pcall(function()
+        ModelOverrides.recordStated("custom_lab", { m1 = { reasoning = true, can_disable = false,
+            efforts = { "low", "high" }, tools = false, context = 4096, max_output = 1000 } })
+        ModelOverrides.recordLearned("custom_lab", "m1", { can_disable = false, efforts = { "low" }, tools = false,
+            temperature = false, pictures = false })
+        ModelOverrides.recordDerivedMaxOutput("custom_lab", "m1", 500)
+        ModelOverrides.recordTested("custom_lab", "m1", { reasoning = true, can_disable = true, default_on = true,
+            wire = "chat_template", tools = true, forced_tool = true, temperature = true, pictures = true, max_output = 8192 })
+        local known = ModelConstraints.statedFacts("custom_lab", "m1")
+        TestRunner:assertEqual(known.can_disable, true, "the test's word on reasoning")
+        TestRunner:assertEqual(known.efforts, nil, "whole: no levels of the list beside another way to ask")
+        TestRunner:assertEqual(known.context, 4096, "what the test did not try is the list's")
+        local own, room = ModelConstraints.ownServerRoom("custom_lab", "m1",
+            { custom_providers = { { id = "custom_lab", api_key_required = false } } })
+        TestRunner:assertTrue(own and room == 4096, "a server of the reader's own: its room, from what is known")
+        TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1"), nil, "every lesson was tried again")
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("custom_lab", "m1", "tools"), true)
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("custom_lab", "m1", "no_sampling_params"), false)
+        TestRunner:assertEqual(ModelConstraints.readsPictures("custom_lab", "m1"), true)
+        TestRunner:assertEqual(ModelConstraints.clampMaxTokens("custom_lab", "m1", 99999), 8192, "the limit it was told")
+        local profile = ModelConstraints.getReasoningProfile("custom_lab", "m1")
+        TestRunner:assertEqual(profile.axis, "binary")
+        TestRunner:assertEqual(profile.wire, "chat_template")
+        TestRunner:assertEqual(profile.off_option, nil, "a level that stands for off is the level's way alone")
+        -- a refusal after the test teaches again, and comes first
+        ModelOverrides.recordLearned("custom_lab", "m1", { can_disable = false })
+        TestRunner:assertEqual(ModelConstraints.getReasoningProfile("custom_lab", "m1").can_disable, false)
+        -- a later test that could not tell (a busy server) keeps what the earlier one found
+        ModelOverrides.recordTested("custom_lab", "m1", { temperature = false })
+        local later = ModelOverrides.tested("custom_lab", "m1")
+        TestRunner:assertEqual(later.temperature, false)
+        TestRunner:assertEqual(later.wire, "chat_template")
+        TestRunner:assertEqual(later.tools, true)
+        TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1").can_disable, false, "a lesson it did not try stays")
+        -- the reader's own word that a model is sent pictures is no lesson
+        ModelOverrides.recordLearned("custom_lab", "m2", { pictures = true })
+        ModelOverrides.recordTested("custom_lab", "m2", { pictures = false })
+        TestRunner:assertEqual(ModelConstraints.readsPictures("custom_lab", "m2"), true, "their choice holds")
+        -- a model the plugin has tried keeps its own rows
+        ModelOverrides.recordTested("deepseek", "deepseek-v4-pro", { tools = false, reasoning = false })
+        TestRunner:assertEqual(ModelConstraints.statedFacts("deepseek", "deepseek-v4-pro"), nil)
+        TestRunner:assertEqual(ModelConstraints.supportsCapability("deepseek", "deepseek-v4-pro", "tools"), true)
+    end)
+    package.loaded["datastorage"] = saved
+    ModelOverrides._setDerivedForTests(false)
+    if not ok then error(err, 0) end
+end)
+
 
 TestRunner:test("a new record replaces the old one whole, and a field outside the list is not written", function()
     local saved = package.loaded["datastorage"]

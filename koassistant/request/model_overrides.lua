@@ -7,12 +7,15 @@
 --           koassistant/request/model_constraints.lua chokepoint and in ModelLists.getModelForTier.
 --   DERIVED <settings_dir>/koassistant_model_caps.lua — machine-owned cache of
 --           provider-reported metadata, per exact model id: `params` (the wire
---           parameters Ollama or Test provider reported; consulted AFTER the
---           curated lists), `max_output` (learned from a refusal), `learned`
---           (what a refusal of a setting taught: ModelOverrides.learned) and `stated`
+--           parameters Ollama reports, and those Test provider recorded before
+--           v0.27; consulted AFTER the curated lists), `max_output` (learned from
+--           a refusal), `learned`
+--           (what a refusal of a setting taught: ModelOverrides.learned), `stated`
 --           (what the provider's own model list states, koassistant/request/
---           model_facts.lua; used for a model the plugin has not tried, BEFORE
---           any guess from its name: ModelConstraints.statedFacts).
+--           model_facts.lua) and `tested` (what Test provider found out by trying,
+--           koassistant/api/provider_probe.lua). The last two are used for a model
+--           the plugin has not tried, BEFORE any guess from its name:
+--           ModelConstraints.statedFacts.
 --
 -- This module is pure-loadable: no top-level KOReader requires (unit tests run it
 -- under plain lua). File IO happens inside pcall on first access; when the KOReader
@@ -283,6 +286,32 @@ local STATED_FIELDS = {
     { "retires", "string" }, { "pictures", "boolean" },
 }
 
+-- The fields of a `tested` record: the same ones, found by trying, and two that
+-- only a trial can tell.
+--   wire         how a request says to reason or not (api/openai_compatible.lua)
+--   token_field  the name the length of the answer has here, where it is not max_tokens
+local TESTED_FIELDS = { { "wire", "string" }, { "token_field", "string" } }
+for _idx, field in ipairs(STATED_FIELDS) do TESTED_FIELDS[#TESTED_FIELDS + 1] = field end
+
+-- What is said about reasoning is one thing: levels or an "off" of one source
+-- never go with the way to ask of another
+local REASONING_FIELDS = {
+    "reasoning", "can_disable", "off", "default_on", "efforts", "open_efforts", "default_effort", "wire",
+}
+
+--- What was found out about a model later, laid over what was known: a new table.
+--- @param known table|nil, later table|nil  records of these fields
+--- @return table
+function ModelOverrides.layOver(known, later)
+    local out = {}
+    for name, value in pairs(known or {}) do out[name] = value end
+    if later and later.reasoning ~= nil then
+        for _idx, name in ipairs(REASONING_FIELDS) do out[name] = nil end
+    end
+    for name, value in pairs(later or {}) do out[name] = value end
+    return out
+end
+
 -- What this device learned from a provider's own refusals of a setting, for
 -- one exact id (B953): each field is one lesson, and lessons add up.
 --   can_disable = false      an explicit "reasoning off" was refused
@@ -334,7 +363,7 @@ local function serializeRecord(key, record, fields)
 end
 
 -- Flat serializer for the derived cache (shape: provider -> model ->
--- {fetched, params, max_output, stated, learned}). ⚠ Manual field-by-field, same
+-- {fetched, params, max_output, stated, tested, learned}). ⚠ Manual field-by-field, same
 -- convention as ActionCache: a new entry field must ALSO be written here or it
 -- silently vanishes on the next load.
 local function serializeDerived(data)
@@ -353,9 +382,10 @@ local function serializeDerived(data)
                 table.sort(params)
                 local max_output = type(entry.max_output) == "number"
                     and string.format(" max_output = %d,", entry.max_output) or ""
-                out[#out + 1] = string.format("        [%q] = { fetched = %d,%s%s%s params = { %s } },",
+                out[#out + 1] = string.format("        [%q] = { fetched = %d,%s%s%s%s params = { %s } },",
                     model, entry.fetched or 0, max_output,
                     serializeRecord("stated", entry.stated, STATED_FIELDS),
+                    serializeRecord("tested", entry.tested, TESTED_FIELDS),
                     serializeRecord("learned", entry.learned, LEARNED_FIELDS),
                     table.concat(params, ", "))
             end
@@ -393,6 +423,7 @@ function ModelOverrides.recordDerived(provider, model, params)
         params = params or {},
         max_output = prev and prev.max_output or nil,
         stated = prev and prev.stated or nil,
+        tested = prev and prev.tested or nil,
         learned = prev and prev.learned or nil,
     }
     return persistDerived(derived)
@@ -423,6 +454,73 @@ function ModelOverrides.recordStated(provider, facts_by_model)
     if not any then return false end
     derived[provider] = models
     return persistDerived(derived)
+end
+
+--- What Test provider found out about this exact id by trying (the fields:
+--- TESTED_FIELDS above), or nil. Whether it applies: ModelConstraints.statedFacts.
+--- @return table|nil
+function ModelOverrides.tested(provider, model)
+    local derived = ensureDerived()
+    local entry = derived and derived[provider] and derived[provider][model]
+    local tested = type(entry) == "table" and entry.tested or nil
+    return type(tested) == "table" and tested or nil
+end
+
+--- Keep what a test found out about a model, and persist. What this one could
+--- not tell (a busy server) stays as an earlier test found it. The lessons it
+--- tried again go: a refusal after the test teaches anew. The reader's own word
+--- that a model is to be sent pictures stays.
+--- @param provider string
+--- @param model string  exact model id
+--- @param found table  fields of TESTED_FIELDS (never `at`)
+--- @return boolean persisted
+function ModelOverrides.recordTested(provider, model, found)
+    if type(provider) ~= "string" or type(model) ~= "string" or model == ""
+            or type(found) ~= "table" or next(found) == nil then
+        return false
+    end
+    local derived = ensureDerived() or { version = 1 }
+    derived[provider] = derived[provider] or {}
+    local entry = derived[provider][model] or { fetched = 0, params = {} }
+    entry.tested = ModelOverrides.layOver(entry.tested, found)
+    entry.tested.at = os.time()
+    if found.max_output then entry.max_output = nil end
+    if type(entry.learned) == "table" then
+        local kept = {}
+        for name, value in pairs(entry.learned) do kept[name] = value end
+        if found.reasoning ~= nil then
+            kept.can_disable, kept.reasoning_param, kept.efforts, kept.no_efforts = nil, nil, nil, nil
+        end
+        for _idx, name in ipairs({ "tools", "forced_tool", "temperature" }) do
+            if found[name] ~= nil then kept[name] = nil end
+        end
+        if found.pictures ~= nil and kept.pictures == false then kept.pictures = nil end
+        kept.at = nil
+        if next(kept) == nil then
+            entry.learned = nil
+        else
+            kept.at = entry.learned.at
+            entry.learned = kept
+        end
+    end
+    derived[provider][model] = entry
+    return persistDerived(derived)
+end
+
+--- Runs `fn` as if nothing had been found out about this model yet (its list, a
+--- test, a refusal); the reader's own custom_models.lua still counts. Test
+--- provider builds its requests in here, so that it sends what it means to try.
+--- @return any what fn returns (its first value)
+function ModelOverrides.withoutFound(provider, model, fn)
+    local derived = ensureDerived()
+    local models = derived and derived[provider]
+    local entry = type(models) == "table" and models[model] or nil
+    if not entry then return (fn()) end
+    models[model] = nil
+    local ok, result = pcall(fn)
+    models[model] = entry
+    if not ok then error(result, 0) end
+    return result
 end
 
 --- What this device learned from the provider's refusals of a setting, for

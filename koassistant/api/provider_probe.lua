@@ -1,85 +1,141 @@
--- Test provider's requests (main.lua testProvider sends them). Each step is
--- built by the provider's own handler, so the probe sends what a real request
--- sends: thinking off in DeepSeek and Kimi tool sessions, the Responses
--- endpoint for OpenAI and xAI book tools, the renamed token field, forced
--- temperatures, the region host. A probe that wrote its own requests reported
--- book tools broken on DeepSeek, whose real tool requests switch thinking off.
--- docs/provider_probe_plan.md
+-- Test provider: what is asked of a model, and what its answers say about it.
+-- ProviderProbe.start hands out one request after the other and reads the
+-- replies; main.lua (testProvider) sends them, shows what is being tried and
+-- keeps what was found for this exact model (ModelOverrides.recordTested).
+-- No window, no network and nothing stored in here.
+--
+-- Each request is built by the provider's own handler, so the test sends what a
+-- real request sends: thinking off in DeepSeek's forced lookups, the Responses
+-- endpoint for OpenAI's and xAI's book tools, the renamed token field, forced
+-- temperatures, the region host. A test that wrote its own requests reported
+-- book tools broken on DeepSeek, whose real requests switch thinking off.
+--
+-- An answer is judged by what is in it, never by its "200" alone: many servers
+-- take a field they do not know and leave it out without a word.
+-- docs/model_onboarding_plan.md, 12.3
 
 local BaseHandler = require("koassistant.api.base")
+local ModelConstraints = require("koassistant.request.model_constraints")
+local ModelOverrides = require("koassistant.request.model_overrides")
+local json = require("json")
+local T = require("ffi/util").template
+local _ = require("koassistant.core.gettext")
 
 local ProviderProbe = {}
 
--- One harmless function in the book-tools declaration shape
+--------------------------------------------------------------------------------
+-- What is asked (tests/model_audit.lua asks the same questions)
+--------------------------------------------------------------------------------
+
+ProviderProbe.SHORT = "Reply with only: ok"
+-- A question worth thinking about: a model that reasons where it sees a need
+-- does not for "ok"
+ProviderProbe.THINK = "If a book has 300 pages and I read 40 percent and then 25 more pages, what page am I on? Reply with only the number."
+-- ...and some see none there either (Claude Sonnet 5.5), yet do on this one
+ProviderProbe.HARD = "Find the number of ordered pairs of positive integers (a, b) with a <= b such that 1/a + 1/b = 1/2026. Reply with only the number."
+
+-- One harmless function in the book tools' declaration shape
 ProviderProbe.PING = {
     name = "ping",
-    description = "Connectivity test.",
+    description = "Connectivity test. Answers with a word.",
     parameters = { type = "object",
         properties = { ping = { type = "string", description = "Any value." } } },
 }
+local USE_PING = "Call the ping tool once, with the value 'page'. Then tell me the word it answered with."
+-- What the tool answers: an invented word, so that a model which repeats it has read it
+local FOUND = "SOLVANE"
 
--- 16 tokens keep a plain step cheap; a tool call needs room, and so does a
--- model that reasons before it calls
-local PLAIN_TOKENS, TOOL_TOKENS = 16, 512
+-- An invented word and number in black on white (402 x 90): only a model that
+-- sees the picture can name either
+local PICTURE = "data:image/png;base64,"
+    .. "iVBORw0KGgoAAAANSUhEUgAAAZIAAABaAQAAAAC6Ne06AAAAnElEQVR42u3WQQ6FIAwE0Ek4AEfi6j0SBzDpb6lUfowLl+oQ"
+    .. "bcD0bcigQu8P0NDQ0DzEFL8EVQFot9LsLnuDLE+8hyYNqpTetDfHNrER1SfIZfTQpLHFldmqjBqbTnM2exA9kfUwlssI8dh0"
+    .. "sR6aw8z8ZQrTxJGeXpe9pllMBHE92w5kvjdproxGWM9mw8jo3/fn64b/YjQ0NG80P4rOWnA0KYhcAAAAAElFTkSuQmCC"
+local PICTURE_WORD, PICTURE_NUMBER = "MARET", "4739"
+local USE_PICTURE = "What is written in this picture? Reply with only that."
 
---- The request one probe step sends.
---- @param handler table  the provider's handler (custom providers: custom_openai)
---- @param base table  the request config after the router's merge (provider, model,
----   api_key, base_url, features)
---- @param step string  "plain" | "stream" | "tools" | "forced_tools" | "effort"
---- @return table { url, headers, payload, responses } (responses = the Responses endpoint)
-function ProviderProbe.request(handler, base, step)
-    local config = {}
-    for k, v in pairs(base) do config[k] = v end
-    local tools = step == "tools" or step == "forced_tools"
-    local features = base.features or {}
-    config.api_params = {
-        max_tokens = tools and TOOL_TOKENS or PLAIN_TOKENS,
-        temperature = features.default_temperature,  -- as buildUnifiedRequestConfig sets it
-    }
-    -- Web search off, as in the tool runner's rounds (buildToolConfig)
-    config.enable_web_search = false
-    if tools then
-        config.tools = { specs = { ProviderProbe.PING }, mode = step == "tools" and "AUTO" or "ANY" }
-    end
+-- A level no server has: a refusal names the levels there are
+local NO_SUCH_LEVEL = "no-such-level"
+-- More than any model writes: a refusal names the limit
+local TOO_LONG = 10000000
 
-    local built = handler:buildRequestBody({ { role = "user", content = "Reply with only: ok" } }, config)
-    local body = built.body
-    local headers = {}
-    for k, v in pairs(built.headers or {}) do headers[k] = v end
-    if step == "stream" then
-        body.stream = true
-        headers["Accept"] = "text/event-stream"
-    elseif step == "effort" then
-        -- Whether the host accepts the parameter at all (custom and community hosts)
-        body.reasoning_effort = "low"
-    end
-    local payload = BaseHandler.encodeBody(body)
-    headers["Content-Length"] = tostring(#payload)
-    return {
-        url = built.url,
-        headers = headers,
-        payload = payload,
-        responses = built.parser == "openai_responses",
-    }
+-- The room of an answer: a bare "ok"; one that may reason first; one that only
+-- has to show whether it reasons (it may be cut); one that is told to reason (a
+-- gateway may turn a level into 4,096 tokens of thinking and refuse less)
+local PLAIN_TOKENS, ANSWER_TOKENS, REASONING_TOKENS, TOLD_TOKENS = 16, 1024, 512, 6000
+-- Seconds a request may stay silent: the first shows whether anybody is there,
+-- the others may think on a slow machine of the reader's own
+local FIRST_WAIT, LATER_WAIT = 60, 120
+-- Seconds to wait where a busy server says for how long, and where it does not
+local LONGEST_PAUSE, SHORT_PAUSE = 60, 5
+
+--------------------------------------------------------------------------------
+-- What an answer says (shared with tests/model_audit.lua)
+--------------------------------------------------------------------------------
+
+--- Whether a body is a stream of events. It shows that the server takes
+--- stream = true, not that it sends the words as they are written.
+function ProviderProbe.looksLikeSSE(text)
+    if type(text) ~= "string" then return false end
+    return text:find("^data:") ~= nil or text:find("\ndata:") ~= nil
+        or text:find("^event:") ~= nil or text:find("\nevent:") ~= nil
 end
 
---- What the plugin's own parser makes of the plain step's 200 (B484): a host
---- that answers in a shape the parser cannot read used to pass "reachable"
---- and fail on the first real request.
+-- Up to here a count of reasoning tokens is no reasoning (Kimi counts one with
+-- its thinking off)
+local A_FEW_TOKENS = 8
+
+--- What in an answer on the chat wire shows that the model reasoned before it
+--- wrote, in a few words, or nil: its thinking in one of the fields servers use,
+--- a count of it, or, where the server says nothing of either, an answer that
+--- cost far more tokens than it has letters. An empty field shows nothing.
+--- @param decoded table|nil  the decoded answer to a question that asks for a short one
+--- @return string|nil
+function ProviderProbe.reasoningEvidence(decoded)
+    if type(decoded) ~= "table" then return nil end
+    local choice = type(decoded.choices) == "table" and decoded.choices[1]
+    local message = type(choice) == "table" and type(choice.message) == "table" and choice.message or {}
+    if type(message.reasoning_content) == "string" and message.reasoning_content:find("%S") then
+        return "reasoning_content present"
+    end
+    if type(message.reasoning) == "string" and message.reasoning:find("%S") then
+        return "reasoning field present"
+    end
+    if type(message.reasoning_details) == "table" and #message.reasoning_details > 0 then
+        return "reasoning_details present"
+    end
+    local content = type(message.content) == "string" and message.content or ""
+    local _from, to = content:find("<think>", 1, true)
+    if to and content:sub(to + 1):gsub("</think>.*$", ""):find("%S") then
+        return "<think> tags in content"
+    end
+    local usage = type(decoded.usage) == "table" and decoded.usage or {}
+    local details = type(usage.completion_tokens_details) == "table" and usage.completion_tokens_details or {}
+    if type(details.reasoning_tokens) == "number" then
+        return details.reasoning_tokens > A_FEW_TOKENS and "reasoning_tokens=" .. details.reasoning_tokens or nil
+    end
+    if type(usage.completion_tokens) == "number" and usage.completion_tokens > #content + 60 then
+        return string.format("%d tokens for %d visible characters", usage.completion_tokens, #content)
+    end
+    return nil
+end
+
+--- What the plugin's own parser makes of a 200 (B484): a host that answers in a
+--- shape the parser cannot read is reachable and fails the first real request.
 --- @param handler table  the provider's handler
 --- @param body string  the response body
---- @param responses boolean  the step went to the Responses endpoint
---- @return string kind  "text" (an answer) | "empty" (a readable answer with no
----   text: the 16-token probe starves a model that reasons first) | "unreadable"
+--- @param responses boolean  the request went to the Responses endpoint
+--- @return string kind  "text" (an answer) | "calls" (it asks for a tool) | "empty"
+---   (readable, with no text: the room ran out while it reasoned) | "unreadable"
 --- @return string|nil text  the answer, for "text"
+--- @return table|nil turn  { calls, raw_assistant_turn }, for "calls"
+--- @return table|nil decoded  the body as it was read
 function ProviderProbe.answer(handler, body, responses, provider_id)
-    local json = require("json")
     local ok, parsed = pcall(json.decode, body)
     if not ok or type(parsed) ~= "table" then return "unreadable" end
     -- The OpenAI and DeepSeek handlers extend BaseHandler and name no parser
-    -- key, so the provider id is the last resort (without it the Reachability
-    -- step called their correct answers unreadable; sweep 2026-11-06)
+    -- key, so the provider id is the last resort (without it the first step
+    -- called their correct answers unreadable; sweep 2026-11-06)
     local key = responses and "openai_responses"
         or (handler.getResponseParserKey and handler:getResponseParserKey())
         or handler.provider_name
@@ -87,10 +143,422 @@ function ProviderProbe.answer(handler, body, responses, provider_id)
     local ResponseParser = require("koassistant.api.response_parser")
     local called, success, content = pcall(ResponseParser.parseResponse, ResponseParser, parsed, key)
     if not called or not success then return "unreadable" end
-    if type(content) == "string" and content:match("%S") then
-        return "text", (content:gsub("%s+", " "))
+    if type(content) == "table" and content._tool_calls and type(content.calls) == "table" and #content.calls > 0 then
+        return "calls", nil, content, parsed
     end
-    return "empty"
+    if type(content) == "string" and content:match("%S") then
+        return "text", (content:gsub("%s+", " ")), nil, parsed
+    end
+    return "empty", nil, nil, parsed
+end
+
+-- The statuses by which a server refuses what a request says. Any other one is
+-- about the key, the account or a server that is busy, and says nothing of the model.
+local REFUSALS = { [400] = true, [404] = true, [405] = true, [415] = true, [422] = true }
+
+-- Whether a refusal says that the length of the answer has another name here
+-- (OpenAI's newer models, under whatever name a server gives them)
+local function wantsMaxCompletionTokens(err)
+    local l = err:lower()
+    return l:find("max_completion_tokens", 1, true) ~= nil and l:find("max_tokens", 1, true) ~= nil
+        and (l:find("unsupported parameter", 1, true) or l:find("not supported", 1, true)
+            or l:find("use 'max_completion_tokens'", 1, true)) ~= nil
+end
+
+--------------------------------------------------------------------------------
+-- A request
+--------------------------------------------------------------------------------
+
+--- The request one question sends.
+--- @param handler table  the provider's handler (a server of the reader's own: custom_openai)
+--- @param base table  the request config after the router's merge (provider, model,
+---   api_key, base_url, features)
+--- @param ask table  { prompt or messages (none: SHORT), max_tokens (none: PLAIN_TOKENS),
+---   stream = true, tools = "AUTO" | "ANY" (ping is offered, or has to be called),
+---   reasoning = what to say about it, as resolveReasoning decides it (none: not a word),
+---   too_long = true (asks for TOO_LONG tokens), no_temperature = true, token_field = name,
+---   fresh = true (built as if nothing had been found out about the model yet) }
+--- @return table { url, headers, payload, responses } (responses = the Responses endpoint)
+function ProviderProbe.request(handler, base, ask)
+    local config = {}
+    for k, v in pairs(base) do config[k] = v end
+    config.api_params = {
+        max_tokens = ask.max_tokens or PLAIN_TOKENS,
+        temperature = (base.features or {}).default_temperature,  -- as buildUnifiedRequestConfig sets it
+    }
+    if ask.reasoning then
+        ModelConstraints.applyReasoningParams(base.provider, config.api_params, ask.reasoning)
+    end
+    -- Web search off, as in the tool runner's rounds (buildToolConfig)
+    config.enable_web_search = false
+    if ask.tools then config.tools = { specs = { ProviderProbe.PING }, mode = ask.tools } end
+
+    local messages = ask.messages or { { role = "user", content = ask.prompt or ProviderProbe.SHORT } }
+    local function build() return handler:buildRequestBody(messages, config) end
+    local built = ask.fresh and ModelOverrides.withoutFound(base.provider, base.model, build) or build()
+    local body = built.body
+    local headers = {}
+    for k, v in pairs(built.headers or {}) do headers[k] = v end
+    if ask.no_temperature then body.temperature = nil end
+    if ask.token_field and body.max_tokens then
+        body[ask.token_field] = body.max_tokens
+        body.max_tokens = nil
+    end
+    if ask.too_long then
+        body[body.max_completion_tokens and "max_completion_tokens" or "max_tokens"] = TOO_LONG
+    end
+    if ask.stream then
+        body.stream = true
+        headers["Accept"] = "text/event-stream"
+    end
+    local payload = BaseHandler.encodeBody(body)
+    headers["Content-Length"] = tostring(#payload)
+    return { url = built.url, headers = headers, payload = payload, responses = built.parser == "openai_responses" }
+end
+
+--------------------------------------------------------------------------------
+-- A run
+--------------------------------------------------------------------------------
+
+-- The server's own explanation of a refusal, when the body carries one: a bare
+-- "HTTP 400" names nothing to act on
+local function serverSays(body)
+    local ok, parsed = pcall(json.decode, body)
+    local sentence = ok and BaseHandler.errorSentence(parsed)
+    return sentence and require("koassistant.request.scope_resolver").utf8Head(sentence, 200) or nil
+end
+
+local function failure(answer)
+    if not answer.code then return T(_("network error: %1"), tostring(answer.body)) end
+    local detail = serverSays(answer.body)
+    if detail then return T(_("HTTP %1 - %2"), answer.code, detail) end
+    return "HTTP " .. answer.code
+end
+
+local function grouped(n)
+    local text = string.format("%d", n)
+    local head = #text % 3
+    return (text:sub(1, head) .. text:sub(head + 1):gsub("(%d%d%d)", ",%1")):gsub("^,", "")
+end
+
+-- One line of the report: ok = true (✓), false (✗) or nil (-: it could not be
+-- told). The line of a stage is its label and what was found.
+local function say(run, ok, detail)
+    run.results[#run.results + 1] = { label = run.stage.label, ok = ok, detail = detail }
+end
+
+-- A question whose answer says nothing of the model: the server was busy, the
+-- connection broke
+local function sayUntold(run, answer)
+    say(run, nil, T(_("could not be tested: %1"), failure(answer)))
+end
+
+-- Sends one question (main.lua does, while this waits) and reads the reply. A
+-- server that is busy is asked once more after the pause it names.
+-- @return table  { code, body, ok (a 200), refused, err ("HTTP 400: ..."),
+--   kind, text, turn (ProviderProbe.answer), decoded }
+local function put(run, ask)
+    ask.no_temperature, ask.token_field, ask.fresh = run.no_temperature, run.token_field, not run.tried
+    local answer, pause
+    for try = 1, 2 do
+        local request = ProviderProbe.request(run.handler, run.base, ask)
+        request.stage, request.stages, request.label = run.stage.index, #run.stages, run.stage.label
+        request.timeout = run.answered and LATER_WAIT or FIRST_WAIT
+        request.pause = pause
+        local reply = coroutine.yield(request)
+        if reply.fault then error(reply.fault, 0) end
+        answer = { code = tonumber(reply.code), body = reply.body or "" }
+        if answer.code == 200 then
+            answer.ok = true
+            if not ask.stream then
+                answer.kind, answer.text, answer.turn, answer.decoded =
+                    ProviderProbe.answer(run.handler, answer.body, request.responses, run.provider)
+            end
+            return answer
+        end
+        answer.err = answer.code and BaseHandler.formatNon200(answer.code, answer.body) or tostring(answer.body)
+        answer.refused = REFUSALS[answer.code or 0] == true
+        if try == 2 or not (answer.code == 429 or answer.code == 503)
+                or ModelConstraints.isBillingWall(answer.err) then
+            return answer
+        end
+        pause = math.ceil(require("koassistant.request.rate_limits").retryAfter(answer.err, run.provider, run.model)
+            or SHORT_PAUSE)
+        if pause > LONGEST_PAUSE then return answer end
+    end
+    return answer
+end
+
+-- Whether an answer refuses the setting it was sent, and not the length that
+-- went with it
+local function refusesSetting(answer)
+    return answer.refused and not ModelConstraints.parseMaxTokensError(answer.err)
+end
+
+-- What a run says about reasoning, as the resolver would decide it: on (with a
+-- level) or off, in one of the ways a server may understand (ModelConstraints.reasoningWays)
+local function told(on, way, level, by_itself)
+    return { mode = on and "on" or "off", axis = "effort", effort = on and level or nil,
+        off_option = way == "effort" and "none" or nil,
+        profile = { wire = way or nil, default_state = by_itself and "on" or "off" } }
+end
+
+local STAGES = {}
+
+-- Whether the model answers at all, in a shape that can be read, with a
+-- temperature and with the length of the answer under its usual name. The rest
+-- would only repeat a failure here, so it ends the test.
+STAGES.answers = { label = _("Answers"), run = function(run)
+    local question = { prompt = ProviderProbe.THINK, max_tokens = ANSWER_TOKENS }
+    local answer = put(run, question)
+    for _try = 1, 2 do
+        if run.tried or not answer.refused then break end
+        local refusal = ModelConstraints.parseSettingRefusal(answer.err, { provider = run.provider, model = run.model })
+        if refusal and refusal.setting == "temperature" and not run.no_temperature then
+            run.no_temperature = true
+        elseif not run.token_field and wantsMaxCompletionTokens(answer.err) then
+            run.token_field = "max_completion_tokens"
+        else
+            break
+        end
+        answer = put(run, question)
+    end
+    run.first = answer
+    if answer.ok and answer.kind ~= "unreadable" then
+        run.answered = true
+        run.found.temperature = not run.no_temperature
+        run.found.token_field = run.token_field
+        local detail
+        if answer.kind == "text" then
+            detail = "\"" .. require("koassistant.request.scope_resolver").utf8Head(answer.text, 40) .. "\""
+        elseif ProviderProbe.reasoningEvidence(answer.decoded) then
+            detail = _("it reasons first, and this short test left no room for the answer")
+        else
+            detail = _("answered without a word")
+        end
+        if run.no_temperature then detail = T(_("%1 (no temperature is sent to it)"), detail) end
+        return say(run, true, detail)
+    end
+    if answer.ok then
+        return say(run, false,
+            _("HTTP 200, but the answer is in a shape KOAssistant cannot read; a real request would fail"))
+    end
+    if answer.code == 401 or answer.code == 403 then
+        local region = ModelConstraints.regionTip(run.provider, run.base)
+        return say(run, false, T(_("auth failed (HTTP %1) - check the API key"), answer.code)
+            .. (region and "\n" .. region or ""))
+    end
+    -- The server's own explanation where it gives one: NVIDIA retires models with
+    -- a 410 whose body names the end-of-life date, which "check base URL" would hide
+    if not answer.code or serverSays(answer.body) then return say(run, false, failure(answer)) end
+    say(run, false, T(_("HTTP %1 - check base URL and model id"), answer.code))
+end }
+
+STAGES.streaming = { label = _("Streaming"), run = function(run)
+    local answer = put(run, { stream = true })
+    if answer.ok then
+        if ProviderProbe.looksLikeSSE(answer.body) then return say(run, true) end
+        return say(run, false, _("the answer came in one piece; if answers fail, turn off Enable Streaming"))
+    end
+    if answer.refused then return say(run, false, failure(answer)) end
+    sayUntold(run, answer)
+end }
+
+-- Text Search: the model asks for a tool by itself, asks for it when it has to,
+-- and uses what the tool found
+STAGES.search = { label = _("Text Search"), run = function(run)
+    local messages = { { role = "user", content = USE_PING } }
+    local free = put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = "AUTO" })
+    if not free.ok then
+        if not free.refused then return sayUntold(run, free) end
+        run.found.tools = false
+        return say(run, false, failure(free))
+    end
+    local made = put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = "ANY" })
+    if made.ok or made.refused then run.found.forced_tool = made.kind == "calls" end
+    local turn = free.turn or made.turn
+    if not turn then
+        run.found.tools = false
+        return say(run, false, _("it was told to use a tool and did not"))
+    end
+    local executed = {}
+    for _idx, call in ipairs(turn.calls) do
+        executed[#executed + 1] = { call = call, result = { ok = true, word = FOUND } }
+    end
+    require("koassistant.api.tool_wire").appendToolTurn(run.provider, messages, turn.raw_assistant_turn, executed)
+    local answer = put(run, { messages = messages, max_tokens = ANSWER_TOKENS, tools = "AUTO" })
+    if not answer.ok then
+        if not answer.refused then return sayUntold(run, answer) end
+        run.found.tools = false
+        return say(run, false, failure(answer))
+    end
+    if answer.kind == "text" and not answer.text:upper():find(FOUND, 1, true) then
+        run.found.tools = false
+        return say(run, false, _("it asks for a tool, but does not use what the tool found"))
+    end
+    run.found.tools = true
+    say(run, true)
+end }
+
+-- The levels of reasoning, as a refusal of one that does not exist names them.
+-- @return table|nil levels, string|nil how ("open": it takes levels without
+--   naming them, "none": it takes no such setting, nil: it could not be told)
+local function levelsOf(run, way)
+    local odd = put(run, { reasoning = told(true, way, NO_SUCH_LEVEL, true) })
+    if not odd.refused then return nil, nil end
+    local levels = ModelConstraints.levelsIn(odd.err)
+    if levels then return levels, nil end
+    local refusal = ModelConstraints.parseSettingRefusal(odd.err,
+        { provider = run.provider, model = run.model, reasoning = "on", effort = NO_SUCH_LEVEL })
+    if refusal and refusal.setting == "reasoning_param" then return nil, "none" end
+    local high = put(run, { max_tokens = TOLD_TOKENS, reasoning = told(true, way, "high", true) })
+    if high.ok then return nil, "open" end
+    return nil, refusesSetting(high) and "none" or nil
+end
+
+-- Reasoning: whether the model does it by itself, how it is told to stop or to
+-- start, and its levels. Every way is judged by whether the model then reasons.
+STAGES.reasoning = { label = _("Reasoning"), run = function(run)
+    local question = ProviderProbe.THINK
+    local by_itself = ProviderProbe.reasoningEvidence(run.first.decoded) ~= nil
+    if not by_itself then
+        local hard = put(run, { prompt = ProviderProbe.HARD, max_tokens = REASONING_TOKENS })
+        if hard.ok and ProviderProbe.reasoningEvidence(hard.decoded) then
+            by_itself, question = true, ProviderProbe.HARD
+        end
+    end
+    -- (false = the provider has a way of its own, which its handler sends)
+    local ways = ModelConstraints.reasoningWays(run.provider) or { false }
+    local levels, how = levelsOf(run, ways[1] and "effort")
+    local works, untold
+    for _idx, way in ipairs(ways) do
+        if not (way == "effort" and how == "none") then
+            -- (a level goes along where the server takes one, and is how "effort" asks)
+            local level = levels and levels[#levels]
+                or (how == "open" or way == "effort" or not way) and "high" or nil
+            local ask = { prompt = question, max_tokens = by_itself and REASONING_TOKENS or TOLD_TOKENS,
+                reasoning = told(not by_itself, way, level, by_itself) }
+            local answer = put(run, ask)
+            if not answer.ok then
+                untold = untold or not refusesSetting(answer)
+            elseif (ProviderProbe.reasoningEvidence(answer.decoded) ~= nil) == not by_itself then
+                -- Off is asked twice: a model may have found the first question easy
+                local again = by_itself and question ~= ProviderProbe.HARD
+                    and put(run, { prompt = ProviderProbe.HARD, max_tokens = REASONING_TOKENS, reasoning = ask.reasoning })
+                if not (again and again.ok and ProviderProbe.reasoningEvidence(again.decoded)) then
+                    works = { way = way }
+                    run.reasoning_off = by_itself and ask.reasoning or nil
+                    break
+                end
+            end
+        end
+    end
+    local found = run.found
+    if not by_itself and not works then
+        -- Nothing showed any reasoning. A server that also refuses the setting
+        -- has none; one that took it may hide it, and nothing is said then
+        if how == "none" and not untold then found.reasoning = false end
+        return say(run, nil, _("none seen"))
+    end
+    found.reasoning = true
+    found.default_on = by_itself
+    if works then
+        found.can_disable = true
+    elseif not untold then
+        found.can_disable = false
+    end
+    found.wire = works and works.way or ways[1] and how ~= "none" and "effort" or nil
+    local stated = ModelOverrides.stated(run.provider, run.model)
+    found.efforts = levels or how ~= "none" and stated and stated.efforts or nil
+    if how == "open" and not found.efforts then found.open_efforts = true end
+
+    local detail = not by_itself and _("only when asked")
+        or works and _("can be turned off")
+        or found.can_disable == false and _("always on")
+        or _("on by itself")
+    -- (its levels as the reasoning rows and the providers name them)
+    if found.efforts then detail = detail .. " (" .. table.concat(found.efforts, ", ") .. ")" end
+    say(run, true, detail)
+end }
+
+STAGES.longest = { label = _("Longest answer"), run = function(run)
+    local stated = ModelOverrides.stated(run.provider, run.model)
+    if stated and type(stated.max_output) == "number" then
+        return say(run, true, T(_("%1 tokens"), grouped(stated.max_output)))
+    end
+    local answer = put(run, { too_long = true })
+    if not answer.ok and not answer.refused then return sayUntold(run, answer) end
+    local limit = answer.refused and ModelConstraints.parseMaxTokensError(answer.err) or nil
+    if limit and limit.kind == "output_cap" then
+        run.found.max_output = limit.cap
+        return say(run, true, T(_("%1 tokens"), grouped(limit.cap)))
+    elseif limit and limit.limit then
+        run.found.context = limit.limit
+        return say(run, true, T(_("%1 tokens for the text and the answer together"), grouped(limit.limit)))
+    end
+    say(run, nil, _("the server names no limit"))
+end }
+
+STAGES.pictures = { label = _("Pictures"), run = function(run)
+    local answer = put(run, { max_tokens = ANSWER_TOKENS, reasoning = run.reasoning_off, messages = { { role = "user",
+        content = { { type = "text", text = USE_PICTURE }, { type = "image_url", image_url = { url = PICTURE } } } } } })
+    if not answer.ok then
+        if not ModelConstraints.refusesPicture(answer.err, run.provider, run.model) then return sayUntold(run, answer) end
+        run.found.pictures = false
+        return say(run, false, _("it takes none"))
+    end
+    if answer.kind ~= "text" then return say(run, nil, _("answered without a word")) end
+    local read = answer.text:upper():gsub("[^A-Z0-9]", "")
+    run.found.pictures = read:find(PICTURE_WORD, 1, true) ~= nil or read:find(PICTURE_NUMBER, 1, true) ~= nil
+    if run.found.pictures then return say(run, true) end
+    say(run, false, _("it takes one, but does not see what is on it"))
+end }
+
+--- Start a test of one model.
+---   local run = ProviderProbe.start{ handler = , base = }
+---   request = run.next()       the first request, then for each reply
+---   request = run.next(reply)  the next one, or nil at the end
+--- A request: { url, headers, payload, timeout, pause = seconds to wait before
+--- it is sent (a busy server), stage, stages, label = what is being tried }.
+--- A reply: { code, body } as the fetch hands them, or { fault = words } where
+--- the request could not be sent.
+--- @param opts table  { handler, base } as ProviderProbe.request takes them
+--- @return table run  { next, results = { { label, ok = true|false|nil, detail } },
+---   found = what was found out (ModelOverrides.recordTested's fields),
+---   tried = whether the plugin has settings of its own for this model, which
+---   stay: only whether it works is tested then, answered = whether it answered }
+function ProviderProbe.start(opts)
+    local provider, model = opts.base.provider, opts.base.model
+    local run = { handler = opts.handler, base = opts.base, provider = provider, model = model,
+        results = {}, found = {}, tried = ModelConstraints.isProbed(provider, model) }
+    run.stages = { STAGES.answers, STAGES.streaming }
+    if require("koassistant.api.tool_wire").hasAdapter(provider) then table.insert(run.stages, STAGES.search) end
+    if not run.tried then
+        -- (how a provider we have tried is told to reason is known, and so is
+        -- what the reader's own file says)
+        if require("koassistant.request.model_lists").isUntried(provider)
+                and not ModelOverrides.findProfile(provider, model) then
+            table.insert(run.stages, STAGES.reasoning)
+        end
+        table.insert(run.stages, STAGES.longest)
+        table.insert(run.stages, STAGES.pictures)
+    end
+    local thread = coroutine.create(function()
+        for index, stage in ipairs(run.stages) do
+            run.stage = { index = index, label = stage.label }
+            -- A fault of our own is a line of the report, never a silent end
+            local ok, err = pcall(stage.run, run)
+            if not ok then say(run, false, T(_("test error: %1"), tostring(err))) end
+            if not run.answered then return end
+        end
+    end)
+    run.next = function(reply)
+        if coroutine.status(thread) == "dead" then return nil end
+        local ok, request = coroutine.resume(thread, reply)
+        if not ok then error(request, 0) end
+        return request
+    end
+    return run
 end
 
 return ProviderProbe

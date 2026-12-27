@@ -1,11 +1,14 @@
--- Test provider sends what a real request sends (koassistant/api/provider_probe.lua).
+-- Test provider: what it asks, and what it makes of the answers
+-- (koassistant/api/provider_probe.lua).
 --
--- The probe used to write its own OpenAI-shaped requests, so it tested requests
--- the plugin never sends: DeepSeek's "Forced tool use" failed on every model
--- ("Thinking mode does not support this tool_choice") while book tools worked,
--- because book-tools rounds switch DeepSeek's thinking off and the probe did
--- not. Each step is now built by the provider's own handler on the config the
--- router builds; these tests pin the shapes that matter.
+-- Part 1: each request is built by the provider's own handler on the config the
+-- router builds. The test used to write its own OpenAI-shaped requests, so it
+-- tested requests the plugin never sends: DeepSeek's forced tool call failed on
+-- every model ("Thinking mode does not support this tool_choice") while book
+-- tools worked, because their rounds switch DeepSeek's thinking off.
+-- Part 2: whole runs against servers that behave as real ones do, and the way
+-- back: what a run found is kept, and the plugin's next request to that model is
+-- one the same server understands.
 --
 -- Run: lua tests/run_tests.lua --unit
 
@@ -28,6 +31,7 @@ setupPaths()
 require("mock_koreader")
 
 local ConfigHelper = require("koassistant.core.config_helper")
+local ModelConstraints = require("koassistant.request.model_constraints")
 local ModelOverrides = require("koassistant.request.model_overrides")
 local ProviderProbe = require("koassistant.api.provider_probe")
 local json = require("json")
@@ -41,10 +45,13 @@ print(string.rep("=", 50))
 local saved_user, saved_derived = ModelOverrides._user, ModelOverrides._derived
 ModelOverrides._setUserForTests(false)     -- no custom_models.lua from disk
 ModelOverrides._setDerivedForTests(false)  -- no learned capabilities from disk
+-- What is recorded stays in memory: no settings folder in here
+local saved_storage = package.loaded["datastorage"]
+package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-unit-test" end }
 
--- One probe step as testProvider builds it: the router's merge, then the handler
---   opts: features, provider_settings, api_key (false = none), base_url, module
-local function probe(provider, model, step, opts)
+-- The config testProvider hands on: the router's merge
+--   opts: features, provider_settings, api_key (false = none), base_url
+local function baseOf(provider, model, opts)
     opts = opts or {}
     local api_key = "test-key"
     if opts.api_key == false then api_key = nil end
@@ -53,85 +60,119 @@ local function probe(provider, model, step, opts)
         features = opts.features or {}, provider_settings = opts.provider_settings,
     })
     if opts.base_url then base.base_url = opts.base_url end
-    local handler = require("koassistant.api." .. (opts.module or provider))
-    local req = ProviderProbe.request(handler, base, step)
+    return base
+end
+local function handlerOf(provider)
+    return require("koassistant.api." .. (provider:match("^custom_") and "custom_openai" or provider))
+end
+-- One request, as a run builds it
+local function ask(provider, model, what, opts)
+    local req = ProviderProbe.request(handlerOf(provider), baseOf(provider, model, opts), what)
     return req, json.decode(req.payload)
 end
+local FREE, FORCED = { tools = "AUTO" }, { tools = "ANY" }
 
-TestRunner:test("DeepSeek's forced tool step switches thinking off, as the forced lookup rounds do", function()
-    local _req, forced = probe("deepseek", "deepseek-v4-pro", "forced_tools")
+--------------------------------------------------------------------------------
+print("\n  [The requests]")
+--------------------------------------------------------------------------------
+
+TestRunner:test("DeepSeek's forced tool call switches thinking off, as the forced lookup rounds do", function()
+    local _req, forced = ask("deepseek", "deepseek-v4-pro", FORCED)
     TestRunner:assertEqual(forced.thinking and forced.thinking.type, "disabled", "forced: thinking")
     TestRunner:assertEqual(forced.tool_choice, "required", "forced: tool_choice")
     TestRunner:assertEqual(forced.tools[1]["function"].name, "ping", "forced: declaration")
-    local _r2, auto = probe("deepseek", "deepseek-v4-pro", "tools")
+    local _r2, auto = ask("deepseek", "deepseek-v4-pro", FREE)
     TestRunner:assertEqual(auto.tool_choice, "auto", "tools: tool_choice")
     TestRunner:assertEqual(auto.thinking, nil, "tools, the model free to call one: its default thinking")
-    local _r3, plain = probe("deepseek", "deepseek-v4-pro", "plain")
+    local _r3, plain = ask("deepseek", "deepseek-v4-pro", {})
     TestRunner:assertEqual(plain.thinking, nil, "plain: model default thinking")
     TestRunner:assertEqual(plain.tools, nil, "plain: no tools")
     TestRunner:assertEqual(plain.max_tokens, 16, "plain: small pin")
 end)
 
-TestRunner:test("Kimi's tool steps drop thinking and temperature; its plain step sends 1", function()
-    local _req, forced = probe("kimi", "kimi-k2.6", "forced_tools")
+TestRunner:test("Kimi's tool rounds drop thinking and temperature; a plain request sends 1", function()
+    local _req, forced = ask("kimi", "kimi-k2.6", FORCED)
     TestRunner:assertEqual(forced.thinking and forced.thinking.type, "disabled", "forced: thinking")
     TestRunner:assertEqual(forced.temperature, nil, "forced: no temperature")
-    local _r2, plain = probe("kimi", "kimi-k2.6", "plain")
+    local _r2, plain = ask("kimi", "kimi-k2.6", {})
     TestRunner:assertEqual(plain.temperature, 1, "plain: the forced temperature")
-    local china = probe("kimi", "kimi-k2.6", "plain", { features = { kimi_region = "china" } })
+    local china = ask("kimi", "kimi-k2.6", {}, { features = { kimi_region = "china" } })
     TestRunner:assertEqual(china.url, "https://api.moonshot.cn/v1/chat/completions", "region host")
 end)
 
 TestRunner:test("OpenAI and xAI book tools take the Responses endpoint", function()
-    local tools_req, tools = probe("openai", "gpt-5.6-terra", "tools")
+    local tools_req, tools = ask("openai", "gpt-5.6-terra", FREE)
     TestRunner:assertTrue(tools_req.responses, "openai tools: responses flag")
     TestRunner:assertEqual(tools_req.url, "https://api.openai.com/v1/responses", "openai tools: url")
     TestRunner:assertEqual(tools.tools[1].name, "ping", "openai tools: flat declaration")
-    local plain_req, plain = probe("openai", "gpt-5.6-terra", "plain")
+    local plain_req, plain = ask("openai", "gpt-5.6-terra", {})
     TestRunner:assertFalse(plain_req.responses, "openai plain: chat route")
     TestRunner:assertEqual(plain_req.url, "https://api.openai.com/v1/chat/completions", "openai plain: url")
     TestRunner:assertEqual(plain.max_completion_tokens, 16, "openai plain: renamed token field")
     TestRunner:assertEqual(plain.max_tokens, nil, "openai plain: no max_tokens")
-    local xai_req, xai = probe("xai", "grok-4.6", "forced_tools")
+    local xai_req, xai = ask("xai", "grok-4.6", FORCED)
     TestRunner:assertEqual(xai_req.url, "https://api.x.ai/v1/responses", "xai forced: url")
     TestRunner:assertEqual(xai.tool_choice, "required", "xai forced: tool_choice")
 end)
 
 TestRunner:test("web search stays off even when it is on globally", function()
-    local req, body = probe("openai", "gpt-5.6-terra", "plain", { features = { enable_web_search = true } })
+    local req, body = ask("openai", "gpt-5.6-terra", {}, { features = { enable_web_search = true } })
     TestRunner:assertFalse(req.responses, "chat route")
     TestRunner:assertEqual(body.tools, nil, "no web search tool")
 end)
 
-TestRunner:test("streaming, effort and the request basics", function()
-    local stream_req, stream = probe("groq", "openai/gpt-oss-120b", "stream")
+TestRunner:test("streaming and the request basics", function()
+    local stream_req, stream = ask("groq", "openai/gpt-oss-120b", { stream = true })
     TestRunner:assertEqual(stream.stream, true, "stream flag")
     TestRunner:assertEqual(stream_req.headers["Accept"], "text/event-stream", "Accept header")
     TestRunner:assertEqual(stream_req.headers["Content-Length"], tostring(#stream_req.payload), "Content-Length")
     TestRunner:assertEqual(stream_req.headers["Authorization"], "Bearer test-key", "Bearer auth")
-    local _req, effort = probe("groq", "openai/gpt-oss-120b", "effort")
-    TestRunner:assertEqual(effort.reasoning_effort, "low", "effort parameter")
-    local _r2, warm = probe("groq", "openai/gpt-oss-120b", "plain", { features = { default_temperature = 0.3 } })
+    local _r2, warm = ask("groq", "openai/gpt-oss-120b", {}, { features = { default_temperature = 0.3 } })
     TestRunner:assertEqual(warm.temperature, 0.3, "the user's default temperature")
 end)
 
 TestRunner:test("custom providers use their own URL; no key, no Authorization", function()
     local url = "http://localhost:1234/v1/chat/completions"
-    local req, body = probe("custom_lab", "m1", "plain", { module = "custom_openai", base_url = url, api_key = false })
+    local req, body = ask("custom_lab", "m1", {}, { base_url = url, api_key = false })
     TestRunner:assertEqual(req.url, url, "custom url")
     TestRunner:assertEqual(body.model, "m1", "custom model")
     TestRunner:assertEqual(req.headers["Authorization"], nil, "keyless")
 end)
 
-TestRunner:test("a configuration.lua base_url reaches the probe as it reaches the wire", function()
+TestRunner:test("a configuration.lua base_url reaches the test as it reaches the wire", function()
     local proxy = "https://proxy.example/v1/chat/completions"
-    local req = probe("kimi", "kimi-k2.6", "plain", {
+    local req = ask("kimi", "kimi-k2.6", {}, {
         features = { kimi_region = "china" }, provider_settings = { kimi = { base_url = proxy } },
     })
     TestRunner:assertEqual(req.url, proxy, "override beats the region")
 end)
 
-TestRunner:test("the parser's verdict on the plain step's 200 (B484)", function()
+TestRunner:test("a request built afresh knows nothing of what was found, and the record is still there after it", function()
+    ModelOverrides._setDerivedForTests({ custom_lab = { m1 = {
+        fetched = 0, params = {}, max_output = 700,
+        learned = { temperature = false, forced_tool = false }, tested = { token_field = "max_completion_tokens" } } } })
+    local url = { base_url = "http://localhost:1234/v1/chat/completions" }
+    local _req, known = ask("custom_lab", "m1", { tools = "ANY", max_tokens = 1024 }, url)
+    TestRunner:assertEqual(known.temperature, nil, "as known: no temperature")
+    TestRunner:assertEqual(known.tool_choice, "auto", "as known: no forced call")
+    TestRunner:assertEqual(known.max_completion_tokens, 700, "as known: the limit, under its name")
+    local _r2, fresh = ask("custom_lab", "m1", { tools = "ANY", max_tokens = 1024, fresh = true }, url)
+    TestRunner:assertTrue(fresh.temperature ~= nil, "afresh: a temperature")
+    TestRunner:assertEqual(fresh.tool_choice, "required", "afresh: a forced call")
+    TestRunner:assertEqual(fresh.max_tokens, 1024, "afresh: the length asked for, under the usual name")
+    TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1").temperature, false, "the record stays")
+    local broken = { buildRequestBody = function() error("no body") end }
+    local ok = pcall(ProviderProbe.request, broken, baseOf("custom_lab", "m1", url), { fresh = true })
+    TestRunner:assertFalse(ok, "a handler that fails is heard")
+    TestRunner:assertEqual(ModelOverrides.learned("custom_lab", "m1").temperature, false, "and the record stays then too")
+    ModelOverrides._setDerivedForTests(false)
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [What an answer says]")
+--------------------------------------------------------------------------------
+
+TestRunner:test("the parser's verdict on a 200 (B484)", function()
     local handler = { getResponseParserKey = function() return "openai" end }
     local kind, text = ProviderProbe.answer(handler, '{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}', false)
     TestRunner:assertEqual(kind, "text", "an answer")
@@ -146,8 +187,459 @@ TestRunner:test("the parser's verdict on the plain step's 200 (B484)", function(
         '{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}', true)
     TestRunner:assertEqual(kind, "text", "the Responses shape through its own parser")
     TestRunner:assertEqual(text, "ok", "its text")
+    local turn
+    kind, text, turn = ProviderProbe.answer(handler, [=[{"choices":[{"message":{"content":null,"tool_calls":[
+        {"id":"c1","type":"function","function":{"name":"ping","arguments":"{}"}}]}}]}]=], false)
+    TestRunner:assertEqual(kind, "calls", "it asks for a tool")
+    TestRunner:assertEqual(text, nil)
+    TestRunner:assertEqual(turn.calls[1].name, "ping", "and which one")
 end)
 
+TestRunner:test("what shows that a model reasoned, and what does not", function()
+    local function says(message, usage)
+        return ProviderProbe.reasoningEvidence({ choices = { { message = message } }, usage = usage }) ~= nil
+    end
+    TestRunner:assertTrue(says({ content = "145", reasoning_content = "300 x 0.4" }), "reasoning_content")
+    TestRunner:assertTrue(says({ content = "145", reasoning = "300 x 0.4" }), "reasoning")
+    TestRunner:assertTrue(says({ content = "145", reasoning_details = { { type = "reasoning.encrypted" } } }), "reasoning_details")
+    TestRunner:assertTrue(says({ content = "<think>300 x 0.4</think>145" }), "think tags")
+    TestRunner:assertTrue(says({ content = "145" }, { completion_tokens_details = { reasoning_tokens = 210 } }), "a count of it")
+    TestRunner:assertTrue(says({ content = "145" }, { completion_tokens = 240 }), "an answer that cost far more than its words")
+    TestRunner:assertTrue(says({}, { completion_tokens = 512 }), "all of the room gone and not a word")
+    TestRunner:assertFalse(says({ content = "145" }), "a bare answer")
+    TestRunner:assertFalse(says({ content = "145", reasoning_content = "\n\n", reasoning = "" }), "blank fields")
+    TestRunner:assertFalse(says({ content = "145", reasoning_details = {} }), "an empty list")
+    TestRunner:assertFalse(says({ content = "<think>\n\n</think>\n145" }), "Qwen's empty tags with its thinking off")
+    TestRunner:assertFalse(says({ content = "145" }, { completion_tokens_details = { reasoning_tokens = 1 } }),
+        "Kimi counts one with its thinking off")
+    TestRunner:assertFalse(says({ content = "145" }, { completion_tokens = 4, completion_tokens_details = {} }), "a short answer's own cost")
+    TestRunner:assertFalse(says({ content = string.rep("40 percent of 300 is 120. ", 6) .. "145" }, { completion_tokens = 80 }),
+        "an answer that shows its sums")
+    TestRunner:assertEqual(ProviderProbe.reasoningEvidence(nil), nil, "nothing decoded")
+    TestRunner:assertEqual(ProviderProbe.reasoningEvidence({ choices = {} }), nil, "no choice")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [Whole runs]")
+--------------------------------------------------------------------------------
+
+-- A server with one model, as the bodies it is sent find it. `is`:
+--   thinks(body)     whether the model reasons on this request
+--   shows            how that is seen: "content" (reasoning_content), "count", "hidden"
+--   refuses(body)    the sentence of a 400, or nil; its second value = another status
+--   calls(body)      whether a request with tools is answered by a call (true unless told)
+--   uses_result, sees_pictures = false where the model does not
+-- Returns the function that answers a request and the list of the bodies it got.
+local function serverOf(is)
+    local bodies = {}
+    return function(request)
+        local body = json.decode(request.payload)
+        bodies[#bodies + 1] = body
+        local sentence, status = nil, nil
+        if is.refuses then sentence, status = is.refuses(body, #bodies) end
+        if sentence then return status or 400, json.encode({ error = { message = sentence } }) end
+        if body.stream then
+            return 200, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n'
+        end
+        local last = body.messages[#body.messages]
+        local words = "ok"
+        if type(last.content) == "table" then
+            words = is.sees_pictures == false and "A page with a chart." or "MARET 4739"
+        elseif last.role == "tool" then
+            words = is.uses_result == false and "The tool did not say." or "It answered with Solvane."
+        elseif last.content:find("300 pages", 1, true) then
+            words = "145"
+        elseif last.content:find("1/2026", 1, true) then
+            words = "5"
+        end
+        local message, usage = { role = "assistant", content = words }, { completion_tokens = 4 }
+        if body.tools and last.role ~= "tool" and (is.calls == nil or is.calls(body)) then
+            message = { role = "assistant", tool_calls = { { id = "c1", type = "function",
+                ["function"] = { name = "ping", arguments = '{"ping":"page"}' } } } }
+        elseif is.thinks and is.thinks(body) then
+            if is.shows == "count" then
+                usage.completion_tokens_details = { reasoning_tokens = 210 }
+            elseif is.shows ~= "hidden" then
+                message.reasoning_content = "40 percent of 300 is 120, and 25 more."
+            end
+            usage.completion_tokens = 214
+        end
+        return 200, json.encode({ choices = { { message = message, finish_reason = "stop" } }, usage = usage })
+    end, bodies
+end
+
+local LAB = { base_url = "http://localhost:1234/v1/chat/completions" }
+local lab_n = 0
+-- Runs a test against a server; returns the run, the bodies it sent and its requests.
+--   opts: provider and model (a server of the reader's own by default), base (baseOf's)
+local function run(is, opts)
+    opts = opts or {}
+    lab_n = lab_n + 1
+    local provider, model = opts.provider or "custom_lab", opts.model or ("m" .. lab_n)
+    local server, bodies = serverOf(is)
+    local r = ProviderProbe.start{ handler = handlerOf(provider), base = baseOf(provider, model, opts.base or LAB) }
+    local requests = {}
+    local request = r.next()
+    while request do
+        requests[#requests + 1] = request
+        TestRunner:assertTrue(#requests < 40, "a run ends")
+        local code, body = server(request)
+        request = r.next({ code = code, body = body })
+    end
+    TestRunner:assertEqual(r.next({ code = 200, body = "{}" }), nil, "a run that has ended stays so")
+    return r, bodies, requests
+end
+local function lineOf(r, label)
+    for _idx, line in ipairs(r.results) do
+        if line.label == label then return line end
+    end
+    error("the report has no line " .. label)
+end
+local function off(body) return body.reasoning_effort == "none" end
+local function template(body, name) return type(body.chat_template_kwargs) == "table" and body.chat_template_kwargs[name] end
+
+-- What the plugin's next request says about reasoning, with what the run found
+-- kept: the body, as the server of the run would get it
+local function nextRequest(r, wish)
+    TestRunner:assertTrue(ModelOverrides.recordTested(r.provider, r.model, r.found) == false, "(no folder to write to in here)")
+    local api_params = {}
+    ModelConstraints.applyReasoningParams(r.provider, api_params,
+        ModelConstraints.resolveReasoning(r.provider, r.model, { action_override = wish }))
+    local base = baseOf(r.provider, r.model, r.provider:match("^custom_") and LAB or nil)
+    base.api_params = api_params
+    return handlerOf(r.provider):buildRequestBody({ { role = "user", content = "Reply with only: ok" } }, base).body
+end
+
+-- The levels of a server that checks them
+local function checksLevels(body, levels, names)
+    if body.reasoning_effort and not levels[body.reasoning_effort] then
+        return "Invalid value: '" .. body.reasoning_effort .. "'. Supported values are: " .. names .. "."
+    end
+end
+
+TestRunner:test("a server that checks reasoning_effort: its levels, and off by \"none\"", function()
+    local levels = { none = true, low = true, medium = true, high = true, xhigh = true }
+    local is = {
+        thinks = function(body) return not off(body) end,
+        refuses = function(body)
+            if (body.max_tokens or 0) > 65536 then
+                return "max_tokens: " .. body.max_tokens .. " > 65536, which is the maximum allowed number of output tokens"
+            end
+            return checksLevels(body, levels, "'none', 'low', 'medium', 'high', and 'xhigh'")
+        end,
+    }
+    local r, _bodies, requests = run(is)
+    TestRunner:assertEqual(r.found.reasoning, true)
+    TestRunner:assertEqual(r.found.default_on, true, "it reasons by itself")
+    TestRunner:assertEqual(r.found.can_disable, true)
+    TestRunner:assertEqual(r.found.wire, "effort")
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high,xhigh")
+    TestRunner:assertEqual(r.found.max_output, 65536)
+    TestRunner:assertEqual(r.found.tools, true)
+    TestRunner:assertEqual(r.found.forced_tool, true)
+    TestRunner:assertEqual(r.found.pictures, true)
+    TestRunner:assertEqual(r.found.temperature, true)
+    TestRunner:assertEqual(#r.results, 6, "six lines")
+    for _idx, line in ipairs(r.results) do
+        TestRunner:assertEqual(line.ok, true, line.label .. ": " .. tostring(line.detail))
+    end
+    TestRunner:assertTrue(lineOf(r, "Longest answer").detail:find("65,536", 1, true) ~= nil, lineOf(r, "Longest answer").detail)
+    TestRunner:assertTrue(lineOf(r, "Reasoning").detail:find("low, medium, high, xhigh", 1, true) ~= nil, lineOf(r, "Reasoning").detail)
+    TestRunner:assertTrue(#requests <= 12, "a dozen requests at most: " .. #requests)
+    -- the way back
+    TestRunner:assertFalse(is.thinks(nextRequest(r, { force = "off" })), "the next request that asks for no reasoning gets none")
+    TestRunner:assertEqual(nextRequest(r, { force = "on", effort = "max" }).reasoning_effort, "xhigh", "and a level it has")
+    TestRunner:assertEqual(ModelConstraints.clampMaxTokens(r.provider, r.model, 100000), 65536, "the limit holds")
+end)
+
+TestRunner:test("a server that leaves out what it does not know: the way that works is found by the answer", function()
+    -- vLLM with a Qwen template: any other field is taken without a word
+    local is = { thinks = function(body) return template(body, "enable_thinking") ~= false end }
+    local r = run(is)
+    TestRunner:assertEqual(r.found.can_disable, true)
+    TestRunner:assertEqual(r.found.wire, "chat_template", "reasoning_effort was taken and changed nothing")
+    TestRunner:assertEqual(r.found.efforts, nil, "levels nobody checks are no levels")
+    TestRunner:assertEqual(r.found.open_efforts, nil)
+    TestRunner:assertFalse(is.thinks(nextRequest(r, { force = "off" })), "off is off from now on")
+    TestRunner:assertTrue(is.thinks(nextRequest(r, { force = "on" })), "and on is on")
+    -- DeepSeek's template reads another name, a gateway takes OpenRouter's object
+    is = { thinks = function(body) return template(body, "thinking") ~= false end, shows = "count" }
+    r = run(is)
+    TestRunner:assertEqual(r.found.wire, "chat_template")
+    is = { thinks = function(body) return not (body.reasoning and body.reasoning.enabled == false) end, shows = "hidden" }
+    r = run(is)
+    TestRunner:assertEqual(r.found.wire, "reasoning")
+    TestRunner:assertFalse(is.thinks(nextRequest(r, { force = "off" })), "off, in the gateway's way")
+end)
+
+TestRunner:test("a model that always reasons, and says which levels it has", function()
+    local is = {
+        thinks = function() return true end,
+        refuses = function(body) return checksLevels(body, { low = true, high = true }, "'low' and 'high'") end,
+    }
+    local r = run(is)
+    TestRunner:assertEqual(r.found.reasoning, true)
+    TestRunner:assertEqual(r.found.can_disable, false, "no way stopped it")
+    TestRunner:assertEqual(r.found.wire, "effort", "the levels go by reasoning_effort")
+    TestRunner:assertTrue(lineOf(r, "Reasoning").detail:find("always on", 1, true) ~= nil, lineOf(r, "Reasoning").detail)
+    TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, "low", "off is its lowest level")
+end)
+
+TestRunner:test("a model that is quiet unless it is asked to reason", function()
+    -- the switch of the request itself (MiniMax, Doubao), "enabled" to start
+    local is = {
+        thinks = function(body) return type(body.thinking) == "table" and body.thinking.type == "enabled" end,
+        refuses = function(body)
+            if body.reasoning_effort then return "Unknown parameter: 'reasoning_effort'." end
+        end,
+    }
+    local r = run(is)
+    TestRunner:assertEqual(r.found.reasoning, true)
+    TestRunner:assertEqual(r.found.default_on, false)
+    TestRunner:assertEqual(r.found.wire, "thinking")
+    TestRunner:assertEqual(r.found.can_disable, true, "off is what it does by itself")
+    TestRunner:assertTrue(is.thinks(nextRequest(r, { force = "on" })), "asked for, it reasons")
+    TestRunner:assertFalse(is.thinks(nextRequest(r, { force = "off" })))
+    TestRunner:assertEqual(nextRequest(r, { force = "on" }).reasoning_effort, nil, "never the field it refuses")
+    -- by a level, where the server names none
+    is = {
+        thinks = function(body) return body.reasoning_effort ~= nil end,
+        refuses = function(body)
+            if body.reasoning_effort == "no-such-level" then return "Invalid value 'no-such-level' for reasoning_effort" end
+        end,
+    }
+    r = run(is)
+    TestRunner:assertEqual(r.found.wire, "effort")
+    TestRunner:assertEqual(r.found.open_efforts, true, "it takes levels and does not say which")
+    TestRunner:assertEqual(nextRequest(r, { force = "on", effort = "medium" }).reasoning_effort, "medium")
+    TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, nil, "off is said by saying nothing")
+end)
+
+TestRunner:test("a model that skips the easy question is asked the harder one before it is called quiet", function()
+    local function hard(body)
+        local words = body.messages[1].content
+        return type(words) == "string" and words:find("1/2026", 1, true) ~= nil
+    end
+    local r = run({ thinks = function(body) return hard(body) and not off(body) end })
+    TestRunner:assertEqual(r.found.default_on, true)
+    TestRunner:assertEqual(r.found.can_disable, true)
+    -- and an "off" that only holds for the easy one is none
+    r = run({ thinks = function(body) return hard(body) or not off(body) end })
+    TestRunner:assertEqual(r.found.can_disable, false, "no way holds on the harder question")
+end)
+
+TestRunner:test("a model without reasoning: said only where the server refuses the setting too", function()
+    local r = run({ refuses = function(body)
+        if body.reasoning_effort then return "Unsupported parameter: 'reasoning_effort' is not supported with this model." end
+    end })
+    TestRunner:assertEqual(r.found.reasoning, false)
+    TestRunner:assertEqual(lineOf(r, "Reasoning").ok, nil, "no fault of the model: neither a tick nor a cross")
+    TestRunner:assertEqual(nextRequest(r, { force = "on" }).reasoning_effort, nil, "nothing is sent")
+    r = run({})
+    TestRunner:assertEqual(r.found.reasoning, nil, "a server that takes everything and shows nothing may hide it")
+end)
+
+TestRunner:test("a temperature refused and a length by another name: both are found out, and the test goes on", function()
+    local r, bodies = run({ refuses = function(body)
+        if body.max_tokens then
+            return "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."
+        end
+        if body.temperature then
+            return "Unsupported value: 'temperature' does not support 0.7 with this model. Only the default (1) value is supported."
+        end
+    end })
+    TestRunner:assertEqual(r.found.temperature, false)
+    TestRunner:assertEqual(r.found.token_field, "max_completion_tokens")
+    TestRunner:assertEqual(lineOf(r, "Answers").ok, true, tostring(lineOf(r, "Answers").detail))
+    TestRunner:assertEqual(lineOf(r, "Pictures").ok, true, "the last question goes out right too")
+    TestRunner:assertEqual(#bodies >= 9, true, "and all of them were asked: " .. #bodies)
+    local body = nextRequest(r, nil)
+    TestRunner:assertEqual(body.temperature, nil, "the next request sends no temperature")
+    TestRunner:assertTrue(body.max_completion_tokens ~= nil and body.max_tokens == nil, "and names the length the other way")
+end)
+
+TestRunner:test("Text Search: by itself, when made to, and with what was found", function()
+    local function search(is)
+        local r = run(is)
+        return r.found.tools, r.found.forced_tool, lineOf(r, "Text Search")
+    end
+    local tools, forced = search({ refuses = function(body)
+        if body.tool_choice == "required" then return "tool_choice required is not supported" end
+    end })
+    TestRunner:assertEqual(tools, true, "a refused forced call costs the search nothing")
+    TestRunner:assertEqual(forced, false, "and is not asked for again")
+    local line
+    tools, forced, line = search({ refuses = function(body)
+        if body.tools then return '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set' end
+    end })
+    TestRunner:assertEqual(tools, false, "tools refused")
+    TestRunner:assertEqual(forced, nil, "nothing more is asked about them")
+    TestRunner:assertTrue(line.ok == false and line.detail:find("--enable-auto-tool-choice", 1, true) ~= nil,
+        "the server's own words, which name its switch: " .. tostring(line.detail))
+    tools, forced, line = search({ calls = function() return false end })
+    TestRunner:assertEqual(tools, false, "taken without a word, and never used")
+    TestRunner:assertEqual(forced, false)
+    TestRunner:assertEqual(line.ok, false)
+    tools = search({ calls = function(body) return body.tool_choice == "required" end })
+    TestRunner:assertEqual(tools, true, "only when it is made to: still a way to search")
+    tools, forced, line = search({ refuses = function(body)
+        if body.messages[#body.messages].role == "tool" then return "Unexpected role 'tool'" end
+    end })
+    TestRunner:assertEqual(tools, false, "it asks, and cannot be told what was found")
+    tools = search({ uses_result = false })
+    TestRunner:assertEqual(tools, false, "what was found never reaches it")
+end)
+
+TestRunner:test("pictures: read, refused, or taken and not seen", function()
+    local r = run({ refuses = function(body)
+        if type(body.messages[1].content) == "table" then return "Content type 'image_url' is not supported by model" end
+    end })
+    TestRunner:assertEqual(r.found.pictures, false)
+    r = run({ sees_pictures = false })
+    TestRunner:assertEqual(r.found.pictures, false, "a 200 is no proof that it was seen")
+    TestRunner:assertEqual(lineOf(r, "Pictures").ok, false)
+end)
+
+TestRunner:test("the longest answer: a range, a window, or no limit named", function()
+    local function longest(sentence)
+        local r = run({ refuses = function(body)
+            if (body.max_tokens or 0) > 1000000 then return sentence end
+        end })
+        return r.found.max_output, r.found.context, lineOf(r, "Longest answer")
+    end
+    TestRunner:assertEqual(longest("Range of max_tokens should be [1, 8192]"), 8192)
+    TestRunner:assertEqual(longest("Invalid max_tokens value, the valid range of max_tokens is [1, 393216]"), 393216)
+    local max_output, context, line = longest("This model's maximum context length is 32768 tokens. However, you requested "
+        .. "10000014 tokens (14 in the messages, 10000000 in the completion).")
+    TestRunner:assertEqual(max_output, nil)
+    TestRunner:assertEqual(context, 32768, "the text and the answer share this")
+    TestRunner:assertTrue(line.detail:find("32,768", 1, true) ~= nil, line.detail)
+    max_output, context, line = longest(nil)
+    TestRunner:assertTrue(max_output == nil and context == nil and line.ok == nil, "none named")
+end)
+
+TestRunner:test("a busy server is asked once more after the pause it names, and teaches nothing", function()
+    local seen = 0
+    local r, _bodies, requests = run({ thinks = function() return true end, refuses = function(body)
+        if body.tools then
+            seen = seen + 1
+            if seen == 1 then return "Rate limit reached. Please try again in 7.2s", 429 end
+        end
+        if type(body.messages[1].content) == "table" then return "The server is overloaded", 503 end
+    end })
+    local paused = {}
+    for _idx, request in ipairs(requests) do
+        if request.pause then paused[#paused + 1] = request.pause end
+    end
+    TestRunner:assertEqual(paused[1], 8, "the pause it names, rounded up")
+    TestRunner:assertEqual(#paused, 2, "one more try each, no third")
+    TestRunner:assertEqual(r.found.tools, true, "the second try counts")
+    TestRunner:assertEqual(r.found.pictures, nil, "still busy: nothing is known of pictures")
+    TestRunner:assertEqual(lineOf(r, "Pictures").ok, nil)
+    TestRunner:assertTrue(lineOf(r, "Pictures").detail:find("overloaded", 1, true) ~= nil, lineOf(r, "Pictures").detail)
+    -- a limit that lasts longer than a minute, an account that is empty
+    for _idx, refusal in ipairs({ { "Rate limit reached. Please try again in 2h15m", 429 },
+            { "You exceeded your current quota, please check your plan and billing details. (insufficient_quota)", 429 } }) do
+        local _r, _b, sent = run({ refuses = function(body)
+            if body.stream then return refusal[1], refusal[2] end
+        end })
+        for _i, request in ipairs(sent) do
+            TestRunner:assertEqual(request.pause, nil, "no second try: " .. refusal[1])
+        end
+    end
+end)
+
+TestRunner:test("off cannot be told while the server is busy: nothing is said about it", function()
+    local r = run({ thinks = function() return true end, refuses = function(body)
+        if body.reasoning_effort == "none" or body.chat_template_kwargs or body.enable_thinking ~= nil
+                or body.thinking or body.reasoning then
+            return "The server is overloaded", 503
+        end
+    end })
+    TestRunner:assertEqual(r.found.reasoning, true)
+    TestRunner:assertEqual(r.found.can_disable, nil, "neither yes nor no")
+end)
+
+TestRunner:test("a test ends at the first step where nothing can come of it", function()
+    local function first(code, body)
+        local r = ProviderProbe.start{ handler = handlerOf("custom_lab"), base = baseOf("custom_lab", "m-end", LAB) }
+        TestRunner:assertEqual(r.next().stage, 1)
+        TestRunner:assertEqual(r.next({ code = code, body = body }), nil, "nothing more is sent")
+        TestRunner:assertFalse(r.answered == true, "it did not answer")
+        TestRunner:assertEqual(#r.results, 1)
+        TestRunner:assertEqual(r.results[1].ok, false)
+        return r.results[1].detail
+    end
+    TestRunner:assertTrue(first(401, '{"error":{"message":"bad key"}}'):find("auth failed (HTTP 401)", 1, true) ~= nil)
+    TestRunner:assertTrue(first(404, ""):find("check base URL and model id", 1, true) ~= nil)
+    TestRunner:assertTrue(first(410, '{"detail":"This model reached its end of life on 2026-09-01"}'):find("end of life", 1, true) ~= nil)
+    TestRunner:assertTrue(first(nil, "connection refused"):find("connection refused", 1, true) ~= nil)
+    TestRunner:assertTrue(first(200, '{"object":"weird"}'):find("cannot read", 1, true) ~= nil)
+end)
+
+TestRunner:test("a request that cannot be sent is a line of the report, never a silent end", function()
+    local r = ProviderProbe.start{ handler = handlerOf("custom_lab"), base = baseOf("custom_lab", "m-fault", LAB) }
+    r.next()
+    local second = r.next({ code = 200, body = '{"choices":[{"message":{"content":"145"}}]}' })
+    TestRunner:assertEqual(second.stage, 2)
+    local third = r.next({ fault = "no socket" })
+    TestRunner:assertEqual(third.stage, 3, "the test goes on")
+    TestRunner:assertEqual(r.results[2].ok, false)
+    TestRunner:assertTrue(r.results[2].detail:find("no socket", 1, true) ~= nil, r.results[2].detail)
+end)
+
+TestRunner:test("a model the plugin has tried: only whether it works, with its own settings", function()
+    local r, bodies = run({}, { provider = "deepseek", model = "deepseek-v4-pro", base = {} })
+    TestRunner:assertEqual(r.tried, true)
+    TestRunner:assertEqual(#r.results, 3, "answers, streaming, Text Search")
+    TestRunner:assertEqual(#bodies, 5)
+    TestRunner:assertEqual(bodies[4].thinking and bodies[4].thinking.type, "disabled", "the forced call as DeepSeek's rounds send it")
+    TestRunner:assertEqual(bodies[5].messages[3].role, "tool", "what was found goes back")
+end)
+
+TestRunner:test("the reader's own profile is not tried again; a provider that cannot search is not asked to", function()
+    ModelOverrides._setUserForTests({ reasoning_profiles = { custom_lab = {
+        { match = "mine", axis = "effort", default_state = "on", can_disable = true, can_enable = true,
+          options = { "low", "high" }, default_option = "high", wire = "effort" } } } })
+    local r = run({}, { model = "mine-1" })
+    ModelOverrides._setUserForTests(false)
+    TestRunner:assertEqual(#r.results, 5, "no line about reasoning")
+    r = run({}, { provider = "doubao", model = "some-new-model", base = {} })
+    for _idx, line in ipairs(r.results) do
+        TestRunner:assertTrue(line.label ~= "Text Search", "Doubao has no way to search yet")
+    end
+end)
+
+TestRunner:test("a docs-based provider: its documented way first, a way of its own is the only one", function()
+    local _r, bodies = run({ thinks = function(body) return not (body.thinking and body.thinking.type == "disabled") end },
+        { provider = "minimax", model = "MiniMax-M9", base = {} })
+    local tries = {}
+    for _idx, body in ipairs(bodies) do
+        if body.thinking or off(body) or body.chat_template_kwargs or body.enable_thinking ~= nil then
+            tries[#tries + 1] = body.thinking and "thinking" or "another"
+        end
+    end
+    TestRunner:assertEqual(tries[1], "thinking", "MiniMax's documented way first")
+    TestRunner:assertEqual(ModelConstraints.reasoningWays("requesty"), nil, "Requesty has its own")
+    local r2, sent = run({ thinks = function(body) return not (body.reasoning and body.reasoning.enabled == false) end },
+        { provider = "requesty", model = "somelab/new-model", base = {} })
+    TestRunner:assertEqual(r2.found.can_disable, true)
+    TestRunner:assertEqual(r2.found.wire, nil, "nothing to choose")
+    for _idx, body in ipairs(sent) do
+        TestRunner:assertTrue(body.chat_template_kwargs == nil and body.enable_thinking == nil and body.reasoning_effort == nil,
+            "no other way is tried")
+    end
+    TestRunner:assertEqual(nextRequest(r2, { force = "off" }).reasoning.enabled, false, "and it is kept")
+end)
+
+TestRunner:test("a test comes before a row of ours that nobody has tried", function()
+    -- gpt-oss on Cerebras: our row says it cannot stop; this server lets it
+    local r = run({ thinks = function(body) return not off(body) end }, { provider = "cerebras", model = "gpt-oss-120b", base = {} })
+    TestRunner:assertEqual(r.tried, false, "Cerebras is known from its documentation alone")
+    TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, "none", "as the test found it")
+end)
+
+package.loaded["datastorage"] = saved_storage
 ModelOverrides._setUserForTests(saved_user)
 ModelOverrides._setDerivedForTests(saved_derived)
 

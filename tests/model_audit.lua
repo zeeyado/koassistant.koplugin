@@ -122,6 +122,7 @@ local ModelOverrides = require("koassistant.request.model_overrides")
 local Pictures = require("koassistant.request.pictures")
 local RateLimits = require("koassistant.request.rate_limits")
 local Defaults = require("koassistant.api.defaults")
+local ProviderProbe = require("koassistant.api.provider_probe")
 local TestConfig = require("test_config")
 local VisionProbe = require("vision_probe")
 
@@ -695,32 +696,9 @@ function ModelAudit.parseCeiling(err, sent)
     return best
 end
 
--- Reasoning evidence in an OpenAI-wire success response (nil = none found).
-function ModelAudit.reasoningEvidence(decoded)
-    if type(decoded) ~= "table" then return nil end
-    local usage = decoded.usage
-    if type(usage) == "table" then
-        local det = usage.completion_tokens_details
-        if type(det) == "table" and type(det.reasoning_tokens) == "number"
-                and det.reasoning_tokens > 0 then
-            return "reasoning_tokens=" .. det.reasoning_tokens
-        end
-    end
-    local choice = type(decoded.choices) == "table" and decoded.choices[1]
-    local msg = type(choice) == "table" and choice.message
-    if type(msg) == "table" then
-        if type(msg.reasoning_content) == "string" and #msg.reasoning_content > 0 then
-            return "reasoning_content present"
-        end
-        if type(msg.reasoning) == "string" and #msg.reasoning > 0 then
-            return "reasoning field present"
-        end
-        if type(msg.content) == "string" and msg.content:find("<think>", 1, true) then
-            return "<think> tags in content"
-        end
-    end
-    return nil
-end
+-- Reasoning evidence in an OpenAI-wire success response (nil = none found): the
+-- app's own judge, which Test provider uses.
+ModelAudit.reasoningEvidence = ProviderProbe.reasoningEvidence
 
 -- Fragments marking an error body as transient capacity/limit noise, matched
 -- lowercase plain-find (only consulted on non-200s).
@@ -1477,16 +1455,17 @@ end
 -- Probe engine
 --------------------------------------------------------------------------------
 
-local PROBE_PROMPT = "Reply with only: ok"
+-- (the questions Test provider asks in the app)
+local PROBE_PROMPT = ProviderProbe.SHORT
 -- The reasoning-default baseline needs a prompt worth thinking about: ADAPTIVE
 -- models skip thinking on trivial prompts, which would misread as "default OFF"
 -- (bit the first claude-opus-5 probe run - it thinks by default, but not for "ok").
-local REASONING_PROBE_PROMPT = "If a book has 300 pages and I read 40 percent and then 25 more pages, what page am I on? Reply with only the number."
+local REASONING_PROBE_PROMPT = ProviderProbe.THINK
 -- ...and some skip it on the math prompt too: claude-sonnet-5-5 (2026-09-29) thought
 -- on neither the math prompt nor a three-book page count, yet thinks unasked on this
 -- one, directly and through OpenRouter. A baseline with no reasoning evidence asks
 -- this before reading the model as off by default.
-local HARD_REASONING_PROBE_PROMPT = "Find the number of ordered pairs of positive integers (a, b) with a <= b such that 1/a + 1/b = 1/2026. Reply with only the number."
+local HARD_REASONING_PROBE_PROMPT = ProviderProbe.HARD
 local ABSURD_MAX_TOKENS = 10000000
 
 -- Free tiers with a small per-minute OUTPUT bucket (Groq: OTPM 1000 on
@@ -1675,11 +1654,7 @@ end
 -- response, so this verifies the server ACCEPTS stream=true and answers in SSE
 -- framing - it does NOT verify incremental delivery (that needs the real
 -- handlers on-device).
-function ModelAudit.looksLikeSSE(text)
-    if type(text) ~= "string" then return false end
-    return text:find("^data:") ~= nil or text:find("\ndata:") ~= nil
-        or text:find("^event:") ~= nil or text:find("\nevent:") ~= nil
-end
+ModelAudit.looksLikeSSE = ProviderProbe.looksLikeSSE
 
 local function recordStreamProbe(facts, code, decoded, raw)
     local name = "streaming (stream=true SSE smoke)"

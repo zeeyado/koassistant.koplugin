@@ -198,9 +198,18 @@ local CORPUS = {
         envelope = '{"error":{"code":"invalid_parameter_error","param":null,"message":"...","type":"invalid_request_error"},"id":"chatcmpl-..."}',
         text = "Range of max_tokens should be [1, 131072]",
         expect = { kind = "output_cap", limit = 131072, rate_limit = false },
-        known_miss = true,
         hint = "none",
-        ladder = { kind = "other", transient = false },
+        ladder = { kind = "too_large", transient = false },
+    },
+    {
+        id = "deepseek_max_tokens_range",
+        provider = "deepseek",
+        status = 400,
+        source = "live probe 2026-09-28 (tests/model_audit.lua --probe, 10,000,000 asked)",
+        text = "Invalid max_tokens value, the valid range of max_tokens is [1, 393216]",
+        expect = { kind = "output_cap", limit = 393216, rate_limit = false },
+        hint = "none",
+        ladder = { kind = "too_large", transient = false },
     },
 
     ----------------------------------------------------------------------------
@@ -447,12 +456,9 @@ local CORPUS = {
         text = "This model's maximum context length is 4097 tokens, however you requested 5360 tokens "
             .. "(1360 in your prompt; 4000 for the completion). Please reduce your prompt; or completion "
             .. "length.",
-        -- The window parses, the prompt does not ("in YOUR prompt"), so a
-        -- retry that would have fit is never attempted.
         expect = { kind = "context", limit = 4097, prompt = 1360, retry_at = 4097 - 1360 - 256,
             rate_limit = false },
-        known_miss = true,
-        hint = "book_text",
+        hint = "context",
         ladder = { kind = "too_large", transient = false },
     },
     {

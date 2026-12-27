@@ -61,7 +61,7 @@ end
 -- the shared base's)
 function CustomOpenAIHandler:customizeRequestBody(body, config)
     -- Newer OpenAI models use max_completion_tokens instead of max_tokens
-    if ModelConstraints.usesMaxCompletionTokens(body.model) and body.max_tokens then
+    if body.max_tokens and ModelConstraints.usesMaxCompletionTokens(body.model, self:getConstraintsKey(config)) then
         body.max_completion_tokens = body.max_tokens
         body.max_tokens = nil
     end
