@@ -1,6 +1,6 @@
 # Sync Between Devices
 
-Your chats, X-Rays and other saved results on each of your e-readers, phones and computers, through a folder in your own cloud. What you paid an AI for on one device, you do not pay for again on the next. There is no KOAssistant server and no account with us: KOReader's own Cloud storage carries the files, and the folder is yours. All your books sync, or [only what you choose](#choosing-what-syncs). The same folder can hold your [backups](Backups-and-Updates#backups-in-the-cloud-folder), with or without a sync.
+Your chats, X-Rays, other saved results and, if you want, your notebooks on each of your e-readers, phones and computers, through a folder in your own cloud. What you paid an AI for on one device, you do not pay for again on the next. There is no KOAssistant server and no account with us: KOReader's own Cloud storage carries the files, and the folder is yours. All your books sync, or [only what you choose](#choosing-what-syncs). The same folder can hold your [backups](Backups-and-Updates#backups-in-the-cloud-folder), with or without a sync.
 
 An app such as Syncthing already keeps your book folders the same on your devices? Then you need none of this: see [With a file sync of your own](#with-a-file-sync-of-your-own-such-as-syncthing).
 
@@ -69,28 +69,41 @@ A book you have never opened on this device gets its chats and results at the fi
 | Chats of your books, general and library chats, with their titles, tags and stars | Settings, those of a single book, a folder or a group too; API keys; your own actions, behaviors and domains (a [backup](#backup-restore-and-reset-beside-a-sync) brings all of these over) |
 | X-Rays, with the versions built ahead, and the names you corrected in them | Earlier versions of an X-Ray; an imported story guide |
 | Summaries, recaps, analyses, quizzes, sections, AI Wiki entries and the other saved results | Groups |
-| Pinned answers | Notebooks, generated images, and the pictures in the chats of an EPUB |
-| | KOReader's highlights, notes and bookmarks |
+| Pinned answers | Generated images, and the pictures in the chats of an EPUB |
+| Notebooks, once you [turn them on](#notebooks) | KOReader's highlights, notes and bookmarks |
 
 **An answer you saved to a highlight** is KOReader's own note on that highlight, so it stays where the highlight is. The chat it came from does sync, if it was saved. KOReader does not sync highlights itself. Plugins that do (AnnotationSync, for example) get along with this sync: they carry KOReader's files, this one carries KOAssistant's. On the other device such a note opens in KOReader's own window, with the same words.
 
-**Settings** you bring over once, with a backup ([below](#backup-restore-and-reset-beside-a-sync)); from then on each device keeps its own. **Notebooks** can live in a folder that another tool syncs ([Conversations, Notebooks and Export](Conversations-Notebooks-and-Export)).
+**Settings** you bring over once, with a backup ([below](#backup-restore-and-reset-beside-a-sync)); from then on each device keeps its own.
 
 Which version of an X-Ray you see goes by how far you have read on that device, as always. The versions built ahead are on all of them.
 
+### Notebooks
+
+Your [notebooks](Conversations-Notebooks-and-Export#notebooks) hold what you wrote yourself, so they sync only once you say so: turn on **Notebooks** under [What to Sync](#choosing-what-syncs). Doing it on one device is enough for all of them.
+
+- **You wrote into the same notebook on two devices?** Each gets what was written on both. What you took out of it on one device goes on the other too. An entry you changed on both stays in both versions.
+- **Each device keeps its notebooks where it always did**: beside the book, in KOAssistant's folder, or in a folder of yours, such as an Obsidian vault. The lines at the very top of the file stay its own: the line with the book's title, and in such a folder the properties, those you added too.
+- **To delete a notebook on all your devices, tap Delete Notebook** (or empty it in KOAssistant's editor). One whose file is only missing on a device comes back at the next sync.
+- **While a notebook is open in the editor**, nothing changes in it. What is new for it comes once you have closed it.
+- **What you change in it with another app**, Obsidian for example, KOAssistant sees when you open the book or tap **Sync Now**.
+- **Another app already syncs the folder with your notebooks** (Obsidian Sync, Syncthing)? Then leave **Notebooks** off here.
+- **The notebook of a book you deleted** stays on this device.
+
 ## Choosing what syncs
 
-All of the left column above syncs, for all your books, until you say otherwise: **Settings → Backup, Sync & Reset → Sync Between Devices → What to Sync**. The same page opens from **Settings → Privacy & Data**, from the question before the first sync, and from the window of the [Sync Now tile](#sync-now-on-a-panel-or-a-gesture).
+All of the left column above syncs, for all your books, until you say otherwise (only notebooks wait until you turn them on): **Settings → Backup, Sync & Reset → Sync Between Devices → What to Sync**. The same page opens from **Settings → Privacy & Data**, from the question before the first sync, and from the window of the [Sync Now tile](#sync-now-on-a-panel-or-a-gesture).
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/what-to-sync.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/what-to-sync.png" width="300" alt="The page What to Sync: chats and saved results are on, all books sync but those that are off, and a folder with the name Private is off"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/what-to-sync.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/what-to-sync.png" width="300" alt="The page What to Sync: chats and saved results are on, notebooks are off, all books sync but those that are off, and a folder with the name Private is off"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 | Row | What it does |
 |---|---|
 | **Chats**, **Saved Results** | Off means none of them, of whatever book |
+| **Notebooks** | Off as shipped. On means the [notebooks](#notebooks) of all books that sync |
 | **Which Books** | **All** (as shipped): every book except those you turn off. **Only chosen ones**: no book except those you turn on |
 | **General Chats**, **Library Chats** | The chats without a book, and those about several books. Under **Only chosen ones** they are off until you turn them on |
-| **Books From Other Devices** | Books in the cloud folder that you have not opened on this device. A tap on one deletes its chats and results in the cloud folder, after a question. The devices that have them keep them |
+| **Books From Other Devices** | Books in the cloud folder that you have not opened on this device. A tap on one deletes what the folder has of it, after a question. The devices that have it keep it |
 | **With Their Own Setting** | The books, groups and folders you turned on or off. A tap on one changes it |
 | **Turn Off for a Book, Group or Folder…** (**Turn On …** under **Only chosen ones**) | Adds one. A folder stands for every book in it and in its subfolders, those you have not opened yet too |
 
@@ -115,6 +128,7 @@ You chat on your e-reader on Monday, without Wi-Fi. On Tuesday you go on with th
 | It changed on one device | Both have the changed one |
 | The same chat went on in both places | Two chats, each whole; one is called "... (other version)" |
 | You renamed or starred a chat here and went on with it there | One chat with both |
+| You wrote into the same [notebook](#notebooks) in both places | One notebook with both |
 | The same result was made on both, a recap for example | The one that reaches further into the book stays in its place; the other becomes a pinned answer, "... (other version)" (an AI Wiki entry or a quiz: the newer one stays) |
 | Two different X-Rays of one book | The one that reaches further shows; the other is among the earlier versions on the device where it was made |
 | Deleted on one device | Deleted on the other too, unless it was changed there since |
@@ -135,7 +149,7 @@ What each step means for the other devices:
 
 | What you do | On this device | On your other devices |
 |---|---|---|
-| Delete a chat or a result | It is gone | Gone at their next sync, unless it was changed there since |
+| Delete a chat, a result, or a notebook that syncs | It is gone | Gone at their next sync, unless it was changed there since |
 | **Delete all** in Chat History, or of a book's results | They are gone; the question says that your other devices delete them too | The same |
 | Reset Settings → **Clear all chat history** | The sync is turned off first, then the chats are gone here | They keep their chats. **Sync Now** asks whether to sync again, and then the chats come back here |
 | **Quick: Settings only** | The folder and **What to Sync** stay; **Automatic Sync** and **Upload Backups to the Cloud Folder** are turned off | Nothing |
@@ -160,7 +174,7 @@ Use one of the two for your books, such an app or the cloud folder. With both, a
 
 ## Privacy
 
-- The folder holds your chats and results as plain text files. Whoever can open the folder can read them, and so can the cloud's provider.
+- The folder holds your chats and results, and your notebooks once you turned them on, as plain text files. Whoever can open the folder can read them, and so can the cloud's provider.
 - What the sync puts there contains no API keys, no settings, no password, and no names of your folders. It does contain the titles and authors of the books that sync. You can [leave out](#choosing-what-syncs) books, groups, folders, all chats or all saved results, or sync only the books you choose.
 - A [backup](Backups-and-Updates#backups-in-the-cloud-folder) you upload contains what you selected for it, your settings too, and the API keys if you selected them. It is not encrypted either.
 - The server's address, user name and password stay in KOReader's Cloud storage. KOAssistant remembers which server and which folder, nothing more.
@@ -175,9 +189,10 @@ The message at the end says what was wrong and what to do. Some that need a word
 - **"The connection was interrupted."** Nothing came through for fifteen seconds, or the server ended the connection. The other books are synced all the same, and **Sync Now** tries this one again. All chats of one book are one file, so a book with very many chats meets this first.
 - **"Another device uses a newer version of KOAssistant."** Update KOAssistant on this one; until then its data stays as it is.
 - **A book's chats do not arrive.** Open the book on this device once, then sync. If they still do not come, look at [What to Sync](#choosing-what-syncs): the book, its group or its folder may be off. If it is on, the two devices have different files of that book.
+- **"Notebooks: The folder you chose for notebooks was not found."** It is the folder under **Settings → Saving & Exporting → Notebook → Save Location**: a memory card that is not in, or a folder that was moved. Nothing was deleted. The next sync goes on once the folder is there again or you chose another one.
 - **Starting over.** Tap **Turn Off Sync** on every device, delete the sync's files in the folder (the `.lua` files), and tap **Sync Now** on each device: every device uploads what it has, and nothing is deleted.
 
-The files in the folder (`koassistant_books.lua` and, for each book, `koassistant_<code>_chats.lua`, `_results.lua` and `_ahead.lua`) are written by the sync and are not made to be edited. The folder `koassistant_backups` beside them holds uploaded backups.
+The files in the folder (`koassistant_books.lua` and, for each book, `koassistant_<code>_chats.lua`, `_results.lua`, `_ahead.lua` and `_notebooks.lua`) are written by the sync and are not made to be edited. The folder `koassistant_backups` beside them holds uploaded backups.
 
 ## Related
 

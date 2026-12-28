@@ -41,7 +41,7 @@ This wiki documents KOAssistant <!-- koa-version -->on the main branch<!-- /koa-
 ## Reference and support
 
 - [Settings Reference](Settings-Reference): every row of the KOAssistant menu, in menu order.
-- [Sync Between Devices](Sync-Between-Devices): the same chats, X-Rays and saved results on all your devices.
+- [Sync Between Devices](Sync-Between-Devices): the same chats, X-Rays, saved results and notebooks on all your devices.
 - [Backups and Updates](Backups-and-Updates): updating, backing up, restoring, resetting.
 - [Advanced Configuration and Development](Advanced-Configuration-and-Development): configuration files, debugging, the test suite.
 - [Troubleshooting](Troubleshooting): when something does not work.

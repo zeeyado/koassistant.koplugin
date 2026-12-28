@@ -258,7 +258,8 @@ TestRunner:test("nothing that goes to the cloud folder has a path in it, whether
             entries = { [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(file), merged_from = { { title = "Vol 1", file = file } } },
                 [ActionCache.SECTION_PREFIXES.xray .. "One"] = { result = xrayJSON(file, true) } },
             rungs = { { result = xrayJSON(file), progress_decimal = 0.2, merged_from = { { file = file } } } } }
-        for _jdx, part in ipairs(BookSync.PARTS) do
+        -- (a notebook's text without the lines that have one: test_notebook_sync.lua)
+        for _jdx, part in ipairs({ "chats", "ahead", "results" }) do
             local records = sent(part)
             TestRunner:assertTrue(next(records) ~= nil, part .. ": something goes")
             TestRunner:assertEqual(words(records):find(HOME, 1, true), nil, part .. ": no path of this device's")

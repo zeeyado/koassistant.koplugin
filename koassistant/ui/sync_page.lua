@@ -21,6 +21,7 @@ local SyncChoice = require("koassistant.storage.sync_choice")
 local SyncPage = {}
 
 local HELP = _("What is on is uploaded to your cloud folder, and your other devices get it from there. What is off stays on the devices that have it, and is deleted in the cloud folder at the next sync.")
+    .. "\n\n" .. _("A notebook that was changed on two devices gets what was written on both. To delete a notebook on all your devices, use Delete Notebook: one that is only missing on a device comes back.")
     .. "\n\n" .. _("Your choices apply to all your devices. A book is recognized by its file: its name and its folder can be different on each device. A choice for a group or a folder applies to the books that are in it on this device.")
     .. "\n\n" .. _("An X-Ray can contain names and facts from the earlier books of its series. To leave those out too, turn off the whole group.")
     .. "\n\n" .. _("You can also choose this under Privacy & Data in the settings of a book, a group or a folder. The other rows there decide what an AI provider gets. This one decides what your own cloud folder gets.")
@@ -64,8 +65,8 @@ local function showOthers(plugin, on_close)
                 list_row = { right = book.dropped and _("Deleted at the next sync") or nil, detail = book.author },
                 callback = function()
                     if book.dropped then return drop(false) end
-                    ask(T(_("Delete the chats and saved results of \"%1\" in the cloud folder?"), book.title) .. "\n\n"
-                        .. _("This is done at the next sync. The devices that have them keep them, and stop syncing this book."),
+                    ask(T(_("Delete the synced data of \"%1\" in the cloud folder?"), book.title) .. "\n\n"
+                        .. _("This is done at the next sync. The devices that have it keep it, and stop syncing this book."),
                         _("Delete"), function() drop(true) end)
                 end,
             }
@@ -130,7 +131,7 @@ function SyncPage.show(plugin, on_close)
                 end
                 if not CloudSync.folder() then return set(nil) end
                 ask(_("Sync all books?") .. "\n\n"
-                    .. _("The chats and saved results of every book are uploaded to the cloud folder at the next sync, except for those that are off.")
+                    .. T(_("These are uploaded to your cloud folder at the next sync, for every book that is not off: %1."), CloudSync.namesOf(true))
                     .. " " .. _("This applies to all your devices."), _("Sync All Books"), function() set(nil) end)
             end,
         }
@@ -217,10 +218,13 @@ function SyncPage.show(plugin, on_close)
 
     local function items()
         local chosen = SyncChoice.picked("mode") == "chosen"
+        local called, shipped = CloudSync.KIND_NAMES, SyncChoice.SHIPPED
         local rows = {
-            switch("chats", _("Chats"), nil, _("Stop syncing chats?"), true),
-            switch("results", _("Saved Results"), _("X-Rays, pinned answers and corrected names too."),
-                _("Stop syncing X-Rays, saved results and pinned answers?"), true),
+            switch("chats", called.chats, nil, _("Stop syncing chats?"), shipped.chats),
+            switch("results", called.results, _("X-Rays, pinned answers and corrected names too."),
+                _("Stop syncing X-Rays, saved results and pinned answers?"), shipped.results),
+            switch("notebooks", called.notebooks, _("With everything you wrote in them yourself."),
+                _("Stop syncing notebooks?"), shipped.notebooks),
             { text = _("Books"), list_row = { heading = true } },
             whichBooks(chosen),
             switch("general", _("General Chats"), _("The chats without a book."), _("Stop syncing general chats?"), not chosen),

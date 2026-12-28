@@ -232,7 +232,7 @@ local function syncNote(group_id, paths)
         if st and value and staysOff(st, group_id, BS.KEY_SYNC) then
             return "\n" .. _("Books that have Sync between devices turned off themselves stay off.")
         elseif st and not value and BS.syncChange(st, value) and require("koassistant.storage.cloud_sync").folder() then
-            return "\n\n" .. _("They are no longer synced then: their chats and saved results stay on your devices and are deleted in the cloud folder at the next sync.")
+            return "\n\n" .. _("They are no longer synced then: what was synced stays on your devices and is deleted in the cloud folder at the next sync.")
         end
     end
     return ""
@@ -605,7 +605,7 @@ function GroupSettings.setSync(group_id, value, host)
         end
         UIManager:show(require("ui/widget/confirmbox"):new{
             text = T(_("Sync the books in the group %1?"), displayName(group)) .. "\n\n"
-                .. _("Their chats and saved results are uploaded to your cloud folder at the next sync.")
+                .. T(_("These are uploaded to your cloud folder at the next sync: %1."), CloudSync.namesOf(true))
                 .. " " .. _("This applies to all your devices.") .. "\n\n" .. more,
             ok_text = _("Sync"), ok_callback = yes,
         })
@@ -621,7 +621,7 @@ local function clearSyncNote(place)
     local was, will = BS.syncChange(place, nil)
     if was == will then return "" end
     if was then return CloudSync.offNote() end
-    return "\n\n" .. _("Sync between devices is off for its books now. Without this setting, their chats and saved results are uploaded to your cloud folder at the next sync.")
+    return "\n\n" .. T(_("Sync between devices is off for its books now. Without this setting, these are uploaded to your cloud folder at the next sync: %1."), CloudSync.namesOf(true))
         .. " " .. _("This applies to all your devices.")
 end
 

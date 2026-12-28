@@ -194,6 +194,8 @@ function SyncJoin.join(mine, theirs, held, how)
             elseif fb == row[2] then
                 r.joined[id], r.given[id], r.send = nil, true, true
                 r.removed[#r.removed + 1] = id
+            elseif keeps then
+                r.left[id] = true
             else
                 take(id, b)
             end
@@ -205,13 +207,15 @@ end
 -- What to remember: for each record in both places the two fingerprints (and
 -- what else the kind wants kept, how.row). What was left as it is keeps the row it
 -- had, also where it is gone from the file. `pending`: the file does not have
--- what this device gave it yet, so those rows stay as they were
+-- what this device gave it yet. What it has of those is in this device's by now
+-- (or was deleted here), so the next round goes from there
 local function rowsOf(r, records, mine, held, how, pending)
     held = held or {}
     local rows = {}
     for id, record in pairs(records) do
         if pending and r.given[id] then
-            rows[id] = held[id]
+            local fb = how.print(id, record)
+            rows[id] = { fb, fb, how.row and how.row(id, record) or nil }
         elseif mine[id] ~= nil then
             local fa = r.apply[id] == nil and r.prints[id] or how.print(id, mine[id])
             rows[id] = { fa, how.print(id, record), how.row and how.row(id, record) or nil }
@@ -314,6 +318,7 @@ end
 ---   v = the shape of the file (see VERSION), where it is not the one it had
 ---   no_copy, found = see write
 ---   take_only = true: what is new in the file comes here, and it stays as it is
+---   forgets = true, as read() sets it: what this device saw before counts for nothing now
 --- @return table|nil what the join did (see join) with `mark` and `file`, the file as it
 ---   was; string|nil why
 function SyncJoin.exchange(door, name, store)
@@ -337,7 +342,7 @@ function SyncJoin.exchange(door, name, store)
         local failed
         mine, failed = store.read()
         if not mine then return nil, failed end
-        held = memory and follows(file, memory.mark) and memory.held or nil
+        held = memory and not store.forgets and follows(file, memory.mark) and memory.held or nil
         r = SyncJoin.join(mine, file.records, held, how)
         -- (what an earlier round took or deleted here is told with the last one's)
         for id, record in pairs(came) do

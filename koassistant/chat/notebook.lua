@@ -171,11 +171,12 @@ end
 
 --- The vault/central file name this book is linked to (the index, then the
 --- per-book ref), or nil for a book without a notebook yet
-local function linkedFilename(document_path)
+-- @param settings table|nil the book's, for a caller who has them
+local function linkedFilename(document_path, settings)
     local index = G_reader_settings:readSetting("koassistant_notebook_index", {})
     local entry = index[document_path]
     if entry and entry.filename then return entry.filename end
-    local doc_settings = SafeDocSettings.resolve(document_path)
+    local doc_settings = settings or SafeDocSettings.resolve(document_path)
     local ref = doc_settings:readSetting("koassistant_notebook_ref")
     if ref and ref.filename then return ref.filename end
     return nil
@@ -560,6 +561,12 @@ function Notebook.formatSnippet(text, page_info, timestamp)
     return "\n---\n\n" .. header .. "\n\n" .. text .. "\n"
 end
 
+-- Tell the sync between devices that a notebook was changed here
+-- @param what see BookSync.touched
+local function touched(document_path, what)
+    require("koassistant.storage.book_sync").touched(document_path, "notebooks", what)
+end
+
 -- Keep the notebook index fresh (same bookkeeping as the chat-save path)
 local function noteStats(document_path)
     local stats = Notebook.getStats(document_path)
@@ -600,6 +607,7 @@ function Notebook.addEntry(document_path, entry)
     if not ok then
         return false, T(_("Failed to save to notebook: %1"), err or "unknown")
     end
+    touched(document_path)
     noteStats(document_path)
     G_reader_settings:flush()
     return true, nil
@@ -725,7 +733,9 @@ function Notebook.saveChat(document_path, history, highlighted_text, ui, content
         attachments = attachments,
     }, page_info, content_format)
 
-    return Notebook.append(notebook_path, entry)
+    local ok, err = Notebook.append(notebook_path, entry)
+    if ok then touched(document_path) end
+    return ok, err
 end
 
 --- Read notebook content
@@ -936,18 +946,33 @@ function Notebook.create(document_path)
         })
         doc_settings:flush()
     end
+    touched(document_path, "begun")
 
     return true, nil
+end
+
+-- A notebook's front matter ("" where it has none), and the rest of its text. A rule with a blank
+-- line under it opens none: a notebook whose first lines the reader took out begins with its
+-- first entry. The plugin's own has the book's path in it and must not pass for the reader's
+-- words: it is found also where somebody typed above it, or behind its first rule. What they
+-- typed is part of the rest
+local function splitFront(text)
+    local block, rest = text:match("^%-%-%-[ \t\r]*\n(.-)\n%-%-%-[ \t\r]*\n(.*)$")
+    if block and block:find("^[^\n]*%S") then return text:sub(1, #text - #rest), rest end
+    local whole = "\n" .. text
+    if not whole:find("\nbook_path:", 1, true) then return "", text end
+    local above, lines, below = whole:match("^(.-)(\nbook_path:%s*\"[^\n]*.-)\n%-%-%-[ \t\r]*\n(.*)$")
+    if not above or above:find("\n# Notebook: ", 1, true) then return "", text end
+    local first = above:find("\ntitle:%s*\"") or above:find("\nauthor:%s*\"") or #above + 1
+    local typed = above:sub(2, first - 1):gsub("%-%-%-", "", 1):gsub("([^\n])$", "%1\n")
+    return "---" .. above:sub(first) .. lines .. "\n---\n", typed .. below
 end
 
 --- Strip YAML frontmatter from notebook content
 --- @param content string Notebook content (may or may not have frontmatter)
 --- @return string content Content with frontmatter removed
 function Notebook.stripFrontmatter(content)
-    if not content then return "" end
-    -- Match opening --- through closing --- (YAML block)
-    local stripped = content:match("^%-%-%-\n.-\n%-%-%-\n(.*)")
-    return stripped or content
+    return content and select(2, splitFront(content)) or ""
 end
 
 --- Resolve the notebook path for a document using a specific location setting
@@ -1263,22 +1288,25 @@ function Notebook.all(also)
     return out
 end
 
---- Two versions of a notebook as one: this device's whole, then every entry of the
---- other that is not in it (what stands between two lines "---").
---- @param mine string a notebook's text without front matter
---- @param theirs string the other's
---- @return string
-function Notebook.joined(mine, theirs)
-    local body, other = Notebook.stripHeader(mine), Notebook.stripHeader(theirs)
-    if other:find(body, 1, true) then return theirs end
-    local parts = { (mine:gsub("%s+$", ""):gsub("\n%-%-%-$", ""):gsub("%s+$", "")) }
-    local lines = "\n" .. mine .. "\n"
-    for piece in (other .. "\n---\n"):gmatch("(.-)\n%-%-%-[ \t]*\n") do
-        local entry = piece:match("^%s*(.-)%s*$")
-        if entry ~= "" and not lines:find("\n" .. entry .. "\n", 1, true) then parts[#parts + 1] = entry end
-    end
-    if #parts == 1 then return mine end
-    return table.concat(parts, "\n\n---\n\n") .. "\n\n---\n\n"
+-- A notebook's text in its three parts: the front matter, the line that names the book with the
+-- rule under it, what was written into it
+local function partsOf(text)
+    local front, rest = splitFront(text)
+    local body = Notebook.stripHeader(rest)
+    return front, rest:sub(1, #rest - #body), body
+end
+
+--- How many characters the lines take that this plugin writes at a notebook's top: what the
+--- reader types belongs behind them.
+function Notebook.topLength(text)
+    local front, title = partsOf(text)
+    local top = front .. title
+    return text:sub(1, #top) == top and #require("util").splitToChars(top) or 0
+end
+
+-- (never half a file, whatever happens)
+local function replace(path, text)
+    return writeWhole(path .. ".tmp", text) and os.rename(path .. ".tmp", path) or false
 end
 
 -- What leads from a book to its notebook (vault/central modes keep a pointer with the
@@ -1290,39 +1318,52 @@ local function unlink(document_path)
     G_reader_settings:saveSetting("koassistant_notebook_index", index)
 end
 
+-- The file of a book's notebook, made where there is none.
+-- @return string|nil path, boolean whether it was made, boolean whether it is the book's own:
+--   one that only has the name of its notebook (made by hand, or for a book that is gone)
+--   must lose nothing
+local function fileFor(document_path)
+    -- (a link to a file that is gone would be believed before the file that is there)
+    if linkedFilename(document_path) and not Notebook.exists(document_path) then unlink(document_path) end
+    local new = not Notebook.exists(document_path)
+    if new and not Notebook.create(document_path) then return nil end
+    local path = Notebook.getPath(document_path)
+    return path, new, not Notebook.getBaseDir() or linkedFilename(document_path) ~= nil
+        or recordedBookPath(path) == document_path
+end
+
 --- Give a book the notebook a backup holds, in the place and the form notebooks have here
 --- (the caller writes KOReader's settings, which have the index, to the disk).
 --- @param document_path string the book, on this device
 --- @param text string the file as `all` read it
---- @param merge boolean what only this device's notebook has stays. So it does in a file
----   that has only the name of this book's notebook: one made by hand, or for a book that
----   is gone
+--- @param merge boolean what only this device's notebook has stays (NotebookJoin). So it does
+---   in a file that is not the book's own (fileFor)
 --- @param before function(file, made) called before the file is written; made = there was
 ---   none, and there is one now
 --- @return boolean whether it was written
 function Notebook.bring(document_path, text, merge, before)
-    -- (a link to a file that is gone would be believed before the file that is there)
-    if linkedFilename(document_path) and not Notebook.exists(document_path) then unlink(document_path) end
-    local new = not Notebook.exists(document_path)
-    if new and not Notebook.create(document_path) then return false end
-    local path = Notebook.getPath(document_path)
+    local path, new, is_own = fileFor(document_path)
+    if not path then return false end
     before(path, new)
     local here = wholeText(path)
     if not here then return false end
-    local own = not Notebook.getBaseDir() or linkedFilename(document_path) or recordedBookPath(path) == document_path
-    local mine, theirs = Notebook.stripFrontmatter(here), Notebook.stripFrontmatter(text)
-    local body = (merge or not own) and Notebook.joined(mine, theirs) or theirs
-    if body ~= mine then
-        -- The front matter is this device's, for the path in it. A notebook that is new
-        -- here takes the other lines of the backup's: a reader's own properties
-        local head = here:sub(1, #here - #mine)
-        if new and head ~= "" and #theirs < #text then
-            head = text:sub(1, #text - #theirs):gsub("\nbook_path:[^\n]*", function()
-                return "\nbook_path: " .. yamlQuote(document_path)
-            end, 1)
-        end
-        if not writeWhole(path .. ".tmp", head .. body) or not os.rename(path .. ".tmp", path) then return false end
+    local front, title, mine = partsOf(here)
+    local their_front, their_title, theirs = partsOf(text)
+    -- The front matter is this device's, for the path in it. A notebook that is new
+    -- here takes the other lines of the backup's: a reader's own properties
+    if new and front ~= "" and their_front ~= "" then
+        front = their_front:gsub("\nbook_path:[^\n]*", function()
+            return "\nbook_path: " .. yamlQuote(document_path)
+        end, 1)
     end
+    if (merge or not is_own) and mine:find("%S") then
+        theirs = require("koassistant.chat.notebook_join").join(mine, theirs)
+    else
+        title = their_title
+    end
+    local out = front .. title .. theirs
+    if out ~= here and not replace(path, out) then return false end
+    touched(document_path)
     noteStats(document_path)
     return true
 end
@@ -1336,6 +1377,72 @@ function Notebook.take(document_path, file)
     return text ~= nil and Notebook.bring(document_path, text, true, function() end)
 end
 
+-- ── In the sync between devices (BookSync: Parts.notebooks) ──────────────────
+
+--- The file of the notebook a book has, found without opening the book's metadata: a sync
+--- asks it of every book.
+--- @return string|nil whether it is there is not looked at
+function Notebook.fileOf(document_path)
+    local base_dir = Notebook.getBaseDir()
+    if not base_dir then return Notebook.getPath(document_path) end
+    local linked = linkedFilename(document_path,
+        require("koassistant.storage.book_store").settings(document_path, nil, { no_migrate = true }))
+    return linked and base_dir .. "/" .. linked
+end
+
+--- What is written into a book's notebook, without what this device has at its top: the front
+--- matter, with the book's path in it, and the line that names the book.
+--- @return string|nil nil = the book has none; string|nil why it cannot be told
+function Notebook.textOf(document_path)
+    local features = getFeatures()
+    if features.notebook_save_location == "custom"
+            and lfs.attributes(features.notebook_custom_path or "", "mode") ~= "directory" then
+        return nil, "no_notebook_folder"
+    end
+    if not Notebook.exists(document_path) then return nil end
+    local text = wholeText(Notebook.getPath(document_path))
+    if not text then return nil, "unreadable_here" end
+    -- (a file with nothing in it, not even those lines, is what a failed write leaves)
+    if text == "" then return nil end
+    return (select(3, partsOf(text)))
+end
+
+--- Write into a book's notebook what `textOf` gave on another device. A book without one gets it.
+--- @return boolean whether it is there
+function Notebook.setText(document_path, body)
+    local path, _new, is_own = fileFor(document_path)
+    local here = path and wholeText(path)
+    if not here then return false end
+    local front, title, mine = partsOf(here)
+    if not is_own then body = require("koassistant.chat.notebook_join").join(mine, body) end
+    if body ~= mine and not replace(path, front .. title .. body) then return false end
+    touched(document_path)
+    noteStats(document_path)
+    return true
+end
+
+--- Whether a book's notebook is open to be edited, in our editor or in KOReader's: Save writes
+--- the whole text as that window has it. (Both have the file's name on top)
+function Notebook.isBeingEdited(document_path)
+    local path = Notebook.getPath(document_path)
+    local name = path and path:match("[^/]+$")
+    for _idx, shown in ipairs(require("ui/uimanager")._window_stack or {}) do
+        local widget = shown.widget
+        if name and type(widget) == "table" and widget.save_callback and widget.title == name then return true end
+    end
+    return false
+end
+
+--- Save what the reader wrote in our editor.
+--- @param path string the file it was opened from
+--- @return boolean
+function Notebook.save(document_path, path, text)
+    if not replace(path, text) then return false end
+    -- (emptied by the reader, to the last line: as good as deleted)
+    touched(document_path, text == "" and "deleted" or nil)
+    return true
+end
+
 --- Delete a book's notebook and what points to it (the caller writes KOReader's settings,
 --- which have the index, to the disk).
 function Notebook.remove(document_path)
@@ -1345,6 +1452,7 @@ function Notebook.remove(document_path)
         if not ok then logger.warn("KOAssistant Notebook: Failed to delete:", err) end
     end
     unlink(document_path)
+    touched(document_path, "deleted")
 end
 
 --- A backup's notebook whose book was gone there: into the KOAssistant notebooks folder,

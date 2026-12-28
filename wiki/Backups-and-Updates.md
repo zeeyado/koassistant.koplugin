@@ -1,6 +1,6 @@
 # Backups and Updates
 
-How KOAssistant updates itself and how to update it by hand, what the update checker does, and the backup, restore, index-repair and reset tools under **Settings → Backup, Sync & Reset**. Keeping chats and saved results the same on several devices has a page of its own: [Sync Between Devices](Sync-Between-Devices). The lists of what gets backed up, restored, preserved by an update and kept by a settings reset all come from one place in the plugin, its storage registry, so the flows cannot drift apart.
+How KOAssistant updates itself and how to update it by hand, what the update checker does, and the backup, restore, index-repair and reset tools under **Settings → Backup, Sync & Reset**. Keeping chats, saved results and notebooks the same on several devices has a page of its own: [Sync Between Devices](Sync-Between-Devices). The lists of what gets backed up, restored, preserved by an update and kept by a settings reset all come from one place in the plugin, its storage registry, so the flows cannot drift apart.
 
 ## Updating the plugin
 
@@ -88,7 +88,7 @@ Everything is on your device, in three places. The table also says what goes int
 | Images in the chats of an EPUB: parts of a page and images you picked ([Select from Page Image](Select-from-Page-Image#the-image-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | yes, under **Chats** | no |
 | A book's saved results (X-Rays, summaries and the rest), its X-Ray checkpoints built ahead, the names you gave X-Ray entries, its pinned answers | `.sdr`: `koassistant_cache.lua`, `koassistant_xray_ladder.lua`, `koassistant_user_aliases.lua`, `koassistant_pinned.lua` | yes, under **X-Rays & Saved Results** | yes |
 | Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | yes, under **X-Rays & Saved Results** | no |
-| A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | no |
+| A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | once you [turn them on](Sync-Between-Devices#notebooks) |
 | The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` | no, it is built again from the book | no |
 | The cloud folder of this device, the backups still to be uploaded, and what the last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
 | What you chose under **What to Sync** for all books ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs)); for a book, a group or a folder it is with their settings | settings folder: `koassistant_sync.lua` | no; what you chose for a book, a group or a folder: yes, under **Groups & Book Settings** | yes |

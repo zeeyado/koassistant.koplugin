@@ -773,7 +773,7 @@ test("a book: what takes it out of the sync is asked first, what does not is not
     eq(marked(), "Follow global (On)")
     ui:tap("○ Off")
     ok(confirm() and confirm().text:find("Stop syncing this book?", 1, true) == 1, "asked")
-    ok(confirm().text:find("stay on your devices and are deleted in the cloud folder at the next sync. This applies to all your devices.", 1, true), confirm().text)
+    ok(confirm().text:find("What was synced stays on your devices and is deleted in the cloud folder at the next sync. This applies to all your devices.", 1, true), confirm().text)
     eq(ds:readRaw(SYNC), nil, "nothing is written before the answer")
     eq(picked(), "", "nor told")
     answer("Stop Syncing")
@@ -867,7 +867,7 @@ test("a folder that is off: books that stay on by another setting are counted, a
             ui:tap("Clear all folder settings…")
             local text = confirm().text
             eq(text:find("are uploaded to your cloud folder at the next sync", 1, true) ~= nil, not value and mode == "all", text)
-            eq(text:find("are deleted in the cloud folder at the next sync", 1, true) ~= nil, value and mode == "chosen", text)
+            eq(text:find("is deleted in the cloud folder at the next sync", 1, true) ~= nil, value and mode == "chosen", text)
             answer("Cancel")
             ui:tap("Privacy & Data (1 set) ▸")
             ok(ui:top().title:find("Kept on this device: the same folder on another one does not have them. Only Sync between devices applies to all your devices.", 1, true),
@@ -922,7 +922,7 @@ test("a group turned off: one question before anything is saved; a book that lea
     -- a book that joins, asked about
     BookGroups.addBook(g.id, "/lib/Papers/2024/c.pdf")
     GroupSettings.offerJoin(g.id, { "/lib/Papers/2024/c.pdf" }, host)
-    ok(confirm().text:find("They are no longer synced then: their chats and saved results stay on your devices and are deleted in the cloud folder", 1, true),
+    ok(confirm().text:find("They are no longer synced then: what was synced stays on your devices and is deleted in the cloud folder", 1, true),
         confirm().text)
     answer("Keep their own")
     BookGroups.removeBook(g.id, "/lib/Papers/2024/c.pdf")
@@ -956,7 +956,8 @@ test("a group turned on: a book that is off by itself stays off, by whatever doo
     end
     pickerOf(nil, "group", GroupSettings.facade(g.id, host))
     ui:tap("○ On")
-    for _idx, line in ipairs({ "Sync the books in the group Course?", "uploaded to your cloud folder at the next sync",
+    for _idx, line in ipairs({ "Sync the books in the group Course?",
+            "These are uploaded to your cloud folder at the next sync: Chats, Saved Results. This applies to all your devices.",
             "Books that are off by their own setting, and stay off: 1.",
             "Books in a folder that is off: 1. The group's setting comes first, so they are synced." }) do
         ok(confirm().text:find(line, 1, true), line .. " in: " .. confirm().text)
@@ -1131,15 +1132,19 @@ test("the rows that open the picker: once this device syncs, or where something 
     syncing()
     eq(BS.showsSync(bookOf("/lib/a.epub")), true); eq(BS.showsSync(nil), true)
     eq(BS.syncValue(bookOf("/lib/a.epub")), "Follow global (On)")
-    BookSync.device().choice.chats = false
     pickerOf("/lib/a.epub")
+    ok(ui:top().title:find("for your other devices: Chats, Saved Results. The choice", 1, true), "what goes: " .. ui:top().title)
+    ok(not ui:top().title:find("Turned off for all books", 1, true), "that notebooks are off as shipped is no news: " .. ui:top().title)
+    BookSync.device().choice.chats, BookSync.device().choice.notebooks = false, true
+    pickerOf("/lib/a.epub")
+    ok(ui:top().title:find("for your other devices: Saved Results, Notebooks. The choice", 1, true), ui:top().title)
     ok(ui:top().title:find("Turned off for all books under What to Sync: Chats", 1, true), ui:top().title)
 end)
 
 test("the page: a row says what is; what is on asks before it goes off; what is shipped is stored as nothing", function()
     syncing()
     SyncPage.show(plugin)
-    eq(pageRows(), "Chats: On | Saved Results: On | Books | Which Books: All | General Chats: On | Library Chats: On"
+    eq(pageRows(), "Chats: On | Saved Results: On | Notebooks: Off | Books | Which Books: All | General Chats: On | Library Chats: On"
         .. " | With Their Own Setting | Turn Off for a Book, Group or Folder… | How This Works…")
     tapRow("Saved Results")
     ok(confirm().text:find("They stay on your devices and are deleted in the cloud folder at the next sync. This applies to all your devices.", 1, true),
@@ -1153,6 +1158,17 @@ test("the page: a row says what is; what is on asks before it goes off; what is 
     tapRow("Saved Results")
     eq(confirm(), nil, "back on: nothing to ask")
     eq(SyncChoice.picked("results"), nil)
+    -- a kind that is off as shipped: once it was on, its "off" is a word of its own (an
+    -- upload that got lost would turn it on again)
+    tapRow("Notebooks")
+    eq(confirm(), nil)
+    eq(SyncChoice.picked("notebooks"), true)
+    ok(pageRows():find("Notebooks: On", 1, true), pageRows())
+    tapRow("Notebooks")
+    ok(confirm().text:find("Stop syncing notebooks?", 1, true) == 1, confirm().text)
+    answer("Stop Syncing")
+    eq(SyncChoice.picked("notebooks"), false)
+    ok(pageRows():find("Notebooks: Off", 1, true), pageRows())
     tapRow("Which Books")
     ok(confirm().text:find("Sync only the books you choose?", 1, true) == 1 and confirm().text:find("of all other books", 1, true), confirm().text)
     answer("Only Chosen Books")
@@ -1257,7 +1273,8 @@ test("books of other devices: deleted in the cloud folder by the reader's word a
     eq(pageRows(list), "(unnamed) | Zebra")
     eq(list.items[2].list_row.detail, "Ann, Bo")
     tapRow("Zebra", list)
-    ok(confirm().text:find("The devices that have them keep them, and stop syncing this book.", 1, true), confirm().text)
+    ok(confirm().text:find("Delete the synced data of \"Zebra\" in the cloud folder?", 1, true) == 1
+        and confirm().text:find("The devices that have it keep it, and stop syncing this book.", 1, true), confirm().text)
     answer("Cancel")
     eq(next(folder.dropped or {}), nil)
     tapRow("Zebra", list)

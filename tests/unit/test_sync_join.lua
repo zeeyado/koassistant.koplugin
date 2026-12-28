@@ -329,6 +329,22 @@ TestRunner:test("deleted elsewhere while it is open here: it does not come back,
     TestRunner:assertEqual(#a.records.y.messages, 6)
 end)
 
+TestRunner:test("gone here while a window still has it, and gone on with elsewhere: it comes once that is closed", function()
+    local cloud, a, b = newCloud("tags"), newDevice("a"), newDevice("b")
+    a:say("x", "one")
+    a:sync(cloud)
+    b:sync(cloud)
+    b:say("x", "two")
+    b:sync(cloud)
+    a:open("x")
+    a.records.x = nil
+    a:sync(cloud)
+    TestRunner:assertEqual(a:ids(), "")
+    a:close("x")
+    a:sync(cloud)
+    TestRunner:assertEqual(#a.records.x.messages, 4)
+end)
+
 TestRunner:test("went on in two places, one of them a window: two chats, once it is closed", function()
     local cloud, a, b = newCloud("tags"), newDevice("a"), newDevice("b")
     a:say("x", "one")

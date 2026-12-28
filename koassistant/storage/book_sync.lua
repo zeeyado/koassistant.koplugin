@@ -3,24 +3,26 @@ What KOAssistant keeps about a book, as the sync between devices carries it
 (B506). No network and no screen here: cloud_sync.lua has both.
 
 A PLACE is a book, or one of the two chat stores that are no book's. It has up to
-three PARTS, each a file of its own in the cloud folder, so that a small change
+four PARTS, each a file of its own in the cloud folder, so that a small change
 never sends everything again:
 
   chats     the saved chats
   ahead     the X-Ray's versions built ahead
   results   saved results, the X-Ray, pinned answers, the names the reader
             corrected in an X-Ray
+  notebooks the book's notebook
 
 A part is a set of records by id; how two devices' records become one is
 sync_join.lua's. This file reads the records from their stores and writes them
 back through the stores' own writers, and it says what happens to a record both
 sides changed. Nothing a reader made or paid for is dropped there: a chat that
 went on in two places becomes two chats, a result that was made twice is kept
-twice, a replaced X-Ray goes among its earlier versions.
+twice, a replaced X-Ray goes among its earlier versions, a notebook has the entries
+of both.
 
-What stays on its device: settings (a book's own too), groups, notebooks,
-pictures, the X-Ray's earlier versions, the name index, API keys, where a book lies
-(to_cloud). An imported story guide is made anew from its file on each device. And
+What stays on its device: settings (a book's own too), groups, pictures, the
+X-Ray's earlier versions, the name index, API keys, where a book lies (to_cloud), a
+notebook whose book is gone. An imported story guide is made anew from its file on each device. And
 what the reader does not sync: a kind of data, a book (sync_choice.lua).
 
 A backup holds the same parts as the same records, with the X-Ray's earlier
@@ -43,7 +45,7 @@ local BookSync = {}
 BookSync.GENERAL, BookSync.LIBRARY = "__GENERAL_CHATS__", "__LIBRARY_CHATS__"
 -- (the versions built ahead before the X-Ray: which of them shows is judged by
 -- the joined list, Parts.results.same)
-BookSync.PARTS = { "chats", "ahead", "results" }
+BookSync.PARTS = { "chats", "ahead", "results", "notebooks" }
 -- What a backup has of a book's results: in this order, since an X-Ray that is replaced
 -- goes among the earlier versions
 BookSync.BACKUP_PARTS = { "ahead", "results", "versions" }
@@ -80,9 +82,10 @@ local function exists(file)
 end
 
 -- A store's file that is there and cannot be read. Its store then reads as
--- empty, and an empty store would look as if all in it had been deleted
+-- empty, and an empty store would look as if all in it had been deleted. (A notebook is
+-- a text: Notebook.textOf says so itself)
 local function broken(file)
-    return exists(file) and not readTable(file)
+    return exists(file) and file:sub(-4) == ".lua" and not readTable(file)
 end
 
 -- { id = this device's (thisDevice),
@@ -90,6 +93,8 @@ end
 --   codes = { [path] = { code, size, time, what the list of the cloud folder said of it when
 --   nothing was left to do there (noteDone) } }, places = { [store] = memory },
 --   gone = { [path] = what stands for a book that is not here any more (to_cloud) },
+--   notebooks = { [path] = { "deleted" | "begun", ... } } what was done with a notebook here
+--   since its last sync, in its order (Parts.notebooks.read),
 --   choice, choice_changed = what is synced (sync_choice.lua), and that it was changed
 --   since the last sync,
 --   left_out, by_hand = what cloud_backup.lua remembers in whatever folder }
@@ -101,7 +106,7 @@ end
 function BookSync.device()
     if not device then
         device = readTable(deviceFile()) or {}
-        device.codes, device.places, device.gone = device.codes or {}, device.places or {}, device.gone or {}
+        for _idx, name in ipairs({ "codes", "places", "gone", "notebooks" }) do device[name] = device[name] or {} end
     end
     return device
 end
@@ -164,13 +169,19 @@ local writes = {}
 
 --- Something of a place was written on this device: its store's writer says so. (What waits of
 --- the two stores that are no book's `waiting` asks the files.)
---- @param kind string "chats" | "results"
-function BookSync.touched(path, kind)
-    local folder = deviceState().folder
-    if not folder or folder.backups_only then return end
+--- @param kind string "chats" | "results" | "notebooks"
+--- @param what string|nil of a notebook: "deleted" by the reader, or "begun" where there was none
+function BookSync.touched(path, kind, what)
+    local state = deviceState()
+    if not state.folder or state.folder.backups_only then return end
     path = path or BookSync.GENERAL
     writes[path] = (writes[path] or 0) + 1
     if not SyncChoice.goesOfKind(kind) then return end
+    if what then
+        state.notebooks[path] = state.notebooks[path] or {}
+        table.insert(state.notebooks[path], what)
+        BookSync.saveDevice()
+    end
     if not STORE_CODES[path] then
         local waiting = G_reader_settings:readSetting(WAITING) or {}
         if not waiting[path] then
@@ -200,6 +211,9 @@ function BookSync.forgetGone()
         if not (STORE_CODES[path] or exists(path)) then gone[path] = false end
     end
     BookSync.saveWaiting(gone)
+    for path in pairs(deviceState().notebooks) do
+        if not exists(path) then deviceState().notebooks[path] = nil end
+    end
 end
 
 --- The books something was written about here since their last sync.
@@ -259,7 +273,8 @@ function BookSync.books(also)
     end
     local ok, history = pcall(require, "readhistory")
     for _idx, item in ipairs(ok and type(history) == "table" and history.hist or {}) do add(item.file) end
-    for _idx, index in ipairs({ "koassistant_chat_index", "koassistant_artifact_index", "koassistant_pinned_index" }) do
+    for _idx, index in ipairs({ "koassistant_chat_index", "koassistant_artifact_index", "koassistant_pinned_index",
+            "koassistant_notebook_index" }) do
         for path in pairs(G_reader_settings:readSetting(index) or {}) do add(path) end
     end
     for _idx, group in ipairs(require("koassistant.books.book_groups").all()) do
@@ -393,7 +408,9 @@ end
 
 -- Chats: a record is the chat as it is stored, without its place
 
-Parts.chats = {}
+-- (one that is open in a window goes to the other devices as it is, and only what is new for
+-- it waits: how.keeps)
+Parts.chats = { goes_in_use = true }
 
 function Parts.chats.files(path)
     local BookStore = require("koassistant.storage.book_store")
@@ -846,6 +863,64 @@ function Parts.versions.settle(_ctx, _id, a, b)
     return { rungs = out }
 end
 
+-- The notebook: one record, what is written into it. The lines at its top are each device's
+-- own (Notebook.textOf)
+
+local NOTEBOOK = "notebook"
+
+Parts.notebooks = { goes_in_use = true }
+
+function Parts.notebooks.files(path)
+    if STORE_CODES[path] then return {} end
+    return { require("koassistant.chat.notebook").fileOf(path) }
+end
+
+-- Only Delete Notebook deletes one on the other devices. Where it is gone for another reason (a
+-- file manager, a card that is not in), was begun anew after that, or lies in another folder by
+-- now, nothing that is not in it counts as taken out: what the last sync saw is forgotten, and
+-- all of it comes back. What was done with it first tells: one that was deleted and begun anew
+-- was deleted; one that went missing was not, whatever became of the one begun after it
+function Parts.notebooks.read(ctx)
+    local Notebook = require("koassistant.chat.notebook")
+    local text, why = Notebook.textOf(ctx.path)
+    if why then return nil, why end
+    local known, done = ctx.known or {}, deviceState().notebooks[ctx.path] or {}
+    ctx.n_done = #done
+    ctx.where = Notebook.getBaseDir() and Notebook.fileOf(ctx.path) or nil
+    ctx.forgets = done[1] ~= "deleted" and (not text or done[1] == "begun" or known.where ~= ctx.where)
+    -- (one that nothing was ever written into is no news to anybody)
+    if not text or not (text:find("%S") or known.held and known.held[NOTEBOOK]) then return {} end
+    return { [NOTEBOOK] = { text = text } }
+end
+
+function Parts.notebooks.apply(ctx, changes)
+    local Notebook, record = require("koassistant.chat.notebook"), changes[NOTEBOOK]
+    if record then return Notebook.setText(ctx.path, record.text) end
+    if record == false then Notebook.remove(ctx.path) end
+    return true
+end
+
+function Parts.notebooks.inUse(path)
+    return { [NOTEBOOK] = not STORE_CODES[path] and require("koassistant.chat.notebook").isBeingEdited(path) or nil }
+end
+
+-- What a record says, piece by piece, taken once
+local says = setmetatable({}, { __mode = "k" })
+function Parts.notebooks.row(_id, record)
+    says[record] = says[record] or require("koassistant.chat.notebook_join").prints(record.text)
+    return says[record]
+end
+
+function Parts.notebooks.print(id, record)
+    return fingerprint(Parts.notebooks.row(id, record))
+end
+
+function Parts.notebooks.settle(_ctx, _id, a, b, row)
+    return { text = require("koassistant.chat.notebook_join").join(a.text, b.text, row[3]) }
+end
+
+function Parts.notebooks.knows(id) return id == NOTEBOOK end
+
 -- Whether an X-Ray of the book is being made. A build writes both, the list and the X-Ray it
 -- installs from it; an update that comes back to another X-Ray than it left is thrown away, and
 -- was paid for. (Which book an answer in a window is about is not known here)
@@ -885,7 +960,8 @@ end
 --- What this device remembers of a place's last sync.
 --- @param key string the folder it syncs with: what was remembered of another
 ---   one, or before a backup was restored, counts for nothing
---- @return table { key, parts = { [part] = { mark, stamp, held } } }
+--- @return table { key, parts = { [part] = { mark, stamp, held, where = the file of a notebook that
+---   is kept in a folder } } }
 function BookSync.memoryOf(path, key)
     local memory
     if STORE_CODES[path] then
@@ -1006,13 +1082,12 @@ end
 --- @param opts table { ui, features } as they are now, each time they are read
 function BookSync.store(path, part, memory, opts)
     local kind = Parts[part]
-    local ctx = { path = path, left = {}, names = to_cloud }
     local known = memory.parts[part]
+    local ctx = { path = path, left = {}, names = to_cloud, known = known }
     local store = { memory = known and known.mark and known or nil, how = waysOf(kind, ctx) }
     local busy, stamp, written = {}, nil, nil
-    -- An open chat goes to the other devices as it is, and only what is new for it waits. Of an
-    -- X-Ray that is being made all does
-    local is_sent = part == "chats"
+    -- (of an X-Ray that is being made all waits)
+    local is_sent = kind.goes_in_use
     store.how.keeps = function(id) return is_sent and busy[id] end
     function store.read()
         -- (without its files all that is in the cloud folder would look deleted here)
@@ -1024,7 +1099,9 @@ function BookSync.store(path, part, memory, opts)
         for _idx, file in ipairs(kind.files(path)) do
             if broken(file) then return nil, "unreadable_here" end
         end
-        return kind.read(ctx)
+        local records, why = kind.read(ctx)
+        store.forgets = ctx.forgets
+        return records, why
     end
     function store.apply(changes)
         if kind.apply(ctx, changes) then return true end
@@ -1036,15 +1113,23 @@ function BookSync.store(path, part, memory, opts)
         if store.take_only then return end
         -- (what was written while the file was on its way: its time and size need not tell)
         local again = store.in_use or writes[path] ~= written
-        memory.parts[part] = { mark = mark, stamp = again and "again" or stamp, held = held }
+        memory.parts[part] = { mark = mark, stamp = again and "again" or stamp, held = held, where = ctx.where }
+        -- (what was done with it after the last look is the next sync's)
+        local done = (ctx.n_done or 0) > 0 and deviceState().notebooks[path]
+        if done then
+            for _i = 1, ctx.n_done do table.remove(done, 1) end
+            if #done == 0 then deviceState().notebooks[path] = nil end
+            BookSync.saveDevice()
+        end
     end
     return store
 end
 
---- What a reader calls a record: "chat", "result", or nil for what goes along
+--- What a reader calls a record: "chat", "result", "notebook", or nil for what goes along
 --- unnamed (corrected names, versions built ahead).
 function BookSync.thing(part, id)
     if part == "chats" then return "chat" end
+    if part == "notebooks" then return "notebook" end
     if part == "results" and id:match("^[xrp]:") then return "result" end
     return nil
 end

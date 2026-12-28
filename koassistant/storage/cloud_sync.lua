@@ -209,6 +209,7 @@ function CloudSync.reason(why)
         not_started = _("It could not be started just now."),
         newer = _("Another device uses a newer version of KOAssistant. Update KOAssistant on this device first."),
         unreadable_here = _("A file on this device cannot be read. Nothing was uploaded or changed."),
+        no_notebook_folder = _("The folder you chose for notebooks was not found."),
         not_saved = _("The downloaded data could not be saved. The storage may be full."),
         gone = _("This file is no longer in the cloud folder."),
     }
@@ -581,7 +582,8 @@ end
 ---   the same of what left the cloud folder because it is not synced any more, with book =
 ---   how many of other devices' books; chosen = what is synced was changed by another device,
 ---   told = the others can read there what was changed on this one;
----   failed = { { path, why } }; why = what ended it; stopped; books, here = how many books the folder has and how many of them
+---   failed = { { path, why } }; no_notebook_folder = true: no notebook could be looked at;
+---   why = what ended it; stopped; books, here = how many books the folder has and how many of them
 ---   this device, others = { [code] = { title, author } } the rest; seen, changed =
 ---   { [path] = true }: looked at, and where something came or went on this device;
 ---   looked = what waits is known of every path; settled = the folder has nothing any more that
@@ -773,6 +775,9 @@ function CloudSync.run(job)
                 is_owed = is_owed or work.out
                 if ENDS[reason] or reason == "stopped" then
                     endFor(reason)
+                elseif reason == "no_notebook_folder" then
+                    -- (one thing that is wrong, not one for each book)
+                    report.no_notebook_folder = true
                 elseif reason ~= "in_use" then
                     report.failed[#report.failed + 1] = { path = place.path, why = reason }
                 end
@@ -883,12 +888,13 @@ local function counted(things)
     local out = {}
     if things.chat then out[#out + 1] = T(_("• Chats: %1"), things.chat) end
     if things.result then out[#out + 1] = T(_("• Saved results: %1"), things.result) end
+    if things.notebook then out[#out + 1] = T(_("• Notebooks: %1"), things.notebook) end
     if things.book then out[#out + 1] = T(_("• Books from other devices: %1"), things.book) end
     return #out > 0 and table.concat(out, "\n") or nil
 end
 
 --- What came, in one line that goes by itself: nobody waited for it.
---- @param came table { chat = n, result = n }
+--- @param came table { chat = n, result = n, notebook = n }
 function CloudSync.noticeOf(came)
     local text = counted(came)
     if text then notice(_("Received from your other devices:") .. " " .. text:gsub("• ", ""):gsub("\n", ", ")) end
@@ -916,8 +922,11 @@ function CloudSync.words(report)
     if report.chosen then
         parts[#parts + 1] = _("What to Sync was changed on another device. The change counts on this one too.")
     end
-    if #report.failed > 0 then
+    if #report.failed > 0 or report.no_notebook_folder then
         local lines = { _("Not synced:") }
+        if report.no_notebook_folder then
+            lines[2] = "• " .. CloudSync.KIND_NAMES.notebooks .. ": " .. CloudSync.reason("no_notebook_folder")
+        end
         for i, failed in ipairs(report.failed) do
             if i > 5 then
                 lines[#lines + 1] = T(_("• %1 more"), #report.failed - 5)
@@ -940,6 +949,27 @@ function CloudSync.deleteNote()
     return "\n\n" .. _("Sync between devices is on: they are also deleted on your other devices, at the next sync.")
 end
 
+--- The same for the question before a book's notebook is deleted; "" where it is not synced.
+function CloudSync.deleteNotebookNote(path)
+    if not (CloudSync.folder() and SyncChoice.goes(path, "notebooks")) then return "" end
+    return "\n\n" .. _("Sync between devices is on: it is also deleted on your other devices, at the next sync.")
+end
+
+--- What the page What to Sync calls the kinds of data.
+CloudSync.KIND_NAMES = { chats = _("Chats"), results = _("Saved Results"), notebooks = _("Notebooks") }
+
+--- Those names in one line.
+--- @param on boolean true = of what goes to the cloud folder, false = of what the reader turned off
+function CloudSync.namesOf(on)
+    local out = {}
+    for _idx, kind in ipairs({ "chats", "results", "notebooks" }) do
+        if on and SyncChoice.goesOfKind(kind) or not on and SyncChoice.picked(kind) == false then
+            out[#out + 1] = CloudSync.KIND_NAMES[kind]
+        end
+    end
+    return on and #out == 0 and _("None") or table.concat(out, ", ")
+end
+
 --- What follows from taking something out of the sync, for the question before it; "" where
 --- nothing is synced through a folder.
 --- @param of "kind" (all chats, all saved results: what the question names) | "others" (all that
@@ -948,7 +978,7 @@ function CloudSync.offNote(of)
     if not CloudSync.folder() then return "" end
     local note
     if of == "others" then
-        local others = { _("the chats and saved results of all other books") }
+        local others = { _("the data of all other books") }
         if SyncChoice.picked("general") ~= true then others[#others + 1] = _("general chats") end
         if SyncChoice.picked("library") ~= true then others[#others + 1] = _("library chats") end
         note = T(_("What you do not choose stays on your devices and is deleted in the cloud folder at the next sync: %1."),
@@ -956,7 +986,7 @@ function CloudSync.offNote(of)
     elseif of == "kind" then
         note = _("They stay on your devices and are deleted in the cloud folder at the next sync.")
     else
-        note = _("The chats and saved results stay on your devices and are deleted in the cloud folder at the next sync.")
+        note = _("What was synced stays on your devices and is deleted in the cloud folder at the next sync.")
     end
     return "\n\n" .. note .. " " .. _("This applies to all your devices.")
 end
@@ -1422,8 +1452,8 @@ askToSync = function(plugin, server, done)
     if server then buttons[2] = { { text = _("Use for Backups Only"), callback = function() set(true) end } } end
     show(require("ui/widget/confirmbox"):new{
         text = T(_("Sync this device using this folder?\n\n%1"), nameOf(folder)) .. "\n\n"
-            .. _("Chats, X-Rays, saved results and pinned answers are synced with your other devices, except for what is off under What to Sync. What you delete on one device is deleted on the others too.") .. "\n\n"
-            .. _("The files are not encrypted: anyone with access to the folder can read them. Settings, API keys, notebooks, highlights and pictures are not synced."),
+            .. _("Chats, X-Rays, saved results and pinned answers are synced with your other devices, except for what is off under What to Sync. Notebooks are synced only if you turn them on there, on any of your devices. What you delete on one device is deleted on the others too.") .. "\n\n"
+            .. _("The files are not encrypted: anyone with access to the folder can read them. Settings, API keys, highlights and pictures are not synced."),
         ok_text = _("Sync Now"),
         ok_callback = function()
             set()

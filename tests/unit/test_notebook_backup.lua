@@ -1,8 +1,9 @@
--- Notebooks in a backup (koassistant/chat/notebook.lua: all, joined, bring,
--- bringKept, remove; B1127):
---   * two versions of a notebook as one: nothing of either goes, nothing twice
+-- Notebooks in a backup (koassistant/chat/notebook.lua: all, bring, bringKept,
+-- remove; B1127):
 --   * a backup's notebook comes to its book here, in the place and the form
---     notebooks have on this device
+--     notebooks have on this device; merged, it is one with the notes of both,
+--     under this device's own lines at its top (how two become one:
+--     test_notebook_join.lua)
 --   * a file that only has the name of the book's notebook (made by hand, or
 --     for a book that is gone) loses nothing, and counts as one that was there:
 --     a restore that fails, or is taken back, never deletes it
@@ -109,25 +110,29 @@ local function bring(path, text, merge)
     return ok, told
 end
 
-TestRunner:test("two versions as one: the entries of both, one that both have once", function()
+TestRunner:test("merged: the entries of both, one that both have once, whatever stands at the top", function()
+    device("sidecar")
+    local path = book("ferry", "The Ferry")
+    local file = BOOKS .. "/ferry.sdr/koassistant_notebook.md"
+    os.execute("mkdir -p '" .. BOOKS .. "/ferry.sdr'")
+    local function merged(mine, other)
+        write(file, mine)
+        assert(bring(path, other, true))
+        return read(file)
+    end
     local mine, other = notebook("T", entry("One"), entry("Mine")), notebook("T", entry("One"), entry("Theirs"))
-    TestRunner:assertEqual(Notebook.joined(mine, other), notebook("T", entry("One"), entry("Mine"), entry("Theirs")))
-    TestRunner:assertEqual(Notebook.joined(mine, notebook("T", entry("One"))), mine, "nothing new: byte for byte as it was")
+    TestRunner:assertEqual(merged(mine, other), notebook("T", entry("One"), entry("Mine"), entry("Theirs")))
+    TestRunner:assertEqual(merged(mine, notebook("T", entry("One"))), mine, "nothing new: byte for byte as it was")
     local more = notebook("T", entry("One"), entry("Mine"), entry("Later"))
-    TestRunner:assertEqual(Notebook.joined(mine, more), more, "one that has all of it and more")
-    TestRunner:assertEqual(Notebook.joined(notebook("T"), other), other, "nothing was written into this one")
-    TestRunner:assertEqual(Notebook.joined("", other), other)
-end)
-
-TestRunner:test("an entry with a line of its own in it, a notebook that ends without one, a reader's own words", function()
-    local answer = "**Answer**\n\nFirst part.\n\n---\n\nSecond part.\n\n---\n\n"
-    local out = Notebook.joined(notebook("T", entry("Mine")), notebook("T", answer))
-    TestRunner:assertEqual(out, notebook("T", entry("Mine"), answer), "whole, and in its order")
-    out = Notebook.joined("# My own\n\nNo rule at its end", notebook("T", entry("Theirs")))
-    TestRunner:assertEqual(out, "# My own\n\nNo rule at its end\n\n---\n\n" .. entry("Theirs"))
+    TestRunner:assertEqual(merged(mine, more), more, "one that has all of it and more")
+    TestRunner:assertEqual(merged(notebook("T"), other), other, "nothing was written into this one")
+    TestRunner:assertEqual(merged("", other), other)
+    TestRunner:assertEqual(merged(mine, notebook("Another title", entry("Theirs"))),
+        notebook("T", entry("One"), entry("Mine"), entry("Theirs")), "its own title stays, and is there once")
+    TestRunner:assertEqual(merged("# My own\n\nNo rule at its end", notebook("T", entry("Theirs"))),
+        "# My own\n\nNo rule at its end\n\n---\n\n" .. entry("Theirs"))
     -- (part of a line is no entry that is there)
-    out = Notebook.joined("I read One and more\n", "One\n")
-    TestRunner:assertEqual(out, "I read One and more\n\n---\n\nOne\n\n---\n\n")
+    TestRunner:assertEqual(merged("I read One and more\n", "One\n"), "I read One and more\n\n---\n\nOne\n")
 end)
 
 TestRunner:test("a book without one gets it, under its own path here, with the reader's own properties", function()

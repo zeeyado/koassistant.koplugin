@@ -360,7 +360,7 @@ Each line opens to a short description with pictures.
 <summary><b>Privacy, sync and backups</b>: what is sent, and where it is kept</summary>
 
 - [Privacy](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data): highlights, notes, the notebook, the book's text, the library and reading statistics are sent only with permission, given once, for a book or for all books.
-- [Sync](wiki/Sync-Between-Devices.md) of chats, X-Rays and saved results through a folder in the reader's own cloud (WebDAV, Dropbox or FTP).
+- [Sync](wiki/Sync-Between-Devices.md) of chats, X-Rays, saved results and notebooks through a folder in the reader's own cloud (WebDAV, Dropbox or FTP).
 - [Backups and updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates): backups by hand or automatic, updates with one tap.
 
 <p align="center">

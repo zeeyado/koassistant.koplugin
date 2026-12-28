@@ -244,7 +244,8 @@ function NotebookManager:showNotebookOptions(doc_path, doc_title)
                     callback = function()
                         UIManager:close(dialog)
                         UIManager:show(ConfirmBox:new{
-                            text = _("Delete this notebook?\n\nThis cannot be undone."),
+                            text = _("Delete this notebook?\n\nThis cannot be undone.")
+                                .. require("koassistant.storage.cloud_sync").deleteNotebookNote(doc_path),
                             ok_text = _("Delete"),
                             ok_callback = function()
                                 Notebook.remove(doc_path)

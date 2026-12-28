@@ -25,6 +25,7 @@ book gets it as its own. Nor does an older one that comes back that way turn a b
     mode       { value = "chosen" }   only the books that say so; no record = all books
     chats      { value = false }      no chats, of whatever book
     results    { value = false }      no X-Rays, saved results, pinned answers
+    notebooks  { value = true }       the notebooks too; as shipped they stay where they are
     b:<code>   { value = true, false or "none" }   one book, or a store ("general",
                "library"); "none" = as for all books, after it had another answer
 
@@ -37,9 +38,12 @@ local SyncChoice = {}
 SyncChoice.KEY = "koassistant_book_sync"
 
 -- The kind of data each part of a place is (BookSync.PARTS)
-local KIND_OF = { chats = "chats", ahead = "results", results = "results" }
+local KIND_OF = { chats = "chats", ahead = "results", results = "results", notebooks = "notebooks" }
+--- The kinds, and whether one is synced where nothing was picked for it. (A notebook is the
+--- reader's own writing: only their word sends it)
+SyncChoice.SHIPPED = { chats = true, results = true, notebooks = false }
 -- The records that speak of all books
-local ALL_BOOKS = { mode = true, chats = true, results = true }
+local ALL_BOOKS = { mode = true, chats = true, results = true, notebooks = true }
 -- A book's record once the reader has put it back to what counts for all books. It stays in the
 -- list: an older list that comes back would else have the last word, and turn the book on
 local AS_ALL = "none"
@@ -57,7 +61,8 @@ end
 
 -- ── On this device ───────────────────────────────────────────────────────────
 
--- { mode = "chosen", chats = false, results = false, general = true|false, library = true|false,
+-- { mode = "chosen", chats = false, results = false, notebooks = true|false, general = true|false,
+--   library = true|false,
 --   books = { [path] = true } those that were given an answer here,
 --   picked = { [path] = { its answer }, [folder] = true } what the reader picked something for
 --     since the last sync of all books }
@@ -67,11 +72,15 @@ local function picks()
     return device.choice
 end
 
---- What was picked for all books ("mode", "chats", "results") or for a chat store
+--- What was picked for all books ("mode", "chats", "results", "notebooks") or for a chat store
 --- ("general", "library"); nil = nothing.
 function SyncChoice.picked(name) return picks()[name] end
 
+--- @param value any nil = back to what is shipped
 function SyncChoice.pick(name, value)
+    -- (a kind that is off as shipped is then off by the reader's word: without one, an upload
+    -- that got lost would turn it on again)
+    if value == nil and SyncChoice.SHIPPED[name] == false then value = false end
     picks()[name] = value
     SyncChoice.changed()
 end
@@ -194,8 +203,14 @@ function SyncChoice.saidOf(path)
     return nil
 end
 
-local function verdict(said, mode, kind)
-    if kind == false then return false end
+-- @param value any what was picked for a kind
+local function isOn(kind, value)
+    return value == true or value ~= false and SyncChoice.SHIPPED[kind]
+end
+
+-- @param is_on boolean whether that kind of data is synced at all
+local function verdict(said, mode, is_on)
+    if not is_on then return false end
     if type(said) == "boolean" then return said end
     return mode ~= "chosen"
 end
@@ -203,13 +218,15 @@ end
 --- Whether a part of a place goes to the cloud folder, by what this device knows.
 --- @param part string|nil BookSync.PARTS; nil = any of them
 function SyncChoice.goes(path, part)
-    local said, all = SyncChoice.saidOf(path), picks()
-    if part then return verdict(said, all.mode, all[KIND_OF[part]]) end
-    return verdict(said, all.mode, all.chats) or verdict(said, all.mode, all.results)
+    local is_on = false
+    for kind in pairs(SyncChoice.SHIPPED) do
+        if not part or KIND_OF[part] == kind then is_on = is_on or SyncChoice.goesOfKind(kind) end
+    end
+    return verdict(SyncChoice.saidOf(path), picks().mode, is_on)
 end
 
---- Whether a kind of data ("chats", "results") goes there at all.
-function SyncChoice.goesOfKind(kind) return picks()[kind] ~= false end
+--- Whether a kind of data (SHIPPED) goes there at all.
+function SyncChoice.goesOfKind(kind) return isOn(kind, picks()[kind]) end
 
 -- ── In the cloud folder ──────────────────────────────────────────────────────
 
@@ -221,7 +238,8 @@ end
 
 --- The same by the records all devices share.
 function SyncChoice.goesBy(records, code, part)
-    return verdict(valueIn(records, "b:" .. code), valueIn(records, "mode"), valueIn(records, KIND_OF[part]))
+    local kind = KIND_OF[part]
+    return verdict(valueIn(records, "b:" .. code), valueIn(records, "mode"), isOn(kind, valueIn(records, kind)))
 end
 
 -- Another device's answer for a place. It is the book's own from here on, whatever its

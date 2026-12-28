@@ -23104,6 +23104,7 @@ function AskGPT:openNotebookEditor(notebook_path, document_path)
 
   local content = util.readFromFile(notebook_path, "rb") or ""
   local filename = notebook_path:match("([^/]+)$") or "notebook.md"
+  local top_line, cursor = 1, require("koassistant.chat.notebook").topLength(content) + 1
 
   local editor = InputDialog:new{
     title = filename,
@@ -23112,18 +23113,23 @@ function AskGPT:openNotebookEditor(notebook_path, document_path)
     condensed = true,
     allow_newline = true,
     cursor_at_end = false,
+    view_pos_callback = function(line, charpos)
+      if line then
+        top_line, cursor = line, charpos
+        return
+      end
+      return top_line, cursor
+    end,
     add_nav_bar = true,
     keyboard_visible = false,
     scroll_by_pan = true,
 
     save_callback = function(edited_content, _closing)
-      local ok, err = util.writeToFile(edited_content, notebook_path)
-      if ok then
-        self_ref:updateNotebookIndex(document_path)
-        return true, _("Notebook saved")
-      else
-        return false, T(_("Failed to save: %1"), err or "unknown")
+      if not require("koassistant.chat.notebook").save(document_path, notebook_path, edited_content) then
+        return false, _("The notebook could not be saved. The storage may be full.")
       end
+      self_ref:updateNotebookIndex(document_path)
+      return true, _("Notebook saved")
     end,
 
     reset_callback = function(_content)

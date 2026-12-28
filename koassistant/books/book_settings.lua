@@ -1575,7 +1575,7 @@ BookSettings.KEY_NOTEBOOK_SHARING = "koassistant_book_notebook_sharing"
 BookSettings.KEY_TEXT_EXTRACTION = "koassistant_book_text_extraction"
 BookSettings.KEY_NEARBY_TEXT = "koassistant_book_nearby_text"
 
---- Whether the book's chats and saved results are synced with the reader's other devices
+--- Whether what KOAssistant keeps about the book is synced with the reader's other devices
 --- (B1129): true | false | nil = as for all books. One answer for all of them
 --- (koassistant/storage/sync_choice.lua). Nothing of it is about an AI provider.
 BookSettings.KEY_SYNC = require("koassistant.storage.sync_choice").KEY
@@ -5547,15 +5547,14 @@ end
 -- all books is picked on a page of its own (koassistant/ui/sync_page.lua)
 -- @param opts table see showSyncPicker
 local function syncSpec(opts)
-    local SyncChoice = require("koassistant.storage.sync_choice")
+    local SyncChoice, CloudSync = require("koassistant.storage.sync_choice"), require("koassistant.storage.cloud_sync")
     return {
         title = _("Sync between devices"),
-        about = _("Whether chats and saved results are uploaded to your cloud folder for your other devices. The choice applies to all your devices."),
+        about = T(_("Whether these are uploaded to your cloud folder for your other devices: %1. The choice applies to all your devices."),
+            CloudSync.namesOf(true)),
         note = function()
-            local off = {}
-            if not SyncChoice.goesOfKind("chats") then off[1] = _("Chats") end
-            if not SyncChoice.goesOfKind("results") then off[#off + 1] = _("Saved Results") end
-            return #off > 0 and T(_("Turned off for all books under What to Sync: %1"), table.concat(off, ", ")) or nil
+            local off = CloudSync.namesOf(false)
+            return off ~= "" and T(_("Turned off for all books under What to Sync: %1"), off) or nil
         end,
         key = BookSettings.KEY_SYNC,
         book_only = true,
@@ -5566,7 +5565,6 @@ local function syncSpec(opts)
             if ctx.scope == "group" and val ~= nil then return go() end
             local was, will = BookSettings.syncChange(ctx.doc_settings, val)
             if will or not was then return go() end
-            local CloudSync = require("koassistant.storage.cloud_sync")
             CloudSync.askOff(BookSettings.byPlace(ctx.scope, _("Stop syncing this book?"),
                 _("Stop syncing the books in this group?"), _("Stop syncing the books in this folder?")), go,
                 { more = ctx.scope == "folder" and CloudSync.staysOnNote(ctx.doc_settings.folder) or nil })
