@@ -586,7 +586,7 @@ TestRunner:test("a temperature refused and a length by another name: both are fo
     TestRunner:assertEqual(r.found.temperature, false)
     TestRunner:assertEqual(r.found.token_field, "max_completion_tokens")
     TestRunner:assertEqual(lineOf(r, "Answers").ok, true, tostring(lineOf(r, "Answers").detail))
-    TestRunner:assertEqual(lineOf(r, "Pictures").ok, true, "the last question goes out right too")
+    TestRunner:assertEqual(lineOf(r, "Images").ok, true, "the last question goes out right too")
     TestRunner:assertEqual(#bodies >= 9, true, "and all of them were asked: " .. #bodies)
     local body = nextRequest(r, nil)
     TestRunner:assertEqual(body.temperature, nil, "the next request sends no temperature")
@@ -665,7 +665,7 @@ TestRunner:test("pictures: read, refused, or taken and not seen", function()
     TestRunner:assertEqual(r.found.pictures, false)
     r = run({ sees_pictures = false })
     TestRunner:assertEqual(r.found.pictures, false, "a 200 is no proof that it was seen")
-    TestRunner:assertEqual(lineOf(r, "Pictures").ok, false)
+    TestRunner:assertEqual(lineOf(r, "Images").ok, false)
 end)
 
 TestRunner:test("a no takes two answers: a small model gets a word wrong now and then", function()
@@ -721,8 +721,8 @@ TestRunner:test("a busy server is asked once more after the pause it names, and 
     TestRunner:assertEqual(#paused, 2, "one more try each, no third")
     TestRunner:assertEqual(r.found.tools, true, "the second try counts")
     TestRunner:assertEqual(r.found.pictures, nil, "still busy: nothing is known of pictures")
-    TestRunner:assertEqual(lineOf(r, "Pictures").ok, nil)
-    TestRunner:assertTrue(lineOf(r, "Pictures").detail:find("overloaded", 1, true) ~= nil, lineOf(r, "Pictures").detail)
+    TestRunner:assertEqual(lineOf(r, "Images").ok, nil)
+    TestRunner:assertTrue(lineOf(r, "Images").detail:find("overloaded", 1, true) ~= nil, lineOf(r, "Images").detail)
     -- a limit that lasts longer than a minute, an account that is empty
     for _idx, refusal in ipairs({ { "Rate limit reached. Please try again in 2h15m", 429 },
             { "You exceeded your current quota, please check your plan and billing details. (insufficient_quota)", 429 } }) do

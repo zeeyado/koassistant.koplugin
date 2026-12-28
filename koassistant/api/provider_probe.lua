@@ -634,7 +634,7 @@ STAGES.longest = { label = _("Longest answer"), run = function(run)
     say(run, nil, _("the server names no limit"))
 end }
 
-STAGES.pictures = { label = _("Pictures"), run = function(run)
+STAGES.pictures = { label = _("Images"), run = function(run)
     local question = { max_tokens = ANSWER_TOKENS, reasoning = run.reasoning_off, messages = { { role = "user",
         content = { { type = "text", text = USE_PICTURE }, { type = "image_url", image_url = { url = PICTURE } } } } } }
     local answer = put(run, question)

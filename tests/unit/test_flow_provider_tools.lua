@@ -365,7 +365,7 @@ TestRunner:test("Test Model: one request at a time, one message for each thing t
         TestRunner:assertTrue(messages[1]:find("It answers", 1, true) == nil, "nothing is known yet: " .. messages[1])
         TestRunner:assertTrue(messages[2]:find("It answers: your key and the address work.\nTap to stop; the results so far are shown.\n\n"
             .. "Testing stub-model\n2 of 6: Streaming", 1, true) == 1, "from then on what most tests are for: " .. messages[2])
-        TestRunner:assertTrue(messages[6]:find("6 of 6: Pictures", 1, true) ~= nil, messages[6])
+        TestRunner:assertTrue(messages[6]:find("6 of 6: Images", 1, true) ~= nil, messages[6])
         TestRunner:assertEqual(#ui.stack, 0, "the last message is closed")
         local r = reports[1]
         TestRunner:assertEqual(r.model, "stub-model")
@@ -403,7 +403,7 @@ TestRunner:test("Test Model: the report in the reader's words", function()
             "✓ Reasoning: can be turned off (low, high)",
             "✓ Text Search",
             "✓ Longest answer: 4,096 tokens",
-            "✓ Pictures",
+            "✓ Images",
             "",
             "KOAssistant keeps this for this model and asks it accordingly from now on.",
         }, "\n"))
@@ -1203,7 +1203,7 @@ TestRunner:test("Forget Refused Settings: what was learned, in words, and a ques
             "another/model",
             "• Takes no temperature",
             "fifth/model",
-            "• Reads no pictures",
+            "• Does not read images",
             "fourth/model",
             "• Lacks the reasoning level: xhigh, max",
             "newlab/reasoner-1",
@@ -1211,7 +1211,7 @@ TestRunner:test("Forget Refused Settings: what was learned, in words, and a ques
             "• Reasoning levels: low, high",
             "• Picks for itself whether to search the text",
             "sixth/model",
-            "• Is sent pictures, as you chose",
+            "• Is sent images, as you chose",
             "third/model",
             "• Takes no reasoning setting",
             "",

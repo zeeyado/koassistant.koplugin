@@ -180,28 +180,28 @@ local REPORTS = {
     ["openai/gpt-5.6-luna"] = {
         'v Answers: "145" (no temperature is sent to it)', "v Streaming",
         "v Reasoning: can be turned off (low, medium, high, xhigh)",
-        "v Text Search: it looks things up without reasoning", "v Longest answer: 128,000 tokens", "v Pictures" },
+        "v Text Search: it looks things up without reasoning", "v Longest answer: 128,000 tokens", "v Images" },
     ["deepseek/deepseek-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, high, max)", "v Text Search",
-        "v Longest answer: 393,216 tokens", "v Pictures" },
+        "v Longest answer: 393,216 tokens", "v Images" },
     ["qwen/qwen3.8-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (minimal, low, medium, high, xhigh, max)",
-        "v Text Search", "v Longest answer: 131,072 tokens", "v Pictures" },
+        "v Text Search", "v Longest answer: 131,072 tokens", "v Images" },
     ["zai/glm-5.3-flash"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, high, max)", "v Text Search",
-        "v Longest answer: 131,072 tokens", "v Pictures" },
+        "v Longest answer: 131,072 tokens", "v Images" },
     ["groq/openai/gpt-oss-120b"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, medium, high)", "v Text Search",
-        "v Longest answer: 65,536 tokens", "x Pictures: it takes none" },
+        "v Longest answer: 65,536 tokens", "x Images: it takes none" },
     ["together/deepseek-ai/DeepSeek-V4.1-Flash-1017"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, medium, high, xhigh, max)", "v Text Search",
-        "v Longest answer: 1,048,576 tokens for the text and the answer together", "v Pictures" },
+        "v Longest answer: 1,048,576 tokens for the text and the answer together", "v Images" },
     ["mistral/mistral-small-latest"] = {
         'v Answers: "145"', "v Streaming", "v Reasoning: only when asked (high)", "v Text Search",
-        "- Longest answer: the server names no limit", "v Pictures" },
+        "- Longest answer: the server names no limit", "v Images" },
     ["mistral/ministral-8b-latest"] = {
         'v Answers: "52"', "v Streaming", "x Reasoning: it has none", "v Text Search",
-        "- Longest answer: the server names no limit", "v Pictures" },
+        "- Longest answer: the server names no limit", "v Images" },
 }
 -- Where our own tables say more than the test finds, and nothing is lost by it
 local NO_LOSS = {

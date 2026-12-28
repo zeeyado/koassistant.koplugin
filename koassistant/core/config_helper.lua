@@ -74,11 +74,13 @@ end
 ---   http://192.168.1.20:1234/v1/chat/completions
 --- Without "http://" or "https://" it is https, and http for a number address, a
 --- computer's bare name (localhost, desktop:1234) and a .local one: a server at
---- home. Without a path it is /v1/chat/completions; a path that does not end in
---- /chat/completions gets that added; one that does is left as it is. What
---- follows a "?" stays at the end. What is typed is what is stored: whoever
---- sends something there asks this (the router, the handler, the list of its
---- models and the test, the pictures). Asked again it changes nothing. Pure.
+--- home. Without a path it is /v1/chat/completions; a path that ends in a version
+--- (/v1, /openai/v4, /v1beta) gets /chat/completions added. Any other path goes
+--- out as typed: a server may take its questions at an address of another name
+--- (.../invocations, .../openai). What follows a "?" stays at the end. What is
+--- typed is what is stored: whoever sends something there asks this (the router,
+--- the handler, the list of its models and the test, the pictures). Asked again it
+--- changes nothing. Pure.
 --- @param typed string|nil
 --- @return string|nil the address; `typed` as it is where it names no server
 function ConfigHelper.serverChatUrl(typed)
@@ -99,7 +101,7 @@ function ConfigHelper.serverChatUrl(typed)
     local bare = path:gsub("/+$", "")
     if bare == "" then
         path = "/v1/chat/completions"
-    elseif not bare:match("/chat/completions$") then
+    elseif bare:match("/[vV]%d[%w.]*$") then
         path = bare .. "/chat/completions"
     end
     return scheme:lower() .. "://" .. host .. path .. query

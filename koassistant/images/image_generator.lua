@@ -176,8 +176,8 @@ end
 --- address the reader typed: ".../v1/chat/completions", ".../v1" and the bare
 --- server give ".../v1/images/generations"), so the key is only ever sent to the
 --- server it was entered for. nil for an id that is no custom provider, and for
---- an address that gives no such route (a query string, an address httpOrigin
---- refuses). Pure.
+--- an address that gives no such route (a query string, a chat address that ends
+--- otherwise, one httpOrigin refuses). Pure.
 --- @return table|nil { url, key_header, open = true, key_required, custom_provider (its settings entry),
 ---   origin, origin_key }
 function ImageGenerator.customEndpoint(provider, features)
@@ -188,8 +188,9 @@ function ImageGenerator.customEndpoint(provider, features)
         if type(entry) == "table" and entry.id == provider and type(entry.base_url) == "string" then
             local url = require("koassistant.core.config_helper").serverChatUrl(entry.base_url):gsub("/+$", "")
             local origin, origin_key = httpOrigin(url)
-            if origin and not url:find("[?#]") then
-                return { url = url:gsub("/chat/completions$", "") .. "/images/generations", key_header = "Authorization",
+            local root, count = url:gsub("/chat/completions$", "")
+            if origin and count > 0 and not url:find("[?#]") then
+                return { url = root .. "/images/generations", key_header = "Authorization",
                     open = true, key_required = entry.api_key_required ~= false,
                     custom_provider = entry, origin = origin, origin_key = origin_key }
             end

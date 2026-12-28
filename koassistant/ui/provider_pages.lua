@@ -13,6 +13,7 @@
 -- stay in main.lua, which has a method of the same name for what is called from elsewhere
 -- (the settings' rows, the panels, the wizard, the picture windows).
 
+local ConfigHelper = require("koassistant.core.config_helper")
 local InfoMessage = require("ui/widget/infomessage")
 local ModelLists = require("koassistant.request.model_lists")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
@@ -451,11 +452,16 @@ function ProviderPages.buildModelMenu(self, provider, back)
   return modelItems(self, provider, function() return ProviderPages.buildModelMenu(self, provider, back) end, back)
 end
 
--- An address as a row shows it: the server, and what of the path is its own. Never what
--- stands before an @ or behind a ?, where a key can be.
+-- An address as a row shows it: without the endings that need not be typed
+-- (ConfigHelper.serverChatUrl adds them again). Never what stands before an @ or behind
+-- a ?, where a key can be.
 local function shortAddress(typed)
   local address = tostring(typed or ""):gsub("%s+", ""):gsub("^%a[%w+.-]*://", ""):gsub("[?#].*$", "")
-  address = address:gsub("^[^/]*@", ""):gsub("/+$", ""):gsub("/chat/completions$", ""):gsub("/v1$", "")
+  address = address:gsub("^[^/]*@", ""):gsub("/+$", "")
+  for _idx, ending in ipairs({ "/chat/completions$", "/v1$" }) do
+    local shorter = address:gsub(ending, "")
+    if ConfigHelper.serverChatUrl(shorter) == ConfigHelper.serverChatUrl(address) then address = shorter end
+  end
   return address
 end
 
@@ -1148,7 +1154,7 @@ function ProviderPages.showRefusedSettings(self, provider, on_change)
       lines[#lines + 1] = "• " .. _("Wants its reasoning sent back after a lookup")
     end
     if learned.pictures ~= nil then
-      lines[#lines + 1] = "• " .. (learned.pictures and _("Is sent pictures, as you chose") or _("Reads no pictures"))
+      lines[#lines + 1] = "• " .. (learned.pictures and _("Is sent images, as you chose") or _("Does not read images"))
     end
     if learned.thinking_count == false then
       lines[#lines + 1] = "• " .. _("Sends no running count of its thinking")

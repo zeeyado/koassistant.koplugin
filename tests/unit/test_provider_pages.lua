@@ -455,13 +455,31 @@ TestRunner:test("an address is shown without anything in it that may be a key", 
         { id = "custom_two", name = "Two", base_url = " api.example.com/v1/?token=hidden#hidden ", api_key_required = false },
     } })
     local menu = menuOn(ProviderPages.buildProvidersPage(plugin))
-    ok(menu:rows():find("★ One · api.example.com/openai | ★ Two · api.example.com |", 1, true), menu:rows())
+    ok(menu:rows():find("★ One · api.example.com/openai/v1 | ★ Two · api.example.com |", 1, true), menu:rows())
     for _idx, id in ipairs({ "custom_one", "custom_two" }) do
         local page = menuOn(ProviderPages.buildProviderPage(plugin, id)):rows()
         ok(page:find("Address: api.example.com", 1, true) and not page:find("hidden", 1, true), page)
     end
     plugin.data.features.ollama_endpoints = { active = "http://reader:hidden@192.168.1.20:11434" }
     ok(menuOn(ProviderPages.buildProvidersPage(plugin)):rows():find("Ollama · 192.168.1.20 |", 1, true))
+end)
+
+TestRunner:test("an address is shown short where the short one leads to the same place, and whole where it does not", function()
+    local ConfigHelper = require("koassistant.core.config_helper")
+    for typed, shown in pairs({
+        ["http://192.168.1.20:1234/v1/chat/completions"] = "192.168.1.20:1234",
+        ["https://api.example.com/v1/"] = "api.example.com",
+        ["https://api.example.com/openai/v2/chat/completions"] = "api.example.com/openai/v2",
+        ["https://api.example.com/openai/v1/chat/completions"] = "api.example.com/openai/v1",
+        ["https://api.example.com/openai/chat/completions"] = "api.example.com/openai/chat/completions",
+        ["https://api.example.com/openai"] = "api.example.com/openai",
+        ["https://api.example.com/some-model/invocations"] = "api.example.com/some-model/invocations",
+    }) do
+        local plugin = world({ custom_providers = { { id = "custom_one", name = "One", base_url = typed, api_key_required = false } } })
+        local page = menuOn(ProviderPages.buildProviderPage(plugin, "custom_one")):rows()
+        ok(page:find("Address: " .. shown .. " |", 1, true), typed .. ": " .. page)
+        eq(ConfigHelper.serverChatUrl(shown), (ConfigHelper.serverChatUrl(typed):gsub("/+$", "")), "typed as the page shows it, it leads there too")
+    end
 end)
 
 TestRunner:test("to make a list stores nothing, sends nothing and opens nothing: KOReader's menu search makes them all", function()

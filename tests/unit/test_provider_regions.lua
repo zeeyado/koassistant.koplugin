@@ -128,12 +128,23 @@ local TYPED = {
     { "[fd00::20]:1234", "http://[fd00::20]:1234/v1/chat/completions" },
     { "api.example.com:8443", "https://api.example.com:8443/v1/chat/completions" },
     { "https://192.168.1.20:1234", "https://192.168.1.20:1234/v1/chat/completions" },
-    -- a path of its own is kept, and one that says all is left as it is
+    -- a path that ends in a version is where such an address begins
     { "https://api.example.com/openai/v2", "https://api.example.com/openai/v2/chat/completions" },
+    { "https://api.example.com/api/paas/v4/", "https://api.example.com/api/paas/v4/chat/completions" },
+    { "api.example.com/v1beta", "https://api.example.com/v1beta/chat/completions" },
+    { "192.168.1.20:1234/V1", "http://192.168.1.20:1234/V1/chat/completions" },
+    -- any other path is the reader's own word: it goes out as typed
     { "https://api.example.com/openai/chat/completions/", "https://api.example.com/openai/chat/completions/" },
+    { "https://api.example.com/serving/some-model/invocations", "https://api.example.com/serving/some-model/invocations" },
+    { "api.example.com/openai", "https://api.example.com/openai" },
+    { "https://api.example.com/v1/openai", "https://api.example.com/v1/openai" },
+    { "192.168.1.20:3000/api", "http://192.168.1.20:3000/api" },
+    { "http://192.168.1.20:3000/api/", "http://192.168.1.20:3000/api/" },
+    { "https://api.example.com/v2ex-proxy/ask", "https://api.example.com/v2ex-proxy/ask" },
     -- what follows the ? stays behind the path
     { "https://api.example.com/v1?version=2", "https://api.example.com/v1/chat/completions?version=2" },
     { "api.example.com?version=2", "https://api.example.com/v1/chat/completions?version=2" },
+    { "https://api.example.com/invocations?version=2", "https://api.example.com/invocations?version=2" },
 }
 
 TestRunner:test("an address typed for a server of one's own means the same however it is written", function()
