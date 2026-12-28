@@ -102,7 +102,7 @@ With a book open, a tile shows what counts for that book. A value of the book's 
 
 A tap on a switch turns over what you see: this book's own value where the tile says "(book)", else the one for all books. Where the group, the folder, the Type or the finished book decides, a tap opens the tile's window instead, which says where the value comes from and has the choices. A list opens on this book's values where the book has its own.
 
-The panel's gear icon adds tiles, arranges them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel). What stands behind one of these tiles can have a tile of its own there too: **Provider**, **Chat History**, **Notebooks**, **Artifacts**, **Generated Images** and **Groups**. **Manage Actions** can stand there as well.
+The panel's gear icon adds tiles, arranges them and gives the panel a gesture: [Arranging a panel](#arranging-a-panel). What stands behind one of these tiles can have a tile of its own there too: **Provider**, **[Type](Types-of-Text)** (what the text is, behind **Domain**), **Chat History**, **Notebooks**, **Artifacts**, **Generated Images** and **Groups**. **Manage Actions** can stand there as well.
 
 ### Quick Actions
 
@@ -178,7 +178,7 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | **Provider** | The provider, the page of the one you use (its key, its models), and **Providers & Keys**, the page with all of them |
 | **Model** | The model, the provider, the reasoning, **About This Model…** ([its page](Providers-and-Models#about-this-model)), **Test Model** and **Providers & Keys** |
 | **Behavior** | The behavior, and **Manage Behaviors…** |
-| **Domain** | For this book or for all: the domain and the [Type](Types-of-Text); for this book also its Background |
+| **Domain, Type** | For this book or for all: the domain and the [Type](Types-of-Text); for this book also its Background |
 | **Reasoning** | The reasoning, for all models or for the one in use, and **Other Models…** |
 | **Web Search** | For this book or for all: On or Off, and the Search Depth |
 | **Text Search** | For this book or for all: On or Off, the Search Depth, and which texts are read whole |

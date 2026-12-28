@@ -10,6 +10,7 @@ long press. Here the tiles that had two different menus, as a finger meets them:
 - Model, Behavior, Language, Translate, Dictionary, Reasoning, Domain: a tap opens the
   list of the value on the tile; the long press's window has the same value in a row that
   opens the same list; closed, the panel or the window is back, with what was picked;
+- Type, which comes on no panel: put there from the list of settings, then the same;
 - the list of the answers' languages leads to Your Languages and is back with them;
 - Text Selection… and Browse…: a tap opens the window of the long press, less the place
   on the panel and the gesture;
@@ -149,6 +150,32 @@ S.check(S.top().title == "Quick Settings" and tile("Domain: ") == "Domain: None 
 S.hold({ "^Domain: " })
 S.check(rows():find("^%[For this book%] | Global | Domain: None ▾ | Type: ") ~= nil, "its window has the domain, the type and the background: " .. rows())
 S.shot("hold_domain")
+
+-- ── Type, on no panel as shipped: put there from the list, then used ────────
+
+panel()
+S.check(not (tile("Type: ")), "Quick Settings comes without it")
+S.top().left_icon_tap_callback()
+S.settle()
+S.tap("Add a Tile…")
+S.tap("Setting…")
+S.tap({ "Type$" })
+S.check(S.find("✓ Type") ~= nil, "ticked in the list of settings")
+S.shot("add_type")
+panel()
+S.check(tile("Type: ") == "Type: Automatic", "it says what the open book is: " .. says())
+S.tap({ "^Type: " })
+S.check((S.top().title or ""):find("^Type\n") ~= nil and says():find("^%[For this book%] | Global | ● Follow global %(Automatic%) | ") ~= nil,
+    "a tap opens the types, for this book first: " .. says())
+S.shot("tap_type")
+S.tap("○ Textbook")
+S.check((S.top().text or ""):find("Rebuild it as Nonfiction?", 1, true) ~= nil, "the book's X-Ray was made for another type: the question that comes at every door: " .. tostring(S.top().text))
+S.tap("Not now")
+S.check(S.top().title == "Quick Settings" and tile("Type: ") == "Type: Textbook (book)", "a pick, and the tile says whose it is: " .. says())
+S.check((tile("Spoiler Protection: ") or "") == "Spoiler Protection: Off (Type: Textbook)", "what follows from it is on another tile: " .. says())
+S.hold({ "^Type: " })
+S.check(rows():find("^%[For this book%] | Global | Type: Textbook ▾ | Domain: None ▾ | Background: ") ~= nil, "its window has the same rows as Domain's, its own first: " .. rows())
+S.shot("hold_type")
 
 -- ── A group: a tap opens the window of the long press ───────────────────────
 

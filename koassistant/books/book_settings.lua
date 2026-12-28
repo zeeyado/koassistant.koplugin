@@ -3128,17 +3128,17 @@ local function backgroundRow(ctx)
     }}
 end
 
---- The domain, the Type and a book's Background as one page of rows (the Domain
---- tile's long press).
-function BookSettings.domainSpecs()
+--- The domain, the Type and a book's Background as one page of rows: the long press of
+--- the Domain tile and of the Type tile, each with its own row first.
+--- @param type_first boolean|nil the Type tile's
+function BookSettings.domainSpecs(type_first)
     return {
-        title = _("Domain"),
+        title = type_first and _("Type") or _("Domain"),
         rows = function(ctx)
-            return {
-                specRow(ctx, _("Domain"), domainSpec(ctx.features)),
-                typeRow(ctx),
-                ctx.is_book_target and backgroundRow(ctx) or nil,
-            }
+            local rows = { specRow(ctx, _("Domain"), domainSpec(ctx.features)) }
+            table.insert(rows, type_first and 1 or 2, typeRow(ctx))
+            if ctx.is_book_target then rows[3] = backgroundRow(ctx) end
+            return rows
         end,
     }
 end

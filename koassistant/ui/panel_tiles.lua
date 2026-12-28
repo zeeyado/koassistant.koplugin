@@ -540,6 +540,30 @@ local SETTINGS = {
         end),
     },
     {
+        -- (on no panel as shipped). What the open book is, said of the book like its
+        -- domain: a tap opens the book's own values
+        id = "text_type", name = _("Type"),
+        about = _("What kind of text you are reading: a book, a paper, a manual. The AI is told it."),
+        layered = function() return BookSettings().domainSpecs(true) end,
+        settings = "how_the_ai_answers",
+        sign = function(ctx)
+            return require("koassistant.books.work_type").emoji(
+                BookSettings().resolveType(bookOf(ctx), ctx.features).type)
+        end,
+        value = function(ctx)
+            local WorkType = require("koassistant.books.work_type")
+            local t = BookSettings().resolveType(bookOf(ctx), ctx.features)
+            -- (a sign in the file says it, whoever set Automatic)
+            if t.found then return T(_("Automatic (%1)"), WorkType.label(t.type)) end
+            local label = WorkType.label(t.value)
+            if not t.layer or t.layer == "global" then return label end
+            return T(BookSettings().byPlace(t.layer, _("%1 (book)"), _("%1 (group)"), _("%1 (folder)")), label)
+        end,
+        tap = picks(function(ctx, done)
+            BookSettings().showTypePicker({ plugin = ctx.plugin, ui = ctx.ui, on_close = done, target_override = "book" })
+        end),
+    },
+    {
         -- What the active model does in effect (the stance, or its own choice)
         id = "extended_thinking", name = _("Reasoning"), emoji = "\u{1F9E0}",
         path = "features.reasoning_prefs.stance",

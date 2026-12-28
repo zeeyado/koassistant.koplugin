@@ -1285,6 +1285,7 @@ local function bookWith(own, from)
             if one then return one[1], one[2], one[3] end
         end,
         saveSetting = function(_self, key, value) own[key] = value end,
+        delSetting = function(_self, key) own[key] = nil end,
         flush = function() end,
     }
 end
@@ -1383,6 +1384,49 @@ TestRunner:test("Domain: a tap opens the domains alone, for the open book; a pic
         button("^Domain: History %(book%)$")
     end)
     DomainLoader.load = load
+end)
+
+TestRunner:test("Type: on no panel as shipped; a tap opens the types, for the open book; the tile says what it is and whose", function()
+    local BookSettings = require("koassistant.books.book_settings")
+    local p, store = plugin{ features = arranged(QS, { "text_type" }) }
+    for _idx, id in ipairs({ QS, QA }) do
+        for _j, tile in ipairs(PanelStore.shipped(id)) do TestRunner:assertTrue(tile ~= "text_type", id) end
+    end
+    -- with no book open: what every text is
+    Panels.show(p, QS)
+    button("^Type: Automatic$").callback()
+    TestRunner:assertEqual(#shown, 1, "in the panel's place")
+    TestRunner:assertTrue(rowsOf():find("For this book", 1, true) == nil, rowsOf())
+    button("^○ Article$").callback()
+    TestRunner:assertEqual(store.features.work_type, "article")
+    button("^Type: Article$")
+    -- with one: the book's own
+    local own = {}
+    local ds = bookWith(own, {})
+    withBook(ds, function()
+        p, store = plugin{ book = BOOK, ds = ds, features = arranged(QS, { "text_type" }) }
+        store.features.work_type = "article"
+        store.features.enable_emoji_panel_icons = true
+        Panels.show(p, QS)
+        TestRunner:assertTrue(words():find("📰 Type: Article", 1, true) ~= nil, words())
+        button("Type: Article$").callback()
+        TestRunner:assertTrue(rowsOf():find("^%[For this book%] %+ Global / ● Follow global %(Article%)") ~= nil, rowsOf())
+        button("^○ Paper$").callback()
+        TestRunner:assertEqual(own[BookSettings.KEY_TYPE], "paper")
+        TestRunner:assertEqual(store.features.work_type, "article", "the one for all books stays")
+        TestRunner:assertEqual(top().title, "Quick Settings")
+        TestRunner:assertTrue(words():find("🔬 Type: Paper (book)", 1, true) ~= nil, words())
+        -- a long press: the Domain tile's window with the Type first
+        hold("Type: Paper")
+        TestRunner:assertEqual(rowsOf(), "[For this book] + Global / Type: Paper ▾ / Domain: Follow global (None) ▾"
+            .. " / Background: not set ▾" .. FOOT)
+        -- a book that nobody gave a Type and whose file says what it is
+        own[BookSettings.KEY_TYPE], store.features.work_type = nil, nil
+        own.doc_props = { identifiers = "isbn:9780141439518" }
+        shown = {}
+        Panels.show(p, QS)
+        TestRunner:assertTrue(words():find("📖 Type: Automatic (Book)", 1, true) ~= nil, words())
+    end)
 end)
 
 -- ── A panel under a window that came by itself ──────────────────────────────
