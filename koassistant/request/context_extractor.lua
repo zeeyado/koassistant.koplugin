@@ -74,8 +74,8 @@ function ContextExtractor.tellCut(result, text, part)
     if not (part.read_from or by_chars) then return about .. text end
     if by_chars then
         from = from + (part.to - from) * (1 - part.max_chars / #text)
-        text = ScopeResolver.utf8Tail(text, part.max_chars)
-        if marks.numbered then text = PageMarks.fromAPage(text) end
+        local rest = ScopeResolver.utf8Tail(text, part.max_chars)
+        text = marks.numbered and PageMarks.tail(text, rest) or rest
     end
     result.truncated = true
     result.cut_by = { pages = part.read_from and part.max_pages or nil, chars = by_chars and part.max_chars or nil }
@@ -581,7 +581,7 @@ local function textBetween(document, from, to, marks)
         if not ok then
             logger.warn("ContextExtractor: no page numbers in the text:", begin)
         elseif begin[1] then
-            text, marks.numbered = PageMarks.apply(text, begin, chapters), true
+            text, marks.numbered = PageMarks.apply(text, begin, chapters, marks), true
         end
     end
     if not chapters then return text end
@@ -923,20 +923,81 @@ end
 ---   "answer"   = read for an answer that may point to a place: the number of each page where the document
 ---                has numbers that stay (stablePages), and now and then the chapter (ChapterMarks), with a
 ---                line before the text that asks for the place of what is quoted;
----   "chapters" = the chapter alone and no such line: the model is to know where it is, not to say it.
+---   "chapters" = the chapter alone and no such line: the model is to know where it is, not to say it;
+---   "places"   = what an answer names (namedPlaces), the pages or else the chapters, and no such line: for
+---                what the AI looks up piece by piece, BookTools says once what they are.
 --- Nothing for whoever asks for neither: what is translated, quoted, searched or counted is the text as it
 --- stands. (The chapters on pages the reader has hidden count too: the text after such pages may be the
 --- middle of theirs.)
---- @return table|nil { chapters, pages, answer }; what the text then has is noted in it by
+--- @param options table|nil { marks, page_names = what a page-based document's pages are called, where that
+---   is known already (FixedPage.names) }
+--- @return table|nil { chapters, pages, names, answer }; what the text then has is noted in it by
 ---   whoever reads it: `numbered`, `named`
 function ContextExtractor:_marksFor(options)
     local kind = options and options.marks
     if not kind then return nil end
-    local answer = kind == "answer"
-    local chapters = #ContextExtractor.contents(self.ui) > 0 and ChapterMarks.titles(self.ui.toc.toc) or nil
     local ok, pages = pcall(stablePages, self.ui.document)
-    pages = answer and ok and pages or nil
-    return (chapters or pages) and { chapters = chapters, pages = pages, answer = answer } or nil
+    pages = kind ~= "chapters" and ok and pages or nil
+    local chapters = (kind ~= "places" or self:namedPlaces() == "chapters")
+        and #ContextExtractor.contents(self.ui) > 0 and ChapterMarks.titles(self.ui.toc.toc) or nil
+    return (chapters or pages) and { chapters = chapters, pages = pages, names = options.page_names,
+        answer = kind == "answer" } or nil
+end
+
+--- How an answer names a place in the open document: by its page where it has page numbers that stay
+--- (stablePages), else by its chapter. For whoever says where something stands and sends no text with
+--- marks in it: a sentence that the AI's search has found.
+--- @return string|nil "pages" or "chapters"; nil for neither
+--- @return table|nil where each of them begins in a reflowable document, in its order: { { name = "p. 132"
+---   or the chapter's title, nil without one, page, xpointer, in_word = true where that can be inside a
+---   word }, ... }; nil for a page-based one (FixedPage.names)
+function ContextExtractor:namedPlaces()
+    local document, list = self.ui.document, {}
+    local ok, pages = pcall(stablePages, document)
+    if ok and pages then
+        if pages == true then return "pages" end
+        for i, it in ipairs(pages) do
+            list[i] = { name = "p. " .. it.name, page = it.page, xpointer = it.xpointer, in_word = true }
+        end
+        return "pages", list
+    end
+    if (document.info or {}).has_pages or #ContextExtractor.contents(self.ui) == 0 then return nil end
+    local several = false
+    for i, it in ipairs(ChapterMarks.titles(self.ui.toc.toc) or {}) do
+        list[i] = { name = it.title ~= "" and it.title or nil, page = it.page, xpointer = it.xpointer }
+        several = several or list[i].name ~= list[1].name
+    end
+    if several then return "chapters", list end
+end
+
+--- Which of these places a page of a reflowable document has, for whoever knows how much of its text
+--- stands before a sentence.
+--- @param page number raw page
+--- @param list table namedPlaces'
+--- @param options table|nil { starts_at = the heading that what is read of this page begins with
+---   (getPageRangeText) }
+--- @return table { { name, before = what of the page's text stands before it }, ... }: first the one the
+---   page begins in, `before` = "", where there is one
+function ContextExtractor:placesOn(page, list, options)
+    local document, out, reached = self.ui.document, {}, 0
+    local from = partEnds(document, page, page, options or {})
+    local begin = from and from.xpointer or ContextExtractor.startFrom(document, page)
+    for _i, it in ipairs(begin and list or {}) do
+        local on = it.page or 0
+        -- (as in byPage: one that is out of order names nothing)
+        if on >= reached and on <= page then
+            local comes = on == page and placeKnown(document, it.xpointer)
+                and document:compareXPointers(begin, it.xpointer)
+            if comes == 1 then
+                local before = textBetween(document, begin, it.xpointer)
+                out[#out + 1] = { name = it.name, before = it.in_word and PageMarks.before(before) or before }
+                reached = on
+            elseif on < page or comes then
+                out, reached = { { name = it.name, before = "" } }, on
+            end
+        end
+    end
+    return out
 end
 
 --- Get book text up to current reading position.
@@ -1352,6 +1413,8 @@ function ContextExtractor:getPageRangeText(start_page, end_page, options)
         marks = marks,
     })
     result.char_count = #result.text
+    -- (the first and the last page's own number, where the text names its pages)
+    if marks and marks.numbered then result.first_number, result.last_number = marks.first, marks.last end
 
     logger.dbg("ContextExtractor:getPageRangeText - extracted", result.char_count, "chars from pages", start_page, "-", end_page)
     return result

@@ -858,6 +858,7 @@ local function smartRetrievalFrom(gather, shown)
         },
         webSearchPreview = function() return false end,
         ActionServiceModule = require("koassistant.prompts.action_service"),
+        PromptsActions = require("koassistant.prompts.actions"),
         queryChatGPT = function() end,
         UIManager = { show = function(_self, w) shown[#shown + 1] = w.text end },
         InfoMessage = widget,

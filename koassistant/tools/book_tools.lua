@@ -1,5 +1,6 @@
 local ContextExtractor = require("koassistant.request.context_extractor")
 local FixedPage = require("koassistant.request.fixed_page")
+local PageMarks = require("koassistant.request.page_marks")
 local ScopeResolver = require("koassistant.request.scope_resolver")
 local logger = require("koassistant.core.logger")
 
@@ -77,6 +78,23 @@ local function addNote(result, text)
     table.insert(result.notes, text)
 end
 
+-- What the names of places in a result are for (citeAs, and the marks in what read_around returns): goes
+-- along once in a run, with the first result that has any (tellPlaces), as `how_to_cite`. The rule for the
+-- answer is the one that a text sent whole has before it (PageMarks.ABOUT, ChapterMarks.ABOUT). The tools
+-- go on in KOReader's own count of pages: their instruction and their descriptions were measured with it
+-- (B992, B1073).
+local ANSWER_RULE = " after a sentence or more that you quote word for word, and wherever the reader asks "
+    .. "where something stands, and nowhere else. Leave the brackets out of quotations."
+local HOW_TO_CITE = {
+    pages = "cite_as names the page of the document that something stands on, and in a text each page begins "
+        .. "with its number in square brackets, such as [p. 12]. The other page numbers here are the tools' "
+        .. "own count, for the tools alone. In your answer give the page as (p. 12)" .. ANSWER_RULE,
+    chapters = "cite_as names the chapter that something stands in, and so does a name in square brackets in "
+        .. "a text, such as [Chapter 3, continued]. The page numbers here are those of this screen, for the "
+        .. "tools alone: they change with the size of the type. In your answer name the chapter as "
+        .. "(Chapter 3)" .. ANSWER_RULE,
+}
+
 -- Routine notes describe a cap the model already worked with (hits shown of a total, a
 -- cut passage, a partial match): they belong in the tool result, not in the reader's
 -- answer. Every other note names a part of the book the lookup could not reach (the
@@ -99,6 +117,7 @@ local ROUTINE_NOTE_PATTERNS = {
     "^No entries match the given",
     "^The contents has %d+ matching entries, more than",
     "^Showing entries 1%-%d+ of %d+ matching entries",
+    "^Page %d+ of the document is page %d+ in these tools' count",
 }
 
 function BookTools.isRoutineNote(text)
@@ -517,6 +536,8 @@ function BookTools:new(ui, settings)
     -- page for a run that keeps to it (extract, partEnd).
     -- settings.place_withheld: the reader does not share their place (Reading position on
     -- Never). What can be read still ends there; no page of ours says where that is.
+    -- settings.text_places: what the text says of its own place in this run (Actions.textPlaces).
+    -- "answer": results say too where something stands, as the answer is to say it (citeAs).
     instance.reading_scope = instance.settings.reading_scope or "current"
     instance.extractor = ContextExtractor:new(ui, instance.settings)
     instance.sentence_cache = {}   -- page -> sentences (split once, reused by every query)
@@ -662,15 +683,131 @@ end
 --- Pages of what may be read: THE one way to the extractor. A part the reader picked begins at
 --- its own heading and ends before the next one, wherever on a page the two stand: what its
 --- neighbours have on those pages is neither searched nor read (B1071).
-function BookTools:extract(first, last, max_chars)
+--- @param marks string|nil what it says of its own place (ContextExtractor:_marksFor) in a run whose
+---   answer names places; a run that is only to know its chapters has those, any other nothing. Never
+---   for a text that is searched or measured
+function BookTools:extract(first, last, max_chars, marks)
     local part = self.reading_scope == "part" and self.settings or {}
+    marks = marks and (self.settings.text_places == "answer" and marks or self.settings.text_places) or nil
     return self.extractor:getPageRangeText(first, last, {
         max_chars = max_chars,
         starts_at = part.read_starts_at,
         -- (the page before the last one would read on to a heading that stands there)
         ends_at = last >= (self:getReadCeiling() or 0) and part.read_ends_at or nil,
         place = part.read_place,
+        marks = marks,
+        page_names = marks and self:placeNames().names or nil,
     })
+end
+
+--- What the pages of a page-based document are called by the numbers printed on them: all that may be
+--- read in one go (where two of them had one number, all go by KOReader's count), which a search has
+--- read. For a run of them, that run alone where no search has.
+--- @param first number|nil raw page
+--- @param last number|nil
+--- @return table { [raw page] = "132" or false }
+function BookTools:pageNames(first, last)
+    local document, floor, ceiling = self.ui.document, self:getReadFloor(), self:getReadCeiling() or 0
+    return FixedPage.names(document, floor, ceiling, first ~= nil)
+        or FixedPage.names(document, math.max(first, floor), math.min(last, ceiling))
+end
+
+--- How an answer names places in this document (ContextExtractor:namedPlaces), and what of it is known for
+--- this call: { kind, list, on = { [raw page] = its places }, names = pageNames }, no kind for a run
+--- without such names.
+function BookTools:placeNames()
+    if not self.place_names then
+        local known = { on = {} }
+        if self.settings.text_places == "answer" then known.kind, known.list = self.extractor:namedPlaces() end
+        self.place_names = known
+    end
+    return self.place_names
+end
+
+-- How many letters a text has: line breaks, spaces and the splitter's own stops do not count
+local function letterCount(text)
+    return select(2, squeeze(text):gsub("[%w\128-\255]", ""))
+end
+
+--- How an answer says where a sentence stands: by the page it begins on ("p. 132"), in a reflowable
+--- document without page numbers that stay by its chapter. For what a search found: of a page-based
+--- document it wants the numbers of all pages, which a search has read.
+--- @param page number raw page
+--- @param index number which of the page's sentences
+--- @return string|nil
+function BookTools:citeAs(page, index)
+    local known = self:placeNames()
+    if not known.kind then return nil end
+    if not known.list then
+        known.names = known.names or self:pageNames()
+        return known.names[page] and "p. " .. known.names[page] or nil
+    end
+    local places = known.on[page]
+    if not places then
+        places = self.extractor:placesOn(page, known.list,
+            { starts_at = self.reading_scope == "part" and self.settings.read_starts_at or nil })
+        for _idx, place in ipairs(places) do place.letters = letterCount(place.before) end
+        known.on[page] = places
+    end
+    local before = letterCount(table.concat(self:getSentences(page), " ", 1, index - 1))
+    local name
+    for _idx, place in ipairs(places) do
+        if place.letters <= before then name = place.name end
+    end
+    return name
+end
+
+--- What a run of pages is called in the reader's own lines: by the document's page numbers where it has any
+--- that stay, else by KOReader's count.
+--- @return string first
+--- @return string last
+function BookTools:spanOf(first, last)
+    local known, from, to = self:placeNames(), nil, nil
+    if known.kind == "pages" and known.list then
+        local begin = self.extractor:placesOn(first, known.list)
+        local stop = self.extractor:placesOn(last, known.list)
+        from = begin[1] and begin[1].name:sub(4)
+        to = stop[1] and stop[#stop].name:sub(4)
+    elseif known.kind == "pages" then
+        local names = self:pageNames(first, last)
+        for page = first, last do
+            from, to = from or names[page], names[page] or to
+        end
+    end
+    return from or tostring(first), to or tostring(last)
+end
+
+--- The page, by the tools' count, of a page number that can be none of theirs and is one of the document's
+--- own: a model that reads "[p. 7764]" asks for page 7764.
+--- @param number number
+--- @return number|nil
+function BookTools:pageCalled(number)
+    local floor, ceiling = self:getReadFloor(), self:getReadCeiling()
+    if not ceiling or number >= floor and number <= ceiling or number % 1 ~= 0 then return nil end
+    local known = self:placeNames()
+    if known.kind ~= "pages" then return nil end
+    local name = string.format("%d", number)
+    for _idx, it in ipairs(known.list or {}) do
+        if it.name == "p. " .. name then return it.page >= floor and it.page <= ceiling and it.page or nil end
+    end
+    if known.list then return nil end
+    -- (as far from the last page as its number is from that one's)
+    local document = self.ui.document
+    local last = tonumber(FixedPage.names(document, ceiling, ceiling)[ceiling] or nil)
+    local page = last and ceiling - (last - number)
+    if page and page >= floor and page <= ceiling and FixedPage.names(document, page, page)[page] == name then
+        return page
+    end
+end
+
+--- Says what the names of places in a result are for, once in a run. (In the app: the child process of a
+--- search forgets that it has said it.)
+function BookTools:tellPlaces(result)
+    if not self.places_told and result.ok and ((result.total_hits or 0) > 0 or result.text or result.results) then
+        result.how_to_cite = HOW_TO_CITE[self:placeNames().kind]
+        self.places_told = true
+    end
+    return result
 end
 
 --- The text of a run of neighbouring pages as the book has it: read in one piece, since a
@@ -987,13 +1124,13 @@ function BookTools:getPageText(page, max_chars)
 end
 
 -- @return the text, and whether it was longer than max_chars and lost a part
-function BookTools:getRangeText(start_page, end_page, max_chars)
+function BookTools:getRangeText(start_page, end_page, max_chars, marks)
     local current_page = self:getReadCeiling()
     if not current_page then current_page = 1 end
     start_page = clamp(start_page, self:getReadFloor(), current_page)
     end_page = clamp(end_page, start_page, current_page)
 
-    local result = self:extract(start_page, end_page, max_chars or MAX_READ_CHARS)
+    local result = self:extract(start_page, end_page, max_chars or MAX_READ_CHARS, marks)
     if not result then return "", false end
     return result.text or "", result.truncated == true
 end
@@ -1429,14 +1566,22 @@ function BookTools:runQuery(query, first_page, last_page, case_sensitive, q_inde
     local shown = selectHits(scored, max_hits)
     for _idx, hit in ipairs(shown) do
         local whole
-        if not runs[hit] and hit.sentence_index == #self:getSentences(hit.page) then whole = self:cutSentence(hit.page) end
-        if not runs[hit] and not whole and hit.sentence_index == 1 then whole = self:cutSentence(hit.page - 1) end
+        local page, index = hit.page, hit.sentence_index   -- where it begins
+        if not runs[hit] and index == #self:getSentences(page) then whole = self:cutSentence(page) end
+        if not runs[hit] and not whole and index == 1 then
+            whole = self:cutSentence(page - 1)
+            if whole then page, index = page - 1, #self:getSentences(page - 1) end
+        end
         hit.snippet = whole and excerptOf(whole) or hit.snippet
+        hit.cite_as = self:citeAs(page, index)
     end
     local summary_shown = page_summary
     if #page_summary > MAX_PAGE_SUMMARY then
         summary_shown = {}
         for i = 1, MAX_PAGE_SUMMARY do summary_shown[i] = page_summary[i] end
+    end
+    for _idx, entry in ipairs(summary_shown) do
+        entry.cite_as = self:citeAs(entry.page, self.last_hits[entry.first_hit_id].sentence_index)
     end
 
     local block = {
@@ -1496,6 +1641,7 @@ function BookTools:searchBook(args)
     self.last_hits = {}
     self.walks_this_call = 0
     self.loose_walks = 0
+    self.place_names = nil
 
     local query_blocks = {}
     local total_hits = 0
@@ -1543,8 +1689,9 @@ function BookTools:resolveReadTarget(args)
 
     local current_page = self:getReadCeiling()
     local floor = self:getReadFloor()
-    local requested_page = page
-    page = clamp(page, floor, current_page)
+    local asked, called = page, self:pageCalled(page)
+    local requested_page = called or page
+    page = clamp(requested_page, floor, current_page)
     local before_pages = clamp(args.before_pages or 1, 0, MAX_READ_PAGES - 1)
     local after_pages = clamp(args.after_pages or 1, 0, MAX_READ_PAGES - 1)
     local start_page = math.max(floor, page - before_pages)
@@ -1558,16 +1705,28 @@ function BookTools:resolveReadTarget(args)
         end
     end
 
+    local known = self:placeNames()
+    if known.kind and not known.list then known.names = self:pageNames(start_page - 1, end_page) end
     -- "Cut" is the extractor's own word. The text's length does not tell: excerpt() also
     -- folds line breaks and runs of spaces, which nearly every real page has.
-    local raw, was_cut = self:getRangeText(start_page, end_page, MAX_READ_CHARS)
+    local raw, was_cut = self:getRangeText(start_page, end_page, MAX_READ_CHARS, "places")
     local text = excerpt(raw, MAX_READ_CHARS)
     if text ~= "" and not was_cut then
         -- The rest of the sentences its first and last page break cut
         local before, on_page = self:cutSentence(start_page - 1)
-        if before then before = before:sub(1, on_page + (before:sub(on_page + 1, on_page + 1) == " " and 1 or 0)) end
+        local whole = text
+        if before then
+            before = before:sub(1, on_page + (before:sub(on_page + 1, on_page + 1) == " " and 1 or 0))
+            -- (a chapter that the text says it goes on in is the sentence's too: no heading cuts one)
+            local chapter = self.settings.text_places and text:match("^%[[^%]]+, continued%] ") or ""
+            if known.kind == "pages" then
+                whole = PageMarks.begun(text, before, self:citeAs(start_page - 1, #self:getSentences(start_page - 1)))
+            else
+                whole = chapter .. before .. text:sub(#chapter + 1)
+            end
+        end
         local after, up_to, hyphen = self:cutSentence(end_page)
-        local whole = (before or "") .. (after and text:sub(1, #text - hyphen) .. after:sub(up_to + 1) or text)
+        if after then whole = whole:sub(1, #whole - hyphen) .. after:sub(up_to + 1) end
         if #whole <= MAX_READ_CHARS then text = whole end
     end
     local result = {
@@ -1578,7 +1737,9 @@ function BookTools:resolveReadTarget(args)
         chars = #text,
         text = text,
     }
-    if self.reading_scope == "part" and page ~= requested_page then
+    if called then
+        addNote(result, string.format("Page %d of the document is page %d in these tools' count.", asked, called))
+    elseif self.reading_scope == "part" and page ~= requested_page then
         addNote(result, string.format("Page %d is outside the part the reader chose (pages %d-%d); pages %d-%d were read instead.",
             requested_page, floor, current_page, start_page, end_page))
     elseif requested_page > current_page then
@@ -1990,8 +2151,8 @@ end
 --- search_text off the UI thread: a forked child (KOReader's runInSubProcess, the loop
 -- of BaseHandler.fetchAsync) runs searchBook against its copy of the rendered document
 -- and ships the result table back over the pipe; the parent polls on the UI loop. The
--- word memo rides back with the result, so the next call walks only new words, and the
--- child's caches die with it. Without a fork (unit tests, headless probes, a failed
+-- word memo rides back with the result, so the next call walks only new words, and so do the
+-- numbers printed on a PDF's pages; the child's caches die with it. Without a fork (unit tests, headless probes, a failed
 -- fork) the search runs in process and on_done is called before this returns.
 -- on_done(result) runs once and never after cancel; on_tick(seconds) per poll while the
 -- child runs. Returns the cancel function, or nil when the search ran in process.
@@ -2017,6 +2178,9 @@ function BookTools:searchBookAsync(args, on_done, on_tick)
             result = { ok = false, error = "search failed: " .. tostring(result) }
         end
         result._word_memo = self.word_memo
+        if self.settings.text_places and self.ui.document.info.has_pages then
+            result._page_numbers = FixedPage.numbers(self.ui.document)
+        end
         local encoded_ok, encoded = pcall(buffer.encode, result)
         if encoded_ok then
             -- Loop: a pipe write larger than the pipe buffer returns short.
@@ -2067,7 +2231,10 @@ function BookTools:searchBookAsync(args, on_done, on_tick)
         if type(result._word_memo) == "table" then
             for key, entry in pairs(result._word_memo) do tools.word_memo[key] = entry end
         end
-        result._word_memo = nil
+        if type(result._page_numbers) == "table" and tools.ui.document then
+            FixedPage.keepNumbers(tools.ui.document, result._page_numbers)
+        end
+        result._word_memo, result._page_numbers = nil, nil
         on_done(result)
     end
 
@@ -2127,7 +2294,7 @@ function BookTools:executeAsync(name, args, on_done, on_tick)
         return nil
     end
     if SEARCH_NAMES[name] then
-        return self:searchBookAsync(args, on_done, on_tick)
+        return self:searchBookAsync(args, function(result) on_done(self:tellPlaces(result)) end, on_tick)
     end
     on_done(self:execute(name, args))
     return nil
@@ -2135,9 +2302,10 @@ end
 
 function BookTools:execute(name, args)
     if SEARCH_NAMES[name] then
-        return self:searchBook(args)
+        return self:tellPlaces(self:searchBook(args))
     elseif name == "read_around" then
-        return self:readAround(args)
+        self.place_names = nil
+        return self:tellPlaces(self:readAround(args))
     elseif name == "toc" then
         return self:toc(args)
     end

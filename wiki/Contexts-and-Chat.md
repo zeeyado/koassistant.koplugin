@@ -186,12 +186,12 @@ The [Scope chip](#session-controls-chips) sends a part of the text once, with on
 
 ### Page numbers in answers
 
-When the text goes along (an action that reads it, **Send the text**, a part under Scope or Attach), the AI is told which page it is on. It then gives the page after a sentence it quotes word for word, "(p. 132)", and when you ask where something stands. Elsewhere it is asked to leave page numbers out. For more of them, or for none, say so in your message or in an action's prompt.
+When the text goes along (an action that reads it, **Send the text**, a part under Scope or Attach), or the AI looks something up in it with [Text Search](Reasoning-Web-Search-and-Text-Search#text-search), it is told which page it is on. It then gives the page after a sentence it quotes word for word, "(p. 132)", and when you ask where something stands. Elsewhere it is asked to leave page numbers out. For more of them, or for none, say so in your message or in an action's prompt.
 
 - **In a PDF or a DjVu** it is the number printed on the page, the one a table of contents and anybody who cites it go by. KOReader counts the pages of the file, so the two can differ: a journal's paper may begin on page 1051, which is page 1 in KOReader. Where no number is printed, or the numbers begin again (several papers in one file), it is KOReader's count.
 - **In an EPUB** it is KOReader's stable page number: the publisher's, if the file has them, or KOReader's own once you turn them on in KOReader's menu, under **Stable page numbers**. The pages you see on the screen are not used, since they change with the font size. A book without stable page numbers gets the chapter instead: "(Chapter 3)".
 - **Not in** a translation, an X-Ray or a quiz. A Recap is told the chapters, not the pages.
-- **What [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) finds** still comes with the page KOReader shows.
+- **The list of a search** (**Text search (3)** under an answer) names the same pages as the answer. In an EPUB without stable page numbers it has those of your screen.
 
 ## Book/document mode
 

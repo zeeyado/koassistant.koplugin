@@ -16,6 +16,9 @@ reader's taps, and the request read as it goes out:
   5. An EPUB's numbers are the same in another font size, and the reader is where they were.
   6. The EPUB without any: its chapters, with the same rule for them; once KOReader numbers its pages
      itself, those numbers, each where KOReader has it.
+  7. In each of them Text Search looks for every paragraph, as it does for a chat (a process of its own reads
+     the pages; both ways it can search): what it found goes by the same page, or chapter, as in the text sent
+     whole, and so does what it reads there.
 
 What a page is called, page by page: tests/unit/test_page_marks.lua.
 ]]
@@ -205,6 +208,78 @@ local function check(what, text, plain, rightly, about)
     return count
 end
 
+-- 7. What Text Search finds: a paragraph's second sentence, by its last words ("the lamp of bxc")
+local BookTools = require("koassistant.tools.book_tools")
+-- What a text says of the paragraph "Tale b line c.": the last page named before its second sentence
+local function placeIn(text, tale)
+    text = text:gsub("%s+", " ")
+    local bare, named, from = "", {}, 1
+    for begin, name, after in text:gmatch("()%[(p%. [^%[%]]+)%] ()") do
+        bare = bare .. text:sub(from, begin - 1)
+        named[#named + 1] = { at = #bare, name = name }
+        from = after
+    end
+    bare = bare .. text:sub(from)
+    -- (what is read of a page can begin with that sentence, its first words from the page before)
+    local at, name = select(2, bare:find(tale .. " ", 1, true)) or bare:find("^The keeper") and 0, nil
+    for _i, it in ipairs(named) do
+        if at and it.at <= at then name = it.name end
+    end
+    return at and (name or "no page") or "not there"
+end
+-- The chapter it stands in there: the last one named before it, by its heading or by a line
+local function chapterIn(text, tale)
+    local best, name = 0, "no chapter"
+    local upto = text:find(tale, 1, true) or 40 -- (as above)
+    for _i, chapter in ipairs(CHAPTERS) do
+        local at = text:sub(1, upto):match(".*()" .. chapter[1])
+        if at and at > best then best, name = at, chapter[1] end
+    end
+    return name
+end
+local function searched(what, scan_pages)
+    local whole = extractor():getFullDocumentText({ marks = "answer" }).text
+    local by_page = whole:find(PageMarks.ABOUT, 1, true) ~= nil
+    local tools = BookTools:new(S.ui, { enable_book_text_extraction = true, reading_scope = "full", text_places = "answer",
+        scan_pages = scan_pages })
+    local tales = {}
+    for i, chapter in ipairs(CHAPTERS) do
+        for n = 1, chapter[2] do
+            tales[#tales + 1] = { name = "Tale " .. letters(i) .. " line " .. letters(n) .. ".", last = letters(i) .. "x" .. letters(n), chapter = chapter[1] }
+        end
+    end
+    local looked, read, wrong, told, seconds = 0, 0, {}, 0, os.time()
+    for from = 1, #tales, 5 do
+        local queries, result = {}, nil
+        for k = from, math.min(from + 4, #tales) do queries[#queries + 1] = "the lamp of " .. tales[k].last .. " was out" end
+        tools:executeAsync("search_text", { queries = queries }, function(got) result = got end)
+        S.waitFor(function() return result ~= nil end, 30)
+        if result.how_to_cite then told = told + 1 end
+        for q, block in ipairs(result.queries or {}) do
+            local tale, hit = tales[from + q - 1], nil
+            for _h, it in ipairs(block.results or {}) do
+                if it.snippet:find("lamp of " .. tale.last .. " was", 1, true) then hit = hit or it end
+            end
+            local want = by_page and placeIn(whole, tale.name) or not by_page and tale.chapter
+            local is = hit and (hit.cite_as or "no page") or "not found"
+            looked = looked + 1
+            if is ~= want then
+                wrong[#wrong + 1] = tale.name .. " " .. want .. ", found as " .. is
+            elseif looked % 6 == 0 then
+                local got = tools:execute("read_around", { hit_id = hit.hit_id, before_pages = 0, after_pages = 0 }).text
+                local there = by_page and placeIn(got, tale.name) or not by_page and chapterIn(got, tale.name)
+                read = read + 1
+                if there ~= want then wrong[#wrong + 1] = tale.name .. " " .. want .. ", read as " .. there end
+            end
+        end
+    end
+    S.check(looked == #tales and read > 10 and #wrong == 0, what .. ", " .. looked .. " searched and " .. read
+        .. " read (" .. os.time() - seconds .. " s): " .. (wrong[1] and #wrong .. " wrong: " .. table.concat(wrong, "; ", 1, math.min(4, #wrong))
+            or "each by the name it has in the text sent whole"))
+    S.check(told == 1, what .. ": what that is for is said once")
+    return tools
+end
+
 local function walk(what, of_all, rightly)
     W.features({ enable_book_text_extraction = true, spoiler_free_chat = false })
     S.ui.toc:fillToc()
@@ -287,10 +362,16 @@ S.open(pdf)
 S.plugin:onKOAssistantBookChat()
 S.settle()
 walk("PDF", #pages, printed)
+local tools = searched("PDF")
+-- (a page asked for by the number that is printed on it)
+local asked = tools:execute("read_around", { page = 140, before_pages = 0, after_pages = 0 })
+S.check(asked.page == 10 and asked.text:find("[p. 140] " .. first_words[10], 1, true) ~= nil, "PDF: page 140 is the tenth")
 
 -- ── The EPUB of a publisher who says which page is where ────────────────────
 S.open(with_pages)
 walk("EPUB", #anchors, publishers)
+searched("EPUB, page by page", 400)
+searched("EPUB, by KOReader's own search", 0)
 -- 5. In another size
 local marked = {}
 for i, size in ipairs({ 18, 34 }) do
@@ -304,6 +385,7 @@ for i, size in ipairs({ 18, 34 }) do
         .. " pages on the screen, and the reader where they were")
 end
 S.check(marked[1] == marked[2] and marked[1]:find("[p. 13] fast", 1, true) ~= nil, "the same numbers in both sizes")
+searched("EPUB, font size 34", 400)
 
 -- ── One without page numbers, and KOReader's own ────────────────────────────
 S.open(without_pages)
@@ -317,6 +399,7 @@ S.check(#sent == 1 and not sent[1]:find(MARK), "no page numbers: none are made u
 check("no page numbers, its chapters", sent[1], plain, function() return true end, ChapterMarks.ABOUT)
 S.check(sent[1]:find("[The Flood, continued]\n", 1, true) ~= nil, "no page numbers: the chapter is named")
 S.closeAll()
+searched("no page numbers", 400)
 -- (Stable page numbers in KOReader's menu, for this book)
 S.ui.pagemap.chars_per_synthetic_page = 1500
 S.ui.document:buildSyntheticPageMap(1500)
@@ -336,4 +419,6 @@ local count = check("KOReader's own numbers", sent[1], plain, function(name, aft
     return found ~= nil and not after:sub(1, found - 1):find("%s")
 end)
 S.check(count == #map and count > 10, "KOReader's own numbers: " .. count .. " of " .. #map)
+S.closeAll()
+searched("KOReader's own numbers", 400)
 S.finish()

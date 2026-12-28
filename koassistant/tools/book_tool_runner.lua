@@ -442,8 +442,9 @@ end
 
 -- `part` = the part picked for the reading scope "part": { start_page, end_page, starts_at,
 -- ends_at = the headings it stands between (ScopeResolver.section) }; `place` = the reader's
--- page for a run that keeps to it; `provider` = who gets what is found.
-local function buildToolSettings(features, reading_scope, part, place, provider)
+-- page for a run that keeps to it; `provider` = who gets what is found; `text_places` = what the
+-- text says of its own place in this run (Actions.textPlaces).
+local function buildToolSettings(features, reading_scope, part, place, provider, text_places)
     features = features or {}
     return {
         -- Consent is enforced upstream in BookToolRunner.shouldUse (requires
@@ -459,6 +460,7 @@ local function buildToolSettings(features, reading_scope, part, place, provider)
         read_starts_at = part and part.starts_at or nil,
         read_ends_at = part and part.ends_at or nil,
         read_place = place,
+        text_places = text_places,
         place_withheld = not require("koassistant.request.privacy_gates").allows("position",
             { features = features, provider = provider }),
     }
@@ -706,10 +708,25 @@ local function pageSpan(first, last)
     return tostring(first) .. "–" .. tostring(last)
 end
 
+local LINE_QUERIES, LINE_PAGES = 4, 6
+
+-- The first pages something was found on: by the numbers an answer calls them (a hit's cite_as), where
+-- the document has any that stay (a page before the first of these is then left out), else as KOReader
+-- does
+local function pagesOf(entries)
+    local own, all = {}, {}
+    for i, entry in ipairs(entries or {}) do
+        local page = tostring(entry.cite_as or ""):match("^p%. (.+)$")
+        if page and page ~= own[#own] then own[#own + 1] = page end
+        all[i] = tostring(entry.page)
+    end
+    local pages = own[1] and own or all
+    return table.concat(pages, ", ", 1, math.min(#pages, LINE_PAGES)) .. (#pages > LINE_PAGES and ", …" or "")
+end
+
 -- One lookup in the reader's words: a line of the window that shows the search, of Sources &
 -- Lookups, and of the record a saved chat keeps. (What the model reads is formatToolResultText's.)
-local LINE_QUERIES, LINE_PAGES = 4, 6
-local function summarizeToolCall(call, result)
+local function summarizeToolCall(call, result, tools)
     local name = call and call.name or "tool"
     result = result or {}
     -- (never as a search that found nothing)
@@ -721,21 +738,16 @@ local function summarizeToolCall(call, result)
                 found[i] = "…"
                 break
             end
-            -- The first pages it stands on, so that Sources & Lookups shows where the answer
-            -- comes from also when nothing was read around them
-            local pages = {}
-            for p, entry in ipairs(block.page_summary or {}) do
-                pages[p] = p > LINE_PAGES and "…" or tostring(entry.page)
-                if p > LINE_PAGES then break end
-            end
+            -- (with its pages, so that Sources & Lookups shows where the answer comes from also
+            -- when nothing was read around them)
             local count = tonumber(block.total_hits) or 0
             local where = _("not found")
             if block.error then
                 where = _("could not be searched")
             elseif count == 1 then
-                where = T(_("1 place, p. %1"), table.concat(pages, ", "))
+                where = T(_("1 place, p. %1"), pagesOf(block.page_summary))
             elseif count > 1 then
-                where = T(_("%1 places, p. %2"), count, table.concat(pages, ", "))
+                where = T(_("%1 places, p. %2"), count, pagesOf(block.page_summary))
             end
             -- (the rest of what was looked for stands nowhere near it)
             if block.only_word and count > 0 then where = T(_('only "%1": %2'), block.only_word, where) end
@@ -746,14 +758,19 @@ local function summarizeToolCall(call, result)
         local spans, seen = {}, {}
         for _i, item in ipairs(result.results or { result }) do
             local range = item.range
-            local span = range and pageSpan(range.start_page, range.end_page)
+            local span
+            if range and tools then
+                span = pageSpan(tools:spanOf(range.start_page, range.end_page))
+            elseif range then
+                span = pageSpan(range.start_page, range.end_page)
+            end
             if span and not seen[span] then
                 seen[span] = true
                 spans[#spans + 1] = span
             end
         end
         local list = table.concat(spans, ", ")
-        return T(tonumber(list) and _("Read page %1") or _("Read pages %1"), list)
+        return T((list:find("–", 1, true) or list:find(",", 1, true)) and _("Read pages %1") or _("Read page %1"), list)
     elseif name == "toc" then
         local title = type(call.args) == "table" and call.args.title_contains
         if type(title) ~= "string" or not title:find("%S") then return _("Looked at the table of contents") end
@@ -806,7 +823,8 @@ local function formatToolResultText(name, result)
                             table.insert(page_lines, string.format("... %d more page(s)", #block.page_summary - 20))
                             break
                         end
-                        table.insert(page_lines, string.format("p%d:%d", page.page or 0, page.count or 0))
+                        table.insert(page_lines, string.format("p%d%s:%d", page.page or 0,
+                            page.cite_as and " (" .. page.cite_as .. ")" or "", page.count or 0))
                     end
                 end
                 if #page_lines > 0 then
@@ -822,11 +840,12 @@ local function formatToolResultText(name, result)
                         if type(hit.missing) == "table" and #hit.missing > 0 then
                             missing = ", missing: " .. table.concat(hit.missing, " ")
                         end
-                        table.insert(lines, string.format("    [%s, p%d, %s%s] %s",
+                        table.insert(lines, string.format("    [%s, p%d, %s%s%s] %s",
                             hit.hit_id or "?",
                             hit.page or 0,
                             hit.match_type or "?",
                             missing,
+                            hit.cite_as and ", cite_as " .. hit.cite_as or "",
                             hit.snippet or ""))
                     end
                 end
@@ -965,6 +984,11 @@ local function buildGatherBundle(tool_outputs, bundle_chars)
                 -- skip failed calls (the error text still reaches diagnostics via
                 -- formatToolResultText's error branch in appendVerboseToolOutput)
             else
+                local about = type(item.result) == "table" and item.result.how_to_cite
+                if about then
+                    table.insert(sections, 1, about)
+                    total = total + #about
+                end
                 local section = formatToolResultText(item.call.name, item.result)
                 if type(section) == "string" and #section > 0 and not seen[section] then
                     seen[section] = true
@@ -1639,15 +1663,21 @@ local function wholeReadableText(tools, features, fits)
         total = total + #text
         if total > limit then return nil end
     end
-    local ok, whole = pcall(tools.extract, tools, first_page, end_page, limit + 1)
-    local text = ok and whole.text:gsub("^%s+", ""):gsub("%s+$", "") or ""
-    if #text == 0 or #text > limit then return nil end
+    -- (its pages fit: what it says of its own places is on top of that)
+    local ok, whole = pcall(tools.extract, tools, first_page, end_page, 2 * limit, "answer")
+    local text = ok and not whole.truncated and whole.text:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    if #text == 0 then return nil end
     if fits and not fits(#text) then return nil end
+    -- What its first and last page are called, where that is not KOReader's own count
+    local first, last = whole.first_number, whole.last_number
+    if first == tostring(first_page) and last == tostring(end_page) then first, last = nil, nil end
     return {
         text = text,
         chars = #text,
         start_page = first_page,
         end_page = end_page,
+        first_number = first,
+        last_number = last,
         total_pages = scope.total_pages,
         reading_scope = scope.reading_scope,
         place_withheld = scope.place_withheld,
@@ -1655,18 +1685,20 @@ local function wholeReadableText(tools, features, fits)
 end
 
 local function wholeTextRangeLine(whole)
+    -- (its pages by the numbers it names them with: how many there are in all, those do not say)
+    local pages = whole.first_number and string.format("Pages %s-%s", whole.first_number, whole.last_number)
     if whole.reading_scope == "part" then
-        return string.format("Pages %d-%d of %d, the part the reader chose for this task; the rest of the text is not given here.",
-            whole.start_page, whole.end_page, whole.total_pages or whole.end_page)
+        return (pages or string.format("Pages %d-%d of %d", whole.start_page, whole.end_page, whole.total_pages or whole.end_page))
+            .. ", the part the reader chose for this task; the rest of the text is not given here."
     end
     if whole.reading_scope ~= "full" and whole.total_pages and whole.end_page < whole.total_pages then
         if whole.place_withheld then
             return "The text from its start up to the place the reader has reached; spoiler protection keeps the later pages out of reach, so say so if the question needs them."
         end
-        return string.format("Pages 1-%d of %d, up to the reader's current position; spoiler protection keeps the later pages out of reach, so say so if the question needs them.",
-            whole.end_page, whole.total_pages)
+        return (pages or string.format("Pages 1-%d of %d", whole.end_page, whole.total_pages))
+            .. ", up to the reader's current position; spoiler protection keeps the later pages out of reach, so say so if the question needs them."
     end
-    return string.format("Pages 1-%d, the whole text.", whole.end_page)
+    return (pages or string.format("Pages 1-%d", whole.end_page)) .. ", the whole text."
 end
 
 -- The page range comes AFTER the text: a page turn then changes only the block's end, so
@@ -1746,7 +1778,7 @@ end
 
 -- The same for a text that went in full, no lookups (summarizeToolCall's kind of line)
 local function wholeTextTraceLine(whole)
-    local pages = pageSpan(whole.start_page or 1, whole.end_page)
+    local pages = pageSpan(whole.first_number or whole.start_page or 1, whole.last_number or whole.end_page)
     if whole.reading_scope == "part" then return T(_("Read all of the part you picked (p. %1)"), pages) end
     if whole.reading_scope ~= "full" and whole.end_page < (whole.total_pages or 0) then
         return T(_("Read the whole text up to your page (p. %1)"), pages)
@@ -1867,8 +1899,11 @@ function BookToolRunner.run(params)
     -- An action's own request (gatherForAction, in_answer): its scope, and what to look up
     local task = params.task
     local reading_scope = task and task.scope or resolveReadingScope(config, params.ui)
+    -- (the answer to a typed message may say where something stands)
+    local text_places = "answer"
+    if task then text_places = task.text_places end
     local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, task and task.part,
-        task and task.place, provider))
+        task and task.place, provider, text_places))
     local trace = task and task.trace or {}  -- (what was read ahead for it stands first)
     local tool_outputs = {}
     local token_usage = nil
@@ -2320,7 +2355,7 @@ function BookToolRunner.run(params)
                 has_status = status_handle ~= nil,
                 on_call = function() tool_calls = tool_calls + 1 end,
                 on_result = function(call, result)
-                    table.insert(trace, summarizeToolCall(call, result))
+                    table.insert(trace, summarizeToolCall(call, result, tools))
                     found_chars = found_chars + resultChars(result)
                     updateStatus()
                 end,
@@ -2530,7 +2565,7 @@ function BookToolRunner.run(params)
             corner = features._minimal_popup_eligible == true or features._corner_notice == true,
             on_call = function() tool_calls = tool_calls + 1 end,
             on_result = function(call, result)
-                local line = summarizeToolCall(call, result)
+                local line = summarizeToolCall(call, result, tools)
                 found_chars = found_chars + resultChars(result)
                 table.insert(trace, line)
                 table.insert(just_found, line)
@@ -2703,6 +2738,8 @@ BookToolRunner._gatherMessage = gatherMessage  -- exposed for unit tests
 --           picture of the page as the passage: `passage` is then the line about it, B085),
 --           query_fn, config, ui, settings,
 --           in_answer = one conversation: nothing is looked up here (oneConversation),
+--           text_places = what the text says of its own place for this answer
+--           (Actions.textPlaces), nil for nothing,
 --           answer_now = other words for the Answer now button, where what follows is no
 --           answer (StreamHandler.showToolStatusDialog),
 --           on_complete(bundle|nil, info) } — bundle is a string ("" = zero-gather);
@@ -2735,7 +2772,8 @@ function BookToolRunner.gatherForAction(params)
     -- posture-resolved clamp.
     local reading_scope, part = takeScope(config, params.ui)
     local place = placeWithin(part, features, params.ui)
-    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part, place, provider))
+    local tools = BookTools:new(params.ui, buildToolSettings(features, reading_scope, part, place, provider,
+        params.text_places))
     local budget = budgetFor(features)
     local messages
     local trace = {}
@@ -2799,11 +2837,11 @@ function BookToolRunner.gatherForAction(params)
     local run_up = params.passage and tools:readUpTo(params.passage, RUN_UP_CHARS, params.passage_page) or nil
     if run_up then
         table.insert(trace, T(_("Read what comes before the passage (p. %1)"),
-            pageSpan(run_up.range.start_page, run_up.range.end_page)))
+            pageSpan(tools:spanOf(run_up.range.start_page, run_up.range.end_page))))
     end
     if params.in_answer then
         finish(run_up and run_up.text or "", { tool_calls = 0, trace = trace, task = {
-            scope = reading_scope, part = part, place = place, trace = trace,
+            scope = reading_scope, part = part, place = place, trace = trace, text_places = params.text_places,
             passage = params.passage ~= nil, run_up = run_up ~= nil,
             label = run_up and (run_up.heading .. ":") or nil,
         } })
@@ -2862,7 +2900,7 @@ function BookToolRunner.gatherForAction(params)
                 has_status = status_handle ~= nil,
                 on_call = function() tool_calls = tool_calls + 1 end,
                 on_result = function(call, result)
-                    table.insert(trace, summarizeToolCall(call, result))
+                    table.insert(trace, summarizeToolCall(call, result, tools))
                     updateStatus()
                 end,
                 on_wait = function(seconds)

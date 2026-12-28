@@ -452,17 +452,17 @@ local HELD, BEHIND = 9, 4
 local KEEP_BYTES = 2 * 1024 * 1024
 local kept = setmetatable({}, { __mode = "k" })
 
--- What the reading of a page is handed: the document, `kept` = its pages' texts and their size and what
--- was told of their lines (notOfText), `sheets` = the pages held (sheetOf), `reads` = how many pages this
--- run has read from the file. The pages held (some megabytes) outlive a run for the next one, until Lua
--- clears its memory
+-- What the reading of a page is handed: the document, `kept` = its pages' texts and their size, the number
+-- printed on each page that was read (false for none) and what was told of their lines (notOfText),
+-- `sheets` = the pages held (sheetOf), `reads` = how many pages this run has read from the file. The pages
+-- held (some megabytes) outlive a run for the next one, until Lua clears its memory
 local function startRun(document)
     -- (what a page says changes with the plugin's switch for lines from the right, and in a text that
     -- MuPDF lays out itself with the size of the type)
     local as = tostring(RightToLeft.reads(document)) .. tostring(document.reflowable_font_size)
     local of = kept[document]
     if not of or of.as ~= as then
-        of = { as = as, texts = {}, size = 0, told = {}, around = setmetatable({}, { __mode = "v" }) }
+        of = { as = as, texts = {}, size = 0, numbers = {}, told = {}, around = setmetatable({}, { __mode = "v" }) }
         kept[document] = of
     end
     local sheets = of.around.sheets or {}
@@ -515,6 +515,7 @@ local function coreOf(run, page)
         return other and other.outer
     end, page, function(p) return isWide(run.document, p) end)
     sheet.number = number and { n = number.n, roman = number.roman or nil }
+    run.kept.numbers[page] = sheet.number or false
     sheet.core = {}
     for i, line in ipairs(sheet.lines) do
         if not sheet.out[i] and not sheet.first[i] then sheet.core[#sheet.core + 1] = line end
@@ -698,6 +699,7 @@ end
 -- `got` = false for none of it
 local function keepText(run, key, got)
     local of, size = run.kept, got and #got.text or 0
+    if got and type(key) == "number" then of.numbers[key] = got.number or false end
     if of.texts[key] ~= nil or of.size + size > KEEP_BYTES then return end
     of.texts[key], of.size = got, of.size + size
 end
@@ -764,6 +766,15 @@ local function cutText(run, page, begin, stop, unless_found)
     return got
 end
 
+-- The number printed on a page, nil for none
+local function numberOn(run, page)
+    if run.kept.numbers[page] == nil then
+        moveTo(run, page)
+        pcall(coreOf, run, page)
+    end
+    return run.kept.numbers[page] or nil
+end
+
 -- The pages of a run that has no printed number at all (a chapter's first one alone, two of pictures) go
 -- by those beside it: the nearest one on either side with a number, up to so many pages away
 local BESIDE = 4
@@ -774,14 +785,43 @@ local function withThoseBeside(run, numbered)
     local first, last = numbered[1].page, numbered[#numbered].page
     local function nearest(from, step)
         for page = from + step, from + BESIDE * step, step do
-            moveTo(run, page)
-            local ok, sheet = pcall(coreOf, run, page)
-            if ok and sheet and sheet.number then return { page = page, number = sheet.number } end
+            local number = numberOn(run, page)
+            if number then return { page = page, number = number } end
         end
     end
     local before, after = nearest(first, -1), nearest(last, 1)
     if before then table.insert(numbered, 1, before) end
     if after then numbered[#numbered + 1] = after end
+end
+
+--- What pages are called by the numbers printed on them (PageMarks.name), for whoever names a place and
+--- sends no text of the page. It reads the pages whose number is not known yet.
+--- @param first number raw page
+--- @param last number
+--- @param known_only boolean|nil reads none: nil where one of them is not known
+--- @return table|nil { [raw page] = "132", or false where the numbers go on without it }
+function FixedPage.names(document, first, last, known_only)
+    local run, pages, names = startRun(document), {}, {}
+    for page = first, last do
+        if known_only and run.kept.numbers[page] == nil then return nil end
+        pages[#pages + 1] = { page = page, number = numberOn(run, page) }
+    end
+    if not pages[1] then return names end
+    withThoseBeside(run, pages)
+    PageMarks.name(pages)
+    for _i, it in ipairs(pages) do names[it.page] = it.name end
+    return names
+end
+
+--- The numbers printed on the pages that were read, and back again: a child process that has read many of
+--- them for the app (BookTools:searchBookAsync) hands them over at its end.
+--- @return table { [raw page] = { n, roman }, or false }
+function FixedPage.numbers(document)
+    return startRun(document).kept.numbers
+end
+function FixedPage.keepNumbers(document, numbers)
+    local kept_numbers = startRun(document).kept.numbers
+    for page, number in pairs(numbers) do kept_numbers[page] = number end
 end
 
 -- When the rest of a run goes to a child process, in milliseconds: once the app has read for SOON
@@ -801,7 +841,9 @@ local SOON, LONG = 300, 1000
 ---   `to_page`, the lines above it there belong to the text; none of that page where it is not found
 --- @param marks table|nil what the text says of its own place: chapters = now and then which of these it is
 ---   in (ChapterMarks.titles), answer = as an answer needs that (ChapterMarks.apply), pages = true for the
----   number of each page where it begins (PageMarks). What it then has is noted there: `numbered`, `named`
+---   number of each page where it begins (PageMarks), names = what the pages are called, where that is known
+---   already (FixedPage.names). What it then has is noted there: `numbered`, `named`, and `first` and `last`,
+---   the names of its first and its last page
 --- @return string
 function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto, marks)
     local chapters, numbered = marks and marks.chapters, marks and marks.pages and {}
@@ -909,9 +951,13 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto
     end
     local text = table.concat(out)
     if numbered and numbered[1] then
-        withThoseBeside(run, numbered)
-        PageMarks.name(numbered)
-        text, marks.numbered = PageMarks.apply(text, numbered, starts), true
+        if marks.names then
+            for _i, it in ipairs(numbered) do it.name = marks.names[it.page] or false end
+        else
+            withThoseBeside(run, numbered)
+            PageMarks.name(numbered)
+        end
+        text, marks.numbered = PageMarks.apply(text, numbered, starts, marks), true
     end
     if not chapters then return text end
     local named

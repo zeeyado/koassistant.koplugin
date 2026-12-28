@@ -300,7 +300,7 @@ TestRunner:test("with its chapters: a chapter's line stands before the number of
     TestRunner:assertEqual(got:sub(#PageMarks.ABOUT + 3, #PageMarks.ABOUT + 14), "[p. 107] zhx", "a text of one chapter needs no line that says which")
 end)
 
-TestRunner:test("cut by Max Text Characters: the notice, the line, and the first whole page after the cut", function()
+TestRunner:test("cut by Max Text Characters: the notice, the line, and all that the limit leaves, with its page's number", function()
     local doc = pdf(12, function(p) return p + 131 end)
     local all = #reader(doc):getFullDocumentText(ANSWER).text
     local got = reader(doc, nil, { max_book_text_chars = math.floor(all / 2) }):getFullDocumentText({ marks = "answer" })
@@ -308,8 +308,31 @@ TestRunner:test("cut by Max Text Characters: the notice, the line, and the first
     local notice, rest = got.text:match("^(%[Document text covers[^\n]*%])\n\n(.*)$")
     TestRunner:assertTrue(notice ~= nil, "the notice first")
     TestRunner:assertEqual(rest:sub(1, #PageMarks.ABOUT + 2), PageMarks.ABOUT .. "\n\n")
-    TestRunner:assertTrue(rest:sub(#PageMarks.ABOUT + 3):find("^" .. MARK .. "z%l-xbb ") ~= nil,
-        "then a page from its beginning: " .. rest:sub(#PageMarks.ABOUT + 3, #PageMarks.ABOUT + 30))
+    -- (the page whose end is all that is left of it: what was there without marks, and the next one's number)
+    local first = rest:sub(#PageMarks.ABOUT + 3)
+    local number, next_one = first:match("^%[p%. (%d+)%] .-%[p%. (%d+)%] ")
+    TestRunner:assertEqual(tonumber(number) + 1, tonumber(next_one), first:sub(1, 30))
+    local whole = reader(doc):getFullDocumentText(ANSWER).text
+    local bare = whole:sub(-math.floor(all / 2))
+    TestRunner:assertEqual(first, "[p. " .. number .. "] " .. bare, "nothing of it is left out")
+    TestRunner:assertFalse(bare:find("^%[p%. ") ~= nil, "(cut in the middle of a page)")
+end)
+
+TestRunner:test("a limit can cut a text anywhere: its rest begins with one whole mark, the page's it is on", function()
+    local text = "front matter [p. 1] one one one [a page without a number] two two [p. 3] three three"
+    local places = { { "[p. 1] ", 14 }, { "[a page without a number] ", 33 }, { "[p. 3] ", 67 } }
+    for i, place in ipairs(places) do
+        TestRunner:assertEqual(text:sub(place[2], place[2] + #place[1] - 1), place[1], "place " .. i)
+    end
+    for cut = 0, #text - 1 do
+        local mark, at
+        for _i, place in ipairs(places) do
+            if place[2] <= cut then mark, at = place[1], place[2] end
+        end
+        local want = text:sub(cut + 1)
+        if mark then want = at + #mark > cut + 1 and text:sub(at) or mark .. want end
+        TestRunner:assertEqual(PageMarks.tail(text, text:sub(cut + 1)), want, "cut after byte " .. cut)
+    end
 end)
 
 TestRunner:test("the text up to the reader's page, sent again further on, begins with the very same bytes", function()
@@ -544,6 +567,251 @@ TestRunner:test("nobody else's: a page to translate, a run of pages for a search
             ex:getPageRangeText(2, 3).text, FixedPage.rangeText(doc, 1, 12), FixedPage.text(doc, 3) }) do
         TestRunner:assertTrue(#got > 100 and not got:find("[p. ", 1, true), "text " .. _i)
     end
+end)
+
+-- What Text Search finds --------------------------------------------------------------------------------------
+
+print("\n  [What Text Search finds]")
+
+local BookTools = require("koassistant.tools.book_tools")
+local Runner = require("koassistant.tools.book_tool_runner")
+
+local function searcher(doc, toc, settings)
+    settings = settings or {}
+    settings.enable_book_text_extraction = true
+    settings.reading_scope = settings.reading_scope or "full"
+    if settings.text_places == nil then settings.text_places = "answer" end
+    return BookTools:new({ document = doc, toc = { toc = toc or {} }, view = { state = { page = doc.page } } }, settings or nil)
+end
+
+-- What a text with its places in it says of the sentence that has these words: the last place before its
+-- first letter ("p. 132", "Chapter 2"), nil for none
+local function placeIn(text, words)
+    for _i, about in ipairs({ PageMarks.ABOUT, ChapterMarks.ABOUT }) do
+        if text:sub(1, #about) == about then text = text:sub(#about + 3) end
+    end
+    -- (each as "\1name\2", without a stop that would end a sentence)
+    text = text:gsub("%[p%. ([^%[%]\n]+)%] ", "\1page %1\2"):gsub("%[(Chapter %d+), continued%]%s", "\1%1\2")
+        :gsub("CHAPTER (%d+)%s", "\1Chapter %1\2")
+    local at = text:find(words, 1, true)
+    if not at then return "not there" end
+    local from = text:sub(1, at):match(".*%.()[%s\1]") or 1
+    local _start, stop = text:find("^%s*\1[^\2]*\2", from)
+    while stop do
+        from = stop + 1
+        _start, stop = text:find("^%s*\1[^\2]*\2", from)
+    end
+    local name = text:sub(1, from - 1):match(".*\1([^\2]*)\2")
+    return name and name:gsub("^page ", "p. ") or nil
+end
+
+TestRunner:test("a sentence has the same page in a hit, in a reading and in the text sent whole: a PDF", function()
+    for _i, foot in ipairs({ function(p) return p + 131 end, function(p) return p ~= 6 and p + 131 end, function() return nil end }) do
+        local doc = pdf(12, foot)
+        local whole = reader(doc):getFullDocumentText(ANSWER).text
+        local tools, looked, before = searcher(doc), 0, 0
+        for p = 1, 12 do
+            for _r, row in ipairs({ 2, 6, 9, 16, ROWS }) do
+                local word = "z" .. letters(p) .. "x" .. letters(row) .. "c"
+                local block = tools:execute("search_text", { query = word }).queries[1]
+                local hit, want = block.results[1], placeIn(whole, word)
+                TestRunner:assertEqual(hit.cite_as, want, "numbers " .. _i .. ": " .. word .. " on page " .. p)
+                looked = looked + 1
+                if hit.cite_as ~= block.page_summary[1].cite_as then before = before + 1 end
+                local text = tools:execute("read_around", { hit_id = hit.hit_id, before_pages = 0, after_pages = 0 }).text
+                TestRunner:assertEqual(placeIn(text, word), want, "numbers " .. _i .. ": " .. word .. " read")
+            end
+        end
+        TestRunner:assertEqual(looked .. " " .. before, "60 22", "a sentence that goes on over a page's end is named by its beginning")
+    end
+end)
+
+TestRunner:test("the same in a reflowable document with page numbers that stay, in any size", function()
+    local names = {}
+    for _i, size in ipairs({ 900, 1500, 4000 }) do
+        local doc, text, map = numbered(60, 2000, nil, size)
+        local whole = reader(doc):getFullDocumentText(ANSWER).text
+        local tools = searcher(doc)
+        for paragraph = 10, 60 do
+            local word = "p_" .. paragraph
+            local hit = tools:execute("search_text", { query = word }).queries[1].results[1]
+            -- (a page that begins inside the word has the whole of it)
+            local last_letter, want = text:find(word .. " ", 1, true) + #word - 2, nil
+            for _j, page in ipairs(map) do
+                if tonumber(page.xpointer:match("%d+")) <= last_letter then want = "p. " .. page.label end
+            end
+            TestRunner:assertEqual(hit.cite_as, want, "size " .. size .. ": " .. word)
+            TestRunner:assertEqual(placeIn(whole, word .. " "), want, "size " .. size .. ": " .. word .. " in the whole text")
+            names[want] = true
+            local read = tools:execute("read_around", { hit_id = hit.hit_id, before_pages = 0, after_pages = 0 }).text
+            TestRunner:assertEqual(placeIn(read, word .. " "), want, "size " .. size .. ": " .. word .. " read")
+        end
+    end
+    local seen = 0
+    for _name in pairs(names) do seen = seen + 1 end
+    TestRunner:assertTrue(seen >= 7, "pages seen: " .. seen)
+end)
+
+TestRunner:test("without such numbers by its chapter, the pages of the screen for the tools alone", function()
+    local doc, toc = novel({ 40, 30, 30 })
+    local whole = reader(doc, toc):getFullDocumentText(ANSWER).text
+    local tools = searcher(doc, toc)
+    for _i, word in ipairs({ "p1_12", "p1_40", "p2_11", "p2_30", "p3_12", "p3_30" }) do
+        local hit = tools:execute("search_text", { query = word }).queries[1].results[1]
+        TestRunner:assertEqual(hit.cite_as, "Chapter " .. word:sub(2, 2), word)
+        TestRunner:assertEqual(placeIn(whole, word .. " "), hit.cite_as, word .. " in the whole text")
+        local text = tools:execute("read_around", { hit_id = hit.hit_id, before_pages = 1, after_pages = 1 }).text
+        TestRunner:assertEqual(placeIn(text, word .. " "), hit.cite_as, word .. " read")
+        TestRunner:assertEqual(text:find("[p. ", 1, true), nil)
+    end
+    TestRunner:assertEqual(tools:execute("search_text", { query = "title page" }).queries[1].results[1].cite_as, nil,
+        "what stands before the first chapter is in none")
+    -- a document of one chapter, and one without any: nothing to name
+    doc, toc = novel({ 40 })
+    for _i, contents in ipairs({ toc, {} }) do
+        tools = searcher(doc, contents)
+        local got = tools:execute("search_text", { query = "p1_12" })
+        TestRunner:assertEqual(got.queries[1].results[1].cite_as, nil)
+        TestRunner:assertEqual(got.how_to_cite, nil)
+        got = tools:execute("read_around", { page = 3 })
+        TestRunner:assertEqual(got.text:find("[", 1, true), nil, "nor in what is read")
+        TestRunner:assertEqual(got.how_to_cite, nil)
+    end
+end)
+
+TestRunner:test("a word that a PDF's page breaks is whole in a reading, its new page before it", function()
+    local doc = pdf(6, function(p) return p + 10 end, { last = { [2] = "ferry-", [3] = "Anglo-" }, first = { [3] = "keepers", [4] = "Saxon" } })
+    local tools = searcher(doc)
+    local function read(page) return tools:execute("read_around", { page = page, before_pages = 0, after_pages = 0 }).text end
+    TestRunner:assertTrue(read(3):find("^%[p%. 12%] zcxbfb .- %[p%. 13%] ferrykeepers zdxbc ") ~= nil, read(3):sub(1, 60))
+    TestRunner:assertTrue(read(4):find("^%[p%. 13%] zdxbfb .- %[p%. 14%] Anglo%-Saxon zexbc ") ~= nil, read(4):sub(1, 60))
+    TestRunner:assertTrue(read(5):find("^%[p%. 14%] zexbfb .- %[p%. 15%] zfxbb ") ~= nil, read(5):sub(1, 60))
+end)
+
+TestRunner:test("what the names are for is said once, with the first that has any", function()
+    local doc = pdf(12, function(p) return p + 131 end)
+    local tools = searcher(doc)
+    TestRunner:assertEqual(tools:execute("search_text", { query = "lighthouse" }).how_to_cite, nil, "nothing was found")
+    local got = tools:execute("search_text", { queries = { "zexbb", "lighthouse" } })
+    TestRunner:assertTrue(got.how_to_cite:find("such as [p. 12]", 1, true) ~= nil)
+    TestRunner:assertTrue(got.how_to_cite:find("after a sentence or more that you quote word for word, and wherever the reader asks "
+        .. "where something stands, and nowhere else. Leave the brackets out of quotations.", 1, true) ~= nil, "the rule of a text sent whole")
+    TestRunner:assertTrue(PageMarks.ABOUT:find("(p. 12) after a sentence or more that you quote word for word, and wherever the reader asks "
+        .. "where something stands, and nowhere else. Leave the brackets out of quotations.", 1, true) ~= nil)
+    TestRunner:assertEqual(tools:execute("read_around", { page = 4 }).how_to_cite, nil, "once")
+    tools = searcher(doc)
+    TestRunner:assertTrue(tools:execute("read_around", { pages = { 2, 7 } }).how_to_cite ~= nil, "a reading can be the first")
+    local novel_doc, toc = novel({ 40, 30, 30 })
+    got = searcher(novel_doc, toc):execute("search_text", { query = "p2_11" })
+    TestRunner:assertTrue(got.how_to_cite:find("(Chapter 3) after a sentence or more", 1, true) ~= nil, "in the words of chapters")
+    -- in the window's own search, which hands the result over when it is there
+    tools = searcher(doc)
+    local done
+    tools:executeAsync("search_text", { query = "zexbb" }, function(result) done = result end)
+    TestRunner:assertTrue(done.how_to_cite ~= nil)
+    TestRunner:assertEqual(done._page_numbers, nil, "nothing of the work's own in it")
+end)
+
+TestRunner:test("a run whose answer names no places has none, a recap its chapters", function()
+    local doc = pdf(12, function(p) return p + 131 end)
+    for _i, kind in ipairs({ false, "chapters" }) do
+        local tools = searcher(doc, nil, { text_places = kind })
+        local got = tools:execute("search_text", { query = "zexbb" })
+        TestRunner:assertEqual(got.queries[1].results[1].cite_as, nil)
+        TestRunner:assertEqual(got.queries[1].page_summary[1].cite_as, nil)
+        TestRunner:assertEqual(got.how_to_cite, nil)
+        got = tools:execute("read_around", { page = 4 })
+        TestRunner:assertEqual(got.text:find("[p. ", 1, true), nil)
+        TestRunner:assertEqual(got.how_to_cite, nil)
+    end
+    local novel_doc, toc = novel({ 40, 30, 30 })
+    local tools = searcher(novel_doc, toc, { text_places = "chapters" })
+    local page = tools:execute("search_text", { query = "p2_20" }).queries[1].results[1].page
+    TestRunner:assertEqual(tools:execute("read_around", { page = page }).text:sub(1, 22), "[Chapter 2, continued]")
+    TestRunner:assertEqual(searcher(novel_doc, toc, { text_places = false }):execute("read_around", { page = page }).text:find("[", 1, true), nil)
+end)
+
+TestRunner:test("a page asked for by the number printed on it, where that can be none of the tools'", function()
+    local doc = pdf(12, function(p) return p + 131 end)
+    local tools = searcher(doc)
+    local got = tools:execute("read_around", { page = 140, before_pages = 0, after_pages = 0 })
+    TestRunner:assertEqual(got.page, 9)
+    TestRunner:assertTrue(got.text:find(" [p. 140] zjxbb ", 1, true) ~= nil, "in the middle of the sentence that goes on there")
+    TestRunner:assertEqual(got.notes[1], "Page 140 of the document is page 9 in these tools' count.")
+    TestRunner:assertTrue(BookTools.isRoutineNote(got.notes[1]), "nothing the reader is told")
+    TestRunner:assertEqual(tools:execute("read_around", { page = 5 }).page, 5, "a number of the tools' own stays that")
+    for _i, page in ipairs({ 131, 144, 99999, 13 }) do
+        TestRunner:assertTrue(tools:execute("read_around", { page = page }).notes[1]:find("past the readable range", 1, true) ~= nil, "page " .. page)
+    end
+    -- up to the reader's place: a page further on stays out of reach
+    doc.page = 6
+    tools = searcher(doc, nil, { reading_scope = "current" })
+    TestRunner:assertEqual(tools:execute("read_around", { page = 137 }).page, 6)
+    got = tools:execute("read_around", { page = 138, after_pages = 0 })
+    TestRunner:assertEqual(got.text:find("zhx", 1, true), nil, "page 7")
+    TestRunner:assertTrue(got.notes[1]:find("past the readable range", 1, true) ~= nil)
+    -- a reflowable document's
+    local flowing = numbered(60, 2000, function(i) return tostring(i + 400) end, 1500)
+    got = searcher(flowing):execute("read_around", { page = 405, before_pages = 0, after_pages = 0 })
+    TestRunner:assertTrue(got.text:find("[p. 405] ", 1, true) ~= nil, got.text:sub(1, 40))
+    TestRunner:assertTrue(got.notes[1]:find("^Page 405 of the document is page %d+ in") ~= nil)
+end)
+
+TestRunner:test("a part the reader picked: its places are the document's", function()
+    local doc, text = numbered(60, 2000, nil, 1500)
+    local from, to = text:find("p_21 ", 1, true) - 1, text:find("p_41 ", 1, true) - 1
+    local first, last = doc:getPageFromXPointer(Doc.pointer(from)), doc:getPageFromXPointer(Doc.pointer(to))
+    local tools = searcher(doc, nil, { reading_scope = "part", read_floor = first, read_ceiling = last - 1,
+        read_starts_at = { page = first, xpointer = Doc.pointer(from) }, read_ends_at = { page = last, xpointer = Doc.pointer(to) } })
+    local whole = reader(doc):getFullDocumentText(ANSWER).text
+    for paragraph = 21, 40 do
+        local word = "p_" .. paragraph
+        local hit = tools:execute("search_text", { query = word }).queries[1].results[1]
+        TestRunner:assertTrue(hit ~= nil, word .. " found")
+        TestRunner:assertEqual(hit.cite_as, placeIn(whole, word .. " "), word)
+        local read = tools:execute("read_around", { hit_id = hit.hit_id, before_pages = 0, after_pages = 0 }).text
+        TestRunner:assertEqual(placeIn(read, word .. " "), hit.cite_as, word .. " read")
+    end
+    TestRunner:assertEqual(tools:execute("search_text", { query = "p_20" }).total_hits
+        + tools:execute("search_text", { query = "p_41" }).total_hits, 0, "(its neighbours are out of it)")
+end)
+
+TestRunner:test("the numbers a search has read in a process of its own come back with it", function()
+    local printed_on = function(p) return p ~= 6 and p + 131 end
+    local there, here = pdf(12, printed_on), pdf(12, printed_on)
+    TestRunner:assertEqual(FixedPage.names(here, 1, 12, true), nil, "none is known before")
+    searcher(there):execute("search_text", { query = "zexbb" })
+    FixedPage.keepNumbers(here, FixedPage.numbers(there))
+    local read = 0
+    local getPageText = here.getPageText
+    function here:getPageText(p) read = read + 1 return getPageText(self, p) end
+    local names = FixedPage.names(here, 1, 12, true)
+    TestRunner:assertEqual(table.concat(names, " ") .. ", pages read: " .. read,
+        "132 133 134 135 136 137 138 139 140 141 142 143, pages read: 0")
+    TestRunner:assertEqual(FixedPage.names(here, 5, 7)[6], "137", "a page without one by those beside it")
+    TestRunner:assertEqual(read, 0)
+end)
+
+TestRunner:test("the reader's own lines name the same pages", function()
+    local doc = pdf(12, function(p) return p + 131 end)
+    local tools = searcher(doc)
+    local function line(name, args) return Runner._summarizeToolCall({ name = name, args = args }, tools:execute(name, args), tools) end
+    TestRunner:assertEqual(line("search_text", { queries = { "zexdb", "zjxfb", "lighthouse" } }),
+        'Looked for "zexdb" (1 place, p. 135), "zjxfb" (1 place, p. 140), "lighthouse" (not found)')
+    TestRunner:assertEqual(line("read_around", { page = 4 }), "Read pages 134–136")
+    TestRunner:assertEqual(line("read_around", { page = 9, before_pages = 0, after_pages = 0 }), "Read page 140")
+    TestRunner:assertEqual(line("read_around", { pages = { 2, 9 }, before_pages = 0, after_pages = 0 }), "Read pages 133, 140")
+    -- several pages of the screen on one of the document's: said once
+    local flowing = numbered(60, 4000, nil, 900)
+    tools = searcher(flowing)
+    local said = line("search_text", { query = "ferry" })
+    TestRunner:assertTrue(said:find("places, p. 7, 8, 9, 10)", 1, true) ~= nil, said)
+    TestRunner:assertEqual(line("search_text", { query = "p_1" }), 'Looked for "p_1" (11 places, p. 7, 8)')
+    -- without numbers that stay: those of the screen, never a chapter's
+    local novel_doc, toc = novel({ 40, 30, 30 })
+    tools = searcher(novel_doc, toc)
+    TestRunner:assertTrue(line("search_text", { query = "p2_11" }):find('^Looked for "p2_11" %(1 place, p%. %d+%)$') ~= nil)
+    TestRunner:assertEqual(line("read_around", { page = 4 }), "Read pages 3–5")
 end)
 
 package.loaded["docsettings"], _G.G_reader_settings, package.loaded["device"] = kept_docsettings, kept_settings, kept_device

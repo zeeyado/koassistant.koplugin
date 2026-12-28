@@ -28,6 +28,9 @@ PageMarks.ABOUT = "[Each page of this text begins with its number in square brac
     .. "Give the page as (p. 12) after a sentence or more that you quote word for word, and wherever the "
     .. "reader asks where something stands, and nowhere else. Leave the brackets out of quotations.]"
 
+-- What stands before a page whose number is not known, between pages that have theirs
+local NO_NUMBER = "[a page without a number] "
+
 local FIGURES = { { 100, "c" }, { 90, "xc" }, { 50, "l" }, { 40, "xl" }, { 10, "x" }, { 9, "ix" },
     { 5, "v" }, { 4, "iv" }, { 1, "i" } }
 local function inFigures(n)
@@ -93,6 +96,17 @@ local function begunWord(before)
     return begun < #before and begun or #before < LONGEST_WORD and begun or 0
 end
 
+--- What stands before a page's mark, of the text up to where the page begins: the mark goes before the word
+--- that the page's end breaks (placed).
+--- @param text string
+--- @param goes_on boolean|nil the next page goes on with this one's last word, or with the space after it:
+---   told by the text's last letter otherwise
+--- @return string
+function PageMarks.before(text, goes_on)
+    if not goes_on and not text:find("[%w\128-\255]$") then return text end
+    return text:sub(1, #text - begunWord(text:sub(-LONGEST_WORD)))
+end
+
 -- The place of a page's words in the text, at most `reach` bytes after `from`, and how long they are there.
 -- All of the page has to be there, never a few words of it alone: a refrain or a table says the same on
 -- several pages. Where a chapter begins on it the text may have one line break less (it was read chapter by
@@ -151,12 +165,14 @@ end
 --- @param pages table where each page begins in it, in the text's order: { at = its first byte, name =
 ---   its number, false for a page without one }, ...; one that is not in the text has no `at`
 --- @param places table|nil other places in the text, moved on with it: { at, sure }, ... (ChapterMarks)
+--- @param noted table|nil gets the names of the text's first and last page: `first`, `last`
 --- @return string
-function PageMarks.apply(text, pages, places)
+function PageMarks.apply(text, pages, places, noted)
     local out, from, marks = {}, 1, {}
     for _i, page in ipairs(pages) do
         if page.at then
-            local mark = page.name and "[p. " .. page.name .. "] " or "[a page without a number] "
+            local mark = page.name and "[p. " .. page.name .. "] " or NO_NUMBER
+            if noted and page.name then noted.first, noted.last = noted.first or page.name, page.name end
             out[#out + 1] = text:sub(from, page.at - 1)
             out[#out + 1] = mark
             from, marks[#marks + 1] = page.at, { at = page.at, long = #mark }
@@ -173,12 +189,36 @@ function PageMarks.apply(text, pages, places)
     return table.concat(out)
 end
 
---- Such a text from its first number on: what a limit cut off at the front may have cut in the middle of a
---- page, or of its mark.
+--- Such a text with the beginning of its first sentence, which stands on the page before.
 --- @param text string
+--- @param beginning string up to where the text goes on with it
+--- @param page string|nil the page it begins on, "p. 131"
 --- @return string
-function PageMarks.fromAPage(text)
-    return text:sub(text:find("[p. ", 1, true) or 1)
+function PageMarks.begun(text, beginning, page)
+    local own = page and "[" .. page .. "] " or ""
+    local mark = text:match("^%[p%. [^%]]*%] ") or text:sub(1, #NO_NUMBER) == NO_NUMBER and NO_NUMBER or ""
+    text = text:sub(#mark + 1)
+    if mark == own then return own .. beginning .. text end
+    local before = PageMarks.before(beginning, true)
+    return own .. before .. mark .. beginning:sub(#before + 1) .. text
+end
+
+--- The end of such a text, all that a limit leaves of it: with the mark of the page it begins on before it,
+--- which that one's beginning had, or whole where the limit cuts through a mark.
+--- @param text string
+--- @param rest string its end
+--- @return string
+function PageMarks.tail(text, rest)
+    local cut = #text - #rest
+    local at, mark = 0, nil
+    for _i, shape in ipairs({ "%[p%. ", "%[a page without a number%] " }) do
+        -- (as far on as one that begins before the cut goes)
+        local from = text:sub(1, cut + #NO_NUMBER - 1):match(".*()" .. shape)
+        while from and from > cut do from = text:sub(1, from - 1):match(".*()" .. shape) end
+        if from and from > at then at, mark = from, text:match("^%[[^%]]*%] ", from) end
+    end
+    if not mark then return rest end
+    return at + #mark > cut + 1 and text:sub(at) or mark .. rest
 end
 
 return PageMarks

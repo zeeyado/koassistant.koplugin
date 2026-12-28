@@ -7914,6 +7914,7 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
         passage = passage,
         passage_page = picked and picked.page or nil,
         pictures = picture and { picture } or nil,
+        text_places = PromptsActions.textPlaces(action),
         query_fn = queryChatGPT,
         config = config,
         ui = ui_instance,

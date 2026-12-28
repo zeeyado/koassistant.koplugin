@@ -238,6 +238,26 @@ TestRunner:test("the next question of its chat has what was found, and does not 
     TestRunner:assertTrue(has(sent[1].text, "borrowed a watch from the hatter"), sent[1].text)
 end)
 
+TestRunner:test("what is found names its page where the answer says it, and in no other (B1132)", function()
+    run({ LOOK, "It had borrowed it (p. 1)." })
+    TestRunner:assertTrue(has(sent[2].text, '"cite_as":"p. 1"') and has(sent[2].text, "how_to_cite"), sent[2].text)
+    for _i, places in ipairs({ "none", "chapters" }) do
+        run({ LOOK, "It had borrowed it." }, { action = with(EXPLAIN, { text_places = places }) })
+        TestRunner:assertTrue(has(sent[2].text, "borrowed a watch from the hatter"), sent[2].text)
+        TestRunner:assertFalse(has(sent[2].text, "cite"), places .. ": " .. sent[2].text)
+    end
+    -- in two steps the same
+    for _i, places in ipairs({ "answer", "none" }) do
+        BTR.ONE_CONVERSATION = false
+        run({ LOOK, DONE, "It had borrowed it." }, { action = with(EXPLAIN, { text_places = places }) })
+        BTR.ONE_CONVERSATION = true
+        local last = sent[#sent].text
+        TestRunner:assertTrue(has(last, "borrowed a watch from the hatter"), last)
+        TestRunner:assertEqual(has(last, "cite_as p. 1] "), places == "answer", places .. ": " .. last)
+        TestRunner:assertEqual(select(2, last:gsub("after a sentence or more that you quote word for word", "")), places == "answer" and 1 or 0)
+    end
+end)
+
 TestRunner:test("a passage that is not found on its page: no lead-in, and no word that there is no text", function()
     local out = run({ LOOK, "Hard to say." }, { passage = "These words stand nowhere." })
     TestRunner:assertEqual(out.err, nil)

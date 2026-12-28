@@ -970,6 +970,81 @@ TestRunner:test("longer than the reader's size: looked up, and nothing given who
 end)
 
 -- ------------------------------------------------------------------
+print("\n  [where in the text it stands (B1132)]")
+-- ------------------------------------------------------------------
+
+-- Six pages, their numbers printed under them: the first one is 132
+local function openPrinted(page)
+    local pages = {}
+    for p = 1, 6 do
+        pages[p] = { "The keeper of page " .. ("abcdef"):sub(p, p) .. " counted the tolls again.",
+            p == 3 and "A letter from Daisy came that day." or "Nobody asked for anything.", tostring(p + 131) }
+    end
+    ui.document = require("mock_pdf").new(pages, { file = "/books/open.pdf",
+        getPageTextBoxes = function(self, p) return self:getPageText(p) end })
+    ui.view.state.page = page or 6
+end
+local function results(request)
+    local out = {}
+    for _idx, message in ipairs(request.body.messages) do if message.role == "tool" then out[#out + 1] = message.content end end
+    return out
+end
+local RULE = "after a sentence or more that you quote word for word"
+
+TestRunner:test("what is found names the page printed there, says once what that is for, and so does the next question", function()
+    openPrinted()
+    local reads = 'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c2","type":"function",'
+        .. '"function":{"name":"read_around","arguments":"{\\"page\\":3,\\"before_pages\\":0,\\"after_pages\\":0}"}}]}}]}\n\n'
+        .. 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
+    local chat = require("koassistant.request.message_history"):new()
+    chat:addUserMessage("Who wrote it?", false)
+    local run = ask({ { { asks("letter") } }, { { reads } }, { { words("Daisy (p. 134).") .. ENDS } } }, { messages = chat:getMessages() })
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Daisy (p. 134).")
+    appendsTo(1, 2)
+    appendsTo(2, 3)
+    TestRunner:assertFalse(has(dump(wire[1].body), "cite_as"), "nothing about it where nothing was looked up")
+    local found = results(wire[3])
+    TestRunner:assertEqual(#found, 2)
+    TestRunner:assertEqual(select(2, found[1]:gsub('"cite_as":%s*"p%. 134"', "")), 2, "the hit and its page: " .. found[1])
+    TestRunner:assertTrue(has(found[1], '"how_to_cite"') and has(found[1], RULE), found[1])
+    TestRunner:assertTrue(has(found[2], "[p. 134] The keeper of page c") and not has(found[2], "how_to_cite"), found[2])
+    TestRunner:assertEqual(table.concat(run.found.book_tools.trace, " | "), 'Looked for "letter" (1 place, p. 134) | Read page 134')
+    -- the next question has it as text: the names, and once what they are for, before anything found
+    chat:addAssistantMessage(run.answer, "m", run.reasoning, nil, run.found)
+    chat:addUserMessage("Say that again.", false)
+    ask({ { { words("Daisy.") .. ENDS } } }, { messages = chat:getMessages() })
+    H.advance(20)
+    local sent = dump(wire[1].body.messages)
+    TestRunner:assertEqual(select(2, sent:gsub(RULE, "")), 1, sent)
+    TestRunner:assertTrue(sent:find(RULE, 1, true) < sent:find("cite_as p. 134] ", 1, true), "first of all: " .. sent)
+    TestRunner:assertTrue(has(sent, "p3 (p. 134):1") and has(sent, "[p. 134] The keeper of page c"), sent)
+    openText(TWO_PAGES)
+    ui.view.state.page = 2
+end)
+
+TestRunner:test("given whole it names its pages, and its first and last one are said with their own numbers", function()
+    openPrinted()
+    local ABOUT = require("koassistant.request.page_marks").ABOUT
+    local run = ask({ { { asks("letter") } }, { { words("Daisy (p. 134).") .. ENDS } } }, { features = { tool_whole_text = true } })
+    H.advance(20)
+    local got = results(wire[2])[1]
+    TestRunner:assertTrue(has(got, "Pages 132-137, the whole text."), got)
+    TestRunner:assertTrue(has(got, ABOUT) and has(got, "[p. 132] The keeper of page a") and has(got, "[p. 137] The keeper of page f"), got)
+    TestRunner:assertEqual(run.found.book_tools.trace[1], "Read the whole text")
+    -- up to the reader's place
+    openPrinted(4)
+    run = ask({ { { asks("letter") } }, { { words("Daisy.") .. ENDS } } }, { features = { tool_whole_text = true, spoiler_free_chat = true } })
+    H.advance(20)
+    got = results(wire[2])[1]
+    TestRunner:assertTrue(has(got, "Pages 132-135, up to the reader's current position;"), got)
+    TestRunner:assertFalse(has(got, "[p. 136]"), got)
+    TestRunner:assertEqual(run.found.book_tools.trace[1], "Read the whole text up to your page (p. 132–135)")
+    openText(TWO_PAGES)
+    ui.view.state.page = 2
+end)
+
+-- ------------------------------------------------------------------
 print("\n  [a part of the text that goes along by itself]")
 -- ------------------------------------------------------------------
 
