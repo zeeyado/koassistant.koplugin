@@ -138,6 +138,41 @@ TestRunner:test("a word in its lines: what stands in for it, and the note, as th
     TestRunner:assertEqual(Pictures.LINES, "[the lines in the attached picture]")
 end)
 
+-- Measured on seven models, 169 answers: each began so (docs/vision_plan.md 19.3)
+TestRunner:test("an answer about a word or a few is asked to begin with them, where nothing else asks it", function()
+    local word, few, many = pickedRecord{ unit = "word", words = 1, lines = 1 }, pickedRecord{ words = 3 }, pickedRecord{ words = 6 }
+    TestRunner:assertEqual(Pictures.passageNote(word, nil, true), Pictures.passageNote(word)
+        .. " Begin your answer with the word exactly as it is printed, in bold, on a line of its own.")
+    TestRunner:assertEqual(Pictures.passageNote(few, nil, true), Pictures.passageNote(few)
+        .. " Begin your answer with the words exactly as they are printed, in bold, on a line of their own.")
+    local Actions = require("koassistant.prompts.actions")
+    local function first(record, id) return Pictures.wordsFirst(record, id and Actions.getById(id)) and true or false end
+    for _idx, id in ipairs({ "translate", "explain", "quick_explain", "grammar", "wiki" }) do
+        TestRunner:assertTrue(first(word, id) and first(few, id), id)
+        TestRunner:assertFalse(first(many, id), id .. " on a passage")
+        TestRunner:assertFalse(first(pickedRecord{ unit = "formula" }, id), id .. " on a formula")
+    end
+    -- a dictionary's prompt has the word at its start by itself, Read as Text's answer is the words
+    for _idx, id in ipairs({ "quick_define", "dictionary", "deep", "read_as_text" }) do
+        TestRunner:assertFalse(first(word, id), id)
+    end
+    TestRunner:assertFalse(first(word, nil), "a message the reader typed")
+    TestRunner:assertTrue(Pictures.wordsFirst(word, { prompt = "Say it as a child would: {highlighted_text}" }), "the reader's own action")
+    TestRunner:assertTrue(Pictures.wordsFirst(word, { template = "x" }), "one with no prompt of its own")
+end)
+
+TestRunner:test("and without that line: what a note under those words holds", function()
+    local word = { words = 1 }
+    TestRunner:assertEqual(Pictures.withoutWords(word, "**horn**\n\ncorne"), "corne")
+    TestRunner:assertEqual(Pictures.withoutWords(word, "\n# **horn,**:  \nle cor\n\n**cor** ou corne"), "le cor\n\n**cor** ou corne")
+    TestRunner:assertEqual(Pictures.withoutWords(word, "**الشِّبَاكِ**،\nla fenêtre"), "**الشِّبَاكِ**،\nla fenêtre", "more on that line")
+    TestRunner:assertEqual(Pictures.withoutWords(word, "**الشِّبَاكِ**\nla fenêtre"), "la fenêtre")
+    for _idx, same in ipairs({ "**horn** /hɔːn/, noun\nthe hard stuff", "corne", "**horn**", "**horn**\n\n", "**hor[?]**\nI cannot read it." }) do
+        TestRunner:assertEqual(Pictures.withoutWords(word, same), same)
+    end
+    TestRunner:assertEqual(Pictures.withoutWords({ words = 30 }, "**In short**\nIt is a horn."), "**In short**\nIt is a horn.")
+end)
+
 TestRunner:test("each other pick by its name, with a box, with several, and with none", function()
     local function said(o)
         local r = pickedRecord(o)

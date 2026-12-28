@@ -91,8 +91,9 @@ These are KOReader's own highlights, saved with the others of the book. They are
 
 **The highlight's own words.** A list or a card needs the words, and on a scanned page there is only an image of them. So they are read:
 
-- **Dictionary** and **Quick Define** begin their answer with the word, and the answer of **Read as Text** is the text. Nothing more is sent.
-- After any other answer, and for **Highlight**, KOAssistant asks the model to write the words out, in one more short request. For a word or a few, a notice shows what was read, so that you see a wrong letter.
+- An answer about a word or a few (up to five) begins with them, in bold, so that you see what was read. Nothing more is sent to keep them, and the note does not repeat them.
+- The answer of **Read as Text** is the text itself.
+- After any other answer (about a longer passage, or in a chat where you typed the question), and for **Highlight**, KOAssistant asks the model to write the words out, in one more short request. For a word or a few, a notice shows what was read, so that you see a wrong letter.
 - Until then, and when it fails (without a connection, for one), the highlight is called by its place: "Word on page 14". Pick the same word again and tap **Highlight**, and it is read again. Or type it yourself: hold the entry in KOReader's list of bookmarks and tap **Edit text**.
 - A figure or a part you framed is called "Figure on page 12" or "Part of page 12".
 - On a page of an EPUB the highlight has the book's own words, and nothing is sent for them.

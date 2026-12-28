@@ -4752,7 +4752,8 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     message_data._merge_payload = merge_payload
     if message_data.picture then
         local Pictures = require("koassistant.request.pictures")
-        message_data.request_prefix = Pictures.passageNote(message_data.picture, prompt.passage_as_text)
+        message_data.request_prefix = Pictures.passageNote(message_data.picture, prompt.passage_as_text,
+            Pictures.wordsFirst(message_data.picture, prompt))
         -- (the text around it is in the picture or goes nowhere: what a window's
         -- re-run brought along, and its Ctx button reads, says the same. The prompt
         -- says nothing more of it: message_builder.lua, {context_section})

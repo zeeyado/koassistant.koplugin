@@ -6150,12 +6150,30 @@ function ChatGPTViewer:canKeepNote()
   return noteSource(self) ~= nil
 end
 
+-- The highlight action this window's first answer is from, as it is now; nil for a chat
+-- the reader typed
+function ChatGPTViewer:_answeredAction()
+  local features = self.configuration and self.configuration.features or {}
+  local service = self._plugin and self._plugin.action_service
+  return service and features._note_action and service:getAction("highlight", features._note_action) or nil
+end
+
+-- The picture of the words this window's first answer was asked to begin with; nil = it was not
+function ChatGPTViewer:_wordsOnTop()
+  local Pictures = require("koassistant.request.pictures")
+  local picked = Pictures.passage(self.configuration and self.configuration.features, self.original_highlighted_text)
+  return picked and Pictures.wordsFirst(picked.record, self:_answeredAction()) and picked.record or nil
+end
+
 --- What this window's note is saved on: the selection, or the part of a page that was
---- picked as a picture (picture_menu.lua). A picked word is known by the one a dictionary
---- answer begins with; any other words are yet to be read (`unread`).
+--- picked as a picture (picture_menu.lua). A picked word, or a few, is known by what the
+--- answer about it begins with (a dictionary's, and Pictures.wordsFirst); any other words
+--- are yet to be read (`unread`).
 function ChatGPTViewer:notePassage()
   local passage = self.selection_data
-  local word = passage and passage.unread and self:noteKind() == "dictionary" and self:aboutWord()
+  if not (passage and passage.unread) then return passage end
+  local features = self.configuration and self.configuration.features
+  local word = (features and features._dictionary_action or self:_wordsOnTop()) and self:aboutWord()
   if not word then return passage end
   local known = {}
   for k, v in pairs(passage) do known[k] = v end
@@ -6169,8 +6187,7 @@ end
 --   (another action's, one of a chat that went on, a table or a figure)
 function ChatGPTViewer:_keepAsHighlight(reader_ui, history)
   local features = self.configuration and self.configuration.features or {}
-  local service = self._plugin and self._plugin.action_service
-  local action = service and features._note_action and service:getAction("highlight", features._note_action)
+  local action = self:_answeredAction()
   local Pictures = require("koassistant.request.pictures")
   local picked = action and action.passage_as_text and Pictures.passage(features, self.original_highlighted_text)
   if not picked or not (picked.record.words or picked.record.unit == "formula") then return nil end
@@ -6312,7 +6329,9 @@ end
 -- beside it: what was asked is the action, so its Whole chat is one line that
 -- names the action and the answer under it. Last response only is the answer
 -- alone, always. A note's first line never opens with a bracket (plain_line):
--- KOReader's note window draws one as a link with no address.
+-- KOReader's note window draws one as a link with no address. The picked words
+-- such an answer begins with (_wordsOnTop) are its highlight's own text: they
+-- are left out.
 -- @return string the text
 -- @return number|nil how many bytes of it stand before the answer, where the
 --   text is one answer under its line or alone (nil = questions and answers)
@@ -6321,6 +6340,10 @@ function ChatGPTViewer:_noteText(history, selected_content)
   local Export = require("koassistant.chat.export")
   local books_info = features.is_library_context and features.books_info or nil
   local data = Export.fromHistory(history, self.original_highlighted_text, features.book_metadata, books_info)
+  local picture = self:_wordsOnTop()
+  if picture then
+    data.last_response = require("koassistant.request.pictures").withoutWords(picture, data.last_response)
+  end
   if selected_content == "qa" and Export.isSingleAnswer(data) then
     return Export.singleAnswerNote(data, history.prompt_action)
   end

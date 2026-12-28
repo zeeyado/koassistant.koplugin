@@ -290,6 +290,22 @@ function Pictures.headword(record, answer)
     return Pictures.asWord(answer:match("^[%s#]*%*%*([^*\n]+)%*%*"))
 end
 
+--- Whether the note over a run's request asks for an answer that begins with the picked
+--- words (passageNote's `first`): for a word or a few, so that the reader sees what was
+--- read and a highlight there takes them from the answer. Not where the action's prompt
+--- asks for them itself (a dictionary's), nor where they are the answer (Read as Text).
+--- @param action table|nil  nil = a message the reader typed
+function Pictures.wordsFirst(record, action)
+    return action ~= nil and not action.passage_as_text and Pictures.isFewWords(record)
+        and not (action.prompt or ""):find("**{highlighted_text}**", 1, true)
+end
+
+--- Such an answer without that line; as it is where it does not begin so, or where there
+--- is nothing under it.
+function Pictures.withoutWords(record, answer)
+    return Pictures.headword(record, answer) and answer:match("^[%s#]*%*%*[^*\n]+%*%*[ \t%p]*\n%s*(%S.*)$") or answer
+end
+
 --- What a model wrote for picked words when it was asked to write them out (Read as Text),
 --- as the words alone, for the highlight there: its Markdown is no part of them. nil where
 --- it is nothing, or for a word or a few what `asWord` refuses.
@@ -307,9 +323,16 @@ local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas
 --- (No page number, and nothing about where in the message it stands: the
 --- providers put it before the text or after it. The words for what was picked in its
 --- lines are the ones that were measured: docs/vision_plan.md 16.5 for a run that writes
---- them out, 18.3 for every other, whose answer told the other lines and spoke of the box.)
+--- them out, 18.3 for every other, whose answer told the other lines and spoke of the box,
+--- 19.3 for the last sentence.)
 --- @param reading boolean|nil  the run writes the picked words out (Read as Text)
-function Pictures.passageNote(record, reading)
+--- @param first boolean|nil  its answer begins with them (wordsFirst)
+function Pictures.passageNote(record, reading, first)
+    if first then
+        return Pictures.passageNote(record, reading) .. (record.words == 1
+            and " Begin your answer with the word exactly as it is printed, in bold, on a line of its own."
+            or " Begin your answer with the words exactly as they are printed, in bold, on a line of their own.")
+    end
     local note = "The reader picked " .. Pictures.what(record) .. " of the text they are reading. "
     if not record.lines then
         return note .. "It is attached as a picture, and that picture is the passage this request speaks of. " .. READ_IT

@@ -1567,7 +1567,7 @@ local PICKED = "Image: a word on page 14"
 local function pickedWindow(r, action, what, answers, more)
     local messages = {}
     for _i, answer in ipairs(answers) do messages[#messages + 1] = { role = "assistant", content = answer } end
-    table.insert(messages, 1, { role = "user", content = PICKED })
+    table.insert(messages, 1, { role = "user", content = PICKED, is_context = true })
     local record = { id = "1", kind = "area" }
     for k, v in pairs(what) do record[k] = v end
     local asked = {}
@@ -1578,7 +1578,7 @@ local function pickedWindow(r, action, what, answers, more)
         original_highlighted_text = PICKED,
         selection_data = onPage({ { 100, 50, 40, 12 } }, nil, { text = "Word on page 14", unread = true }),
         _message_history = { prompt_action = action, getMessages = function() return messages end, provider = "openai",
-            getModel = function() return "small" end },
+            getLastMessage = function() return messages[#messages] end, getModel = function() return "small" end },
         _plugin = { action_service = { getAction = function(_s, _context, id)
             return require("koassistant.prompts.actions").getById(id)
         end } },
@@ -1594,7 +1594,46 @@ local function pickedWindow(r, action, what, answers, more)
     return v, asked, record
 end
 
-TestRunner:test("an answer about a picked word is kept on it; the model that answered is asked for the word", function()
+-- The text of a note as the real export writes it
+local function noteText(v, content)
+    local stand_in = package.loaded["koassistant.chat.export"]
+    package.loaded["koassistant.chat.export"] = nil
+    local good, text, lead = pcall(v._noteText, v, v._message_history, content)
+    package.loaded["koassistant.chat.export"] = stand_in
+    if not good then error(text, 0) end
+    return text, lead
+end
+
+TestRunner:test("an answer about a picked word begins with it: kept on it with nothing asked, the note without it", function()
+    local r = newReader({ paging = true })
+    local v, asked = pickedWindow(r, "translate", { unit = "word", words = 1 }, { "**horn,**\n\ncorne" }, { translate_view = true })
+    local held = v.selection_data
+    v:keepAsNote()
+    eq(r.list[1].text, "horn"); eq(#asked, 0)
+    eq(held.text, "Word on page 14", "the window's own passage is not written to")
+    eq(noteText(v, "response"), "corne")
+    local text, lead = noteText(v, "qa")
+    eq(text, "translate:\n\ncorne"); eq(lead, #"translate:\n\n")
+    -- a few words, and a chat that went on: they are in its first answer
+    r = newReader({ paging = true })
+    v, asked = pickedWindow(r, "explain", { words = 3 }, { "**horn of plenty**\n\nIt means", "**No**, not here." })
+    v:keepAsNote()
+    eq(r.list[1].text, "horn of plenty"); eq(#asked, 0)
+    eq(noteText(v, "response"), "**No**, not here.")
+    -- a passage is not on top of its answer: one that begins in bold is an answer like any other
+    r = newReader({ paging = true })
+    v, asked = pickedWindow(r, "explain", { unit = "paragraph", words = 40 }, { "**In short**\nIt means" })
+    v:keepAsNote()
+    eq(r.list[1].text, "Word on page 14"); eq(#asked, 1)
+    eq(noteText(v, "response"), "**In short**\nIt means")
+    -- nor are the words of a chat the reader typed
+    r = newReader({ paging = true })
+    v, asked = pickedWindow(r, nil, { unit = "word", words = 1 }, { "**Yes**\nIt does." })
+    v:keepAsNote()
+    eq(r.list[1].text, "Word on page 14"); eq(#asked, 1)
+end)
+
+TestRunner:test("where the answer begins otherwise, the model that answered is asked for the word", function()
     local r = newReader({ paging = true })
     local v, asked, record = pickedWindow(r, "translate", { unit = "word", words = 1 }, { "corne" }, { translate_view = true })
     ok(v:canKeepNote())
