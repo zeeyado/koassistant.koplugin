@@ -742,6 +742,27 @@ TestRunner:test("removed from the list: asked first, and the list it was held in
     eq(plugin:getCurrentModel(), Defaults.ProviderDefaults.qwen.model, "the default is in use in its place")
 end)
 
+TestRunner:test("removed while it is the provider's default: the provider's own takes its place, in use or not", function()
+    for _idx, in_use in ipairs({ "qwen", "anthropic" }) do
+        local plugin = world(everything())
+        local features = plugin.data.features
+        features.provider_default_models = { qwen = "qwen-of-tomorrow", groq = "another" }
+        features.provider, features.model = in_use, in_use == "qwen" and "qwen-of-tomorrow" or "claude-opus-5-6"
+        plugin:removeCustomModels("qwen", { "qwen-of-tomorrow" })
+        eq(features.provider_default_models.qwen, nil)
+        eq(plugin:getEffectiveDefaultModel("qwen"), Defaults.ProviderDefaults.qwen.model)
+        eq(plugin:getCurrentModel(), in_use == "qwen" and Defaults.ProviderDefaults.qwen.model or "claude-opus-5-6")
+        eq(features.provider_default_models.groq, "another", "another provider's is its own")
+    end
+    -- one the plugin has in its own list too stays what it was: it can still be picked
+    local plugin = world(everything())
+    plugin.data.features.custom_models.qwen = { "qwen3.8-flash" }
+    plugin.data.features.provider_default_models = { qwen = "qwen3.8-flash" }
+    ok(models(plugin, "qwen"):find("qwen3.8-flash", 1, true) and models(plugin, "qwen"):find("(your default)", 1, true), models(plugin, "qwen"))
+    plugin:removeCustomModels("qwen", { "qwen3.8-flash" })
+    eq(plugin:getEffectiveDefaultModel("qwen"), "qwen3.8-flash")
+end)
+
 TestRunner:test("Add Model by Name: into the list, and in use as the reader's pick", function()
     local plugin = world(everything())
     local menu = menuOn(ProviderPages.buildProviderPage(plugin, "groq")):tap("Models", "Add Model by Name…")

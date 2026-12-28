@@ -455,6 +455,38 @@ TestRunner:test("Test Model: a tap on the message stops the test; what its whole
     end)
 end)
 
+TestRunner:test("Test Model: stopped anywhere within a part, it keeps what the parts before found and nothing that was only being tried", function()
+    local function flat(value)
+        if type(value) ~= "table" then return tostring(value) end
+        local out = {}
+        for name, v in pairs(value) do
+            if name ~= "at" then out[#out + 1] = tostring(name) .. "=" .. flat(v) end
+        end
+        table.sort(out)
+        return "{" .. table.concat(out, ", ") .. "}"
+    end
+    local after, compared = {}, 0
+    for n = 1, 11 do
+        withStore(function()
+            reset()
+            plugin():testModel("custom_stub", "stub-model")
+            for i = 1, n do serve(i) end
+            local part = tonumber(topText():match("\n(%d) of 6: "))
+            tapMessage(ui:top())
+            local kept = flat(ModelOverrides.tested("custom_stub", "stub-model"))
+            if after[part] then
+                compared = compared + 1
+                TestRunner:assertEqual(kept, after[part], "stopped after request " .. n .. ", within part " .. part)
+            end
+            after[part] = kept
+        end)
+    end
+    TestRunner:assertEqual(compared, 6, "how it reasons takes five requests, Text Search three")
+    for part = 4, 6 do
+        TestRunner:assertTrue(after[part] ~= after[part - 1], "a whole part adds what it found: " .. after[part])
+    end
+end)
+
 TestRunner:test("Test Model: stopped before the first answer it ends without a word", function()
     reset()
     withStore(function()
