@@ -514,6 +514,9 @@ function AskGPT:init()
       end
     end
   end
+
+  -- Late, as the update check: a page is on the screen by then
+  UIManager:scheduleIn(20, function() self:_backupByItself() end)
 end
 
 -- Split flat button list into rows of max N, equally distributed
@@ -18275,6 +18278,12 @@ function AskGPT:onSuspend()
   end
 end
 
+--- The device wakes up: many are only ever put to sleep, and have no start for
+--- weeks. Never returns true (broadcast).
+function AskGPT:onResume()
+  UIManager:scheduleIn(20, function() self:_backupByItself() end)
+end
+
 --- Wi-Fi is back: a checkpoint build the sleep parked (onSuspend) fires its
 --- step again, and a background update the reader asked for runs again.
 --- Deferred a few seconds (the connection is announced before it is reliably
@@ -18285,6 +18294,7 @@ function AskGPT:onNetworkConnected()
   -- what a sleep stopped in the background is sent again, with or without
   -- an open book
   require("koassistant.ui.background_tasks").onNetworkConnected()
+  UIManager:scheduleIn(5, function() self:_backupByItself() end)
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return end
   local XrayAuto = require("koassistant.xray.xray_auto")
@@ -22999,6 +23009,8 @@ function AskGPT:_resetFeatureSettingsInternal()
 
   self.settings:saveSetting("features", new_features)
   self.settings:flush()
+  -- (uploading backups by itself is off now, so none that waits goes any more)
+  require("koassistant.storage.cloud_backup").forgetWaiting()
   self:updateConfigFromSettings()
 end
 
@@ -23095,8 +23107,8 @@ function AskGPT:quickResetFreshStart()
   self:resetCustomActions(true)   -- custom_actions / custom_prompts
   self:resetActionEdits(true)     -- builtin_action_overrides, disabled_actions
   self:resetActionMenus(true)     -- highlight/dict/general/file-browser/input menus, the panels
-  -- the cloud folder this device syncs with is a choice like the settings
-  local sync_ended = require("koassistant.storage.cloud_sync").turnOff()
+  -- the cloud folder of this device is a choice like the settings
+  local sync_ended = require("koassistant.storage.cloud_sync").removeFolder()
   -- Fresh start: clear the completion flag and offer the welcome chain below
   -- (B519: with a key kept, the next start shows no face by itself)
   self.settings:delSetting("setup_wizard_completed")
@@ -23130,7 +23142,7 @@ function AskGPT:quickResetFreshStart()
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
       text = _("Fresh start complete. Your API keys, languages and chats are kept.") .. "\n\n"
-        .. (sync_ended and _("Sync between devices is off until you pick its cloud folder again.") .. "\n\n" or "")
+        .. (sync_ended and _("Sync between devices is turned off until you choose a cloud folder again.") .. "\n\n" or "")
         .. _("Run the Setup Wizard now? It asks every question again."),
       ok_text = _("Run the wizard"),
       cancel_text = _("Later"),
@@ -23832,6 +23844,12 @@ end
 
 function AskGPT:showBackupListDialog()
   require("koassistant.ui.backup_windows").list(self)
+end
+
+--- The automatic backup when it is due, and the backups that wait to be uploaded
+--- (koassistant/storage/cloud_backup.lua).
+function AskGPT:_backupByItself()
+  require("koassistant.storage.cloud_backup").look(self)
 end
 
 --- Replace this instance's settings data with the file's (after a restore

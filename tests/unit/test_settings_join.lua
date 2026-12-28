@@ -68,6 +68,7 @@ TestRunner:test("what a key is: one nobody named is a setting, a mark of the plu
         notebook_save_location = "device", markdown_font_size = "device", library_scan_folders = "device",
         _privacy_decided = "answer", _wizard_version = "answer", _panels_migrated = "stays",
         _some_mark_of_a_run = "stays", _dismissed_session_chips = "settings", cloud_sync_auto = "stays",
+        backup_to_cloud = "stays", auto_backup = "settings",
         custom_domain_next_id = "stays",
     }) do
         eq(Registry.kindOf(key, false), kind, key)

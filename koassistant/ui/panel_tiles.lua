@@ -800,7 +800,7 @@ local PAGES = {
     {
         id = "sync_now", name = _("Sync Now"), emoji = "\u{2601}\u{FE0F}",
         title = _("Sync Between Devices"),
-        about = _("Brings your chats and saved results together with your other devices, through a folder in your cloud."),
+        about = _("Syncs your chats and saved results with your other devices, through a cloud folder."),
         rows = { setting("cloud_sync_auto") },
         settings = "device_sync",
         tap = opens(function(plugin) plugin:syncNow() end),

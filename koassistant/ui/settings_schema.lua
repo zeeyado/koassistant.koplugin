@@ -3237,6 +3237,47 @@ local SettingsSchema = {
                     callback = "showBackupListDialog",
                     keep_menu_open = true,
                 },
+                -- (koassistant/storage/cloud_backup.lua)
+                {
+                    id = "auto_backup",
+                    type = "dropdown",
+                    text = _("Automatic Backup"),
+                    path = "features.auto_backup",
+                    default = "off",
+                    options = {
+                        { value = "off", label = _("Off") },
+                        { value = "daily", label = _("Daily") },
+                        { value = "weekly", label = _("Weekly") },
+                        { value = "monthly", label = _("Monthly") },
+                    },
+                    help_text = _("Creates a backup automatically once a day, a week or a month, in the background, shortly after KOReader is started, a book is opened or the device wakes up. It contains everything except API keys.\n\nThe last three automatic backups are kept, and an older one if it contains more (for example because a memory card was missing later). Backups you create yourself are never deleted automatically."),
+                    on_change = function(new_value, plugin)
+                        if new_value == "off" then return end
+                        require("ui/uimanager"):nextTick(function()
+                            require("koassistant.storage.cloud_backup").look(plugin)
+                        end)
+                    end,
+                },
+                {
+                    id = "backup_to_cloud",
+                    type = "toggle",
+                    text = _("Upload Backups to the Cloud Folder"),
+                    text_func = function(plugin)
+                        local f = plugin.settings:readSetting("features") or {}
+                        if f.backup_to_cloud == true and not require("koassistant.storage.cloud_sync").anyFolder() then
+                            return _("Upload Backups to the Cloud Folder (no folder)")
+                        end
+                        return _("Upload Backups to the Cloud Folder")
+                    end,
+                    path = "features.backup_to_cloud",
+                    default = false,
+                    help_text = _("Also uploads new backups to your cloud folder, where your other devices can restore them: Restore from Backup, Backups in the cloud folder. When you create a backup yourself, you can turn this on or off for that backup.\n\nBackups are not encrypted: anyone with access to the folder can read them. The folder is the one under Sync Between Devices. It can be used for backups only, without sync."),
+                    on_change = function(new_value, plugin)
+                        if not new_value then return require("koassistant.storage.cloud_backup").forgetWaiting() end
+                        local CloudSync = require("koassistant.storage.cloud_sync")
+                        if not CloudSync.anyFolder() then CloudSync.pick(plugin, nil, true) end
+                    end,
+                },
                 -- Sync through a cloud folder (koassistant/storage/cloud_sync.lua)
                 {
                     items = {
@@ -3244,7 +3285,7 @@ local SettingsSchema = {
                             id = "cloud_folder",
                             type = "action",
                             text_func = function() return require("koassistant.storage.cloud_sync").label() end,
-                            help_text = _("The folder in your cloud that your devices share: pick the same one on each of them. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP).\n\nChats, X-Rays, saved results and pinned answers are synced. Settings, API keys, actions, groups and notebooks are not: a backup brings them to another device. Highlights and pictures stay on each device."),
+                            help_text = _("The folder on your cloud server that your devices share: choose the same one on each device. It uses KOReader's Cloud storage (WebDAV, Dropbox or FTP). It can also be used for backups only.\n\nChats, X-Rays, saved results and pinned answers are synced. Settings, API keys, actions, groups and notebooks are not: use a backup to transfer them to another device. Highlights and pictures stay on each device."),
                             callback = "showCloudFolder",
                             keep_menu_open = true,
                         },
@@ -3252,7 +3293,7 @@ local SettingsSchema = {
                             id = "sync_now",
                             type = "action",
                             text = _("Sync Now"),
-                            help_text = _("Brings the chats and saved results of all your books together with what your other devices put into the cloud folder. A chat that went on in two places is kept as two chats."),
+                            help_text = _("Syncs the chats and saved results of all your books with your other devices, through the cloud folder. A chat that was continued on two devices is kept as two chats."),
                             callback = "syncNow",
                             keep_menu_open = true,
                         },
@@ -3262,7 +3303,7 @@ local SettingsSchema = {
                             text = _("Sync When a Book Opens or Closes"),
                             path = "features.cloud_sync_auto",
                             default = false,
-                            help_text = _("Syncs a book's chats and saved results when you open it and when you close it. Only while there is a connection, and only once a cloud folder is picked.\n\nKOReader stands still for a moment while it talks to the cloud."),
+                            help_text = _("Syncs a book's chats and saved results when you open it and when you close it, if there is a network connection. Requires a cloud folder.\n\nKOReader does not respond while a file is being transferred."),
                         },
                     },
                 },

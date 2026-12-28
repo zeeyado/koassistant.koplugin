@@ -261,7 +261,7 @@ SettingsOrder.SETTINGS = {
     }),
     "setup_wizard",
     page("backup_and_reset", { text = _("Backup, Sync & Reset"), emoji = "💾" }, {
-        "create_backup", "restore_backup", "manage_backups",
+        "create_backup", "restore_backup", "manage_backups", "auto_backup", "backup_to_cloud",
         page("device_sync", { text = _("Sync Between Devices") }, { "cloud_folder", "sync_now", "cloud_sync_auto" }),
         page("data_indexes", { text = _("Data Indexes") }, {
             "validate_indexes", "rebuild_indexes", "index_scan_folders", "index_rebuild_on_start",

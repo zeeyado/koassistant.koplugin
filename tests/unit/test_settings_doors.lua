@@ -87,8 +87,27 @@ TestRunner:test("a row that asks for a line under it gets one; backups first, th
     TestRunner:assertFalse(SettingsManager:createMenuItem(plain, { type = "action", text = "x" }, Schema).separator == true)
     local ids = {}
     for _idx, item in ipairs(Schema:getItemById("backup_and_reset").items) do ids[#ids + 1] = item.id end
-    TestRunner:assertEqual(table.concat(ids, " "), "create_backup restore_backup manage_backups device_sync data_indexes reset_settings")
+    TestRunner:assertEqual(table.concat(ids, " "),
+        "create_backup restore_backup manage_backups auto_backup backup_to_cloud device_sync data_indexes reset_settings")
     TestRunner:assertTrue(Schema:getItemById("manage_backups").help_text:find("the folder koassistant_backups", 1, true) ~= nil)
+end)
+
+TestRunner:test("Upload Backups to the Cloud Folder: on asks for a folder where there is none, off forgets what waits", function()
+    local told, folder = {}, nil
+    local STAND_INS = {
+        ["koassistant.storage.cloud_sync"] = { anyFolder = function() return folder end,
+            pick = function(_plugin, _done, backups_only) told[#told + 1] = "pick " .. tostring(backups_only) end },
+        ["koassistant.storage.cloud_backup"] = { forgetWaiting = function() told[#told + 1] = "forget" end },
+    }
+    local was = {}
+    for name, module in pairs(STAND_INS) do was[name], package.loaded[name] = package.loaded[name] or false, module end
+    local turned = Schema:getItemById("backup_to_cloud").on_change
+    turned(true, {})
+    folder = {}
+    turned(true, {})
+    turned(false, {})
+    for name, module in pairs(was) do package.loaded[name] = module or nil end
+    TestRunner:assertEqual(table.concat(told, ", "), "pick true, forget")
 end)
 
 -- ------------------------------------------------------------------ the handlers

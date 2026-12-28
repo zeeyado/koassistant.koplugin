@@ -1,9 +1,17 @@
--- Wiki shots for the Backups and Updates page (docs/assets/wiki_shotlist.txt)
+-- Wiki shots for the Backups and Updates page (docs/assets/wiki_shotlist.txt).
+-- KOReader's own Cloud storage is on, on a stand-in server (cloud_lib.lua)
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
+local C = dofile(S.PLUGIN .. "/tests/scenarios/cloud_lib.lua")(S, S.RUN .. "/cloud")
 
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
+C.account()
+do
+    local server = S.ui.cloudstorage.servers[1]
+    require("koassistant.storage.cloud_sync").setFolder({ name = "My Cloud", type = "webdav",
+        address = server.address, username = server.username, url = "/KOAssistant" }, true)
+end
 
 -- Some of everything in the run's home, for the numbers in a backup's window
 do
@@ -31,7 +39,7 @@ end
 local meta = require("koassistant.core.paths").meta()
 meta.version = meta.version:gsub("%-.*$", "")
 
--- Two backups and a restore point in the run's home, made at three moments
+-- Three backups and a restore point in the run's home, made at four moments
 -- (the clock stands at each for its call: names and records agree)
 local Registry = require("koassistant.storage.storage_registry")
 local BackupManager = require("koassistant.storage.backup_manager"):new()
@@ -49,13 +57,30 @@ local function at(stamp, fn)
     assert(ok, r)
     return r
 end
-local r1 = at("20261211_211502", function() return BackupManager:createBackup({ kinds = kinds }) end)
-local r2 = at("20261218_090233", function() return BackupManager:createBackup({ kinds = kinds }) end)
--- (a restore makes its own: this one of the older backup, with nothing to change)
-local r3 = at("20261219_183010", function()
+local r1 = at("20261211_211502", function() return BackupManager:createBackup({ kinds = kinds, auto = true }) end)
+local r2 = at("20261218_213247", function() return BackupManager:createBackup({ kinds = kinds, auto = true }) end)
+local r3 = at("20261219_090233", function() return BackupManager:createBackup({ kinds = kinds }) end)
+-- (a restore makes its own: this one of the oldest backup, with nothing to change)
+local r4 = at("20261219_183010", function()
     return BackupManager:restoreBackup(r1.backup_path, { kinds = kinds, merge = true })
 end)
-S.check(r1.success and r2.success and r3.success and r3.restore_point, "two backups and a restore point made")
+S.check(r1.success and r2.success and r3.success and r4.success and r4.restore_point, "three backups and a restore point made")
+-- They are in the cloud folder too, beside those of another device
+do
+    local function bytes(path)
+        local f = assert(io.open(path, "rb"))
+        local text = f:read("*a")
+        f:close()
+        return text
+    end
+    require("libs/libkoreader-lfs").mkdir(S.RUN .. "/cloud/" .. C.folder .. "/koassistant_backups")
+    for _idx, made in ipairs({ r1, r2, r3 }) do
+        C.write("koassistant_backups/" .. made.backup_name, bytes(made.backup_path))
+    end
+    for _idx, stamp in ipairs({ "20261210_201933", "20261217_195802" }) do
+        C.write("koassistant_backups/koassistant_backup_" .. stamp .. "_auto_KindlePaperWhite5-3f9a1c.koa", bytes(r1.backup_path))
+    end
+end
 -- (one older than a week is deleted when the list opens)
 BackupManager.RESTORE_POINT_RETENTION_DAYS = 100000
 require("koassistant.storage.backup_manager").RESTORE_POINT_RETENTION_DAYS = 100000
@@ -64,6 +89,9 @@ require("koassistant.storage.backup_manager").RESTORE_POINT_RETENTION_DAYS = 100
 S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "View Backups" })
 S.note("backups:", table.concat(S.texts(), " | "))
 S.wiki("backup-list.png")
+S.tap({ "^Backups in the cloud folder" })
+S.note("in the cloud:", table.concat(S.texts(), " | "))
+S.wiki("backup-cloud.png")
 S.closeAll()
 
 -- Settings → Backup, Sync & Reset → Reset Settings... open
@@ -77,9 +105,9 @@ S.note("create:", table.concat(S.texts(), " | "))
 S.wiki("backup-create.png")
 S.closeAll()
 
--- Restore from Backup: the window of the newer backup
+-- Restore from Backup: the window of the one that was created by hand
 S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Restore from Backup" })
-S.tap({ "^2026%-12%-18" })
+S.tap({ "^2026%-12%-19 09" })
 S.note("restore:", table.concat(S.texts(), " | "))
 S.wiki("backup-window.png")
 S.closeAll()

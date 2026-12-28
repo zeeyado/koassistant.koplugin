@@ -248,9 +248,9 @@ local ANSWER_KEYS = setOf{
     "_hold_hints", "_xray_auto_legacy_optin", "_wizard_version", "setup_wizard_completed",
 }
 
--- Never taken from a backup, beside the plugin's own marks: whether this device
--- syncs by itself is asked for on this device
-local STAYS = setOf(Registry.SETTINGS_SUBKEYS.internal, { "cloud_sync_auto" })
+-- Never taken from a backup, beside the plugin's own marks: what this device sends
+-- to a cloud by itself is asked for on this device
+local STAYS = setOf(Registry.SETTINGS_SUBKEYS.internal, { "cloud_sync_auto", "backup_to_cloud" })
 
 --- The setting that says which of a provider's sites a key is for: a key works
 --- at its own alone, so it goes where the key goes.
@@ -393,7 +393,7 @@ Registry.entries = {
         location = "settings_dir", ref = "koassistant_sync.lua",
         category = "internal", backup = false,
         reset_in = { "wipe_all" }, uninstall = true,
-        notes = "This device's own (B506; koassistant/storage/book_sync.lua, device()): the cloud folder it syncs with (its account by a fingerprint, never a password), the codes of its books by path, and what was last synced of the general and library chats. Never in a backup: another device picks its own folder, and what was synced is remembered of this one alone.",
+        notes = "This device's own (B506; koassistant/storage/book_sync.lua, device()): the cloud folder of its syncs and backups (its account by a fingerprint, never a password), the backups that wait to be uploaded, the codes of its books by path, and what was last synced of the general and library chats. Never in a backup: another device picks its own folder, and what was synced is remembered of this one alone.",
     },
     {
         id = "legacy_multi_book_chats", label = "Legacy multi-book chats",

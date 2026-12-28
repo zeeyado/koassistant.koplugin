@@ -299,8 +299,9 @@ TestRunner:test("a finished task hands its result back; the message is closed an
         widget.dismiss_callback = function() dismissed = dismissed + 1 end  -- KOReader's helper sets its own
         return true, task()
     end, function()
-        local completed, rows = Waiting.runInSubprocess("Searching the book… (tap to cancel)", function() return { "a", "b" } end)
+        local completed, rows, how = Waiting.runInSubprocess("Searching the book… (tap to cancel)", function() return { "a", "b" } end)
         TestRunner:assertTrue(completed, "completed")
+        TestRunner:assertEqual(how, "done")
         TestRunner:assertEqual(#rows, 2, "the task's result")
         TestRunner:assertEqual(#shown, 1, "one window: the message")
         TestRunner:assertTrue(shown[1].text_box.text:find("^Searching the book… %(tap to cancel%)\nElapsed: ") ~= nil,
@@ -317,16 +318,18 @@ TestRunner:test("the reader's tap: KOReader's helper returns from inside the mes
         widget:onCloseWidget()  -- the tap's close is under way when the helper returns
         return false
     end, function()
-        local completed, rows = Waiting.runInSubprocess("Searching… (tap to cancel)", function() return {} end)
+        local completed, rows, how = Waiting.runInSubprocess("Searching… (tap to cancel)", function() return {} end)
         TestRunner:assertTrue(completed == false and rows == nil, "not completed")
+        TestRunner:assertEqual(how, "stopped")
         TestRunner:assertEqual(#shown, 1, "no second window")
     end)
 end)
 
 TestRunner:test("no child process: the message is closed (KOReader leaves it up) and the reader is told", function()
     withTrapper(function() return false end, function()
-        local completed = Waiting.runInSubprocess("Finding the X-Ray names in the book… (tap to cancel)", function() return {} end)
+        local completed, _rows, how = Waiting.runInSubprocess("Finding the X-Ray names in the book… (tap to cancel)", function() return {} end)
         TestRunner:assertTrue(completed == false, "not completed")
+        TestRunner:assertEqual(how, "none", "nobody stopped it")
         TestRunner:assertTrue(closed[1] == shown[1], "the message does not stay on screen")
         TestRunner:assertEqual(#shown, 2, "a second window")
         TestRunner:assertEqual(shown[2].text, "This could not be started just now. Try again in a moment.")

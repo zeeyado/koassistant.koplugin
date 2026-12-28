@@ -33,6 +33,10 @@ something for that there was nothing, where there was nothing: restored with Rep
 as it was. (An ordinary backup says so of the stores that are no book's alone: the groups,
 the chats without a book and the like.)
 
+A backup's name says when it was made, whether by itself (_auto), whether something had to
+be left out (_incomplete) and on which device (`told`): it is all that is known of one that
+lies in the cloud folder (cloud_backup.lua).
+
 Backup and restore run under one lock. What they make on the way is named .temp_… and is
 gone when the lock is, also after a run the reader stopped. A restore that KOReader was
 closed in the middle of is undone at the next start (`finishRestore`), and nothing else is
@@ -66,6 +70,7 @@ local BackupManager = {
     SETTINGS_DIR = DataStorage:getSettingsDir(),
     CHAT_DIR = DataStorage:getDataDir() .. "/koassistant_chats",
     RESTORE_POINT_RETENTION_DAYS = 7,
+    KEEP_AUTO = 3,  -- of a device's automatic backups the last ones
     LOCK_FILE = DataStorage:getDataDir() .. "/koassistant_backups/.backup_lock",
     LOCK_TIMEOUT = 300,  -- 5 minutes without a sign of life (_touchLock)
 }
@@ -130,7 +135,7 @@ end
 -- character that means something there
 function BackupManager:_sanitizePath(path)
     if type(path) ~= "string" or path:match('["`$\\;]') then
-        logger.err("BackupManager: a path that cannot go into a command:", path)
+        logger.err("BackupManager: a path has a character that means something in a command")
         return nil
     end
     return path
@@ -179,7 +184,7 @@ end
 --- @return boolean ok, string|nil the sentence for the reader
 function BackupManager:_copyFile(src, dest)
     if Registry.copyFile(src, dest, true) then return true end
-    logger.warn("BackupManager: not copied:", src, "to", dest)
+    logger.warn("BackupManager: a file could not be copied")  -- (its path can name a book)
     return false, T(_("%1 could not be copied. The storage may be full."), src:match("[^/]+$"))
 end
 
@@ -212,7 +217,7 @@ end
 
 function BackupManager:_acquireLock()
     if exists(self.LOCK_FILE) and secondsSince(self.LOCK_FILE) < self.LOCK_TIMEOUT then
-        return false, _("Another backup or restore is in progress.")
+        return false, _("Another backup or restore is in progress."), true
     end
     local file = io.open(self.LOCK_FILE, "w")
     if not file then return false, _("The backup folder is not writable.") end
@@ -230,13 +235,15 @@ function BackupManager:_temp(suffix)
     return string.format("%s/.temp_%d_%d%s", self.BACKUP_DIR, os.time(), math.random(100000, 999999), suffix or "")
 end
 
--- @param older_than number|nil seconds
+-- @param older_than number|nil seconds; nil = all but what goes on beside a run: a download,
+--   and a backup that is looked into
 function BackupManager:_removeTemps(older_than)
     -- (the files as they were before a restore that is not undone yet lie in one)
     if SetAside.isLeft(self.BACKUP_DIR) then return end
     for _idx, entry in ipairs(entriesOf(self.BACKUP_DIR)) do
         local path = self.BACKUP_DIR .. "/" .. entry
-        if entry:match("^%.temp_") and secondsSince(path) >= (older_than or 0) then
+        local beside = entry:match("%.download$") or entry:match("%.read$")
+        if entry:match("^%.temp_") and (older_than or not beside) and secondsSince(path) >= (older_than or 0) then
             self:_shell('rm -rf "%s"', path)
         end
     end
@@ -257,8 +264,8 @@ function BackupManager:_underLock(work)
     if SetAside.isLeft(self.BACKUP_DIR) then
         return { success = false, error = _("A previous restore was interrupted. Restart KOReader to undo it first.") }
     end
-    local locked, why = self:_acquireLock()
-    if not locked then return { success = false, error = why } end
+    local locked, why, busy = self:_acquireLock()
+    if not locked then return { success = false, error = why, busy = busy } end
     local result = attempt(work)
     self:_removeTemps()
     self:_releaseLock()
@@ -266,15 +273,108 @@ function BackupManager:_underLock(work)
 end
 
 -- The part of a run that changes nothing of the reader's and can take long: where the
--- caller can wait (`opts.wait`, a child process behind a message), it is done there
+-- caller can wait (`opts.wait`, a child process), it is done there. The codes it looked up
+-- come back with its result: it writes no file that the app holds in memory
 local function waited(opts, task)
-    local function whole() return attempt(task) end
-    if not opts.wait then return whole() end
-    BookSync.saveDevice()
-    local result = opts.wait(whole)
-    -- (the child process may have looked the books' codes up)
-    BookSync.forgetDevice()
-    return result or { success = false, cancelled = true }
+    if not opts.wait then return attempt(task) end
+    BookSync.thisDevice()
+    local result = opts.wait(function()
+        BookSync.asChild()
+        local done = attempt(task)
+        done.codes = BookSync.learned()
+        return done
+    end)
+    if not result then return { success = false, cancelled = true } end
+    BookSync.learn(result.codes or {})
+    result.codes = nil
+    return result
+end
+
+-- ── What a backup is called ──────────────────────────────────────────────────
+
+-- Six characters that are this device's own. (Not the end of its id: where nobody seeded
+-- math.random its first number is the same on every device)
+local function markOf(device) return SyncJoin.fingerprint(device.id):sub(1, 6) end
+
+--- This device in a name: its model and its mark.
+function BackupManager.deviceTag()
+    local device = BookSync.thisDevice()
+    local model = (device.name or ""):gsub("[^%w]+", "-"):sub(1, 20):gsub("^%-", ""):gsub("%-$", "")
+    return (model ~= "" and model or "device") .. "-" .. markOf(device)
+end
+
+-- (a copy of the file has the copy's time: the name says when the backup was made)
+local function madeAt(name)
+    local year, month, day, hour, min, sec = name:match("_(%d%d%d%d)(%d%d)(%d%d)_(%d%d)(%d%d)(%d%d)")
+    return year and os.time({ year = tonumber(year), month = tonumber(month), day = tonumber(day),
+        hour = tonumber(hour), min = tonumber(min), sec = tonumber(sec) })
+end
+
+--- What the name of a backup says.
+--- @return table { name, time, nth = of those made in one second, is_restore_point, auto,
+---   incomplete = something could not be taken in, device = the model it was made on (nil in
+---   one from before v0.27), ours = it was this device }
+function BackupManager:told(name)
+    local rest = name:match("_%d%d%d%d%d%d%d%d_%d%d%d%d%d%d(.*)%.koa$") or ""
+    local tag = rest:match("_([^_]+%-%x%x%x%x%x%x)$")
+    return {
+        name = name, time = madeAt(name), nth = tonumber(rest:match("^_(%d+)_") or rest:match("^_(%d+)$")) or 1,
+        is_restore_point = name:sub(1, #POINT_PREFIX) == POINT_PREFIX,
+        -- (not one the reader gave a name of their own: it is theirs to delete)
+        auto = name:sub(1, #PREFIX) == PREFIX and rest:find("_auto_", 1, true) ~= nil,
+        incomplete = rest:find("_incomplete_", 1, true) ~= nil,
+        device = tag and (tag:sub(1, -8):gsub("%-", " ")),
+        -- (the model counts too: a KOReader folder that was copied to another device has this one's mark)
+        ours = tag == self.deviceTag(),
+    }
+end
+
+--- A finished archive becomes one of the backups, never over another one: a restore point
+--- can be made in the second its backup was, and one that is downloaded can be here already.
+--- @param file string where it is now, in this folder
+--- @param name string what it is to be called
+--- @return string|nil its name, with a number after the time where another one has it
+function BackupManager:takeIn(file, name)
+    local free, nth = name, 1
+    while lfs.attributes(self.BACKUP_DIR .. "/" .. free, "mode") do
+        nth = nth + 1
+        local numbered, had_time = name:gsub("_%d%d%d%d%d%d%d%d_%d%d%d%d%d%d", "%0_" .. nth, 1)
+        free = had_time > 0 and numbered or name:gsub("%.koa$", "_" .. nth .. "%0")
+    end
+    return os.rename(file, self.BACKUP_DIR .. "/" .. free) and free or nil
+end
+
+--- For a list of backups: the newest first.
+function BackupManager.newer(a, b)
+    if a.time ~= b.time then return a.time > b.time end
+    if a.nth ~= b.nth then return a.nth > b.nth end
+    return a.name > b.name
+end
+
+--- This device's automatic backups that newer ones have made superfluous: all but the last
+--- ones. But while a card with books is out, or broken, new ones have nothing of its books,
+--- and must not push out the one that has: the last one with everything in it stays, and the
+--- largest of the others where it is clearly larger than all of these.
+--- @param list table of backups with their sizes, the newest first
+--- @param made table by name: just made, so they stay whatever their date says (a device's
+---   clock can be wrong)
+function BackupManager:tooMany(list, made)
+    local out, n, most, is_whole, largest = {}, 0, 0, false, nil
+    for _idx, backup in ipairs(list) do
+        if backup.auto and backup.ours then
+            n = n + 1
+            if n <= self.KEEP_AUTO or made[backup.name] or not (is_whole or backup.incomplete) then
+                most, is_whole = math.max(most, backup.size * 1.1), is_whole or not backup.incomplete
+            else
+                out[#out + 1] = backup
+            end
+        end
+    end
+    for i, backup in ipairs(out) do
+        if backup.size > most then largest, most = i, backup.size end
+    end
+    if largest then table.remove(out, largest) end
+    return out
 end
 
 -- ── Making one ───────────────────────────────────────────────────────────────
@@ -343,6 +443,14 @@ end
 
 function Pack:leaveOut(path)
     self.left_out[path:match("[^/]+$")] = true
+end
+
+-- @return table the names of what had to be left out, sorted
+function Pack:leftOut()
+    local names = {}
+    for name in pairs(self.left_out) do names[#names + 1] = name end
+    table.sort(names)
+    return names
 end
 
 -- The books something is saved for, by KOReader's own lists, whose file is not there. (A
@@ -576,6 +684,7 @@ local function manifest(pack)
         counts = pack.counts,
         absent = pack.absent,
         unread = pack.unread,
+        left_out = pack:leftOut(),
         settings_schema_version = "2",
         notes = pack.notes,
     })
@@ -583,7 +692,7 @@ end
 
 local STEPS = { settings, files, stores, singleBooks, chats, results, notebooks, names, manifest }
 
---- @param opts table kinds, notes; places = a restore point's (Restore.places)
+--- @param opts table kinds, notes, auto; places = a restore point's (Restore.places)
 --- @return table see createBackup
 function BackupManager:_pack(prefix, opts)
     local kinds = {}
@@ -609,20 +718,11 @@ function BackupManager:_pack(prefix, opts)
     local archive = self:_temp(".koa")
     local ok, why = self:_createArchive(pack.dir, archive)
     if not ok then stop(why) end
-    -- Never over another archive: the name has the time to the second, and a restore point
-    -- can be made in the second its backup was
-    local time, nth = os.date("%Y%m%d_%H%M%S"), 1
-    local name = prefix .. time .. ".koa"
-    while lfs.attributes(self.BACKUP_DIR .. "/" .. name, "mode") do
-        nth = nth + 1
-        name = prefix .. time .. "_" .. nth .. ".koa"
-    end
+    local left_out = pack:leftOut()
+    local name = self:takeIn(archive, prefix .. os.date("%Y%m%d_%H%M%S") .. (opts.auto and "_auto" or "")
+        .. (#left_out > 0 and "_incomplete" or "") .. "_" .. self.deviceTag() .. ".koa")
+    if not name then stop(_("The backup could not be written. The storage may be full.")) end
     local path = self.BACKUP_DIR .. "/" .. name
-    if not os.rename(archive, path) then stop(_("The backup could not be written. The storage may be full.")) end
-
-    local left_out = {}
-    for book in pairs(pack.left_out) do left_out[#left_out + 1] = book end
-    table.sort(left_out)
     logger.info("BackupManager: made", path:match("[^/]+$"), lfs.attributes(path, "size"),
         "bytes, books left out:", #left_out)
     return { success = true, backup_path = path, backup_name = name, size = lfs.attributes(path, "size"),
@@ -633,6 +733,7 @@ end
 --- @param opts table
 ---   kinds  { [kind] = true } (Registry.KINDS)
 ---   notes  a line that is kept in it
+---   auto   true = nobody asked for it (cloud_backup.lua): its name says so
 ---   wait   function(task) -> the task's result, nil = the reader stopped it: runs it in a
 ---          child process (Waiting.runInSubprocess)
 --- @return table { success = true, backup_path, backup_name, size, counts, left_out = the
@@ -661,7 +762,7 @@ end
 --- What a backup is.
 --- @return table { valid = true, manifest } or { valid = false, errors }
 function BackupManager:validateBackup(backup_path)
-    local dir = self:_temp()
+    local dir = self:_temp(".read")
     local ok, why = self:_extractArchive(backup_path, dir, "manifest.json")
     local held = ok and manifestIn(dir)
     self:_shell('rm -rf "%s"', dir)
@@ -818,28 +919,19 @@ end
 
 -- ── The backups there are ────────────────────────────────────────────────────
 
--- When a backup was made: its name says it (a copy of the file has the copy's time)
-local function madeAt(name)
-    local year, month, day, hour, min, sec = name:match("_(%d%d%d%d)(%d%d)(%d%d)_(%d%d)(%d%d)(%d%d)")
-    return year and os.time({ year = tonumber(year), month = tonumber(month), day = tonumber(day),
-        hour = tonumber(hour), min = tonumber(min), sec = tonumber(sec) })
-end
-
---- @return table the newest first: { path, name, size, time, is_restore_point }
+--- @return table the newest first: `told` of each, with path, size, and the file's time where
+---   the name says none
 function BackupManager:listBackups()
     local out = {}
     for _idx, entry in ipairs(entriesOf(self.BACKUP_DIR)) do
         local attr = entry:match("^[^.].*%.koa$") and lfs.attributes(self.BACKUP_DIR .. "/" .. entry)
         if attr and attr.mode == "file" then
-            out[#out + 1] = { path = self.BACKUP_DIR .. "/" .. entry, name = entry, size = attr.size,
-                time = madeAt(entry) or attr.modification,
-                is_restore_point = entry:sub(1, #POINT_PREFIX) == POINT_PREFIX }
+            local backup = self:told(entry)
+            backup.path, backup.size, backup.time = self.BACKUP_DIR .. "/" .. entry, attr.size, backup.time or attr.modification
+            out[#out + 1] = backup
         end
     end
-    table.sort(out, function(a, b)
-        if a.time ~= b.time then return a.time > b.time end
-        return a.name > b.name
-    end)
+    table.sort(out, self.newer)
     return out
 end
 

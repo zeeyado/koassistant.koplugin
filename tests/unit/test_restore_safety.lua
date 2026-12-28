@@ -824,7 +824,13 @@ TestRunner:test("a book whose file is away now, with things saved for it, is nam
     os.rename(D.BOOKS, TMP .. "/taken out")
     local made = good(manager:createBackup({ kinds = ALL }))
     TestRunner:assertEqual(table.concat(made.left_out, " "), "Ferry.epub Orchard.epub")
-    TestRunner:assertEqual(#good(manager:createBackup({ kinds = { settings = true, api_keys = true } })).left_out, 0,
+    -- its name says so too (all that is known of one in a cloud), and it names them later as well
+    TestRunner:assertTrue(manager:told(made.backup_name).incomplete, made.backup_name)
+    TestRunner:assertEqual(table.concat(manager:validateBackup(made.backup_path).manifest.left_out, " "), "Ferry.epub Orchard.epub")
+    local auto = good(manager:createBackup({ kinds = ALL, auto = true }))
+    TestRunner:assertTrue(manager:told(auto.backup_name).incomplete and manager:told(auto.backup_name).auto, auto.backup_name)
+    local without = good(manager:createBackup({ kinds = { settings = true, api_keys = true } }))
+    TestRunner:assertEqual(#without.left_out .. tostring(manager:told(without.backup_name).incomplete), "0false",
         "a backup that has nothing of books does not speak of them")
     -- the card is in again, and the one book was deleted, what was beside it too
     os.rename(TMP .. "/taken out", D.BOOKS)

@@ -80,7 +80,8 @@ end
 
 -- { id = this device's (thisDevice),
 --   folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
---   codes = { [path] = { code, size, time } }, places = { [store] = memory } }
+--   codes = { [path] = { code, size, time } }, places = { [store] = memory },
+--   left_out, by_hand = what cloud_backup.lua remembers in whatever folder }
 local device
 local function deviceFile()
     return require("datastorage"):getSettingsDir() .. "/" .. BookSync.MEMORY_FILE
@@ -95,11 +96,14 @@ function BookSync.device()
 end
 local deviceState = BookSync.device
 
+-- { [path] = a code looked up in a child process }, nil outside of one
+local learned
+
 --- Write what was learned of this device's books and of the two stores.
 --- @param only table|nil { [path] = true }: the codes worth keeping (after a look
 ---   at every book; a book that is gone leaves the file)
 function BookSync.saveDevice(only)
-    if not device then return end
+    if not device or learned then return end
     for path in pairs(device.codes) do
         if only and not only[path] then device.codes[path] = nil end
     end
@@ -109,6 +113,25 @@ end
 --- The next look reads the file again.
 function BookSync.forgetDevice()
     device = nil
+end
+
+--- In a child process: this file is the app's to write, which goes on meanwhile. What is
+--- learned from here on goes back with the child's result.
+function BookSync.asChild()
+    learned = {}
+end
+
+--- @return table the codes that were looked up since `asChild`, for `learn` in the app
+function BookSync.learned()
+    local codes = learned or {}
+    learned = nil
+    return codes
+end
+
+function BookSync.learn(codes)
+    if next(codes) == nil then return end
+    for path, code in pairs(codes) do deviceState().codes[path] = code end
+    BookSync.saveDevice()
 end
 
 --- What a backup says of the device it was made on.
@@ -142,7 +165,10 @@ function BookSync.codeOf(path, ui)
         return require("koassistant.storage.doc_settings").resolve(path, ui):readSetting("partial_md5_checksum")
     end)
     if not ok or type(code) ~= "string" or code == "" then code = require("util").partialMD5(path) end
-    if code then codes[path] = { code, attr.size, attr.modification } end
+    if code then
+        codes[path] = { code, attr.size, attr.modification }
+        if learned then learned[path] = codes[path] end
+    end
     return code
 end
 

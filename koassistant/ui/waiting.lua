@@ -267,7 +267,8 @@ end
 --- process). Where no child started the reader is told that nothing ran.
 --- @param text string the message's text (it says that a tap cancels)
 --- @param task function run in the child; what it returns comes back serialized
---- @return boolean completed, any the task's first result
+--- @return boolean completed, any the task's first result, string "done", "stopped" or "none"
+---   (no child process started)
 function Waiting.runInSubprocess(text, task)
     local how, result = inChild(text, task)
     if how == "none" then
@@ -277,7 +278,7 @@ function Waiting.runInSubprocess(text, task)
             timeout = 4,
         })
     end
-    return how == "done", result
+    return how == "done", result, how
 end
 
 -- A run that can wait in its middle (B956) ---------------------------------

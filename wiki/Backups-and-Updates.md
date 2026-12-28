@@ -90,10 +90,10 @@ Everything is on your device, in three places. The table also says what goes int
 | Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | yes, under **X-Rays & Saved Results** | no |
 | A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | no |
 | The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` | no, it is built again from the book | no |
-| The cloud folder this device syncs with, and what its last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
+| The cloud folder of this device, the backups still to be uploaded, and what the last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
 | Exported chats and results | data folder: `koassistant_exports/`, or a folder you pick | no | no |
 | Generated images | data folder: `koassistant_images/` | no | no |
-| Backups | data folder: `koassistant_backups/` | no | no |
+| Backups | data folder: `koassistant_backups/`; uploaded ones also in `koassistant_backups` in your [cloud folder](#backups-in-the-cloud-folder) | no | no |
 | Your own files: `apikeys.lua`, `configuration.lua`, `custom_actions.lua`, `custom_models.lua`, `behaviors/`, `domains/` | the plugin folder | yes, with the row they belong to ([below](#what-a-backup-holds)) | no |
 
 **Moving a book.** When KOReader moves, renames or copies a book, or a folder of books, the files in its `.sdr` folder go with it and every browser follows. A move made outside KOReader (over USB, by a sync tool) carries them only if the tool moves the `.sdr` folder too; **Rebuild Data Indexes** below finds them again.
@@ -102,7 +102,7 @@ Everything is on your device, in three places. The table also says what goes int
 
 ## Backup and restore
 
-A backup is one file with KOAssistant's data and settings, as they were at one moment. Create one before a big change, as a safety copy, or to set up another device like this one. It stays on your device until you copy it somewhere else.
+A backup is one file with KOAssistant's data and settings, as they were at one moment. Create one before a big change, as a safety copy, or to set up another device like this one. It is saved on your device, and also in your [cloud folder](#backups-in-the-cloud-folder) if you want. KOAssistant can create them [automatically](#automatic-backup).
 
 ### What a backup holds
 
@@ -125,25 +125,52 @@ A backup is one file with KOAssistant's data and settings, as they were at one m
 
 1. **Settings → Backup, Sync & Reset → Create Backup**.
 2. Select what to include. A long press on a row says what it holds. Everything is selected at first, except the API keys.
-3. Tap **Create Backup**. The backup is saved in `koassistant_backups/` in KOReader's data folder, as `koassistant_backup_<date>_<time>.koa`.
+3. With KOReader's Cloud storage plugin there is one more row, **Upload to the cloud folder** ([below](#backups-in-the-cloud-folder)).
+4. Tap **Create Backup**. The backup is saved in `koassistant_backups/` in KOReader's data folder, as a `.koa` file with the date, the time and the device in its name.
 
-With many books it takes a moment; a tap on the message cancels it, and then no file is left behind. The last message names what is missing in the backup: the data of a book whose file is not there (on a memory card that was taken out, for example), or a file that could not be read.
+With many books it takes a moment; a tap on the message cancels it, and then no file is left behind. The last message names what is missing in the backup: the data of a book whose file is not there (on a memory card that was taken out, for example), or a file that could not be read. Such a backup is marked as incomplete in the list, and the row **⚠ Not included** in its window names the same files again.
 
 Anyone with access to a file with API keys can use them. Select that row only for a file you keep to yourself, and delete the file when you no longer need it.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-create.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-create.png" width="360" alt="Create Backup: eight rows with a checkbox each, everything selected except the API keys"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-create.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-create.png" width="360" alt="Create Backup: a row with a checkbox for each kind of data, everything selected except the API keys, and a row to upload the backup to the cloud folder"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
+### Automatic backup
+
+**Settings → Backup, Sync & Reset → Automatic Backup** creates a backup by itself once a day, a week or a month (off as shipped). It contains everything except the API keys. It is created in the background, shortly after KOReader is started, a book is opened or the device wakes up, so you can go on reading meanwhile.
+
+- **The last three are kept**, older automatic ones are deleted. A memory card with books may have been missing when these were created, so two others can stay as well: the last one that is complete, and an older one that is clearly larger than all of these.
+- **Backups you create yourself** are never deleted automatically.
+- In the list they are marked as automatic. If one could not be created, or is incomplete, a message says why.
+
+### Backups in the cloud folder
+
+A backup can also be stored in a folder on your own cloud server. There it is safe if the device is lost or broken, and your other devices can restore it. This uses KOReader's Cloud storage plugin (WebDAV, Dropbox or FTP; KOReader 2026.07 or newer), and it is the same folder as for [Sync Between Devices](Sync-Between-Devices#setting-it-up). You do not have to sync for it: a folder chosen here is used for backups only.
+
+- **Upload one backup**: in **Create Backup**, select **Upload to the cloud folder**. A backup that is on the device already has a row of the same name in its window. If no folder is set yet, you choose one first.
+- **Upload every new backup**: turn on **Settings → Backup, Sync & Reset → Upload Backups to the Cloud Folder**. Automatic backups are then uploaded too.
+- **Restore one**: **Restore from Backup → Backups in the cloud folder…** shows the backups of all devices that use the folder. Tap one, then **Download**. It is then in the list of this device too, and its window opens, where you select what to restore.
+- **Delete one**: **Delete** in its window there deletes it in the cloud folder only. The copy on this device is kept.
+
+Without a connection a backup is uploaded later, automatically, as soon as there is one (unless you turn **Upload Backups to the Cloud Folder** off before that). If an upload fails halfway it is tried again later, three times at most; then a message says so. After you choose another cloud folder, the latest automatic backup and all new ones are uploaded there; upload older ones from their windows. Of this device's automatic backups as many are kept in the cloud folder as on the device. One that you uploaded yourself stays until you delete it, and those of your other devices are not touched.
+
+You can cancel an upload or a download with a tap on the message. (On a Mac, KOReader does not respond until the file is transferred.)
+
+**Backups are not encrypted.** Anyone with access to the folder can read them, and so can the cloud's provider. Before a backup with API keys is uploaded, a question says so. Automatic backups never contain API keys.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-cloud.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-cloud.png" width="300" alt="The backups in the cloud folder: those of this device and of another one, with their dates and sizes, most of them automatic"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 ### Restoring
 
-1. **Settings → Backup, Sync & Reset → Restore from Backup** (or **View Backups**, which opens the same list). The newest is at the top. Tap one.
+1. **Settings → Backup, Sync & Reset → Restore from Backup** (or **View Backups**, which opens the same list). The newest is at the top. Tap one. **Backups in the cloud folder…** at the end of the list shows the ones in your [cloud folder](#backups-in-the-cloud-folder).
 2. Its window shows its size, the device and the version it was created with, and a row for everything in it. All rows are selected at first; tap the ones you do not want to restore.
 3. Pick **Replace** or **Merge**:
    - **Replace** sets the selected items back to the state in the backup; what was added later is removed. Books without data in the backup are not changed. This is the way back to an earlier state, and the one selected at first for a backup created on this device.
    - **Merge** adds the selected items to the existing ones. If a setting exists in both, the value from the backup is used. This is the way to bring one device's data to another, and the one selected at first for a backup created on another device.
 4. Tap **Restore**. At the end, restart KOReader (the last window offers it) for all changes to take effect.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png" width="300" alt="The list of backups: two backups and a restore point, with their dates and sizes"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png" width="300" alt="The window of a backup: where it was created, Replace or Merge, and a checkbox for everything in it"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png" width="300" alt="The list of backups with their dates and sizes: one created by hand, automatic ones, a restore point, and the way to the backups in the cloud folder"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png" width="300" alt="The window of a backup: where it was created, Replace or Merge, a checkbox for everything in it, and a row to upload it to the cloud folder"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 **A restore can be undone.** Before anything is changed, a restore point is created: a copy of the items the restore is about to change, API keys only when you restore keys. Restore points are in the same list, marked as such, and are deleted after a week, all but the latest one. Restore one with **Replace**, and everything is as it was before.
@@ -167,23 +194,25 @@ Anyone with access to a file with API keys can use them. Select that row only fo
 
 **Books are found by the file itself**, not by where it lies: a backup finds its books in any folder and under any name, also ones you have not opened yet on this device. It looks in KOReader's home folder and the folders below it, for a minute at most. The last window names the books it did not find. Copy such a book to the device, open it once, then restore again with **Merge**. Only what belongs to a folder goes by the folder: the settings of a folder this device does not have are left out, and a group that follows such a folder arrives with its books but follows nothing.
 
-**What stays this device's own** when the backup comes from another device: its text sizes, the folders it scans, and where it keeps notebooks and exports. A device that has none of these yet takes over what fits it.
+**What stays this device's own** when the backup comes from another device: its text sizes, the folders it scans, and where it keeps notebooks and exports. A device that has none of these yet takes over what fits it. Whether a device syncs or uploads its backups by itself is never taken from a backup: you turn that on on each device.
 
 ### Managing backups
 
-The list shows every backup with its date and size, and all of them together in its title. In a backup's window, **Delete** removes the file. A backup from another device appears as soon as its `.koa` file is in `koassistant_backups/`.
+The list shows every backup with its date and size, the name of the device if it was created on another one, and all of them together in its title. In a backup's window, **Delete** removes the file from this device, and **Upload to the cloud folder** (with KOReader's Cloud storage plugin) puts a copy in your [cloud folder](#backups-in-the-cloud-folder). A backup from another device appears as soon as its `.koa` file is in `koassistant_backups/`.
 
 A `.koa` file is an ordinary archive (tar.gz) with your settings and content as text files and a `manifest.json` that says what is in it.
 
 ### Moving to another device
 
 1. Create a backup on the first device. To set up the new one just like it, select **API Keys** as well.
-2. Copy the `.koa` file into `koassistant_backups/` in KOReader's data folder on the other device (over USB, with a sync tool, with any cloud app).
+2. Bring it to the other device:
+   - **Through the cloud folder**: select **Upload to the cloud folder** when you create it. On the other device, add the same server in KOReader's Cloud storage, then open **Restore from Backup → Backups in the cloud folder…** and choose the same folder.
+   - **As a file**: copy the `.koa` file into `koassistant_backups/` in KOReader's data folder on the other device (over USB, with a sync tool, with any cloud app).
 3. Restore it there and restart KOReader.
 
 This is also the way to test a new version with your real settings, and to use the request inspector on a computer ([Advanced Configuration and Development](Advanced-Configuration-and-Development)).
 
-**Only the API keys:** select nothing but **API Keys** in Create Backup, or restore a full backup with only that row selected. The other device gets the keys, and nothing else changes there.
+**Only the API keys:** select nothing but **API Keys** in Create Backup, or restore a full backup with only that row selected. The other device gets the keys, and nothing else changes there. Delete such a backup when you no longer need it, in the cloud folder too.
 
 A backup is a copy of one moment: what you change afterwards stays on the device where you changed it. To keep chats, X-Rays and other saved results the same on all your devices, use [Sync Between Devices](Sync-Between-Devices). It also says how a backup, a restore and a reset behave beside it.
 
@@ -208,7 +237,7 @@ The global browsers (artifacts, chats, notebooks, pinned items) run on small dev
 
 - **Quick: Settings only**: resets the menu's settings (provider, model, temperature, streaming, display, export, dictionary, translation, reasoning, debug) and keeps API keys, your languages (the translation and dictionary languages included), your selections (behavior, domain, trusted providers, the X-Ray defaults, favorite models, toolbar buttons, the export folder, the actions ticked for **Gestures**), all actions, custom behaviors and domains, custom providers and models, KOReader's gesture assignments and chat history.
 - **Quick: Actions only**: resets everything about actions (custom actions, edits to built-in actions, disabled actions, and every action menu: highlight, dictionary, selection, general, file browser and each input dialog's, plus the tiles of the Quick Settings and Quick Actions panels) and keeps the rest, the panels you made included.
-- **Quick: Fresh start**: resets all settings (your selections included), all actions, custom behaviors and domains, custom providers and models, and deletes the panels you made; keeps API keys and your subscription sign-in, your languages, KOReader's gesture assignments, chats, notebooks and saved results, and the settings of single books, folders and groups; turns the [sync between devices](Sync-Between-Devices) off on this device; then offers the Setup Wizard, every topic of it (**Later** leaves it to **Run everything** in **Settings → Setup Wizard**), and deletes `koassistant_chats.backup` (the copy of chats an old version's chat import kept), if there is one.
+- **Quick: Fresh start**: resets all settings (your selections included), all actions, custom behaviors and domains, custom providers and models, and deletes the panels you made; keeps API keys and your subscription sign-in, your languages, KOReader's gesture assignments, chats, notebooks and saved results, and the settings of single books, folders and groups; removes the cloud folder from this device, so that nothing is synced or uploaded any more until you [choose one again](Sync-Between-Devices#setting-it-up) (the files in it stay); then offers the Setup Wizard, every topic of it (**Later** leaves it to **Run everything** in **Settings → Setup Wizard**), and deletes `koassistant_chats.backup` (the copy of chats an old version's chat import kept), if there is one.
 - **Custom reset...**: a checklist of what to reset: settings, custom actions, action edits, action menus, custom providers and models, behaviors and domains, API keys (marked ⚠ when set to Reset). Tap each item to switch between Keep and Reset, then Reset Selected.
 - **Clear all chat history**: deletes every saved conversation: book, general and library chats. This cannot be undone. With a [sync between devices](Sync-Between-Devices) set up, the sync is turned off here first, so your other devices keep their chats.
 

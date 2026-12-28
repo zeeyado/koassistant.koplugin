@@ -1,8 +1,9 @@
 --[[
 Flow tests: the windows of the backups (koassistant/ui/backup_windows.lua), tapped as a
 reader taps them. The manager under them is a stand-in that notes what it is asked for
-and keeps the real one's names and kinds (its own work: test_backup_roundtrip.lua; both
-together in KOReader: tests/scenarios/s76_backups.lua).
+and keeps the real one's names and kinds, the cloud another one (their own work:
+test_backup_roundtrip.lua, test_cloud_backup.lua; all together in KOReader:
+tests/scenarios/s76_backups.lua and s79_backups_in_the_cloud.lua).
 
 Run: lua tests/unit/test_flow_backup_windows.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -45,7 +46,8 @@ end
 --- device, manager.asked = what it was asked for; manager.gives = what it answers.
 local function with(fn)
     local kept, was_device = {}, BookSync.thisDevice
-    local STAND_INS = { "koassistant.ui.waiting", "ui/trapper", "koassistant.storage.cloud_sync", "koassistant.storage.update_checker",
+    local STAND_INS = { "koassistant.ui.waiting", "ui/trapper", "koassistant.storage.cloud_sync",
+        "koassistant.storage.cloud_backup", "koassistant.storage.update_checker",
         "koassistant.ui.background_tasks", "koassistant.xray.xray_auto" }
     for _idx, name in ipairs(STAND_INS) do kept[name] = package.loaded[name] or false end
     local ui = Recorder.install()
@@ -68,8 +70,36 @@ local function with(fn)
         end,
     }
     package.loaded["ui/trapper"] = { wrap = function(_self, run) run() end }
+    -- (no cloud folder, and a KOReader without Cloud storage, until a test says otherwise)
     local sync = { folder = function() return nil end, isRunning = function() return false end }
+    sync.anyFolder = function() return sync.set end
+    sync.hasPlugin = function() return sync.plugin == true end
+    sync.folderName = function() return sync.set and sync.set.name end
+    sync.reason = function(why) return "<" .. why .. ">" end
+    sync.pick = function(_plugin, done, backups_only)
+        manager.asked[#manager.asked + 1] = backups_only and "a folder for backups" or "a folder"
+        if sync.picks then
+            sync.set = sync.picks
+            done()
+        end
+    end
     package.loaded["koassistant.storage.cloud_sync"] = sync
+    local cloud = { held = {}, asked = {} }
+    cloud.list = function(_plugin, done) done(cloud.held, cloud.why) end
+    cloud.here = function(name) return cloud.also and cloud.also[name] end
+    cloud.fetch = function(_plugin, backup, done)
+        cloud.asked[#cloud.asked + 1] = "fetch " .. backup.name
+        done(cloud.brings, cloud.why)
+    end
+    cloud.delete = function(_plugin, backup, done)
+        cloud.asked[#cloud.asked + 1] = "delete " .. backup.name
+        done(not cloud.stuck)
+    end
+    cloud.send = function(_plugin, name, done)
+        cloud.asked[#cloud.asked + 1] = "send " .. name
+        done(cloud.why, cloud.later)
+    end
+    package.loaded["koassistant.storage.cloud_backup"] = cloud
     local tasks = { any = function() return false end }
     local xray = { ladderBuild = function() return nil end, isInFlight = function() return false end }
     package.loaded["koassistant.ui.background_tasks"], package.loaded["koassistant.xray.xray_auto"] = tasks, xray
@@ -110,11 +140,11 @@ local function with(fn)
     local calls = {}
     local plugin = { ui = { name = "the window in front" }, action_service = { actions_cache = {} },
         settings = { flush = function() calls[#calls + 1] = "flush" end,
-            readSetting = function() return { enable_emoji_icons = false } end },
+            readSetting = function() return { enable_emoji_icons = false, backup_to_cloud = sync.switch } end },
         _reloadSettingsFromDisk = function() calls[#calls + 1] = "reload" end,
         migrateChatsToDocSettings = function() calls[#calls + 1] = "old chats" end,
         afterSync = function(_self, books) calls[#calls + 1] = books end, calls = calls }
-    ui.waits, ui.sync, ui.tasks, ui.xray = waits, sync, tasks, xray
+    ui.waits, ui.sync, ui.tasks, ui.xray, ui.cloud = waits, sync, tasks, xray, cloud
     -- a long press on a row: what it says
     ui.hold = function(self, text)
         for _idx, row in ipairs(self:top().buttons) do
@@ -212,13 +242,88 @@ TestRunner:test("Create Backup: nothing ticked, stopped, failed, books that coul
     end)
 end)
 
+local UPLOAD = "Upload to the cloud folder"
+TestRunner:test("Create Backup: uploaded too where the reader ticks that; the switch in the settings sets the tick", function()
+    with(function(ui, manager, plugin)
+        manager.gives.result = function() return { success = true, size = 10, backup_name = "x.koa", left_out = {} } end
+        local function last(n)
+            local all = ui:texts()
+            return table.concat(all, "|", #all - n + 1)
+        end
+        -- no folder yet: KOReader's list comes first, and the tick stands once one was picked
+        ui.sync.plugin, ui.sync.switch = true, true
+        BackupWindows.create(plugin)
+        TestRunner:assertEqual(last(3), "☐ " .. UPLOAD .. "|Cancel|Create Backup")
+        ui:tap("☐ " .. UPLOAD)
+        TestRunner:assertEqual(manager.asked[1] .. "|" .. last(3), "a folder for backups|☐ " .. UPLOAD .. "|Cancel|Create Backup")
+        ui.sync.picks = { name = "My Cloud /KOA" }
+        ui:tap("☐ " .. UPLOAD)
+        TestRunner:assertEqual(last(3), "☑ " .. UPLOAD .. "|Cancel|Create Backup")
+        TestRunner:assertTrue(ui:hold("☑ " .. UPLOAD):find("not encrypted.+Cloud folder: My Cloud /KOA$") ~= nil)
+        ui:tap("Create Backup")
+        TestRunner:assertEqual(ui.cloud.asked[1] .. "|" .. ui:top().text:match("[^\n]+$"), "send x.koa|Uploaded to the cloud folder.")
+        -- a folder and the switch: ticked. Off for this once: the switch stays as it is
+        ui.stack, ui.cloud.asked = {}, {}
+        BackupWindows.create(plugin)
+        ui:tap("☑ " .. UPLOAD)
+        ui:tap("Create Backup")
+        TestRunner:assertEqual(#ui.cloud.asked .. ui:top().text:match("[^\n]+$"), "0/koreader/koassistant_backups")
+        ui.stack, ui.sync.switch = {}, nil
+        BackupWindows.create(plugin)
+        TestRunner:assertTrue(ui:has("☐ " .. UPLOAD))
+        -- how else it can end
+        ui.sync.switch = true
+        for _idx, c in ipairs({
+            { "stopped", false, "The upload was cancelled." },
+            { "unreached", true, "Not uploaded: the cloud folder could not be reached. The backup will be uploaded automatically when there is a connection." },
+            { "refused", true, "Not uploaded. <refused>\nThe upload will be tried again automatically." },
+            -- (its reason says to choose another folder: nothing goes there by itself)
+            { "no_folder", true, "Not uploaded. <no_folder>\nThen upload the backup again, from its window in View Backups." },
+            { "name_taken", false, "Not uploaded. <name_taken>" },
+            { "too_large", false, "Not uploaded. <too_large>" },
+            { "queued", true, "Not uploaded yet: another backup is being created or uploaded in the background. This one follows automatically." },
+        }) do
+            ui.stack, ui.cloud.why, ui.cloud.later = {}, c[1], c[2]
+            BackupWindows.create(plugin)
+            ui:tap("Create Backup")
+            local text = ui:top().text
+            TestRunner:assertEqual(text:sub(-#c[3] - 2), "\n\n" .. c[3], text)
+        end
+    end)
+end)
+
+TestRunner:test("Create Backup: the keys go to a cloud only after a question", function()
+    with(function(ui, manager, plugin)
+        manager.gives.result = function() return { success = true, size = 10, backup_name = "x.koa", left_out = {} } end
+        ui.sync.set, ui.sync.switch = { name = "My Cloud /KOA" }, true
+        BackupWindows.create(plugin)
+        ui:tap("☐ API Keys (as plain text)")
+        ui:tap("Create Backup")
+        TestRunner:assertTrue(ui:top().text:find("^This backup contains your API keys as plain text") ~= nil, ui:top().text)
+        TestRunner:assertEqual(#manager.asked + #ui.cloud.asked, 0, "nothing is made before the answer")
+        local question = ui:top()
+        ui:tap("Upload")
+        ui.UIManager:close(question)
+        TestRunner:assertEqual(kindsOf(manager.asked[1].opts):match("^%S+ %S+") .. " " .. ui.cloud.asked[1], "actions api_keys send x.koa")
+        -- not uploaded: no question
+        ui.stack, manager.asked = {}, {}
+        BackupWindows.create(plugin)
+        ui:tap("☐ API Keys (as plain text)")
+        ui:tap("☑ " .. UPLOAD)
+        ui:tap("Create Backup")
+        TestRunner:assertEqual(#manager.asked, 1)
+    end)
+end)
+
 -- ── The list, and one backup ─────────────────────────────────────────────────
 
 TestRunner:test("the list: when each was made and its size; none says where one from another device goes", function()
     with(function(ui, manager, plugin)
         BackupWindows.list(plugin)
+        TestRunner:assertEqual(ui:top().title:match("^[^\n]+"), "No backups on this device")
         TestRunner:assertEqual(ui:top().text,
-            "No backups found.\n\nTo restore a backup from another device, copy it to this folder:\n/koreader/koassistant_backups")
+            "To restore a backup from another device, copy it to this folder:\n/koreader/koassistant_backups")
+        TestRunner:assertEqual(texts(ui), "Close")
         ui.stack = {}
         BackupWindows.list(plugin, true)
         TestRunner:assertEqual(#ui.stack, 0, "after the last one was deleted")
@@ -230,6 +335,133 @@ TestRunner:test("the list: when each was made and its size; none says where one 
         TestRunner:assertTrue(ui:top().text:find("All but the latest are deleted after a week", 1, true) ~= nil)
         ui:tap("Close")
         TestRunner:assertEqual(#ui.stack, 0)
+        -- whose it is where it is another device's, and that it was made by itself
+        manager.held = { { path = "/c", time = at(27, 22), size = 1024, auto = true, ours = true, device = "Reader One" },
+            { path = "/d", time = at(26, 9), size = 1024, auto = true, device = "Reader Two", incomplete = true } }
+        BackupWindows.list(plugin)
+        TestRunner:assertEqual(texts(ui),
+            "2026-12-27 22:05 (1.0 KB), automatic|2026-12-26 09:05 (1.0 KB), Reader Two, automatic, incomplete|Close")
+    end)
+end)
+
+local IN_CLOUD = "Backups in the cloud folder…"
+TestRunner:test("the backups in the cloud folder: a list of their own, and what is downloaded gets a backup's window", function()
+    with(function(ui, manager, plugin)
+        ui.sync.plugin = true
+        BackupWindows.list(plugin)
+        TestRunner:assertEqual(texts(ui), IN_CLOUD .. "|Close", "with none on this device too")
+        ui:tap(IN_CLOUD)
+        TestRunner:assertEqual(#ui.stack .. " " .. manager.asked[#manager.asked], "1 a folder for backups", "the list stays under KOReader's")
+        ui.sync.picks, ui.cloud.why, ui.cloud.held = { name = "My Cloud /KOA" }, "refused", nil
+        ui:tap(IN_CLOUD)
+        TestRunner:assertEqual(#ui.stack .. ui:top().text, "2<refused>", "and under what went wrong")
+        ui.UIManager:close(ui:top())
+        ui.cloud.why, ui.cloud.held = nil, {}
+        ui:tap(IN_CLOUD)
+        TestRunner:assertEqual(#ui.stack .. ui:top().title:match("^[^\n]+") .. texts(ui), "1No backups in the cloud folderClose")
+        ui:tap("Close")
+        -- two there: this device's own, which is here too, and another's
+        local own = { name = "own.koa", path = "/own", time = at(27, 22), size = 1024, ours = true, device = "Reader One",
+            manifest = manifest("chats", { counts = {} }) }
+        local theirs = { name = "theirs.koa", time = at(26, 9), size = 2048, device = "Reader Two", auto = true }
+        manager.held, ui.cloud.held, ui.cloud.also = { own }, { own, theirs }, { ["own.koa"] = own }
+        BackupWindows.list(plugin)
+        ui:tap(IN_CLOUD)
+        local LIST = "2026-12-27 22:05 (1.0 KB)|2026-12-26 09:05 (2.0 KB), Reader Two, automatic|Close"
+        TestRunner:assertEqual(#ui.stack .. texts(ui), "1" .. LIST, "this device's list is gone")
+        TestRunner:assertTrue(ui:top().title:find("^Backups in the cloud folder: 2 %(3.0 KB%)") ~= nil, ui:top().title)
+        TestRunner:assertTrue(ui:top().text:find("My Cloud /KOA", 1, true) ~= nil)
+        ui:tap("2026-12-27 22:05 (1.0 KB)")
+        TestRunner:assertEqual(texts(ui), "Delete|Close|Open")
+        TestRunner:assertEqual(ui:top().text, "1.0 KB, in the cloud folder.\nCreated on this device.\nIt is also stored on this device.")
+        ui:tap("Open")
+        TestRunner:assertEqual(#ui.stack .. texts(ui) .. #ui.cloud.asked, "1● Replace|○ Merge|☑ Chats|Delete|Close|Restore0", "nothing is downloaded twice")
+        ui:tap("Close")
+        TestRunner:assertEqual(texts(ui), "2026-12-27 22:05 (1.0 KB)|" .. IN_CLOUD .. "|Close", "and from there to this device's list")
+        ui:tap(IN_CLOUD)
+        ui:tap("2026-12-26 09:05 (2.0 KB), Reader Two, automatic")
+        TestRunner:assertEqual(ui:top().text .. texts(ui), "2.0 KB, in the cloud folder.\nCreated on Reader Two.Delete|Close|Download")
+        -- stopped, failed, there
+        ui:tap("Download")
+        TestRunner:assertEqual(#ui.stack .. texts(ui), "1Delete|Close|Download", "stopped by a tap")
+        ui.cloud.why = "broke_off"
+        ui:tap("Download")
+        TestRunner:assertEqual(#ui.stack .. ui:top().text, "2<broke_off>")
+        ui.UIManager:close(ui:top())
+        ui.cloud.why = nil
+        ui.cloud.brings = { name = "theirs.koa", path = "/theirs", time = at(26, 9), size = 2048, device = "Reader Two",
+            manifest = manifest("chats", { device = OTHER, counts = {} }) }
+        manager.held[2] = ui.cloud.brings
+        ui:tap("Download")
+        TestRunner:assertEqual(#ui.stack .. texts(ui), "1○ Replace|● Merge|☑ Chats|Delete|Close|Restore")
+    end)
+end)
+
+TestRunner:test("a backup is uploaded from its own window: a folder first where there is none, a question first with keys in it", function()
+    with(function(ui, manager, plugin)
+        manager.held = { { name = "a.koa", path = "/a", time = at(26, 9), size = 1, manifest = manifest("chats", { counts = {} }) },
+            { name = "b.koa", path = "/b", time = at(25, 9), size = 1, manifest = manifest("chats api_keys") } }
+        local function openOne(day)
+            ui.stack = {}
+            BackupWindows.list(plugin)
+            ui:tap("2026-12-" .. day .. " 09:05 (1 B)")
+        end
+        openOne(26)
+        TestRunner:assertFalse(ui:has(UPLOAD), "a KOReader without Cloud storage")
+        ui.sync.plugin = true
+        openOne(26)
+        TestRunner:assertEqual(texts(ui), "● Replace|○ Merge|☑ Chats|" .. UPLOAD .. "|Delete|Close|Restore")
+        ui:tap(UPLOAD)
+        TestRunner:assertEqual(#ui.stack .. manager.asked[#manager.asked] .. #ui.cloud.asked, "1a folder for backups0", "none was picked: nothing goes")
+        ui.sync.picks = { name = "My Cloud /KOA" }
+        ui:tap(UPLOAD)
+        TestRunner:assertEqual(#ui.stack .. ui.cloud.asked[1] .. " " .. ui:top().text, "2send a.koa Uploaded to the cloud folder.", "said over its window")
+        ui.UIManager:close(ui:top())
+        ui.cloud.why, ui.cloud.later = "full", true
+        ui:tap(UPLOAD)
+        TestRunner:assertEqual(ui:top().text, "Not uploaded. <full>\nThe upload will be tried again automatically.")
+        -- the ticks are the restore's: it goes as it is, with its keys
+        ui.cloud.why, ui.cloud.asked = nil, {}
+        openOne(25)
+        ui:tap("☑ API Keys")
+        ui:tap(UPLOAD)
+        TestRunner:assertTrue(ui:top().text:find("^This backup contains your API keys as plain text") ~= nil, ui:top().text)
+        TestRunner:assertEqual(#ui.cloud.asked, 0, "not before the answer")
+        ui:tap("Upload")
+        TestRunner:assertEqual(ui.cloud.asked[1], "send b.koa")
+    end)
+end)
+
+TestRunner:test("Delete in the cloud folder asks, and leads back to that list", function()
+    with(function(ui, _manager, plugin)
+        ui.sync.set = { name = "My Cloud /KOA" }
+        local one, two = { name = "1.koa", time = at(27, 22), size = 1, ours = true }, { name = "2.koa", time = at(26, 9), size = 1 }
+        ui.cloud.held, ui.cloud.also = { one, two }, { ["1.koa"] = one }
+        BackupWindows.list(plugin)
+        ui:tap(IN_CLOUD)
+        ui:tap("2026-12-27 22:05 (1 B)")
+        ui:tap("Delete")
+        TestRunner:assertTrue(ui:top().text:find("from the cloud folder?\n\nBackup of 2026-12-27 22:05\n\nThis cannot be undone.\nThe copy on this device is kept.", 1, true) ~= nil, ui:top().text)
+        TestRunner:assertEqual(#ui.cloud.asked, 0, "not before the answer")
+        ui.cloud.stuck = true
+        ui:tap("Delete")
+        TestRunner:assertEqual(ui:top().text, "Failed to delete the backup.")
+        ui.cloud.stuck, ui.stack = nil, { ui.stack[1] }
+        ui:tap("Delete")
+        local question = ui:top()
+        ui:tap("Delete")
+        ui.UIManager:close(question)
+        TestRunner:assertEqual(#ui.stack .. texts(ui), "12026-12-26 09:05 (1 B)|Close")
+        ui:tap("2026-12-26 09:05 (1 B)")
+        ui:tapOutside()
+        TestRunner:assertEqual(#ui.stack .. texts(ui), "12026-12-26 09:05 (1 B)|Close", "a tap outside leads there too")
+        ui:tap("2026-12-26 09:05 (1 B)")
+        ui:tap("Delete")
+        TestRunner:assertFalse(ui:top().text:find("on this device", 1, true) ~= nil)
+        question = ui:top()
+        ui:tap("Delete")
+        ui.UIManager:close(question)
+        TestRunner:assertEqual(#ui.stack .. ui:top().title:match("^[^\n]+"), "1No backups in the cloud folder")
     end)
 end)
 
@@ -291,6 +523,22 @@ TestRunner:test("Replace or Merge: by whose backup it is, and the line under it 
         -- one of a newer version says so
         open(manifest("chats", { plugin_version = "99.0.0" }))
         TestRunner:assertTrue(ui:top().text:find("⚠ Created with a newer version.", 1, true) ~= nil)
+    end)
+end)
+
+TestRunner:test("a backup that is without something says so: in its window, and once when it was made automatically", function()
+    with(function(ui, manager, plugin)
+        manager.held = { { path = "/a", time = at(26, 9), size = 1, incomplete = true,
+            manifest = manifest("chats", { counts = {}, left_out = { "Ferry.epub", "Orchard.epub" } }) } }
+        BackupWindows.list(plugin)
+        ui:tap("2026-12-26 09:05 (1 B), incomplete")
+        TestRunner:assertEqual(texts(ui), "● Replace|○ Merge|☑ Chats|⚠ Not included: 2…|Delete|Close|Restore")
+        ui:tap("⚠ Not included: 2…")
+        local NAMES = "Not included, because the file was not found or could not be read:\n• Ferry.epub\n• Orchard.epub"
+        TestRunner:assertEqual(#ui.stack .. ui:top().text, "2" .. NAMES, "over its window")
+        ui.stack = {}
+        BackupWindows.incomplete({ "Ferry.epub", "Orchard.epub" })
+        TestRunner:assertEqual(#ui.stack .. ui:top().text, "1The automatic backup is incomplete.\n\n" .. NAMES)
     end)
 end)
 
