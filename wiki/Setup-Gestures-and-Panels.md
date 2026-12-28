@@ -76,7 +76,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 <sub>KOAssistant 0.26.0</sub>
 
 - **Model:** the model that answers you, by its name. The list it opens begins with **Provider: … ▾**, for the models of another provider.
-- **Reasoning:** how long the model thinks before it answers. A tap opens two tabs: **Global** has Minimal, Default and Maximum, which every model follows as far as it can, and **For this model** has the choices of the model you use. It opens on the one that counts now ([Reasoning](Reasoning-Web-Search-and-Text-Search#reasoning)).
+- **Reasoning:** how long the model thinks before it answers. A tap opens two tabs: **Global** has Default, Off where possible, Low, Medium, High and Max, which every model follows as far as it can, and **For this model** has the choices of the model you use. It opens on the one that counts now ([Reasoning](Reasoning-Web-Search-and-Text-Search#reasoning)).
 - **Behavior and Domain:** the style of the answers, and the field the AI answers from. The Domain tile lists your domains, for this book or for all books; a long press on it also has the book's [Type](Types-of-Text) and its Background.
 - **Web Search:** turn AI web search on or off. For one chat alone there is the Chat/Action window's Web chip. Marked "N/A" when the active provider can't search.
 - **Text Search:** whether the AI can search the text you are reading and read what it needs (on as shipped). Marked "N/A" when your model can't do it. See [Text Search](Reasoning-Web-Search-and-Text-Search#text-search).

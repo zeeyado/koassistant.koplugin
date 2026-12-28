@@ -336,7 +336,7 @@ Choices at run time:
 
 ### Per-provider reasoning
 
-`reasoning_config` is the top reasoning layer: it wins over your global stance and any per-model setting ([Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search)).
+`reasoning_config` is the top reasoning layer: it wins over what you set for all models and for one model ([Reasoning, Web Search and Text Search](Reasoning-Web-Search-and-Text-Search)).
 
 ```lua
 reasoning_config = {

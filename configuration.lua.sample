@@ -86,7 +86,7 @@ local CONFIGURATION = {
 
         -- Reasoning (per-model; usually set in the UI instead)
         -- reasoning_prefs = {
-        --     stance = "default",             -- "minimal" | "default" | "maximum" (applies to all models)
+        --     stance = "default",             -- for all models: "default", "minimal" (off where possible), "low", "medium", "high" or "maximum"
         --     -- Per-model overrides, keyed "provider/model":
         --     -- models = {
         --     --     ["anthropic/claude-opus-5-6"] = { state = "on", effort = "high" },

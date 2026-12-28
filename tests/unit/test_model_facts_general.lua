@@ -552,6 +552,16 @@ TestRunner:test("off, the default and Maximum, on every wire", function()
             TestRunner:assertEqual(way(body(provider, model)), "nothing", name .. "the Default stance")
             TestRunner:assertEqual(way(body(provider, model, nil, "maximum")), case[4], name .. "Maximum")
         end
+        -- the steps between (B547), for a model the plugin has not tried: the levels its provider
+        -- states, and Low starts no thinking in one that is off by itself
+        for _idx, case in ipairs({
+            { "levels", "low", "reasoning_effort=low" }, { "levels", "medium", "reasoning_effort=low" },
+            { "levels", "high", "reasoning_effort=high" }, { "always", "low", "reasoning_effort=low" },
+            { "quiet", "low", "nothing" }, { "quiet", "medium", "reasoning_effort=low" },
+            { "silent", "high", "nothing" }, { "never read", "medium", "nothing" },
+        }) do
+            TestRunner:assertEqual(way(body("custom_lab", case[1], nil, case[2])), case[3], case[1] .. " at " .. case[2])
+        end
     end)
 end)
 

@@ -29,7 +29,8 @@ return {
     -- Feature defaults (Settings UI values take priority)
     features = {
         enable_streaming = true,
-        -- Reasoning is per model. Optional global stance: "minimal" | "default" | "maximum".
+        -- Reasoning is per model. For all models: "default" | "minimal" (off where possible) |
+        -- "low" | "medium" | "high" | "maximum".
         -- Per-model overrides are keyed "provider/model". Usually set this in the UI instead.
         reasoning_prefs = {
             stance = "default",

@@ -17054,7 +17054,7 @@ end
 --- value of: the tabs "For this model | Global". It opens on the one that holds what
 --- counts: the model's where it has a choice of its own, else Global (target_arg:
 --- "model" or "global" asks for one).
---- Global tab = the stance dial; model tab = the per-model controls (shared
+--- Global tab = the steps for all models; model tab = the per-model controls (shared
 --- _reasoningControlRows) plus the "Other models…" browser. Defaults to the active
 --- provider/model; the model browser passes provider_arg/model_arg to control
 --- another one (and target_arg="model" so the pick lands on that model's tab).
@@ -17102,35 +17102,18 @@ function AskGPT:showReasoningQuickPopup(on_close_callback, provider_arg, model_a
   })
 
   if not is_model_target then
-    -- Global stance (affects every model, respecting each model's capability)
-    local STANCES = {
-      { id = "minimal", label = _("Minimal (off where possible)") },
-      { id = "default", label = _("Default (let each model decide)") },
-      { id = "maximum", label = _("Maximum (most reasoning)") },
-    }
-    for _idx, s in ipairs(STANCES) do
-      row(s.label, stance == s.id, function()
-        mutate(function(f) ReasoningPrefs.setStance(f, s.id) end)
+    -- For every model, each as far as it can
+    for _idx, step in ipairs(ReasoningPrefs.STEPS) do
+      row(step.text, stance == step.value, function()
+        mutate(function(f) ReasoningPrefs.setStance(f, step.value) end)
       end)
     end
   else
     -- This model (rendered from the model's reasoning profile, via shared builder).
-    -- "Follow global" shows the FALLBACK (provider default then stance) — what
-    -- you'd get with no per-model override — NOT the current model pref.
+    -- "Follow global" shows the FALLBACK — what you'd get with no per-model
+    -- override — NOT the current model pref.
     table.insert(buttons, {{ text = T(_("This model: %1"), model), enabled = false }})
-    local eff = ModelConstraints.resolveReasoning(provider, model, {
-      global_stance = stance,
-    })
-    local eff_label
-    if eff.send_nothing then
-      eff_label = _("model default")
-    elseif eff.mode == "off" then
-      eff_label = _("Off")
-    elseif eff.option then
-      eff_label = ReasoningPrefs.effortLabel(eff.option)
-    else
-      eff_label = _("On")
-    end
+    local eff_label = ReasoningPrefs.followLabel(features, provider, model)
     local function get_model_pref()
       return ReasoningPrefs.getModelPref(self_ref.settings:readSetting("features") or {}, provider, model)
     end
@@ -17201,8 +17184,8 @@ function AskGPT:_reasoningControlRows(profile, get_pref, effective_label, on_set
     callback = on_clear,
   }
   rows[#rows + 1] = {
-    -- Explicit "API default" pin: send nothing on the wire regardless of the global
-    -- stance (differs from Follow global whenever stance is Minimal/Maximum).
+    -- Explicit "API default" pin: send nothing on the wire regardless of what all
+    -- models have (differs from Follow global whenever that is not Default).
     text = _("Model API default (no override)"),
     checked_func = function() local p = get_pref(); return p ~= nil and p.state == "default" end,
     callback = function() on_set({ state = "default" }) end,
@@ -17216,8 +17199,8 @@ function AskGPT:_reasoningControlRows(profile, get_pref, effective_label, on_set
   else
     -- No off switch exists at the API (Gemini 3.x, always-on reasoning
     -- providers): say so where the Off row would sit — otherwise the picker
-    -- reads as if Off were forgotten. Minimal stance already maps to the
-    -- lowest effort for these models; this row is explanation only.
+    -- reads as if Off were forgotten. "Off where possible" already gives these
+    -- models their lowest effort; this row is explanation only.
     rows[#rows + 1] = { info = true,
       text = _("Always reasons (this model's API has no off switch)") }
   end
@@ -17387,15 +17370,8 @@ function AskGPT:buildReasoningTargetMenu(provider, model)
     return ReasoningPrefs.getModelPref(self_ref.settings:readSetting("features") or {}, provider, model)
   end
 
-  -- "Follow global" fallback = the global stance applied to this model.
-  local eff = ModelConstraints.resolveReasoning(provider, model, {
-    global_stance = ReasoningPrefs.getStance(self.settings:readSetting("features") or {}),
-  })
-  local eff_label
-  if eff.send_nothing then eff_label = _("model default")
-  elseif eff.mode == "off" then eff_label = _("Off")
-  elseif eff.option then eff_label = ReasoningPrefs.effortLabel(eff.option)
-  else eff_label = _("On") end
+  -- "Follow global" fallback = what all models have, applied to this one.
+  local eff_label = ReasoningPrefs.followLabel(self.settings:readSetting("features") or {}, provider, model)
 
   local function persist(fn)
     local f = self_ref.settings:readSetting("features") or {}

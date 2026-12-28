@@ -4916,6 +4916,29 @@ local function prefDesired(pref)
     return nil
 end
 
+-- The steps for all models that name a level. The two at the ends, "minimal"
+-- (off where possible) and "maximum", are each profile's own: its stance_map.
+local LEVEL_STEPS = { low = true, medium = true, high = true }
+
+--- What a step of the reasoning for all models (ReasoningPrefs.STEPS) asks of one
+--- model, read from its profile alone. Low keeps the thinking short and starts
+--- none: a model that thinks only when it is asked to stays as it is. Medium and
+--- High ask for it. A level the model lacks becomes the nearest one below it
+--- (resolveReasoning); a model that only knows on and off is turned on, unless it
+--- is on by itself.
+--- @param profile table getReasoningProfile's
+--- @param step string "default" | "minimal" | "low" | "medium" | "high" | "maximum"
+--- @return table|nil { state, option }; nil = nothing is sent
+function ModelConstraints.stepAsks(profile, step)
+    local ends = profile.stance_map or {}
+    if step == "minimal" or step == "maximum" then return ends[step] end
+    if not LEVEL_STEPS[step] then return nil end
+    local when_asked = profile.default_state == "off"
+    if step == "low" and when_asked then return nil end
+    if profile.axis == "binary" then return when_asked and ends.maximum or nil end
+    return { state = "on", option = step }
+end
+
 --- Resolve the effective reasoning decision for a request.
 --- Precedence (highest first):
 ---   action_override > session_override > model_pref > global_stance >
@@ -4926,12 +4949,15 @@ end
 --- etc.) stay protected.
 --- @param provider string
 --- @param model string
---- @param layers table { global_stance="minimal"|"default"|"maximum",
+--- @param layers table { global_stance = a step for all models (stepAsks),
 ---                       model_pref={state=,effort=,budget=}|nil,
 ---                       action_override={force="on"|"off", effort=, budget=}|nil,
 ---                       session_override={force="on"|"off", effort=, budget=}|nil }
 --- @return table decision { mode="on"|"off", axis, effort, budget, send_nothing,
----                          needs_temp_1, needs_no_sampling, off_option, profile }
+---                          needs_temp_1, needs_no_sampling, off_option, profile,
+---                          step = the step for all models that decided (nil:
+---                          another layer did, or the step is "default"); with
+---                          send_nothing, that step changes nothing on this model }
 function ModelConstraints.resolveReasoning(provider, model, layers)
     layers = layers or {}
     local profile = ModelConstraints.getReasoningProfile(provider, model)
@@ -4969,15 +4995,12 @@ function ModelConstraints.resolveReasoning(provider, model, layers)
             -- "default" stance (emit nothing), SUPPRESSING the stance layer.
             desired = nil
         elseif not desired then
-            local stance = layers.global_stance or "default"
-            if stance == "minimal" then
-                desired = profile.stance_map and profile.stance_map.minimal
-                -- as little as the model has, whatever that is on this one
-                decision.wants_off = desired ~= nil
-            elseif stance == "maximum" then
-                desired = profile.stance_map and profile.stance_map.maximum
-            end
-            -- "default" stance => desired stays nil => send_nothing (model behaves naturally)
+            local step = layers.global_stance or "default"
+            desired = ModelConstraints.stepAsks(profile, step)
+            if step ~= "default" then decision.step = step end
+            -- as little as the model has, whatever that is on this one
+            if step == "minimal" then decision.wants_off = desired ~= nil end
+            -- "default" => desired stays nil => send_nothing (model behaves naturally)
         end
     end
 

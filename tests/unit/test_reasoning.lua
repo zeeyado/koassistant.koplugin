@@ -1462,6 +1462,151 @@ TestRunner:test("summaryLabel reflects effective state", function()
     TestRunner:assertEqual(ReasoningPrefs.summaryLabel(f, "mistral", "magistral-medium"), _("Always on"), "mistral")
 end)
 
+TestRunner:suite("The six steps for all models (B547)")
+
+-- Every model the plugin lists: fn(provider, model, its profile)
+local function eachListed(fn)
+    for provider, list in pairs(require("koassistant.request.model_lists")) do
+        if type(list) == "table" and provider:sub(1, 1) ~= "_" then
+            for _i, model in ipairs(list) do
+                if type(model) == "string" then
+                    fn(provider, model, ModelConstraints.getReasoningProfile(provider, model))
+                end
+            end
+        end
+    end
+end
+local function atStep(provider, model, step, pref)
+    return ModelConstraints.resolveReasoning(provider, model, { global_stance = step, model_pref = pref })
+end
+
+TestRunner:test("one list, in the order shown; the two ends keep the names they are stored under", function()
+    local values, words = {}, {}
+    for _i, step in ipairs(ReasoningPrefs.STEPS) do
+        values[#values + 1], words[#words + 1] = step.value, step.text
+        local f = {}
+        ReasoningPrefs.setStance(f, step.value)
+        TestRunner:assertEqual(ReasoningPrefs.getStance(f), step.value, step.value .. " is kept")
+        TestRunner:assertEqual(ReasoningPrefs.stanceLabel(f), step.short or step.text, "and named")
+    end
+    TestRunner:assertEqual(table.concat(values, " "), "default minimal low medium high maximum")
+    TestRunner:assertEqual(table.concat(words, " | "),
+        "Default (let each model decide) | Off where possible | Low | Medium | High | Max")
+    local f = {}
+    ReasoningPrefs.setStance(f, "xhigh")
+    TestRunner:assertEqual(ReasoningPrefs.getStance(f), "default", "no other word is a step")
+    TestRunner:assertEqual(require("koassistant.ui.settings_schema"):getItemById("reasoning_stance").options,
+        ReasoningPrefs.STEPS, "the settings row reads that list")
+end)
+
+TestRunner:test("on every listed model a higher step never means less thinking, and only its own levels are sent", function()
+    local rank = {}
+    for i, name in ipairs(require("koassistant.request.model_facts").EFFORT_ORDER) do rank[name] = i end
+    local levels, only_asked = 0, 0
+    eachListed(function(provider, model, profile)
+        local name = provider .. "/" .. model
+        local before, before_step = -1, nil
+        for _i, step in ipairs({ "minimal", "low", "medium", "high", "maximum" }) do
+            local d = atStep(provider, model, step)
+            if profile.axis == "none" then
+                TestRunner:assertTrue(d.send_nothing, name .. ": nothing to set, nothing sent")
+            else
+                local amount = d.mode == "off" and 0 or d.option and rank[d.option] or 1
+                TestRunner:assertTrue(amount >= before, name .. ": " .. step .. " is no less than " .. tostring(before_step))
+                before, before_step = amount, step
+                if d.option and not d.send_nothing then
+                    local own = false
+                    for _j, option in ipairs(profile.options) do own = own or option == d.option end
+                    TestRunner:assertTrue(own, name .. " has no level " .. d.option)
+                end
+            end
+        end
+        if profile.axis ~= "none" then
+            levels = levels + 1
+            local low = atStep(provider, model, "low")
+            if profile.default_state == "off" then
+                only_asked = only_asked + 1
+                TestRunner:assertTrue(low.send_nothing and low.mode == "off", name .. ": Low starts no thinking")
+                for _i, step in ipairs({ "medium", "high" }) do
+                    local d = atStep(provider, model, step)
+                    TestRunner:assertTrue(not d.send_nothing and d.mode == "on", name .. ": " .. step .. " asks for it")
+                end
+            elseif profile.axis ~= "binary" then
+                TestRunner:assertTrue(not low.send_nothing and low.mode == "on", name .. ": Low is a level of its own")
+            end
+        end
+    end)
+    TestRunner:assertTrue(levels > 100 and only_asked > 5, "the lists were walked: " .. levels .. ", " .. only_asked)
+end)
+
+TestRunner:test("a step sends what the same level sends when it is picked for the model itself", function()
+    local compared = 0
+    local function sent(provider, model, layers)
+        local params = {}
+        ModelConstraints.applyReasoningParams(provider, params, ModelConstraints.resolveReasoning(provider, model, layers))
+        params._reasoning = nil
+        return params
+    end
+    local function same(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+        for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    eachListed(function(provider, model, profile)
+        if profile.axis == "none" or profile.axis == "binary" then return end
+        for _i, level in ipairs({ "low", "medium", "high" }) do
+            if not (level == "low" and profile.default_state == "off") then
+                compared = compared + 1
+                TestRunner:assertTrue(same(sent(provider, model, { global_stance = level }),
+                    sent(provider, model, { model_pref = { state = "on", effort = level } })),
+                    provider .. "/" .. model .. ": " .. level)
+            end
+        end
+    end)
+    TestRunner:assertTrue(compared > 300, "compared " .. compared)
+end)
+
+TestRunner:test("a level the model lacks: the next one below; a budget; on and off alone", function()
+    TestRunner:assertEqual(atStep("opencode", "kimi-k3", "medium").effort, "low", "it has Low, High and Max")
+    TestRunner:assertEqual(atStep("anthropic", "claude-haiku-4-5", "medium").budget, 16000)
+    TestRunner:assertEqual(atStep("gemini", "gemini-2.5-pro", "low").budget, 1024)
+    local on_off = { axis = "binary", can_enable = true, can_disable = true,
+        stance_map = { minimal = { state = "off" }, maximum = { state = "on" } } }
+    for _i, step in ipairs({ "low", "medium", "high" }) do
+        on_off.default_state = "on"
+        TestRunner:assertNil(ModelConstraints.stepAsks(on_off, step), step .. ": on by itself, nothing to ask")
+        on_off.default_state = "off"
+        local asked = ModelConstraints.stepAsks(on_off, step)
+        TestRunner:assertEqual(asked and asked.state, step ~= "low" and "on" or nil, step .. ": off until asked")
+    end
+end)
+
+TestRunner:test("a choice for one model stands over the step, its API default too", function()
+    TestRunner:assertEqual(atStep("anthropic", "claude-opus-5-6", "low", { state = "on", effort = "high" }).effort, "high")
+    local d = atStep("anthropic", "claude-opus-5-6", "low", { state = "default" })
+    TestRunner:assertTrue(d.send_nothing and d.step == nil, "left to itself, by the reader's own pick")
+end)
+
+TestRunner:test("the labels say what a model does: Low on one that thinks only when asked reads Off", function()
+    local f = {}
+    local function both(provider, model)
+        return ReasoningPrefs.summaryLabel(f, provider, model) .. " / " .. ReasoningPrefs.followLabel(f, provider, model)
+    end
+    TestRunner:assertEqual(both("anthropic", "claude-fable-5-1"), "Default / model default")
+    ReasoningPrefs.setStance(f, "low")
+    TestRunner:assertEqual(both("anthropic", "claude-fable-5-1"), "Off / Off", "never \"Default\" after a pick of Low")
+    TestRunner:assertEqual(both("anthropic", "claude-opus-5-6"), "Low / Low")
+    ReasoningPrefs.setStance(f, "medium")
+    TestRunner:assertEqual(both("anthropic", "claude-fable-5-1"), "Medium / Medium")
+    TestRunner:assertEqual(both("opencode", "kimi-k3"), "Low / Low", "the level it gets, not the one that was picked")
+    -- the row "Follow global (…)" keeps to what all models have, whatever is picked for this one
+    ReasoningPrefs.setModelPref(f, "anthropic", "claude-opus-5-6", { state = "off" })
+    TestRunner:assertEqual(both("anthropic", "claude-opus-5-6"), "Low / Medium")
+    ReasoningPrefs.setModelPref(f, "anthropic", "claude-opus-5-6", { state = "default" })
+    TestRunner:assertEqual(both("anthropic", "claude-opus-5-6"), "Default / Medium")
+end)
+
 TestRunner:suite("B4: quiz reasoning disabled on adaptive-default-ON models")
 
 TestRunner:test("quiz action reasoning_config='off' emits thinking disabled on sonnet-5", function()

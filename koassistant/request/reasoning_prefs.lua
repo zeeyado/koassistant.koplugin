@@ -6,7 +6,7 @@
 --
 -- Store shape (sparse — keys exist only when the user customizes):
 --   features.reasoning_prefs = {
---       stance = "minimal" | "default" | "maximum",   -- absent => "default"
+--       stance = a step of ReasoningPrefs.STEPS,      -- absent => "default"
 --       models = { ["provider/model"] = { state="on"|"off"|"default", effort=, budget= } },
 --   }
 -- A nil field means "inherit from the layer below". We always use state="off"
@@ -23,8 +23,6 @@ local _ = require("koassistant.core.gettext")
 
 local ReasoningPrefs = {}
 
-local VALID_STANCES = { minimal = true, default = true, maximum = true }
-
 local EFFORT_LABELS = {
     minimal = _("Minimal"),
     low = _("Low"),
@@ -35,6 +33,22 @@ local EFFORT_LABELS = {
     dynamic = _("Dynamic"),
     none = _("Off"),
 }
+
+--- THE steps of the reasoning for all models, in the order they are shown (B547):
+--- the stored name, its words, and those for a narrow place where they are others.
+--- The settings row, the Reasoning window and every label read this one list. What a
+--- step asks of a model: ModelConstraints.stepAsks. (The two ends keep the names
+--- they were stored under while there were three steps.)
+ReasoningPrefs.STEPS = {
+    { value = "default", text = _("Default (let each model decide)"), short = _("Default") },
+    { value = "minimal", text = _("Off where possible") },
+    { value = "low", text = EFFORT_LABELS.low },
+    { value = "medium", text = EFFORT_LABELS.medium },
+    { value = "high", text = EFFORT_LABELS.high },
+    { value = "maximum", text = EFFORT_LABELS.max },
+}
+local BY_VALUE = {}
+for _idx, step in ipairs(ReasoningPrefs.STEPS) do BY_VALUE[step.value] = step end
 
 --- Compose the per-model storage key.
 --- @param provider string
@@ -49,11 +63,17 @@ local function root(features)
     return (features and features.reasoning_prefs) or {}
 end
 
---- @return "minimal"|"default"|"maximum"
+--- The step for all models.
+--- @return string a value of ReasoningPrefs.STEPS
 function ReasoningPrefs.getStance(features)
     local s = root(features).stance
-    if s and VALID_STANCES[s] then return s end
-    return "default"
+    return BY_VALUE[s] and s or "default"
+end
+
+--- That step in a word or two.
+function ReasoningPrefs.stanceLabel(features)
+    local step = BY_VALUE[ReasoningPrefs.getStance(features)]
+    return step.short or step.text
 end
 
 --- @return table|nil
@@ -72,10 +92,9 @@ local function ensure(features, subkey)
     return rp
 end
 
---- Set the global stance. Mutates features.
+--- Set the step for all models. Mutates features.
 function ReasoningPrefs.setStance(features, stance)
-    if not VALID_STANCES[stance] then stance = "default" end
-    ensure(features).stance = stance
+    ensure(features).stance = BY_VALUE[stance] and stance or "default"
 end
 
 --- Set (or clear, pref=nil) a per-model preference. Mutates features.
@@ -104,21 +123,31 @@ function ReasoningPrefs.effortLabel(opt)
     return EFFORT_LABELS[opt] or (opt:sub(1, 1):upper() .. opt:sub(2))
 end
 
---- Short label for the effective reasoning state of provider/model.
---- e.g. "Default", "Off", "High", "Dynamic", "Always on", "None".
-function ReasoningPrefs.summaryLabel(features, provider, model)
-    local d = ReasoningPrefs.resolve(features, provider, model)
-    if d.axis == "none" then
-        return (d.mode == "on") and _("Always on") or _("None")
-    end
-    -- send_nothing = the model runs at its own API default (via "default" stance
-    -- or the explicit per-model sentinel). Short "Default" (maintainer 2026-07-11:
-    -- QS chips must stay short for e-ink visuals) — the chip context ("Reasoning: …")
-    -- disambiguates; the pickers keep the explicit "Model API default" wording.
-    if d.send_nothing then return _("Default") end
+-- What a decision comes to, in a word; `at_default` where the model is left to
+-- itself. A step for all models that changes nothing on this one (Low, on a model
+-- that thinks only when asked) is said as what the model then does.
+local function inWords(d, at_default)
+    if d.axis == "none" then return (d.mode == "on") and _("Always on") or _("None") end
+    if d.send_nothing and not d.step then return at_default end
     if d.mode == "off" then return _("Off") end
     if d.option then return ReasoningPrefs.effortLabel(d.option) end
     return _("On")
+end
+
+--- Short label for the effective reasoning state of provider/model.
+--- e.g. "Default", "Off", "High", "Dynamic", "Always on", "None".
+function ReasoningPrefs.summaryLabel(features, provider, model)
+    -- (short "Default": maintainer 2026-07-11, QS chips must stay short for e-ink
+    -- visuals; the chip's "Reasoning: …" says of what, and the pickers keep the
+    -- explicit "Model API default")
+    return inWords(ReasoningPrefs.resolve(features, provider, model), _("Default"))
+end
+
+--- What the step for all models comes to on one model, whatever is picked for the
+--- model itself: the value in its row "Follow global (…)".
+function ReasoningPrefs.followLabel(features, provider, model)
+    return inWords(ModelConstraints.resolveReasoning(provider, model,
+        { global_stance = ReasoningPrefs.getStance(features) }), _("model default"))
 end
 
 return ReasoningPrefs

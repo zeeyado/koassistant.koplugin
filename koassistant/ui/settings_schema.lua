@@ -1,6 +1,7 @@
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 local ModelConstraints = require("koassistant.request.model_constraints")
+local ReasoningPrefs = require("koassistant.request.reasoning_prefs")
 local Constants = require("koassistant.core.constants")
 
 -- Settings Schema Definition
@@ -3461,30 +3462,22 @@ local SettingsSchema = {
         {
             items = {
                 -- Reasoning / Thinking — per-model reasoning system.
-                -- Minimal/Default/Maximum for all models + optional picks by model
-                -- (features.reasoning_prefs), resolved in koassistant/request/model_constraints.lua.
+                -- One step for all models + optional picks by model (features.reasoning_prefs),
+                -- resolved in koassistant/request/model_constraints.lua.
                 {
                     items = {
-                        -- Global stance (base layer for every model)
+                        -- The step for all models (base layer for every one)
                         {
                             id = "reasoning_stance",
                             type = "radio",
                             text_func = function(plugin)
-                                local f = plugin.settings:readSetting("features") or {}
-                                local stance = (f.reasoning_prefs and f.reasoning_prefs.stance) or "default"
-                                local labels = { minimal = _("Minimal"), default = _("Default"), maximum = _("Maximum") }
-                                return T(_("All Models: %1"), labels[stance] or stance)
+                                return T(_("All Models: %1"),
+                                    ReasoningPrefs.stanceLabel(plugin.settings:readSetting("features") or {}))
                             end,
-                            help_text = _("How much reasoning across all models, as far as each model allows. Override individual models below."),
+                            help_text = _("How much models think before they answer: one choice for all of them, which each follows as far as it can. Low starts no thinking: a model that thinks only when it is asked to stays as it is. One model can have a choice of its own under By Model."),
                             path = "features.reasoning_prefs.stance",
                             default = "default",
-                            -- (side by side in the long press of the Reasoning tile)
-                            quick_choices = true,
-                            options = {
-                                { value = "minimal", text = _("Minimal (off where possible)"), short = _("Minimal") },
-                                { value = "default", text = _("Default (let each model decide)"), short = _("Default") },
-                                { value = "maximum", text = _("Maximum (most reasoning)"), short = _("Maximum") },
-                            },
+                            options = ReasoningPrefs.STEPS,
                         },
                         -- Per-model overrides (dynamic, callback-built submenu)
                         {
