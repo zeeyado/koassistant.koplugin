@@ -1960,9 +1960,10 @@ end
 -- ~2 KB endpoint; synchronous — only called behind explicit user actions (add custom
 -- model / refresh row). Returns true when metadata was fetched and recorded.
 -- Ollama server endpoints (GUI): features.ollama_endpoints = { active = <root url|nil>,
--- list = { { url, name? }, ... } }. Absent/nil active = the shipped default
--- (localhost:11434). Stored urls are normalized roots (ConfigHelper.normalizeServerUrl);
--- the /api/chat path is appended at the consumers (mergeWithDefaults + descriptor).
+-- list = { { url, name? }, ... } }. Absent/nil active = configuration.lua's address, else
+-- the shipped default (localhost:11434). Stored urls are normalized roots
+-- (ConfigHelper.normalizeServerUrl); the /api/chat path is appended at the consumers
+-- (mergeWithDefaults + descriptor).
 function AskGPT:getOllamaEndpoints()
   local features = self.settings:readSetting("features") or {}
   local eps = features.ollama_endpoints
@@ -1971,13 +1972,13 @@ function AskGPT:getOllamaEndpoints()
   return eps
 end
 
--- The ACTIVE server's root url (no API path).
-function AskGPT:ollamaRootUrl()
-  local eps = self:getOllamaEndpoints()
-  if type(eps.active) == "string" and eps.active ~= "" then return eps.active end
-  local Defaults = require("koassistant.api.defaults")
-  local base = (Defaults.ProviderDefaults.ollama or {}).base_url or "http://localhost:11434/api/chat"
-  return (base:gsub("/api/chat$", ""))
+-- The ACTIVE server's root url (no API path): the server a chat request goes to
+-- (ConfigHelper.chatUrl), so the one picked, else configuration.lua's, else this device.
+-- @param unpicked boolean|nil  true: the one in use while none is picked
+function AskGPT:ollamaRootUrl(unpicked)
+  local features = not unpicked and self.settings:readSetting("features") or nil
+  local url = require("koassistant.core.config_helper").chatUrl("ollama", features)
+  return (url:gsub("/+$", ""):gsub("/api/chat$", ""))
 end
 
 -- Cached installed-model list for the ACTIVE server, or nil (never fetched /
@@ -2075,9 +2076,10 @@ function AskGPT:refreshOllamaModels(opts)
 end
 
 -- Ollama server manager (key-manager pattern): tap a server to switch to it,
--- hold a saved one to rename/remove. The default localhost row is virtual —
--- never stored, never removable. Switching drops the model-list cache (another
--- server has another set of pulled models) and refetches it right away.
+-- hold a saved one to rename/remove. The row of this device and the one of the
+-- server configuration.lua names are virtual: never stored, never removable.
+-- Switching drops the model-list cache (another server has another set of
+-- pulled models) and refetches it right away.
 function AskGPT:showOllamaServerManager(on_change)
   local self_ref = self
   local ButtonDialog = require("ui/widget/buttondialog")
@@ -2086,6 +2088,7 @@ function AskGPT:showOllamaServerManager(on_change)
   local default_root =
     (((Defaults.ProviderDefaults.ollama or {}).base_url or "http://localhost:11434/api/chat")
       :gsub("/api/chat$", ""))
+  local unpicked_root = self:ollamaRootUrl(true)
   local eps = self:getOllamaEndpoints()
   local active_root = self:ollamaRootUrl()
 
@@ -2111,7 +2114,7 @@ function AskGPT:showOllamaServerManager(on_change)
     local restored
     if switched and self_ref:getCurrentProvider() == "ollama" then
       local root = (type(new_eps.active) == "string" and new_eps.active ~= "")
-        and new_eps.active or default_root
+        and new_eps.active or unpicked_root
       local mem = type(new_eps.models) == "table" and new_eps.models[root] or nil
       if type(mem) == "string" and mem ~= "" and mem ~= f.model then
         require("koassistant.request.model_lists").putInUse(f, "ollama", mem, true)
@@ -2138,22 +2141,27 @@ function AskGPT:showOllamaServerManager(on_change)
   end
 
   local buttons = {}
-  do  -- virtual default row
-    local is_active = active_root == default_root
+  local function addVirtual(root, label)
+    local is_active = active_root == root
     table.insert(buttons, { {
-      text = (is_active and "● " or "○ ") .. T(_("This device (%1)"), hostLabel(default_root)),
+      text = (is_active and "● " or "○ ") .. label,
       align = "left",
       callback = function()
         UIManager:close(dialog)
         if not is_active then
           local new_eps = self_ref:getOllamaEndpoints()
-          new_eps.active = nil
+          new_eps.active = root ~= unpicked_root and root or nil
           saveEndpoints(new_eps, true)
         end
         if on_change then on_change() end
       end,
     } })
   end
+  addVirtual(default_root, T(_("This device (%1)"), hostLabel(default_root)))
+  -- (configuration.lua's, unless it is this device or one of the saved ones)
+  local has_row = unpicked_root == default_root
+  for _idx, ep in ipairs(eps.list) do has_row = has_row or ep.url == unpicked_root end
+  if not has_row then addVirtual(unpicked_root, T(_("%1 (configuration.lua)"), hostLabel(unpicked_root))) end
 
   for idx, ep in ipairs(eps.list) do
     local idx_copy, ep_copy = idx, ep
@@ -2271,7 +2279,7 @@ function AskGPT:showOllamaServerManager(on_change)
                 table.insert(new_eps.list, { url = url, name = name ~= "" and name or nil })
               end
               -- Adding a server means wanting to use it: switch to it too
-              new_eps.active = url ~= default_root and url or nil
+              new_eps.active = url ~= unpicked_root and url or nil
               saveEndpoints(new_eps, true)
               if on_change then on_change() end
             end },
@@ -2449,8 +2457,7 @@ function AskGPT:getProviderDescriptor(provider_id)
   if not pd then return nil end
   local base_url = pd.base_url
   if provider_id == "ollama" then
-    -- Active GUI server (model-menu server manager) beats the shipped default,
-    -- so the fetch/derive/test tooling talks to the same server as the wire.
+    -- The fetch/derive/test tooling talks to the same server as the wire
     base_url = self:ollamaRootUrl() .. "/api/chat"
   else
     -- The address this provider's chat requests go to (ConfigHelper.chatUrl):

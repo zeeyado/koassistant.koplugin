@@ -77,7 +77,7 @@ There are three ways. Use whichever suits you.
    - **Pasted from a file opened in KOReader:** start the hold on the key's first character, or its first few characters can be left out ([Troubleshooting](Troubleshooting#api-key-not-valid)).
 3. Tap **Save**. KOAssistant keeps the key, so the file can go, and the provider is on the list of those you have set up. Saved keys are shown masked: only their first and last few characters.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif" width="360" alt="A provider is tapped, then From a file…; a text file is long-pressed and chosen, its key stands in the window, and Save keeps it"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/key-from-a-file.gif" width="360" alt="Add Provider…, its group and a provider are tapped, then From a file…; a text file is long-pressed and chosen, its key stands in the window, and Save puts the provider on the list"></a><br>
 <sub>A key read from a text file. KOAssistant 0.27.0</sub>
 
 Your first key also puts its provider in use, so you can start.

@@ -270,6 +270,48 @@ TestRunner:test("Ollama: what its server has installed, never our list", functio
     eq(menu:rows(), "No models yet | Refresh Installed Models | Add Model by Name…")
 end)
 
+TestRunner:test("Ollama at an address in configuration.lua: its page, its models and its servers are the ones of the server a chat asks", function()
+    local ConfigHelper = require("koassistant.core.config_helper")
+    local plugin = world({ provider = "ollama", model = "qwen3:8b" })
+    local function server()
+        eq(plugin:getProviderDescriptor("ollama").base_url, ConfigHelper.chatUrl("ollama", plugin.data.features),
+            "the installed models are asked of the server the chat asks")
+        return words(menuOn(ProviderPages.buildProviderPage(plugin, "ollama")):row("Server: "))
+    end
+    local function servers()
+        plugin:showOllamaServerManager()
+        return table.concat(ui:texts(), " | ")
+    end
+    eq(server(), "Server: this device")
+    eq(servers(), "● This device (localhost:11434) | Add server... | Close")
+    ui:tap("Close")
+    ConfigHelper.setFileProviderSettings({ ollama = { base_url = "http://192.168.1.50:11434/api/chat" } })
+    local done, err = pcall(function()
+        eq(server(), "Server: 192.168.1.50")
+        plugin:recordOllamaModelPick("qwen3:8b")
+        eq(servers(), "○ This device (localhost:11434) | ● 192.168.1.50:11434 (configuration.lua) | Add server... | Close")
+        ui:tap("○ This device (localhost:11434)")
+        eq(server(), "Server: this device", "a tap on this device means this device")
+        plugin.data.features.model = "gemma3:4b"
+        plugin:recordOllamaModelPick("gemma3:4b")
+        eq(servers(), "● This device (localhost:11434) | ○ 192.168.1.50:11434 (configuration.lua) | Add server... | Close")
+        ui:tap("○ 192.168.1.50:11434 (configuration.lua)")
+        eq(server(), "Server: 192.168.1.50")
+        eq(plugin.data.features.ollama_endpoints.active, nil, "it is the one without a pick: another address in the file is followed")
+        eq(plugin.data.features.model, "qwen3:8b", "with the model last used there")
+        -- the same server saved with a name has one row, the saved one
+        servers()
+        ui:tap("Add server...")
+        ui:top().getFields = function() return { "192.168.1.50:11434", "Desk" } end
+        ui:tap("Add")
+        eq(server(), "Server: Desk")
+        eq(servers(), "○ This device (localhost:11434) | ● Desk  192.168.1.50:11434 | Add server... | Close")
+        ui:tap("Close")
+    end)
+    ConfigHelper.setFileProviderSettings(nil)
+    if not done then error(err, 0) end
+end)
+
 TestRunner:test("the model in use has its row even where no list has it", function()
     local plugin = world({ provider = "groq", model = "one-of-configuration-lua", api_keys = keysFor({ "groq" }) })
     ok(models(plugin, "groq"):find("one-of-configuration-lua", 1, true))
