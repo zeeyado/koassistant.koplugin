@@ -908,6 +908,18 @@ local function healMarkdown(text)
     return text
 end
 
+-- The cells of one line of a table, the empty ones included: a comparison's
+-- first header cell is empty as a rule, and a cell left out moved every one
+-- after it a column to the left (B1187)
+local function tableCells(line)
+    local inner = line:match("^%s*|?(.-)%s*$"):gsub("|$", "")
+    local cells = {}
+    for cell in (inner .. "|"):gmatch("([^|]*)|") do
+        cells[#cells + 1] = cell:match("^%s*(.-)%s*$")
+    end
+    return cells
+end
+
 local function preprocessMarkdownTables(text)
     if not text then return text end
     text = healMarkdown(text)
@@ -934,13 +946,7 @@ local function preprocessMarkdownTables(text)
             -- Found a markdown table, parse it
 
             -- Parse header row
-            local header_cells = {}
-            for cell in line:gmatch("[^|]+") do
-                local trimmed = cell:match("^%s*(.-)%s*$")
-                if trimmed and trimmed ~= "" then
-                    table.insert(header_cells, trimmed)
-                end
-            end
+            local header_cells = tableCells(line)
 
             -- Parse alignment from separator row
             local alignments = {}
@@ -975,14 +981,7 @@ local function preprocessMarkdownTables(text)
                     break
                 end
 
-                local body_cells = {}
-                for cell in body_line:gmatch("[^|]+") do
-                    local trimmed = cell:match("^%s*(.-)%s*$")
-                    if trimmed then
-                        table.insert(body_cells, trimmed)
-                    end
-                end
-                table.insert(body_rows, body_cells)
+                table.insert(body_rows, tableCells(body_line))
 
                 i = i + 1
             end
@@ -996,7 +995,8 @@ local function preprocessMarkdownTables(text)
                     for j = 1, #header_cells do
                         local val = cells[j]
                         if val and val ~= "" then
-                            table.insert(table_html, Bidi.STACK_LINE .. "<b>" .. header_cells[j] .. ":</b> " .. val .. "</p>")
+                            local label = header_cells[j] ~= "" and "<b>" .. header_cells[j] .. ":</b> " or ""
+                            table.insert(table_html, Bidi.STACK_LINE .. label .. val .. "</p>")
                         end
                     end
                     table.insert(table_html, '</div>')
@@ -1004,22 +1004,21 @@ local function preprocessMarkdownTables(text)
             else
                 -- Narrow enough for a normal grid.
                 table.insert(table_html, "<table>")
-                table.insert(table_html, "<thead><tr>")
-                for j, cell in ipairs(header_cells) do
-                    local align = alignments[j] or "left"
-                    table.insert(table_html, string.format('<th style="text-align:%s">%s</th>', align, cell))
+                if table.concat(header_cells) ~= "" then
+                    table.insert(table_html, "<thead><tr>")
+                    for j, cell in ipairs(header_cells) do
+                        local align = alignments[j] or "left"
+                        table.insert(table_html, string.format('<th style="text-align:%s">%s</th>', align, cell))
+                    end
+                    table.insert(table_html, "</tr></thead>")
                 end
-                table.insert(table_html, "</tr></thead>")
 
                 table.insert(table_html, "<tbody>")
                 for _r, cells in ipairs(body_rows) do
                     table.insert(table_html, "<tr>")
                     for j, cell in ipairs(cells) do
                         local align = alignments[j] or "left"
-                        -- Skip empty cells that are just whitespace from leading/trailing |
-                        if cell ~= "" then
-                            table.insert(table_html, string.format('<td style="text-align:%s">%s</td>', align, cell))
-                        end
+                        table.insert(table_html, string.format('<td style="text-align:%s">%s</td>', align, cell))
                     end
                     table.insert(table_html, "</tr>")
                 end
@@ -8489,6 +8488,7 @@ ChatGPTViewer.stripMarkdown = stripMarkdown
 -- the task-list passes, for tests
 ChatGPTViewer._taskListBoxes = taskListBoxes
 ChatGPTViewer._taskListItems = taskListItems
+ChatGPTViewer._tables = preprocessMarkdownTables
 ChatGPTViewer._lineParagraphs = lineParagraphs
 ChatGPTViewer._typedLineParagraphs = typedLineParagraphs
 ChatGPTViewer._linesAreParagraphs = linesAreParagraphs
