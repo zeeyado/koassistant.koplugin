@@ -512,6 +512,19 @@ function PictureMenu.run(plugin, action, pick, variant)
     end)
 end
 
+--- Run an action on the image of a whole page, with nothing to pick (Translate Page).
+--- @param page number|nil  nil = the one in view that shows the most
+function PictureMenu.runOnPage(plugin, action, page, variant)
+    if PictureMenu.refused(plugin) then return end
+    local view = require("koassistant.ui.page_capture").open(plugin.ui, page)
+    local pick = view and require("koassistant.ui.page_picker").picture(view,
+        { frame = require("koassistant.ui.page_frame").whole() })
+    if not pick then return end
+    pick.bb:free()
+    pick.bb = nil
+    PictureMenu.run(plugin, action, pick, variant)
+end
+
 --- Chat/Action: the input window on the picture, as on a selection.
 function PictureMenu.chat(plugin, pick)
     require("ui/network/manager"):runWhenConnected(function()

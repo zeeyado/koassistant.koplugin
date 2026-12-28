@@ -18001,43 +18001,57 @@ end
 --- Said by every door that takes KOReader's selection, and by Translate Page;
 --- it stays until a tap (a notice of two seconds went by unseen). Its button
 --- opens Select from Page Image: the way to send what is there. On a page without text
---- a second one makes a long press do that by itself in this book (B1039).
+--- a second one makes a long press do that by itself in this book (B1039). For
+--- Translate Page the first button translates the page's image (B1152).
 --- A text whose letters are missing (FixedPage.lettersMissing) is none.
 -- @param text string|nil the selection's or the page's text
--- @param what string|nil "page" for a page, else a selection
+-- @param page table|nil a page's, not a selection's: { translate = function that sends its
+--   image, always = whether that may be offered for good }
 -- @param selected table|nil KOReader's selected_text, for the frame to start with
 -- @return boolean true = there is none and the reader was told: run nothing
-function AskGPT:_saidNoText(text, what, selected)
+function AskGPT:_saidNoText(text, page, selected)
   if type(text) == "string" and text:find("%S")
       and not require("koassistant.request.fixed_page").lettersMissing(text) then return false end
   local PageHold = require("koassistant.ui.page_hold")
-  local offered = PageHold.isFor(self, selected)
-  local message = what == "page"
-    and _("There is no text on this page. A scanned page is an image to KOReader, even where you can read words on it. You can send the image to an AI model that reads images.")
-    or _("There is no text in this selection. A scanned page or a figure is an image to KOReader, even where you can read words in it. You can send the image to an AI model that reads images.")
-  if offered then
-    message = message .. "\n\n" .. _("A long-press on such a page can do that by itself. The last button turns this on for this book; Book Settings turns it off again.")
+  local function select() self:onKOAssistantSelectFromPage(selected) end
+  local go, always, message = select, PageHold.isFor(self, selected), nil
+  if page then
+    go, always = page.translate, page.always
+    message = _("There is no text on this page. A scanned page is an image to KOReader, even where you can read words on it. An AI model that reads images can translate the image.")
+  else
+    message = _("There is no text in this selection. A scanned page or a figure is an image to KOReader, even where you can read words in it. You can send the image to an AI model that reads images.")
+  end
+  if always then
+    message = message .. "\n\n" .. (page
+      and _("With the last button this happens by itself on every page without text in this book, and a long-press there picks from the image too. Book Settings turns it off again.")
+      or _("A long-press on such a page can do that by itself. The last button turns this on for this book; Book Settings turns it off again."))
+  end
+  local rows = {}
+  if page then rows[1] = { { text = _("Select from Page Image"), callback = select } } end
+  if always then
+    rows[#rows + 1] = { { text = _("Always do this in this book"), callback = function()
+      PageHold.turnOn(self)
+      go()
+    end } }
   end
   UIManager:show(require("ui/widget/confirmbox"):new{
     icon = "notice-info",
     text = message,
     cancel_text = _("Close"),
-    ok_text = _("Select from Page Image"),
-    ok_callback = function() self:onKOAssistantSelectFromPage(selected) end,
-    other_buttons = offered and { { {
-      text = _("Always do this in this book"),
-      callback = function()
-        PageHold.turnOn(self)
-        self:onKOAssistantSelectFromPage(selected)
-      end,
-    } } } or nil,
+    ok_text = page and _("Translate the Image") or _("Select from Page Image"),
+    ok_callback = go,
+    other_buttons = rows[1] and rows or nil,
   })
   return true
 end
 
+--- Translate Page: the page's text, or its image where the reader has pages read as
+--- images (Read Pages as Images, B1152). Google Translate takes text alone: with it the
+--- image goes to the AI model on the reader's tap, never by itself.
 -- @param run_variant table|nil a run option for this one translation (a
 --   take-over of KOReader's own Translate current page: its engine)
-function AskGPT:translateCurrentPage(run_variant)
+-- @param as_text boolean|nil the page's text, whatever that choice says
+function AskGPT:translateCurrentPage(run_variant, as_text)
   if not self.ui or not self.ui.document then
     UIManager:show(InfoMessage:new{
       text = _("No document open"),
@@ -18047,13 +18061,6 @@ function AskGPT:translateCurrentPage(run_variant)
   end
 
   self:updateConfigFromSettings() -- (as executeHighlightBypassAction, B1135)
-  local ContextExtractor = require("koassistant.request.context_extractor")
-  local extractor = ContextExtractor:new(self.ui, configuration.features or {})
-  local page_result = extractor:getVisiblePageText()
-  local page_text = page_result.text
-
-  if self:_saidNoText(page_text, "page") then return end
-
   -- The reader's own Translate (the page ran the shipped one whatever the
   -- reader had changed, B438)
   local translate_action = self:_translateAction()
@@ -18061,6 +18068,36 @@ function AskGPT:translateCurrentPage(run_variant)
     UIManager:show(InfoMessage:new{
       text = _("Translate action not found"),
       timeout = 2,
+    })
+    return
+  end
+
+  local PageHold = require("koassistant.ui.page_hold")
+  local image_page = not as_text and PageHold.pageImage(self) or nil
+  local machine = require("koassistant.books.book_settings").resolveTranslateEngine(self:_openBookDS(),
+    { _run_variant = run_variant, translate_engine = (configuration.features or {}).translate_engine }) == "machine"
+  local function translateImage()
+    require("koassistant.ui.picture_menu").runOnPage(self, translate_action, image_page, not machine and run_variant or nil)
+  end
+  if image_page and not machine then return translateImage() end
+
+  local ContextExtractor = require("koassistant.request.context_extractor")
+  local extractor = ContextExtractor:new(self.ui, configuration.features or {})
+  local page_result = extractor:getVisiblePageText()
+  local page_text = page_result.text
+
+  if self:_saidNoText(page_text, { translate = translateImage, always = not machine and PageHold.undecided(self) }) then return end
+  if image_page then
+    UIManager:show(require("ui/widget/confirmbox"):new{
+      icon = "notice-info",
+      text = _("The pages of this book are read as images, but Google Translate takes text only. An AI model that reads images can translate the page's image."),
+      cancel_text = _("Close"),
+      ok_text = _("Translate the Image"),
+      ok_callback = translateImage,
+      other_buttons = { { {
+        text = _("Translate the text with Google"),
+        callback = function() self:translateCurrentPage(run_variant, true) end,
+      } } },
     })
     return
   end

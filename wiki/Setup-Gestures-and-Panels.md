@@ -284,7 +284,7 @@ You can also give single things their own gestures for instant one-tap access (h
 - **KOAssistant: Quick Actions:** the reading actions panel
 - **KOAssistant: Book Chat/Action:** start a chat about the current book or run a book action
 - **KOAssistant: Book Hub:** the book's own page, with all its artifacts, chats, notebook, group and book settings
-- **KOAssistant: Translate Page:** translate the text on the visible page; see [Dictionary and Translation](Dictionary-and-Translation)
+- **KOAssistant: Translate Page:** translate the page you see; see [Dictionary and Translation](Dictionary-and-Translation#translate-page)
 - **KOAssistant: Select from Page Image:** tap a word, a diagram or a table, or mark any part of the page, and run an action on an image of it; see [Select from Page Image](Select-from-Page-Image)
 
 **General** (available in both the file browser's and the reader's gesture settings):
@@ -338,7 +338,7 @@ The **Text Selection…** tile of [Quick Settings](#quick-settings) opens one wi
 
 - **Dictionary Bypass:** on or off, for a single word. Beside it stands the action it runs ([Dictionary Bypass](#dictionary-bypass)).
 - **Highlight Bypass:** the same for a longer selection ([Highlight Bypass](#highlight-bypass)).
-- **Read Pages as Images:** whether a long press picks from the image of a page, for one that has no text ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page)).
+- **Read Pages as Images:** whether a long press picks from the image of a page, for one that has no text, and Translate Page sends it ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page)).
 - **Short Selections as a Word:** up to how many selected words are still looked up like one.
 
 An action you pick stays picked while its bypass is off. The window has no settings of its own: it shows the same ones as **Settings → Text Selection** and **Settings → Dictionary**. If you gave KOReader's long-press another action, the sentence at the top names it.

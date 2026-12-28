@@ -17,6 +17,9 @@ our own mark (selection_mark.lua). The three functions KOReader calls for a fing
 that rests, moves and lifts are wrapped once for each book, and the setting is read at
 every touch.
 
+The same choice says what Translate Page takes of a page: its text, or its image
+(`pageImage`, B1152).
+
 @module koassistant.ui.page_hold
 ]]
 
@@ -77,16 +80,35 @@ local function stateOf(plugin, page)
     }
 end
 
+--- The page in view that is taken as an image by what works on a whole page (Translate
+--- Page), where the reader's choice says so.
+--- @return number|nil page  nil: its text is taken
+function PageHold.pageImage(plugin)
+    local ui = plugin.ui
+    local mode = ui and ui.paging and PageHold.mode(plugin) or "off"
+    local page = mode ~= "off" and require("koassistant.ui.page_capture").pages(ui)[1]
+    if page and (mode == "always" or not require("koassistant.request.fixed_page").hasText(ui.document, page)) then
+        return page
+    end
+    return nil
+end
+
+--- Whether nobody has decided yet for the open book, a PDF or a DjVu: it is off for all
+--- books, with no word about this one, its group or its folder.
+function PageHold.undecided(plugin)
+    if not (plugin.ui and plugin.ui.paging) then return false end
+    local mode, layer = PageHold.mode(plugin)
+    return mode == "off" and layer == "global"
+end
+
 --- Whether a selection without words (main.lua: _saidNoText) was made where this would
---- have taken the touch, and nobody has said yet whether it should: the page has no text,
---- and it is off for all books, with no word about this one, its group or its folder.
+--- have taken the touch, and nobody has said yet whether it should (`undecided`): the page
+--- has no text.
 --- @param selected table|nil  KOReader's selected_text
 function PageHold.isFor(plugin, selected)
-    local ui = plugin.ui
-    local place = ui and ui.paging and type(selected) == "table" and selected.pos0
-    if not (type(place) == "table" and place.page) then return false end
+    local place = type(selected) == "table" and selected.pos0
+    if not (type(place) == "table" and place.page and PageHold.undecided(plugin)) then return false end
     local state = stateOf(plugin, place.page)
-    if state.mode ~= "off" or state.by_book then return false end
     state.mode, state.by_book = "no_text", true
     return PageHold.takes(state)
 end

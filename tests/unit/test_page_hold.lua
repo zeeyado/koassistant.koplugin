@@ -7,6 +7,8 @@ itself is in test_page_picker.lua, its setting in test_book_settings.lua.
   yet; what it writes, and what it opens
 - main.lua's calls: the wrapper goes on after the bypass's own, and what was read from a
   page is let go of when another one is shown and when the book is closed
+- Translate Page (B1152): the page's text or its image, as the same choice says; its message
+  on a page without text; Google Translate, which takes text alone
 
 Run: lua tests/unit/test_page_hold.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -57,18 +59,29 @@ local function cut(name)
     local e = assert(main_src:find("\nend\n", s, true))
     return main_src:sub(s + 1, e + 4)
 end
-local AskGPT = assert(load("local UIManager, _ = ...\nlocal AskGPT = {}\n" .. cut("_saidNoText") .. "return AskGPT",
-    "=main.lua (cut)"))(require("ui/uimanager"), require("koassistant.core.gettext"))
+local runs, configuration = {}, { provider = "anthropic", features = {} }
+local AskGPT = assert(load("local UIManager, _, InfoMessage, logger, Dialogs, configuration = ...\nlocal AskGPT = {}\n"
+    .. cut("_saidNoText") .. cut("translateCurrentPage") .. "return AskGPT",
+    "=main.lua (cut)"))(require("ui/uimanager"), require("koassistant.core.gettext"), require("ui/widget/infomessage"),
+    require("koassistant.core.logger"),
+    { executeDirectAction = function(_ui, action, text, _config, _plugin, opts)
+        runs[#runs + 1] = { what = "text", text = text, action = action, variant = opts and opts.run_variant }
+    end }, configuration)
 
 local TEXT, SCAN = 3, 7    -- a page with text in the open book, and one without
 local WAY = "Always do this in this book"
 
 --- A reader whose long press selected nothing, and what it came to. `own` is what the
---- book holds, `more` changes the reader's screen before the message.
+--- book holds (OF_FOLDER: its folder says Off), `more` changes the reader's screen before
+--- the message.
+local OF_FOLDER = {}
 local function reader(own, features, more)
+    local of_folder = own == OF_FOLDER
+    if of_folder then own = "off" end
     local r = { book = { [KEY] = own }, flushed = 0, opened = {} }
     SDS.resolve = function()
         return {
+            lookup = of_folder and function(_s, key) return r.book[key], r.book[key] and "folder", "/books" end or nil,
             readSetting = function(_s, key) return r.book[key] end,
             saveSetting = function(_s, key, value) r.book[key] = value end,
             flush = function() r.flushed = r.flushed + 1 end,
@@ -92,9 +105,9 @@ local function selection(page)
     return { text = "", pos0 = { page = page, x = 100, y = 200 }, pos1 = { page = page, x = 180, y = 200 }, sboxes = { {} } }
 end
 -- The buttons of the message that came, as the reader sees them
-local function message(r, what, selected)
+local function message(r, page, selected)
     rec.stack = {}
-    TestRunner:assertEqual(r.plugin:_saidNoText("", what, selected), true)
+    TestRunner:assertEqual(r.plugin:_saidNoText("", page, selected), true)
     TestRunner:assertEqual(#rec.stack, 1)
     return table.concat(rec:texts(), " | ")
 end
@@ -121,10 +134,10 @@ end)
 TestRunner:test("it is not offered where somebody has decided, nor where it would take no touch", function()
     local TWO = "Select from Page Image | Close"
     TestRunner:assertEqual(message(reader("off"), nil, selection(SCAN)), TWO, "off for this book")
+    TestRunner:assertEqual(message(reader(OF_FOLDER), nil, selection(SCAN)), TWO, "off for its folder")
     TestRunner:assertEqual(message(reader("always"), nil, selection(SCAN)), TWO, "on for it")
     TestRunner:assertEqual(message(reader(nil, { page_hold = "no_text" }), nil, selection(SCAN)), TWO, "on for all books")
     TestRunner:assertEqual(message(reader(), nil, selection(TEXT)), TWO, "a page with text, pressed on its white")
-    TestRunner:assertEqual(message(reader(), "page"), TWO, "Translate Page: no finger was on the page")
     TestRunner:assertEqual(message(reader(), nil, { text = "", pos0 = "/body/p[1].0" }), TWO)
     for name, more in pairs({
         ["a book whose text flows"] = function(ui) ui.paging = nil end,
@@ -143,6 +156,123 @@ TestRunner:test("a selection with words says nothing", function()
     rec.stack = {}
     TestRunner:assertEqual(r.plugin:_saidNoText("a word", nil, selection(SCAN)), false)
     TestRunner:assertEqual(#rec.stack, 0)
+end)
+
+-- ── Translate Page (B1152) ─────────────────────────────────────────────────
+
+local TRANSLATE = { id = "translate", text = "Translate" }
+
+--- Translate Page on a page, in a book that holds `own`, by this translator. What it did:
+--- "image 7", "text" with who translated, or the message that came.
+local function translatePage(page, own, features, variant, more)
+    local r = reader(own, features, more)
+    runs, rec.stack = {}, {}
+    configuration.features = features or {}
+    r.plugin.updateConfigFromSettings = function() end
+    r.plugin._openBookDS = function() return nil end
+    r.plugin._scrubContextFeatures = function() end
+    r.plugin._translateAction = function() return TRANSLATE end
+    r.plugin._withPageAccess = function(_p, _action, f, _provider, run)
+        r.asked = (r.asked or 0) + 1
+        r.asked_for = BookSettings.resolveTranslateEngine(nil, f)
+        run()
+    end
+    local stubs = {
+        ["koassistant.request.context_extractor"] = { new = function()
+            return { getVisiblePageText = function() return { text = page == TEXT and "The page's words." or "" } end }
+        end },
+        ["koassistant.ui.page_capture"] = { pages = function() return { page } end },
+        ["koassistant.ui.picture_menu"] = { runOnPage = function(plugin, action, image_page, image_variant)
+            TestRunner:assertTrue(plugin == r.plugin and action == TRANSLATE, "the reader's own Translate")
+            runs[#runs + 1] = { what = "image", page = image_page, variant = image_variant }
+        end },
+    }
+    r.with = function(fn)
+        local kept = {}
+        for name, stub in pairs(stubs) do kept[name], package.loaded[name] = package.loaded[name] or false, stub end
+        local ok, err = pcall(fn)
+        for name in pairs(stubs) do package.loaded[name] = kept[name] or nil end
+        if not ok then error(err, 0) end
+    end
+    r.did = function()
+        local out = {}
+        for _i, run in ipairs(runs) do
+            out[#out + 1] = run.what .. (run.what == "image" and " " .. tostring(run.page) or " by " .. tostring(r.asked_for))
+        end
+        if #rec.stack > 0 then out[#out + 1] = table.concat(rec:texts(), " | ") end
+        return table.concat(out, "; ")
+    end
+    r.with(function() r.plugin:translateCurrentPage(variant) end)
+    return r
+end
+local ASKS = "Translate the Image | Close | Select from Page Image"
+
+TestRunner:test("Translate Page takes the page's image where pages are read as images, for the book or for all", function()
+    for name, case in pairs({
+        ["off, a page with text"] = { TEXT, nil, nil, "text by ai" },
+        ["pages without text, a page with text"] = { TEXT, "no_text", nil, "text by ai" },
+        ["pages without text, a scanned page"] = { SCAN, "no_text", nil, "image 7" },
+        ["the same for all books"] = { SCAN, nil, { page_hold = "no_text" }, "image 7" },
+        ["every page, a page with text"] = { TEXT, "always", nil, "image 3" },
+        ["every page for all books, off for this one"] = { TEXT, "off", { page_hold = "always" }, "text by ai" },
+    }) do
+        local r = translatePage(case[1], case[2], case[3])
+        TestRunner:assertEqual(r.did(), case[4], name)
+        TestRunner:assertEqual(r.asked, case[4]:find("^text") and 1 or nil, name .. ": the page's text is asked for only where it goes")
+    end
+    -- a book whose text flows has no pages of its own: the choice for all books is not its
+    local r = translatePage(TEXT, nil, { page_hold = "always" }, nil, function(ui) ui.paging = nil end)
+    TestRunner:assertEqual(r.did(), "text by ai")
+    -- a run option (another model for this once) goes along
+    r = translatePage(SCAN, "no_text", nil, { provider = "gemini", model = "a-model" })
+    TestRunner:assertEqual(runs[1].variant and runs[1].variant.model, "a-model")
+end)
+
+TestRunner:test("on a page without text the message translates its image: this once, or from now on in this book", function()
+    local r = translatePage(SCAN)
+    TestRunner:assertEqual(r.did(), ASKS .. " | " .. WAY, "nothing is sent by itself")
+    local text = rec:top().text
+    TestRunner:assertTrue(text:find("^There is no text on this page%.") ~= nil, text)
+    TestRunner:assertTrue(text:find("on every page without text in this book", 1, true) ~= nil, text)
+    TestRunner:assertTrue(text:find("Book Settings turns it off again.", 1, true) ~= nil, "the way back is named")
+    r.with(function() rec:tap("Translate the Image") end)
+    TestRunner:assertEqual(#runs .. " " .. runs[1].what .. " " .. tostring(r.book[KEY]), "1 image nil", "this once")
+    r.with(function() rec:tap("Select from Page Image") end)
+    TestRunner:assertEqual(#runs .. " " .. #r.opened .. " " .. r.opened[1], "1 1 nothing", "or a part of it")
+    r.with(function() rec:tap(WAY) end)
+    TestRunner:assertEqual(#runs .. " " .. runs[2].what .. " " .. r.book[KEY] .. " " .. r.flushed, "2 image no_text 1")
+    -- decided already: it is not offered
+    TestRunner:assertEqual(translatePage(SCAN, "off").did(), ASKS, "off for this book")
+    TestRunner:assertEqual(translatePage(SCAN, OF_FOLDER).did(), ASKS, "off for its folder")
+    TestRunner:assertEqual(translatePage(SCAN, nil, nil, nil, function(ui) ui.paging = nil end).did(), ASKS, "a book whose text flows")
+end)
+
+TestRunner:test("Google Translate takes text: with it the image goes to the AI model on a tap, never by itself", function()
+    for name, case in pairs({
+        ["the reader's translator"] = { { translate_engine = "machine" } },
+        ["KOReader's own, taken over"] = { nil, { engine = "machine" } },
+    }) do
+        local features, variant = case[1], case[2]
+        TestRunner:assertEqual(translatePage(TEXT, nil, features, variant).did(), "text by machine", name)
+        for _i, own in ipairs({ false, "no_text", "always" }) do
+            local r = translatePage(SCAN, own or nil, features, variant)
+            TestRunner:assertEqual(r.did(), ASKS, name .. ", " .. tostring(own) .. ": nothing is offered for good")
+            r.with(function() rec:tap("Translate the Image") end)
+            TestRunner:assertEqual(#runs .. " " .. runs[1].what .. " " .. tostring(runs[1].variant), "1 image nil", name)
+        end
+        -- a page with text, in a book whose every page is read as an image
+        local r = translatePage(TEXT, "always", features, variant)
+        TestRunner:assertEqual(r.did(), "Translate the Image | Close | Translate the text with Google", name)
+        TestRunner:assertTrue(rec:top().text:find("Google Translate takes text only", 1, true) ~= nil)
+        r.with(function() rec:tap("Translate the Image") end)
+        TestRunner:assertEqual(runs[1].what .. " " .. runs[1].page .. " " .. tostring(runs[1].variant), "image 3 nil", name)
+        rec.stack = {}
+        r = translatePage(TEXT, "always", features, variant)
+        r.with(function() rec:tap("Translate the text with Google") end)
+        TestRunner:assertEqual(#runs .. " " .. runs[1].what .. " " .. r.asked_for .. " " .. runs[1].text, "1 text machine The page's words.", name)
+    end
+    -- the AI picked for this once: the choice counts
+    TestRunner:assertEqual(translatePage(SCAN, "no_text", { translate_engine = "machine" }, { engine = "ai" }).did(), "image 7")
 end)
 
 TestRunner:test("main.lua puts the wrapper on after the bypass's own, and lets go of a page that is left", function()

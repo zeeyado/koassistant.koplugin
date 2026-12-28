@@ -187,7 +187,7 @@ The gear menu of both windows has **Show Excerpt** ([Show Excerpt](#show-excerpt
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-sentence.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-sentence.gif" width="300" alt="An Arabic sentence is selected, Translate tapped, and the English appears under it"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-verse.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/translate-verse.gif" width="300" alt="Two lines of Chinese verse and their translation in the small popup"></a><br>
 <sub>A sentence of Arabic, two lines of Chinese verse. KOAssistant 0.27.0</sub>
 
-A sentence on a scanned page, which holds no text to select, is translated through [Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page), beside the sentence too.
+A sentence on a scanned page, which holds no text to select, is translated through [Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page), beside the sentence too. The whole page is [Translate Page](#translate-page)'s.
 
 ### The translate window
 
@@ -300,7 +300,12 @@ What stays KOReader's:
 - KOReader's own **Translate current page** opens this window too, with Google, once **Take Over KOReader's Translate** is on ([above](#koreaders-own-translate-in-koassistants-windows)).
 - With **Translate With** on Google Translate the page goes to Google. The page is "the text around what you tap" ([Privacy and Data](Privacy-and-Data)): if you have that on Ask, the question names Google Translate, and **With AI** in the window asks again for your AI provider before the page goes there.
 - In a PDF or a DjVu what is printed around the text (the title over the page, its number, an address up the margin) is left out, as in [all that is sent of such a book](Privacy-and-Data#text-extraction-settings).
-- A scanned page holds no text: Translate Page says so and sends nothing. **Select from Page Image** in that message translates an image of the page instead ([Select from Page Image](Select-from-Page-Image)).
+- **A page without text** (a scan) can be translated from its image, by a model that [reads images](Select-from-Page-Image#models-that-read-images). Translate Page first says that there is no text, and sends nothing until you choose:
+  - **Translate the Image** sends an image of the whole page, this once.
+  - **Always do this in this book** does that by itself from now on, on every page of the book without text. It is the setting [Read Pages as Images](Select-from-Page-Image#a-long-press-on-the-page) for this book, so a long-press on such a page then picks from its image too.
+  - **Select from Page Image** opens the page, to translate a part of it.
+- **A PDF whose text comes out as the wrong letters** translates badly from its text. Set [Read Pages as Images](Select-from-Page-Image#a-long-press-on-the-page) to **Every page** for that book, and Translate Page always sends the page's image.
+- **Google Translate takes text only.** With **Translate With** on Google Translate, a page's image goes to your AI model only when you tap **Translate the Image**.
 - Good for academic reading and foreign-language texts.
 
 ## Language indicators

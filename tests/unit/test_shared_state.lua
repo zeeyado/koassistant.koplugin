@@ -1642,6 +1642,7 @@ TestRunner:test("a setting changed in a panel, then the highlight bypass or Tran
         _checkRequirements = function() return false end,
         _scrubContextFeatures = function() end,
         _translateAction = function() return { id = "translate" } end,
+        _openBookDS = function() return nil end,
         _withPageAccess = function(_self, _action, _features, _provider, go) go() end,
     }, { __index = AskGPT })
     for name, run in pairs({

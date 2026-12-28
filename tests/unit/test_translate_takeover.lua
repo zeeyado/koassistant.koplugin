@@ -341,7 +341,11 @@ TestRunner:test("Translate Page on a page with no text says so and asks nothing"
         TestRunner:assertEqual(#shown, 1)
         TestRunner:assertTrue(shown[1].text:find("no text on this page", 1, true) ~= nil)
         TestRunner:assertEqual(shown[1].timeout, nil)
-        shown[1].ok_callback()
+        -- (its first button translates the page's image: test_page_hold.lua)
+        TestRunner:assertEqual(shown[1].ok_text, "Translate the Image")
+        TestRunner:assertEqual(#shown[1].other_buttons, 1, "a book whose text flows has no choice to keep")
+        TestRunner:assertEqual(shown[1].other_buttons[1][1].text, "Select from Page Image")
+        shown[1].other_buttons[1][1].callback()
         TestRunner:assertEqual(opened[1], "no selection", "the whole page is there to pick from")
     end)
     package.loaded[CE_NAME] = saved_ce

@@ -3092,11 +3092,16 @@ Actions.special = {
         passage_as_text = true,
         no_duplicate = true,
         behavior_variant = "none",  -- The prompt says all there is to do
+        -- (What it says of margins, raised numbers and vowel signs is measured: without it
+        -- a note in the margin was left out and footnote numbers came as formulas, B1119)
         prompt = [[Write out the text of {highlighted_text} exactly as it is printed.
 
 - Keep its words, spelling, punctuation and language. Translate, correct and explain nothing.
 - Keep the paragraphs apart and join the lines inside a paragraph (the lines of a poem stay lines). A word that is split at the end of a line is one word again.
 - Keep headings, lists, bold and italics as Markdown. Write a table as a Markdown table and a formula in LaTeX.
+- Leave nothing of it out: a note in the margin and a note under the text each get a paragraph of their own.
+- A raised number stays where it stands, as a raised digit (¹, ²), never as a formula.
+- Write a vowel sign or an accent only where one is printed. Where the print leaves it out, leave it out too.
 - Write [?] for what cannot be read.
 
 Write the text alone, with nothing before it and nothing after it.]],

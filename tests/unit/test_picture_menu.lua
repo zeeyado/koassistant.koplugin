@@ -972,6 +972,10 @@ end)
 TestRunner:test("Read as Text answers in the popup as shipped, whatever list the reader made for the others; a whole page has its window", function()
     reset({ _picture_notice_seen = true })
     local read = Actions.getById("read_as_text")
+    -- what a page has beside its lines goes along (B1119: left out by models that were not told)
+    for _i, said in ipairs({ "a note in the margin", "a note under the text", "as a raised digit", "only where one is printed" }) do
+        TestRunner:assertTrue(read.prompt:find(said, 1, true) ~= nil, said)
+    end
     local function inPopup(action, kind, more)
         run(action, (onPicture(more, kind)))
         TestRunner:assertEqual(sent, 1, action.id .. " " .. kind)
@@ -2002,6 +2006,53 @@ TestRunner:test("an action on the menu and Chat/Action run on the picture, with 
     end)
     Dialogs.executeDirectAction, Dialogs.showChatGPTDialog, plugin._checkRequirements = saved[1], saved[2], saved[3]
     plugin.action_service = service
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("Translate Page with the page's image: the whole page, with nothing to pick (B1152)", function()
+    local PageCapture = require("koassistant.ui.page_capture")
+    local translate = Actions.getById("translate")
+    local saved = { Dialogs.executeDirectAction, plugin._checkRequirements, plugin.configuration }
+    local opened, taken, ran, freed, judged
+    PageCapture.open = function(_ui, page) opened = page or "the one in view" return { page = page or 5 } end
+    PagePicker.picture = function(view, what)
+        taken = what.frame
+        return { record = picture("page", "xii"), bb = { free = function() freed = true end }, page = view.page }
+    end
+    Dialogs.executeDirectAction = function(_ui, action, text, config, _p, opts)
+        ran = { action = action.id, text = text, picture = config.features._picture, variant = opts and opts.run_variant,
+            passage = config.features.selection_data }
+    end
+    plugin._checkRequirements = function(_s, _a, _c, provider) judged = provider or "the main one" return false end
+    local ok, err = pcall(function()
+        reset({ nearby_text_sharing = "never" })
+        PictureMenu.runOnPage(plugin, translate, 7)
+        TestRunner:assertTrue(opened == nil and ran == nil, "on Never the page is not even drawn")
+        has(titleOf(rec:top()), "Select from Page Image")
+
+        plugin.configuration = { features = { picture_model = { provider = "gemini", model = "gemini-3.1-flash-lite" } } }
+        reset({ _picture_notice_seen = true })
+        PictureMenu.runOnPage(plugin, translate, 7, { label = "a run option" })
+        TestRunner:assertEqual(opened, 7)
+        TestRunner:assertEqual(taken.x0 .. " " .. taken.y0 .. " " .. taken.x1 .. " " .. taken.y1, "0 0 1 1", "all of it")
+        TestRunner:assertEqual(ran.action .. ", " .. ran.text .. ", " .. ran.picture.page, "translate, Image: page xii, 7")
+        TestRunner:assertEqual(ran.picture.record.kind, "page")
+        TestRunner:assertEqual(ran.picture.place or ran.passage, nil, "no place on it, and nothing to highlight")
+        TestRunner:assertEqual(ran.variant.label, "a run option")
+        TestRunner:assertEqual(judged, "gemini", "by the model kept for what is picked")
+        TestRunner:assertEqual(freed, true)
+
+        PictureMenu.runOnPage(plugin, translate)
+        TestRunner:assertEqual(opened, "the one in view")
+        TestRunner:assertEqual(ran.variant, nil)
+
+        -- a page that can't be drawn (the screen has said so)
+        ran, PagePicker.picture = nil, function() return nil end
+        PictureMenu.runOnPage(plugin, translate, 7)
+        TestRunner:assertEqual(ran, nil)
+    end)
+    Dialogs.executeDirectAction, plugin._checkRequirements, plugin.configuration = saved[1], saved[2], saved[3]
+    PageCapture.open, PagePicker.picture = nil, nil
     if not ok then error(err, 0) end
 end)
 

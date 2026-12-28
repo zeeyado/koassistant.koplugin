@@ -2954,8 +2954,9 @@ local function globalPageHold(features)
     return (pageHoldChoice(features and features.page_hold) or pageHoldChoice("off")).value
 end
 
---- Whether a long press on a book's pages picks from the picture of the page: what
---- somebody chose for the book, its group or its folder, else the one for all books.
+--- Whether a long press on a book's pages picks from the picture of the page, and
+--- Translate Page sends it: what somebody chose for the book, its group or its
+--- folder, else the one for all books.
 -- @return string the value of one of PageHold.CHOICES
 -- @return string whose it is: "book" | "group" | "folder" | "global"
 -- @return string|nil the group's id, or the folder
@@ -2999,7 +3000,7 @@ function BookSettings.showPageHoldPicker(opts)
     end
     BookSettings.showLayeredPicker({
         title = _("Read Pages as Images") .. "\n"
-            .. _("For a scan, or a book whose text comes out wrong: a long-press picks from the image of the page."),
+            .. _("For a scan, or a book whose text comes out wrong: a long-press picks from the image of the page, and Translate Page sends it."),
         key = BookSettings.KEY_PAGE_HOLD,
         options = require("koassistant.ui.page_hold").CHOICES,
         global = globalPageHold,
