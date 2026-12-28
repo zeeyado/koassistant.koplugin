@@ -2297,6 +2297,16 @@ TestRunner:test("B929: Follow my reading position brings an X-Ray installed ahea
   -- One line on a 6 inch screen (KOReader cuts a notice at the screen's edge)
   TestRunner:assertTrue(#"X-Ray back to your position (99%). Newer versions are kept." <= 60, "the notice is one line")
   TestRunner:assertTrue(#"X-Ray back to its introduction. Newer versions are kept." <= 60, "the introduction's too")
+  -- The X-Ray's other notices with a reason in them: each is in the code as written here, and one line
+  for _idx, notice in ipairs({
+    { 'T(_("X-Ray back to %1% (spoiler protection is on)"), back_pct)', "X-Ray back to 99% (spoiler protection is on)" },
+    { 'T(_("X-Ray updated to %1% (spoiler protection is off)"), pct)', "X-Ray updated to 100% (spoiler protection is off)" },
+    { 'T(_("X-Ray back to %1%, now following your position"),', "X-Ray back to 99%, now following your position" },
+    { '_("Checkpoint spacing: recommended (every %1%)")', "Checkpoint spacing: recommended (every 2.5%)" },
+  }) do
+    TestRunner:assertTrue(src("main.lua"):find(notice[1], 1, true), "the notice is there: " .. notice[2])
+    TestRunner:assertTrue(#notice[2] <= 52, "and is one line: " .. notice[2])
+  end
 end)
 
 TestRunner:test("B896: the Resume row is offered at once after a cancel, in both copies of the popup", function()

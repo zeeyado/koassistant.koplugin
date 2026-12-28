@@ -10647,7 +10647,7 @@ function AskGPT:_showXrayCreationChooser(action, action_id, on_update, opts, for
                 -- round ended up planning one giant rung to 100%
                 UIManager:show(Notification:new{
                   text = T(BookSettings.xraySpacingOverride(ds) and _("Checkpoint spacing for this book: every %1%")
-                      or _("Checkpoint spacing for this book: recommended (every %1%)"),
+                      or _("Checkpoint spacing: recommended (every %1%)"),
                     self_ref:_xraySpacingPctLabel(self_ref:_xrayLadderSpacing())),
                 })
                 fixDelivery()
@@ -14107,8 +14107,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
         UIManager:show(Notification:new{
           text = back.intro and _("X-Ray back to its introduction. Newer versions are kept.")
             or (hold and T(_("X-Ray back to your position (%1%). Newer versions are kept."), back_pct)
-              or T(_("Spoiler protection is on: X-Ray back to your position (%1%). Newer versions are kept."),
-                back_pct)),
+              or T(_("X-Ray back to %1% (spoiler protection is on)"), back_pct)),
         })
       end
       self:_refreshXrayAutoState()
@@ -14155,7 +14154,7 @@ function AskGPT:_fireXrayLadderPromotion(opts)
       local pct = math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5)
       UIManager:show(Notification:new{
         text = rung.intro and _("Introductory X-Ray is ready (spoiler-free).")
-          or (posture_ahead and T(_("X-Ray updated to %1% (newest checkpoint; spoiler protection is off)"), pct)
+          or (posture_ahead and T(_("X-Ray updated to %1% (spoiler protection is off)"), pct)
             or (after_jump and T(_("X-Ray moved with you to %1%."), pct)
               or T(_("X-Ray updated to %1% (checkpoint)"), pct))),
       })
@@ -14370,7 +14369,7 @@ function AskGPT:_switchBackToPositionRung(opts)
     self:_reopenLiveXrayAfterInstall(file, opts)
     UIManager:show(Notification:new{
       text = posture == "full"
-        and T(_("Switched back: X-Ray now at %1% and follows your position for this book"),
+        and T(_("X-Ray back to %1%, now following your position"),
           math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5))
         or T(_("Switched back: X-Ray now at %1%"),
           math.floor((tonumber(rung.progress_decimal) or 0) * 100 + 0.5)),
