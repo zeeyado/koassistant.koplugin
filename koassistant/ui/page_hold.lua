@@ -20,11 +20,17 @@ every touch.
 The same choice says what Translate Page takes of a page: its text, or its image
 (`pageImage`, B1152).
 
+A passage that goes on on the next page (B1151) begins as KOReader's do: Select in the
+menu on what was picked, then a long press on its last word (`begin`). KOReader marks the
+beginning and shows its sign in the corner. That one long press is ours whatever the
+reader's choice says, and the menu then comes for all of it.
+
 @module koassistant.ui.page_hold
 ]]
 
 local Frame = require("koassistant.ui.page_frame")
 local _ = require("koassistant.core.gettext")
+local T = require("ffi/util").template
 
 local PageHold = {}
 
@@ -55,6 +61,10 @@ local seen
 local touch
 -- KOReader is given a touch again (`passOn`)
 local passing = false
+-- What was picked where Select was tapped, until the long press that ends it: { item =
+-- KOReader's highlight of it, page = the document's number of its page, number = the one
+-- the reader knows it by, span = its first and its last word (page_capture.lua) }
+local begun
 
 local function bookOf(ui)
     return require("koassistant.storage.doc_settings").resolve(ui.document.file, ui)
@@ -120,6 +130,34 @@ function PageHold.turnOn(plugin)
     book:flush()
 end
 
+--- Select was tapped on what was picked: the next long press on a word ends it.
+--- @param began table  { passage = PageCapture.take's, with its text, span, page, number }
+---   (`begun`)
+function PageHold.begin(plugin, began)
+    local ui = plugin.ui
+    began.item = require("koassistant.chat.highlight_note").begin(ui, began.passage)
+    if not began.item then return end
+    began.passage, begun = nil, began
+    if not require("device"):isTouchDevice() then
+        -- (KOReader's cross, moved with keys; its place has changed between releases)
+        local keys = ui.keyselection
+        if keys and keys.startHighlightIndicator then
+            keys:startHighlightIndicator()
+        elseif ui.highlight.onStartHighlightIndicator then
+            ui.highlight:onStartHighlightIndicator()
+        end
+    end
+    require("ui/uimanager"):show(require("ui/widget/notification"):new{
+        text = _("Now long-press the last word, here or on the next page"), timeout = 4,
+    })
+end
+
+-- What waits for its end, or nil (the reader has ended it, or closed its book)
+local function waiting(ui)
+    if begun and not require("koassistant.chat.highlight_note").isOpen(ui, begun.item) then begun = nil end
+    return begun
+end
+
 --------------------------------------------------------------------------------
 -- A touch, from the finger's coming to rest to the end of the menu
 --------------------------------------------------------------------------------
@@ -127,21 +165,15 @@ end
 -- { plugin, hl, view, from, to = where the finger came down and where it is, on the
 -- screen, x, y = where it came down on the page (0 to 1), word = the word there, last =
 -- the word it has come to since, framed = it draws a frame, found = what the place it
--- came down on means (false: nothing), what = what is marked }. For the menu it stands
--- where the picking screen stands (picture_menu.lua: choose, boxes, rows, dismissed, close).
+-- came down on means (false: nothing), began = what it ends (`begun`), what = what is
+-- marked }. For the menu it stands where the picking screen stands (picture_menu.lua:
+-- choose, boxes, rows, dismissed, close).
 local Touch = {}
 Touch.__index = Touch
 
 -- What is picked, marked: words in KOReader's own grey, anything else with a line around it
 function Touch:mark(what)
-    local view = self.view
-    local marked
-    if what and what.words then
-        marked = { sboxes = {}, pos0 = { page = view.page } }
-        for i, box in ipairs(what.boxes) do marked.sboxes[i] = Frame.onPage(box, view.w, view.h) end
-    elseif what then
-        marked = { place = view:place(what) }
-    end
+    local marked = what and self.view:marked(what)
     self.what, self.marked = what, marked
     local ui = self.plugin.ui
     local SelectionMark = require("koassistant.ui.selection_mark")
@@ -178,13 +210,13 @@ function Touch:move(pos)
     if not (at and at.page == view.page) then return end
     self.to = pos:copy()
     local x, y = at.x / view.w, at.y / view.h
-    if self.word then
+    if self.word or self.began then
         local before = self.last or self.word
         -- (beside a line's end it is still about that line)
         local last = view:wordAt(x, y, 6) or before
         if last == before then return end
         self.last = last
-        self:mark(view:between(self.word, last))
+        self:mark(self.began and self:upTo(last) or view:between(self.word, last))
     else
         local least = require("device").screen:scaleBySize(10)
         if not self.framed and math.abs(pos.x - self.from.x) < least and math.abs(pos.y - self.from.y) < least then return end
@@ -194,10 +226,38 @@ function Touch:move(pos)
     self:arm()
 end
 
+-- What was begun with Select, as far as a word: what of it is on this page, or the word
+-- alone where that is too far away
+function Touch:upTo(word)
+    return (require("koassistant.ui.page_capture").reach(self.view, self.began, word)) or self.view:between(word, word)
+end
+
+-- The finger is up on the word it goes on to: all of it is taken, and what KOReader kept
+-- for its beginning goes
+function Touch:finish(long)
+    local word, began = self.last or self.word, self.began
+    local what, whole
+    if word then what, whole = require("koassistant.ui.page_capture").reach(self.view, began, word) end
+    if not what then
+        require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+            text = word and T(_("Your selection began on page %1. It can end there, or on the page before or after."), began.number)
+                or _("There is no word there. Long-press the last word of your selection."),
+            timeout = 5,
+        })
+        return self:close()
+    end
+    if require("koassistant.ui.picture_menu").refused(self.plugin) then return self:close() end
+    if whole then self.view, what = whole() end
+    require("koassistant.chat.highlight_note").finish(self.plugin.ui, began.item)
+    begun = nil
+    self:choose(what, not long)
+end
+
 -- The finger is up: what is marked is taken
 function Touch:lift()
     local long = self.hl.long_hold_reached
     self.hl:_resetHoldTimer(true)
+    if self.began then return self:finish(long) end
     local what = self.what
     if self.framed then
         local view = self.view
@@ -290,18 +350,28 @@ function Touch:passOn()
 end
 
 --- The menu's rows that are about this page of the book: the picking screen, for
---- another frame, and KOReader's own menu, for a highlight.
+--- another frame, and KOReader's own menu, for a highlight. (No screen shows two pages,
+--- and KOReader would find the words of the last long press alone.)
 function Touch:rows(menu)
-    return { {
-        { text = require("koassistant.ui.page_picker").NAME, callback = function()
-            menu.close()
-            require("koassistant.ui.picture_menu").pick(self.plugin, self.view.page, self.what)
-        end },
-        { text = _("Open KOReader's menu"), callback = function()
+    if self.what.parts then return {} end
+    local row = { { text = require("koassistant.ui.page_picker").NAME, callback = function()
+        menu.close()
+        require("koassistant.ui.picture_menu").pick(self.plugin, self.view.page, self.what)
+    end } }
+    if not self.began then
+        row[2] = { text = _("Open KOReader's menu"), callback = function()
             menu.close()
             self:passOn()
-        end },
-    } }
+        end }
+    end
+    return { row }
+end
+
+-- What was read of a page goes, and the touch on it
+local function letGo()
+    if touch then touch.hl:_resetHoldTimer(true) end
+    if seen then seen:free() end
+    touch, seen = nil, nil
 end
 
 -- A finger has come to rest on the page.
@@ -309,12 +379,17 @@ end
 local function rest(plugin, hl, pos)
     touch = nil
     local at = hl.view:screenToPageTransform(pos)
-    if not (at and at.page and PageHold.takes(stateOf(plugin, at.page))) then return false end
+    if not (at and at.page) then return false end
+    local state, began = stateOf(plugin, at.page), waiting(plugin.ui)
+    -- (the end of what Select began is ours wherever the page is shown as the file has it)
+    if not (began and not state.reflow or PageHold.takes(state)) then return false end
     if not PageHold.seen(at.page) then
-        PageHold.forget()
+        letGo()
         seen = require("koassistant.ui.page_capture").open(plugin.ui, at.page)
     end
     if not (seen and seen.finds) then return false end
+    -- (its own page: the words it began with are among these)
+    if began and began.page == at.page then seen.words = began.span.page end
     local x, y = at.x / seen.w, at.y / seen.h
     if x < 0 or y < 0 or x > 1 or y > 1 then return false end
     -- (an earlier selection of KOReader's goes, as at its own long press)
@@ -322,10 +397,12 @@ local function rest(plugin, hl, pos)
     hl.selected_text = nil
     local word = seen:wordAt(x, y)
     touch = setmetatable({ plugin = plugin, hl = hl, view = seen, from = pos:copy(), to = pos:copy(),
-        x = x, y = y, zoom = at.zoom, word = word }, Touch)
+        x = x, y = y, zoom = at.zoom, word = word, began = began }, Touch)
     -- (a word of a sentence shows at once: what else it can mean is looked for when
     -- the finger lifts)
-    if word and require("koassistant.ui.page_words").running(word) then
+    if began then
+        if word then touch:mark(touch:upTo(word)) end
+    elseif word and require("koassistant.ui.page_words").running(word) then
         touch:mark(seen:between(word, word))
     else
         touch:mark(touch:meant())
@@ -366,16 +443,15 @@ function PageHold.seen(page)
     return seen and seen.page == page and seen:isThere() and seen or nil
 end
 
---- Nothing of a page is kept any longer (its book is closed).
+--- Nothing of a book's pages is kept any longer (it is closed).
 function PageHold.forget()
-    if touch then touch.hl:_resetHoldTimer(true) end
-    if seen then seen:free() end
-    touch, seen = nil, nil
+    letGo()
+    begun = nil
 end
 
 --- Another page is shown.
 function PageHold.onPage(pageno)
-    if seen and seen.page ~= pageno then PageHold.forget() end
+    if seen and seen.page ~= pageno then letGo() end
 end
 
 return PageHold

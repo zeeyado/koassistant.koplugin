@@ -252,9 +252,10 @@ local function markPrint(runs, pieces, letter)
     local rules = {}
     for _idx, p in ipairs(pieces) do
         local w, h = p.r - p.l + 1, p.b - p.t + 1
-        -- a rule: long and thin, either way
+        -- a rule: long and thin, either way (on a page that lies aslant a long one is
+        -- as high as a letter)
         local rule = w > letter * 6 and h < letter * 0.35
-        if rule then rules[#rules + 1] = p end
+        if rule or w > wide and h < letter * 0.9 and p.ink < w * letter * 0.25 then rules[#rules + 1] = p end
         p.print = h <= tall and w <= wide and p.ink > speck and not rule and not (h > letter * 2.5 and w < letter * 0.3)
         p.drawn = not p.print and p.ink > speck
     end
@@ -948,7 +949,8 @@ end
 ---   first = begins a paragraph, [strip] = its row there }, .. }, loose = { { l, t, r,
 ---   b, drawn }, .. } the pieces that are in no word, or not whole (drawn: no print),
 ---   signs = what only a formula has, "=" and a stroke under something (over = true),
----   strip, cell, drawn }, in pixels of the picture, first to last included
+---   rules = the strokes across the page, strip, cell, drawn }, in pixels of the
+---   picture, first to last included
 --- @return number|nil letter  where the letters are too small: how high they are
 function PageWords.read(ink, opts)
     local runs = runsOf(ink, levelOf(ink))
@@ -957,7 +959,7 @@ function PageWords.read(ink, opts)
     local letter = letterHeight(pieces, runs)
     if letter and opts and opts.least and letter < opts.least then return nil, letter end
     if not letter then
-        return { lines = {}, loose = {}, signs = {}, w = ink.w, h = ink.h, letter = 1, strip = 1, cell = 1, drawn = {} }
+        return { lines = {}, loose = {}, signs = {}, rules = {}, w = ink.w, h = ink.h, letter = 1, strip = 1, cell = 1, drawn = {} }
     end
     local rules = markPrint(runs, pieces, letter)
     local grid = gridOf(runs, letter)
@@ -1016,8 +1018,10 @@ function PageWords.read(ink, opts)
             loose[#loose + 1] = { l = p.l, t = p.t, r = p.r, b = p.b, drawn = p.drawn }
         end
     end
-    return { lines = lines, loose = loose, signs = signsOf(ink, runs, pieces, letter), letter = letter, cut = cut, w = ink.w, h = ink.h, strip = grid.strip,
-        cell = grid.cell, drawn = grid.drawn }
+    local strokes = {}
+    for i, p in ipairs(rules) do strokes[i] = { l = p.l, t = p.t, r = p.r, b = p.b } end
+    return { lines = lines, loose = loose, signs = signsOf(ink, runs, pieces, letter), rules = strokes, letter = letter, cut = cut, w = ink.w, h = ink.h,
+        strip = grid.strip, cell = grid.cell, drawn = grid.drawn }
 end
 
 --------------------------------------------------------------------------------
@@ -1181,6 +1185,7 @@ end
 --- one and of the last one, each in the row its letters stand on.
 --- @param words table  as `part` takes them, line by line
 --- @return table { { x, y }, { x, y } }, 0 to 1
+--- @return table first, table last  these two words
 function PageWords.ends(page, words)
     local first, last = words[1], words[#words]
     for _idx, w in ipairs(words) do
@@ -1192,7 +1197,7 @@ function PageWords.ends(page, words)
         local x = (w.l + w.r + 1) / 2
         return { x = x / page.w, y = (rowAt(page, w.line, x) + 0.5) / page.h }
     end
-    return { middle(first), middle(last) }
+    return { middle(first), middle(last) }, first, last
 end
 
 --- The page's words as KOReader keeps the ones of a page (KoptInterface:getTextBoxes): a
@@ -1532,6 +1537,289 @@ function PageWords.between(page, a, b)
                 words[#words + 1] = w
             end
         end
+    end
+    return words
+end
+
+--------------------------------------------------------------------------------
+-- A text that goes on on the next page
+--------------------------------------------------------------------------------
+
+local function median(list)
+    table.sort(list)
+    return list[ceil(#list / 2)]
+end
+
+-- Whether one of two lines stands over the other, not beside it
+local function isOver(a, b) return a.l <= b.r and b.l <= a.r end
+
+-- What of a page may be its text: the lines in the width of the long ones, and a number
+-- that hangs right beside one of them. body.bits = the lines of a letter or two that are
+-- in no other line's row, and not as far from one as the lines are apart: what a scan's
+-- dark edge is read as. They say nothing about where the text begins and ends.
+local function bodyOf(page)
+    local l, r, from_right, letters, pitches = page.w, 0, 0, {}, {}
+    for _idx, line in ipairs(page.lines) do
+        from_right = from_right + (line.rtl and #line.words or -#line.words)
+        if #line.words >= 4 then
+            l, r = min(l, line.l), max(r, line.r)
+            if line.next and #line.next.words >= 4 then pitches[#pitches + 1] = line.pitch end
+        end
+    end
+    if r < l then l, r = 0, page.w end
+    local letter, pitch, lines, bits = page.letter, median(pitches) or 2 * page.letter, {}, {}
+    -- whether a line stands in a longer one's row (how far beside it), or one line from it
+    local function placeOf(line)
+        local x, near, follows = (line.l + line.r) / 2, nil, false
+        local at = rowAt(page, line, x)
+        for _idx, one in ipairs(page.lines) do
+            if one.r - one.l > 3 * letter then
+                local far, side = abs(rowAt(page, one, x) - at), max(line.l - one.r, one.l - line.r)
+                if far <= 0.4 * letter and (not near or side < near) then near = side end
+                if side <= 0 and abs(far - pitch) <= 0.15 * pitch then follows = true end
+            end
+        end
+        return near, follows
+    end
+    for _idx, line in ipairs(page.lines) do
+        local near, follows
+        if line.r - line.l <= 3 * letter then near, follows = placeOf(line) end
+        if line.r >= l and line.l <= r or near and near <= 3 * letter then
+            lines[#lines + 1], bits[line] = line, line.r - line.l <= 3 * letter and not near and not follows
+            for _i = 1, #line.words do letters[#letters + 1] = line.letter end
+        end
+    end
+    return { page = page, lines = lines, bits = bits, l = l, r = r, letter = median(letters) or letter, pitch = pitch, rtl = from_right > 0 }
+end
+
+-- Lines put in rows, from the top of a page down or from its foot up
+local function inRows(lines, from_foot, without)
+    local list, rows = {}, {}
+    for _idx, line in ipairs(lines) do
+        if not (without and without[line]) then list[#list + 1] = line end
+    end
+    table.sort(list, function(a, b)
+        local ya, yb = a.t + a.b, b.t + b.b
+        if ya == yb then return a.l < b.l end
+        if from_foot then return ya > yb end
+        return ya < yb
+    end)
+    for _idx, line in ipairs(list) do
+        local row, mid = rows[#rows], (line.t + line.b) / 2
+        if row and abs(row.mid - mid) < min(row.letter, line.letter) * 0.8 then
+            row.l, row.r, row.letter = min(row.l, line.l), max(row.r, line.r), max(row.letter, line.letter)
+            row[#row + 1] = line
+        else
+            rows[#rows + 1] = { line, l = line.l, r = line.r, mid = mid, letter = line.letter }
+        end
+    end
+    for _idx, row in ipairs(rows) do
+        row.words = {}
+        for _i, line in ipairs(row) do
+            for _k, w in ipairs(line.words) do row.words[#row.words + 1] = w end
+        end
+        table.sort(row.words, function(a, b) return a.l < b.l end)
+    end
+    return rows
+end
+
+-- The row at a page's head or foot that is none of its text, told by the page beside
+-- it: both have one at that height, and it is a number, or the same words, or it
+-- stands apart from the text.
+local function outerRow(body, other, at_foot)
+    local ends = {}
+    for i, one in ipairs({ body, other }) do
+        local rows = inRows(one.lines, at_foot, one.bits)
+        local row, nearest = rows[1], rows[2]
+        if #rows < 3 then return nil end
+        local apart = abs(row.mid - nearest.mid) >= 1.35 * one.pitch
+        for _idx, rule in ipairs(one.page.rules) do
+            local y = (rule.t + rule.b) / 2
+            if y > min(row.mid, nearest.mid) and y < max(row.mid, nearest.mid) then apart = true end
+        end
+        ends[i] = { row = row, y = row.mid / one.page.h, letter = one.letter / one.page.h,
+            short = #row.words <= 3 and row.r - row.l <= 8 * one.letter, apart = apart and row.letter <= 1.5 * one.letter }
+    end
+    local mine, its = ends[1], ends[2]
+    if abs(mine.y - its.y) > max(mine.letter, its.letter) then return nil end
+    if mine.short and its.short or mine.apart and its.apart then return mine.row end
+    local a, b = mine.row, its.row
+    if #a.words < 2 or #a.words ~= #b.words then return nil end
+    for i, w in ipairs(a.words) do
+        local o = b.words[i]
+        if max(abs(w.l - a.l - o.l + b.l), abs(w.r - a.l - o.r + b.l)) > 0.5 * min(a.letter, b.letter) then return nil end
+    end
+    return a
+end
+
+-- The notes at a page's foot: under a stroke that begins where the lines do, in smaller
+-- print. More than one such part, each under its own stroke: all of them.
+local function notesOf(body)
+    local page, lines, from = body.page, body.lines, nil
+    local rules = {}
+    for _idx, rule in ipairs(page.rules) do
+        if (body.rtl and body.r - rule.r or rule.l - body.l) <= 0.05 * (body.r - body.l) and rule.t >= 0.4 * page.h then
+            rules[#rules + 1] = (rule.t + rule.b) / 2
+        end
+    end
+    table.sort(rules)
+    -- how high the words between two heights are, how far apart the lines, how many lines
+    local function sizes(top, bottom)
+        local high, pitches, n = {}, {}, 0
+        for _idx, line in ipairs(lines) do
+            local y = (line.t + line.b) / 2
+            if y > top and y < bottom then
+                n = n + 1
+                for _i, w in ipairs(line.words) do high[#high + 1] = w.b - w.t + 1 end
+                if line.next and line.next.t + line.next.b < 2 * bottom and #line.words >= 4 then pitches[#pitches + 1] = line.pitch end
+            end
+        end
+        return median(high), median(pitches), n
+    end
+    for i = #rules, 1, -1 do
+        local high, pitch, n = sizes(0, rules[i])
+        local its_high, its_pitch, its_n = sizes(rules[i], rules[i + 1] or page.h)
+        if n < 3 or its_n > 0 and not (its_high <= 0.75 * high or its_high <= 0.95 * high and pitch and (its_pitch or pitch) <= 0.85 * pitch) then break end
+        if its_n > 0 then from = rules[i] end
+    end
+    local notes = {}
+    for _idx, line in ipairs(lines) do
+        if from and (line.t + line.b) / 2 > from then notes[line] = true end
+    end
+    return notes
+end
+
+-- The columns some lines stand in, from the left, or nil where there are none: columns
+-- of prose are read one after the other, the two halves of a verse and the cells of a
+-- table row by row. (Those are short, and stand level with each other.)
+local function columnsOf(lines)
+    local pieces, words, offs = {}, 0, {}
+    for i, a in ipairs(lines) do
+        local far, one
+        for k, b in ipairs(lines) do
+            if i ~= k and not isOver(a, b) and min(a.b, b.b) - max(a.t, b.t) > 0.5 * min(a.b - a.t, b.b - b.t) then
+                local d = (b.t + b.b - a.t - a.b) / 2
+                if not far or abs(d) < abs(far) then far, one = d, b end
+            end
+        end
+        if far then
+            pieces[#pieces + 1], words = a, words + #a.words
+            -- (from the left one to the right one: on a page that lies aslant all are as far apart)
+            offs[#offs + 1] = { d = a.l < one.l and far or -far, letter = min(a.letter, one.letter) }
+        end
+    end
+    if #pieces < 4 then return nil end
+    table.sort(offs, function(a, b) return a.d < b.d end)
+    local usual, level = offs[ceil(#offs / 2)].d, 0
+    for _idx, o in ipairs(offs) do
+        if abs(o.d - usual) <= 0.4 * o.letter then level = level + 1 end
+    end
+    if words < 6 * #pieces and level >= 0.8 * #offs then return nil end
+    table.sort(pieces, function(a, b) return a.l < b.l end)
+    local columns = {}
+    for _idx, line in ipairs(pieces) do
+        local c = columns[#columns]
+        if c and line.l <= c.r then c.r = max(c.r, line.r) else columns[#columns + 1] = { l = line.l, r = line.r } end
+    end
+    return columns[2] and columns or nil
+end
+
+-- Lines in the order they are read: between two that go across the columns, one
+-- column after the other.
+local function inOrder(lines, rtl)
+    local columns, order, band = columnsOf(lines), {}, {}
+    local function close()
+        for i = rtl and #band or 1, rtl and 1 or #band, rtl and -1 or 1 do
+            for _k, line in ipairs(band[i]) do order[#order + 1] = line end
+        end
+        band = {}
+    end
+    for _idx, row in ipairs(inRows(lines)) do
+        table.sort(row, function(a, b)
+            if rtl then return a.l > b.l end
+            return a.l < b.l
+        end)
+        for _k, line in ipairs(row) do
+            local at, across
+            for i, c in ipairs(columns or {}) do
+                if min(line.r, c.r) - max(line.l, c.l) > line.letter * 0.5 then at, across = at or i, at ~= nil end
+            end
+            if not at or across then
+                close()
+                order[#order + 1] = line
+            else
+                for i = #band + 1, #columns do band[i] = {} end
+                table.insert(band[at], line)
+            end
+        end
+    end
+    close()
+    return order
+end
+
+--- The lines of a page's text in the order they are read, as somebody reads over its
+--- end: without the title and the number around it, what stands in the margin, a
+--- scan's specks, and the notes at its foot.
+--- @param other table  the page before or after it: a title and a number stand on both
+--- @param word table|nil  a word that is in it whatever its line looks like; one in the
+---   notes: then these are the notes
+--- @return table lines
+--- @return table out  { [line] = "outer" | "notes" | "beside" }: the page's other lines
+function PageWords.text(page, other, word)
+    local body, there = bodyOf(page), bodyOf(other)
+    local out, lines = {}, {}
+    for _idx, line in ipairs(page.lines) do out[line] = "beside" end
+    for _idx, line in ipairs(body.lines) do out[line] = nil end
+    for _idx, at_foot in ipairs({ false, true }) do
+        for _i, line in ipairs(outerRow(body, there, at_foot) or {}) do out[line] = "outer" end
+    end
+    local top, bottom, rest = page.h, 0, {}
+    for _idx, line in ipairs(body.lines) do
+        if not out[line] and not body.bits[line] then top, bottom = min(top, line.t), max(bottom, line.b) end
+    end
+    for _idx, line in ipairs(body.lines) do
+        if not out[line] and (line.b < top or line.t > bottom) then out[line] = "beside" end
+        if not out[line] then rest[#rest + 1] = line end
+    end
+    body.lines = rest
+    local notes = notesOf(body)
+    local in_notes = word and notes[word.line] or false
+    for line in pairs(out) do if word and line == word.line then out[line] = nil end end
+    for _idx, line in ipairs(page.lines) do
+        if not out[line] then
+            if (notes[line] or false) == in_notes or word and line == word.line then lines[#lines + 1] = line else out[line] = "notes" end
+        end
+    end
+    return inOrder(lines, body.rtl), out
+end
+
+--- The words from one on to the end of its page, for a text that goes on on the page
+--- after it; or those from the beginning of the page on to that one.
+--- @param other table  that page after it, or the one before it
+--- @param onto boolean|nil  true: up to the word
+--- @return table words
+function PageWords.overEnd(page, word, other, onto)
+    -- (asked anew for each word a finger passes: what the page has is the same)
+    local kept = page.text
+    if not kept or kept.other ~= other then
+        kept = { other = other }
+        kept.lines, kept.out = PageWords.text(page, other)
+        page.text = kept
+    end
+    local words, met = {}, onto or false
+    for _idx, line in ipairs(kept.out[word.line] and (PageWords.text(page, other, word)) or kept.lines) do
+        local here = line == word.line
+        if here and not onto then met = true end
+        for i = line.rtl and #line.words or 1, line.rtl and 1 or #line.words, line.rtl and -1 or 1 do
+            local w = line.words[i]
+            -- (what the line has before the word, or after it)
+            local before = line.rtl and i > word.at or not line.rtl and i < word.at
+            local after = line.rtl and i < word.at or not line.rtl and i > word.at
+            if met and not (here and (onto and after or not onto and before)) and (w == word or isPrint(page, w)) then
+                words[#words + 1] = w
+            end
+        end
+        if here and onto then break end
     end
     return words
 end

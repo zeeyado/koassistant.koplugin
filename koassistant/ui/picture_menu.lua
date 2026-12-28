@@ -35,6 +35,12 @@ local PictureMenu = {}
 -- a label. nil for a frame around anything else.
 local function named(record)
     local page = record.page
+    if record.goes_on then
+        if Pictures.isFewWords(record) then
+            return T(_("Words on pages %1"), page), T(_("Image: some words on pages %1"), page)
+        end
+        return T(_("Passage on pages %1"), page), T(_("Image: a passage on pages %1"), page)
+    end
     local unit = page and (record.unit or Pictures.isFewWords(record) and "words")
     if unit == "word" then
         return T(_("Word on page %1"), page), T(_("Image: a word on page %1"), page)
@@ -48,6 +54,8 @@ local function named(record)
         return T(_("Formula on page %1"), page), T(_("Image: a formula on page %1"), page)
     elseif unit == "figure" then
         return T(_("Figure on page %1"), page), T(_("Image: a figure on page %1"), page)
+    elseif page and record.words then
+        return T(_("Passage on page %1"), page), T(_("Image: a passage on page %1"), page)
     end
     return nil
 end
@@ -91,6 +99,8 @@ function PictureMenu.amount(records)
     if record.lines then
         return page and T(_("an image of what you picked on page %1, with the lines around it"), page)
             or _("an image of what you picked, with the lines around it")
+    elseif record.goes_on then
+        return T(_("an image of what you picked on pages %1"), page)
     elseif named(record) then
         return T(_("an image of what you picked on page %1"), page)
     elseif record.kind == "item" then
@@ -538,7 +548,14 @@ end
 local last_read = {}
 local function placeInFile(record, provider, model)
     local at, book = record.at, Pictures.bookOf(record)
-    return at and book and table.concat({ book, at.page, at.x0, at.y0, at.x1, at.y1, provider, tostring(model) }, "|") or nil
+    if not (at and book) then return nil end
+    local place = { book, provider, tostring(model) }
+    -- (a passage over the end of a page has a second place)
+    while at do
+        for _idx, key in ipairs({ "page", "x0", "y0", "x1", "y1" }) do place[#place + 1] = at[key] end
+        at = at.more
+    end
+    return table.concat(place, "|")
 end
 
 -- What was picked as text, for what cannot see: one small request reads it, Read as
@@ -624,6 +641,13 @@ function PictureMenu.readFor(plugin, pick, annotation, to)
         end
         if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 3 }) end
     end)
+end
+
+--- KOReader's Select, for a passage that goes on: the next long press on a word ends it,
+--- on this page or the one beside it (page_hold.lua).
+function PictureMenu.select(plugin, pick)
+    require("koassistant.ui.page_hold").begin(plugin, {
+        passage = passageOf(pick), span = pick.what.span, page = pick.page, number = pick.record.page })
 end
 
 --- What was picked as a highlight of the book, as KOReader's own Highlight makes one.
@@ -894,20 +918,30 @@ function PictureMenu.show(plugin, pick, picker)
                 end,
             }
         end
-        -- what KOReader's own menu does with a selection, after the reader's actions
-        local function own(name, fn, enabled)
-            flat[#flat + 1] = { text = name, enabled = enabled, callback = function() menu.use(fn) end }
-        end
-        if pick.passage then own(_("Highlight"), function() PictureMenu.highlight(plugin, pick) end) end
-        if not isFigure(record) then
-            own(_("Copy"), function() PictureMenu.copy(plugin, pick) end, require("device"):hasClipboard())
-        end
         if Pictures.isFewWords(record) then
             local name = _("Open KOReader's dictionary")
-            own(name, function() PictureMenu.dictionary(plugin, name, pick) end)
+            flat[#flat + 1] = { text = name, callback = function() menu.use(PictureMenu.dictionary, plugin, name, pick) end }
         end
         local rows = {}
         for i = 1, #flat, 2 do rows[#rows + 1] = { flat[i], flat[i + 1] } end
+        -- what KOReader's own menu does with a selection, in one row as it stands there (a
+        -- row more, and the menu of a word in the middle of a small screen covers the word)
+        local own = {}
+        local function add(name, callback, enabled)
+            own[#own + 1] = { text = name, callback = callback, enabled = enabled }
+        end
+        -- (words on a page of a file: what a page of text has KOReader selects itself)
+        if plugin.ui.paging and pick.passage and pick.what.span and plugin.ui.highlight.startSelection then
+            add(_("Select"), function()
+                menu.close()
+                PictureMenu.select(plugin, pick)
+            end)
+        end
+        if pick.passage then add(_("Highlight"), function() menu.use(PictureMenu.highlight, plugin, pick) end) end
+        if not isFigure(record) then
+            add(_("Copy"), function() menu.use(PictureMenu.copy, plugin, pick) end, require("device"):hasClipboard())
+        end
+        if own[1] then rows[#rows + 1] = own end
         for _idx, row in ipairs(picker.rows and picker:rows(menu) or {}) do rows[#rows + 1] = row end
         -- (under the double line: what changes this menu, not what runs)
         rows[#rows + 1] = {}

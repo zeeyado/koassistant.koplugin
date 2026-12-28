@@ -460,6 +460,25 @@ TestRunner:test("a kept one comes from its file, a placed one is drawn again; th
     TestRunner:assertEqual(#again, 2)
 end)
 
+TestRunner:test("a passage over two pages: the chat remembers both places, and it is drawn again from both", function()
+    reset()
+    local at = { page = 3, of = 40, x0 = 0.5, y0 = 0.7, x1 = 0.9, y1 = 0.72, rtl = true,
+        more = { page = 4, of = 40, x0 = 0.1, y0 = 0.1, x1 = 0.6, y1 = 0.12 } }
+    local manager = Manager:new()
+    local history = MessageHistory:new("Be brief.", "Explain", "explain")
+    history:addUserMessage("Explain [the attached picture]", true, { picture{ at = at, page = "3-4", words = 9, goes_on = true } })
+    history:addAssistantMessage("It is smooth.", "a-model")
+    local id = assert(manager:saveConversation(history, { path = BOOK, config = { features = {} } }))
+    restart()
+    local record = ChatPictures.ofChat(manager:getChatById(BOOK, id).messages)[1]
+    TestRunner:assertTrue(record.kept == false and record.goes_on == true and readFile(KEPT) == nil, "nothing is stored beside the book")
+    ChatPictures.bring({ record }, BOOK)
+    local from = again[1].at
+    TestRunner:assertEqual(from.page .. " " .. from.x0 .. " | " .. from.more.page .. " " .. from.more.x1 .. " | " .. tostring(from.rtl),
+        "3 0.5 | 4 0.6 | true")
+    TestRunner:assertEqual(Pictures.get(record), "drawn again")
+end)
+
 TestRunner:test("a chat saved, opened in another session and gone on with", function()
     reset()
     local manager = Manager:new()

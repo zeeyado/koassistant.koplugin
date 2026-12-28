@@ -206,7 +206,13 @@ TestRunner:test("one thing on a page goes by its own name: a word, a line, a par
     TestRunner:assertEqual(words{ unit = "paragraph", words = 60 }, "Paragraph on page 7 | Image: a paragraph on page 7" .. what)
     TestRunner:assertEqual(words{ unit = "formula" }, "Formula on page 7 | Image: a formula on page 7" .. what)
     TestRunner:assertEqual(words{ unit = "figure" }, "Figure on page 7 | Image: a figure on page 7" .. what)
-    TestRunner:assertEqual(words{ words = 40 }, "Part of page 7 | Image: part of page 7 | an image of the part of page 7 you framed", "a passage")
+    TestRunner:assertEqual(words{ words = 40 }, "Passage on page 7 | Image: a passage on page 7" .. what)
+    -- over the end of a page
+    what = " | an image of what you picked on pages 7\226\128\1478"
+    TestRunner:assertEqual(words{ words = 40, page = "7\226\128\1478", goes_on = true },
+        "Passage on pages 7\226\128\1478 | Image: a passage on pages 7\226\128\1478" .. what)
+    TestRunner:assertEqual(words{ words = 3, page = "7\226\128\1478", goes_on = true },
+        "Words on pages 7\226\128\1478 | Image: some words on pages 7\226\128\1478" .. what)
     TestRunner:assertEqual(PictureMenu.amount({ { kind = "area", unit = "word", words = 1, lines = 1, page = "7" } }),
         "an image of what you picked on page 7, with the lines around it", "the question says so when they go too")
     TestRunner:assertEqual(PictureMenu.name({ kind = "area", unit = "word", words = 1 }), "Part of a page", "without a page's number")
@@ -1372,8 +1378,8 @@ TestRunner:test("the menu of a word: what else the tap can mean, the actions, KO
         rows[i] = table.concat(texts, " | ")
     end
     TestRunner:assertEqual(rows[1], "● Word | ○ Line | ○ Paragraph | ○ Figure")
-    has(rows[#rows - 3], " | Copy")
-    TestRunner:assertEqual(rows[#rows - 2], "Open KOReader's dictionary")
+    TestRunner:assertEqual(rows[#rows - 3], "Chat/Action | Open KOReader's dictionary")
+    TestRunner:assertEqual(rows[#rows - 2], "Copy", "(it is no passage of the book here)")
     TestRunner:assertEqual(rows[#rows - 1], "", "a double line")
     TestRunner:assertEqual(rows[#rows], "Choose and Sort Actions…")
     local all = table.concat(rows, " | ")
@@ -1653,12 +1659,15 @@ end
 
 TestRunner:test("after the actions, what KOReader's own menu does with a selection: Highlight, Copy, its dictionary", function()
     local actions
-    -- (all that stands after the actions, a row's end as "/")
-    local function own(record, what, pass)
+    -- (all that stands after the actions, a row's end as "/"; on a page of a file with `file`)
+    local function own(record, what, pass, file)
         reset({ _picture_notice_seen = true })
         plugin.action_service = { getHighlightMenuActionObjects = function() return actions end, getAction = function() return nil end }
+        local saved = { ui.paging, ui.highlight }
+        if file then ui.paging, ui.highlight = {}, { startSelection = function() end } end
         PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = what, passage = pass },
             { close = function() end })
+        ui.paging, ui.highlight = saved[1], saved[2]
         local rows = rec:top().buttons
         local texts = {}
         for i = 1, #rows - 2 do
@@ -1667,19 +1676,60 @@ TestRunner:test("after the actions, what KOReader's own menu does with a selecti
         return (table.concat(texts, " "):gsub("^.*Explain ", ""))
     end
     actions = { explain, explain }
-    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, passage("words")), "/ Highlight | Copy / Open KOReader's dictionary")
+    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, passage("words")), "/ Open KOReader's dictionary / Highlight | Copy")
     TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")), "/ Highlight | Copy")
+    -- KOReader's own three stand in one row, as in its menu
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line", span = {} }, passage("words"), true),
+        "/ Select | Highlight | Copy")
     TestRunner:assertEqual(own(picture("area", "12", { unit = "formula" }), { unit = "formula" }, passage("part")), "/ Highlight | Copy")
     -- (something drawn has no words to copy)
     TestRunner:assertEqual(own(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "/ Highlight")
     -- a whole page, a file that is a picture: no highlight there
     TestRunner:assertEqual(own(picture("page"), nil, nil), "/ Copy")
-    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, nil), "/ Copy | Open KOReader's dictionary")
-    -- they follow the last action, two to a row
+    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, nil), "/ Open KOReader's dictionary / Copy")
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "figure" }), { unit = "figure" }, nil), "| Explain", "nothing of it, no row")
+    -- its dictionary is one of the actions, two to a row
     actions = { explain }
     TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")),
-        "| Highlight / Copy")
-    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, passage("words")), "| Highlight / Copy | Open KOReader's dictionary")
+        "/ Highlight | Copy")
+    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, passage("words")), "| Open KOReader's dictionary / Highlight | Copy")
+end)
+
+TestRunner:test("Select, where the page is one of a file: KOReader's own mode, ended by the next long press (B1151)", function()
+    reset({ _picture_notice_seen = true })
+    plugin.action_service = { getHighlightMenuActionObjects = function() return { explain, explain } end, getAction = function() return nil end }
+    local saved, begun = { ui.paging, ui.highlight, package.loaded["koassistant.ui.page_hold"] }, {}
+    package.loaded["koassistant.ui.page_hold"] = { begin = function(_plugin, what) begun[#begun + 1] = what end }
+    local span, closed, freed = { first = "a word", last = "another" }, 0, 0
+    local record
+    local function show(what, pass)
+        record = wordPicked({ at = { page = 14 } })
+        PictureMenu.show(plugin, { record = record, bb = { free = function() freed = freed + 1 end }, page = 14, what = what, passage = pass },
+            { close = function() closed = closed + 1 end })
+        local texts = {}
+        for _i, row in ipairs(rec:top().buttons) do
+            for _k, b in ipairs(row) do texts[#texts + 1] = b.text end
+        end
+        return table.concat(texts, " | "):match("| (Select | Highlight) |") or "none"
+    end
+    ui.highlight = { startSelection = function() end }
+    TestRunner:assertEqual(show({ unit = "word", span = span }, passage("words")), "none", "a book whose text flows: KOReader's own menu has it")
+    ui.paging = {}
+    TestRunner:assertEqual(show({ unit = "figure" }, passage("part")), "none", "a figure stays on its page")
+    TestRunner:assertEqual(show({ parts = {}, words = 9 }, passage("words")), "none", "it is over two pages already")
+    TestRunner:assertEqual(show({ unit = "word", span = span }, nil), "none", "a file that is a picture has no highlights")
+    ui.highlight = {}
+    TestRunner:assertEqual(show({ unit = "word", span = span }, passage("words")), "none", "a KOReader without it")
+    ui.highlight = { startSelection = function() end }
+    TestRunner:assertEqual(show({ unit = "word", span = span }, passage("words")), "Select | Highlight")
+    closed, freed = 0, 0
+    rec:tap("Select")
+    local got = begun[1]
+    TestRunner:assertEqual(#begun .. " " .. closed .. " " .. freed .. " " .. #rec.stack, "1 1 1 5", "the menu and what is under it are gone")
+    TestRunner:assertTrue(got.span == span and got.page == 14 and got.number == "12")
+    TestRunner:assertEqual(got.passage.text .. " " .. tostring(got.passage.unread), "Word on page 12 true", "its highlight says what it is")
+    TestRunner:assertFalse(Pictures.has(record), "its picture is let go of")
+    ui.paging, ui.highlight, package.loaded["koassistant.ui.page_hold"] = saved[1], saved[2], saved[3]
 end)
 
 TestRunner:test("Copy: the words of a scan are read once, on the clipboard and shown, and nothing opens", function()
@@ -1718,6 +1768,18 @@ TestRunner:test("Copy: the words of a scan are read once, on the clipboard and s
         PictureMenu.copy(plugin, { record = picture("area", "12", { unit = "paragraph", words = 30 }), passage = passage("words") })
         reading[4].on_result("The horn\nand its use.\n")
         TestRunner:assertEqual(clipboard .. " / " .. noticed(), "The horn\nand its use. / Selection copied to clipboard.")
+        -- a passage over the end of a page has two places: the same again is not read twice, one
+        -- that ends elsewhere on the next page is
+        local function over(x1)
+            return { record = picture("area", "14\226\128\14715", { words = 30, goes_on = true, book = BOOK,
+                at = { page = 14, x0 = 0.1, y0 = 0.8, x1 = 0.9, y1 = 0.9, more = { page = 15, x0 = 0.1, y0 = 0.1, x1 = x1, y1 = 0.2 } } }) }
+        end
+        PictureMenu.copy(plugin, over(0.5))
+        reading[5].on_result("From here to there.")
+        PictureMenu.copy(plugin, over(0.5))
+        TestRunner:assertEqual(#reading, 5)
+        PictureMenu.copy(plugin, over(0.6))
+        TestRunner:assertEqual(#reading, 6)
     end)
 end)
 

@@ -109,12 +109,8 @@ end
 -- the same words are known by where they are drawn: as many rectangles, each with its
 -- sides where the other's are, by less than half a letter. (How high one is depends on
 -- who found the words.)
-local function samePlace(passage, item)
-    local a, b = passage.pboxes, item.pboxes
-    if not (item.drawer and type(a) == "table" and type(b) == "table") or #a == 0 or #a ~= #b
-            or passage.pos0.page ~= item.pos0.page or passage.pos1.page ~= item.pos1.page then
-        return false
-    end
+local function sameBoxes(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" or #a == 0 or #a ~= #b then return false end
     for i, p in ipairs(a) do
         local q = b[i]
         local least, most = math.min(p.h, q.h), math.max(p.h, q.h)
@@ -122,6 +118,19 @@ local function samePlace(passage, item)
                 or math.abs(p.y + p.h / 2 - q.y - q.h / 2) > least * 0.4 or most > least * 2 then
             return false
         end
+    end
+    return true
+end
+
+local function samePlace(passage, item)
+    if not item.drawer then return false end
+    local from, to = passage.pos0.page, passage.pos1.page
+    if from ~= item.pos0.page or to ~= item.pos1.page then return false end
+    if from == to then return sameBoxes(passage.pboxes, item.pboxes) end
+    -- (a highlight over pages keeps them page by page)
+    for page = from, to do
+        local a, b = passage.ext and passage.ext[page], item.ext and item.ext[page]
+        if not (a and b and sameBoxes(a.pboxes, b.pboxes)) then return false end
     end
     return true
 end
@@ -584,6 +593,48 @@ function HighlightNote.mark(ui, selection)
         if not index then return nil, "no_highlight" end
     end
     return { annotation = ui.annotation.annotations[index], marked = true, created = created }
+end
+
+--- KOReader's Select on a passage: a highlight of KOReader's own marks where it begins,
+--- and the sign in the corner says that KOReader waits for the end. Who picks the end
+--- calls `finish` (page_hold.lua).
+-- @return table|nil that highlight, KOReader's annotation
+function HighlightNote.begin(ui, selection)
+    if noPassage(ui, selection) then return nil end
+    local hl = ui.highlight
+    if hl.select_mode then
+        -- (one that waits already: KOReader knows of one alone)
+        local open = ui.annotation.annotations[hl.highlight_idx]
+        hl.select_mode = false
+        if open and open.is_tmp then hl:deleteHighlight(hl.highlight_idx) end
+    end
+    hl.selected_text = copy(selection)
+    hl:startSelection()
+    hl:clear()
+    hl.selected_text = nil
+    redraw(ui)
+    return ui.annotation.annotations[hl.highlight_idx]
+end
+
+--- Whether KOReader still waits (a tap on that highlight, or on the sign, ends it).
+--- Where a bookmark made since has moved the highlight in its list, KOReader is told.
+function HighlightNote.isOpen(ui, annotation)
+    local hl = ui and ui.highlight
+    if not (hl and hl.select_mode) then return false end
+    for index, item in ipairs(ui.annotation.annotations) do
+        if item == annotation then
+            hl.highlight_idx = index
+            return true
+        end
+    end
+    return false
+end
+
+--- The end was picked: the highlight that marked the beginning goes, as KOReader's does.
+function HighlightNote.finish(ui, annotation)
+    if not HighlightNote.isOpen(ui, annotation) then return end
+    ui.highlight.select_mode = false
+    ui.highlight:deleteHighlight(ui.highlight.highlight_idx)
 end
 
 --- Whether a highlight of the open book has no words yet: its text says what was picked

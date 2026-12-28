@@ -9,6 +9,7 @@ stand-ins for KOReader's drawing. What only a screen shows is a scenario's.
   every KOReader the plugin runs on, nothing left behind on disk; somebody else's
   words in it, and the lines around a word with a box around it
 - the pick as a passage of the book, for a highlight there
+- a passage over the end of a page: both parts in one picture, one passage of the book
 - what a chat remembers of it, and the same picture drawn again from the file
 - a frame around KOReader's selection
 - a finger: a tap that takes at once, a long press that goes from word to word, a
@@ -17,6 +18,7 @@ stand-ins for KOReader's drawing. What only a screen shows is a scenario's.
 - a zoomed view: the button, two fingers, the page keys; the view goes along
 - a reader with keys; a turned screen; how the screen ends
 - one name at every door
+- a long press on the book's own page, and what Select began with one, ended with the next
 
 Run: lua tests/unit/test_page_picker.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -312,6 +314,18 @@ local function printed()
     looksLike(page.at)
     the_print = { at = page.at, rows = rows }
     return rows
+end
+-- A page of nothing but running print, 600 by 800, `n` = which one: other words on each
+local RUN = { { 3, 5, 2, 7, 4, 6, 5, 4 }, { 4, 6, 3, 5, 2, 7, 4, 5 }, { 5, 2, 7, 3, 6, 4, 4, 5 }, { 6, 4, 2, 5, 3, 7, 5, 4 }, { 2, 7, 4, 4, 6, 5, 3, 5 } }
+local running = {}
+local function runningPage(n)
+    if not running[n] then
+        local page, lines = PrintPage.new(600, 800), {}
+        for i = 1, 24 do lines[i] = RUN[(i + 2 * n) % #RUN + 1] end
+        running[n] = { at = page.at, rows = page:paragraph(60, 70, lines) }
+    end
+    looksLike(running[n].at)
+    return running[n].rows
 end
 -- The middle of what was drawn there, 0 to 1
 local function middle(b, h) return (b.l + b.r) / 2 / 600, (b.t + b.b) / 2 / (h or 800) end
@@ -1121,6 +1135,132 @@ TestRunner:test("on a flowing page the words are the book's own text; what is no
     looksLike(nil)
 end)
 
+-- What was picked on page 7 before (from one word to another, `down` = lines from its
+-- first one), as Select keeps it, and a page after or before it
+local function begunOn7(ui, from, to)
+    local rows = runningPage(7)
+    local view = PageCapture.open(ui, 7)
+    local what = view:between(view:wordAt(middle(rows[from[1]][from[2]])), view:wordAt(middle(rows[to[1]][to[2]])))
+    return { page = 7, span = what.span }, view
+end
+local function wordOn(ui, n, i, k)
+    local rows = runningPage(n)
+    local view = PageCapture.open(ui, n)
+    return view, (view:wordAt(middle(rows[i][k])))
+end
+-- What was laid into a picture: where, from the left and from the top, and how large
+local function laid(bb)
+    local list = {}
+    for _idx, d in ipairs(bb.did) do
+        if d[1] == "blitFrom" then list[#list + 1] = { x = d[3], y = d[4], w = d[7], h = d[8] } end
+    end
+    return list
+end
+
+TestRunner:test("what was picked goes on: to a word of its own page, or over the end of it", function()
+    local ui = pdf()
+    local began, seven = begunOn7(ui, { 22, 3 }, { 22, 4 })
+    local rows = runningPage(7)
+    local function reach(i, k) return PageCapture.reach(seven, began, seven:wordAt(middle(rows[i][k]))) end
+    -- (eight words in each line)
+    local here, whole = reach(23, 2)
+    TestRunner:assertEqual(here.words .. " " .. tostring(whole), "8 nil", "from its first word to that one")
+    TestRunner:assertEqual(reach(21, 8).words, 5, "a word before it: from there to its last")
+    TestRunner:assertEqual(reach(22, 4).words, 2, "one of its own: all of it")
+    local again = reach(23, 2)
+    TestRunner:assertTrue(again.span.first == began.span.first and again.around ~= nil, "a pick like any other, which can go on as well")
+    -- (a picture knows whether its words stand in one line: Pictures.wordsFirst)
+    local function broken(what, lines)
+        local pick = PageCapture.take(seven, what)
+        pick.bb:free()
+        return tostring((lines and pick.around(1, 1) or pick.record).broken)
+    end
+    local two_lines, one_line = reach(23, 2), reach(22, 4)
+    TestRunner:assertEqual(broken(two_lines) .. " " .. broken(two_lines, true) .. ", " .. broken(one_line) .. " " .. broken(one_line, true), "true true, nil nil")
+
+    -- the page after it
+    local view, word = wordOn(ui, 8, 1, 3)
+    here, whole = PageCapture.reach(view, began, word)
+    TestRunner:assertEqual(here.words, 3, "on this page: from its top to the word")
+    local both, what = whole()
+    TestRunner:assertEqual(both.number .. " " .. both.page .. " " .. what.words .. " " .. #what.parts, "7–8 8 25 2")
+    TestRunner:assertEqual(what.parts[1].words .. " " .. what.parts[2].words, "22 3")
+    -- the page before it: the other way round, and that page is the one in view
+    view, word = wordOn(ui, 6, 24, 7)
+    here, whole = PageCapture.reach(view, began, word)
+    TestRunner:assertEqual(here.words, 2)
+    both, what = whole()
+    TestRunner:assertEqual(both.number .. " " .. both.page .. " " .. what.parts[1].words .. "+" .. what.parts[2].words, "6–7 6 2+172")
+    -- further away it does not go
+    view, word = wordOn(ui, 9, 1, 3)
+    TestRunner:assertEqual(PageCapture.reach(view, began, word), nil)
+    looksLike(nil)
+end)
+
+-- From a word of page 7 to one of page 8: both as one view, and what is picked on them
+local function overTo8(ui, from, to)
+    local began = begunOn7(ui, from, from)
+    local view, word = wordOn(ui, 8, to[1], to[2])
+    local _here, whole = PageCapture.reach(view, began, word)
+    drawings = {}
+    return whole()
+end
+
+TestRunner:test("both parts are one picture: the second right under the first, each where a line begins", function()
+    -- the end of a line and the beginning of another: nothing between them
+    local both, what = overTo8(pdf(), { 24, 3 }, { 1, 4 })
+    local pick = PageCapture.take(both, what)
+    local record, parts = pick.record, laid(pick.bb)
+    TestRunner:assertEqual(tostring(record.goes_on) .. " " .. record.kind .. " " .. record.page .. " " .. record.words .. " " .. tostring(record.unit), "true area 7–8 10 nil")
+    TestRunner:assertEqual(record.broken, true)
+    TestRunner:assertEqual(#parts .. " " .. #drawings, "2 2", "each is drawn from the file")
+    local function under(at_the_right)
+        for i, part in ipairs(parts) do
+            TestRunner:assertEqual(part.x, at_the_right and pick.bb.w - part.w or 0, "where a line begins: " .. i)
+            TestRunner:assertEqual(part.y, i == 2 and parts[1].h or 0, "nothing between them: " .. i)
+        end
+        TestRunner:assertEqual(pick.bb.w .. "x" .. pick.bb.h, math.max(parts[1].w, parts[2].w) .. "x" .. parts[1].h + parts[2].h)
+        TestRunner:assertTrue(parts[1].w ~= parts[2].w)
+    end
+    under()
+    -- KOReader's passage: its ends, and what is drawn on each page
+    local got = pick.passage
+    TestRunner:assertEqual(got.pos0.page .. " " .. got.pos1.page .. " " .. got.pos0.picked .. " " .. got.pos1.picked .. " " .. tostring(got.pboxes), "7 8 words words nil")
+    TestRunner:assertEqual(#got.ext[7].pboxes .. " " .. #got.ext[8].pboxes .. " " .. got.ext[7].pos1.page .. " " .. got.ext[8].pos0.page, "1 1 7 8")
+    TestRunner:assertTrue(got.pos0.x == got.ext[7].pos0.x and got.pos1.x == got.ext[8].pos1.x and got.pos0 ~= got.ext[7].pos0,
+        "the same places, in tables of their own")
+    -- on the screen it is the part on the page in view
+    TestRunner:assertEqual(pick.page .. " " .. pick.place.page, "8 8")
+    local mark = both:marked(what)
+    TestRunner:assertEqual(#mark.sboxes .. " on " .. mark.pos0.page, "1 on 8")
+    TestRunner:assertEqual(pick.around, nil, "no lines around it: it is a passage")
+    pick.bb:free()
+    -- most of both pages: no larger than a picture may be, both drawn as large as each other
+    pick = PageCapture.take(overTo8(pdf(), { 3, 1 }, { 22, 8 }))
+    parts = laid(pick.bb)
+    TestRunner:assertTrue(parts[2].y == parts[1].h and math.abs(parts[1].w - parts[2].w) <= 2)
+    TestRunner:assertTrue(pick.record.h <= PageCapture.LONG_SIDE + 2 and pick.record.h > PageCapture.LONG_SIDE - 20, pick.record.h)
+    pick.bb:free()
+    -- a script that is read from the right begins its lines there
+    local hebrew = pdf()
+    hebrew.doc_props = { language = "he" }
+    pick = PageCapture.take(overTo8(hebrew, { 24, 6 }, { 1, 5 }))
+    parts = laid(pick.bb)
+    under(true)
+    pick.bb:free()
+    -- a page that cannot be drawn is no picture, and nothing is left of the other one
+    both, what = overTo8(pdf(), { 24, 3 }, { 1, 4 })
+    local before, fine = alive, Document.renderPage
+    Document.renderPage = function(doc, page, ...)
+        if page == 8 then error("no memory") end
+        return fine(doc, page, ...)
+    end
+    local none, err = PageCapture.take(both, what)
+    Document.renderPage = fine
+    TestRunner:assertEqual(tostring(none) .. " " .. err .. " " .. alive - before, "nil draw 0")
+    looksLike(nil)
+end)
+
 TestRunner:test("a picture of the book goes as the file has it, on white where it is see-through", function()
     local view = PageCapture.open(epub())
     local pick = PageCapture.take(view, { item = BB.new(800, 600, BB.TYPE_BBRGB24), raw = "\255\216 a jpeg" })
@@ -1314,6 +1454,38 @@ TestRunner:test("what was painted over, and the box around a word, are remembere
     pick = PageCapture.take(view, { frame = { x0 = 0.1, y0 = 0.25, x1 = 0.6, y1 = 0.5 } })
     TestRunner:assertEqual(tostring(pick.record.at.out) .. " " .. tostring(pick.record.at.mark), "nil nil")
     pick.bb:free()
+    looksLike(nil)
+end)
+
+TestRunner:test("a passage over the end of a page is remembered by both its places, and drawn again as it was", function()
+    local ui = pdf()
+    local pick = PageCapture.take(overTo8(ui, { 24, 3 }, { 1, 4 }))
+    local record = pick.record
+    pick.bb:free()
+    TestRunner:assertEqual(record.at.page .. " " .. record.at.more.page .. " " .. tostring(record.at.rtl), "7 8 nil")
+    local before = alive
+    drawings = {}
+    local data, _mime, w, h = PageCapture.again(remembered(record), "/b/paper.pdf", ui)
+    TestRunner:assertTrue(data ~= nil)
+    TestRunner:assertEqual(w .. "x" .. h .. " " .. #drawings .. " " .. alive - before, record.w .. "x" .. record.h .. " 2 0")
+    -- (from the right again, whatever is known of the book by then)
+    local hebrew = pdf()
+    hebrew.doc_props = { language = "he" }
+    pick = PageCapture.take(overTo8(hebrew, { 24, 6 }, { 1, 5 }))
+    local at, was = remembered(pick.record), laid(pick.bb)
+    pick.bb:free()
+    TestRunner:assertEqual(at.rtl, true)
+    local blit, last = Buffer.blitFrom, nil
+    Buffer.blitFrom = function(self, ...)
+        last = self
+        return blit(self, ...)
+    end
+    PageCapture.again(at, "/b/paper.pdf", ui)
+    Buffer.blitFrom = blit
+    local now = laid(last)
+    TestRunner:assertEqual(now[1].x .. "," .. now[1].y .. " " .. now[2].x .. "," .. now[2].y,
+        was[1].x .. "," .. was[1].y .. " " .. was[2].x .. "," .. was[2].y)
+    TestRunner:assertTrue(was[1].x ~= was[2].x)
     looksLike(nil)
 end)
 
@@ -2664,6 +2836,211 @@ TestRunner:test("a page is read once for all touches on it, and let go of when a
     TestRunner:assertEqual(alive, before)
     PageHold.forget()
     SelectionMark.clear()
+    looksLike(nil)
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [a passage that goes on: Select, then a long press on its last word (B1151)]")
+
+-- KOReader's highlight of where it began, and whether KOReader still waits for the end
+local waits, ended
+standIn("koassistant.chat.highlight_note", {
+    begin = function(_ui, passage)
+        waits = { of = passage }
+        return waits
+    end,
+    isOpen = function(_ui, item) return item ~= nil and item == waits end,
+    finish = function(_ui, item)
+        ended[#ended + 1] = item == waits
+        waits = nil
+    end,
+})
+standIn("ui/widget/notification", widget(own))
+
+-- Page 7 of a book of running print, a word of it picked and Select tapped, as the menu
+-- does it. `page(n)` shows another page; `press(i, k, i2, k2)` = a long press there on it
+local function selecting(i, k)
+    local ui, plugin, hl = onBook()
+    shown, ended, waits = {}, {}, nil
+    local rows
+    local function page(n)
+        ui.view.state.page = n
+        rows = runningPage(n)
+        PageHold.onPage(n)
+    end
+    local function press(from_line, from_word, to_line, to_word)
+        local ours = hl:onHold(nil, finger(middle(rows[from_line][from_word])))
+        if to_line then hl:onHoldPan(nil, finger(middle(rows[to_line][to_word]))) end
+        local at = marked(ui)
+        hl:onHoldRelease()
+        return ours, at
+    end
+    page(7)
+    press(i, k)
+    local pick = menus[1].pick
+    menus[1].picker:close()
+    PageHold.begin(plugin, { passage = pick.passage, span = pick.what.span, page = pick.page, number = pick.record.page })
+    mode = "off"
+    return ui, hl, page, press, plugin
+end
+local function lastShown() return shown[#shown] and shown[#shown].text or "nothing" end
+
+TestRunner:test("on the next page it ends whatever the reader's choice for a long press says, and the menu comes for both parts", function()
+    local ui, hl, page, press = selecting(24, 3)
+    TestRunner:assertEqual(lastShown(), "Now long-press the last word, here or on the next page")
+    local begun = waits
+    page(8)
+    -- (KOReader's own long presses are not ours while it waits for an end of its own)
+    hl.select_mode = true
+    local ours, at = press(1, 2, 2, 3)
+    TestRunner:assertEqual(tostring(ours) .. ", " .. at, "true, boxes 2 on 8", "from the top of the page to the finger")
+    TestRunner:assertEqual(said(hl), "", "nothing of it was KOReader's")
+    TestRunner:assertEqual(#menus, 2)
+    local pick, picker = menus[2].pick, menus[2].picker
+    TestRunner:assertEqual(pick.record.page .. " " .. pick.record.words .. " " .. tostring(pick.record.goes_on) .. " " .. pick.page, "7–8 17 true 8")
+    TestRunner:assertEqual(#ended .. " " .. tostring(ended[1]) .. " " .. tostring(begun.of ~= nil), "1 true true", "KOReader's highlight of its beginning is gone")
+    TestRunner:assertEqual(#picker:rows({}), 0, "no way on from here is about two pages")
+    local boxes = picker:boxes()
+    TestRunner:assertEqual(#boxes, 2, "the menu stands by the part that is on the screen")
+    TestRunner:assertEqual(marked(ui), "boxes 2 on 8")
+    picker:close()
+    -- the next long press is KOReader's again
+    hl.select_mode = false
+    TestRunner:assertEqual(press(5, 5), true)
+    TestRunner:assertTrue(said(hl):find("^hold %d+,%d+; release$") ~= nil)
+    TestRunner:assertEqual(#menus, 2)
+    PageHold.forget()
+    looksLike(nil)
+end)
+
+TestRunner:test("on its own page it ends as a selection from one word to another, whichever came first", function()
+    local ui, hl, page, press = selecting(10, 3)
+    page(9)
+    page(7)
+    local _ours, at = press(11, 2)
+    TestRunner:assertEqual(at, "boxes 2 on 7")
+    local pick = menus[2].pick
+    TestRunner:assertEqual(pick.record.page .. " " .. pick.record.words .. " " .. tostring(pick.record.goes_on), "7 8 nil")
+    TestRunner:assertTrue(pick.what.span ~= nil and pick.around ~= nil, "a pick like any other")
+    local rows = menus[2].picker:rows({ close = function() end })
+    TestRunner:assertEqual(#rows .. " " .. #rows[1] .. " " .. rows[1][1].text, "1 1 " .. PagePicker.NAME,
+        "KOReader's own menu would have the last long press alone")
+    menus[2].picker:close()
+    TestRunner:assertEqual(#ended, 1)
+    PageHold.forget()
+
+    ui, hl, page, press = selecting(10, 3)
+    press(9, 7)
+    TestRunner:assertEqual(menus[2].pick.record.words, 5, "a word before it")
+    menus[2].picker:close()
+    PageHold.forget()
+    TestRunner:assertEqual(ui.document == hl.ui.document and page ~= nil, true)
+    looksLike(nil)
+end)
+
+TestRunner:test("too far away, or where there is no word, the reader is told, and it still waits", function()
+    local ui, hl, page, press = selecting(24, 3)
+    page(9)
+    local ours, at = press(1, 2)
+    TestRunner:assertEqual(tostring(ours) .. ", " .. at, "true, boxes 1 on 9", "the word alone is marked")
+    TestRunner:assertEqual(lastShown(), "Your selection began on page 7. It can end there, or on the page before or after.")
+    TestRunner:assertEqual(#menus .. " " .. #ended .. " " .. marked(ui), "1 0 nothing")
+    page(8)
+    hl:onHold(nil, finger(0.5, 0.97))
+    TestRunner:assertEqual(marked(ui), "nothing")
+    hl:onHoldRelease()
+    TestRunner:assertEqual(lastShown() .. " " .. #menus .. " " .. #ended, "There is no word there. Long-press the last word of your selection. 1 0")
+    -- from the white beside the text to a word: that one
+    hl:onHold(nil, finger(0.5, 0.97))
+    hl:onHoldPan(nil, finger(middle(runningPage(8)[1][3])))
+    TestRunner:assertEqual(marked(ui), "boxes 1 on 8")
+    hl:onHoldRelease()
+    TestRunner:assertEqual(menus[2].pick.record.page .. " " .. menus[2].pick.record.words, "7–8 9")
+    menus[2].picker:close()
+    PageHold.forget()
+
+    -- the page before: that page's part comes first
+    ui, hl, page, press = selecting(1, 2)
+    page(6)
+    press(24, 8)
+    TestRunner:assertEqual(menus[2].pick.record.page .. " " .. menus[2].pick.record.words, "6–7 3")
+    menus[2].picker:close()
+    PageHold.forget()
+    TestRunner:assertEqual(marked(ui) .. " " .. said(hl), "nothing ")
+    looksLike(nil)
+end)
+
+TestRunner:test("it is KOReader's again once the reader has ended it, on a page laid out anew, and for the next book", function()
+    local ui, hl, page, press = selecting(24, 3)
+    page(8)
+    ui.document.configurable.text_wrap = 1
+    TestRunner:assertEqual(press(1, 2), true)
+    TestRunner:assertTrue(said(hl) ~= "", "KOReader reflows the page")
+    ui.document.configurable.text_wrap = nil
+    waits = nil          -- (a tap on the sign in the corner)
+    press(1, 2)
+    TestRunner:assertTrue(said(hl) ~= "" and #menus == 1)
+    PageHold.forget()
+
+    ui, hl, page, press = selecting(24, 3)
+    PageHold.forget()    -- (the book is closed)
+    page(8)
+    press(1, 2)
+    TestRunner:assertTrue(said(hl) ~= "" and #menus == 1)
+    TestRunner:assertEqual(#ended .. " " .. marked(ui), "0 nothing")
+    looksLike(nil)
+end)
+
+TestRunner:test("on Never the reader is told at its end; with keys KOReader's cross is there to go on with", function()
+    local ui, hl, page, press = selecting(24, 3)
+    page(8)
+    refused = true
+    press(1, 2)
+    TestRunner:assertEqual(#menus .. " " .. #ended .. " " .. marked(ui), "1 0 nothing")
+    refused = false
+    PageHold.forget()
+
+    touch = false
+    local started = 0
+    local plugin
+    ui, hl, page, press, plugin = selecting(24, 3)
+    TestRunner:assertEqual(started, 0, "a KOReader without one")
+    ui.keyselection = { startHighlightIndicator = function() started = started + 1 end, isActive = function() return false end }
+    PageHold.begin(plugin, { passage = {}, page = 7, number = "7" })
+    TestRunner:assertEqual(started, 1)
+    ui.keyselection = nil
+    hl.onStartHighlightIndicator = function() started = started + 1 end
+    PageHold.begin(plugin, { passage = {}, page = 7, number = "7" })
+    TestRunner:assertEqual(started, 2, "where older ones have it")
+    touch = true
+    page(7)
+    PageHold.forget()
+    TestRunner:assertTrue(press ~= nil)
+    SelectionMark.clear()
+    shown = {}
+    looksLike(nil)
+end)
+
+TestRunner:test("a bypass takes what it takes of a passage, over two pages too; a very long press opens the menu", function()
+    local settings_before = rawget(_G, "G_reader_settings")
+    _G.G_reader_settings = { readSetting = function() end }
+    local function ending(long)
+        local ui, hl, page = selecting(24, 3)
+        reader = { highlight_bypass_enabled = true, highlight_bypass_action = "explain" }
+        page(8)
+        hl:onHold(nil, finger(middle(runningPage(8)[1][3])))
+        if long then for fn, s in pairs(clock) do if s == 3 then fn() end end end
+        hl:onHoldRelease()
+        local what = runs[1] and runs[1].id .. " on " .. runs[1].pick.record.page or #menus - 1 .. " menu"
+        if menus[2] then menus[2].picker:close() end
+        TestRunner:assertEqual(#ended .. " " .. marked(ui), "1 nothing")
+        PageHold.forget()
+        return what
+    end
+    TestRunner:assertEqual(ending(), "explain on 7–8")
+    TestRunner:assertEqual(ending(true), "1 menu")
+    reader = {}
+    _G.G_reader_settings = settings_before
     looksLike(nil)
 end)
 

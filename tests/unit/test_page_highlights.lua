@@ -207,6 +207,22 @@ TestRunner:test("a highlight over two pages: each page's own part of it", functi
     TestRunner:assertEqual(Kopt:getPageBoxesFromPositions(doc, 4, second.pos0, second.pos1), second.pboxes)
 end)
 
+TestRunner:test("and one we picked over two pages, on pages with text too", function()
+    local Kopt = koreader()
+    local PageHighlights = fresh()
+    has_words = true
+    local first, second = highlight("words", 3), highlight("words", 4)
+    second.pboxes = { { x = 5, y = 30, w = 40, h = 16 } }
+    -- (as HighlightNote keeps it: its ends are copies of the parts')
+    local over = { drawer = "lighten", pos0 = highlight("words", 3).pos0, pos1 = highlight("words", 4).pos1,
+        ext = { [3] = first, [4] = second } }
+    local plugin, doc = reader(nil, { over })
+    PageHighlights.install(plugin)
+    TestRunner:assertEqual(Kopt:getPageBoxesFromPositions(doc, 3, first.pos0, first.pos1), first.pboxes)
+    TestRunner:assertEqual(Kopt:getPageBoxesFromPositions(doc, 4, second.pos0, second.pos1), second.pboxes)
+    TestRunner:assertEqual(said(), "", "KOReader looks for nothing")
+end)
+
 TestRunner:test("where KOReader lays the page's text out anew its words are looked for there, and a figure is nowhere", function()
     local Kopt = koreader()
     local PageHighlights = fresh()

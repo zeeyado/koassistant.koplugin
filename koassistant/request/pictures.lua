@@ -83,8 +83,9 @@ end
 ---        unit = "word"|"line"|"paragraph"|"formula"|"figure"|nil (what part of the
 ---        page), words = how many were picked, when nothing else was, lines = how many
 ---        boxes stand around what was picked, in a picture of the lines it stands in,
----        book = the path of the book it is of, at = the place its file can draw it
----        from again (page_capture.lua's), nil where it cannot }
+---        broken = true: they run over the end of a line, goes_on = true: over the end of a
+---        page (`page` names both), book = the path of the book it is of, at = the place its
+---        file can draw it from again (page_capture.lua's), nil where it cannot }
 --- @return table|nil record  what a message carries for it
 --- @return string|nil err  "empty", "format" or "too_large"
 function Pictures.add(p)
@@ -98,7 +99,8 @@ function Pictures.add(p)
     return {
         id = id, mime = p.mime, size = #p.data,
         w = tonumber(p.w), h = tonumber(p.h),
-        kind = p.kind, unit = p.unit, words = p.words, lines = p.lines, page = p.page, at = p.at,
+        kind = p.kind, unit = p.unit, words = p.words, lines = p.lines, broken = p.broken, goes_on = p.goes_on,
+        page = p.page, at = p.at,
     }
 end
 
@@ -273,30 +275,36 @@ end
 Pictures.LINES = "[the lines in the attached picture]"
 
 --- What a model wrote for a picked word, as the word alone: models write the mark
---- that touches it too ("horn,"), which is no part of what is looked up. nil where
---- it is no word: a sentence, or one it could not read to its end ("hor[?]").
+--- that touches it too ("horn,"), which is no part of what is looked up, and words
+--- from two lines on two. nil where it is no word: a sentence, or one it could not read
+--- to its end ("hor[?]").
 function Pictures.asWord(text)
     if type(text) ~= "string" or text:find("[?]", 1, true) then return nil end
     -- (required here: this file loads without KOReader)
-    local word = require("koassistant.xray.xray_parser").trimEdgePunctuation((text:gsub("[*`]", "")))
+    local word = require("koassistant.xray.xray_parser").trimEdgePunctuation((text:gsub("[*`]", ""):gsub("%s*\n%s*", " ")))
     if word == "" or #word > 120 then return nil end
     return word
 end
 
 --- The word a picture shows, as the answer writes it: a dictionary answer begins
---- with its headword in bold. nil where it does not, or for a picture of more.
+--- with its headword in bold. nil where it does not, or not with all of the picked words,
+--- and for a picture of more.
 function Pictures.headword(record, answer)
     if not Pictures.isFewWords(record) or type(answer) ~= "string" then return nil end
-    return Pictures.asWord(answer:match("^[%s#]*%*%*([^*\n]+)%*%*"))
+    local word = Pictures.asWord(answer:match("^[%s#]*%*%*([^*\n]+)%*%*"))
+    if not word or select(2, word:gsub("%S+", "")) < record.words then return nil end
+    return word
 end
 
 --- Whether the note over a run's request asks for an answer that begins with the picked
 --- words (passageNote's `first`): for a word or a few, so that the reader sees what was
 --- read and a highlight there takes them from the answer. Not where the action's prompt
---- asks for them itself (a dictionary's), nor where they are the answer (Read as Text).
+--- asks for them itself (a dictionary's), nor where they are the answer (Read as Text), nor
+--- for words over the end of a line: asked for those, small models write a line of bold for
+--- each, or the first alone (docs/vision_plan.md 19.3).
 --- @param action table|nil  nil = a message the reader typed
 function Pictures.wordsFirst(record, action)
-    return action ~= nil and not action.passage_as_text and Pictures.isFewWords(record)
+    return action ~= nil and not action.passage_as_text and Pictures.isFewWords(record) and not record.broken
         and not (action.prompt or ""):find("**{highlighted_text}**", 1, true)
 end
 

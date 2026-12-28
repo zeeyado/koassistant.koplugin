@@ -160,6 +160,12 @@ local function newReader(opts)
         end,
         -- ReaderHighlight:clear with no selection live: selected_text stays
         clear = function() r.cleared = r.cleared + 1 end,
+        -- ReaderHighlight:startSelection: a highlight where it begins, and it waits
+        startSelection = function(self)
+            local index = self:saveHighlight()
+            ui.annotation.annotations[index].is_tmp = true
+            self.highlight_idx, self.select_mode = index, true
+        end,
         writePdfAnnotation = function(_self, action, item, content)
             r.pdf[#r.pdf + 1] = { action = action, item = item, content = content }
         end,
@@ -623,6 +629,34 @@ TestRunner:test("a PDF: the same words held a second time are the same highlight
     eq(HighlightNote.find(r.ui, onPage({ { 100, 50, 40, 12 } }, 131)), 3)
 end)
 
+TestRunner:test("a passage over the end of a page is known again page by page (B1151)", function()
+    local r = newReader({ paging = true })
+    local function over(first, second, finger, last)
+        local a, b = onPage(first, finger), onPage(second, finger)
+        b.pos1.page = last or 5
+        return { text = "Passage on pages 4\226\128\1475", sboxes = {}, pos0 = a.pos0, pos1 = b.pos1,
+            ext = { [4] = { pos0 = a.pos0, pos1 = a.pos1, pboxes = a.pboxes }, [last or 5] = { pos0 = b.pos0, pos1 = b.pos1, pboxes = b.pboxes } } }
+    end
+    local end_of_4, top_of_5 = { { 60, 80, 200, 12 }, { 20, 94, 240, 12 } }, { { 20, 30, 110, 12 } }
+    local mine = over(end_of_4, top_of_5)
+    local item = highlightOf(r, mine.pos0, mine.pos1)
+    item.ext, item.text = mine.ext, mine.text
+    -- its first page's part alone, as a highlight of its own, comes first in the list
+    table.insert(r.list, 1, { drawer = "lighten", text = "x", datetime = "2026-11-01 08:00:00",
+        pos0 = mine.ext[4].pos0, pos1 = mine.ext[4].pos1, pboxes = mine.ext[4].pboxes })
+    eq(HighlightNote.find(r.ui, over(end_of_4, top_of_5, 77)), 2, "wherever in its words the fingers were")
+    for what, sel in pairs({
+        ["a word more on the second page"] = over(end_of_4, { { 20, 30, 150, 12 } }, 77),
+        ["a line more on the first one"] = over({ { 20, 66, 240, 12 }, end_of_4[1], end_of_4[2] }, top_of_5, 77),
+        ["another second page"] = over(end_of_4, top_of_5, 77, 6),
+        ["one without its pages"] = { text = "x", sboxes = {}, pos0 = { page = 4, x = 77, y = 85 }, pos1 = { page = 5, x = 77, y = 36 } },
+    }) do
+        eq(HighlightNote.find(r.ui, sel), nil, what)
+    end
+    local again = HighlightNote.mark(r.ui, over(end_of_4, top_of_5, 77))
+    ok(again and not again.created and again.annotation == item, "Highlight on it once more makes no second one")
+end)
+
 TestRunner:test("in a book whose text flows the two ends decide, and nothing else", function()
     local r = newReader()
     local item = highlightOf(r, "/body/p[3].0", "/body/p[3].22")
@@ -750,6 +784,54 @@ TestRunner:test("a highlight alone, as KOReader's own Highlight makes one: no no
     eq(res, nil); eq(why, "no_selection")
     res, why = HighlightNote.mark(newReader({ no_highlight = true }).ui, sel)
     eq(res, nil); eq(why, "no_highlight")
+end)
+
+TestRunner:test("Select on a picked passage: KOReader's own mark where it begins, until its end is picked or the reader ends it (B1151)", function()
+    local r = newReader({ paging = true })
+    local hl = r.ui.highlight
+    local pick = onPage({ { 100, 50, 40, 12 } }, nil, { text = "Word on page 14" })
+    local begun = HighlightNote.begin(r.ui, pick)
+    ok(begun and begun == r.list[1] and begun.is_tmp, "KOReader's highlight of it")
+    eq(begun.text, "Word on page 14")
+    ok(hl.select_mode, "KOReader waits, and shows its sign")
+    eq(hl.selected_text, nil, "nothing of ours is left as KOReader's selection")
+    eq(pick.datetime, nil, "the caller's passage is not written to")
+    ok(HighlightNote.isOpen(r.ui, begun))
+    -- a page bookmark made on the way stands before it in KOReader's list
+    table.insert(r.list, 1, { page = 3, datetime = "2026-11-01 08:00:00" })
+    ok(HighlightNote.isOpen(r.ui, begun))
+    eq(hl.highlight_idx, 2, "a tap on KOReader's sign takes away the right one")
+    HighlightNote.finish(r.ui, begun)
+    eq(#r.list, 1)
+    eq(r.list[1].page, 3, "the bookmark is there")
+    eq(hl.select_mode, false)
+    ok(not HighlightNote.isOpen(r.ui, begun))
+    HighlightNote.finish(r.ui, begun)
+    eq(#r.list, 1, "it ends once")
+    -- begun anew while it waits: the first mark goes
+    local first = HighlightNote.begin(r.ui, pick)
+    local second = HighlightNote.begin(r.ui, onPage({ { 20, 80, 90, 12 } }))
+    eq(#r.list, 2)
+    eq(r.list[2], second)
+    ok(first ~= second and not HighlightNote.isOpen(r.ui, first) and HighlightNote.isOpen(r.ui, second))
+    -- the reader ended it (KOReader's sign, or a tap on the mark), and began another with KOReader's own menu
+    hl.select_mode = false
+    hl:deleteHighlight(hl.highlight_idx)
+    ok(not HighlightNote.isOpen(r.ui, second))
+    hl.selected_text = onPage({ { 20, 80, 90, 12 } })
+    hl:startSelection()
+    ok(not HighlightNote.isOpen(r.ui, second), "KOReader's own is not ours to end")
+    HighlightNote.finish(r.ui, second)
+    eq(#r.list, 2)
+    ok(hl.select_mode)
+    -- KOReader's Extend, of a highlight the reader has: it stays when Select is tapped here
+    r.list[2].is_tmp = nil
+    HighlightNote.begin(r.ui, pick)
+    eq(#r.list, 3)
+    -- nothing to begin on, no book
+    eq(HighlightNote.begin(r.ui, { text = "no ends" }), nil)
+    eq(HighlightNote.begin(nil, pick), nil)
+    eq(HighlightNote.isOpen(nil, begun), false)
 end)
 
 TestRunner:test("a highlight that was all there was to save is taken back out, unless it was there before or has a note by now", function()

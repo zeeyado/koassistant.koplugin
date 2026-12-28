@@ -3,8 +3,9 @@
 -- is in both directions, what a finger is on, how a pick is cut out and what in it is
 -- somebody else's, a frame drawn by hand brought to whole words, the lines around a
 -- word, a formula, all from one word to another, paragraphs, columns, and what is no print;
--- where some words begin and end, and all of them as KOReader keeps a page's words. How
--- well it reads real pages is measured elsewhere (docs/vision_plan.md 16).
+-- where some words begin and end, and all of them as KOReader keeps a page's words; which
+-- words of a page a text has that goes on on the next one. How well it reads real pages is
+-- measured elsewhere (docs/vision_plan.md 16, 19.4).
 -- Pure. No API calls, no screen.
 
 local function setupPaths()
@@ -781,6 +782,124 @@ TestRunner:test("a page's words as KOReader keeps them: its lines, each word in 
     page = PageWords.read(drawn)
     TestRunner:assertEqual(#page.lines .. " " .. #PageWords.boxes(page, 420, 300), "3 " .. #rows)
     TestRunner:assertEqual(#PageWords.boxes(PageWords.read(PrintPage.new(300, 200)), 300, 200), 0, "an empty page")
+end)
+
+--------------------------------------------------------------------------------
+print("\n  [over the end of a page]")
+
+local FULL = { { 3, 5, 2, 7, 4, 6 }, { 4, 6, 3, 5, 2, 7 }, { 5, 2, 7, 3, 6, 4 }, { 6, 4, 2, 5, 3, 7 } }
+-- `n` lines of print as wide as each other, another one first on each page
+local function full(n, first)
+    local lines = {}
+    for i = 1, n do lines[i] = FULL[(i + first) % #FULL + 1] end
+    return lines
+end
+-- A page, read: `draw(page)` returns its rows. word(i, k) = the word drawn as "i.k"
+local function pageOf(w, h, draw)
+    local drawn = PrintPage.new(w, h)
+    local rows = draw(drawn)
+    local page = PageWords.read(drawn)
+    local _name, names = naming(rows)
+    return { page = page, names = names, rows = rows,
+        word = function(i, k) return assert(PageWords.at(page, middle(drawn, rows[i][k])), i .. "." .. k) end }
+end
+-- What the text has on the page it begins on, and on the next one
+local function over(first, from, second, to)
+    return first.names(PageWords.overEnd(first.page, from, second.page))
+        .. " | " .. second.names(PageWords.overEnd(second.page, to, first.page, true))
+end
+-- Every word of a row
+local function all(row, i)
+    local list = {}
+    for k = 1, #row do list[k] = i .. "." .. k end
+    return table.concat(list, " ")
+end
+
+TestRunner:test("from a word to the end of its page, and from the top of the next one to another: no title, no number, nothing in the margin", function()
+    local function draw(title, first)
+        return function(page)
+            local rows = page:paragraph(20, 70, full(8, first))
+            rows[9] = page:line(150, 24, title)
+            rows[10] = page:line(140, 340, { 2 })
+            rows[11] = page:line(372, 126, { 4 })
+            return rows
+        end
+    end
+    local one, two = pageOf(420, 380, draw({ 6, 4 }, 0)), pageOf(420, 380, draw({ 3, 5, 2 }, 1))
+    TestRunner:assertEqual(over(one, one.word(7, 3), two, two.word(2, 2)),
+        "7.3 7.4 7.5 7.6 " .. all(one.rows[8], 8) .. " | " .. all(two.rows[1], 1) .. " 2.1 2.2")
+    -- one word on each side
+    TestRunner:assertEqual(over(one, one.word(8, 6), two, two.word(1, 1)), "8.6 | 1.1")
+    -- a finger on the title itself, or on the margin: then that is wanted
+    TestRunner:assertEqual(over(one, one.word(8, 6), two, two.word(9, 2)), "8.6 | 9.1 9.2")
+end)
+
+TestRunner:test("print from the edge to the edge of both pages is all text", function()
+    local function draw(first) return function(page) return page:paragraph(20, 24, full(12, first)) end end
+    local one, two = pageOf(320, 360, draw(0)), pageOf(320, 360, draw(2))
+    TestRunner:assertEqual(over(one, one.word(12, 2), two, two.word(1, 3)), "12.2 12.3 12.4 12.5 12.6 | 1.1 1.2 1.3")
+end)
+
+TestRunner:test("the notes under a stroke are no part of it; who begins in a note goes on in the next page's", function()
+    -- `n` lines of text, a stroke under them, and `under` lines more, so large
+    local function draw(n, first, under, size, stroke)
+        return function(page)
+            local rows = page:paragraph(40, 60, full(n, first), { size = 3, pitch = 84 })
+            local y = 60 + n * 84
+            stroke(page, y - 6)
+            for i, row in ipairs(page:paragraph(40, y + 40, full(under, first), { size = size, pitch = size == 3 and 84 or 72 })) do rows[n + i] = row end
+            return rows
+        end
+    end
+    local function level(page, y) page:fill(40, y, 400, y + 2) end
+    local one, two = pageOf(850, 940, draw(7, 0, 3, 2, level)), pageOf(850, 940, draw(7, 1, 3, 2, level))
+    TestRunner:assertEqual(over(one, one.word(7, 5), two, two.word(1, 2)), "7.5 7.6 | 1.1 1.2")
+    TestRunner:assertEqual(over(one, one.word(10, 5), two, two.word(8, 2)), "10.5 10.6 | 8.1 8.2", "from note to note")
+    -- print as large as the text's is no note: the text goes on under the stroke
+    one = pageOf(850, 940, draw(7, 0, 2, 3, level))
+    TestRunner:assertEqual(one.names(PageWords.overEnd(one.page, one.word(7, 6), two.page)),
+        "7.6 " .. all(one.rows[8], 8) .. " " .. all(one.rows[9], 9))
+    -- on a page that lies aslant the stroke is as high as a letter, and still one
+    one = pageOf(850, 940, draw(7, 0, 3, 2, function(page, y)
+        for x = 40, 808 do page:fill(x, y + math.floor((x - 40) / 32), x, y + 2 + math.floor((x - 40) / 32)) end
+    end))
+    TestRunner:assertEqual(#one.page.rules .. " and " .. #one.page.lines, "1 and 10")
+    TestRunner:assertEqual(one.names(PageWords.overEnd(one.page, one.word(7, 6), two.page)), "7.6")
+end)
+
+TestRunner:test("columns of prose are read one after the other, the halves of a verse row by row", function()
+    local function draw(words, first)
+        return function(page)
+            local lines = {}
+            for i = 1, 8 do lines[i] = words[(i + first) % #words + 1] end
+            local rows = page:paragraph(20, 30, lines)
+            for i, row in ipairs(page:paragraph(230, 30, lines)) do rows[8 + i] = row end
+            return rows
+        end
+    end
+    local prose = { { 3, 2, 4, 3, 3, 3 }, { 2, 4, 3, 3, 4, 2 }, { 4, 3, 2, 3, 2, 4 } }
+    local one, two = pageOf(440, 280, draw(prose, 0)), pageOf(440, 280, draw(prose, 1))
+    -- the left column's last word: the right one is all to come
+    local got = one.names(PageWords.overEnd(one.page, one.word(8, 6), two.page))
+    TestRunner:assertEqual(got:sub(1, 12), "8.6 9.1 9.2 ")
+    TestRunner:assertEqual(select(2, got:gsub("%S+", "")), 1 + 8 * 6)
+    TestRunner:assertEqual(two.names(PageWords.overEnd(two.page, two.word(1, 2), one.page, true)), "1.1 1.2")
+    local verse = { { 4, 6, 3, 2 }, { 3, 2, 5, 5 }, { 5, 4, 2, 4 } }
+    one, two = pageOf(440, 280, draw(verse, 0)), pageOf(440, 280, draw(verse, 1))
+    TestRunner:assertEqual(one.names(PageWords.overEnd(one.page, one.word(8, 4), two.page)), "8.4 " .. all(one.rows[16], 16))
+end)
+
+TestRunner:test("Arabic: from the right, and the next page begins at its right", function()
+    local function draw(page)
+        return {
+            page:arabic(400, 60, { { 34 }, { 2, 24 }, { 22, 2 }, { 36 }, { 28 }, { 18, 20 }, { 30 } }),
+            page:arabic(400, 90, { { 26, 14 }, { 36 }, { 2, 24 }, { 40 }, { 20, 18 }, { 34 }, { 30 } }),
+            page:arabic(400, 120, { { 24 }, { 38 }, { 2, 30 }, { 26, 14 }, { 30 }, { 40 }, { 22, 2 } }),
+            page:arabic(400, 150, { { 40 }, { 34 }, { 2, 24 }, { 20, 18 }, { 36 }, { 28 }, { 30 } }),
+        }
+    end
+    local one, two = pageOf(420, 200, draw), pageOf(420, 200, draw)
+    TestRunner:assertEqual(over(one, one.word(4, 6), two, two.word(1, 2)), "4.6 4.7 | 1.1 1.2")
 end)
 
 return TestRunner:summary()

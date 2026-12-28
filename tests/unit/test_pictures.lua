@@ -138,7 +138,7 @@ TestRunner:test("a word in its lines: what stands in for it, and the note, as th
     TestRunner:assertEqual(Pictures.LINES, "[the lines in the attached picture]")
 end)
 
--- Measured on seven models, 169 answers: each began so (docs/vision_plan.md 19.3)
+-- Measured on four models, 169 answers: each began so (docs/vision_plan.md 19.3)
 TestRunner:test("an answer about a word or a few is asked to begin with them, where nothing else asks it", function()
     local word, few, many = pickedRecord{ unit = "word", words = 1, lines = 1 }, pickedRecord{ words = 3 }, pickedRecord{ words = 6 }
     TestRunner:assertEqual(Pictures.passageNote(word, nil, true), Pictures.passageNote(word)
@@ -157,6 +157,11 @@ TestRunner:test("an answer about a word or a few is asked to begin with them, wh
         TestRunner:assertFalse(first(word, id), id)
     end
     TestRunner:assertFalse(first(word, nil), "a message the reader typed")
+    -- (from two lines small models write a line of bold for each, or the first alone)
+    local broken = { words = 3, broken = true }
+    TestRunner:assertFalse(first(pickedRecord(broken), "translate"), "over the end of a line")
+    broken.lines = 2
+    TestRunner:assertFalse(first(pickedRecord(broken), "translate"), "in the lines they stand in")
     TestRunner:assertTrue(Pictures.wordsFirst(word, { prompt = "Say it as a child would: {highlighted_text}" }), "the reader's own action")
     TestRunner:assertTrue(Pictures.wordsFirst(word, { template = "x" }), "one with no prompt of its own")
 end)
@@ -238,6 +243,12 @@ TestRunner:test("the word a picture shows, as a dictionary's answer writes it", 
     TestRunner:assertEqual(Pictures.headword(word, "**...**"), nil)
     TestRunner:assertEqual(Pictures.headword(word, nil), nil)
     TestRunner:assertEqual(Pictures.headword(passage, "**horn** noun"), nil, "a picture of more than a few words")
+    -- all of the picked words, or none
+    local two = { words = 2 }
+    TestRunner:assertEqual(Pictures.headword(two, "**the horn**\ncorne"), "the horn")
+    TestRunner:assertEqual(Pictures.headword(two, "**the**\n**horn**\n\ncorne"), nil, "a line of bold for each")
+    TestRunner:assertEqual(Pictures.withoutWords(two, "**the**\n**horn**\n\ncorne"), "**the**\n**horn**\n\ncorne")
+    TestRunner:assertEqual(Pictures.headword(word, "**to blow a horn**, phrase"), "to blow a horn", "more than the word is the dictionary's own")
 end)
 
 TestRunner:test("what a model wrote out of a picture, as the text of a highlight: the words without its Markdown", function()
@@ -245,6 +256,7 @@ TestRunner:test("what a model wrote out of a picture, as the text of a highlight
     TestRunner:assertEqual(Pictures.asPassage(word, " **horn,**\n"), "horn", "a word as a dictionary takes it")
     TestRunner:assertEqual(Pictures.asPassage(word, "hor[?]"), nil)
     TestRunner:assertEqual(Pictures.asPassage({ words = Pictures.FEW }, "a horn of plenty,"), "a horn of plenty")
+    TestRunner:assertEqual(Pictures.asPassage({ words = Pictures.FEW }, "a horn \nof plenty."), "a horn of plenty", "from two lines of the page")
     TestRunner:assertEqual(Pictures.asPassage(passage, "\n## The Horn\n\nIt is **blown** at *dawn*, and\n**twice** at night.\n"),
         "The Horn\n\nIt is blown at dawn, and\ntwice at night.")
     TestRunner:assertEqual(Pictures.asPassage(passage, "It costs 3 * 4 * 5, see [?] and #7."), "It costs 3 * 4 * 5, see [?] and #7.",

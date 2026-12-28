@@ -25,7 +25,9 @@ somebody else's words, boxes = the lines its words stand in, a frame each, ends 
 its first and its last word stand (PageWords.ends), around = function(above, below) ->
 the lines it stands in, as another such table: with the unit and the words of what was
 picked, mark = where in them it stands (PageWords.around) and lines = how many boxes
-that is }, or { item = a picture of the book }.
+that is, span = { page, first, last }: its first and its last word, of the page as it
+was read }, or { item = a picture of the book }, or, over the end of a page, { goes_on =
+true, parts = the pick on the one page and the one on the next, words } (PageCapture.reach).
 
 A picture that is ready is handed to `Pictures.add`, which keeps its bytes for
 this session. KOReader's encoders write files only: the bytes pass through one
@@ -269,7 +271,8 @@ end
 
 -- Some words of a page, picked
 local function asWords(pick, page, words, unit)
-    pick.ends = PageWords.ends(page, words)
+    local ends, first, last = PageWords.ends(page, words)
+    pick.ends, pick.span = ends, { page = page, first = first, last = last }
     return called(pick, unit, #words, function(above, below) return PageWords.around(page, words, above, below) end)
 end
 
@@ -621,12 +624,26 @@ function Fixed:remembered(what)
         x0 = frame.x0, y0 = frame.y0, x1 = frame.x1, y1 = frame.y1, out = short(what.out), mark = short(what.mark) }
 end
 
+--- How a pick is marked on the page (selection_mark.lua): words in KOReader's own
+--- grey, anything else with a line around it.
+function Fixed:marked(what)
+    if not what.words then return { place = self:place(what) } end
+    local boxes = {}
+    for i, box in ipairs(what.boxes) do boxes[i] = Frame.onPage(box, self.w, self.h) end
+    return { sboxes = boxes, pos0 = { page = self.page } }
+end
+
+-- How large a part of it is drawn at most
+function Fixed:mostZoom()
+    return (self.doc.is_djvu or self.doc.is_pic) and 1 or PageCapture.MAX_ZOOM
+end
+
 --- The picture of what was picked, as large as it goes out.
 --- @param what table  { frame, out, mark } (the head of this file)
-function Fixed:part(what)
+--- @param zoom number|nil  as large as this instead
+function Fixed:part(what, zoom)
     local doc, frame = self.doc, what.frame
-    local zoom = PageCapture.fit((frame.x1 - frame.x0) * self.w, (frame.y1 - frame.y0) * self.h,
-        (doc.is_djvu or doc.is_pic) and 1 or PageCapture.MAX_ZOOM)
+    zoom = zoom or PageCapture.fit((frame.x1 - frame.x0) * self.w, (frame.y1 - frame.y0) * self.h, self:mostZoom())
     if doc.is_pic then
         local ok, bb = pcall(cutFromPicture, doc, self.page, Frame.onPage(frame, self.w, self.h))
         if ok then return resized(bb, zoom) end
@@ -636,6 +653,110 @@ function Fixed:part(what)
     local rect = Frame.onPage(frame, self.w * zoom, self.h * zoom)
     local bb = inColour(doc, function() return render(doc, self.page, rect, zoom) end)
     return bb and markUp(bb, frame, what.out, what.mark)
+end
+
+--------------------------------------------------------------------------------
+-- A passage over the end of a page
+--------------------------------------------------------------------------------
+
+-- Two pages of a file with a part of one passage on each: { views = the two, as they are
+-- read, shown = which of them is on the screen, rtl = the script is read from the right,
+-- number = "14–15" }, and what `take` asks of a page.
+local Both = {}
+Both.__index = Both
+
+local function bothOf(first, second, shown, rtl)
+    return setmetatable({ views = { first, second }, shown = shown, rtl = rtl, ui = first.ui, doc = first.doc,
+        page = (shown == 2 and second or first).page, number = first.number .. "–" .. second.number }, Both)
+end
+
+--- One picture of both, as if the page had never ended: the second part right under the
+--- first, each at the side a line begins on. (Measured: with a gap between them, or side by
+--- side, models begin a paragraph there, leave a broken word in two or read the second part
+--- first: docs/vision_plan.md 19.4.)
+function Both:part(what)
+    local wide, high, most = 0, 0, PageCapture.MAX_ZOOM
+    for i, view in ipairs(self.views) do
+        local f = what.parts[i].frame
+        wide, high = math.max(wide, (f.x1 - f.x0) * view.w), high + (f.y1 - f.y0) * view.h
+        most = math.min(most, view:mostZoom())
+    end
+    local zoom = PageCapture.fit(wide, high, most)
+    local first = self.views[1]:part(what.parts[1], zoom)
+    local second = first and self.views[2]:part(what.parts[2], zoom)
+    if not second then
+        if first then first:free() end
+        return nil
+    end
+    first, second = onPaper(first), onPaper(second)
+    local grey = first:getType() == Blitbuffer.TYPE_BB8 and second:getType() == Blitbuffer.TYPE_BB8
+    local w = math.max(first:getWidth(), second:getWidth())
+    local out = Blitbuffer.new(w, first:getHeight() + second:getHeight(), grey and Blitbuffer.TYPE_BB8 or Blitbuffer.TYPE_BBRGB24)
+    out:fill(Blitbuffer.COLOR_WHITE)
+    for i, bb in ipairs({ first, second }) do
+        out:blitFrom(bb, self.rtl and w - bb:getWidth() or 0, i == 2 and first:getHeight() or 0, 0, 0, bb:getWidth(), bb:getHeight())
+    end
+    first:free()
+    second:free()
+    return out
+end
+
+--- As a Fixed page has them, for the part of it that is on the screen.
+function Both:place(what) return self.views[self.shown]:place(what.parts[self.shown]) end
+function Both:marked(what) return self.views[self.shown]:marked(what.parts[self.shown]) end
+function Both:isThere() return self.views[1]:isThere() end
+
+--- What a chat remembers of both.
+function Both:remembered(what)
+    local at = self.views[1]:remembered(what.parts[1])
+    at.more, at.rtl = self.views[2]:remembered(what.parts[2]), self.rtl or nil
+    return at
+end
+
+--- Both as one passage, as KOReader keeps a highlight over pages: its ends, and in `ext`
+--- what it has on each page.
+function Both:passage(what)
+    local ext, ends = {}, {}
+    for i, view in ipairs(self.views) do
+        local part = view:passage(what.parts[i])
+        if not part then return nil end
+        ext[view.page], ends[i] = { pos0 = part.pos0, pos1 = part.pos1, pboxes = part.pboxes }, part[i == 1 and "pos0" or "pos1"]
+    end
+    local function copy(place)
+        local out = {}
+        for k, v in pairs(place) do out[k] = v end
+        return out
+    end
+    return { pos0 = copy(ends[1]), pos1 = copy(ends[2]), ext = ext }
+end
+
+--- What was picked before goes on to a word of this page (Select: page_hold.lua).
+--- @param began table { page = the document's number of its page, span = the pick's }
+--- @param word table  the word it goes on to, or back to (view:wordAt)
+--- @return table|nil what  what of it is on this page; nil = its page is not this one, nor
+---   one beside it
+--- @return function|nil whole  where it is on two pages: () -> both as one view, and what
+---   is picked on them
+function PageCapture.reach(view, began, word)
+    local span = began.span
+    if view.page == began.page then
+        local most = {}
+        for _idx, ends in ipairs({ { span.first, word }, { span.last, word }, { span.first, span.last } }) do
+            local words = PageWords.between(span.page, ends[1], ends[2])
+            if #words > #most then most = words end
+        end
+        return pickOf(span.page, most, #most == 1 and "word" or nil)
+    end
+    if math.abs(view.page - began.page) ~= 1 then return nil end
+    local page, onto = wordsOf(view), view.page > began.page
+    local here = pickOf(page, PageWords.overEnd(page, word, span.page, onto))
+    return here, function()
+        local other = PageCapture.open(view.ui, began.page)
+        local there = pickOf(span.page, PageWords.overEnd(span.page, onto and span.first or span.last, page, not onto))
+        local rtl = span.first.line.rtl
+        return onto and bothOf(other, view, 2, rtl) or bothOf(view, other, 1, rtl),
+            { goes_on = true, parts = onto and { there, here } or { here, there }, words = here.words + there.words }
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -914,7 +1035,7 @@ function PageCapture.take(view, what)
             bb = resized(bb, zoom)
         end
     else
-        kind = Frame.share(what.frame) > 0.98 and "page" or "area"
+        kind = what.frame and Frame.share(what.frame) > 0.98 and "page" or "area"
         bb = view:part(what)
         if not bb then return nil, "draw" end
         bb = onPaper(bb)
@@ -926,8 +1047,9 @@ function PageCapture.take(view, what)
     end
     local record, err = Pictures.add{
         data = data, mime = mime, w = bb:getWidth(), h = bb:getHeight(), kind = kind, page = view.number,
-        unit = what.unit, words = what.words, lines = what.lines,
-        book = view.doc.file, at = what.frame and view:remembered(what),
+        unit = what.unit, words = what.words, lines = what.lines, goes_on = what.goes_on,
+        broken = (what.goes_on or #(what.mark or what.boxes or {}) > 1) and true or nil,
+        book = view.doc.file, at = (what.frame or what.parts) and view:remembered(what),
     }
     if not record then
         bb:free()
@@ -961,8 +1083,15 @@ function PageCapture.again(at, path, ui)
     end
     local bb
     if doc and not doc.is_locked and doc:getPageCount() == at.of then
-        local view = PageCapture.open({ document = doc, paging = true }, at.page)
-        bb = view and view:part({ frame = at, out = at.out, mark = at.mark })
+        local ui_like = { document = doc, paging = true }
+        local view, more = PageCapture.open(ui_like, at.page), at.more
+        local what = { frame = at, out = at.out, mark = at.mark }
+        if view and more then
+            local second = PageCapture.open(ui_like, more.page)
+            view = second and bothOf(view, second, 1, at.rtl)
+            what = { parts = { what, { frame = more, out = more.out } } }
+        end
+        bb = view and view:part(what)
         bb = bb and onPaper(bb)
     end
     if opened then opened:close() end

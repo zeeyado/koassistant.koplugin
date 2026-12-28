@@ -58,6 +58,17 @@ Your finger does what it does on a page with text: long-press a word to take it,
 
 While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or the [highlight bypass](Setup-Gestures-and-Panels#highlight-bypass) is on, its action runs at once here too, and a very long press opens the menu instead. In comics a long-press stays KOReader's Panel zoom, unless you turn this on for the comic itself, its group or its folder. It also stays KOReader's while KOReader reflows the page.
 
+## A passage over two pages
+
+A sentence of a scan often begins on one page and ends on the next. To take it as one passage, pick its first word as above and tap **Select** in the menu. Then turn the page and long-press the last word: the menu opens for everything from the first word to the last.
+
+- **This is KOReader's own Select.** While it waits for the last word, a striped square stands in the upper left corner of the page: tap it to stop. The last word can also be on the same page, which is easier than a long drag, or on the page before.
+- **The AI gets one image,** the second part right under the first. The title at the top of a page, its number, its footnotes and what is printed in the margin are left out.
+- **All the rest is as on one page.** The answer opens beside the part you see, **Copy** and **Read as Text** give you one text, and a highlight is marked on both pages.
+- **Two pages at most,** one after the other, and words only: a figure or a frame stays on its page.
+
+It works in a PDF, a DjVu file or a comic, and you do not have to turn on **Read Pages as Images** for it: after **Select**, the next long-press on a page is the end of the passage.
+
 ## What you can do with it
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/explain-figure.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/explain-figure.gif" width="360" alt="A chart on a page is tapped, Explain Figure picked in the menu, and the answer says what the two curves of the chart show"></a><br>
@@ -69,6 +80,7 @@ A menu opens on what you picked, with its image above it (on KOReader 2025.10 an
 - **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. **Dictionary**, **Quick Define**, **AI Wiki** and **Look up in X-Ray** are there when you picked a word or a few (up to five). **Generate Image** is left out, since it draws from text. A long press opens the same window as elsewhere ([A long press on an action](Actions-and-Menus#a-long-press-on-an-action)); the models it offers are those that read images. A whole page you translate opens the translate window, as [Translate Page](Dictionary-and-Translation#translate-page) does, which can send a page's image by itself.
 - **The model button and Quick Answer,** where your highlight menu has them: a tap changes the model, or turns short, fast answers on or off, and the menu stays open for the action you tap next. The model's list has two tabs: **Select from Page Image** for a model that only what you pick from a page goes to ([more](#a-model-of-its-own)), and **Global** for the model you chat with.
 - **Explain Figure,** on a chart, a table, a diagram, a map or another image: what it shows, what can be read off it (what the lines of a chart stand for and what they do, which cells of a table stand out) and what to take from it. It says more about a figure than **Explain** does. On a figure it comes before your highlight actions, and **Read as Text** right after it.
+- **Select,** on words, is for a passage that goes on on the next page ([more](#a-passage-over-two-pages)).
 - **Highlight** makes a highlight of it in the book ([Keeping what you picked](#keeping-what-you-picked)).
 - **Copy** puts its words on the clipboard, and nothing opens. Your model reads them from the image first, in one short request; a word or a few are then shown in a notice, so that you see a wrong letter. Words you just copied or highlighted are not read a second time. On a page of an EPUB the words are the book's own, and nothing is sent for them. A chart or a table has no **Copy**: use **Read as Text**.
 - **Open KOReader's dictionary,** for a word or a few: your model reads the word from the image (one short request), then KOReader's own dictionary opens on it.
@@ -91,9 +103,9 @@ These are KOReader's own highlights, saved with the others of the book. They are
 
 **The highlight's own words.** A list or a card needs the words, and on a scanned page there is only an image of them. So they are read:
 
-- An answer about a word or a few (up to five) begins with them, in bold, so that you see what was read. Nothing more is sent to keep them, and the note does not repeat them.
+- An answer about a word, or about a few (up to five) that stand in one line, begins with them, in bold, so that you see what was read. Nothing more is sent to keep them, and the note does not repeat them.
 - The answer of **Read as Text** is the text itself.
-- After any other answer (about a longer passage, or in a chat where you typed the question), and for **Highlight**, KOAssistant asks the model to write the words out, in one more short request. For a word or a few, a notice shows what was read, so that you see a wrong letter.
+- After any other answer (about a longer passage, about words that go on on the next line, or in a chat where you typed the question), and for **Highlight**, KOAssistant asks the model to write the words out, in one more short request. For a word or a few, a notice shows what was read, so that you see a wrong letter.
 - Until then, and when it fails (without a connection, for one), the highlight is called by its place: "Word on page 14". Pick the same word again and tap **Highlight**, and it is read again. Or type it yourself: hold the entry in KOReader's list of bookmarks and tap **Edit text**.
 - A figure or a part you framed is called "Figure on page 12" or "Part of page 12".
 - On a page of an EPUB the highlight has the book's own words, and nothing is sent for them.
@@ -154,7 +166,7 @@ A whole page counts for about as much as a few pages of text, a part of a page f
 ## What is sent
 
 - **The image.** Everything in the frame is in it: words, drawings, and what is written or printed on the page. Your highlights, notes and the status bar are not. The first time you send one, a notice says so. When you picked words, other words that stand in the same frame are covered.
-- **The lines around it,** when you picked a word, a passage or a formula: they are in the same image, with a box drawn around what you picked, so that the AI knows what it means there (and reads it more reliably). It is told that they are the text around your words, as with text you select, so its answer is about what you picked. The settings for the text around a selection decide how many lines, if any: the dictionary's [Context Mode](Dictionary-and-Translation#context-mode) for Dictionary and Quick Define, and [Surrounding Context](Contexts-and-Chat#surrounding-context) for the rest. While Surrounding Context is on, a word or a few words take their lines along whatever you run on them, Translate included, since a word alone can mean many things. A longer passage you translate goes without them, unless you turn on Translate's **Include Surrounding Context**. Spoiler protection limits the lines after it in the same way.
+- **The lines around it,** when you picked a word, a passage or a formula: they are in the same image, with a box drawn around what you picked, so that the AI knows what it means there (and reads it more reliably). It is told that they are the text around your words, as with text you select, so its answer is about what you picked. The settings for the text around a selection decide how many lines, if any: the dictionary's [Context Mode](Dictionary-and-Translation#context-mode) for Dictionary and Quick Define, and [Surrounding Context](Contexts-and-Chat#surrounding-context) for the rest. While Surrounding Context is on, a word or a few words take their lines along whatever you run on them, Translate included, since a word alone can mean many things. A longer passage you translate goes without them, unless you turn on Translate's **Include Surrounding Context**. Spoiler protection limits the lines after it in the same way. A passage over two pages always goes without them.
 - **The colors of the file,** also on a gray screen, so that the lines of a chart can be told apart.
 - **The same image once more,** when you keep something whose words have to be read ([Keeping what you picked](#keeping-what-you-picked)). It goes to the model that answered, and for **Highlight** and **Copy** to the one your picks go to.
 - **What goes with every request about a passage** goes here too: the book's title and author, your domain and behavior ([What Gets Sent](Privacy-and-Data#what-gets-sent)).
