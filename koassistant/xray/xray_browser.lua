@@ -3082,14 +3082,15 @@ function XrayBrowser:_namesIn(own, connections)
     return data and function(text)
         local linked = {}
         for _idx, entry in ipairs(connections or {}) do linked[entry.item] = true end
-        return XrayParser.nameFinder(data, text, { own = own, linked = linked, carried = true })
+        return XrayParser.nameFinder(data, text, { own = own, linked = linked, carried = true, shared = true })
     end
 end
 
 --- A name tapped in a page's text: the card a tap on a marked name in the
 --- book opens, in the reader's own style, for the entry this X-Ray has under
---- it. A tap on the card opens that entry's page (at once for a reader whose
---- names open the full entry).
+--- it, or for everybody who has it where several do. A tap on the card opens
+--- that entry's page (at once for a reader whose names open the full entry);
+--- where the tap names none of several, the lookup's question comes first.
 --- @param name table a row of XrayParser.nameFinder
 --- @param box table where it stands on the screen
 --- @param open function(hit): opens the entry's page (_showHit)
@@ -3101,7 +3102,11 @@ function XrayBrowser:_openName(name, box, open)
     local whole = not self.scope and not self.metadata.checkpoint
     XrayCard.open(XrayCard.hitOf(name, { query = name.name, entry = self.metadata, file = whole and file or nil,
         data = self.xray_data }), {
-        word_boxes = { box }, on_full = open,
+        word_boxes = { box },
+        on_full = function(hit)
+            if hit.choices then return XrayCard.askWhichOf(hit, open) end
+            return open(hit)
+        end,
         ui = self.ui, plugin = plugin, features = (self.metadata.configuration or {}).features, document_path = file,
     })
 end

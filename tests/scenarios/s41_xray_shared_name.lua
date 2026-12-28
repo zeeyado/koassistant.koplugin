@@ -23,6 +23,12 @@ names otherwise.
   7. "Exact hits open: Full entry": the question comes at once.
   8. A panel too small for three: as many as stand on its one page, and the
      line that counts the others; the popup, which grows, has all three.
+  9. The name inside a text of ours, an entry's page in the X-Ray: a link, as
+     a name of one alone is, and a tap on it opens the card of all three, in
+     the X-Ray's order whatever the book's last pages say, whoever the page's
+     entry is connected with first; a tap on one opens that one's page with
+     the way back, a tap on the line above them asks which; a thing listed
+     twice is a link to its card; "Full entry": the question at once.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local Event = require("ui/event")
@@ -327,6 +333,103 @@ do
     open("the Keeper")
     S.check(order() == "Ilse, Tobias, Nan" and said():find("more…", 1, true) == nil, "the popup has all three (" .. order() .. ")")
     S.shot("three_long_popup")
+end
+
+-- 9. The name inside an entry's page
+do
+    local tr = require("koassistant.core.gettext")
+    local HOUSE = { name = "Toll House", description = "Where the Keeper sits at night. Tobias Venn was born there, by the Salt Road." }
+    local function housePage()
+        S.closeAll()
+        S.plugin:_showLiveXray(file)
+        S.settle()
+        S.tap({ "^" .. tr("World") })
+        S.tap({ "^Toll House" })
+        S.settle()
+        UIManager:forceRePaint()
+        local top = S.top()
+        return type(top) == "table" and top.full_page and top or nil
+    end
+    local function pageLinks(w) return S.nameLinks(w.scroll_text_w.htmlbox_widget) end
+    local function linksSay(w)
+        local out, last = {}, nil
+        for _idx, l in ipairs(pageLinks(w)) do
+            if l.number == last then out[#out] = out[#out] .. " " .. l.text else out[#out + 1] = l.text end
+            last = l.number
+        end
+        return table.concat(out, " | ")
+    end
+    local function tapName(w, word)
+        for _idx, l in ipairs(pageLinks(w)) do
+            if l.text:find(word, 1, true) then
+                gesture("tap", l.x + l.w / 2, l.y + l.h / 2)
+                return true
+            end
+        end
+        return false
+    end
+    put({ TOBIAS, ILSE, NAN }, { locations = { ROAD, HOUSE } })
+    set({ xray_card_style = "footnote" })
+    goTo(0.25)
+    open("the Keeper")
+    S.check(order() == "Ilse, Tobias, Nan", "in the book, here, Ilse stands first (" .. order() .. ")")
+    local w = housePage()
+    if not S.check(w ~= nil and opens("Toll House"), "the page of a place whose text says the Keeper") then S.finish() end
+    S.check(linksSay(w) == "the Keeper | Tobias Venn | Salt Road",
+        "the name three have is a link, like one's own and like a thing listed twice (" .. linksSay(w) .. ")")
+    S.shot("page_names")
+    for _i, style in ipairs({ "footnote", "popup" }) do
+        set({ xray_card_style = style })
+        w = housePage()
+        tapName(w, "Keeper")
+        S.note(style .. ", from the page: " .. said())
+        S.check(said():find('"the Keeper" can be one of these. Tap the one you mean.', 1, true) == 1 and order() == "Tobias, Ilse, Nan",
+            style .. ": a tap on it opens the card of all three, as the X-Ray lists them (" .. order() .. ")")
+        S.shot("page_card_" .. style)
+        S.check(touch("Nan Orrel") and opens("Nan Orrel"), style .. ": a tap on one of them opens that one's page (" .. tostring(opened()) .. ")")
+        S.tap({ "^← Toll" })
+        S.check(opens("Toll House"), style .. ": and ← leads back to the page the name stands on (" .. tostring(opened()) .. ")")
+        tapName(S.top(), "Keeper")
+        touch("can be one of these")
+        local list = asked()
+        S.check(list ~= nil and list:find("^Tobias Venn.* | Ilse Marrow.* | Nan Orrel[^|]*$") ~= nil,
+            style .. ": a tap on the line above them asks which, in the same order (" .. tostring(list) .. ")")
+        if style == "footnote" then S.shot("page_question") end
+        local row
+        for _j, text in ipairs(S.texts(S.top())) do if text:find("^Ilse Marrow") then row = text end end
+        if row then S.tap(row) end
+        S.settle()
+        S.check(opens("Ilse Marrow"), style .. ": and a row opens that one (" .. tostring(opened()) .. ")")
+        -- the thing the X-Ray lists twice
+        w = housePage()
+        tapName(w, "Salt")
+        S.check(said():find("^Salt Road") ~= nil and said():find("Also under Lexicon", 1, true) ~= nil,
+            style .. ": the place and the term of one name: the place's card (" .. said() .. ")")
+        touch("The low road")
+        S.check(opens("Salt Road"), style .. ": whose tap opens its page (" .. tostring(opened()) .. ")")
+    end
+    set({ xray_card_style = "footnote" })
+    -- whoever the page's entry is connected with stands first
+    local nan = {}
+    for k, v in pairs(NAN) do nan[k] = v end
+    nan.connections = { "Toll House (keeps its lamp)" }
+    put({ TOBIAS, ILSE, nan }, { locations = { ROAD, HOUSE } })
+    w = housePage()
+    tapName(w, "Keeper")
+    S.check(order() == "Nan, Tobias, Ilse", "who the place is connected with stands first (" .. order() .. ")")
+    -- no card first
+    set({ xray_card_landing = false })
+    w = housePage()
+    tapName(w, "Keeper")
+    S.check((asked() or ""):find("^Nan Orrel.* | Tobias Venn.* | Ilse Marrow") ~= nil,
+        "Full entry: the question at once, the same order (" .. tostring(asked()) .. ")")
+    local row
+    for _j, text in ipairs(S.texts(S.top())) do if text:find("^Tobias Venn") then row = text end end
+    if row then S.tap(row) end
+    S.settle()
+    S.check(opens("Tobias Venn"), "and a row opens that one's page (" .. tostring(opened()) .. ")")
+    set({ xray_card_landing = "nil" })
+    put({ TOBIAS, ILSE, NAN })
 end
 
 S.finish()

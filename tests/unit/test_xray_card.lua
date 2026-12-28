@@ -882,6 +882,101 @@ TestRunner:test("the card of several: a tap anywhere on one of them opens that o
     end)
 end)
 
+-- In a text of ours (a card, an X-Ray's page) a name several entries have led
+-- to one of them, the one whose own name it was, or nowhere, while a tap on it
+-- in the book showed everybody (the maintainer, 2026-12-28: "shared name
+-- marking, still goes to the old one, not a picker between those sharing the
+-- alias ... the marking/tapping etc rules should be shared, in book and in
+-- browser"). The finder's part: test_xray_page.lua.
+local function sharedRow(words, data, sharers)
+    local row = { name = words, sharing = {} }
+    for i, o in ipairs(sharers) do
+        row.sharing[i] = o.stub and { item = o.stub, stub = o.stub, stub_idx = o.stub_idx, category_key = "characters",
+                category_label = "Cast", source_title = o.stub.source }
+            or { item = o[1], category_key = o[2], category_label = XrayParser.categoryLabel(data, o[2]) }
+    end
+    for k, v in pairs(row.sharing[1]) do row[k] = v end
+    return row
+end
+TestRunner:test("the hit of a name several have, from the rows at hand: everybody in the rows' order, one thing as one", function()
+    local data = { type = "fiction", characters = { OLD, ELIAS }, locations = { { name = "Salt Road", description = "The low road. It floods." } },
+        lexicon = { { term = "salt road", definition = "Any road the sea has been on." } } }
+    local stub = carried({ name = "Vex Marsh", aliases = { "the Keeper" }, description = "Barks." })
+    local at = { query = "The Keeper", entry = { used_book_text = true }, file = DOC, data = data }
+    local hit = XrayCard.hitOf(sharedRow("The Keeper", data, { { ELIAS, "characters" }, { OLD, "characters" }, { stub = stub, stub_idx = 1 } }), at)
+    TestRunner:eq(hit.query .. " " .. #hit.choices .. " " .. tostring(hit.one_thing), "The Keeper 3 nil", "asked for as it is written")
+    local said = {}
+    for i, h in ipairs(hit.choices) do said[i] = h.name .. "/" .. h.query .. "/" .. h.source .. "/" .. tostring(h.stub_idx) end
+    TestRunner:eq(table.concat(said, " "), "Elias Marsh/Elias Marsh/live/nil Old Marsh/Old Marsh/live/nil Vex Marsh/Vex Marsh/carried/1",
+        "each a hit of its own, in the order given: no page of the book says who is likelier here")
+    TestRunner:eq(told(XrayCard._cardContent(hit, {})), "Elias Marsh · Cast (Toll keeper): Keeps the toll box. | "
+        .. "Old Marsh · Cast (Lamp keeper): Sat alone with the lamp. | Vex Marsh · Cast [Carried from Vol 2]: Barks.")
+    assert(hit.choices[1].within and hit.choices[1].within.data == data, "the names on one's own card lead on")
+    -- one thing the X-Ray lists twice
+    hit = XrayCard.hitOf(sharedRow("Salt Road", data, { { data.locations[1], "locations" }, { data.lexicon[1], "lexicon" } }), at)
+    TestRunner:eq(tostring(hit.one_thing) .. " " .. #hit.choices .. " " .. hit.name .. "/" .. hit.category_key, "true 2 Salt Road/locations")
+    local c = XrayCard._cardContent(hit, {})
+    TestRunner:eq(tostring(c.parts) .. " " .. c.also_under[1].category_label, "nil Lexicon")
+end)
+
+TestRunner:test("a name on a card that several have: the card of them all in this one's place, each a tap away, and the way back", function()
+    put({ characters = { OLD, ELIAS, person("Tamsin Vael", "Orchard warden", "Asks the Keeper for the ledger. Then asks Elias Marsh.") } })
+    local function walk(style, now, closed)
+        local full
+        local hit = assert(XrayCard.resolve(DOC, "Tamsin Vael", { include_ahead = false }))
+        local function show() full = nil XrayCard.show(hit, { style = style, features = {}, card_length = "full",
+            on_full = function(h) full = h end }) end
+        show()
+        assert(now().html:find("Asks " .. a(1, "the Keeper") .. " for the ledger. Then asks " .. a(2, "Elias Marsh") .. ".", 1, true),
+            "the name two have is a link, and so is a name of one's own after it: " .. now().html)
+        now().box.tap(1)
+        TestRunner:eq(closed(), 1)
+        assert(now().html:find('"the Keeper" can be one of these. Tap the one you mean.', 1, true), now().html)
+        assert(now().html:find(a(1, "\u{2190} Tamsin Vael"), 1, true), "the way back: " .. now().html)
+        assert(now().html:find(a(2, "Old Marsh"), 1, true) and now().html:find(a(3, "Elias Marsh"), 1, true), "as the X-Ray lists them: " .. now().html)
+        now().box.tap(3)
+        TestRunner:eq(full.name .. "/" .. full.query .. "/" .. tostring(full.choices), "Elias Marsh/Elias Marsh/nil", "one of them: that one")
+        show()
+        now().box.tap(1)
+        now().full()
+        TestRunner:eq(full.query .. " " .. #full.choices, "the Keeper 2", "a tap that names nobody: the question")
+        show()
+        now().box.tap(1)
+        now().box.tap(1)
+        assert(now().html:find("Asks " .. a(1, "the Keeper"), 1, true), "and back at the card it came from")
+    end
+    touched(function()
+        cards("popup", walk)
+        cards("footnote", walk)
+    end)
+end)
+
+TestRunner:test("the question which of them: a row each as the lookup has it, and the one picked is opened", function()
+    local data = { type = "fiction", characters = { OLD, ELIAS } }
+    local stub = carried({ name = "Vex Marsh", aliases = { "the Keeper" }, description = "Barks." })
+    local hit = XrayCard.hitOf(sharedRow("the Keeper", data, { { ELIAS, "characters" }, { OLD, "characters" }, { stub = stub, stub_idx = 1 } }),
+        { query = "the Keeper", entry = { used_book_text = true }, data = data })
+    local ui = require("ui_recorder").install()
+    local ok, err = pcall(function()
+        local picked
+        XrayCard.askWhichOf(hit, function(h) picked = h end)
+        TestRunner:eq(ui:top().title, '"the Keeper" matches 3 entries')
+        TestRunner:eq(table.concat(ui:texts(), " | "),
+            "Elias Marsh  \u{00B7}  Cast | Old Marsh  \u{00B7}  Cast | Vex Marsh  \u{00B7}  Carried from Vol 2")
+        ui:tap("Vex Marsh  \u{00B7}  Carried from Vol 2")
+        TestRunner:eq(picked.name .. " " .. picked.stub_idx .. " " .. #ui.stack, "Vex Marsh 1 0", "the window is closed first")
+        -- with a row under them, which closes it too
+        local more
+        XrayCard.askWhich("Which?", { { name = "Old Marsh", what = "Cast", item = OLD, open = function() end } },
+            { text = "Full search results…", callback = function() more = true end })
+        TestRunner:eq(table.concat(ui:texts(), " | "), "Old Marsh  \u{00B7}  Cast | Full search results…")
+        ui:tap("Full search results…")
+        TestRunner:eq(tostring(more) .. " " .. #ui.stack, "true 0")
+    end)
+    ui:restore()
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("the panel: as many of them as stand on its one page, the others counted", function()
     put({ characters = { OLD, ELIAS, person("Nan Marsh", nil, "Mends nets.", nil, { "the Keeper" }) } })
     touched(function()

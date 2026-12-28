@@ -292,6 +292,68 @@ TestRunner:test("a name that can mean two entries: whose own name it is, else th
     TestRunner:assertTrue(bird ~= nil)
 end)
 
+-- The same for a caller that can show several (a card): "words>first+second"
+-- where several have the name
+local function namedAll(data, lines, opts)
+    local all = { shared = true }
+    for k, v in pairs(opts or {}) do all[k] = v end
+    local find = XrayParser.nameFinder(data, table.concat(lines, "\n"), all)
+    if not find then return nil end
+    local out = {}
+    for i, line in ipairs(lines) do
+        for _idx, n in ipairs(find(line)) do
+            local who = {}
+            for j, o in ipairs(n.sharing or { n }) do
+                who[j] = o.stub and "carried " .. o.stub.name or XrayParser.getItemName(o.item, o.category_key)
+                TestRunner:assertTrue(o.category_key ~= nil and o.category_label ~= nil)
+            end
+            if n.sharing then
+                TestRunner:assertTrue(n.sharing[1].item == n.item and #n.sharing > 1, "the row is the first one's")
+                eq(tostring(n.sharing[1].name) .. tostring(n.sharing[1].s), "nilnil", "who shares it has none of the line's words")
+            end
+            eq(line:sub(n.s, n.e), n.name)
+            out[#out + 1] = i .. ":" .. n.name .. ">" .. table.concat(who, "+")
+        end
+    end
+    return table.concat(out, " | ")
+end
+
+TestRunner:test("for a card, which can show several: a name several have is everybody's, as a tap on it in the book finds them", function()
+    local data = { characters = {
+        { name = "Anne Tarr", aliases = { "Annie" }, description = "The mother." },
+        { name = "Mrs. Loom", aliases = { "Anne" }, description = "The daughter." },
+        { name = "Gil Rook", description = "." },
+        { name = "Joan Rook", aliases = { "Rook" }, description = "." },
+        { name = "Piers Rook", aliases = { "Rook" }, description = "." },
+        { name = "Rook", description = "A bird." },
+    } }
+    local anne, loom, gil, joan, piers = data.characters[1], data.characters[2], data.characters[3],
+        data.characters[4], data.characters[5]
+    local lines = { "Anne and Rook left." }
+    -- whose own name it is decides nothing: the bird stands where the X-Ray has it
+    eq(namedAll(data, lines, { own = gil }), "1:Anne>Mrs. Loom | 1:Rook>Joan Rook+Piers Rook+Rook")
+    -- whoever the page's entry is connected with first
+    eq(namedAll(data, lines, { own = gil, linked = { [piers] = true } }), "1:Anne>Mrs. Loom | 1:Rook>Piers Rook+Joan Rook+Rook")
+    eq(namedAll(data, lines, { own = gil, linked = { [piers] = true, [joan] = true, [loom] = true } }),
+        "1:Anne>Mrs. Loom | 1:Rook>Joan Rook+Piers Rook+Rook")
+    -- a name the page's own entry has too is no link, as before
+    eq(namedAll(data, lines, { own = joan }), "1:Anne>Mrs. Loom")
+    -- once on a page; a name of one's own is that one's link as ever, before it or after
+    eq(namedAll(data, { "Rook came. Rook left with Joan Rook.", "Rook was back." }, { own = gil }),
+        "1:Rook>Joan Rook+Piers Rook+Rook | 1:Joan Rook>Joan Rook")
+    eq(namedAll(data, { "Joan Rook came, then Rook." }, { own = gil }), "1:Joan Rook>Joan Rook | 1:Rook>Joan Rook+Piers Rook+Rook")
+    -- what one alone lists is decided as before: part of a connected entry's full name is nobody's
+    eq(namedAll(data, { "Anne left." }, { own = gil, linked = { [anne] = true } }), "")
+    eq(namedAll(data, { "Anne left." }, { own = gil, linked = { [anne] = true, [loom] = true } }), "1:Anne>Mrs. Loom")
+    -- one thing the X-Ray lists twice is a link now, with both listings
+    local twice = { characters = { { name = "Hale", description = "A dog." } },
+        locations = { { name = "Salt Road", description = "Floods." } },
+        lexicon = { { term = "salt road", definition = "Any road the sea has been on." } } }
+    eq(named(twice, { "Down the Salt Road." }, { own = twice.characters[1] }), "", "for a caller that shows one: no telling")
+    local row = XrayParser.nameFinder(twice, "Down the Salt Road.", { own = twice.characters[1], shared = true })("Down the Salt Road.")[1]
+    eq(row.name .. ">" .. row.sharing[1].category_key .. "+" .. row.sharing[2].category_key, "Salt Road>locations+lexicon")
+end)
+
 -- A novel's X-Ray that lists its people by their full names only
 local function weir()
     return { characters = {
@@ -356,6 +418,14 @@ TestRunner:test("a first name two people have: whose own it is, else nobody; no 
     TestRunner:assertTrue(osric ~= nil)
 end)
 
+TestRunner:test("a first name alone is found the same for a card: one who has it, and of two nobody", function()
+    local people = weir()
+    local mill = people.locations[1]
+    eq(namedAll(people, { "It was Osric's; later Mira’s." }, { own = mill }), "1:Osric>Osric Dunmere | 1:Mira>Mira Fenn")
+    people.characters[4] = { name = "Mira Tarr", description = "Her daughter." }
+    eq(namedAll(people, { "The ghost of Mira." }, { own = mill }) or "", "")
+end)
+
 TestRunner:test("no first or last name in a description, after a small word, in capitals, or where the reader switched it off", function()
     local mill = { name = "Ashford Mill", description = "." }
     local function says(name, line, off)
@@ -405,6 +475,13 @@ TestRunner:test("the names carried from earlier books, when asked for: where no 
     -- nobody here has it: the carried one by the first name; of two who share
     -- a name neither
     eq(named(data, { "She saw Hollis, and Tarr." }, carried), "1:Hollis>carried Hollis Fenn")
+    -- (for a card both of them, and an entry with a carried one that has its name)
+    eq(namedAll(data, { "She saw Hollis, and Tarr." }, carried), "1:Hollis>carried Hollis Fenn | 1:Tarr>carried Loom+carried Anne Tarr")
+    data.characters[3] = { name = "Gil Rook", aliases = { "Loom" }, description = "A weaver." }
+    eq(named(data, { "Loom slept." }, carried), "1:Loom>Gil Rook", "what two share is the entry's")
+    eq(namedAll(data, { "Loom slept." }, carried), "1:Loom>Gil Rook+carried Loom")
+    eq(namedAll(data, { "Loom slept." }, { own = mira, carried = true, linked = { [ledger[3]] = true } }), "1:Loom>carried Loom+Gil Rook")
+    data.characters[3] = nil
     -- the longer name is the longer one's, whoever has it
     eq(named(data, { "From the Weir Cottage garden to the weir." }, carried),
         "1:the Weir Cottage garden>carried The Weir Cottage Garden | 1:the weir>The Weir")

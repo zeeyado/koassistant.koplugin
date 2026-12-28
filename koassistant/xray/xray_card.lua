@@ -188,6 +188,51 @@ function XrayCard.choiceTexts(rows)
     return out
 end
 
+--- The question which of the entries that have one name is meant: a small
+--- window in the middle of the screen, a row each (choiceTexts). A tap beside
+--- it answers nothing. Every door that has to ask opens this one.
+--- @param title string
+--- @param rows table { { name, what, item, open = function() }, ... } in the
+---   order they are shown in
+--- @param last table|nil { text, callback = function()|nil }: a row under
+---   them, which closes the window first as they do
+--- @return table the window
+function XrayCard.askWhich(title, rows, last)
+    local window
+    local buttons = {}
+    for i, text in ipairs(XrayCard.choiceTexts(rows)) do
+        buttons[i] = { { text = text, align = "left", callback = function()
+            UIManager:close(window)
+            rows[i].open()
+        end } }
+    end
+    if last then
+        buttons[#buttons + 1] = { { text = last.text, callback = function()
+            UIManager:close(window)
+            if last.callback then last.callback() end
+        end } }
+    end
+    window = require("ui/widget/buttondialog"):new{ title = title, buttons = buttons }
+    UIManager:show(window)
+    return window
+end
+
+--- That question about a name several entries of one X-Ray have, for a caller
+--- that has the hit of them (`choices`) and its own way to an entry's page.
+--- @param hit table
+--- @param open function(hit): the one the reader picked
+--- @return table the window
+function XrayCard.askWhichOf(hit, open)
+    local rows = {}
+    for i, h in ipairs(hit.choices) do
+        rows[i] = { name = h.name, item = h.item,
+            what = h.source == "carried" and T(_("Carried from %1"), h.source_title or _("earlier books"))
+                or tostring(h.category_label or h.category_key),
+            open = function() open(h) end }
+    end
+    return XrayCard.askWhich(T(_("\"%1\" matches %2 entries"), hit.query, #rows), rows)
+end
+
 -- A match that ends within this many bytes of its sentence's start shows in
 -- a row that starts at the sentence's start (a row of a 6 inch screen holds
 -- about sixty letters of the line)
@@ -646,7 +691,7 @@ local function finderFor(hit, text, connections)
     local linked = {}
     for _idx, row in ipairs(connections or {}) do linked[row.item] = true end
     return require("koassistant.xray.xray_parser").nameFinder(hit.within.data, text,
-        { own = hit.item, linked = linked, carried = true })
+        { own = hit.item, linked = linked, carried = true, shared = true })
 end
 
 --- The names on a card that lead to another card, for the two styles' pages:
@@ -745,10 +790,11 @@ end
 -- What a card's names lead to: the X-Ray its entry is from, parsed, and how
 -- another entry of it becomes a hit of its own. That one is asked for by its
 -- main name (a full entry is looked up by the words tapped, and those can be
--- a first name alone)
+-- a first name alone); a name several have (`sharing`) as it is written, which
+-- is what its card and the question after it say
 local function within(data, make)
     return { data = data, other = function(r)
-        return make(r, r.stub and r.stub.name
+        return make(r, r.sharing and r.name or r.stub and r.stub.name
             or require("koassistant.xray.xray_parser").getItemName(r.item, r.category_key))
     end }
 end
@@ -780,27 +826,18 @@ local function makeCarriedHit(data, r, query, source)
     }
 end
 
---- What a name leads to in one X-Ray: the hit of the entry that has it. Where
---- several do, that of the first of them, the one the page likelier means
---- (XrayWho), with everybody in `choices`: a hit each, by its main name, the
---- first one's own among them, with the `row` it was made of. `one_thing`: they
---- are one thing's listings in several categories, not several.
---- @param results table the entries that have the name (XrayParser.searchAll)
---- @param stubs table those on the carried list (XrayParser.searchLedger)
---- @param at table { ui, file = the book the name stands in, data = the X-Ray,
----   parsed, query = the name }
+--- The hit of a name several entries of one X-Ray have: that of the first of
+--- them, with everybody in `choices`: a hit each, by its main name, the first
+--- one's own among them, with the `row` it was made of. `one_thing`: they are
+--- one thing's listings in several categories, not several.
+--- @param rows table who has it, two at least, in the order they are shown in
+--- @param query string the name
 --- @param make function(row, asked, short) → hit: `asked` = the name it is
 ---   asked for by, `short` = no card of its own is drawn of it
---- @return table|nil hit
-local function whoHas(results, stubs, at, make)
-    local XrayWho = require("koassistant.xray.xray_who")
-    local rows = {}
-    for _idx, r in ipairs(results) do rows[#rows + 1] = r end
-    for _idx, s in ipairs(stubs) do rows[#rows + 1] = s end
-    if #rows < 2 then return rows[1] and make(rows[1], at.query) or nil end
-    rows = XrayWho.sorted(at.ui, at.file, at.data, rows)
-    local one_thing = XrayWho.oneThing(rows)
-    local hit = make(rows[1], at.query, not one_thing)
+--- @return table hit
+local function several(rows, query, make)
+    local one_thing = require("koassistant.xray.xray_who").oneThing(rows)
+    local hit = make(rows[1], query, not one_thing)
     hit.one_thing, hit.choices = one_thing or nil, {}
     for i, r in ipairs(rows) do
         local own_name = r.stub and r.stub.name
@@ -809,6 +846,23 @@ local function whoHas(results, stubs, at, make)
         hit.choices[i].row = r
     end
     return hit
+end
+
+--- What a name leads to in one X-Ray: the hit of the entry that has it. Where
+--- several do, that of the first of them, the one the page likelier means
+--- (XrayWho), with everybody in `choices` (several).
+--- @param results table the entries that have the name (XrayParser.searchAll)
+--- @param stubs table those on the carried list (XrayParser.searchLedger)
+--- @param at table { ui, file = the book the name stands in, data = the X-Ray,
+---   parsed, query = the name }
+--- @param make function(row, asked, short) → hit (several's)
+--- @return table|nil hit
+local function whoHas(results, stubs, at, make)
+    local rows = {}
+    for _idx, r in ipairs(results) do rows[#rows + 1] = r end
+    for _idx, s in ipairs(stubs) do rows[#rows + 1] = s end
+    if #rows < 2 then return rows[1] and make(rows[1], at.query) or nil end
+    return several(require("koassistant.xray.xray_who").sorted(at.ui, at.file, at.data, rows), at.query, make)
 end
 
 -- G2 (group hub plan, 2026-09-06): what the other group books say about
@@ -838,7 +892,9 @@ end
 
 --- The hit of an entry already at hand (a name tapped on another entry's
 --- page), or of a name on that X-Ray's carried list: what resolve makes of a
---- name it has to look up first.
+--- name it has to look up first. A name several have (a row with `sharing`,
+--- XrayParser.nameFinder's) gives the hit of them all (several), in the row's
+--- order: a text of ours says who is likelier meant, not the reader's place.
 --- @param r table { item, category_key, category_label }, or a carried one's
 ---   { stub, stub_idx, category_key, source_title }
 --- @param opts table { query = the words tapped, entry = the X-Ray it is in
@@ -849,6 +905,15 @@ end
 ---   carried one needs it) }
 --- @return table hit
 function XrayCard.hitOf(r, opts)
+    if r.sharing then
+        return several(r.sharing, opts.query, function(o, asked, short)
+            local one = {}
+            for k, v in pairs(opts) do one[k] = v end
+            one.query = asked
+            if short then one.file = nil end
+            return XrayCard.hitOf(o, one)
+        end)
+    end
     local hit
     if r.stub then
         hit = makeCarriedHit(opts.data, r, opts.query, "carried")
@@ -876,6 +941,9 @@ end
 --- @param query string|nil the words it was found by
 --- @return table hit
 function XrayCard.memberHit(g, r, query)
+    if r.sharing then
+        return several(r.sharing, query, function(o, asked) return XrayCard.memberHit(g, o, asked) end)
+    end
     local hit
     if r.stub then
         hit = makeCarriedHit(g.data, r, query, "predecessor")
@@ -1409,6 +1477,9 @@ local function footnotePage(c, features, links, back)
     end
     if c.parts then
         local line = severalLine(c, links ~= nil)
+        -- (reached from a name on another card: the way back first, as there)
+        local way_back = backHtml(back, links)
+        if way_back then block("koa-back", line, way_back) end
         block("koa-over", line)
         if c.line then block("koa-over", c.line) end
         for _idx, e in ipairs(c.parts) do entry(e) end

@@ -12841,31 +12841,17 @@ local function carriedLookupHandled(ui, mdata, query, config, plugin,
         return true
     end
     if #ex > 1 then
-        local chooser
-        local rows, texts = {}, {}
+        local rows = {}
         for i, s in ipairs(ex) do
-            texts[i] = { name = s.stub.name, item = s.stub,
-                what = T(_("Carried from %1"), s.source_title or _("earlier books")) }
-        end
-        texts = require("koassistant.xray.xray_card").choiceTexts(texts)
-        for i, s in ipairs(ex) do
-            local captured = s
-            rows[#rows + 1] = { {
-                text = texts[i],
-                align = "left",
-                callback = function()
-                    UIManager:close(chooser)
+            rows[i] = { name = s.stub.name, item = s.stub,
+                what = T(_("Carried from %1"), s.source_title or _("earlier books")),
+                open = function()
                     openCarriedStubDetail(ui, mdata, config, plugin, book_metadata, cw,
-                        document_path, captured.stub_idx, captured.stub)
-                end,
-            } }
+                        document_path, s.stub_idx, s.stub)
+                end }
         end
-        rows[#rows + 1] = { { text = _("Close"), callback = function() UIManager:close(chooser) end } }
-        chooser = ButtonDialog:new{
-            title = T(_("\"%1\" matches %2 carried entries"), query, #ex),
-            buttons = rows,
-        }
-        UIManager:show(chooser)
+        require("koassistant.xray.xray_card").askWhich(
+            T(_("\"%1\" matches %2 carried entries"), query, #ex), rows, { text = _("Close") })
         return true
     end
     if #XrayParser.searchLedger(mdata, query, { skip_description = true }) > 0 then
@@ -13321,34 +13307,19 @@ local function predLookupHandled(ui, query, config, plugin, book_metadata,
             showPredecessorEntity(show_opts)
             return true
         end
-        local chooser
-        local rows, texts = {}, {}
+        local rows = {}
         hits = require("koassistant.xray.xray_who").sorted(ui, document_path, hits[1].within.data, hits)
         for i, h in ipairs(hits) do
-            texts[i] = { name = h.name, item = h.item, what = h.direction == "later"
+            rows[i] = { name = h.name, item = h.item, what = h.direction == "later"
                 and T(_("From %1 (later in the series)"), h.source_title or in_title)
-                or T(_("From %1"), h.source_title or in_title) }
-        end
-        texts = require("koassistant.xray.xray_card").choiceTexts(texts)
-        for i, h in ipairs(hits) do
-            local captured = h
-            rows[#rows + 1] = { {
-                text = texts[i],
-                align = "left",
-                callback = function()
-                    UIManager:close(chooser)
-                    show_opts.hit = captured
+                or T(_("From %1"), h.source_title or in_title),
+                open = function()
+                    show_opts.hit = h
                     showPredecessorEntity(show_opts)
-                end,
-            } }
+                end }
         end
-        rows[#rows + 1] = { { text = _("Close"),
-            callback = function() UIManager:close(chooser) end } }
-        chooser = ButtonDialog:new{
-            title = T(_("\"%1\" matches %2 entries in %3"), query, #hits, in_title),
-            buttons = rows,
-        }
-        UIManager:show(chooser)
+        require("koassistant.xray.xray_card").askWhich(
+            T(_("\"%1\" matches %2 entries in %3"), query, #hits, in_title), rows, { text = _("Close") })
         return true
     end
     local groups = collectPredGroups(preds, query, false)
@@ -14265,45 +14236,28 @@ local function handleLocalXrayLookup(ui, query, document_path, book_metadata, co
             -- full search, where the exact entries were not even on top. The
             -- browser opens at the pick: a tap outside leaves the reader where
             -- they were, a card's tap comes here too (B012).
-            local ButtonDialog = require("ui/widget/buttondialog")
-            local chooser
-            local texts, opens, holders = {}, {}, {}
+            local holders, rows = {}, {}
             for _idx, r in ipairs(exact) do holders[#holders + 1] = r end
             for _idx, s in ipairs(stub_exact) do holders[#holders + 1] = s end
             -- (the one the page likelier means first, as on the card)
             for _idx, r in ipairs(require("koassistant.xray.xray_who").sorted(ui, document_path, data, holders)) do
                 if r.stub then
-                    texts[#texts + 1] = { name = r.stub.name, item = r.stub,
-                        what = T(_("Carried from %1"), r.source_title or _("earlier books")) }
-                    opens[#opens + 1] = function()
-                        openCarriedStubDetail(ui, carried_mdata, config, plugin, book_metadata,
-                            carried_cw, document_path, r.stub_idx, r.stub)
-                    end
+                    rows[#rows + 1] = { name = r.stub.name, item = r.stub,
+                        what = T(_("Carried from %1"), r.source_title or _("earlier books")),
+                        open = function()
+                            openCarriedStubDetail(ui, carried_mdata, config, plugin, book_metadata,
+                                carried_cw, document_path, r.stub_idx, r.stub)
+                        end }
                 else
-                    texts[#texts + 1] = { name = XrayParser.getItemName(r.item, r.category_key), item = r.item,
-                        what = tostring(r.category_label or r.category_key) }
-                    opens[#opens + 1] = function() openEntry(r.item, r.category_key) end
+                    rows[#rows + 1] = { name = XrayParser.getItemName(r.item, r.category_key), item = r.item,
+                        what = tostring(r.category_label or r.category_key),
+                        open = function() openEntry(r.item, r.category_key) end }
                 end
             end
-            local rows = {}
-            for i, text in ipairs(require("koassistant.xray.xray_card").choiceTexts(texts)) do
-                rows[i] = {{ text = text, align = "left", callback = function()
-                    UIManager:close(chooser)
-                    opens[i]()
-                end }}
-            end
-            rows[#rows + 1] = {{
-                text = _("Full search results…"),
-                callback = function()
-                    UIManager:close(chooser)
-                    openBrowser():showSearchResults(query, true)
-                end,
-            }}
-            chooser = ButtonDialog:new{
-                title = T(_("\"%1\" matches %2 entries"), query, #exact + #stub_exact),
-                buttons = rows,
-            }
-            UIManager:show(chooser)
+            require("koassistant.xray.xray_card").askWhich(
+                T(_("\"%1\" matches %2 entries"), query, #exact + #stub_exact), rows,
+                { text = _("Full search results…"),
+                    callback = function() openBrowser():showSearchResults(query, true) end })
         else
             -- Fuzzy-only matches: show search results in browser
             -- Skip "Search other X-Rays" button — cross-section search already ran

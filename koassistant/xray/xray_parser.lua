@@ -4460,6 +4460,10 @@ end
 --- name it is, else for the one the page's entry is connected with, else not
 --- at all: "Anne" is another name of one Anne and part of the full name of
 --- the other, and a link to the wrong one is worse than none.
+--- A caller that can show several (opts.shared: a card, as a tap on the name
+--- in the book opens one) gets a name several have for all of them, as a
+--- lookup in the book finds them: each in `sharing`, whoever the page's entry
+--- is connected with first. Nobody decides there for the reader.
 --- A person is found by the first or last name alone too (shortNames), where
 --- the text writes it by itself (standsAlone) and the X-Ray does so inside a
 --- sentence somewhere. It means the only one who has it, else the one whose
@@ -4474,12 +4478,14 @@ end
 --- @param opts table|nil { own = the entry the page is about: never found, nor
 ---   is another entry in one of its names; linked = { [entry] = true }, the
 ---   entries it is connected with; carried = true: the names carried from
----   earlier books too }
+---   earlier books too; shared = true: a name several have is found for all
+---   of them }
 --- @return function|nil find(line) → array of { s, e (its bytes in the line),
 ---   item, category_key, category_label, name = as written there; a carried
----   name's also has searchLedger's stub, stub_idx and source_title }, in
----   order; to be asked for the page's lines from first to last. nil when the
----   page names no other entry
+---   name's also has searchLedger's stub, stub_idx and source_title; a name
+---   several have (opts.shared) is the first one's, with `sharing` = a row
+---   for each of them, without s, e and name }, in order; to be asked for the
+---   page's lines from first to last. nil when the page names no other entry
 function XrayParser.nameFinder(data, text, opts)
     local own = opts and opts.own
     local linked = opts and opts.linked or {}
@@ -4491,10 +4497,13 @@ function XrayParser.nameFinder(data, text, opts)
     local categories = XrayParser.getCategories(data)
     local named, capitals, others = {}, false, false
     local bearers = {} -- (words of the page: who has it as first or last name)
+    local listed = 0 -- (how many the X-Ray lists so far: an entry's place in it)
     local function look(item, key, label, stub_idx)
         local set = not TEXT_MATCH_EXCLUDED[key] and XrayParser.matchTermSet(item)
         if not set then return end
-        local who = { item = item, set = set, category_key = key, category_label = label, stub_idx = stub_idx }
+        listed = listed + 1
+        local who = { item = item, set = set, category_key = key, category_label = label, stub_idx = stub_idx,
+            n = listed }
         for _idx, form in ipairs(set.all) do
             if hay:find(form, 1, true) then
                 named[#named + 1] = who
@@ -4590,10 +4599,37 @@ function XrayParser.nameFinder(data, text, opts)
         return false
     end
 
-    -- Which of the entries that share a mention it means (nil: no telling)
+    -- Everybody a mention can mean (opts.shared): the entries and the carried
+    -- names that have it, whoever the page's entry is connected with first,
+    -- then as the X-Ray lists them. Nil where one of them is the page's own
+    -- entry, and where one alone has it
+    local function everybody(sharing)
+        local out, seen = {}, {}
+        for _idx, o in ipairs(sharing) do
+            local item = o.who.item
+            if item == own then return nil end
+            if not seen[item] then
+                seen[item] = true
+                out[#out + 1] = o
+            end
+        end
+        if #out < 2 then return nil end
+        table.sort(out, function(a, b)
+            local near_a, near_b = linked[a.who.item] ~= nil, linked[b.who.item] ~= nil
+            if near_a ~= near_b then return near_a end
+            return a.who.n < b.who.n
+        end)
+        return out
+    end
+
+    -- Which of the entries that share a mention it means (nil: no telling),
+    -- and with opts.shared everybody it can mean, where that is several
     local function meant(sharing, mention)
+        local all = sharing
         sharing = heirs(sharing)
         if sharing[1] and sharing[1].alone then return sharing[1] end
+        all = opts and opts.shared and everybody(all)
+        if all then return all[1], all end
         local keys = XrayParser.exactQueryKeys(mention)
         local by_name, near
         for _idx, o in ipairs(sharing) do
@@ -4607,7 +4643,14 @@ function XrayParser.nameFinder(data, text, opts)
         return #sharing == 1 and not inFullName(sharing[1].form) and sharing[1] or nil
     end
 
-    local done = {}
+    -- An entry as a row of what is found
+    local function rowOf(who)
+        return { item = who.item, category_key = who.category_key, category_label = who.category_label,
+            stub = who.stub_idx and who.item, stub_idx = who.stub_idx,
+            source_title = who.stub_idx and who.item.source }
+    end
+
+    local done = {} -- (once each: an entry, and a name several have)
     return function(line)
         local pieces = XrayParser.finePieces(line)
         local norm, ranges = XrayParser.normalizePieces(pieces)
@@ -4644,14 +4687,17 @@ function XrayParser.nameFinder(data, text, opts)
             if f and s > taken then
                 local first, last = pieces[f].at, pieces[l].at + #pieces[l].text - 1
                 local name = line:sub(first, last)
-                local o = meant(sharing, name)
-                if o and not done[o.who.item] then
-                    local who = o.who
-                    done[who.item] = true
-                    out[#out + 1] = { s = first, e = last, name = name, item = who.item,
-                        category_key = who.category_key, category_label = who.category_label,
-                        stub = who.stub_idx and who.item, stub_idx = who.stub_idx,
-                        source_title = who.stub_idx and who.item.source }
+                local o, all = meant(sharing, name)
+                local once = all and norm:sub(s, e) or o and o.who.item
+                if o and not done[once] then
+                    done[once] = true
+                    local row = rowOf(o.who)
+                    row.s, row.e, row.name = first, last, name
+                    if all then
+                        row.sharing = {}
+                        for n, other in ipairs(all) do row.sharing[n] = rowOf(other.who) end
+                    end
+                    out[#out + 1] = row
                 end
             end
             taken = math.max(taken, e)
