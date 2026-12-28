@@ -1,7 +1,9 @@
 --[[
 The pure part of `lua tests/model_audit.lua --blind` (B892): the app's own Test
-provider run on models we know, while everything we know about them is hidden,
-and what it found held against our own tables.
+Model run on models we know, while everything we know about them is hidden,
+and what it found held against our own tables. Every battery of that tool in
+OpenAI's format ends with it too (`--probe`): what our own probing finds out about
+a model is held against what the app finds out about it.
 
 The model is added as a reader adds one we never had: its provider's chat address
 as a server of their own. The plugin then knows the address and the id, and
@@ -16,7 +18,7 @@ work.
 
 The real answers of a run are kept (--keep: tests/fixtures/blind_answers), and
 the unit tests run the same test against them, so a later change to how an answer
-is read is held against eight real servers for nothing.
+is read is held against real servers for nothing.
 
 No network in here. Tests: tests/unit/test_blind_probe.lua
 ]]
@@ -25,6 +27,7 @@ local BaseHandler = require("koassistant.api.base")
 local ConfigHelper = require("koassistant.core.config_helper")
 local ModelConstraints = require("koassistant.request.model_constraints")
 local ModelFacts = require("koassistant.request.model_facts")
+local ModelOverrides = require("koassistant.request.model_overrides")
 local ProviderProbe = require("koassistant.api.provider_probe")
 local ToolWire = require("koassistant.api.tool_wire")
 local json = require("json")
@@ -42,6 +45,21 @@ BlindProbe.MODELS = {
     { provider = "together", model = "deepseek-ai/DeepSeek-V4.1-Flash-1017" },  -- off and four levels
     { provider = "mistral", model = "mistral-small-latest" },      -- quiet unless asked, one level; its server names seven
     { provider = "mistral", model = "ministral-8b-latest" },       -- does not reason
+    { provider = "mistral", model = "mistral-large-latest" },      -- always reasons; the refusal of "off" names its levels
+    { provider = "openai", model = "gpt-6-luna" },                 -- as gpt-5.6-luna
+    { provider = "deepseek", model = "deepseek-v4-pro" },          -- takes a picture and does not see it
+    { provider = "groq", model = "qwen/qwen3.8-27b" },             -- quiet unless asked, three levels its refusals do not name
+    { provider = "kimi", model = "kimi-k3" },                      -- one temperature; names no longest answer
+    -- in OpenAI's format at a provider with one of its own
+    { provider = "anthropic", model = "claude-haiku-5-5" },        -- no temperature; a switch and no level
+    { provider = "gemini", model = "gemini-3.5-flash-lite" },      -- shows nothing of its reasoning; a refusal in a list of one
+    { provider = "cohere", model = "command-a-reasoning-08-2025" },  -- one level, which only the refusal of the others says
+    -- hosts and gateways
+    { provider = "fireworks", model = "accounts/fireworks/models/deepseek-v4p1-flash" },  -- refuses a level and names none
+    { provider = "a2agent", model = "MiniMax-M3" },                -- names its levels as "(allowed: ...)"
+    { provider = "nanogpt", model = "z-ai/glm-5.3-flash" },        -- always reasons, whichever way it is told not to
+    { provider = "opencode", model = "deepseek-v4.1-flash" },      -- its list states nearly all of it
+    { provider = "openrouter", model = "z-ai/glm-5.4" },           -- its list states all of it
 }
 
 --------------------------------------------------------------------------------
@@ -95,6 +113,36 @@ function BlindProbe.stated(subject, body)
     if not ok or type(decoded) ~= "table" then return nil end
     local entry = ModelFacts.entryFor(decoded, subject.model)
     return ModelFacts.read(subject.id, entry), entry
+end
+
+--- Test Model on the subject, as the app runs it, and what it found kept: what its server's
+--- list states is read first, then each question is asked.
+--- @param subject table
+--- @param facts table|nil  BlindProbe.stated's
+--- @param send function  request (as ProviderProbe hands it) -> reply { code, body }
+--- @return table run, number asked
+function BlindProbe.test(subject, facts, send)
+    ModelOverrides.recordStated(subject.id, { [subject.model] = facts or {} })
+    local run = ProviderProbe.start{ handler = subject.handler, base = subject.base }
+    local request, asked = run.next(), 0
+    while request do
+        asked = asked + 1
+        request = run.next(send(request))
+    end
+    ModelOverrides.recordTested(subject.id, subject.model, run.found)
+    return run, asked
+end
+
+--- Its report, a line for each part: v = it does, x = it does not, - = it could not be told.
+--- @param results table  a run's
+--- @return table lines
+function BlindProbe.report(results)
+    local lines = {}
+    for i, line in ipairs(results) do
+        lines[i] = (line.ok and "v " or line.ok == false and "x " or "- ") .. line.label
+            .. (line.detail and ": " .. line.detail or "")
+    end
+    return lines
 end
 
 --------------------------------------------------------------------------------
@@ -335,12 +383,12 @@ function BlindProbe.jobs(provider, model, by_itself)
     add(3, 250, 150, 1024)       -- Text Search
     add(1, 100, 500, 512)        -- the hard question
     add(1, 50, 16, 16)           -- a level that does not exist
-    add(2, 50, 60, 256)          -- the highest and the lowest level it names
+    add(5, 50, 100, 6000)        -- the highest and the lowest level it names, or each where it names none
     if by_itself then
         add(4, 100, 200, 512)    -- off, asked twice, one way after the other
         add(1, 100, 400, 6000)   -- a level
     else
-        add(3, 100, 500, 6000)   -- made to reason, one way after the other
+        add(5, 100, 300, 6000)   -- made to reason, one way after the other
     end
     add(1, 50, 50, 1024)         -- the longest answer (its room is no limit: "ok" is what is asked for)
     add(1, 700, 60, 1024)        -- a picture
@@ -410,6 +458,30 @@ local function written(value)
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
+-- Of a refusal, what the app reads (BaseHandler.errorSentence, RateLimits.withErrorCode), in the
+-- shape it came in; nil where the app reads nothing in it
+local function keptRefusal(decoded, clean)
+    local function text(v)
+        return type(v) == "string" and clean((v:gsub("%s*%(request_id: [^)]*%)", ""))) or nil
+    end
+    local function word(v) return type(v) == "string" and #v <= 64 and v:match("^[%a_][%w_]*$") or nil end
+    local first = decoded.error == nil and decoded[1]
+    if type(first) == "table" and first.error ~= nil then  -- (Gemini's: a list of one)
+        local inner = keptRefusal(first, clean)
+        return inner and { inner }
+    end
+    if type(decoded.error) == "string" then return { error = text(decoded.error) } end
+    local said = type(decoded.error) == "table" and decoded.error or decoded
+    local sentence = { message = text(said.message), param = text(said.param), type = word(said.type),
+        code = word(said.code), status = word(said.status) }
+    if not sentence.message then
+        -- (a shape of its own, FastAPI's "detail": the sentence the app makes of it)
+        sentence = { message = text((BaseHandler.errorSentence(decoded))) }
+        return sentence.message and { error = sentence }
+    end
+    return decoded.error and { error = sentence } or sentence
+end
+
 -- Of an answer, what the test reads: no ids, no dates, no counts but the answer's own
 local function kept(body, clean)
     local ok, decoded = pcall(json.decode, body)
@@ -418,16 +490,7 @@ local function kept(body, clean)
         return body:match("^(data: )") and 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n' or clean(body)
     end
     local choice = type(decoded.choices) == "table" and decoded.choices[1]
-    if not choice then
-        local function text(v)
-            return type(v) == "string" and clean((v:gsub("%s*%(request_id: [^)]*%)", ""))) or nil
-        end
-        if type(decoded.error) == "string" then return { error = text(decoded.error) } end
-        local said = type(decoded.error) == "table" and decoded.error or decoded
-        local sentence = { message = text(said.message), param = text(said.param),
-            type = type(said.type) == "string" and said.type:match("^[%l_]+$") or nil }
-        return decoded.error and { error = sentence } or sentence
-    end
+    if not choice then return keptRefusal(decoded, clean) or clean(body) end
     local message, usage = choice.message or {}, type(decoded.usage) == "table" and decoded.usage or {}
     local details = type(usage.completion_tokens_details) == "table" and usage.completion_tokens_details or {}
     local function text(v, max)
@@ -453,18 +516,23 @@ local function kept(body, clean)
                 and { reasoning_tokens = details.reasoning_tokens } or nil } }
 end
 
---- One model's run as it is kept, a line for each answer.
+-- The codes of a server that was busy, or did not answer: they say nothing of the model
+local BUSY = { [0] = true, [429] = true, [503] = true }
+
+--- One model's run as it is kept, a line for each answer: the first to each question, or
+--- the first after a busy server's.
 --- @param row table  a run's row: provider, model, entry (the provider's list's own), records
 --- @param date string
 --- @param clean function  takes ids and keys out of a sentence (ModelAudit.redact)
 --- @return string  JSON: { provider, model, date, entry, answers = { { ask, code, body }, ... } }
 function BlindProbe.keep(row, date, clean)
-    local lines, seen = {}, {}
+    local lines, at = {}, {}
     for _idx, record in ipairs(row.records) do
         local ask = BlindProbe.askedFor(record.payload)
-        if not seen[ask] then
-            seen[ask] = true
-            lines[#lines + 1] = "  " .. written({ ask = ask, code = record.code, body = kept(record.body, clean) })
+        local before = at[ask]
+        if not before or BUSY[before.code] then
+            at[ask] = { code = record.code, line = before and before.line or #lines + 1 }
+            lines[at[ask].line] = "  " .. written({ ask = ask, code = record.code, body = kept(record.body, clean) })
         end
     end
     local entry = {}
@@ -486,6 +554,29 @@ function BlindProbe.replay(run)
         if not answer then return nil, ask end
         return answer.code, type(answer.body) == "string" and answer.body or json.encode(answer.body)
     end
+end
+
+--- Whether a run that was just kept says the same when it is asked again: what the copy
+--- lost, or a question that was answered twice, shows at once and not months later.
+--- @param text string  BlindProbe.keep's
+--- @param results table  the run's own report
+--- @param clean function  as in BlindProbe.keep
+--- @return table lines  what the copy says otherwise (none: it says the same)
+function BlindProbe.differs(text, results, clean)
+    local copy = json.decode(text)
+    local subject = assert(BlindProbe.open(copy.provider, copy.model, "a-key"))
+    local server = BlindProbe.replay(copy)
+    local again = BlindProbe.report(BlindProbe.test(subject, ModelFacts.read(subject.id, copy.entry), function(request)
+        local code, body = server(request)
+        return { code = code or 0, body = body }
+    end).results)
+    -- (a refusal's own sentence is cut in the report, and its ids are out of the copy)
+    local function start(line) return clean(line or ""):sub(1, 100) end
+    local lines = {}
+    for i, line in ipairs(BlindProbe.report(results)) do
+        if start(again[i]) ~= start(line) then lines[#lines + 1] = start(line) .. "  ->  " .. start(again[i]) end
+    end
+    return lines
 end
 
 return BlindProbe

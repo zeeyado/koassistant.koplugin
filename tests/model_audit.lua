@@ -13,7 +13,12 @@
 --      default on/off, effort ladder (incl. xhigh/max), disable support,
 --      output-token ceiling, tools acceptance, forced tool_choice (the runner's
 --      gather/final modes - the Z.AI wave-1.5 failure class a bare tools probe
---      cannot see), and an SSE streaming smoke test.
+--      cannot see), and an SSE streaming smoke test. In OpenAI's format it ends
+--      with the app's own Test Model on the same model: where the two part, one
+--      of them reads the model wrongly, and the draft says so. What a refusal
+--      says is read by the app's own readers alone (BaseHandler.errorSentence,
+--      ModelConstraints.parseMaxTokensError); a sentence only this tool
+--      understands is printed whole, for the app to learn.
 --   3. DRAFT - emit copy-pasteable stanzas for koassistant/request/model_constraints.lua plus
 --      reminders for koassistant/request/model_lists.lua. NEVER auto-applied - a
 --      human reviews the diff and places tiers by hand.
@@ -77,12 +82,15 @@
 --                                                      # know, all we know of them hidden (each
 --                                                      # added as a server of the reader's own),
 --                                                      # and what it found against our tables:
---                                                      # one cheap model of each kind unless
---                                                      # named; without --send the price alone
+--                                                      # the models the unit test replays
+--                                                      # unless named; without --send the price
+--                                                      # alone
 --                                                      # (--budget and --out as above). --keep
 --                                                      # keeps the answers for the unit tests
---                                                      # (tests/fixtures/blind_answers); run it
---                                                      # so after a change to what the test asks
+--                                                      # (tests/fixtures/blind_answers) and
+--                                                      # asks the copy at once; run it so after
+--                                                      # a change to what the test asks, and for
+--                                                      # each new kind of model or server
 --   lua tests/model_audit.lua --catalogue [providers]  # a second opinion, free and in seconds:
 --                                                      # what models.dev states of every model on
 --                                                      # our lists, and where our tables say
@@ -99,7 +107,8 @@
 --        KOA_KEY_ALIAS_<PROVIDER>  pick a key entry by alias (default: the first)
 --
 -- Probes make real API micro-requests (max_tokens 32..4096); a full battery is
--- ~20-30 requests (T7 hardening 2026-08-14 added the temperature-value sweep,
+-- ~20-30 requests, and the app's own test after it 11 to 20 more (T7 hardening
+-- 2026-08-14 added the temperature-value sweep,
 -- the real-dispatch-shape leg incl. the Anthropic cache-engagement pair, and
 -- the two-round tool replay through the plugin's own ToolWire adapters with
 -- the runner's real specs), fractions of a cent on most providers. Perplexity
@@ -143,6 +152,7 @@ local ModelFacts = require("koassistant.request.model_facts")
 local Pictures = require("koassistant.request.pictures")
 local RateLimits = require("koassistant.request.rate_limits")
 local Defaults = require("koassistant.api.defaults")
+local BaseHandler = require("koassistant.api.base")
 local ProviderProbe = require("koassistant.api.provider_probe")
 local TestConfig = require("test_config")
 local VisionProbe = require("vision_probe")
@@ -650,25 +660,15 @@ function ModelAudit.diffLists(provider, curated, fetched, now, opts)
     return result
 end
 
--- Extract a human-readable error message from a decoded error body.
+-- The sentence of an error body, as the app reads it.
 function ModelAudit.errText(decoded, raw)
-    if type(decoded) == "table" then
-        local e = decoded.error
-        if type(e) == "table" and type(e.message) == "string" then return e.message end
-        if type(e) == "string" then return e end
-        if type(decoded.message) == "string" then return decoded.message end
+    if type(decoded) ~= "table" and type(raw) == "string" then
+        local ok, j = pcall(json.decode, raw)
+        decoded = ok and j or nil
     end
-    return tostring(raw or ""):sub(1, 400)
+    return (BaseHandler.errorSentence(decoded)) or tostring(raw or ""):sub(1, 400)
 end
 
--- Parse the output-token ceiling out of an oversized-max_tokens error.
--- Takes the largest number that is >= 1024 and BELOW the absurd value we sent
--- (excludes echoes of our own value and large date-like ids such as 20251001).
--- vLLM-family CONTEXT errors also echo the request total ("maximum context
--- length is 12288 tokens. However, you requested 20480 tokens") — the
--- largest-number rule would return 20480, not the bound, so the stated
--- context length is checked FIRST (same order as the runtime's
--- parseMaxTokensError; T7 P1 fix 2026-08-14).
 -- Pure: is this refusal about the CONTEXT window rather than the output cap?
 function ModelAudit.isContextRefusal(err)
     local text = tostring(err):lower()
@@ -689,12 +689,22 @@ function ModelAudit.endpointsCeiling(endpoints)
     return cap
 end
 
+-- The output-token ceiling an oversized-max_tokens refusal states. The app's own reader is
+-- the judge: a limit it does not read is one no reader's request would learn. Where it reads
+-- nothing, a wider look: the largest number that is >= 1024 and BELOW the absurd value we
+-- sent (excludes echoes of our own value and large date-like ids such as 20251001), a
+-- stated context length first, since a CONTEXT error echoes the request's total too.
+--- @return number|nil ceiling
+--- @return boolean|nil unread  true: only the wider look found it, the app reads nothing there
 function ModelAudit.parseCeiling(err, sent)
     local text = tostring(err)
     -- A per-minute admission refusal ("Limit 8000, Requested 10000211") states
     -- the PLAN's allowance, not the model's ceiling (#106; a strict Groq plan
     -- answers the oversized request this way): never draft it as a ceiling.
     if RateLimits.hasPerMinuteSignature(text) then return nil end
+    local read = ModelConstraints.parseMaxTokensError(text)
+    local stated = read and (read.cap or read.limit)
+    if stated and stated < sent then return stated end
     -- Request ids carry digit runs ("request_id: 99eb16e0-7318-...": a
     -- deepseek-flash run drafted 1605698 out of one, 2026-09-28).
     text = text:gsub("[Rr]equest[_ ]?[Ii][Dd][^%)%]\n]*", "")
@@ -702,20 +712,28 @@ function ModelAudit.parseCeiling(err, sent)
     local range_max = text:match("%[%s*%d+%s*,%s*(%d+)%s*%]")
     if range_max then
         local n = tonumber(range_max)
-        if n and n >= 1024 and n < sent then return n end
+        if n and n >= 1024 and n < sent then return n, true end
     end
     local ctx = text:match("context length[^%d]*(%d+)")
         or text:match("context window[^%d]*(%d+)")
     if ctx then
         local n = tonumber(ctx)
-        if n and n >= 1024 and n < sent then return n end
+        if n and n >= 1024 and n < sent then return n, true end
     end
     local best
     for num in text:gmatch("%d+") do
         local n = tonumber(num)
         if n and n >= 1024 and n < sent and (not best or n > best) then best = n end
     end
-    return best
+    return best, best ~= nil or nil
+end
+
+-- What a refused length states, as facts of a probe: the ceiling, and the sentence itself
+-- where the app reads nothing in it.
+function ModelAudit.observeCeiling(facts, err, sent)
+    local unread
+    facts.ceiling, unread = ModelAudit.parseCeiling(err, sent)
+    facts.ceiling_unread = unread and ModelAudit.redact(err, 600) or nil
 end
 
 -- Reasoning evidence in an OpenAI-wire success response (nil = none found): the
@@ -1920,6 +1938,15 @@ local function recordProbe(facts, name, ok, detail)
         #facts.probes, name, mark, C.dim, tostring(detail or ""):sub(1, 90), C.off)
 end
 
+-- The ceiling leg of a battery that was refused.
+local function recordCeiling(facts, name, err)
+    ModelAudit.observeCeiling(facts, err, ABSURD_MAX_TOKENS)
+    recordProbe(facts, name, facts.ceiling ~= nil, facts.ceiling and ("ceiling=" .. facts.ceiling) or err)
+    if facts.ceiling_unread then
+        printf("       %sthe app reads no limit in this: %s%s", C.red, facts.ceiling_unread, C.off)
+    end
+end
+
 -- SSE framing check for the streaming smoke: luasocket buffers the whole
 -- response, so this verifies the server ACCEPTS stream=true and answers in SSE
 -- framing - it does NOT verify incremental delivery (that needs the real
@@ -2077,10 +2104,7 @@ local function probeAnthropic(model, api_key, verbose)
         recordProbe(facts, "output ceiling (oversized max_tokens)", nil,
             ModelAudit.errText(cdec, craw))
     elseif ccode ~= 200 then
-        local err = ModelAudit.errText(cdec, craw)
-        facts.ceiling = ModelAudit.parseCeiling(err, ABSURD_MAX_TOKENS)
-        recordProbe(facts, "output ceiling (oversized max_tokens)", facts.ceiling ~= nil,
-            facts.ceiling and ("ceiling=" .. facts.ceiling) or err)
+        recordCeiling(facts, "output ceiling (oversized max_tokens)", ModelAudit.errText(cdec, craw))
     else
         recordProbe(facts, "output ceiling (oversized max_tokens)", false,
             "accepted?! no ceiling error - verify by hand")
@@ -2264,7 +2288,7 @@ local function probeOpenAIFamily(provider, model, api_key, verbose)
     local code, decoded, raw = req(nil, 1024, REASONING_PROBE_PROMPT)
     if code ~= 200 then
         local err = ModelAudit.errText(decoded, raw)
-        if err:find("max_completion_tokens", 1, true) then
+        if ProviderProbe.wantsMaxCompletionTokens(err) then
             token_key = "max_completion_tokens"
             facts.needs_max_completion_tokens = true
             code, decoded, raw = req(nil, 1024, REASONING_PROBE_PROMPT)
@@ -2371,9 +2395,7 @@ local function probeOpenAIFamily(provider, model, api_key, verbose)
             recordProbe(facts, "output ceiling (oversized " .. token_key .. ")", true,
                 "context-length refusal - the cap comes from the endpoints metadata below")
         else
-            facts.ceiling = ModelAudit.parseCeiling(err, ABSURD_MAX_TOKENS)
-            recordProbe(facts, "output ceiling (oversized " .. token_key .. ")",
-                facts.ceiling ~= nil, facts.ceiling and ("ceiling=" .. facts.ceiling) or err)
+            recordCeiling(facts, "output ceiling (oversized " .. token_key .. ")", err)
         end
     else
         recordProbe(facts, "output ceiling (oversized " .. token_key .. ")", false,
@@ -2839,6 +2861,27 @@ local function mark(needs_curation)
         or (C.dim .. "  (already covered by current resolution)" .. C.off)
 end
 
+--- What a battery found out, in the words of BlindProbe.knows: to be held against what the
+--- app's own test finds out about the same model. nil where the battery's requests cannot tell.
+function ModelAudit.batteryKnows(facts)
+    local known = { tools = facts.tools_ok, forced_tool = facts.tool_choice_any_ok, longest = facts.ceiling,
+        off = facts.disable_ok }
+    if facts.temp_ok ~= nil then known.temperature = facts.temp_ok and "free" or "none" end
+    if not facts.weak_reasoning_evidence then
+        known.by_itself = facts.default_reasoning
+        known.reasons = facts.default_reasoning or nil
+    end
+    -- (a server that refuses none of the ladder takes any word, and shows no level)
+    local levels, checks = {}, false
+    for _i, level in ipairs(facts.ladder or {}) do
+        local taken = facts.efforts[level]
+        checks = checks or taken == false
+        if taken and level ~= "none" then levels[#levels + 1] = level end
+    end
+    if checks and #levels > 0 then known.levels = levels end
+    return known
+end
+
 -- Pure-ish (uses facts + current only): returns printable lines.
 function ModelAudit.draftStanzas(facts, current)
     local lines = {}
@@ -2850,6 +2893,19 @@ function ModelAudit.draftStanzas(facts, current)
 
     add("%s-- DRAFT for koassistant/request/model_constraints.lua (REVIEW - never auto-applied) ------------%s",
         C.bold, C.off)
+    -- What the app finds out about this model by itself, where it is not what the battery saw
+    for _i, line in ipairs(facts.app_differs or {}) do
+        add("%s-- THE APP'S OWN TEST PARTS WITH THIS BATTERY: %s%s", C.red, line, C.off)
+    end
+    if facts.app_differs and #facts.app_differs > 0 then
+        add("%s--   One of them reads the model wrongly. Find out which and mend it (the test: its answers%s", C.red, C.off)
+        add("%s--   kept with --blind --models %s/%s --send --keep) before a row goes in.%s", C.red, provider, model, C.off)
+    end
+    if facts.ceiling_unread then
+        add("%s-- THE APP READS NO LIMIT IN THIS REFUSAL: %s%s", C.red, facts.ceiling_unread, C.off)
+        add("%s--   Teach ModelConstraints.parseMaxTokensError, with the sentence in tests/unit/test_error_wordings.lua.%s",
+            C.red, C.off)
+    end
     -- An unlisted model works today on the safe set, so "already covered" would
     -- be read as "nothing to add". It is the opposite: nothing is curated, and a
     -- row alone would take the model off the entry and leave the lists behind.
@@ -3459,10 +3515,7 @@ local function probePerplexity(model, api_key, verbose)
             recordProbe(facts, "output ceiling (oversized max_output_tokens)", nil,
                 ModelAudit.errText(cdec, craw))
         elseif ccode ~= 200 then
-            local err = ModelAudit.errText(cdec, craw)
-            facts.ceiling = ModelAudit.parseCeiling(err, ABSURD_MAX_TOKENS)
-            recordProbe(facts, "output ceiling (oversized max_output_tokens)", facts.ceiling ~= nil,
-                facts.ceiling and ("ceiling=" .. facts.ceiling) or err)
+            recordCeiling(facts, "output ceiling (oversized max_output_tokens)", ModelAudit.errText(cdec, craw))
         else
             recordProbe(facts, "output ceiling (oversized max_output_tokens)", false,
                 "accepted (provider may clamp silently) - check docs")
@@ -3490,6 +3543,8 @@ end
 -- Probe dispatch
 --------------------------------------------------------------------------------
 
+local appCheck  -- (with the blind run, below)
+
 local function probeModel(provider, model, api_key, verbose)
     banner("PROBE " .. provider .. " / " .. model)
     RUN.provider, RUN.model = provider, model
@@ -3507,7 +3562,8 @@ local function probeModel(provider, model, api_key, verbose)
         printf("  %sno API key for %s in apikeys.lua%s", C.red, provider, C.off)
         return nil
     end
-    printf("  %s~13-19 micro-requests (max_tokens 32..4096) - fractions of a cent%s", C.dim, C.off)
+    printf("  %s~13-19 micro-requests (max_tokens 32..4096)%s - fractions of a cent%s", C.dim,
+        OPENAI_FAMILY[provider] and ", then the app's own test of it (11 to 20 more)" or "", C.off)
 
     local facts
     if provider == "anthropic" then
@@ -3529,6 +3585,7 @@ local function probeModel(provider, model, api_key, verbose)
             C.yellow, LAST.plan_limit, model, C.off)
     end
     if facts and facts.reachable then
+        if OPENAI_FAMILY[provider] then appCheck(facts, api_key) end
         print("")
         local current = ModelAudit.currentResolution(provider, model)
         for _i, line in ipairs(ModelAudit.draftStanzas(facts, current)) do
@@ -3653,6 +3710,10 @@ function ModelAudit.recheckCompare(obs, current)
                 obs.ceiling, clamped))
         end
     end
+    if obs.ceiling_unread then
+        warn("the app reads no limit in its refusal (teach ModelConstraints.parseMaxTokensError): "
+            .. obs.ceiling_unread:sub(1, 200))
+    end
     return level, reasons
 end
 
@@ -3732,7 +3793,7 @@ local function recheckObserve(provider, model, api_key, opts)
                 max_tokens = ABSURD_MAX_TOKENS,
                 messages = { { role = "user", content = PROBE_PROMPT } } })
             if ccode ~= 200 and ccode ~= 429 then
-                obs.ceiling = ModelAudit.parseCeiling(ModelAudit.errText(cdec, craw), ABSURD_MAX_TOKENS)
+                ModelAudit.observeCeiling(obs, ModelAudit.errText(cdec, craw), ABSURD_MAX_TOKENS)
             end
             obs.ceiling_accepted = ccode == 200
         end
@@ -3788,7 +3849,7 @@ local function recheckObserve(provider, model, api_key, opts)
             local ccode, cdec, craw = perplexitySend(perplexityBuilt(model, api_key, { web = false }),
                 function(b) b.max_output_tokens = ABSURD_MAX_TOKENS end)
             if ccode ~= 200 and ccode ~= 429 then
-                obs.ceiling = ModelAudit.parseCeiling(ModelAudit.errText(cdec, craw), ABSURD_MAX_TOKENS)
+                ModelAudit.observeCeiling(obs, ModelAudit.errText(cdec, craw), ABSURD_MAX_TOKENS)
             end
             obs.ceiling_accepted = ccode == 200
         end
@@ -3809,7 +3870,7 @@ local function recheckObserve(provider, model, api_key, opts)
             return httpPostJson(url, headers, body)
         end
         local code, decoded, raw = req(nil, 1024, REASONING_PROBE_PROMPT)
-        if code ~= 200 and ModelAudit.errText(decoded, raw):find("max_completion_tokens", 1, true) then
+        if code ~= 200 and ProviderProbe.wantsMaxCompletionTokens(ModelAudit.errText(decoded, raw)) then
             token_key = "max_completion_tokens"
             code, decoded, raw = req(nil, 1024, REASONING_PROBE_PROMPT)
         end
@@ -3840,7 +3901,7 @@ local function recheckObserve(provider, model, api_key, opts)
         if opts and opts.ceilings and provider ~= "openrouter" then
             local ccode, cdec, craw = req(nil, ABSURD_MAX_TOKENS)
             if ccode ~= 200 and ccode ~= 429 then
-                obs.ceiling = ModelAudit.parseCeiling(ModelAudit.errText(cdec, craw), ABSURD_MAX_TOKENS)
+                ModelAudit.observeCeiling(obs, ModelAudit.errText(cdec, craw), ABSURD_MAX_TOKENS)
             end
             obs.ceiling_accepted = ccode == 200
         elseif opts and opts.ceilings then
@@ -5673,11 +5734,12 @@ local function visionSummary(rows)
 end
 
 --- The file a run keeps every answer in, open. Asked before anything is sent: an
---- answer that was paid for is not lost because its folder is not there.
+--- answer that was paid for is not lost because its folder is not there, nor written
+--- over by the next run (its name holds the time).
 --- @return file|nil handle, string path
 function ModelAudit.answersFile(out, kind)
     local path = (out or os.getenv("TMPDIR") or "/tmp"):gsub("/$", "") .. "/koassistant_"
-        .. (kind == "blind" and "" or "vision_") .. kind .. ".json"
+        .. (kind == "blind" and "" or "vision_") .. kind .. os.date("_%Y-%m-%d_%H%M%S") .. ".json"
     return (io.open(path, "w")), path
 end
 
@@ -5799,10 +5861,13 @@ ModelAudit._visionWords, ModelAudit._visionPages = visionWords, visionPages
 -- against what it does with the model under its own name. Then what the test does
 -- not show: each level the menu would offer, and the app's own lookups.
 -- One worker per model, never above the budget. tests/lib/blind_probe.lua
+-- A battery (--probe) ends with the same test, held against what the battery saw.
 
 local BLIND_COLOR = { same = "green", new = "cyan", open = "yellow", less = "red", more = "cyan", other = "red" }
 local BLIND_WORD = { same = "same", new = "we have no word on it", open = "not found out", less = "LESS than ours",
     more = "more than ours", other = "OTHER" }
+local BATTERY_WORD = { same = "same", new = "the battery cannot tell", open = "the app cannot tell",
+    less = "THE APP FINDS LESS", more = "the app finds more", other = "THEY SAY DIFFERENT THINGS" }
 -- Where the answers are kept that the unit tests run the test against
 local BLIND_KEPT = "tests/fixtures/blind_answers/"
 
@@ -5816,9 +5881,10 @@ local function blindSend(request, records, name)
     return { code = tonumber(code), body = raw }
 end
 
-local function blindModel(provider, model, key)
+-- The app's own test on one model, and what it kept of it.
+-- Returns the run's row, and the subject where the model answered.
+local function blindTest(provider, model, key)
     local row = { provider = provider, model = model, records = {} }
-    banner(provider .. "/" .. model .. ", as if we had never seen it")
     local subject, why = BlindProbe.open(provider, model, key)
     if not subject then
         row.err = why
@@ -5833,7 +5899,6 @@ local function blindModel(provider, model, key)
         facts, row.entry = BlindProbe.stated(subject, text)
         if facts then break end
     end
-    ModelOverrides.recordStated(subject.id, { [model] = facts or {} })
     local said = {}
     for name, value in pairs(facts or {}) do
         said[#said + 1] = name .. " " .. (type(value) == "table" and table.concat(value, "/") or tostring(value))
@@ -5841,26 +5906,53 @@ local function blindModel(provider, model, key)
     table.sort(said)
     printf("  its list: %s", #said > 0 and table.concat(said, ", ") or "nothing but the name")
 
-    local run = ProviderProbe.start{ handler = subject.handler, base = subject.base }
-    local request, asked = run.next(), 0
-    while request do
-        asked = asked + 1
-        request = run.next(blindSend(request, row.records, request.label))
-    end
-    ModelOverrides.recordTested(subject.id, model, run.found)
+    local run, asked = BlindProbe.test(subject, facts, function(request)
+        return blindSend(request, row.records, request.label)
+    end)
     row.results, row.asked, row.answered = run.results, asked, run.answered
     for _i, r in ipairs(run.results) do
         printf("  %s %s", r.ok == true and "✓" or r.ok == nil and "-" or "✗",
             r.detail and r.label .. ": " .. ModelAudit.redact(r.detail, 300) or r.label)
     end
-    if not run.answered then return row end
+    return row, run.answered and subject or nil
+end
+
+local function printCompared(rows, ours, found, verdicts)
+    printf("  %s%-24s %-34s %-34s%s", C.bold, "what the app would do", ours, found, C.off)
+    for _i, r in ipairs(rows) do
+        printf("    %-22s %-34s %-34s %s%s%s", r.label, r.ours, r.found, C[BLIND_COLOR[r.verdict]],
+            verdicts[r.verdict], C.off)
+    end
+end
+
+-- The end of a battery: the app's own test on the same model, held against what the battery
+-- saw. Our tables are written from the battery and a reader's own model lives by the test,
+-- so where the two part one of them is wrong (facts.app_differs, for the draft).
+appCheck = function(facts, key)
+    printf("\n  %sThe app's own test on the same model, as if nobody had tried it:%s", C.bold, C.off)
+    local row, subject = blindTest(facts.provider, facts.model, key)
+    facts.app_differs = {}
+    if not subject then
+        facts.app_differs[1] = "it got no answer (" .. tostring(row.err or row.results[1] and row.results[1].detail) .. ")"
+        return row
+    end
+    row.compared = BlindProbe.compare(ModelAudit.batteryKnows(facts), BlindProbe.knows(subject.id, facts.model))
+    printCompared(row.compared, "the battery", "the app's test", BATTERY_WORD)
+    for _i, r in ipairs(row.compared) do
+        if r.verdict == "less" or r.verdict == "other" then
+            table.insert(facts.app_differs, string.format("%s: the battery %s, the app %s", r.label, r.ours, r.found))
+        end
+    end
+    return row
+end
+
+local function blindModel(provider, model, key, verbose)
+    banner(provider .. "/" .. model .. ", as if we had never seen it")
+    local row, subject = blindTest(provider, model, key)
+    if not subject then return row end
 
     row.compared = BlindProbe.compare(BlindProbe.knows(provider, model), BlindProbe.knows(subject.id, model))
-    printf("  %s%-24s %-34s %-34s%s", C.bold, "what the app would do", "under its own name", "found out", C.off)
-    for _i, r in ipairs(row.compared) do
-        printf("    %-22s %-34s %-34s %s%s%s", r.label, r.ours, r.found, C[BLIND_COLOR[r.verdict]],
-            BLIND_WORD[r.verdict], C.off)
-    end
+    printCompared(row.compared, "under its own name", "found out", BLIND_WORD)
 
     local ours = { handler = require("koassistant.api." .. provider), base = require("koassistant.core.config_helper")
         :mergeWithDefaults({ provider = provider, model = model, api_key = key, features = {} }) }
@@ -5929,14 +6021,17 @@ local function blindSummary(rows)
     return wrong + refused
 end
 
--- opts: send, worker, models (list of { provider, model }), budget, out, keep
+-- (for tests/unit/test_model_audit.lua)
+ModelAudit._probeModel, ModelAudit._blindModel = probeModel, blindModel
+
+-- opts: send, worker, models (list of { provider, model }), budget, out, keep, verbose
 local function runBlind(apikeys, opts)
     -- (what is found out stays in this process: no settings folder)
     package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-model-audit" end }
     if opts.worker then
         local rows = {}
         for _i, m in ipairs(opts.models) do
-            rows[#rows + 1] = blindModel(m.provider, m.model, keyFor(apikeys, m.provider))
+            rows[#rows + 1] = blindModel(m.provider, m.model, keyFor(apikeys, m.provider), opts.verbose)
         end
         print(WORKER_LINE .. json.encode({ rows = rows, tally = TALLY }))
         TALLY = {}
@@ -5973,8 +6068,8 @@ local function runBlind(apikeys, opts)
     end
     local commands = {}
     for _i, m in ipairs(models) do
-        commands[#commands + 1] = (arg[-1] or "lua") .. " " .. shellQuote(arg[0]) .. " --blind --send --worker --models "
-            .. shellQuote(m.provider .. "/" .. m.model)
+        commands[#commands + 1] = (arg[-1] or "lua") .. " " .. shellQuote(arg[0]) .. " --blind --send --worker"
+            .. (opts.verbose and " --verbose" or "") .. " --models " .. shellQuote(m.provider .. "/" .. m.model)
     end
     local rows = gatherWorkers(commands)
     file:write(json.encode(rows))
@@ -5983,13 +6078,17 @@ local function runBlind(apikeys, opts)
     printf("\n  every answer: %s", path)
     for _i, row in ipairs(opts.keep and rows or {}) do
         if row.answered then
+            local function clean(text) return ModelAudit.redact(text, 400) end
             local name = BLIND_KEPT .. row.provider .. "_" .. row.model:gsub("^.*/", "") .. ".json"
-            local kept = io.open(name, "w")
+            local kept, copy = io.open(name, "w"), BlindProbe.keep(row, os.date("%Y-%m-%d"), clean)
             if kept then
-                kept:write(BlindProbe.keep(row, os.date("%Y-%m-%d"), function(text) return ModelAudit.redact(text, 400) end))
+                kept:write(copy)
                 kept:close()
             end
             printf("  %s %s", kept and "kept:" or C.red .. "could not be written:" .. C.off, name)
+            for _j, line in ipairs(BlindProbe.differs(copy, row.results, clean)) do
+                printf("    %sasked again, the copy says otherwise: %s%s", C.red, line, C.off)
+            end
         end
     end
     return (wrong > 0 or #rows < #models) and 1 or 0
@@ -6135,8 +6234,8 @@ local function main()
         os.exit(code)
     end
 
-    -- (what is read about a model stays in this process: no settings folder)
-    if mode == "catalogue" or mode == "discover" then
+    -- (what is read and found out about a model stays in this process: no settings folder)
+    if mode == "catalogue" or mode == "discover" or mode == "probe" or mode == "probe-new" then
         package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-model-audit" end }
     end
 
@@ -6165,6 +6264,7 @@ local function main()
     end
 
     if mode == "blind" then
+        vision.verbose = verbose
         finish(runBlind(apikeys, vision))
     end
 

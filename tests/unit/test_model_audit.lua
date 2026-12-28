@@ -1422,6 +1422,137 @@ do
         #ModelAudit.secondOpinion("requesty", { "openai/gpt-6-luna" }, { ["gpt-6-luna"] = flash }).missing == 0)
 end
 
+--==========================================================================
+TestRunner:suite("One judge, the app's: what this tool finds out is what the app can find out")
+
+do
+    local json = require("json")
+    local BaseHandler = require("koassistant.api.base")
+    local ModelOverrides = require("koassistant.request.model_overrides")
+    local withProvider = require("made_up_provider")
+
+    -- An error body is read as the app reads it, whatever shape it has
+    for name, body in pairs({
+        ["Gemini's list of one"] = '[{"error":{"code":400,"message":"no such level","status":"INVALID_ARGUMENT"}}]',
+        ["FastAPI's detail"] = '{"detail":[{"loc":["body","reasoning_effort"],"msg":"Input should be low"}]}',
+        ["a field named beside the sentence"] = '{"error":{"message":"not supported","param":"temperature"}}',
+        ["Bedrock's"] = '{"Message":"no such level"}',
+    }) do
+        local sentence = BaseHandler.errorSentence(json.decode(body))
+        TestRunner:check("errText: " .. name, sentence and ModelAudit.errText(json.decode(body), body) == sentence
+            and ModelAudit.errText(nil, body) == sentence, ModelAudit.errText(nil, body))
+    end
+
+    -- The longest answer: the app's reader decides, and a sentence it does not read is no quiet success
+    for text, tokens in pairs({
+        ["Validation: Max tokens must not exceed 1048576, got 10000000"] = 1048576,
+        ["invalid params, model[M3] does not support max tokens > 524288 (2013)"] = 524288,
+        ["max_tokens=10000000 cannot be greater than max_model_len=max_total_tokens=288768."] = 288768,
+    }) do
+        local ceiling, unread = ModelAudit.parseCeiling(text, 10000000)
+        TestRunner:check("the app reads " .. tokens, ceiling == tokens and not unread, tostring(ceiling))
+    end
+    local STRANGE = "This model writes 16384 tokens at the very most."
+    local ceiling, unread = ModelAudit.parseCeiling(STRANGE, 10000000)
+    TestRunner:check("a number only this tool finds is marked", ceiling == 16384 and unread == true)
+    local obs = { served = true, default_reasoning = false, temp_ok = true }
+    ModelAudit.observeCeiling(obs, STRANGE, 10000000)
+    local level, reasons = ModelAudit.recheckCompare(obs, { profile = { axis = "none" }, temp_after_apply = 0.7,
+        resolved_default = 4096, clamped = 16384, caps = {} })
+    TestRunner:check("a recheck names the sentence", level == "warn" and #reasons == 1 and reasons[1]:find(STRANGE, 1, true),
+        table.concat(reasons, "; "))
+    ModelAudit.observeCeiling(obs, "max_tokens: 10000000 > 16384, which is the maximum allowed number of output tokens", 10000000)
+    TestRunner:check("and one the app reads is no news", obs.ceiling == 16384 and obs.ceiling_unread == nil)
+
+    -- What a battery's facts say, in the words the comparison knows
+    local known = ModelAudit.batteryKnows({ tools_ok = true, tool_choice_any_ok = false, temp_ok = false, ceiling = 8192,
+        default_reasoning = true, disable_ok = false, ladder = { "none", "low", "high", "max" },
+        efforts = { none = false, low = true, high = true, max = false } })
+    TestRunner:check("a battery's facts in the comparison's words", known.tools == true and known.forced_tool == false
+        and known.temperature == "none" and known.longest == 8192 and known.reasons == true and known.by_itself == true
+        and known.off == false and table.concat(known.levels, " ") == "low high")
+    known = ModelAudit.batteryKnows({ default_reasoning = false, ladder = { "none", "low", "high" },
+        efforts = { none = true, low = true, high = true } })
+    TestRunner:check("a server that takes any word shows no level, and a quiet model may still reason",
+        known.levels == nil and known.reasons == nil and known.by_itself == false and known.temperature == nil)
+    known = ModelAudit.batteryKnows({ default_reasoning = true, weak_reasoning_evidence = true, efforts = {} })
+    TestRunner:check("a weak sign of reasoning says nothing", known.by_itself == nil and known.reasons == nil)
+
+    -- A whole battery against a made-up server: it ends with the app's own test, and says where the two part
+    local function server(is)
+        return function(body)
+            if not body then return 200, { data = { { id = "lab/new", object = "model" } } } end
+            local function refuse(sentence) return 400, { error = { message = sentence, type = "invalid_request_error" } } end
+            local level = body.reasoning_effort
+            if level and not (level == "none" or level == "low" or level == "high") then
+                return refuse("Invalid value: '" .. level .. "'. Supported values are: 'none', 'low', and 'high'.")
+            end
+            for _i, name in ipairs({ "thinking", "enable_thinking", "chat_template_kwargs", "reasoning" }) do
+                if body[name] ~= nil then return refuse("property '" .. name .. "' is unsupported") end
+            end
+            if (body.max_tokens or 0) > 16384 then return refuse(is.limit) end
+            if body.stream then return 200, 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n' end
+            local last = body.messages[#body.messages]
+            local message = { role = "assistant", content = type(last.content) == "table" and "MARET 4739"
+                or last.role == "tool" and "It answered with SOLVANE" or "145" }
+            if body.tools and last.role ~= "tool" and body.tool_choice ~= "none" then
+                message.content = nil
+                message.tool_calls = { { id = "c1", type = "function", ["function"] = {
+                    name = body.tools[1]["function"].name, arguments = "{}" } } }
+            end
+            if level ~= "none" or is.off_is_not_off then message.reasoning_content = "40 percent of 300 is 120" end
+            return 200, { choices = { { message = message, finish_reason = "stop" } },
+                usage = { prompt_tokens = 20, completion_tokens = 60 } }
+        end
+    end
+    local READ = "max_tokens: 10000000 > 16384, which is the maximum allowed number of output tokens"
+    local function battery(is)
+        local facts, printed, asked
+        ModelOverrides._setDerivedForTests({ version = 1 })
+        withProvider(server(is), function(sent, lines)
+            facts = ModelAudit._probeModel("groq", "lab/new", "a-key-of-nobody")
+            printed, asked = table.concat(lines, "\n"), #sent
+        end)
+        ModelOverrides._setDerivedForTests(false)
+        return facts, printed, asked
+    end
+    local storage = package.loaded["datastorage"]
+    package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexistent-koa-unit-test" end }
+
+    local facts, printed, asked = battery({ limit = READ })
+    TestRunner:check("battery and app agree: nothing to mend", facts.reachable and #facts.app_differs == 0
+        and not printed:find("PARTS WITH THIS BATTERY", 1, true) and not printed:find("READS NO LIMIT", 1, true),
+        table.concat(facts.app_differs, "; "))
+    TestRunner:check("(the app's test was run: its report stands there)",
+        printed:find("Reasoning: can be turned off (low, high)", 1, true) and printed:find("Longest answer: 16,384 tokens", 1, true)
+        and printed:find("the battery +the app's test") and asked > 30, asked)
+
+    facts, printed = battery({ limit = READ, off_is_not_off = true })
+    TestRunner:check("an off that is taken and does nothing: only the app's test sees it, and the draft says so",
+        #facts.app_differs == 1 and facts.app_differs[1] == "can be turned off: the battery yes, the app no"
+        and printed:find("THE APP'S OWN TEST PARTS WITH THIS BATTERY: can be turned off: the battery yes, the app no", 1, true)
+        and printed:find("THE APP FINDS LESS", 1, true),
+        table.concat(facts.app_differs, "; "))
+
+    facts, printed = battery({ limit = STRANGE })
+    TestRunner:check("a limit the app cannot read stands in the draft, whole", facts.ceiling == 16384
+        and facts.ceiling_unread == STRANGE and printed:find("THE APP READS NO LIMIT IN THIS REFUSAL: " .. STRANGE, 1, true))
+
+    TestRunner:check("a blind run: its report, what was sent, and with --verbose the requests that are not ours",
+        (function()
+            local row, shown
+            ModelOverrides._setDerivedForTests({ version = 1 })
+            withProvider(server({ limit = READ }), function(_sent, lines)
+                row = ModelAudit._blindModel("groq", "openai/gpt-oss-120b", "a-key-of-nobody", true)
+                shown = table.concat(lines, "\n")
+            end)
+            ModelOverrides._setDerivedForTests(false)
+            return row.answered and #row.records > row.asked and #row.compared > 5
+                and shown:find("(ours: ", 1, true) and not shown:find("(--verbose: the others)", 1, true)
+        end)())
+    package.loaded["datastorage"] = storage
+end
+
 -- Summary
 print(string.format("\n%d passed, %d failed", TestRunner.passed, TestRunner.failed))
 return TestRunner.failed == 0

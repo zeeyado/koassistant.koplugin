@@ -60,10 +60,10 @@ local NO_SUCH_LEVEL = "no-such-level"
 -- More than any model writes: a refusal names the limit
 local TOO_LONG = 10000000
 
--- The room of an answer: a bare "ok"; one that only has to show that its level
--- is taken; one that may reason first; one that only has to show whether it
--- reasons (it may be cut); one that is told to reason (a gateway may turn a level
--- into 4,096 tokens of thinking and refuse less)
+-- The room of an answer: a bare "ok"; one that only has to show that a level its
+-- server named is taken; one that may reason first; one that only has to show
+-- whether it reasons (it may be cut); one that is told to reason (a gateway may
+-- turn a level into 4,096 tokens of thinking and refuse less)
 local PLAIN_TOKENS, LEVEL_TOKENS, ANSWER_TOKENS, REASONING_TOKENS, TOLD_TOKENS = 16, 256, 1024, 512, 6000
 -- ...and where nothing but whether it works is asked: its thinking is not seen there, and
 -- an answer it left no room for would look like none
@@ -75,7 +75,8 @@ local FIRST_WAIT, LATER_WAIT = 60, 120
 local LONGEST_PAUSE, SHORT_PAUSE = 60, 5
 
 --------------------------------------------------------------------------------
--- What an answer says (shared with tests/model_audit.lua)
+-- What an answer says (tests/model_audit.lua reads with the same functions: what our own
+-- probing finds out about a model is what the app can find out about it)
 --------------------------------------------------------------------------------
 
 --- Whether a body is a stream of events. It shows that the server takes
@@ -168,9 +169,9 @@ end
 -- about the key, the account or a server that is busy, and says nothing of the model.
 local REFUSALS = { [400] = true, [404] = true, [405] = true, [415] = true, [422] = true }
 
--- Whether a refusal says that the length of the answer has another name here
--- (OpenAI's newer models, under whatever name a server gives them)
-local function wantsMaxCompletionTokens(err)
+--- Whether a refusal says that the length of the answer has another name here
+--- (OpenAI's newer models, under whatever name a server gives them)
+function ProviderProbe.wantsMaxCompletionTokens(err)
     local l = err:lower()
     return l:find("max_completion_tokens", 1, true) ~= nil and l:find("max_tokens", 1, true) ~= nil
         and (l:find("unsupported parameter", 1, true) or l:find("not supported", 1, true)
@@ -371,7 +372,7 @@ STAGES.answers = { label = _("Answers"), run = function(run)
         local refusal = ModelConstraints.parseSettingRefusal(answer.err, { provider = run.provider, model = run.model })
         if refusal and refusal.setting == "temperature" and not run.no_temperature then
             run.no_temperature = true
-        elseif not run.token_field and wantsMaxCompletionTokens(answer.err) then
+        elseif not run.token_field and ProviderProbe.wantsMaxCompletionTokens(answer.err) then
             run.token_field = "max_completion_tokens"
         else
             break
@@ -503,10 +504,12 @@ end
 -- The levels of reasoning, as the server's refusals name them. A level that does
 -- not exist is refused with a list; it may be every level the server's format has
 -- (Groq, Mistral), so the highest and the lowest of it are asked for too, and a
--- list that comes back then is this model's own.
+-- list that comes back then is this model's own. A refusal that names none (Cohere,
+-- Fireworks), or in words nobody has read yet, still shows that the level is checked:
+-- then each one is asked for.
 -- @param stated table|nil  the levels the provider's list states for the model
--- @return table|nil levels, string|nil how ("open": it takes levels without
---   naming them, "none": it takes no such setting, nil: it could not be told)
+-- @return table|nil levels  (nil: not told, or `stated` has them)
+-- @return string|nil how  "none": it takes no such setting
 local function levelsOf(run, way, stated)
     -- "taken", "none" (no such setting), "refused" and the levels it names
     -- instead, or nil where the answer does not tell
@@ -524,8 +527,18 @@ local function levelsOf(run, way, stated)
     if said ~= "refused" then return nil, said == "none" and "none" or nil end
     if not levels then
         said, levels = try("high", TOLD_TOKENS)
-        if said == "taken" then return nil, "open" end
-        return levels, not levels and said and "none" or nil
+        if said ~= "taken" then return levels, not levels and said and "none" or nil end
+        if stated then return nil end
+        -- (one that takes high alone reasons at one level: nothing above it is asked for. What
+        -- could not be told is kept, as every level was before each was asked for)
+        local taken = { "high" }
+        for _idx, level in ipairs({ "low", "medium", "xhigh", "max" }) do
+            if level == "xhigh" and #taken == 1 then break end
+            said, levels = try(level, TOLD_TOKENS)
+            if levels then return levels end
+            if said == "taken" or not said then taken[#taken + 1] = level end
+        end
+        return (require("koassistant.request.model_facts").sortEfforts(taken))
     end
     local tries, asked = 0, nil
     for _idx, highest in ipairs({ true, false }) do
@@ -564,8 +577,7 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     for _idx, way in ipairs(ways) do
         if not (way == "effort" and how == "none") then
             -- (a level goes along where the server takes one, and is how "effort" asks)
-            local level = levels and levels[#levels]
-                or (how == "open" or way == "effort" or not way) and "high" or nil
+            local level = levels and levels[#levels] or (way == "effort" or not way) and "high" or nil
             local ask = { prompt = question, max_tokens = by_itself and REASONING_TOKENS or TOLD_TOKENS,
                 reasoning = told(not by_itself, way, level, by_itself) }
             local answer = put(run, ask)
@@ -605,7 +617,6 @@ STAGES.reasoning = { label = _("Reasoning"), run = function(run)
     end
     found.wire = works and works.way or ways[1] and how ~= "none" and "effort" or nil
     found.efforts = levels
-    if how == "open" and not levels then found.open_efforts = true end
 
     local detail = not by_itself and _("only when asked")
         or works and _("can be turned off")

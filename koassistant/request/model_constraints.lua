@@ -3183,11 +3183,12 @@ function ModelConstraints.parseMaxTokensError(err_text)
     if total then return room(tonumber(total), tonumber(given)) end
 
     -- The answer asked for fills the window by itself, before the text is counted: vLLM
-    -- "max_tokens=16384 cannot be greater than max_model_len=8192", Featherless "max_tokens=32768
-    -- leaves no room for the prompt in the model's context size of 32768 tokens", and SGLang,
-    -- whose sentence is OpenAI's but for a space: "max_completion_tokens is too large: 16384.This
-    -- model supports at most 8192 completion tokens."
-    local window = tonumber(err_text:match("max_[%a_]*tokens=%d+ cannot be greater than max_[%a_]+=(%d+)")
+    -- "max_tokens=16384 cannot be greater than max_model_len=8192" (Cohere's gives the number two
+    -- names, "max_model_len=max_total_tokens=288768"), Featherless "max_tokens=32768 leaves no room
+    -- for the prompt in the model's context size of 32768 tokens", and SGLang, whose sentence is
+    -- OpenAI's but for a space: "max_completion_tokens is too large: 16384.This model supports at
+    -- most 8192 completion tokens."
+    local window = tonumber(err_text:match("max_[%a_]*tokens=%d+ cannot be greater than max_[%a_=]+=(%d+)")
         or err_text:match("no room for the prompt in the model's context size of (%d+)")
         or err_text:match("is too large: %d+%.This model supports at most (%d+) completion tokens"))
     if window then return sane(window) and room(window, 0) and { kind = "window", limit = window } or nil end
@@ -3211,6 +3212,10 @@ function ModelConstraints.parseMaxTokensError(err_text)
         or err_text:match("max_new_tokens` must be <= (%d+)")
         or err_text:match("max_[%a_]*tokens is limited to (%d+)")                      -- Scaleway
         or err_text:match("max_[%a_]*tokens exceeds the limit of (%d+)")               -- Agnes AI
+        -- Fireworks. Its capital begins the sentence: where a lower-case one stands, what must
+        -- not exceed the number may be the text and the answer together
+        or err_text:match("Max tokens must not exceed (%d+)")
+        or err_text:match("does not support max[_ ]tokens > (%d+)")                    -- MiniMax
         -- A range that ends at the limit: DeepSeek "the valid range of max_tokens is
         -- [1, 393216]", Qwen's hosts "Range of max_tokens should be [1, 8192]", Z.AI "The
         -- max_tokens parameter is illegal." and Chinese words before "[1,131072]"
@@ -3303,6 +3308,7 @@ local LEVEL_LIST_WORDS = {
     "supported levels", "supported values", "supported efforts", "valid values", "allowed values",
     "expected one of", "must be one of", "should be one of", "one of", "must be", "should be",
     "please use",
+    "(allowed:",  -- MiniMax; with its bracket, so that "not allowed: high" is no list
 }
 -- Words a list of levels may hold between its names ("are: 'low', 'medium', and 'high'").
 local LIST_FILLER = { ["are"] = true, ["is"] = true, ["or"] = true, ["and"] = true, ["either"] = true }

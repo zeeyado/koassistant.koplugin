@@ -33,6 +33,7 @@ local ModelConstraints = require("koassistant.request.model_constraints")
 local ModelOverrides = require("koassistant.request.model_overrides")
 local ModelLists = require("koassistant.request.model_lists")
 local VisionProbe = require("vision_probe")
+local withProvider = require("made_up_provider")
 local TestRunner = require("test_runner"):new()
 
 print("")
@@ -267,32 +268,6 @@ end)
 
 print("  [one worker's run]")
 
--- A provider that is made up: `reply(body, picture)` gives the status and the answer
-local function withProvider(reply, fn)
-    local https, ltn12 = require("ssl.https"), require("ltn12")
-    local saved = { request = https.request, sink = ltn12.sink.table, source = ltn12.source and ltn12.source.string,
-        mime = package.loaded["mime"], socket = package.loaded["socket"], print = print }
-    local lines, sent = {}, {}
-    package.loaded["mime"] = { b64 = function(data) return "b64" .. #data end }
-    ltn12.sink.table = function(t) return function(chunk) if chunk then t[#t + 1] = chunk end return 1 end, t end
-    ltn12.source = ltn12.source or {}
-    ltn12.source.string = function(s) return s end
-    package.loaded["socket"] = setmetatable({ gettime = function() return 0 end }, { __index = saved.socket })
-    https.request = function(request)
-        local body = json.decode(request.source)
-        sent[#sent + 1] = { url = request.url, body = body, raw = request.source, headers = request.headers }
-        local code, answer = reply(body, #sent)
-        request.sink(json.encode(answer))
-        return 1, code, {}
-    end
-    print = function(...) lines[#lines + 1] = table.concat({ ... }, "\t") end  -- luacheck: ignore
-    local ok, err = pcall(fn, sent, lines)
-    print = saved.print  -- luacheck: ignore
-    https.request, ltn12.sink.table, ltn12.source.string = saved.request, saved.sink, saved.source
-    package.loaded["mime"], package.loaded["socket"] = saved.mime, saved.socket
-    if not ok then error(err, 0) end
-end
-
 TestRunner:test("the words: each model through its provider's own builder, whatever the table says", function()
     local drawn = {}
     local draw = VisionProbe.draw
@@ -338,7 +313,9 @@ TestRunner:test("where the answers are kept is known before anything is sent", f
     local dir = string.format("%s/koa_vision_out_%d_%d", os.getenv("TMPDIR") or "/tmp", os.time(), math.random(1, 1e9))
     local file, path = ModelAudit.answersFile(dir, "pages")
     TestRunner:assertEqual(file, nil, "a folder that is not there: the run stops")
-    TestRunner:assertEqual(path, dir .. "/koassistant_vision_pages.json", "and names the file")
+    local name = path:sub(1, #dir) == dir and path:sub(#dir + 1) or path
+    TestRunner:assertTrue(name:find("^/koassistant_vision_pages_%d%d%d%d%-%d%d%-%d%d_%d%d%d%d%d%d%.json$") ~= nil,
+        "and names the file, its time in it: the next run writes over nothing: " .. path)
     os.execute('mkdir -p "' .. dir .. '"')
     file, path = ModelAudit.answersFile(dir .. "/", "pages")
     TestRunner:assertTrue(file ~= nil, "a folder that is there")

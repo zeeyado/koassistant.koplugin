@@ -103,6 +103,13 @@ default, effort ladder, disable support, output ceiling, tools — and emits DRA
 `koassistant/request/model_constraints.lua` stanzas annotated against the current resolution layer.
 Never auto-applies anything; tier placement stays human.
 
+**One judge, the app's.** What this tool finds out about a model goes into our tables;
+what a reader's own model can do is found out by the app's Test Model. The two must
+not part, so the tool reads with the app's functions (what an answer shows of
+reasoning, an error body's sentence, a refused length), prints a refusal only it
+understands whole, for the app to learn, and ends each battery in OpenAI's format with
+the app's own test of the same model: where the two part, the draft says so in red.
+
 ```bash
 eval "$(luarocks --lua-version 5.5 path)"   # required first: real HTTP + dkjson
 
@@ -110,7 +117,8 @@ eval "$(luarocks --lua-version 5.5 path)"   # required first: real HTTP + dkjson
 lua tests/model_audit.lua
 lua tests/model_audit.lua anthropic gemini
 
-# Probe battery on one model (~10-14 live micro-requests, fractions of a cent)
+# Probe battery on one model (20 to 30 live micro-requests, and in OpenAI's format the
+# app's own test of it after them, 11 to 20 more: fractions of a cent)
 lua tests/model_audit.lua --probe anthropic claude-opus-5
 
 # Probe everything the diff found (capped at 10 per run)
@@ -129,6 +137,13 @@ lua tests/model_audit.lua --recheck mistral --ceilings
 lua tests/model_audit.lua --vision
 lua tests/model_audit.lua --vision openai gemini --send --budget 1
 
+# The app's own Test Model on models we know, with all we know of them hidden, and
+# what it found against our tables. Without --send: what it would cost. --keep keeps
+# the answers for tests/unit/test_blind_probe.lua, which asks them again for nothing:
+# run it so for each new kind of model or server, and after a change to what is asked
+lua tests/model_audit.lua --blind
+lua tests/model_audit.lua --blind --models groq/openai/gpt-oss-120b --send --keep
+
 lua tests/model_audit.lua --verbose   # full error bodies + ignored-id lists
 ```
 
@@ -140,7 +155,9 @@ no list carries. Every run that sends requests ends with SPEND: the tokens each
 reply reported, per provider, and an estimate at OpenRouter's list prices. Pure
 helpers are unit-tested in `tests/unit/test_model_audit.lua` and, for `--vision`
 (its engine is `tests/lib/vision_probe.lua`), `tests/unit/test_vision_probe.lua`;
-the probe engine itself is live-only.
+for `--blind` (`tests/lib/blind_probe.lua`), `tests/unit/test_blind_probe.lua`. A whole
+battery in OpenAI's format and a blind run are also run there against a made-up server
+(`tests/lib/made_up_provider.lua`); the other batteries are live-only.
 
 ### Request Inspector (`inspect.lua`)
 
@@ -274,7 +291,8 @@ The 104 files, with what each one pins:
 - `test_message_history.lua` - conversation tracking, token estimation, reasoning entries
 - `test_migrations.lua` - the one-time settings upgrade chain, fixture-based, including idempotence
 - `test_minimal_popup_registry.lua` - `Constants.resolveMinimalPopupActions` read-through (nil = defaults, empty stays empty)
-- `test_model_audit.lua` - the pure helpers of `tests/model_audit.lua`: diff classification, ceiling parsing, draft stanzas
+- `test_model_audit.lua` - `tests/model_audit.lua`: diff classification, ceiling parsing, draft stanzas; that it reads as the app reads, and a whole battery against a made-up server, which ends with the app's own test
+- `test_blind_probe.lua` - the app's Test Model against the kept answers of twenty-one real models: each report line by line, what it found against our tables, and that the app's next requests are ones the server took
 - `test_model_overrides.lua` - the capability resolution layer: user overrides, derived metadata, family-prefix fallbacks
 - `test_model_refresh.lua` - `ModelLists.resolveModelRefresh`: never clobber a deliberate model pick
 - `test_model_tiers.lua` - the 5-tier ladder, retired-tier read-through, descend-only fallback, array-membership invariant
@@ -301,7 +319,7 @@ The 104 files, with what each one pins:
 - `test_pinned_manager_parity.lua` - pinned save/load long-string round-trip against adversarial content
 - `test_prompt_building.lua` - MessageBuilder, ContextExtractor privacy gating and cache flow end to end
 - `test_prompt_chars.lua` - `RateLimits.promptChars` stays the router's own prompt-size arithmetic
-- `test_provider_probe.lua` - Test Model's steps are built by the provider's own handler: DeepSeek and Kimi tool steps switch thinking off, OpenAI and xAI tool steps take the Responses endpoint, web search stays off, the region and a configuration.lua base_url reach the probe
+- `test_provider_probe.lua` - Test Model's steps are built by the provider's own handler: DeepSeek and Kimi tool steps switch thinking off, OpenAI and xAI tool steps take the Responses endpoint, web search stays off, the region and a configuration.lua base_url reach the probe; how an answer is judged; whole tests against made-up servers
 - `test_provider_regions.lua` - the Z.AI, Qwen and Kimi region settings reach the wire; a configuration.lua `base_url` still wins; every built-in keeps its default URL
 - `test_quick_preset_forces.lua` - `Dialogs.quickPresetForces`, the quick-preset facet-off rule
 - `test_quick_reply_overrides.lua` - reply-time re-derivation of web / tools / model / reasoning from the Quick baseline
@@ -631,6 +649,7 @@ tests/
 ├── local_config.lua.sample    # Local config template
 ├── fixtures/
 │   ├── sample_context.lua     # Sample context data for tests
+│   ├── blind_answers/         # What real servers answered to the app's Test Model (model_audit.lua --blind --keep)
 │   └── mock_series/           # Offline mock-book generator (X-Ray/groups device fixture):
 │                              #   lua tests/fixtures/mock_series/gen.lua --out <dir> [--base <target>] [--home <KOReader home>]
 │                              # 8 tiny invented EPUBs + real-API sidecar data; --home also writes the three groups (see gen.lua header)
@@ -649,6 +668,8 @@ tests/
 │   ├── test_runner.lua        # Assertion/reporting harness every unit file uses
 │   ├── test_helpers.lua       # Integration-test helpers (sync HTTP instead of KOReader subprocesses)
 │   ├── vision_probe.lua       # model_audit.lua --vision: which models read a picture, its price, its judge
+│   ├── blind_probe.lua        # model_audit.lua --blind: the app's Test Model on models we know, against our tables
+│   ├── made_up_provider.lua   # A provider that is made up, in place of the network, for the two tests of model_audit.lua
 │   ├── constraint_utils.lua   # Plugin constraint utilities wrapper
 │   ├── request_inspector.lua  # Core inspection logic
 │   ├── terminal_formatter.lua # ANSI colors, formatting

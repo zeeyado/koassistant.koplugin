@@ -1,5 +1,5 @@
 --[[
-The app's own Test Model, held against eight real servers (B892).
+The app's own Test Model, held against real servers: twenty-one models (B892).
 
 `lua tests/model_audit.lua --blind --send` adds a model we know as a server of the
 reader's own, hides everything the plugin knows about it, runs Test Model on it
@@ -13,7 +13,8 @@ go to tests/fixtures/blind_answers/, and this file asks them again for nothing:
 
 A change to how an answer is read fails here with the server's own words. A change
 to what is ASKED may need an answer nobody kept: the failure names the question, and
-the run above (about a cent, its own yes) keeps it.
+the run above (some cents, its own yes) keeps it. Until then the answer can be taken
+from what we know, with its reason (UNASKED).
 
 And: a docs-based provider is asked the very questions a custom server is, so what
 holds for the one holds for the other.
@@ -57,7 +58,7 @@ package.loaded["datastorage"] = { getSettingsDir = function() return "/nonexiste
 
 print("")
 print(string.rep("=", 50))
-print("  Test Model, blind, on eight real servers (B892)")
+print("  Test Model, blind, on real servers (B892)")
 print(string.rep("=", 50))
 
 -- ── A model nobody knows ────────────────────────────────────────────────────
@@ -133,6 +134,8 @@ TestRunner:test("a question's line: the same for another number, another for ano
     TestRunner:assertEqual(ask({ temperature = 0.7 }), ask({ temperature = 1 }), "whichever")
 end)
 
+local function clean(text) return (text:gsub("SECRET", "<key>")) end
+
 TestRunner:test("what is kept of an answer: what the test reads, without ids or keys", function()
     local file = BlindProbe.keep({ provider = "lab", model = "m",
         entry = { id = "m", created = 1798402848, context_length = 8000 },
@@ -145,7 +148,7 @@ TestRunner:test("what is kept of an answer: what the test reads, without ids or 
             { payload = payload({ stream = true }), code = 200, body = 'data: {"id":"x"}\n\ndata: [DONE]\n\n' },
             { payload = payload(), code = 500, body = "asked again" },
             { payload = payload({ reasoning_effort = "low" }), code = 400, body = '{"error":"no such field"}' },
-        } }, "2026-12-27", function(text) return (text:gsub("SECRET", "<key>")) end)
+        } }, "2026-12-27", clean)
     TestRunner:assertEqual(file:find("SECRET", 1, true), nil, "no key")
     TestRunner:assertEqual(file:find("a6869852", 1, true), nil, "no id of a request")
     TestRunner:assertEqual(file:find("chatcmpl", 1, true), nil, "no id of an answer")
@@ -171,9 +174,69 @@ TestRunner:test("what is kept of an answer: what the test reads, without ids or 
     TestRunner:assertTrue(code == nil and body:find("reasoning_effort=max", 1, true) ~= nil, "what was never asked is named")
 end)
 
--- ── Eight real servers ──────────────────────────────────────────────────────
+TestRunner:test("a refusal is kept as the app reads it, whatever shape it has", function()
+    local BaseHandler = require("koassistant.api.base")
+    for name, body in pairs({
+        ["OpenAI's, with a code"] = '{"error":{"message":"no such level","type":"invalid_request_error","param":"reasoning_effort",'
+            .. '"code":"unsupported_value"}}',
+        ["Gemini's: a list of one"] = '[{"error":{"code":400,"message":"no such level","status":"INVALID_ARGUMENT"}}]',
+        ["FastAPI's: a sentence"] = '{"detail":"no such level"}',
+        ["FastAPI's: a list"] = '{"detail":[{"loc":["body","reasoning_effort"],"msg":"no such level","type":"enum"}]}',
+        ["a bare message"] = '{"message":"no such level","type":"invalid_request_invalid_args","param":"reasoning_effort"}',
+        ["Bedrock's"] = '{"Message":"no such level"}',
+        ["a page of its own"] = "<html>no such level</html>",
+        ["nothing in it"] = "{}",
+    }) do
+        local file = BlindProbe.keep({ provider = "lab", model = "m", records = { { payload = payload(), code = 400, body = body } } },
+            "2026-12-28", clean)
+        local code, again = BlindProbe.replay(json.decode(file))({ payload = payload() })
+        TestRunner:assertEqual(BaseHandler.formatNon200(code, again), BaseHandler.formatNon200(400, body), name)
+    end
+end)
 
-print("  [eight real servers]")
+TestRunner:test("a busy server's answer gives way to the next one to the same question", function()
+    local OK = '{"choices":[{"message":{"role":"assistant","content":"ok"}}]}'
+    local function kept_code(...)
+        local records = {}
+        for i, code in ipairs({ ... }) do records[i] = { payload = payload(), code = code, body = code == 200 and OK or "{}" } end
+        local answers = json.decode(BlindProbe.keep({ provider = "lab", model = "m", records = records }, "2026-12-28", clean)).answers
+        TestRunner:assertEqual(#answers, 1, "one line for one question")
+        return answers[1].code
+    end
+    TestRunner:assertEqual(kept_code(429, 200), 200)
+    TestRunner:assertEqual(kept_code(0, 503, 400), 400, "a refusal says something of the model")
+    TestRunner:assertEqual(kept_code(429, 429), 429, "busy both times: that is what it was")
+    TestRunner:assertEqual(kept_code(200, 429), 200)
+    TestRunner:assertEqual(kept_code(400, 200), 400, "else the first")
+end)
+
+TestRunner:test("a copy that lost something says so when it is kept", function()
+    ModelOverrides._setDerivedForTests({ version = 1 })
+    local path = tests_dir .. "/fixtures/blind_answers/deepseek_deepseek-flash.json"
+    local handle = assert(io.open(path, "rb"))
+    local text = handle:read("*a")
+    handle:close()
+    local results = {}
+    for i, part in ipairs({ { true, "Answers", '"145"' }, { true, "Streaming" }, { true, "Reasoning", "can be turned off (low, high, max)" },
+            { true, "Text Search" }, { true, "Longest answer", "393,216 tokens" }, { true, "Images" } }) do
+        results[i] = { ok = part[1], label = part[2], detail = part[3] }
+    end
+    TestRunner:assertEqual(table.concat(BlindProbe.differs(text, results, clean), "\n"), "", "the copy says what the run said")
+    -- (its thinking not copied: the model then looks as if it had none)
+    local lossy = json.decode(text)
+    for _idx, answer in ipairs(lossy.answers) do
+        if answer.code == 200 and type(answer.body) == "table" then
+            answer.body.choices[1].message.reasoning_content, answer.body.usage = nil, nil
+        end
+    end
+    local differs = table.concat(BlindProbe.differs(json.encode(lossy), results, clean), "\n")
+    TestRunner:assertTrue(differs:find("v Reasoning: can be turned off (low, high, max)  ->  ", 1, true) ~= nil, differs)
+    ModelOverrides._setDerivedForTests(false)
+end)
+
+-- ── Real servers ────────────────────────────────────────────────────────────
+
+print("  [real servers]")
 
 -- The report of each model as a reader sees it: v = it does, x = it does not, - = it could not be told
 local REPORTS = {
@@ -202,11 +265,74 @@ local REPORTS = {
     ["mistral/ministral-8b-latest"] = {
         'v Answers: "52"', "v Streaming", "x Reasoning: it has none", "v Text Search",
         "- Longest answer: the server names no limit", "v Images" },
+    ["mistral/mistral-large-latest"] = {
+        "v Answers: it reasons first, and this short test left no room for the answer", "v Streaming",
+        "v Reasoning: always on (low, medium, high)", "v Text Search", "v Longest answer: 262,144 tokens", "v Images" },
+    ["openai/gpt-6-luna"] = {
+        'v Answers: "145" (no temperature is sent to it)', "v Streaming",
+        "v Reasoning: can be turned off (low, medium, high, xhigh)",
+        "v Text Search: it looks things up without reasoning", "v Longest answer: 128,000 tokens", "v Images" },
+    ["deepseek/deepseek-v4-pro"] = {
+        "v Answers: it reasons first, and this short test left no room for the answer", "v Streaming",
+        "v Reasoning: can be turned off (low, high, max)", "v Text Search", "v Longest answer: 393,216 tokens",
+        "x Images: it takes one, but does not see what is on it" },
+    ["groq/qwen/qwen3.8-27b"] = {
+        'v Answers: "145"', "v Streaming", "v Reasoning: only when asked (low, medium, high)",
+        -- (a free key's 1,000 tokens of answer a minute, B290)
+        "- Text Search: could not be tested: HTTP 429 - Rate limit reached for model `qwen/qwen3.8-27b` in organization "
+            .. "`<id>` service tier `on_demand` on output tokens per minute (OTPM): Limit 1000, Used 981, Requested 659. "
+            .. "Please try again in 38.4s. Need",
+        "v Longest answer: 16,384 tokens", "v Images" },
+    ["kimi/kimi-k3"] = {
+        'v Answers: "145" (no temperature is sent to it)', "v Streaming", "v Reasoning: can be turned off (low, high, max)",
+        "v Text Search", "- Longest answer: the server names no limit", "v Images" },
+    ["anthropic/claude-haiku-5-5"] = {
+        'v Answers: "145" (no temperature is sent to it)', "v Streaming", "v Reasoning: can be turned off", "v Text Search",
+        "v Longest answer: 128,000 tokens", "v Images" },
+    ["gemini/gemini-3.5-flash-lite"] = {
+        'v Answers: "145"', "v Streaming", "- Reasoning: none seen", "v Text Search",
+        "- Longest answer: the server names no limit", "v Images" },
+    ["cohere/command-a-reasoning-08-2025"] = {
+        'v Answers: "To determine the current page you\'re on…"', "v Streaming", "v Reasoning: can be turned off (high)",
+        "v Text Search", "v Longest answer: 288,768 tokens for the text and the answer together", "x Images: it takes none" },
+    ["fireworks/accounts/fireworks/models/deepseek-v4p1-flash"] = {
+        'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, medium, high, xhigh, max)", "v Text Search",
+        "v Longest answer: 1,048,576 tokens", "v Images" },
+    ["a2agent/MiniMax-M3"] = {
+        'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, medium, high, xhigh, max)", "v Text Search",
+        "v Longest answer: 524,288 tokens", "v Images" },
+    ["nanogpt/z-ai/glm-5.3-flash"] = {
+        'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, high, max)", "v Text Search",
+        "- Longest answer: the server names no limit", "v Images" },
+    ["opencode/deepseek-v4.1-flash"] = {
+        'v Answers: "145"', "v Streaming", "v Reasoning: can be turned off (low, high, max)", "v Text Search",
+        "v Longest answer: 384,000 tokens", "v Images" },
+    ["openrouter/z-ai/glm-5.4"] = {
+        'v Answers: "145"', "v Streaming", "v Reasoning: always on (low, high, max)", "v Text Search",
+        "v Longest answer: 943,718 tokens", "v Images" },
 }
 -- Where our own tables say more than the test finds, and nothing is lost by it
 local NO_LOSS = {
     -- "(the minimal alias is accepted)", its server says after the list: another word for low
     ["together/deepseek-ai/DeepSeek-V4.1-Flash-1017"] = { levels = true },
+    -- the gateway's own list against rows of ours that are the older ones (B1133)
+    ["opencode/deepseek-v4.1-flash"] = { levels = true, longest = true },
+    ["openrouter/z-ai/glm-5.4"] = { levels = true },
+}
+-- Questions the test asks since the answers were kept, and what is taken for each answer.
+-- A run with --keep has them all: its model leaves this list.
+local TAKEN = { 200, '{"choices":[{"message":{"content":"ok"}}]}' }
+local UNASKED = {
+    -- its refusal names both among the levels it takes
+    ["a2agent/MiniMax-M3"] = { ["ok · temperature · reasoning_effort=xhigh"] = TAKEN,
+        ["ok · temperature · reasoning_effort=max"] = TAKEN },
+    -- taken when we probed the model ourselves (the row of its family, 2026-08-15)
+    ["fireworks/accounts/fireworks/models/deepseek-v4p1-flash"] = { ["ok · temperature · reasoning_effort=xhigh"] = TAKEN,
+        ["ok · temperature · reasoning_effort=max"] = TAKEN },
+    -- its refusals were kept without their words, so the levels they named are asked for one by
+    -- one: our own row has low and medium, and it refused xhigh
+    ["gemini/gemini-3.5-flash-lite"] = { ["ok · temperature · reasoning_effort=low"] = TAKEN,
+        ["ok · temperature · reasoning_effort=medium"] = TAKEN, ["ok · temperature · reasoning_effort=max"] = { 400, "{}" } },
 }
 
 for _idx, model in ipairs(BlindProbe.MODELS) do
@@ -220,26 +346,28 @@ for _idx, model in ipairs(BlindProbe.MODELS) do
         ModelOverrides._setDerivedForTests({ version = 1 })
         local ours = BlindProbe.knows(model.provider, model.model)
         local subject = assert(BlindProbe.open(model.provider, model.model, "a-key"))
-        local facts = ModelFacts.read(subject.id, kept.entry)
-        if facts then ModelOverrides.recordStated(subject.id, { [subject.model] = facts }) end
-        local server = BlindProbe.replay(kept)
-        local run = ProviderProbe.start{ handler = subject.handler, base = subject.base }
-        local request, asked = run.next(), 0
-        while request do
+        local replay, asked, taken, room = BlindProbe.replay(kept), 0, {}, 0
+        local function server(request)
+            local code, body = replay(request)
+            local instead = not code and (UNASKED[name] or {})[body]
+            if instead then
+                taken[body] = true
+                return instead[1], instead[2]
+            end
+            return code, body
+        end
+        local run = BlindProbe.test(subject, ModelFacts.read(subject.id, kept.entry), function(request)
             asked = asked + 1
             TestRunner:assertTrue(asked < 40, "a run ends")
+            local sent = json.decode(request.payload)
+            local most = sent.max_tokens or sent.max_completion_tokens
+            room = room + (most > 1000000 and 0 or most)  -- (the question for the longest answer is answered "ok")
             local code, body = server(request)
             TestRunner:assertTrue(code ~= nil, "nobody asked its server this, see the head of this file: " .. tostring(body))
-            request = run.next({ code = code, body = body })
-        end
-        local lines = {}
-        for i, line in ipairs(run.results) do
-            lines[i] = (line.ok and "v " or line.ok == false and "x " or "- ") .. line.label
-                .. (line.detail and ": " .. line.detail or "")
-        end
-        TestRunner:assertEqual(table.concat(lines, "\n"), table.concat(REPORTS[name], "\n"), "its report")
+            return { code = code, body = body }
+        end)
+        TestRunner:assertEqual(table.concat(BlindProbe.report(run.results), "\n"), table.concat(REPORTS[name], "\n"), "its report")
 
-        ModelOverrides.recordTested(subject.id, subject.model, run.found)
         for _i, row in ipairs(BlindProbe.compare(ours, BlindProbe.knows(subject.id, subject.model))) do
             local fine = row.verdict ~= "less" and row.verdict ~= "other" or (NO_LOSS[name] or {})[row.field]
             TestRunner:assertTrue(fine, string.format("%s: ours %s, found %s", row.label, row.ours, row.found))
@@ -250,6 +378,17 @@ for _idx, model in ipairs(BlindProbe.MODELS) do
         for _i, next_request in ipairs(wanted) do
             local code, body = server(next_request)
             TestRunner:assertEqual(code, 200, "the next request, " .. next_request.name .. ": " .. tostring(body))
+        end
+        -- The price a run names before it starts leaves nothing out: the test's requests, then
+        -- each level the menu offers and the app's own lookups
+        local jobs, most = BlindProbe.jobs(model.provider, model.model, ours.by_itself), 0
+        for _i, job in ipairs(jobs) do most = most + job.tout_most end
+        local levels = BlindProbe.knows(subject.id, subject.model).levels or {}
+        TestRunner:assertTrue(asked + #levels + 1 <= #jobs, asked + #levels + 1 .. " requests, " .. #jobs .. " in the price")
+        TestRunner:assertTrue(room <= most, room .. " tokens of answer allowed, " .. most .. " in the price")
+
+        for question in pairs(UNASKED[name] or {}) do
+            TestRunner:assertTrue(taken[question], "its answer is kept by now, or nobody asks it any more: " .. question)
         end
         ModelOverrides._setDerivedForTests(false)
     end)

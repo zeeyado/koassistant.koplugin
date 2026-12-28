@@ -242,10 +242,10 @@ TestRunner:test("other wordings of the same refusals", function()
     TestRunner:assertEqual(r and r.setting, "temperature", "a temperature other than the model's own")
 end)
 
--- Word for word from the servers of six providers that were asked as if nobody knew them
--- (2026-12-27; tests/lib/blind_probe.lua): a level no server has, then a real one the model
--- does not take.
-TestRunner:test("six servers' lists of levels are read to their end", function()
+-- Word for word from the servers of eight providers that were asked as if nobody knew them
+-- (2026-12-27 and -28; tests/lib/blind_probe.lua): a level no server has, then a real one the
+-- model does not take.
+TestRunner:test("eight servers' lists of levels are read to their end", function()
     local OTHER = on("no-such-level")
     for _idx, case in ipairs({
         { "OpenAI", OTHER, "Unsupported value: 'reasoning_effort' does not support 'no-...vel' with this model. "
@@ -265,6 +265,10 @@ TestRunner:test("six servers' lists of levels are read to their end", function()
             .. "xhigh, max or an integer budget from 1 to 100 (the minimal alias is accepted)", "low,medium,high,xhigh,max" },
         { "Qwen", OTHER, "'reasoning_effort' must be one of: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'",
             "minimal,low,medium,high,xhigh,max" },
+        { "MiniMax, and a number of its own behind them", OTHER, "invalid params, invalid reasoning_effort: "
+            .. "\"no-such-level\" (allowed: low, medium, high, xhigh, max) (2013)", "low,medium,high,xhigh,max" },
+        { "NanoGPT", OTHER, "Invalid value for reasoning_effort on model \"z-ai/glm-5.3-flash\": \"no-such-level\". "
+            .. "Supported values are: low, high, max.", "low,high,max" },
     }) do
         local r = read("HTTP 400: " .. case[3], case[2])
         TestRunner:assertEqual(r and r.setting, "effort", case[1])
@@ -281,6 +285,10 @@ TestRunner:test("a setting named right before the words that refuse it", functio
     -- a path's last word counts: one value of it is refused, not the setting
     local r = read("HTTP 400: `thinking.type.enabled` is not supported for this model.", on("high"))
     TestRunner:assertTrue(not r or r.setting ~= "reasoning_param", "a value")
+    -- what is not allowed is no list of what is
+    r = read("HTTP 400: 'high' is no reasoning_effort of this model (not allowed: high, max), invalid", on("high"))
+    TestRunner:assertEqual(r and r.setting, "effort", "a level")
+    TestRunner:assertEqual(r.supported, nil, "and none named in its place")
     -- OpenAI's words about tools name the setting and refuse no value of it
     TestRunner:assertEqual(read("HTTP 400: On this model, function tools conflict with the default 'reasoning_effort' in Chat "
         .. "Completions. To disable reasoning in Chat, set 'reasoning_effort' to 'none'. For reasoning across tool turns, "

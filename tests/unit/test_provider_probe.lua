@@ -420,7 +420,7 @@ TestRunner:test("a model that is quiet unless it is asked to reason", function()
     }
     r = run(is)
     TestRunner:assertEqual(r.found.wire, "effort")
-    TestRunner:assertEqual(r.found.open_efforts, true, "it takes levels and does not say which")
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high,xhigh,max", "each was asked for")
     TestRunner:assertEqual(nextRequest(r, { force = "on", effort = "medium" }).reasoning_effort, "medium")
     TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, nil, "off is said by saying nothing")
 end)
@@ -518,6 +518,57 @@ TestRunner:test("a refusal that lists the levels of the server's format: the end
     TestRunner:assertEqual(table.concat(r.found.efforts, ","), "minimal,low,medium,high,xhigh")
 end)
 
+TestRunner:test("a server that refuses a level and names none: each level is asked for", function()
+    local NO_LEVEL = "unrecognized reasoning effort 'no-such-level'"
+    local function asked(bodies)
+        local levels = {}
+        for _idx, body in ipairs(bodies) do
+            local level = body.reasoning_effort
+            if level and body.max_tokens == 6000 and body.messages[1].content == ProviderProbe.SHORT then
+                levels[#levels + 1] = level
+            end
+        end
+        return table.concat(levels, ",")
+    end
+    -- high alone (a Cohere), in words that name nothing: nothing above it is asked for
+    local is = { thinks = function(body) return not off(body) end, refuses = function(body)
+        local level = body.reasoning_effort
+        if level == "no-such-level" then return NO_LEVEL end
+        if level and level ~= "high" and level ~= "none" then return "reasoning_effort '" .. level .. "' is not supported" end
+    end }
+    local r, bodies = run(is)
+    TestRunner:assertEqual(asked(bodies), "high,low,medium")
+    TestRunner:assertEqual(lineOf(r, "Reasoning").detail, "can be turned off (high)")
+    TestRunner:assertEqual(nextRequest(r, { force = "on", effort = "low" }).reasoning_effort, "high", "the one it has")
+    -- the lowest is refused with a list: that list is the model's, and nothing more is asked
+    is.refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then return NO_LEVEL end
+        return checksLevels(body, { none = true, medium = true, high = true, max = true }, "'none', 'medium', 'high' and 'max'")
+    end
+    r, bodies = run(is)
+    TestRunner:assertEqual(asked(bodies), "high,low")
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "medium,high,max")
+    -- the highest is not there, and one could not be told: that one stays
+    is.refuses = function(body)
+        local level = body.reasoning_effort
+        if level == "no-such-level" then return NO_LEVEL end
+        if level == "max" then return "reasoning_effort 'max' is not supported" end
+        if level == "medium" then return "Internal server error", 500 end
+    end
+    r, bodies = run(is)
+    TestRunner:assertEqual(asked(bodies), "high,low,medium,xhigh,max")
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,medium,high,xhigh")
+    -- high is refused too, and nothing is named: no level is found, and no other one asked for
+    is.refuses = function(body)
+        local level = body.reasoning_effort
+        if level and level ~= "none" then return "unrecognized reasoning effort '" .. level .. "'" end
+    end
+    r, bodies = run(is)
+    TestRunner:assertEqual(asked(bodies), "high")
+    TestRunner:assertEqual(r.found.efforts, nil)
+    TestRunner:assertEqual(nextRequest(r, { force = "on", effort = "high" }).reasoning_effort, nil, "and none is sent")
+end)
+
 TestRunner:test("the levels a provider's list states are the model's, whatever more its server takes", function()
     -- DeepSeek: its list says low, high and max and nothing of "off"; its server knows eight names
     ModelOverrides._setDerivedForTests({ custom_lab = { ["ds-flash"] = { fetched = 0, params = {},
@@ -531,6 +582,19 @@ TestRunner:test("the levels a provider's list states are the model's, whatever m
     TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,high,max")
     TestRunner:assertEqual(r.found.can_disable, true, "and off is tried although the list does not name it")
     TestRunner:assertEqual(nextRequest(r, { force = "off" }).reasoning_effort, "none")
+    -- ...and where its server names none, its list is not asked after level by level
+    ModelOverrides._setDerivedForTests({ custom_lab = { ["ds-flash"] = { fetched = 0, params = {},
+        stated = { reasoning = true, efforts = { "low", "max" } } } } })
+    local bodies
+    r, bodies = run({ thinks = function(body) return not off(body) end, refuses = function(body)
+        if body.reasoning_effort == "no-such-level" then return "unrecognized reasoning effort 'no-such-level'" end
+    end }, { model = "ds-flash" })
+    for _idx, body in ipairs(bodies) do
+        local level = body.reasoning_effort
+        TestRunner:assertTrue(level ~= "low" and level ~= "medium" and level ~= "xhigh" and level ~= "max", tostring(level))
+    end
+    TestRunner:assertEqual(table.concat(r.found.efforts, ","), "low,max", "what its list says stays")
+    TestRunner:assertEqual(nextRequest(r, { force = "on", effort = "max" }).reasoning_effort, "max")
     ModelOverrides._setDerivedForTests(false)
 end)
 
