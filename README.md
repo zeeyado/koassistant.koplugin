@@ -357,14 +357,14 @@ Each line opens to a short description with pictures.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-without-ai_phone.webp">
-    <img src="screenshots/readme/sheet-without-ai.webp" alt="KOReader's dictionary in the small popup, a sentence translated by Google Translate, and a panel with functions of KOReader's">
+    <img src="screenshots/readme/sheet-without-ai.webp" alt="KOReader's dictionary in the small popup, a sentence translated by Google Translate, and a panel with KOReader's own functions, the Book Hub and the notebook">
   </picture>
 </p>
 </details>
 
 ## Quick setup
 
-Requirements: KOReader, an internet connection, and one of these: a key from an AI provider ([some are free](#supported-providers)), a ChatGPT plan, or a model on a computer at home (Ollama, for example).
+Requirements: KOReader and, for what uses AI, an internet connection and one of these: a key from an AI provider ([some are free](#supported-providers)), a ChatGPT plan, or a model on a computer at home (Ollama, for example).
 
 ### 1. Install the plugin
 
