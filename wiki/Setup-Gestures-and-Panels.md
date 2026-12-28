@@ -184,7 +184,7 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | **Quick Answer** | For this book or for all: On or Off; **What It Turns Off…** |
 | **Spoiler Protection** | For this book or for all: On or Off |
 | **Minimal Popup** | When it is used (Off, When it fits, Always), its shape, its font size, the actions that use it, KOReader's dictionary in it |
-| **Text Selection** | Dictionary Bypass and Highlight Bypass, each with its action; Read Pages as Images, short selections as a word |
+| **Text Selection** | Dictionary Bypass and Highlight Bypass, each with its action; KOReader's own Long-press on text; Read Pages as Images, short selections as a word |
 | **H.Bypass, D.Bypass** | On or Off, and the action it runs |
 | **Language** | The languages of the answers, the translations and the dictionary, **Answer in the Book's Language**, this book's own languages |
 | **Translate** | Who translates (AI model or Google Translate), the language, this book's own languages, Take Over KOReader's Translate, the text around the selection, saving translations as notes |
@@ -334,10 +334,11 @@ Bypass modes let you skip the menus and run an AI action at once.
 
 ### Text Selection
 
-The **Text Selection…** tile of [Quick Settings](#quick-settings) opens one window with all that decides what happens when you select text. The sentence at its top says what KOReader does by itself: as it comes, its dictionary for a single word and its highlight menu for more. A bypass runs an action at once instead.
+The **Text Selection…** tile of [Quick Settings](#quick-settings) opens one window with all that decides what happens when you select text. The sentence at its top says what KOReader does by itself: as it comes, its dictionary for a single word and its highlight menu for more. A bypass that is on runs its action instead.
 
 - **Dictionary Bypass:** on or off, for a single word. Beside it stands the action it runs ([Dictionary Bypass](#dictionary-bypass)).
 - **Highlight Bypass:** the same for a longer selection ([Highlight Bypass](#highlight-bypass)).
+- **Long-press on text:** KOReader's own setting, with KOReader's own choices: what it does with the text you select while no bypass is on. **Ask with popup dialog**, the default, opens its highlight menu; with **Translate** or **Highlight**, KOReader does that at once. A pick here is the pick in KOReader's menu too (its gear menu → Taps and gestures → Long-press on text).
 - **Read Pages as Images:** whether a long press picks from the image of a page, for one that has no text, and Translate Page sends it ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page)).
 - **Short Selections as a Word:** up to how many selected words are still looked up like one.
 
@@ -359,7 +360,7 @@ Skip the highlight menu when you select text. Useful when you always want the sa
 
 Turn it on with **H.Bypass** on [Quick Settings](#quick-settings), or in **Settings → Text Selection → Highlight Bypass**.
 
-It takes over whatever KOReader does with selected text: its highlight menu under the default long-press action (**Ask with popup dialog**), or the action you chose there, such as Highlight, Translate or Wikipedia (KOReader's gear menu → Taps and gestures → Long-press on text). KOReader's setting is not changed. Turn the bypass off and KOReader does its own thing again, so if you like KOReader to highlight on a long-press and only sometimes want translations, the **H.Bypass** tile or a gesture for the bypass is all you need ([Gesture Toggles](#gesture-toggles)). Only under **Do nothing**, where no long-press starts a selection, the bypass cannot run: turning it on then shows a notice with one button that sets KOReader's action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
+It takes over whatever KOReader does with selected text: its highlight menu under the default long-press action (**Ask with popup dialog**), or the action you chose there, such as Highlight, Translate or Wikipedia (**Settings → Text Selection → Long-press on text**, or KOReader's gear menu → Taps and gestures → Long-press on text). The bypass does not change that setting. Turn the bypass off and KOReader does its own thing again, so if you like KOReader to highlight on a long-press and only sometimes want translations, the **H.Bypass** tile or a gesture for the bypass is all you need ([Gesture Toggles](#gesture-toggles)). Only under **Do nothing**, where no long-press starts a selection, the bypass cannot run: turning it on then shows a notice with one button that sets KOReader's action to Ask with popup dialog (**Change It**) and one that leaves it (**Leave It**).
 
 The bypass steps aside in four cases:
 
@@ -381,7 +382,7 @@ Both bypass modes let you choose which action runs:
 | Dictionary | Quick Define | **Settings → Dictionary → Dictionary Bypass** |
 | Highlight | Translate | **Settings → Text Selection → Highlight Bypass** |
 
-The row shows the current pick (for example "Dictionary Bypass: Quick Define"), and the box before the name whether the bypass is on: tap the box to turn it on or off, the name to pick another action. You can select any highlight-context action, built-in or custom, as a bypass action. The [Text Selection](#text-selection) window picks it too, and so does holding an **H.Bypass** or **D.Bypass** tile. **Recommended:** set the dictionary bypass to Quick Define or a custom lightweight action for faster responses.
+The row shows the current pick (for example "Dictionary Bypass: Quick Define"), and the box before the name whether the bypass is on: tap the box to turn it on or off, the name to pick another action. You can select any highlight-context action, built-in or custom, as a bypass action. **Chat/Action**, at the top of the list, runs none by itself: it opens the [input dialog](Contexts-and-Chat#managing-the-input-dialog) on what you selected, to type a question or pick an action there. The [Text Selection](#text-selection) window picks it too, and so does holding an **H.Bypass** or **D.Bypass** tile. **Recommended:** set the dictionary bypass to Quick Define or a custom lightweight action for faster responses.
 
 ### Gesture Toggles
 

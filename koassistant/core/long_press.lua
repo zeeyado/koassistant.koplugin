@@ -20,9 +20,12 @@ is read differently or written for it.
 
 The one thing no switch takes over is "Do nothing": KOReader starts no
 selection then, so there is nothing to take. `blocked` says so, `notice` words
-it for the reader, and `apply` is the one tap they are offered.
+it for the reader, and `apply` is the one tap they are offered. What KOReader does
+while no switch is on can be picked from our settings too (B1147): `choices` is
+KOReader's own list, and a pick goes through `apply`.
 
-Pure but for `read` and `apply`, which take KOReader's settings object.
+Pure but for `read` and `apply`, which take KOReader's settings object, and
+`choices`, which reads KOReader's list.
 ]]
 
 local _ = require("koassistant.core.gettext")
@@ -51,10 +54,39 @@ local function koLabel(msgid)
     return type(text) == "string" and text or msgid
 end
 
---- One of KOReader's long-press actions by the name its menu shows
-function LongPress.actionLabel(action)
-    return koLabel(LongPress.ACTION_NAMES[action] or tostring(action))
+-- Their order in KOReader's menu
+local ORDER = { "ask", "nothing", "highlight", "select", "note", "translate", "wikipedia", "dictionary", "search" }
+
+--- What its menu lets one pick, in its order and its words: the table of the KOReader
+--- that runs, which may know of more than this file does; without it (a test), ours.
+-- @return table { { id, label }, ... }
+function LongPress.choices()
+    local ok, module = pcall(require, "apps/reader/modules/readerhighlight")
+    local own = ok and type(module) == "table" and module.long_press_action
+    local list = {}
+    for _idx, entry in ipairs(type(own) == "table" and own or {}) do
+        if type(entry) == "table" and type(entry[1]) == "string" and type(entry[2]) == "string" then
+            list[#list + 1] = { id = entry[2], label = entry[1] }
+        end
+    end
+    if #list == 0 then
+        for i, id in ipairs(ORDER) do list[i] = { id = id, label = koLabel(LongPress.ACTION_NAMES[id]) } end
+    end
+    return list
 end
+
+--- One of them by the name its menu shows
+function LongPress.actionLabel(action)
+    local name = LongPress.ACTION_NAMES[action]
+    if name then return koLabel(name) end
+    for _idx, choice in ipairs(LongPress.choices()) do
+        if choice.id == action then return choice.label end
+    end
+    return tostring(action)
+end
+
+--- The name of the setting itself, as its menu shows it
+function LongPress.settingLabel() return koLabel("Long-press on text") end
 
 --- What a long press on a word can bring up, in the words the Setup Wizard asks with
 LongPress.WORD_PLACES = {
@@ -182,16 +214,16 @@ local HEADS = {
 --- KOReader's that keeps it from running, and the question whose yes is
 --- `apply`. KOReader's own labels are named as its menu shows them.
 function LongPress.notice(kind, block)
-    local path = koLabel("Taps and gestures") .. " → " .. koLabel("Long-press on text")
+    local path = koLabel("Taps and gestures") .. " → " .. LongPress.settingLabel()
     local name, ask = LongPress.actionLabel(block.action), LongPress.actionLabel("ask")
     return (HEADS[kind] or HEADS.highlight)() .. "\n\n"
         .. T(_("KOReader's own setting %1 is on \"%2\", so a long-press on text does nothing."), path, name) .. "\n\n"
         .. T(_("Set it to \"%1\"?"), ask)
 end
 
---- The one tap: KOReader's Long-press action changed as `fix` says, the way
---- its own menu changes it (ReaderHighlight:onSetHighlightAction).
--- @param fix table a block's `fix`
+--- KOReader's Long-press action changed as `fix` says, the way its own menu
+--- changes it (ReaderHighlight:onSetHighlightAction).
+-- @param fix table a block's `fix`, or { action = one of `choices` }
 -- @param settings KOReader's settings object
 -- @param view the open reader's view, when a book is open: it keeps "Do
 --   nothing" as a flag of its own

@@ -77,17 +77,24 @@ local function cutStatic(name)
     local e = assert(main_src:find("\nend\n", s, true))
     return main_src:sub(s + 1, e + 4)
 end
+local chats = {}        -- Chat/Action's input windows
 local chunk = table.concat({
-    "local UIManager, InfoMessage, _, logger, Dialogs, NetworkMgr, configuration = ...",
+    "local UIManager, InfoMessage, _, logger, Dialogs, NetworkMgr, configuration, showChatGPTDialog = ...",
     "local AskGPT = {}",
+    "function AskGPT:ensureInitialized() end",
     cutStatic("nativeMethod"),
     cut("_lookupOwner"),
     cut("_attachLookupWindow"),
+    cut("_chatAboutPageText"),
+    cut("_chatAboutWord"),
+    cut("executeDictAction"),
     cut("syncDictionaryBypass"),
     "return AskGPT",
 }, "\n")
 local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, _, logger, Dialogs, NetworkMgr,
-    { features = {} })
+    { features = {} }, function(_ui, text, config)
+        chats[#chats + 1] = { text = text, place = config.features.selection_data, around = config.features._selection_context_window }
+    end)
 
 -- A reader as the wrappers see it. KOReader's own two functions record their
 -- calls; lookupDict hands the selection to the dictionary as KOReader's does.
@@ -150,6 +157,58 @@ TestRunner:test("with the bypass on a held word runs the bypass action (the cont
     TestRunner:assertEqual(#ran, 1, "the action ran")
     TestRunner:assertEqual(ran[1].word, "lantern", "with the held word")
     TestRunner:assertEqual(#looked, 0, "and KOReader's dictionary did not open")
+end)
+
+-- Chat/Action as the bypass's action (B299)
+TestRunner:test("Chat/Action on a held word: the input window on it, with its place and the text around it read while it is selected", function()
+    reset()
+    local plugin, ui, looked = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "selection_chat" })
+    local chat = { id = "selection_chat", local_handler = "selection_chat" }
+    plugin.action_service = { getAction = function() return chat end }
+    ui.dictionary.cleanSelection = function(_self, word) return (word:gsub("%.$", "")) end
+    ui.highlight.clear = function(self) self.selected_text = nil end
+    local saved = Dialogs.fetchSelectionContextWindow
+    Dialogs.fetchSelectionContextWindow = function(of, text) return { text = text, alive = of.highlight.selected_text ~= nil } end
+    plugin:syncDictionaryBypass()
+    ui.highlight.selected_text = { text = "lantern.", pos0 = "p0", pos1 = "p1" }
+    TestRunner:assertEqual(ui.dictionary:onLookupWord("lantern.", false, nil, ui.highlight), true, "handled")
+    TestRunner:assertEqual(#chats, 1)
+    TestRunner:assertEqual(chats[1].text, "lantern", "the word as KOReader's dictionary cleans it")
+    TestRunner:assertEqual(chats[1].place.text .. " " .. chats[1].place.pos0, "lantern. p0", "its place in the book, for Save to Note")
+    TestRunner:assertEqual(chats[1].around.text .. " " .. tostring(chats[1].around.alive), "lantern true", "and its sentence")
+    TestRunner:assertEqual(ui.highlight.selected_text, nil, "the selection comes off")
+    TestRunner:assertEqual(#ran + #looked, 0, "no request, and no dictionary")
+    -- the AI button under KOReader's dictionary in the Minimal Popup, on the same word
+    ui.highlight.selected_text = { text = "lantern", pos0 = "p2" }
+    plugin:executeDictAction(chat, "lantern", { word = "lantern" })
+    TestRunner:assertEqual(#chats .. " " .. chats[2].text .. " " .. chats[2].place.pos0, "2 lantern p2")
+    Dialogs.fetchSelectionContextWindow = saved
+    chats[1], chats[2] = nil, nil
+end)
+
+TestRunner:test("Chat/Action on a word of a window: that window's chat; Dictionary picked in its menu is still the dictionary", function()
+    reset()
+    local WC = "koassistant.ui.window_chat"
+    local real_chat, started = package.loaded[WC], {}
+    package.loaded[WC] = { start = function(text, o) started[#started + 1] = { text = text, o = o } end }
+    local plugin, ui, looked = reader({ dictionary_bypass_enabled = true, dictionary_bypass_action = "selection_chat" })
+    local chat = { id = "selection_chat", local_handler = "selection_chat" }
+    plugin.action_service = { getAction = function() return chat end }
+    plugin:syncDictionaryBypass()
+    local window, unmarked = { kind = "chat", text = "A lantern stood there.", for_word = "lantern" }, 0
+    fromWindow(ui, "lantern", { book = "/books/b.epub", window = window, place = { clear = function() unmarked = unmarked + 1 end } })
+    fromWindow(ui, "lantern", { book = "__GENERAL_CHATS__", window = window })
+    package.loaded[WC] = real_chat
+    TestRunner:assertEqual(#started, 2)
+    TestRunner:assertEqual(started[1].text .. " " .. started[1].o.document_path .. " " .. started[1].o.window.text,
+        "lantern /books/b.epub A lantern stood there.")
+    TestRunner:assertTrue(started[1].o.plugin == plugin)
+    TestRunner:assertEqual(unmarked, 1, "its mark in the window comes off")
+    TestRunner:assertEqual(started[2].o.document_path, "__GENERAL_CHATS__", "a general chat's window: no book's")
+    TestRunner:assertEqual(#chats + #ran + #looked, 0, "never the open book's page")
+    ui.dictionary._koassistant_skip_xray = true
+    fromWindow(ui, "lantern", { book = "/books/b.epub" })
+    TestRunner:assertEqual(#looked .. " " .. #started, "1 2")
 end)
 
 -- A lookup sent as an event stops at the function that handled it: KOReader's

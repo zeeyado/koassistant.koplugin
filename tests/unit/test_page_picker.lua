@@ -2268,6 +2268,7 @@ local menus, runs, refused = {}, {}, false
 standIn("koassistant.ui.picture_menu", {
     show = function(_plugin, pick, picker) menus[#menus + 1] = { pick = pick, picker = picker } end,
     run = function(_plugin, action, pick) runs[#runs + 1] = { id = action.id, pick = pick } end,
+    chat = function(_plugin, pick) runs[#runs + 1] = { id = "the input window", pick = pick } end,
     pick = function(_plugin, page, what) menus.opened = { page = page, what = what } end,
     refused = function() return refused end,
 })
@@ -2325,7 +2326,10 @@ local function onBook(more)
     ui.highlight = setmetatable({ ui = ui, view = ui.view, did = {}, finds = true }, Highlight)
     local plugin = { ui = ui,
         settings = { readSetting = function() return reader end },
-        action_service = { getAction = function(_self, _context, id) return { id = id, blind = id == "blind" } end },
+        action_service = { getAction = function(_self, _context, id)
+            if id == "selection_chat" then return { id = id, blind = true, bypass_too = true, local_handler = id } end
+            return { id = id, blind = id == "blind" }
+        end },
         nativeMethod = function(obj, name, kept)
             if type(kept) == "function" then return kept end
             return getmetatable(obj)[name]
@@ -2561,6 +2565,12 @@ TestRunner:test("a bypass takes what it takes of text; a very long press and an 
     TestRunner:assertEqual(hold(), "1 menu", "a held word is KOReader's to look up")
     reader = { dictionary_bypass_enabled = true, dictionary_bypass_action = "blind" }
     TestRunner:assertEqual(hold(), "1 menu")
+    -- Chat/Action: the input window on what was picked (B299)
+    reader = { dictionary_bypass_enabled = true, dictionary_bypass_action = "selection_chat",
+        highlight_bypass_enabled = true, highlight_bypass_action = "selection_chat" }
+    TestRunner:assertEqual(hold(), "the input window on 1")
+    TestRunner:assertEqual(runs[1].pick.bb, nil)
+    TestRunner:assertEqual(hold(rows[2][5]), "the input window on 3")
     -- for a reader who selects with keys KOReader has no clock
     hl.long_hold_disabled = true
     hl:onHold(nil, finger(middle(rows[2][3])))

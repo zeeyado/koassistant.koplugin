@@ -76,6 +76,7 @@ _G.G_reader_settings = {
     isTrue = function(_self, key) return koreader[key] == true end,
     nilOrTrue = function(_self, key) return koreader[key] ~= false end,
     has = function(_self, key) return koreader[key] ~= nil end,
+    saveSetting = function(_self, key, value) koreader[key] = value end,
 }
 
 local UIManager = require("ui/uimanager")
@@ -124,7 +125,10 @@ do
         return main:sub(s, (assert(main:find("\nend\n", s, true))) + 4)
     end
     assert(load("local AskGPT, ActionService, UIManager, Notification, T, _ = ...\n"
-        .. cut("buildHighlightBypassActionMenu") .. cut("buildDictionaryBypassActionMenu"), "=main.lua (cut)"))(
+        .. cut("_bypassActionItems") .. cut("longPressActionItems")
+        .. "function AskGPT:buildHighlightBypassActionMenu() return AskGPT._bypassActionItems(self, 'highlight') end\n"
+        .. "function AskGPT:buildDictionaryBypassActionMenu() return AskGPT._bypassActionItems(self, 'dictionary') end",
+        "=main.lua (cut)"))(
         Lists, ActionService, UIManager, require("ui/widget/notification"), require("ffi/util").template,
         require("koassistant.core.gettext"))
 end
@@ -733,9 +737,10 @@ local TAP_FOOT = " / == / All Settings… + Close"
 
 -- The window of Text Selection as shipped, up to its foot
 local SELECTION = "Dictionary Bypass: Off + Quick Define ▾ / Highlight Bypass: Off + Translate ▾"
+    .. " / Long-press on text: Ask with popup dialog ▾"
     .. " / Read Pages as Images: Off ▾ / Short Selections as a Word: Off ▾"
 local SHIPPED_SELECTION = "Default: KOReader's dictionary for a single word, its highlight menu for more."
-    .. " A bypass runs an action at once instead."
+    .. " A bypass that is on runs its action instead."
 
 -- The panel with the window of its tile over it
 local function openSelection(o)
@@ -775,6 +780,14 @@ TestRunner:test("a bypass in that window: a switch that keeps its action, and th
         -- its action: picked beside it, with nothing turned over
         button("^" .. one.ships .. " ▾$").callback()
         TestRunner:assertEqual(called(p, one.list), 1, one.list)
+        -- (Chat/Action over a line, then the actions; none of the menu's other buttons)
+        local names, first = {}, p.args.showQuickSettingsPopup[2]
+        for _i, item in ipairs(first) do names[item.text] = item end
+        TestRunner:assertTrue(first[1].text == "Chat/Action" and first[1].separator and not first[2].separator)
+        for _i, ran in ipairs({ "Translate", "Quick Define", "Dictionary" }) do TestRunner:assertTrue(names[ran] ~= nil, ran) end
+        for _i, no_action in ipairs({ "Model", "Quick Answer", "Select from Page Image", "Add to Notebook", "Chat" }) do
+            TestRunner:assertEqual(names[no_action], nil, no_action)
+        end
         pick(p, "Explain")
         TestRunner:assertEqual(store.features[one.kind .. "_bypass_action"], "explain")
         TestRunner:assertEqual(store.features[one.kind .. "_bypass_enabled"], true)
@@ -812,18 +825,34 @@ TestRunner:test("Text Selection: its sentence says what KOReader is set to, in t
     end
     TestRunner:assertEqual(says{}, SHIPPED_SELECTION)
     TestRunner:assertEqual(says{ default_highlight_action = "select" },
-        "KOReader is set to its dictionary for a single word and to \"Select and highlight\" for more. A bypass runs an action at once instead.")
+        "KOReader is set to its dictionary for a single word and to \"Select and highlight\" for more. A bypass that is on runs its action instead.")
     TestRunner:assertEqual(says{ highlight_action_on_single_word = true },
-        "KOReader is set to \"Ask with popup dialog\", for a single word too. A bypass runs an action at once instead.")
+        "KOReader is set to \"Ask with popup dialog\", for a single word too. A bypass that is on runs its action instead.")
     -- the one choice that stops every long press, a single word's too
     local on = { dictionary_bypass_enabled = true, dictionary_bypass_action = "explain" }
     for _idx, single_word in ipairs({ false, true }) do
         TestRunner:assertEqual(says({ default_highlight_action = "nothing", highlight_action_on_single_word = single_word }, on,
-            { _longPressBlocks = true }), "KOReader is set to \"Do nothing\" on a long press: no text is selected, and no bypass runs.")
+            { _longPressBlocks = true }), "KOReader is set to \"Do nothing\" on a long-press: no text is selected, and no bypass runs.")
     end
     TestRunner:assertTrue(rowsOf():find("^Dictionary Bypass: On %+ Explain ▾ / Highlight Bypass: Off %+ ") ~= nil, rowsOf())
     button("^Close$").callback()
     button("^D%.Bypass: On %(not running%)$")
+end)
+
+TestRunner:test("Text Selection: KOReader's own setting, picked in its row, and the sentence says it", function()
+    local p = openSelection()
+    button("^Long%-press on text: Ask with popup dialog ▾$").callback()
+    TestRunner:assertEqual(p.args.showQuickSettingsPopup[1], "Long-press on text")
+    TestRunner:assertEqual(listed(p), "● Ask with popup dialog | Do nothing | Highlight | Select and highlight | Add note"
+        .. " | Translate | Wikipedia | Dictionary | Fulltext search", "KOReader's nine, in its order")
+    pick(p, "Translate")
+    TestRunner:assertEqual(koreader.default_highlight_action, "translate")
+    TestRunner:assertEqual(top().title, "Text Selection\nKOReader is set to its dictionary for a single word and to \"Translate\" for more."
+        .. " A bypass that is on runs its action instead.")
+    button("^Long%-press on text: Translate ▾$").callback()
+    pick(p, "Do nothing")
+    TestRunner:assertTrue(top().title:find("no text is selected, and no bypass runs", 1, true) ~= nil, top().title)
+    TestRunner:assertEqual(called(p, "warnIfLongPressBlocks"), 0, "their own pick: nothing to ask")
 end)
 
 TestRunner:test("Read Pages as Images: this book's own where the open one has pages, for all books elsewhere", function()

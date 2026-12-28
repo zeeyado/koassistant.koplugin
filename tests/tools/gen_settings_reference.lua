@@ -148,6 +148,7 @@ Gen.DYNAMIC_LABELS = {
     dictionary_context_mode = "Context Mode: Sentence / Paragraph / Characters / None",
     dictionary_bypass = "Dictionary Bypass: an action",
     highlight_bypass = "Highlight Bypass: an action",
+    koreader_long_press = "Long-press on text: one of KOReader's choices",
     translation_language = "Translation Language: …",
     translate_hide_highlight_mode = "Original Text: Follow Global / Always Hide / Hide Long / Never Hide",
     minimal_popup_actions = "Actions Using Minimal Popup: …",

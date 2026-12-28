@@ -438,15 +438,15 @@ local function selectionNow()
     local state = LongPress.read(G_reader_settings)
     local action = LongPress.actionLabel(state.action)
     if state.action == "nothing" then
-        return T(_("KOReader is set to \"%1\" on a long press: no text is selected, and no bypass runs."), action)
+        return T(_("KOReader is set to \"%1\" on a long-press: no text is selected, and no bypass runs."), action)
     end
     if state.single_word then
-        return T(_("KOReader is set to \"%1\", for a single word too. A bypass runs an action at once instead."), action)
+        return T(_("KOReader is set to \"%1\", for a single word too. A bypass that is on runs its action instead."), action)
     end
     if state.action ~= "ask" then
-        return T(_("KOReader is set to its dictionary for a single word and to \"%1\" for more. A bypass runs an action at once instead."), action)
+        return T(_("KOReader is set to its dictionary for a single word and to \"%1\" for more. A bypass that is on runs its action instead."), action)
     end
-    return _("Default: KOReader's dictionary for a single word, its highlight menu for more. A bypass runs an action at once instead.")
+    return _("Default: KOReader's dictionary for a single word, its highlight menu for more. A bypass that is on runs its action instead.")
 end
 
 -- ── The settings ────────────────────────────────────────────────────────────
@@ -637,7 +637,8 @@ local SETTINGS = {
         id = "long_press", name = _("Text Selection…"), title = _("Text Selection"), emoji = "\u{1F446}",
         about = _("What selecting text does: KOReader's dictionary or highlight menu, or an action at once."),
         now = selectionNow,
-        rows = { bypassRow("d_bypass"), bypassRow("h_bypass"), pageHoldRow, setting("short_selection_words") },
+        rows = { bypassRow("d_bypass"), bypassRow("h_bypass"), setting("koreader_long_press"),
+            pageHoldRow, setting("short_selection_words") },
         settings = "highlight_settings",
         window = true,
     },

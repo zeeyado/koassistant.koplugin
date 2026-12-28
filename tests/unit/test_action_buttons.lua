@@ -84,6 +84,8 @@ local AskGPT = assert(load(table.concat({
     "local AskGPT = {}",
     cut("registerHighlightMenuActions"),
     cut("chatAboutSelection"),
+    cut("_chatAboutPageText"),
+    cut("executeHighlightBypassAction"),
     cut("addSelectionToNotebook"),
     cut("_saidNoText"),
     -- (what a run on the selection does: test_translate_takeover.lua; the page: test_picture_menu.lua)
@@ -248,6 +250,22 @@ TestRunner:test("Chat/Action: the input window on the selection, which is read w
     TestRunner:assertTrue(window.alive, "the text around it is read before the menu closes")
     TestRunner:assertEqual(stale, nil, "nothing of an earlier run goes along")
     TestRunner:assertEqual(r.hl.closed, 1)
+end)
+
+TestRunner:test("Chat/Action as the highlight bypass's action: the same window, with no menu before it", function()
+    local r = reader()
+    r.hl.selected_text = { text = "Morning came grey.", pos0 = "p0", pos1 = "p1" }
+    local before = #chats
+    r.plugin:executeHighlightBypassAction(Actions.getById("selection_chat"), "Morning came grey.", r.hl)
+    TestRunner:assertEqual(#chats, before + 1)
+    TestRunner:assertEqual(chats[#chats][1] .. "|" .. chats[#chats][2].pos0, "Morning came grey.|p0")
+    TestRunner:assertTrue(chats[#chats][3].alive, "the text around it is read while it is selected")
+    TestRunner:assertEqual(r.hl.closed, 1, "the selection comes off")
+    -- (a scanned page: the message, no window)
+    r.hl.selected_text = { text = "" }
+    r.plugin:executeHighlightBypassAction(Actions.getById("selection_chat"), "", r.hl)
+    TestRunner:assertEqual(#chats, before + 1)
+    TestRunner:assertEqual(r.hl.closed, 2)
 end)
 
 TestRunner:test("Add to Notebook: the selection into this book's notebook, nothing sent", function()

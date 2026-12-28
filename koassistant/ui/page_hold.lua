@@ -234,7 +234,8 @@ function Touch:switched(record)
     local id = take == "dictionary" and (features.dictionary_bypass_action or "quick_define")
         or features.highlight_bypass_action or "translate"
     local action = self.plugin.action_service:getAction("highlight", id)
-    return action and ActionService.takesPicture(action, record) and action or nil
+    if not action then return nil end
+    return (action.bypass_too or ActionService.takesPicture(action, record)) and action or nil
 end
 
 --- What is picked is marked, and its picture handed to the menu, or, where `at_once`
@@ -249,6 +250,7 @@ function Touch:choose(what, at_once)
     self:close()
     pick.bb:free()
     pick.bb = nil
+    if action.local_handler == "selection_chat" then return PictureMenu.chat(self.plugin, pick) end
     PictureMenu.run(self.plugin, action, pick)
 end
 

@@ -28,7 +28,7 @@ Select text in a document and tap **Chat/Action** in the highlight menu. The [in
 Two faster routes skip the dialog:
 
 - **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **In menus → Highlight menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
-- **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: **Settings → Text Selection → Highlight Bypass**, where you pick the action. See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
+- **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: **Settings → Text Selection → Highlight Bypass**, where you pick the action. Pick **Chat/Action** there and this dialog opens as soon as you select text. See [Setup, Gestures and Panels](Setup-Gestures-and-Panels#bypass-modes).
 
 ### Selecting text in a PDF
 

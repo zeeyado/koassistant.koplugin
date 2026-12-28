@@ -94,7 +94,7 @@ SettingsOrder.SETTINGS = {
         "chat_exchange_page_breaks", "scroll_to_last_message",
     }),
     page("highlight_settings", { text = _("Text Selection"), emoji = "\u{1F446}" }, {
-        "dictionary_bypass", "highlight_bypass",
+        "dictionary_bypass", "highlight_bypass", "koreader_long_press",
         page("select_from_page_settings", { text = _("Select from Page Image"), quick = { { "picture_model" } } }, {
             "page_hold", "picture_model",
         }),

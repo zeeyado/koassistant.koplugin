@@ -4849,7 +4849,10 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
     end
   end
 
-  if action.local_handler then
+  if action.local_handler == "selection_chat" then
+    self:_chatAboutWord(word, { in_window = non_reader_lookup, owner = owner, window = lookup_window,
+      selection_data = selection_data, sc_window = sc_window })
+  elseif action.local_handler then
     -- Local actions don't need network or dictionary-specific config
     self:updateConfigFromSettings()
     -- Pass dictionary popup reference so X-Ray browser can close it
@@ -17734,6 +17737,26 @@ function AskGPT:warnIfLongPressBlocks(kind, after)
   return true
 end
 
+--- KOReader's own Long-press on text, picked from our settings (B1147): what a selection
+--- does while no bypass is on. The list is KOReader's, a pick is written as its menu
+--- writes one, and no notice follows it: the reader has just picked it.
+function AskGPT:longPressActionItems()
+  local LongPress = require("koassistant.core.long_press")
+  local items = {}
+  for i, choice in ipairs(LongPress.choices()) do
+    items[i] = {
+      text = choice.label, radio = true,
+      checked_func = function() return LongPress.read(G_reader_settings).action == choice.id end,
+      callback = function()
+        local ok_ui, ReaderUI = pcall(require, "apps/reader/readerui")
+        local reader = ok_ui and ReaderUI and ReaderUI.instance
+        LongPress.apply({ action = choice.id }, G_reader_settings, reader and reader.view or nil)
+      end,
+    }
+  end
+  return items
+end
+
 -- Toggle Dictionary Bypass gesture handler
 function AskGPT:onKOAssistantToggleDictionaryBypass()
   local features = self.settings:readSetting("features") or {}
@@ -18559,6 +18582,12 @@ function AskGPT:chatAboutSelection(hl)
   local sc_window = Dialogs.fetchSelectionContextWindow(self.ui, selected_text)
   -- (closed first: an open menu darkens a saved highlight)
   hl:onClose()
+  self:_chatAboutPageText(selected_text, selection_data, sc_window)
+end
+
+-- The input window on words of the open book's page, whose place and surroundings were
+-- read while KOReader still held them selected
+function AskGPT:_chatAboutPageText(text, selection_data, sc_window)
   self:ensureInitialized()
   self:updateConfigFromSettings()
   -- Stale cross-context state goes: a highlight's chat is the default context
@@ -18566,7 +18595,22 @@ function AskGPT:chatAboutSelection(hl)
   self:_scrubContextFeatures(configuration.features)
   configuration.features.selection_data = selection_data
   configuration.features._selection_context_window = sc_window
-  showChatGPTDialog(self.ui, selected_text, configuration, nil, self)
+  showChatGPTDialog(self.ui, text, configuration, nil, self)
+end
+
+--- Chat/Action on a looked-up word (B299: what the dictionary bypass can run): the input
+--- window, as the highlight menu's button opens it for a word of the page, or as a
+--- window's own menu does for one that stood there.
+-- @param o table { in_window = the word stood in a window, not on the page,
+--   owner = whose window that is and `window` = what it is (_lookupOwner, lookupWindowFor),
+--   selection_data, sc_window = the word's place and surroundings on the page }
+function AskGPT:_chatAboutWord(word, o)
+  if not o.in_window then return self:_chatAboutPageText(word, o.selection_data, o.sc_window) end
+  local file = self.ui and self.ui.document and self.ui.document.file or nil
+  require("koassistant.ui.window_chat").start(word, {
+    ui = self.ui, plugin = self, configuration = self.configuration,
+    document_path = o.owner.book or o.owner.store or file, window = o.window,
+  })
 end
 
 --- The highlight menu's Add to Notebook button: the selection straight into
@@ -18900,9 +18944,10 @@ function AskGPT:syncDictionaryBypass()
         return native(dict_self, word, is_sane, boxes, highlight, link, dict_close_callback)
       end
 
-      -- With Look up in X-Ray as the bypass action, Dictionary picked in the
-      -- selection popup still means the dictionary (its X-Ray row is beside it)
-      if skip_xray and bypass_action.local_handler == "xray_lookup" then
+      -- With Look up in X-Ray or Chat/Action as the bypass action, Dictionary
+      -- picked in the selection popup still means the dictionary (both have a
+      -- row of their own beside it)
+      if skip_xray and (bypass_action.local_handler == "xray_lookup" or bypass_action.local_handler == "selection_chat") then
         return native(dict_self, word, is_sane, boxes, highlight, link, dict_close_callback)
       end
 
@@ -19044,6 +19089,11 @@ function AskGPT:syncDictionaryBypass()
       if bypass_action.local_handler then
         -- (no answer to stand beside the word: its mark goes now)
         if lookup_place and type(lookup_place.clear) == "function" then lookup_place.clear() end
+        if bypass_action.local_handler == "selection_chat" then
+          self_ref:_chatAboutWord(clean_word, { in_window = non_reader_lookup, owner = lookup_owner,
+            window = lookup_window, selection_data = selection_data, sc_window = sc_window })
+          return true
+        end
         -- Local actions don't need network or dictionary-specific config
         self_ref:updateConfigFromSettings()
         -- The same scrubbed copy as executeDictAction's local branch (sweep 2026-11-06)
@@ -20039,6 +20089,8 @@ function AskGPT:_scrubContextFeatures(features)
 end
 
 function AskGPT:executeHighlightBypassAction(action, selected_text, highlight_instance)
+  -- Chat/Action: its own way from the highlight menu (B299)
+  if action.local_handler == "selection_chat" then return self:chatAboutSelection(highlight_instance) end
   -- (the caller clears the selection)
   if self:_saidNoText(selected_text, nil, highlight_instance and highlight_instance.selected_text) then return end
   -- The settings as they are now, as every door of a run reads them: what a panel or a
@@ -20100,124 +20152,62 @@ function AskGPT:executeHighlightBypassAction(action, selected_text, highlight_in
   )
 end
 
--- Build menu for selecting highlight bypass action
-function AskGPT:buildHighlightBypassActionMenu()
-  local self_ref = self
-  local menu_items = {}
-  local features = self.settings:readSetting("features") or {}
-
-  -- Get all highlight-context actions using action_service (handles built-in + custom);
-  -- the model button is no action to bypass to
-  local all_actions = {}
+-- The actions a bypass can run, as a list to pick one from: the highlight menu's actions,
+-- after Chat/Action, which opens the input window on what was selected (B299). The model
+-- button and the others of its kind are nothing to run.
+-- @param kind string "highlight" | "dictionary"
+function AskGPT:_bypassActionItems(kind)
+  local key, ships = kind .. "_bypass_action", kind == "dictionary" and "quick_define" or "translate"
+  local list, actions, there = {}, {}, {}
   for _i, item in ipairs(self.action_service:getAllHighlightActionsWithMenuState()) do
-    if not item.action.menu_button then table.insert(all_actions, item) end
-  end
-
-  -- Also add special actions (translate, dictionary) if not already included
-  local Actions = require("koassistant.prompts.actions")
-  local action_ids = {}
-  for _i, item in ipairs(all_actions) do
-    action_ids[item.action.id] = true
-  end
-
-  if Actions.special then
-    if Actions.special.translate and not action_ids["translate"] then
-      table.insert(all_actions, { action = Actions.special.translate })
-    end
-    if Actions.special.dictionary and not action_ids["dictionary"] then
-      table.insert(all_actions, { action = Actions.special.dictionary })
-    end
-  end
-
-  local marks = ActionService.listIndicatorOpts(self_ref, features)
-  for _i, item in ipairs(all_actions) do
     local action = item.action
-    local action_id = action.id
+    there[action.id] = true
+    if action.bypass_too then
+      list[#list + 1] = action
+    elseif not action.menu_button then
+      actions[#actions + 1] = action
+    end
+  end
+  -- Also the special actions (translate, dictionary) if not already included;
+  -- a held word's list begins with Dictionary
+  local Actions = require("koassistant.prompts.actions")
+  if Actions.special and Actions.special.translate and not there.translate then
+    table.insert(actions, Actions.special.translate)
+  end
+  if Actions.special and Actions.special.dictionary and not there.dictionary then
+    table.insert(actions, kind == "dictionary" and 1 or #actions + 1, Actions.special.dictionary)
+  end
+  local line_after = #list
+  for _i, action in ipairs(actions) do list[#list + 1] = action end
+
+  local features = self.settings:readSetting("features") or {}
+  local marks = ActionService.listIndicatorOpts(self, features)
+  local menu_items = {}
+  for i, action in ipairs(list) do
     local action_text = ActionService.getActionDisplayText(action, features, marks)
-    table.insert(menu_items, {
-      text = action_text,
+    menu_items[i] = {
+      text = action_text, radio = true, separator = i == line_after or nil,
+      action_id = action.id,
       checked_func = function()
-        local f = self_ref.settings:readSetting("features") or {}
-        local current = f.highlight_bypass_action or "translate"
-        return current == action_id
+        return ((self.settings:readSetting("features") or {})[key] or ships) == action.id
       end,
-      radio = true,
-      action_id = action_id,
       callback = function()
-        local f = self_ref.settings:readSetting("features") or {}
-        f.highlight_bypass_action = action_id
-        self_ref.settings:saveSetting("features", f)
-        self_ref.settings:flush()
+        local f = self.settings:readSetting("features") or {}
+        f[key] = action.id
+        self.settings:saveSetting("features", f)
+        self.settings:flush()
         UIManager:show(Notification:new{
           text = T(_("Bypass action: %1"), action_text),
           timeout = 1.5,
         })
       end,
-    })
+    }
   end
-
   return menu_items
 end
 
--- Build menu for selecting dictionary bypass action
-function AskGPT:buildDictionaryBypassActionMenu()
-  local self_ref = self
-  local menu_items = {}
-  local features = self.settings:readSetting("features") or {}
-
-  -- Get all highlight-context actions using action_service (handles built-in + custom);
-  -- the model button is no action to bypass to
-  local all_actions = {}
-  for _i, item in ipairs(self.action_service:getAllHighlightActionsWithMenuState()) do
-    if not item.action.menu_button then table.insert(all_actions, item) end
-  end
-
-  -- Also add special actions (translate, dictionary) if not already included
-  local Actions = require("koassistant.prompts.actions")
-  local action_ids = {}
-  for _i, item in ipairs(all_actions) do
-    action_ids[item.action.id] = true
-  end
-
-  if Actions.special then
-    -- Dictionary should be first for this menu
-    if Actions.special.dictionary and not action_ids["dictionary"] then
-      table.insert(all_actions, 1, { action = Actions.special.dictionary })
-    end
-    if Actions.special.translate and not action_ids["translate"] then
-      table.insert(all_actions, { action = Actions.special.translate })
-    end
-  end
-
-  local marks = ActionService.listIndicatorOpts(self_ref, features)
-  for _i, item in ipairs(all_actions) do
-    local action = item.action
-    local action_id = action.id
-    local action_text = ActionService.getActionDisplayText(action, features, marks)
-    table.insert(menu_items, {
-      text = action_text,
-      checked_func = function()
-        local f = self_ref.settings:readSetting("features") or {}
-        local current = f.dictionary_bypass_action or "quick_define"
-        return current == action_id
-      end,
-      radio = true,
-      action_id = action_id,
-      callback = function()
-        local f = self_ref.settings:readSetting("features") or {}
-        f.dictionary_bypass_action = action_id
-        self_ref.settings:saveSetting("features", f)
-        self_ref.settings:flush()
-        UIManager:show(Notification:new{
-          text = T(_("Bypass action: %1"), action_text),
-          timeout = 1.5,
-        })
-      end,
-    })
-  end
-
-  return menu_items
-end
+function AskGPT:buildHighlightBypassActionMenu() return self:_bypassActionItems("highlight") end
+function AskGPT:buildDictionaryBypassActionMenu() return self:_bypassActionItems("dictionary") end
 
 --- A bypass as the Settings menu shows it (B1077): one row that names the action it runs.
 --- Whether it is on is said by the box before the name (`box` in settings_schema.lua), as
@@ -20258,7 +20248,7 @@ function AskGPT:_bypassItems(kind)
   local actions = kind == "dictionary" and self:buildDictionaryBypassActionMenu() or self:buildHighlightBypassActionMenu()
   for _idx, action in ipairs(actions) do
     items[#items + 1] = {
-      text = action.text, radio = true,
+      text = action.text, radio = true, separator = action.separator,
       checked_func = function() return isOn() and action.checked_func() end,
       callback = function() put(action.action_id) end,
     }

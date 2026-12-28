@@ -2328,6 +2328,20 @@ local SettingsSchema = {
                         .. "\n\n" .. BYPASS_BOX,
                 },
                 {
+                    -- KOReader's own setting, by its name and with its choices, shown
+                    -- and picked here too (B1147; longPressActionItems)
+                    id = "koreader_long_press",
+                    type = "submenu",
+                    text_func = function()
+                        local LongPress = require("koassistant.core.long_press")
+                        return T(_("%1: %2"), LongPress.settingLabel(),
+                            LongPress.actionLabel(LongPress.read(G_reader_settings).action))
+                    end,
+                    name = _("Long-press on text"),
+                    callback = "longPressActionItems",
+                    help_text = _("What KOReader does with the text you select while no bypass is on. This is KOReader's own setting, from its gear menu → Taps and gestures → Long-press on text. \"Ask with popup dialog\", the default, opens its highlight menu; with \"Translate\", KOReader translates what you select at once. A single word goes to KOReader's dictionary, unless you turned off Dictionary on single word selection there. Under \"Do nothing\" no text can be selected, and no bypass runs."),
+                },
+                {
                     -- What counts as a word (B791). KOReader has no count: a
                     -- word held in place is looked up, anything dragged is a
                     -- selection. Read through ChatGPTViewer.countsAsWord.

@@ -325,6 +325,29 @@ TestRunner:test("what a held word brings up: read and set in one place", functio
     TestRunner:assertEqual(LongPress.actionLabel("one_of_a_later_koreader"), "one_of_a_later_koreader")
 end)
 
+TestRunner:test("KOReader's own list of long-press actions: its table where it runs, in its order; ours without it", function()
+    local RH = "apps/reader/modules/readerhighlight"
+    local saved = package.loaded[RH]
+    local function listed()
+        local out = {}
+        for i, choice in ipairs(LongPress.choices()) do out[i] = choice.id .. "=" .. choice.label end
+        return table.concat(out, ", ")
+    end
+    package.loaded[RH] = nil
+    TestRunner:assertEqual(#LongPress.choices(), #ACTIONS)
+    for i, choice in ipairs(LongPress.choices()) do
+        TestRunner:assertEqual(choice.id, ACTIONS[i])
+        TestRunner:assertEqual(choice.label, LongPress.actionLabel(choice.id))
+    end
+    -- (a later KOReader: one more, and one by another name)
+    package.loaded[RH] = { long_press_action = { { "Ask first", "ask" }, { "Read aloud", "speak" }, "no entry" } }
+    TestRunner:assertEqual(listed(), "ask=Ask first, speak=Read aloud")
+    TestRunner:assertEqual(LongPress.actionLabel("speak"), "Read aloud")
+    package.loaded[RH] = { long_press_action = {} }
+    TestRunner:assertEqual(#LongPress.choices(), #ACTIONS, "a table this file cannot read")
+    package.loaded[RH] = saved
+end)
+
 TestRunner:test("Do nothing is the one setting no switch takes over, and the only one that is said", function()
     local cases = 0
     for _i, action in ipairs(ACTIONS) do
@@ -429,6 +452,7 @@ local function plugin(reader_data, features)
         cut("onKOAssistantToggleDictionaryBypass"),
         cut("onKOAssistantToggleHighlightBypass"),
         cut("bypassLabel"), cut("_bypassItems"), cut("dictionaryBypassItems"), cut("highlightBypassItems"),
+        cut("longPressActionItems"),
         "return AskGPT",
     }, "\n"), "=main.lua (cut)"))(UIManager, Notification, _, require("ffi/util").template,
         require("koassistant.prompts.action_service"))
@@ -476,6 +500,37 @@ TestRunner:test("turned on under Do nothing: the notice, and Change It sets KORe
         TestRunner:assertEqual(after, 1)
         TestRunner:assertEqual(AskGPT:_longPressBlocks("highlight"), nil)
     end)
+end)
+
+TestRunner:test("KOReader's own setting picked from ours: written as its menu writes it, with a book open and without", function()
+    local row
+    local function find(items)
+        for _i, item in ipairs(items) do
+            if item.id == "koreader_long_press" then row = item end
+            if item.items then find(item.items) end
+        end
+    end
+    find(require("koassistant.ui.settings_schema").items)
+    TestRunner:assertEqual(row.callback, "longPressActionItems")
+    for _i, view in ipairs({ { highlight = { disabled = false } }, false }) do
+        local AskGPT, rs = plugin({ highlight_action_on_single_word = true })
+        withReader(rs, view or nil, function(ui)
+            TestRunner:assertEqual(row.text_func(AskGPT), "Long-press on text: Ask with popup dialog", "nothing set: KOReader's default")
+            TestRunner:assertEqual(rs.writes, 0)
+            local items = AskGPT:longPressActionItems()
+            for i, id in ipairs(ACTIONS) do
+                items[i].callback()
+                TestRunner:assertEqual(rs.data.default_highlight_action, id)
+                TestRunner:assertEqual(row.text_func(AskGPT), "Long-press on text: " .. LongPress.actionLabel(id))
+                if view then TestRunner:assertEqual(view.highlight.disabled, id == "nothing", id .. ": the open book's own flag") end
+                for j, item in ipairs(items) do
+                    TestRunner:assertEqual(item.radio == true and item.checked_func(), i == j, id .. ": row " .. j)
+                end
+            end
+            TestRunner:assertEqual(rs.data.highlight_action_on_single_word, true, "the word switch is KOReader's menu's")
+            TestRunner:assertEqual(#ui.shown, 0, "nothing is said of a pick")
+        end)
+    end
 end)
 
 TestRunner:test("Leave It, and a tap outside, change nothing of KOReader's", function()

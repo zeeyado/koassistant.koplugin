@@ -101,6 +101,8 @@ local Constants = require("koassistant.core.constants")
 --   menu_only        - With menu_button: a button of the highlight menu alone
 --                      (page_select, quick_switch, selection_chat, add_to_notebook); the
 --                      dictionary popup's manager does not list it.
+--   bypass_too       - With menu_button: a bypass can run it all the same
+--                      (selection_chat, whose window opens on what was selected).
 --   keeps_koa_mark   - The button keeps its (KOA) mark where the reader marks only the
 --                      names KOReader has too (Constants.koaLabel): it stands among
 --                      KOReader's own buttons under a name that says nothing of this
@@ -936,9 +938,10 @@ Use plain language first, adding the technical term in parentheses when it helps
         local_handler = "selection_chat",
         in_highlight_menu = 99,  -- last
         after_actions = 2,
-        local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The highlight menu shows it, and so does the menu on something you picked with Select from Page Image."),
+        local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The highlight menu shows it, and so does the menu on something you picked with Select from Page Image. A bypass can open it at once."),
         menu_button = true,
         menu_only = true,
+        bypass_too = true,
         exclude_from_compact = true,
         no_duplicate = true,
         builtin = true,

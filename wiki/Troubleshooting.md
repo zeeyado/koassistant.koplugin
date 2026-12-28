@@ -141,13 +141,13 @@ Check **Settings → Saving & Exporting → Auto-save Chats**, or save by hand: 
 
 ## Bypass or highlight menu actions do not appear
 
-KOReader's own text selection settings decide what a long-press does while no bypass is on. In a book, open KOReader's gear menu → Taps and gestures → Long-press on text:
+KOReader's own text selection settings decide what a long-press does while no bypass is on. In a book, open KOReader's gear menu → Taps and gestures → Long-press on text (the long-press action itself is also a row in KOAssistant's **Settings → Text Selection**, under the same name):
 
 - The long-press action must be **Ask with popup dialog** (the default) for KOReader's highlight menu, and KOAssistant's actions in it, to open. With any other choice KOReader does that instead (Highlight, Translate and so on); holding the press a moment longer still opens the menu.
 - **Dictionary on single word selection**, turned off, treats a single word like any other selection, so it gets the long-press action too.
 - **Do nothing** turns long-presses on text off altogether.
 
-A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **Short Selections as a Word** or **Read Pages as Images** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. KOAssistant changes none of KOReader's settings for it. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's own tile on the Quick Settings panel says **On (not running)**, and the window behind **Text Selection…** says why.
+A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **Short Selections as a Word** or **Read Pages as Images** is on, it takes its touch whatever KOReader's long-press action is, and when you turn it off KOReader does its own thing again. A bypass changes none of KOReader's settings. The one exception is **Do nothing**: no long-press starts a selection then, so there is nothing to take over. Turn a bypass on under it and a notice says so and offers to set the action to Ask with popup dialog (**Change It**; **Leave It** keeps KOReader as it is). Until then the bypass's own tile on the Quick Settings panel says **On (not running)**, and the window behind **Text Selection…** says why.
 
 **In a PDF another menu opens, with an image of the word on top:** [Read Pages as Images](Select-from-Page-Image#a-long-press-on-the-page) is on for the book. **Open KOReader's menu** in it leads to KOReader's own. To turn it off, hold **Select from Page Image** in Quick Actions, tap **Read pages as images** and pick **Off** (Book Settings has the same row).
 
