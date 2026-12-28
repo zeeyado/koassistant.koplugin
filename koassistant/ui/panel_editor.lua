@@ -82,19 +82,19 @@ end
 
 -- ── Adding ──────────────────────────────────────────────────────────────────
 
--- `text`: a row of the menu; `title`: over the list; `name`, `about`: a row of a
--- new panel's first page
+-- `text`: a row of the menu; `name`: over the list, and with `about` a row of a new
+-- panel's first page
 local KINDS = {
-    { id = "setting", text = _("Setting…"), title = _("Settings for %1"),
-        name = _("Settings"), about = _("Model, Web Search, Spoiler Protection and all the others.") },
-    { id = "action", text = _("Action…"), title = _("Actions for %1"),
-        name = _("Actions"), about = _("X-Ray, Recap and the others, your own too.") },
-    { id = "page", text = _("Page or Chat…"), title = _("Pages and Chats for %1"),
-        name = _("Pages and Chats"), about = _("Book Hub, Chat History, General Chat/Action and more.") },
-    { id = "koreader", text = _("KOReader Function…"), title = _("KOReader's Functions for %1"),
-        name = _("KOReader's Functions"), about = _("Night mode, table of contents and all the others, other plugins' too.") },
-    { id = "panel", text = _("Panel…"), title = _("Panels for %1"),
-        name = _("Other Panels"), about = _("A tile that opens another panel.") },
+    { id = "setting", text = _("Setting…"), name = _("Settings"),
+        about = _("Model, Web Search, Spoiler Protection and all the others.") },
+    { id = "action", text = _("Action…"), name = _("Actions"),
+        about = _("X-Ray, Recap and the others, your own too.") },
+    { id = "page", text = _("KOAssistant Function…"), name = _("KOAssistant's Functions"),
+        about = _("Book Hub, Chat History, Translate Page and all the others.") },
+    { id = "koreader", text = _("KOReader Function…"), name = _("KOReader's Functions"),
+        about = _("Night mode, table of contents and all the others, other plugins' too.") },
+    { id = "panel", text = _("Another Panel…"), name = _("Other Panels"),
+        about = _("A tile that opens another panel.") },
 }
 for _idx, kind in ipairs(KINDS) do KINDS[kind.id] = kind end
 
@@ -177,7 +177,7 @@ local function functionItems(page, level)
                 callback = deeper(page, { section = section }),
             }
         end
-        return T(KINDS.koreader.title, PanelStore.name(page.ctx.features, page.id)), items
+        return KINDS.koreader.name, items
     end
     local entries = PanelStore.tiles(page.ctx.features, page.id)
     for _idx, one in ipairs(level.section.functions) do
@@ -236,7 +236,7 @@ local function pickItems(page)
             callback = deeper(page, { settings = true }),
         }
     end
-    return T(kind.title, PanelStore.name(page.ctx.features, page.id)), items
+    return kind.name, items
 end
 
 --- The list of one kind of tiles, for one panel.
@@ -253,7 +253,8 @@ function PanelEditor.pick(plugin, id, kind, on_close)
     end
     local title, items = pickItems(page)
     page.menu = ListRows.page{
-        title = title, items = items, plugin = plugin, on_close = on_close,
+        title = title, subtitle = T(_("Tiles for %1"), PanelStore.name(featuresOf(plugin), id)),
+        items = items, plugin = plugin, on_close = on_close,
         on_hold = function(item) if item.help then say(item.help) end end,
         on_return = function()
             table.remove(page.levels)
@@ -520,7 +521,7 @@ end
 PanelEditor.HELP = _("Tap a tile to change it, to open what it names, or to run the action.")
     .. "\n\n" .. _("Hold a tile to read what it does, to change what goes with it, to give it a gesture, to move it or to take it off the panel. An action can be run once another way there: with another model, without reasoning, with or without web search.")
     .. "\n\n" .. _("The panels come with more tiles than you may need: remove what you do not use.")
-    .. "\n\n" .. _("The gear adds tiles (settings, actions, pages, chats and KOReader's own functions), arranges them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
+    .. "\n\n" .. _("The gear adds tiles (settings, actions, and what else KOAssistant and KOReader can do), arranges them and gives the panel a gesture. All Panels… leads to the others, and to New Panel…, which makes one of your own.")
 
 --- The menu behind a panel's gear.
 function PanelEditor.showGear(plugin, id, from)
@@ -552,8 +553,8 @@ function PanelEditor.showPanels(plugin, on_close)
         local gestures = GestureTargets.offered()
         local rows = { {
             text = _("New Panel…"),
-            list_row = { detail = gestures and _("Any settings, actions and pages, with a gesture of its own.")
-                or _("Any settings, actions and pages.") },
+            list_row = { detail = gestures and _("Any settings, actions and functions, with a gesture of its own.")
+                or _("Any settings, actions and functions.") },
             callback = function() PanelEditor.create(plugin, draw) end,
         } }
         for _idx, panel in ipairs(PanelStore.all(featuresOf(plugin))) do

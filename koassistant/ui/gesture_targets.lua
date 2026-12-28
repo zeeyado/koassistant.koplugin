@@ -336,7 +336,7 @@ end
 
 local GROUPS = {
     { kind = "panel", name = _("Panels") },
-    { kind = "page", name = _("Chats and Pages") },
+    { kind = "page", name = _("KOAssistant's Functions") },
     { kind = "setting", name = _("Settings") },
     { kind = "action", name = _("Actions") },
     { kind = "gone", name = _("No Longer There") },

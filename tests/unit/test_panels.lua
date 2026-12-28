@@ -1353,6 +1353,10 @@ end)
 
 TestRunner:test("Domain: a tap opens the domains alone, for the open book; a pick brings the panel back", function()
     local BookSettings = require("koassistant.books.book_settings")
+    -- (never the domain files of whoever runs this in their own plugin folder)
+    local DomainLoader = require("koassistant.prompts.domain_loader")
+    local load = DomainLoader.load
+    DomainLoader.load = function() return {} end
     local own = {}
     local ds = bookWith(own, {})
     withBook(ds, function()
@@ -1372,6 +1376,7 @@ TestRunner:test("Domain: a tap opens the domains alone, for the open book; a pic
         TestRunner:assertEqual(store.features.selected_domain, "synthesis")
         button("^Domain: History %(book%)$")
     end)
+    DomainLoader.load = load
 end)
 
 -- ── A panel under a window that came by itself ──────────────────────────────

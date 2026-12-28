@@ -43,7 +43,7 @@ It never turns on Wi-Fi and never asks for it: without a connection it waits for
 
 ### Sync Now on a panel or a gesture
 
-**Sync Now** can stand on [a panel](Setup-Gestures-and-Panels#arranging-a-panel), Quick Actions for example: tap the panel's gear, then **Add a Tile… → Page or Chat… → Sync Now**. For [a gesture](Setup-Gestures-and-Panels#gestures) of its own, hold the tile and tap **Gesture…**, or pick **KOAssistant: Sync Now** in KOReader's Gesture manager.
+**Sync Now** can stand on [a panel](Setup-Gestures-and-Panels#arranging-a-panel), Quick Actions for example: tap the panel's gear, then **Add a Tile… → KOAssistant Function… → Sync Now**. For [a gesture](Setup-Gestures-and-Panels#gestures) of its own, hold the tile and tap **Gesture…**, or pick **KOAssistant: Sync Now** in KOReader's Gesture manager.
 
 A sign after its name says how things stand, on the tile and in the menu:
 

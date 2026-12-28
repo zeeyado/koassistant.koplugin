@@ -3083,7 +3083,7 @@ local SettingsSchema = {
                     text = _("All Panels…"),
                     callback = "showPanels",
                     keep_menu_open = true,
-                    help_text = _("Quick Settings, Quick Actions and panels of your own: what is on each (settings, actions, pages, chats and KOReader's own functions), in which order, and its gesture. New Panel… makes one. Each panel's own gear has the same."),
+                    help_text = _("Quick Settings, Quick Actions and panels of your own: what is on each (settings, actions, and what else KOAssistant and KOReader can do), in which order, and its gesture. New Panel… makes one. Each panel's own gear has the same."),
                 },
                 -- Gestures
                 {

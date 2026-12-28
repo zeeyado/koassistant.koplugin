@@ -1506,7 +1506,7 @@ function PanelTiles.kindOf(tile)
     if tile.shown then return _("comes and goes") end
     if tile.kind == "setting" then return _("setting") end
     if tile.kind == "action" then return _("action") end
-    if tile.kind == "page" then return _("page") end
+    if tile.kind == "page" then return _("function") end
     if tile.kind == "panel" then return _("panel") end
     return _("separator")
 end
@@ -1563,7 +1563,7 @@ function PanelTiles.settingsPage(plugin, page)
         return into
     end
     for _idx, item in ipairs((page or schema()).items) do
-        -- (what the menu's first page opens has a list of its own: Page or Chat…)
+        -- (what the menu's first page opens has a list of its own: KOAssistant Function…)
         for _i, row in ipairs(page and rowsOf(item) or valuesOf(item)) do
             local tile = PanelTiles.get(plugin, PanelTiles.idOfSetting(row))
             -- (a row the menu does not show now is not offered)

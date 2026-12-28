@@ -482,7 +482,7 @@ The long-press menu of a book or a folder in the file browser. A change shows th
 
 ### Panels
 
-**All Panels…** opens the page with Quick Settings, Quick Actions and the panels you made: tap one to open it, hold it to add tiles, to sort or align them or to give it a gesture. **New Panel…** makes another one. Settings, actions and pages can stand on any of them: [Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel), [A panel of your own](Setup-Gestures-and-Panels#a-panel-of-your-own).
+**All Panels…** opens the page with Quick Settings, Quick Actions and the panels you made: tap one to open it, hold it to add tiles, to sort or align them or to give it a gesture. **New Panel…** makes another one. Settings, actions and functions can stand on any of them: [Arranging a panel](Setup-Gestures-and-Panels#arranging-a-panel), [A panel of your own](Setup-Gestures-and-Panels#a-panel-of-your-own).
 
 ### Window Buttons
 

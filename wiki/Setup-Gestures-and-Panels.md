@@ -113,7 +113,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to what you d
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
-- **Pages and chats:** Translate Page, [Select from Page Image](Select-from-Page-Image), Book Chat/Action, This Book's Last Chat, General Chat/Action, This Book's Chats (this and the last chat are gray while the book has no saved chats), Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
+- **KOAssistant's functions:** Translate Page, [Select from Page Image](Select-from-Page-Image), Book Chat/Action, This Book's Last Chat, General Chat/Action, This Book's Chats (this and the last chat are gray while the book has no saved chats), Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
 ### Arranging a panel
 
@@ -122,9 +122,9 @@ Tap a panel's **gear icon**, at the top left:
 - **Add a Tile…** asks what the tile should be, then opens a list. A tap puts a tile on the panel, as its last one, and ticks it; another tap takes it off again. The list stays open, so you can pick several.
   - **Setting…**: the settings people change most. The last row, **Any Other Setting…**, leads through the pages of the Settings menu: every switch, list and number there can be a tile. On the panel, a tap flips a switch and opens a list or a number.
   - **Action…**: every action that is turned on and works on the open book or without a book, your own included. Actions on selected text stand in the [highlight menu](Actions-and-Menus#highlight-menu-actions), those on several books behind **Library Chat/Action**.
-  - **Page or Chat…**: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page, Sync Now and the others.
+  - **KOAssistant Function…**: what else KOAssistant can open or do: the Book Hub, the Book Settings, the notebooks, the artifacts, the chats, Translate Page, Sync Now and the others.
   - **KOReader Function…**: night mode, the table of contents, a bookmark, the font size, and what your other plugins can do ([below](#koreaders-own-functions-on-a-panel)).
-  - **Panel…**: a tile that opens another panel.
+  - **Another Panel…**: a tile that opens another panel.
   - **Separator**: a double line that sets groups of tiles apart. Tap the tile that should stand under it, then **Done**.
 - **Arrange Tiles…** lists the panel's tiles. Tap one to take it out, tap it again to put it back; hold one for the arrows, **To the Top** and **To the End**. The list's ☰ menu has **Reset to defaults**: the tiles the panel came with, in their order.
 - **Align Left** puts the words at the left of the tiles, or back in the middle. Quick Settings starts at the left, Quick Actions in the middle.
@@ -142,8 +142,8 @@ Make a panel for what you need together: the switches you change in the evening,
 
 1. Open **All Panels…** (behind the gear of any panel, or in **Settings → Menus & Buttons**) and tap **New Panel…**.
 2. Give it a name. Left empty, it is called "Panel 1"; **Rename…** changes it later.
-3. The next page has the rest. **Settings**, **Actions**, **Pages and Chats**, **KOReader's Functions** and **Other Panels** each open [that list](#arranging-a-panel), and say how many you have selected. **Gesture** picks the gesture that opens the panel ([The gesture picker](#the-gesture-picker)), for the reader if a book is open, else for the file browser.
-4. Tap **Done**, and the panel opens. More tiles can be added at any time, and the gesture can wait: a panel without one opens from **All Panels…**, or from a tile on another panel (**Add a Tile… → Panel…**).
+3. The next page has the rest. **Settings**, **Actions**, **KOAssistant's Functions**, **KOReader's Functions** and **Other Panels** each open [that list](#arranging-a-panel), and say how many you have selected. **Gesture** picks the gesture that opens the panel ([The gesture picker](#the-gesture-picker)), for the reader if a book is open, else for the file browser.
+4. Tap **Done**, and the panel opens. More tiles can be added at any time, and the gesture can wait: a panel without one opens from **All Panels…**, or from a tile on another panel (**Add a Tile… → Another Panel…**).
 
 It works like the other two, in a book and in the file browser: the same gear, the same long press on every tile, and the tiles that need an open book are left out when there is none. Behind its gear are two more rows, **Rename…** and **Delete Panel…**. Deleting a panel frees its gestures; what its tiles change or open stays as it is.
 
@@ -246,7 +246,7 @@ Now the same tap gives you Quick Settings in the file browser and Quick Actions 
 **Settings → Menus & Buttons → Gestures** is a page with everything in KOAssistant that a gesture can open, run or turn over, and the gestures each has now, whether they were set there or in KOReader's gesture manager. It has these headings:
 
 - **Panels:** Quick Settings, Quick Actions and the ones you made.
-- **Chats and Pages** and **Settings:** the ones that are always in KOReader's own list ([Available Gesture Actions](#available-gesture-actions)), and every other tile you gave a gesture.
+- **KOAssistant's Functions** and **Settings:** the ones that are always in KOReader's own list ([Available Gesture Actions](#available-gesture-actions)), and every other tile you gave a gesture.
 - **Actions:** those that have a gesture, and those ticked for **KOReader's gesture list** on their page (**In menus**).
 - **No Longer There:** a gesture whose panel or action is gone, shown as "Something that no longer exists". Deleting an action or a panel of yours takes its gestures with it, so this is for the rest: after a reset, for instance.
 
