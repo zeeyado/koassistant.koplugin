@@ -926,8 +926,8 @@ function BookTools:pageChars()
 end
 
 --- A page's text to estimate by: the whole page, where a part the reader picked has a few lines of
---- one. Of a PDF's page it is all that is printed there: which lines stand over and under the text
---- only the pages around it tell, and each of those would have to be read.
+--- one. Of a PDF's page it is all that is printed there: which lines stand around the text only the
+--- pages before and after it tell, and each of those would have to be read.
 --- @param max_chars number|nil
 --- @return string "" for a page that cannot be read
 function BookTools:roughPageText(page, max_chars)

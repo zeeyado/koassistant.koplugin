@@ -801,7 +801,7 @@ local function cards(style, go, pages)
         box.page_count = pages and pages(params.html) or 1
         local panel = { htmlwidget = { htmlbox_widget = box, setTapScrollEnabled = function() end } }
         function panel.free() panel.gone = true end
-        laid[panel] = { widget = panel, html = params.html, box = box, full = params.follow_callback }
+        laid[panel] = { widget = panel, html = params.html, box = box, full = params.follow_callback, params = params }
         return panel
     end }
     UIManager.show = function(_self, w)
@@ -900,6 +900,33 @@ TestRunner:test("the panel: as many of them as stand on its one page, the others
             end)
         end
     end)
+end)
+
+TestRunner:test("KOReader's switch for the book's font in its panels: a PDF has none to name, nor has a closed book (B1140)", function()
+    put({ characters = { OLD } })
+    local store, CRE = _G.G_reader_settings._store, "document/credocument"
+    local saved = package.loaded[CRE]
+    package.loaded[CRE] = { default_font = "Noto Serif" }
+    local function font(ui, on)
+        local got
+        touched(function()
+            cards("footnote", function(style, now)
+                XrayCard.show(assert(XrayCard.resolve(DOC, "Old Marsh", { include_ahead = false })), { style = style, features = {}, ui = ui })
+                got = now().params.doc_font_name
+            end)
+        end, { footnote_popup_use_book_font = on })
+        return tostring(got)
+    end
+    local pdf = { paging = {}, document = {} }
+    local ok, err = pcall(function()
+        TestRunner:eq(font(pdf, true) .. ", " .. font(nil, true), "Noto Serif, Noto Serif", "KOReader's own")
+        store.cre_font = "Literata"
+        TestRunner:eq(font(pdf, true) .. ", " .. font(nil, true), "Literata, Literata", "the reader's for new books")
+        TestRunner:eq(font({ rolling = {}, document = {}, font = { font_face = "Bitter" } }, true), "Bitter", "an EPUB's is its own")
+        TestRunner:eq(font(pdf, false), "nil", "not asked for: the panel's font")
+    end)
+    package.loaded[CRE], store.cre_font = saved, nil
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("a card too tall for its room: the names of its connections alone, then none; one whose text alone is too long keeps them all", function()

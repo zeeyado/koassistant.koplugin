@@ -1,6 +1,7 @@
--- Which printed lines of a page stand over or under its text (koassistant/request/page_heads.lua, B1117):
--- running titles, page numbers, a line up the margin. A PDF or a DjVu hands them out among the lines
--- of the text, so every request about one had them in the middle of its sentences.
+-- Which printed lines of a page stand over, under or beside its text (koassistant/request/page_heads.lua,
+-- B1117, B1137): running titles, page numbers, a journal's address up the margin, the numbers of the lines
+-- in a copy for review. A PDF or a DjVu hands them out among the lines of the text, so every request about
+-- one had them in the middle of its sentences.
 --
 -- Every book below is drawn: its pages say what is printed over and under twenty rows of text that are
 -- nowhere the same. The rule was measured on printed books (docs/xray_pdf_plan.md); here stands one small
@@ -28,7 +29,7 @@ local PageHeads = require("koassistant.request.page_heads")
 
 print("")
 print(string.rep("=", 50))
-print("  Unit Tests: what is printed over and under a page's text")
+print("  Unit Tests: what is printed over, under and beside a page's text")
 print(string.rep("=", 50))
 
 -- The books -----------------------------------------------------------------------------------
@@ -60,10 +61,24 @@ local function line(text, at, y, big)
     return out
 end
 
+-- Words that run up the page from y on, each over the one before it
+local function upward(text, x, y)
+    local out = {}
+    for word in text:gmatch("%S+") do
+        out[#out + 1] = { word = word, x0 = x, x1 = x + 10, y0 = y - width(word), y1 = y }
+        y = y - width(word) - 3
+    end
+    return out
+end
+
+-- Where a row of the text stands
+local function heightOf(r) return 60 + r * 20 end
+
 -- book(total, function(page) return { top = { row, .. }, foot = { row, .. }, text = { "a row", .. }, side = "up the margin" } end)
---   top   = the rows over the text, from the edge of the page inwards; a row = { piece, .. }
---   foot  = the rows under it, from the edge inwards
---   text  = twenty rows nobody else has, where it is not said
+--   top    = the rows over the text, from the edge of the page inwards; a row = { piece, .. }
+--   foot   = the rows under it, from the edge inwards
+--   text   = twenty rows nobody else has, where it is not said
+--   beside = lines wherever they are made (line, upward)
 local function book(total, of)
     local pages, looked = {}, {}
     for p = 1, total do
@@ -73,21 +88,14 @@ local function book(total, of)
         end
         for r = 1, made and made.text and #made.text or made and not made.text and 20 or 0 do
             local said = made.text and made.text[r] or "Row " .. inLetters(r) .. " of page " .. inLetters(p) .. " has this to say of the toll and the boat"
-            lines[#lines + 1] = line(said, 40, 60 + r * 20)
+            lines[#lines + 1] = line(said, 40, heightOf(r))
         end
         local foot = made and made.foot or {}
         for i = #foot, 1, -1 do
             for _i, a in ipairs(foot[i]) do lines[#lines + 1] = line(a.text, a.at, 575 - (i - 1) * 14, a.big) end
         end
-        if made and made.side then
-            -- (printed up the margin: word over word)
-            local up, y = {}, 500
-            for word in made.side:gmatch("%S+") do
-                up[#up + 1] = { word = word, x0 = 10, x1 = 20, y0 = y - width(word), y1 = y }
-                y = y - width(word) - 3
-            end
-            lines[#lines + 1] = up
-        end
+        if made and made.side then lines[#lines + 1] = upward(made.side, 10, 500) end
+        for _i, other in ipairs(made and made.beside or {}) do lines[#lines + 1] = other end
         pages[p] = made and lines
     end
     local asked = { most = 0 }
@@ -238,6 +246,123 @@ TestRunner:test("a small piece nobody knows goes with its row, a longer one keep
     TestRunner:assertEqual(outOf(of("and nobody else had asked"), 5), "", "words of the text stand beside it")
 end)
 
+-- Beside the text -----------------------------------------------------------------------------
+
+-- Twenty rows of prose: most begin in the middle of a sentence. In verse none does
+local function rowsOf(p, verse)
+    local rows = {}
+    for r = 1, 20 do
+        rows[r] = ((verse or r % 4 == 1) and "The" or "the") .. " keeper of day " .. inLetters(p * 20 + r) .. " had this to say of the toll"
+    end
+    return rows
+end
+-- Numbers beside the rows, in the left margin or the right one: numberOf(row) = nil where there is none
+local function counted(numberOf, x)
+    local out = {}
+    for r = 1, 20 do
+        local n = numberOf(r)
+        if n then out[#out + 1] = line(tostring(n), x or 12, heightOf(r)) end
+    end
+    return out
+end
+local function eachRow(r) return r end
+local function everyFifth(r) return r % 5 == 0 and r or nil end
+local ALL = "1 / 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 / 10 / 11 / 12 / 13 / 14 / 15 / 16 / 17 / 18 / 19 / 20"
+
+TestRunner:test("what runs up the margin: an address on the pages, the name of a part, a stamp on one alone", function()
+    local address = "ferry-press.example/books Rows 12: 4 to 40"
+    check(book(9, function(p) return p > 1 and { beside = { upward(address, p % 2 == 0 and 375 or 10, 560) } } or {} end),
+        function(p) return p > 1 and address or "" end, "at the outer edge, on all but the first page")
+    check(book(9, function(p) return p % 2 == 0 and { beside = { upward("KEEPERS", 375, 160) } } or {} end),
+        function(p) return p % 2 == 0 and "KEEPERS" or "" end, "one word, on every second page")
+    check(book(9, function(p) return p == 1 and { side = "ferry:1234.5678v1 3 May" } or {} end),
+        function(p) return p == 1 and "ferry:1234.5678v1 3 May" or "" end, "a stamp on the first page")
+    check(book(9, function(p) return p == 4 and { side = "Fig. 3" } or {} end), nothing, "something short, seen once")
+    check(book(9, function()
+        return { beside = { upward("Paper for the ferry", 375, 560), line("|", 377, 400), upward("Paper for the ferry", 375, 380), line("|", 340, 480) } }
+    end), function() return "Paper for the ferry / | / Paper for the ferry" end, "the sign between its words, and none elsewhere")
+end)
+
+TestRunner:test("a line up between the text and a panel at the side goes where every page has it", function()
+    local function panel(p, words)
+        local rows = {}
+        for r = 1, 6 do rows[r] = line("Go to row " .. inLetters(p * 6 + r), 400, heightOf(3 * r)) end
+        rows[7] = upward(words, 380, 420)
+        return { beside = rows }
+    end
+    check(book(9, function(p) return panel(p, "Paper for the ferry") end), function() return "Paper for the ferry" end)
+    check(book(9, function(p) return (p == 3 or p == 4 or p == 7) and panel(p, "Depth in feet") or {} end), nothing,
+        "on some pages it is the text's")
+end)
+
+TestRunner:test("the name of a drawing's axis stays, and so do the axis' numbers", function()
+    -- (in the place of eight rows of the text)
+    local function drawn(p)
+        local rows, out = rowsOf(p), { upward("Height of the water in feet", 2, heightOf(14)) }
+        for r = 7, 14 do rows[r] = "" end
+        for i = 1, 5 do out[#out + 1] = line(tostring(i * 10), 16, heightOf(15) - i * 31) end
+        return { text = rows, beside = out }
+    end
+    check(book(9, function(p) return p == 5 and drawn(p) or {} end), nothing, "on one page")
+    check(book(9, function(p) return (p == 5 or p == 6) and drawn(p) or {} end), nothing, "on two")
+end)
+
+TestRunner:test("the page's number beside the text", function()
+    check(book(9, function(p) return { beside = { line(tostring(p + 3), p % 2 == 0 and 12 or 372, 300) } } end),
+        function(p) return tostring(p + 3) end, "at the outer edge, halfway down")
+    check(book(9, function(p) return { beside = { line(p + 3 .. " Ferry", 366, 300) } } end),
+        function(p) return p + 3 .. " Ferry" end, "with a word")
+    local other = { 61, 64, 62, 67, 60, 69, 63, 68, 65 }
+    check(book(9, function(p) return { beside = { line(tostring(other[p]), 372, 300) } } end), nothing,
+        "a number that does not go on with the pages")
+    check(book(9, function(p)
+        local cells = {}
+        for r = 1, 8 do cells[r] = line(tostring(p + r * 10), 372, heightOf(2 * r)) end
+        return { beside = cells }
+    end), nothing, "a table's column: each of its numbers goes on with the pages")
+end)
+
+TestRunner:test("the numbers of the lines in a copy for review", function()
+    check(book(5, function(p) return { text = rowsOf(p), beside = counted(eachRow) } end),
+        function() return ALL end, "each line has one, every page begins anew")
+    check(book(5, function(p) return { text = rowsOf(p), beside = counted(everyFifth, 372) } end),
+        function() return "5 / 10 / 15 / 20" end, "every fifth, in the right margin")
+    check(book(5, function(p)
+        return { text = rowsOf(p), beside = counted(function(r) return (p - 1) * 20 + r end) }
+    end), function(p)
+        local all = {}
+        for r = 1, 20 do all[r] = (p - 1) * 20 + r end
+        return table.concat(all, " / ")
+    end, "counted on from page to page")
+    check(book(5, function(p)
+        local few = { "Remarks", "The end" }
+        return { text = p == 3 and few or rowsOf(p), beside = counted(function(r) return (p ~= 3 or r < 3) and r or nil end) }
+    end), function(p) return p == 3 and "1 / 2" or ALL end, "a page with two lines is told by the others")
+end)
+
+TestRunner:test("the numbers of verse stay, and so do those of a list", function()
+    check(book(5, function(p) return { text = rowsOf(p, true), beside = counted(everyFifth, 372) } end), nothing,
+        "every fifth line of a poem")
+    check(book(5, function(p) return { text = rowsOf(p, true), beside = counted(eachRow) } end), nothing, "each line of a list")
+    check(book(5, function(p)
+        return { text = rowsOf(p), beside = counted(function(r) return r % 3 == 1 and (r + 2) / 3 or nil end) }
+    end), nothing, "a list whose items have three lines")
+    check(book(5, function(p)
+        return { text = rowsOf(p), beside = counted(function(r) return r % 7 == 0 and "Porter" or nil end, 5) }
+    end), nothing, "who speaks, beside what they say")
+end)
+
+TestRunner:test("what stands beside the text is told apart from what stands over and under it", function()
+    local b = book(9, function(p) return { top = { { left("THE FERRY BOOK") } }, foot = { { middle(tostring(p)) } }, side = "Lent by the mill for a week" } end)
+    local function named(page)
+        local said = {}
+        for i in pairs(select(3, PageHeads.find(b.outerOf, page, function() return false end))) do said[#said + 1] = b.pages[page][i][1].word end
+        return table.concat(said, " ")
+    end
+    TestRunner:assertEqual(named(4), "Lent")
+    TestRunner:assertEqual(#b.pages[4], 23)
+end)
+
 -- What stays ----------------------------------------------------------------------------------
 
 TestRunner:test("a poem's number and a day's date over the text go on with the pages too", function()
@@ -310,7 +435,7 @@ TestRunner:test("a word that stands in every second row of a list", function()
 end)
 
 TestRunner:test("what is seen once, on one page alone or on a file of two", function()
-    check(book(9, function(p) return p == 4 and { top = { { middle("THE FERRY BOOK") } }, side = "Lent by the mill" } or {} end), nothing)
+    check(book(9, function(p) return p == 4 and { top = { { middle("THE FERRY BOOK") } } } or {} end), nothing)
     check(book(2, function(p) return { top = { { middle("THE FERRY BOOK") } }, foot = { { middle(tostring(p)) } } } end), nothing)
     check(book(1, function() return { foot = { { middle("1") } } } end), nothing)
 end)

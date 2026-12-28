@@ -102,7 +102,7 @@ SettingsOrder.SETTINGS = {
         page("select_from_page_settings", { text = _("Select from Page"), quick = { { "picture_model" } } }, {
             "page_hold", "picture_model",
         }),
-        "short_selection_words", door("xray_selection_intercept"),
+        "short_selection_words", door("xray_selection_intercept"), "skip_margin_text",
         page("window_selection", { text = _("Text Selection in Windows") }, {
             "selection_menu_actions", "window_selection_context", "enhance_text_selection",
         }),

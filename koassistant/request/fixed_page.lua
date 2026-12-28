@@ -19,13 +19,14 @@ letters its signs are. They count as pages without text (lettersMissing).
 A part of the book that begins or ends at a heading is cut on the heading's page at the line it is
 printed on (FixedPage.between).
 
-What a book prints over and under the text of its pages (the chapter's title, the author's name, the
-page's number: page_heads.lua) is part of the page and not of the text. One page read by itself has it
-(FixedPage.text); what a reader's request takes, one page (body) or a run of them (rangeText), and
-whatever looks for names (eachBody) goes without. In a run a page's end is no end of the text either:
-where the paragraph goes on in the next page, so does the line, and a word cut in two is whole again.
-What a page's text is and how it goes on hangs on the document alone, never on the run that was asked
-for.
+What a book prints around the text of its pages (over and under it the chapter's title, the author's
+name, the page's number; beside it a journal's address, the numbers of the lines: page_heads.lua) is
+part of the page and not of the text. One page read by itself has it (FixedPage.text); what a reader's
+request takes, one page (body) or a run of them (rangeText), and whatever looks for names (eachBody)
+goes without, and so does selecting by hand (notOfText). In a run a page's end is no end of the text
+either: where the paragraph goes on in the next page, so does the line, and a word cut in two is whole
+again. What a page's text is and how it goes on hangs on the document alone, never on the run that was
+asked for.
 
 A long run of pages is read by a child process while the screen goes on (rangeText), where the code
 that asks can wait for it.
@@ -46,7 +47,7 @@ local FixedPage = {}
 -- Raised whenever a page's text comes out another one than before, by a change here or in
 -- page_heads.lua, page_paragraphs.lua: the name index keeps places in it (XrayIndex.stamp), and then
 -- finds them anew
-FixedPage.READS = 2
+FixedPage.READS = 3
 
 -- The widest gap inside a word cut by KOReader, in shares of the line's height. Measured on 20
 -- PDFs: inside a word the gap is 0, the narrowest space of a tight font 0.10.
@@ -80,6 +81,9 @@ local function isCJK(code)
         or code >= 0xFF01 and code <= 0xFF9F
         or code >= 0x20000 and code <= 0x3FFFF)
 end
+
+--- Does a text end in such a script? What follows it then follows without a space.
+function FixedPage.endsUnspaced(text) return isCJK(codeOf(lastChar(text))) end
 
 --- A letter, of any script (what is left of a script's own punctuation does no harm here).
 local function isLetter(code)
@@ -433,8 +437,8 @@ function FixedPage.pieces(document, page, left_out)
 end
 
 -- A page among its neighbours ------------------------------------------------------------------
--- What is printed over and under a page's text, and whether its last paragraph goes on, the pages
--- around it tell. Those around the one asked about last are held, so that page after page is read
+-- What is printed around a page's text, and whether its last paragraph goes on, the pages around it
+-- tell. Those around the one asked about last are held, so that page after page is read
 -- from the file once.
 
 -- Pages on either side that are held: PageHeads asks for the four on either side, where a title is
@@ -447,16 +451,17 @@ local HELD, BEHIND = 9, 4
 local KEEP_BYTES = 2 * 1024 * 1024
 local kept = setmetatable({}, { __mode = "k" })
 
--- What the reading of a page is handed: the document, `kept` = its pages' texts and their size, `sheets`
--- = the pages held (sheetOf), `reads` = how many pages this run has read from the file. The pages held
--- (some megabytes) outlive a run for the next one, until Lua clears its memory
+-- What the reading of a page is handed: the document, `kept` = its pages' texts and their size and what
+-- was told of their lines (notOfText), `sheets` = the pages held (sheetOf), `reads` = how many pages this
+-- run has read from the file. The pages held (some megabytes) outlive a run for the next one, until Lua
+-- clears its memory
 local function startRun(document)
     -- (what a page says changes with the plugin's switch for lines from the right, and in a text that
     -- MuPDF lays out itself with the size of the type)
     local as = tostring(RightToLeft.reads(document)) .. tostring(document.reflowable_font_size)
     local of = kept[document]
     if not of or of.as ~= as then
-        of = { as = as, texts = {}, size = 0, around = setmetatable({}, { __mode = "v" }) }
+        of = { as = as, texts = {}, size = 0, told = {}, around = setmetatable({}, { __mode = "v" }) }
         kept[document] = of
     end
     local sheets = of.around.sheets or {}
@@ -496,9 +501,9 @@ local function isWide(document, page)
     return ok and type(size) == "table" and (tonumber(size.w) or 0) > (tonumber(size.h) or 0)
 end
 
--- The page without what is printed over and under its text. Added to it: out = { [number of a line] =
--- true } for those, first = the same for a row this page is the first to have (PageHeads.find), core =
--- the lines without either, starts and rows = how these are set (PageParagraphs.starts)
+-- The page without what is printed around its text. Added to it: out = { [number of a line] = true } for
+-- those, first = the same for a row this page is the first to have (PageHeads.find), core = the lines
+-- without either, starts and rows = how these are set (PageParagraphs.starts)
 local function coreOf(run, page)
     local sheet = sheetOf(run, page, true)
     if not sheet or sheet.core or type(sheet.lines) ~= "table" then return sheet end
@@ -586,8 +591,8 @@ local function bodyOf(run, page)
     return sheet
 end
 
---- Every page of a run in turn: its text without what is printed over and under it, for whoever looks
---- for names in it. A page that cannot be read has no text. It reads a few pages around the run too.
+--- Every page of a run in turn: its text without what is printed around it, for whoever looks for names
+--- in it. A page that cannot be read has no text. It reads a few pages around the run too.
 --- @param document table KOReader's document
 --- @param first number
 --- @param last number
@@ -606,6 +611,39 @@ function FixedPage.eachBody(document, first, last, fn)
     if unread > 0 then
         logger.warn("FixedPage: pages that could not be read:", unread, "of", last - first + 1, why)
     end
+end
+
+--- The lines of a page that whoever selects on it by hand does not mean (page_selection.lua): those
+--- beside its text, and `over_and_under` it too where a selection runs over the page's end. The pages
+--- around it are read only where they are needed to tell.
+--- @param document table KOReader's document
+--- @param page number raw page
+--- @param lines table KOReader's list of the page's lines
+--- @param over_and_under boolean|nil
+--- @return table|false { [number of a line] = true }, false where there is none
+function FixedPage.notOfText(document, page, lines, over_and_under)
+    local run = startRun(document)
+    local told, sheet = run.kept.told, run.sheets[page]
+    local key = over_and_under and -page or page
+    if told[key] ~= nil then return told[key] end
+    moveTo(run, page)
+    if not (sheet and sheet.lines and #sheet.lines == #lines) then
+        run.sheets[page] = { lines = lines, outer = PageHeads.look(lines) }
+    end
+    local out = {}
+    if over_and_under then
+        sheet = coreOf(run, page)
+        for _i, numbers in ipairs({ sheet.out, sheet.first }) do
+            for i in pairs(numbers) do out[i] = true end
+        end
+    else
+        out = PageHeads.beside(function(p)
+            local other = sheetOf(run, p)
+            return other and other.outer
+        end, page)
+    end
+    told[key] = next(out) and out or false
+    return told[key]
 end
 
 --- Whether KOReader finds text on a page: its own test for what a long press there selects from
@@ -681,8 +719,8 @@ local function runningText(run, page)
     return got
 end
 
---- The text of one page as a run of pages has it: without what is printed over and under it, which the
---- pages around it tell. Raises an error where the page cannot be read.
+--- The text of one page as a run of pages has it: without what is printed around it, which the pages
+--- around it tell. Raises an error where the page cannot be read.
 --- @param document table KOReader's document
 --- @param page number raw page
 --- @return string "" for a page without text
@@ -720,8 +758,8 @@ end
 -- and the rest would take it LONG, or in a run nobody watches as much again
 local SOON, LONG = 300, 1000
 
---- The text of a run of raw pages, without what is printed over and under each: where a paragraph
---- goes on in the next page the text runs on, else a line break stands between two. The pages the
+--- The text of a run of raw pages, without what is printed around each: where a paragraph goes on in the
+--- next page the text runs on, else a line break stands between two. The pages the
 --- reader has hidden are left out, and a page that cannot be read costs its own text alone. In a run
 --- that can wait (Waiting.run) a long one is read by a child process, and the screen goes on.
 --- @param document table KOReader's document

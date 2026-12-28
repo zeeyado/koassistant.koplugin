@@ -310,11 +310,13 @@ local function moveEnd(reader, Kopt, highlight, side, direction)
     local got = Kopt:getTextFromBoxes(lines, pos0, pos1)
     local text = got.text
     if highlight.ext then
+        local goesOn = require("koassistant.ui.page_selection").goesOn
         text = ""
         for number = highlight.pos0.page, highlight.pos1.page do
             local other = highlight.ext[number]
-            text = text .. (number == page and got.text
-                or Kopt:getTextFromBoxes(reader.ui.document:getTextBoxes(number), other.pos0, other.pos1).text or "")
+            local said = number == page and got.text
+                or Kopt:getTextFromBoxes(reader.ui.document:getTextBoxes(number), other.pos0, other.pos1).text or ""
+            text = text .. (number < highlight.pos1.page and goesOn(said) or said)
         end
     end
     for _i, ends in ipairs({ part, highlight.ext and highlight or nil }) do

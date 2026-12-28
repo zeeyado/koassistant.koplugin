@@ -30,6 +30,18 @@ Two faster routes skip the dialog:
 - **Actions in the highlight menu.** Frequently used actions can sit in KOReader's highlight menu as buttons of their own, such as "Explain" or "Translate (KOA)" (the mark is on a name one of KOReader's own buttons has too). Add one in the Action Manager: hold the action, then **In menus → Highlight menu**. The other enabled highlight actions stay one tap away behind **Chat/Action**. See [Actions and Menus](Actions-and-Menus).
 - **Highlight bypass.** Runs your chosen action as soon as you select text, with no menu at all: **Settings → Text Selection → Highlight Bypass**, where you pick the action. See [Setup, Gestures and Panels](Setup-Gestures-and-Panels).
 
+### Selecting text in a PDF
+
+In a PDF or a DjVu, what is printed in the side margins is text like any other: a journal's address up the side of the page, the numbers of the lines in a copy for review, a page number beside the text. KOReader selects from it too, so a finger that ends a little beside a line can take all the text down to the end of the page, the address included.
+
+KOAssistant keeps a selection to the text, in KOReader's own highlight menu and for every action alike:
+
+- What stands in the margins is not taken along and not marked. To select it itself, long-press it.
+- Where a highlight runs over the end of a page (KOReader's **Select**), the page's title and number stay out as well, and the two texts have a space between them.
+- KOReader's search still finds what stands in the margins, and a highlight you already have keeps its text.
+
+**Settings → Text Selection → Skip Margin Text in PDFs** (on by default) turns it off, and you select exactly as KOReader does. What the AI gets of a page's text follows [the same rule](Privacy-and-Data#text-extraction-settings), whatever this says.
+
 ### Highlight actions
 
 | Action | What it does |

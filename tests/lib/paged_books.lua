@@ -8,6 +8,8 @@
 --       lost = 1,           -- pages the file counts and does not hold, as a damaged one can
 --       -- (a page with `no_letters = true` looks as it should, and its font does not say which
 --       -- letters its signs are: KOReader's text of it is "no letter known", sign for sign)
+--       -- ({ "an address in the margin", x = 400, y = 180, up = true } runs up the page from there;
+--       -- the line after it goes on where the one before it had stopped)
 --       title = "...", author = "...",
 --   })
 --   PagedBooks.djvu(path, { "a printed line", "the next one" })
@@ -92,10 +94,12 @@ function PagedBooks.pdf(path, book)
         local y, out = TOP, { "BT /F1 " .. SIZE .. " Tf" }
         for _i, line in ipairs(lines) do
             local text = type(line) == "table" and line[1] or line
-            y = type(line) == "table" and line.y or y
-            out[#out + 1] = string.format("1 0 0 1 %d %d Tm %s Tj", type(line) == "table" and line.x or LEFT, y,
+            local up = type(line) == "table" and line.up
+            if not up then y = type(line) == "table" and line.y or y end
+            out[#out + 1] = string.format("%s %d %d Tm %s Tj", up and "0 1 -1 0" or "1 0 0 1",
+                type(line) == "table" and line.x or LEFT, up and line.y or y,
                 lines.no_letters and inNumbers(text) or "(" .. winAnsi(text) .. ")")
-            y = y - LEADING
+            if not up then y = y - LEADING end
         end
         out[#out + 1] = "ET"
         local stream = table.concat(out, "\n")

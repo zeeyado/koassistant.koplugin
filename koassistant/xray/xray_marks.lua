@@ -39,8 +39,8 @@ WAITED on it, device: "page turns very slow"):
   zoom, a pan, a scroll need no event; a page in view that is not known yet
   asks for its scan by being painted, and one that is known has its marks in
   its own first paint. The names are found the same way (a PDF's words come
-  with their places, XrayIndex.pagePieces, what is printed over the pages
-  left out). A text KOReader lays out anew (a PDF's reflow, an EPUB's font)
+  with their places, XrayIndex.pagePieces, what is printed around the
+  text left out). A text KOReader lays out anew (a PDF's reflow, an EPUB's font)
   has the marks of that layout.
 - Reading an EPUB's text takes away what crengine draws of the reader's: the
   hits of KOReader's search, the words they hold, the passage an answer is
@@ -209,7 +209,7 @@ end
 
 --- A name-index pass landed: the spacing may read differently now, so the
 --- memoized pages go and the current page scans again when it uses spacing
---- (a PDF's always: the index knows what is printed over its pages).
+--- (a PDF's always: the index knows what is printed around its text).
 local function onNameIndexReady()
   if not st then return end
   st.index_rev = (st.index_rev or 0) + 1

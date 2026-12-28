@@ -332,6 +332,8 @@ function AskGPT:init()
     require("koassistant.ui.page_highlights").install(self)
     -- Arabic, Persian, Urdu and Hebrew in a PDF, put right where KOReader hands out a page's words
     require("koassistant.request.right_to_left").install(self)
+    -- Selecting by hand on a PDF's page: what is printed in its margins stays out
+    require("koassistant.ui.page_selection").install(self)
     -- Round 5 (per-book intercept): the dict wrapper's install gate consults
     -- the OPEN book's override, so re-evaluate per book open (idempotent)
     self:syncDictionaryBypass()
@@ -18331,6 +18333,7 @@ function AskGPT:onCloseDocument()
   require("koassistant.ui.page_hold").forget()
   require("koassistant.ui.page_highlights").forget()
   require("koassistant.request.right_to_left").forget()
+  require("koassistant.ui.page_selection").forget()
   if self._xray_auto_pending then
     UIManager:unschedule(self._xray_auto_pending)
     self._xray_auto_pending = nil

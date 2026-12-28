@@ -4142,6 +4142,15 @@ local SettingsSchema = {
                     path = "features.repair_right_to_left",
                     default = true,
                 },
+                -- Asked at every page (ui/page_selection.lua): no restart, no cache to clear
+                {
+                    id = "skip_margin_text",
+                    type = "toggle",
+                    text = _("Skip Margin Text in PDFs"),
+                    help_text = _("Leaves out what is printed in the side margins of a page when you select text by hand: a journal's address up the side, the numbers of the lines in a copy for review, a page number beside the text. Without this, a finger that ends a little beside a line can take all the text down to the end of the page. Where a highlight runs over the end of a page (KOReader's Select), the page's title and number stay out of it too. To select what stands in the margin, long-press it. KOReader's search still finds it, and a highlight you already have keeps its text. It holds for DjVu files too. Turn it off to select exactly as KOReader does."),
+                    path = "features.skip_margin_text",
+                    default = true,
+                },
                 -- Story guides from BookOrbit (B840): the import's row on the X-Ray button.
                 -- Off since BookOrbit stopped sharing guide files (2026-12-11); a guide
                 -- already imported keeps working whatever this says (story_guide_ui.importRow)

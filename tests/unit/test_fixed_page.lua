@@ -739,6 +739,72 @@ TestRunner:test("a short document, a page that cannot be read, and pages that ar
     TestRunner:assertEqual(table.concat(bodies(odd, 1, 3), "/"), "1: /2: /3: plain text")
 end)
 
+-- Pages of fourteen lines nobody else has, with what stands up the margin: beside(p) = its words, nil for
+-- none; the last line breaks off in a word, and the next page goes on with it
+local STRIP = { "ferry-press.example/books", "Rows", "12:", "4" }
+local function stripped(total, beside, outer)
+    return pdf(total, function(p)
+        local rows = {}
+        for r = 1, 14 do
+            rows[r] = { r == 1 and "gotten" or "row" .. inLetters(r), "of", "page" .. inLetters(p), "says", "this", "of", r == 14 and "for-" or "them" }
+        end
+        if outer then
+            table.insert(rows, 1, { "THE", "FERRY", "BOOK" })
+            rows[#rows + 1] = { tostring(p + 3) }
+        end
+        local lines, y, up = page(table.unpack(rows)), 200, {}
+        for i, word in ipairs(beside(p) or {}) do
+            up[i] = { word = word, x0 = 240, x1 = 250, y0 = y - 5 * #word, y1 = y }
+            y = y - 5 * #word - 3
+        end
+        if up[1] then lines[#lines + 1] = up end
+        return lines
+    end)
+end
+
+TestRunner:test("what is printed up the margin is no part of the text, and the paragraph goes on past it (B1137)", function()
+    local doc = stripped(12, function(p) return p > 2 and STRIP or nil end)
+    TestRunner:assertEqual(select(2, bodies(doc, 1, 5)), "1: 2: 3:15 4:15 5:15")
+    TestRunner:assertTrue(FixedPage.text(doc, 4):find("ferry-press.example/books Rows 12: 4", 1, true) ~= nil, "it is in the page's own text")
+    local text = FixedPage.rangeText(doc, 3, 5)
+    TestRunner:assertEqual(select(2, text:gsub("says this of forgotten of page", "")), 2, "the word that was cut in two, twice: " .. text)
+    TestRunner:assertEqual(text:find("\n", 1, true), nil, "one paragraph over three pages")
+    TestRunner:assertEqual(text:find("ferry-press", 1, true), nil)
+end)
+
+TestRunner:test("which lines of a page whoever selects by hand does not mean (B1138)", function()
+    local read = 0
+    local function counted(...)
+        local doc = stripped(...)
+        local own = doc.getPageText
+        doc.getPageText = function(...) read = read + 1; return own(...) end
+        return doc, own
+    end
+    local function named(doc, own, p, over)
+        local out = {}
+        for i in pairs(FixedPage.notOfText(doc, p, own(doc, p), over) or {}) do out[#out + 1] = i end
+        table.sort(out)
+        return table.concat(out, ".")
+    end
+    -- a line of the title, fourteen of the text, the page's number, the address
+    local doc, own = counted(12, function() return STRIP end, true)
+    TestRunner:assertEqual(named(doc, own, 5), "17")
+    TestRunner:assertEqual(read, 0, "an address says it by itself: no other page is read")
+    TestRunner:assertEqual(named(doc, own, 5, true), "1.16.17", "over the page's end the title and the number too")
+    TestRunner:assertTrue(read > 0 and read <= 8, "for which the pages around it are asked: " .. read)
+    TestRunner:assertEqual(named(doc, own, 1, true), "1.16.17", "on the first page that has the title as well")
+    read = 0
+    TestRunner:assertEqual(named(doc, own, 5) .. " " .. named(doc, own, 5, true), "17 1.16.17")
+    TestRunner:assertEqual(read, 0, "asked again it is known")
+    doc, own = counted(12, function() return nil end)
+    TestRunner:assertEqual(FixedPage.notOfText(doc, 5, own(doc, 5)), false, "a page with its text alone")
+    TestRunner:assertEqual(read, 0)
+    -- a word that every second page has: the pages around tell
+    doc, own = counted(12, function(p) return p % 2 == 1 and { "KEEPERS" } or nil end)
+    TestRunner:assertEqual(named(doc, own, 5) .. "/" .. named(doc, own, 6), "15/")
+    TestRunner:assertTrue(read > 0, "and are read for it")
+end)
+
 TestRunner:test("whether KOReader finds text on a page, by its own test", function()
     local got = { [1] = { {}, {} }, [2] = { {} }, [3] = {} }
     local document = { configurable = {}, getPageTextBoxes = function(_self, p)

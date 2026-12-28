@@ -33,7 +33,8 @@ print(string.rep("=", 50))
 
 local STOOD = { "document/pdfdocument", "document/document", "document/koptinterface",
     "apps/reader/modules/readerhighlight", "ui/geometry", "ffi/utf8proc", "util",
-    "koassistant.core.logger", "koassistant.request.page_letters", "koassistant.request.right_to_left" }
+    "koassistant.core.logger", "koassistant.request.page_letters", "koassistant.request.right_to_left",
+    "koassistant.request.fixed_page", "koassistant.ui.page_selection" }
 local before = {}
 for _i, name in ipairs(STOOD) do before[name] = package.loaded[name] end
 local function putBack()
@@ -419,14 +420,14 @@ TestRunner:test("a highlight over two pages moves its end on that end's own page
         ext = { [1] = { pos0 = middle(one[2], 3), pos1 = middle(one[2], 4) }, [2] = { pos0 = middle(two[1], 1), pos1 = middle(two[1], 1) } } }
     local reader = readerOf()
     TestRunner:assertEqual(Highlight.updateHighlightPaging(reader, highlight, 0, -1), true)
-    TestRunner:assertEqual(highlight.text, "القطار إلى المدينةفي")
+    TestRunner:assertEqual(highlight.text, "القطار إلى المدينة في", "and a space between the pages")
     TestRunner:assertEqual(highlight.pos0.x .. " " .. highlight.pos0.page, middle(one[2], 2).x .. " 1")
     TestRunner:assertEqual(boxes(highlight.ext[1].pboxes), "50-136")
     -- the other end is on the other page: KOReader's own answer
     TestRunner:assertEqual(Highlight.updateHighlightPaging(reader, highlight, 1, 1), "KOReader's own")
     reader.ui.paging.current_page = 2
     TestRunner:assertEqual(Highlight.updateHighlightPaging(reader, highlight, 1, 1), true)
-    TestRunner:assertEqual(highlight.text, "القطار إلى المدينةفي الأحساء")
+    TestRunner:assertEqual(highlight.text, "القطار إلى المدينة في الأحساء")
 end)
 
 TestRunner:test("a page that is KOReader's keeps KOReader's arrows", function()

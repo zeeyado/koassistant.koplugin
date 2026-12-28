@@ -1272,8 +1272,8 @@ end
 --- Get text of the current visible page.
 -- Uses same extraction approach as translateCurrentPage():
 --   EPUB/CRE: screen coordinates (getTextFromPositions) for exact visible content
---   PDF/DjVu: the page's text as every run of pages has it, without the titles and numbers printed
---   over and under it (FixedPage.body)
+--   PDF/DjVu: the page's text as every run of pages has it, without what is printed around it
+--   (FixedPage.body)
 -- Exempt from text extraction gating (single page is minimal data).
 -- @return table { text, char_count }
 function ContextExtractor:getVisiblePageText()

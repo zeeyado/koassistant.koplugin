@@ -29,9 +29,10 @@ written only when not every word does, so a name set to capitals only
 occurrence written in capitals and "s" one that starts a sentence, so the
 automatic capitals (S3: autoCaps) read how the book writes a name with no
 new pass either. "heads" is of a PDF or a DjVu alone: the printed lines of
-each page that are its running head and foot (FixedPage.eachBody). They are
-no part of the text the offsets count in, so whoever reads such a page again
-leaves them out too (pageText, pagePieces).
+each page that stand around its text, its title, its number, an address up
+the margin (FixedPage.eachBody). They are no part of the text the offsets
+count in, so whoever reads such a page again leaves them out too (pageText,
+pagePieces).
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -370,7 +371,7 @@ end
 --- every form's occurrences recorded. Pure against the document (runs in the
 --- background child, in a Trapper subprocess, or in process for a span).
 --- @return table { [form] = encoded } for every requested form ("" = none)
---- @return string|nil of a PDF or a DjVu, the running heads and feet
+--- @return string|nil of a PDF or a DjVu, the lines printed around the text
 function XrayIndex.scan(document, forms, first, last)
     local total = document.info and document.info.number_of_pages or 0
     first = math.max(1, first or 1)

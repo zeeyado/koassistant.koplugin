@@ -1482,6 +1482,11 @@ local function footnoteCard(FootnoteWidget, hit, opts, fit)
             end
         end
     end
+    -- KOReader's switch for the book's font in these panels asks for one by its name and fails without. A
+    -- PDF has none to name, nor has a closed book: there it is the one new books begin with (B1140)
+    if not params.doc_font_name and G_reader_settings:isTrue("footnote_popup_use_book_font") then
+        params.doc_font_name = G_reader_settings:readSetting("cre_font") or require("document/credocument").default_font
+    end
     local popup
     params.follow_callback = function() -- swipe west / Press key
         if popup then UIManager:close(popup) end

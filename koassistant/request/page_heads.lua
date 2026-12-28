@@ -1,6 +1,6 @@
 --[[--
-Which printed lines of a page stand over or under its text: the running head, the running foot,
-the page's number, a line up the margin.
+Which printed lines of a page are not of its text: the running head, the running foot, the page's
+number, and what is printed beside the text in the margins.
 
 A book prints them on page after page at the same height, and that is how they are told. Each of a
 page's outermost rows is held against the rows at the same end of the four pages before it and the
@@ -16,10 +16,16 @@ altogether: a row without the page's number is named apart on the first page tha
 a table's columns, the head of a letter), and whoever asks keeps it there unless the text goes on
 across it (FixedPage).
 
-Measured on 51 PDFs and DjVus, 5,000 of their pages: 10,600 such lines are found. Wrong among them are
-the names of a table's columns on a few pages; what is not found is mostly what a scan misread. Each
-part of the rule stands here because it changes real pages for the better (docs/xray_pdf_plan.md says
-which).
+Beside the text means outside of the block its long lines are set in. There a line that runs up the page
+goes, if it is long or the pages around have it too; so does a number that goes on with the pages, and a
+column of them that counts the lines. The numbers of a poem's lines, who speaks, a note at the side and
+the names of a drawing's axes stay.
+
+Measured on 104 PDFs and DjVus, 6,100 of their pages: 17,900 such lines are found, 4,200 of them beside
+the text. Wrong among them are the names of a table's columns on a few pages and the numbers of the lines
+in a play's prose; what is not found is mostly what a scan misread, and a panel with the paper's contents
+beside each of its pages. Each part of the rule stands here because it changes real pages for the better
+(docs/xray_pdf_plan.md says which).
 
 Pure: the pages' lines in, the numbers of the lines out.
 
@@ -37,6 +43,17 @@ local KNOWN, STRANGE = 0.8, 24
 local LARGER = 1.2
 -- A row of no more words than this can be a speaker's name; seen so often inside the pages around, it is
 local SHORT, INSIDE = 6, 2
+-- So wide a piece, in shares of all that is printed across the page, is a line of the text, and so many
+-- of them make the block it is set in
+local LINE, BLOCK = 0.15, 5
+-- A line up the margin that is seen on one page alone has at least so many characters
+local STAMP = 10
+-- A page's number stands beside the text with no more than so many others: a table's are a column
+local FEW = 3
+-- Numbers in the margin count the lines of the text where so many of the steps between them fit. They
+-- are the print's own where so many of these lines begin in the middle of a sentence: a line of verse is
+-- the poet's, and so is its number
+local FITS, RUNS_ON, VERSE = 0.7, 0.4, 5
 
 -- What a line says ----------------------------------------------------------------------------
 
@@ -101,6 +118,14 @@ local function read(line)
     return words, chars
 end
 
+-- The numbers a line begins or ends with
+local function numbersAt(words)
+    local out, first, last = {}, words[1], words[#words]
+    if first and first.n then out[1] = first end
+    if last ~= first and last.n then out[#out + 1] = last end
+    return out
+end
+
 -- What the words say, one text for one that is printed "Miller" or "MILLER."
 local function said(words)
     local out = {}
@@ -138,19 +163,92 @@ local function sizeOf(pieces)
     return 0
 end
 
---- What the pages around are asked about: a page's outermost rows. A row is the pieces that stand
---- side by side (KOReader cuts a printed line where it has a wide space).
+-- Does a line run up the page, or down it? A single narrow letter is higher than wide too
+local function isTurned(p, line)
+    return p.y1 - p.y0 > 3 * p.width and (#line > 1
+        or type(line[1].word) == "string" and select(2, line[1].word:gsub("[^\128-\191]", "")) > 3)
+end
+
+-- The block a page's text is set in: { x0, x1 }, nil where too few lines say so (a cover, a picture, a
+-- slide). A head or a foot can be wider than the text, so the outermost rows are not asked.
+local function blockOf(rows, lines, across)
+    local x0, x1, count = math.huge, -math.huge, 0
+    for i = ROWS + 1, #rows - ROWS do
+        for _i, p in ipairs(rows[i]) do
+            if p.width >= LINE * across and #lines[p.line] > 1 then
+                x0, x1, count = math.min(x0, p.x0), math.max(x1, p.x1), count + 1
+            end
+        end
+    end
+    return count >= BLOCK and { x0 = x0, x1 = x1 } or nil
+end
+
+-- On which side of the block a piece stands, outside of it: "left" | "right" | nil
+local function sideOf(p, block)
+    return p.x1 <= block.x0 + 1 and "left" or p.x0 >= block.x1 - 1 and "right" or nil
+end
+
+-- Is a turned line beside the block the name of a drawing's axis? Something short stands right beside it
+-- then, towards the text (the axis' numbers), where a stamp has nothing or the lines of the text
+local function namesAxis(p, side, pieces, across)
+    local short, long = 0, 0
+    for _i, q in ipairs(pieces) do
+        local gap = side == "left" and q.x0 - p.x1 or p.x0 - q.x1
+        if gap > -p.width and gap < 3 * p.width and math.min(p.y1, q.y1) > math.max(p.y0, q.y0) then
+            if q.width < LINE * across then short = short + 1 else long = long + 1 end
+        end
+    end
+    return short > 1 and short > long
+end
+
+-- Do the numbers on one side of the block count the lines of its text? What this page says of it: how many
+-- of the steps from one to the next `fit` the distance from line to line, of how many; how many of the lines
+-- beside them begin with a `small` letter, of how many that have small ones; and the column they stand in
+local function countsOf(numbers, rows, lines, block, side, across)
+    local beside, gaps = {}, {}
+    for _i, row in ipairs(rows) do
+        for _j, p in ipairs(row) do
+            if p.width >= LINE * across and #lines[p.line] > 1
+                    and (side == "left" and p.x0 <= block.x0 + LINE * across
+                        or side == "right" and p.x1 >= block.x1 - LINE * across) then
+                if beside[1] then gaps[#gaps + 1] = p.y - beside[#beside].y end
+                beside[#beside + 1] = p
+            end
+        end
+    end
+    table.sort(gaps)
+    local line_to_line = gaps[math.ceil(#gaps / 2)] or 0
+    local got = { fit = 0, steps = #numbers - 1, small = 0, cased = 0, x0 = math.huge, x1 = -math.huge }
+    table.sort(numbers, function(a, b) return a.y < b.y end)
+    for i, p in ipairs(numbers) do
+        got.x0, got.x1 = math.min(got.x0, p.x0), math.max(got.x1, p.x1)
+        local on = i > 1 and p.number - numbers[i - 1].number or 0
+        if on > 0 and math.abs((p.y - numbers[i - 1].y) / on - line_to_line) <= 0.3 * line_to_line then
+            got.fit = got.fit + 1
+        end
+    end
+    for _i, p in ipairs(beside) do
+        local letter = lines[p.line][1].word
+        letter = type(letter) == "string" and letter:match("^%p*(%a)")
+        if letter then
+            got.cased = got.cased + 1
+            if letter == letter:lower() then got.small = got.small + 1 end
+        end
+    end
+    return got
+end
+
+--- What the pages around are asked about: a page's outermost rows, and what stands beside its text. A row
+--- is the pieces that stand side by side (KOReader cuts a printed line where it has a wide space).
 --- @param lines table the page's printed lines, each an array of { word, x0, y0, x1, y1 }
 --- @return table
 function PageHeads.look(lines)
-    local pieces, side = {}, {}
+    local pieces, turned = {}, {}
     local x0, x1 = math.huge, -math.huge
     for i, line in ipairs(lines) do
         local p = pieceOf(line, i)
-        if p and #line > 1 and p.y1 - p.y0 > 3 * p.width then
-            -- (printed up the margin)
-            p.words = read(line)
-            side[#side + 1] = p
+        if p and isTurned(p, line) then
+            turned[#turned + 1] = p
         elseif p then
             pieces[#pieces + 1] = p
             x0, x1 = math.min(x0, p.x0), math.max(x1, p.x1)
@@ -173,7 +271,39 @@ function PageHeads.look(lines)
             rows[#rows + 1] = { p, main = p }
         end
     end
-    local outer = { top = {}, foot = {}, side = side, rows = #rows, size = size, x0 = x0, x1 = x1 }
+    local outer = { top = {}, foot = {}, rows = #rows, size = size, x0 = x0, x1 = x1 }
+    local block = blockOf(rows, lines, x1 - x0)
+    -- what is turned; the numbers that stand alone in their line; what stands level on either side of the
+    -- block and may be the page's number, with a word at most; and signs without a letter, such as "|"
+    outer.block, outer.turned, outer.numbers, outer.counts = block, {}, {}, {}
+    outer.left, outer.right, outer.signs = {}, {}, {}
+    for _i, p in ipairs(turned) do
+        p.words, p.chars = read(lines[p.line])
+        if p.chars > 0 then
+            local side = block and sideOf(p, block)
+            p.stamp = side and p.chars >= STAMP and not namesAxis(p, side, pieces, x1 - x0)
+            outer.turned[#outer.turned + 1] = p
+        end
+    end
+    local alone = { left = {}, right = {} }
+    for _i, p in ipairs(pieces) do
+        local line, side = lines[p.line], block and sideOf(p, block)
+        local number = #line == 1 and type(line[1].word) == "string" and plainDigits(line[1].word):match("^%d+$")
+        if number then
+            p.number = tonumber(number)
+            outer.numbers[#outer.numbers + 1] = p
+            if side then table.insert(alone[side], p) end
+        elseif #line == 1 and select(2, read(line)) == 0 then
+            outer.signs[#outer.signs + 1] = p
+        end
+        if side then
+            p.words = read(line)
+            if #p.words <= 2 and numbersAt(p.words)[1] then table.insert(outer[side], p) end
+        end
+    end
+    for side, numbers in pairs(alone) do
+        if #numbers > 1 then outer.counts[side] = countsOf(numbers, rows, lines, block, side, x1 - x0) end
+    end
     local function add(list, row)
         if #list == ROWS then return end
         if not row.chars then
@@ -227,14 +357,6 @@ local function sayTheSame(a, b, pages)
         end
     end
     return true, number, step
-end
-
--- The numbers a line begins or ends with
-local function numbersAt(words)
-    local out, first, last = {}, words[1], words[#words]
-    if first and first.n then out[1] = first end
-    if last ~= first and last.n then out[#out + 1] = last end
-    return out
 end
 
 -- Asks them about a piece of a row, once:
@@ -429,7 +551,121 @@ local function judge(outerOf, page, end_, rank, row, foot_number, isWide)
     return before and "out" or "first"
 end
 
---- The lines of a page that are printed over or under its text.
+-- Beside the text ----------------------------------------------------------------------------
+
+-- The pages around, the nearest first: whoever selects on a page by hand has not read them yet
+-- @param see function see(that page's outermost rows, how far on it is): true = enough is known
+local function outward(outerOf, page, see)
+    for off = 1, AROUND do
+        for sign = -1, 1, 2 do
+            local other = outerOf(page + sign * off)
+            if other and see(other, sign * off) then return end
+        end
+    end
+end
+
+-- On how many of the pages around is this piece at its place, and how many pages there were, up to where
+-- that is `settled`. `isIt` says how a piece is it (true, or by how much its number goes on), and those
+-- that are it in the same way count
+local function seenAround(outerOf, page, list, settled, isIt)
+    local seen, there, most = {}, 0, 0
+    outward(outerOf, page, function(other, off)
+        if other.rows > 0 then there = there + 1 end
+        for _i, q in ipairs(other[list]) do
+            local how = isIt(q, off)
+            if how then
+                seen[how] = (seen[how] or 0) + 1
+                most = math.max(most, seen[how])
+                break
+            end
+        end
+        return settled(most, there)
+    end)
+    return most, there
+end
+local function twice(seen) return seen >= 2 end
+-- (left and right pages can have it on their own side: the two nearest of each)
+local function twiceOrNot(seen, there) return seen >= 2 or seen == 0 and there >= 4 end
+local function missedTwice(seen, there) return there - seen >= 2 end
+
+-- The column in which numbers on this side count the lines of the text: { x0, x1 }, nil where there is none.
+-- The pages around say it too: one with few lines, or with headings alone, cannot by itself, and a table's
+-- numbers can fit its lines on one page
+local function countLines(outerOf, page, side)
+    local fit, steps, small, cased = 0, 0, 0, 0
+    local x0, x1 = math.huge, -math.huge
+    local function add(other)
+        local got = other.counts[side]
+        if got then
+            fit, steps, small, cased = fit + got.fit, steps + got.steps, small + got.small, cased + got.cased
+            if got.fit >= FITS * got.steps then x0, x1 = math.min(x0, got.x0), math.max(x1, got.x1) end
+        end
+    end
+    add(outerOf(page))
+    -- (verse says so by itself)
+    if cased >= VERSE and small == 0 then return nil end
+    outward(outerOf, page, add)
+    return steps >= 3 and fit >= FITS * steps and cased > 0 and small >= RUNS_ON * cased
+        and { x0 = x0, x1 = x1 } or nil
+end
+
+--- The lines of a page that are printed beside its text, in the margins: what runs up them (a journal's
+--- address, a stamp), the page's number, the numbers of the lines in a copy for review. The rest stays: the
+--- numbers of a poem's lines, who speaks, a note at the side, the names of a drawing's axes.
+--- @param outerOf function as for PageHeads.find. Asked for the pages around only where this one has
+---   something at its side that it cannot tell by itself
+--- @param page number
+--- @return table { [number of a line] = true }
+function PageHeads.beside(outerOf, page)
+    local out, here = {}, outerOf(page)
+    if not here then return out end
+    for _i, side in ipairs({ "left", "right" }) do
+        for _j, p in ipairs(#here[side] <= FEW and here[side] or {}) do
+            if twice(seenAround(outerOf, page, side, twiceOrNot, function(q, off)
+                -- (a poem has its 5 and its 10 at the same heights on every page: no step)
+                local _same, _number, step = sayTheSame(p.words, q.words, off)
+                return step and sameHeight(p, q) and math.abs(q.x0 + q.x1 - p.x0 - p.x1) <= 2 * p.h and step
+            end)) then
+                out[p.line] = true
+            end
+        end
+    end
+    for _i, side in ipairs({ "left", "right" }) do
+        -- (two at the side, or two on a page of so few lines that it has none)
+        local column = (here.counts[side] or not here.block and here.numbers[2]) and countLines(outerOf, page, side)
+        for _j, p in ipairs(column and here.numbers or {}) do
+            if p.x0 >= column.x0 - 1 and p.x1 <= column.x1 + 1 then out[p.line] = true end
+        end
+    end
+    -- (a page that has no block of its own, a cover or one of pictures, has that of the pages around)
+    local block = here.block
+    if here.turned[1] and not block then
+        outward(outerOf, page, function(other)
+            block = other.block
+            return block
+        end)
+    end
+    for _i, p in ipairs(here.turned) do
+        if not p.stamp then
+            local at_side = block and sideOf(p, block)
+            local seen, there = seenAround(outerOf, page, "turned", at_side and twiceOrNot or missedTwice, function(q, off)
+                return math.abs(q.x0 - p.x0) < p.width and sayTheSame(p.words, q.words, off)
+            end)
+            -- (between the text and a panel at the side it is on every page; the name of an axis can be on some)
+            p.stamp = at_side and twice(seen) or seen >= AROUND and not missedTwice(seen, there)
+        end
+        if p.stamp then
+            out[p.line] = true
+            -- (what stands between its words)
+            for _j, sign in ipairs(here.signs) do
+                if sign.x0 >= p.x0 - 1 and sign.x1 <= p.x1 + 1 then out[sign.line] = true end
+            end
+        end
+    end
+    return out
+end
+
+--- The lines of a page that are printed over or under its text, and beside it.
 --- @param outerOf function outerOf(page) = that page's outermost rows (PageHeads.look), nil where
 ---   there is no such page. Asked for the four pages before and the four after; for the four beyond
 ---   them where a title is seen on this page alone
@@ -438,6 +674,7 @@ end
 --- @return table { [number of a line] = true }
 --- @return table { [number of a line] = "top" | "foot" }: the lines of a row that may be one too, and
 ---   this is the first page to have it
+--- @return table { [number of a line] = true }: those of the first that stand beside the text
 function PageHeads.find(outerOf, page, isWide)
     local out, first = {}, {}
     local here = outerOf(page)
@@ -454,20 +691,11 @@ function PageHeads.find(outerOf, page, isWide)
             if number and end_ == "foot" and #row == 1 and #number.words == 1 then foot_number = number.number.n end
         end
     end
-    for _i, p in ipairs(here.side) do
-        local same = 0
-        for off = -AROUND, AROUND do
-            local other = off ~= 0 and outerOf(page + off)
-            for _j, q in ipairs(other and other.side or {}) do
-                if math.abs(q.x0 - p.x0) < p.h and sayTheSame(p.words, q.words, off) then
-                    same = same + 1
-                    break
-                end
-            end
-        end
-        if same >= 2 then out[p.line] = true end
+    local side = PageHeads.beside(outerOf, page)
+    for i in pairs(side) do
+        out[i], first[i] = true, nil
     end
-    return out, first
+    return out, first, side
 end
 
 return PageHeads
