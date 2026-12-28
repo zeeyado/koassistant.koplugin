@@ -243,6 +243,11 @@ function Pictures.isFewWords(record)
     return words ~= nil and words <= Pictures.FEW
 end
 
+--- Whether what was picked is text: words and nothing else, or all of a page.
+function Pictures.isText(record)
+    return type(record) == "table" and (record.words ~= nil or record.kind == "page")
+end
+
 function Pictures.what(record)
     if type(record) ~= "table" then return "a picture" end
     return PICKED[record.unit or ""] or Pictures.isFewWords(record) and PICKED.words
@@ -316,12 +321,13 @@ end
 
 --- What a model wrote for picked words when it was asked to write them out (Read as Text),
 --- as the words alone, for the highlight there: its Markdown is no part of them. nil where
---- it is nothing, or for a word or a few what `asWord` refuses.
+--- it is nothing (a mark for what cannot be read is nothing), or for a word or a few what
+--- `asWord` refuses.
 function Pictures.asPassage(record, answer)
     if type(answer) ~= "string" then return nil end
     if Pictures.isFewWords(record) then return Pictures.asWord(answer) end
     local text = ("\n" .. answer):gsub("\n#+%s+", "\n"):gsub("%*%*(.-)%*%*", "%1"):gsub("%*([^%s*][^*\n]*)%*", "%1")
-    return text:find("%S") and (text:gsub("^%s+", ""):gsub("%s+$", "")) or nil
+    return text:gsub("%[%?%]", ""):find("%S") and (text:gsub("^%s+", ""):gsub("%s+$", "")) or nil
 end
 
 local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas. "

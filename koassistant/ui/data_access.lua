@@ -1910,13 +1910,14 @@ end
 --- pictures that go with it (B085): their line among the others, what they
 --- show, and where nothing is asked the notice that is shown once.
 --- @param opts table  withAccess's, with `kinds` and `amounts` (the pictures
----   are added to both), and `attached`, the list of what is
+---   are added to both), `attached`, the list of what is, and `run_label`, the
+---   button the reader tapped (nil = Send)
 --- @param pictures table|nil  PictureMenu.ofMessage's { records, path = the
 ---   book they are of }
 --- @return boolean true when something is up (go runs after an answer,
 ---   opts.on_cancel or opts.on_refused after anything else)
 function DataAccess.askForMessage(plugin, opts, pictures, go)
-    opts.run_label = _("Send")
+    opts.run_label = opts.run_label or _("Send")
     local own = DataAccess.attachedToAsk(plugin, opts, function()
         if not DataAccess.askForMessage(plugin, opts, pictures, go) then go() end
     end)
@@ -1945,7 +1946,7 @@ function DataAccess.askForMessage(plugin, opts, pictures, go)
     local plan = DataAccess.plan(opts.needs)
     if not plan.refused and #plan.asked == 0 then
         return DataAccess.pictureNotice(plugin, { records = records, provider = opts.provider,
-            action_name = opts.action_name, run_label = opts.run_label, on_cancel = opts.on_cancel }, go)
+            provider_name = opts.provider_name, action_name = opts.action_name, run_label = opts.run_label, on_cancel = opts.on_cancel }, go)
     end
     if kinds then
         opts.note = pictureNote(plugin, records, plan)

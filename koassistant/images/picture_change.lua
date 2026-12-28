@@ -271,17 +271,26 @@ function PictureChange.source(path)
     }
 end
 
+--- The same of a part of a page of the book (Select from Page Image): it is no
+--- file, its bytes are this session's (pictures.lua). nil once they are gone.
+function PictureChange.pickedSource(record)
+    local data = require("koassistant.request.pictures").get(record)
+    return data and { data = data, mime = record.mime, ratio = record.w / record.h } or nil
+end
+
 -- The bytes to send (the child's), nil when they cannot be read
 local function bytesOf(source)
+    if source.data then return source.data end
     if source.as_is then return readFile(source.path) end
     return smaller(source.path, source.temp)
 end
 
 -- The picture's width over its height: for a model that has no word for "as
 -- the picture is". nil when it cannot be read
-local function ratioOf(path)
+local function ratioOf(source)
+    if source.ratio then return source.ratio end
     local ok, ratio = pcall(function()
-        local bb = require("ui/renderimage"):renderImageFile(path, false)
+        local bb = require("ui/renderimage"):renderImageFile(source.path, false)
         local out = bb and bb:getWidth() / bb:getHeight()
         if bb then bb:free() end
         return out
@@ -359,7 +368,7 @@ function PictureChange.request(provider, model, words, features, source)
             body.input[change.field] = url
         end
         body.input.aspect_ratio = change.ratio
-            or ImageGenerator.nearestRatio(provider, model, own, ratioOf(source.path))
+            or ImageGenerator.nearestRatio(provider, model, own, ratioOf(source))
     else
         request.url = editsUrl(request.url)
         local boundary = markFor(words, "koa" .. os.time() .. "x" .. math.random(100000, 999999))
@@ -419,14 +428,21 @@ local function notice(text)
 end
 
 --- Change a picture. spec = { name (its file name), entry (its index entry, nil
---- for a picture without one), words (what should be different), provider,
+--- for a picture without one), record (a part of a page of the book in place of
+--- a picture's file: pictures.lua's; the entry then says what is known of it),
+--- words (what should be different), provider,
 --- model (nil = the server's own), detail (each for this picture alone: the
 --- settings stay as they are), plugin, ui (the reader's when the picture's book
 --- is open), on_saved(path), on_viewer_close, back (the box again, with the
 --- words in it) }. What it carries of the book was asked for when it was drawn;
 --- it is asked again only for a provider that never had it.
 function PictureChange.run(spec, config_table, settings)
-    local source = PictureChange.source(ImageGenerator.getImagesDir() .. "/" .. tostring(spec.name))
+    local source
+    if spec.record then
+        source = PictureChange.pickedSource(spec.record)
+    else
+        source = PictureChange.source(ImageGenerator.getImagesDir() .. "/" .. tostring(spec.name))
+    end
     if not source then
         notice(_("The picture is no longer there."))
         return
@@ -469,21 +485,32 @@ function PictureChange.run(spec, config_table, settings)
         fixed_written = ImageGenerator.promptWritten(entry),
         fixed_style = type(entry.style) == "string" and entry.style or nil,
         about = type(entry.entries) == "table" and entry.entries or nil,
-        stack = ImageGenerator.stackOf(spec.name, entry), from = spec.name,
-        place = entry.place,
+        place = entry.place, picked = entry.picked,
     }
-    if #kinds == 0 or known[provider] then
-        ImageGenerator.runGuarded(st)
+    -- (a part of a page is no picture of the gallery)
+    if not spec.record then st.stack, st.from = ImageGenerator.stackOf(spec.name, entry), spec.name end
+    local function go() ImageGenerator.runGuarded(st) end
+    if #kinds == 0 or known[provider] then return go() end
+    local DataAccess = require("koassistant.ui.data_access")
+    if spec.record then
+        -- asked for, and told about once, as every image of a page is
+        if not DataAccess.askForMessage(spec.plugin, {
+                features = features, provider = provider, path = path, ui = spec.ui, kinds = {}, amounts = {},
+                action_name = _("Change the picture"), run_label = _("Change"), on_cancel = spec.back,
+                provider_name = ImageGenerator.providerName(provider, spec.plugin, features),
+            }, { records = { spec.record }, path = path }, go) then
+            go()
+        end
         return
     end
-    require("koassistant.ui.data_access").withAccess(spec.plugin, nil, {
+    DataAccess.withAccess(spec.plugin, nil, {
         features = features, kinds = kinds, providers = { provider }, required = true,
         path = path, ui = st.opts.ui,
         action_name = _("Change the picture"),
         provider_name = ImageGenerator.providerName(provider, spec.plugin, features),
         amounts = PictureChange.amounts(),
         on_cancel = spec.back,
-    }, function() ImageGenerator.runGuarded(st) end)
+    }, go)
 end
 
 --- The image providers a refused change can be asked of instead: those with a

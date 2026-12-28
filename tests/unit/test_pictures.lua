@@ -262,7 +262,7 @@ TestRunner:test("what a model wrote out of a picture, as the text of a highlight
     TestRunner:assertEqual(Pictures.asPassage(passage, "It costs 3 * 4 * 5, see [?] and #7."), "It costs 3 * 4 * 5, see [?] and #7.",
         "signs that are the text's own stay, and what could not be read is seen")
     TestRunner:assertEqual(Pictures.asPassage(formula, "$E = mc^2$"), "$E = mc^2$")
-    for _i, none in ipairs({ "", " \n ", "****" }) do TestRunner:assertEqual(Pictures.asPassage(passage, none), nil) end
+    for _i, none in ipairs({ "", " \n ", "****", "[?]", " [?]\n[?] " }) do TestRunner:assertEqual(Pictures.asPassage(passage, none), nil) end
     TestRunner:assertEqual(Pictures.asPassage(passage, nil), nil)
 end)
 

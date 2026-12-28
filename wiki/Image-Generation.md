@@ -7,7 +7,7 @@ KOAssistant can turn a passage you highlight, an entry of a book's X-Ray, or a p
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/picture-of-a-passage.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/picture-of-a-passage.gif" width="360" alt="A description of wind-bent trees by a house is selected, Generate Image tapped and the style Woodcut picked in the popup; the image opens on the whole screen"></a><br>
 <sub>KOAssistant 0.27.0. The image was made by Gemini's default image model.</sub>
 
-1. Select a passage of any length.
+1. Select a passage of any length. On a scanned page, pick it with [Select from Page Image](Select-from-Page-Image): its words are read from the image first, in one short request.
 2. In the highlight menu, tap **Generate Image**. A popup opens with what the picture is drawn with, then **Generate** at the foot, and **Generate in background** beside it for a picture you do not want to wait for (step 3):
    - **Add a note…** opens a box for the setting or context, what the picture should show or include, or how ("in a crowded inn", "from behind", "at night, one lit window"), or any other instruction.
    - **X-Ray entries: …** (when the book has an X-Ray) names the entries the prompt writer will read, at first the ones the passage names; a note that names someone puts them first (taking the place of the passage's own when the list is full). The book's carried entries count as its own: a passage naming a character carried from an earlier book puts them on the list, and where the book's own entry is named too ("The Warden" against the book's term "Warden"), the fuller name wins. Tap it to change the list: the entries on it come first, ticked, then **Suggested** (entries the passage names by one word of their name, such as a first name alone), then every other entry under its category, the carried ones after the book's own with the book they come from ("Innkeeper · Book 2"), with a search. Tap an entry to tick or clear it, up to five, and close the list to keep it. The button is grayed while **Prompt** is on **Passage as is**, since only the writer reads entries.
@@ -93,6 +93,8 @@ The changed picture opens on the whole screen, with the picture before it a tap 
 
 If you cancel, or the change fails or is refused, the box still has your words when you open it again (until you close KOReader).
 
+**A picture in your book** can be changed too: a chart or a drawing on the page of a PDF, a photo in an EPUB, a page as a whole. Pick it with [Select from Page Image](Select-from-Page-Image) and tap **Change picture…** in the menu. The new picture is saved with the book's other images and is called by its place ("Figure on page 12"). The book is not changed, and what you picked is not saved beside it: to change the original another way, pick it again. All you make from the same part of a page is one thumbnail in the gallery. **Regenerate…** is gray for such a picture, since no prompt was written for it.
+
 **Which models can do it:**
 
 - **OpenAI** and **Gemini**: all of the listed models.
@@ -103,7 +105,7 @@ If you cancel, or the change fails or is refused, the box still has your words w
 
 Where nobody knows whether a model can change a picture, the box says so: "It may draw a new one instead."
 
-**What is sent:** your words and the picture. It goes as it is saved; one over 3 MB, or one that is neither JPEG nor PNG, goes as a JPEG of at most 2048 pixels on its longer side (your file is left alone). A picture whose prompt was made from the book's text, your notes or an X-Ray's descriptions shows something of them, so the [privacy question](Privacy-and-Data) comes first when the change goes to a provider that has not had this picture yet, and a Never refuses it.
+**What is sent:** your words and the picture. It goes as it is saved; one over 3 MB, or one that is neither JPEG nor PNG, goes as a JPEG of at most 2048 pixels on its longer side (your file is left alone). A picture whose prompt was made from the book's text, your notes or an X-Ray's descriptions shows something of them, so the [privacy question](Privacy-and-Data) comes first when the change goes to a provider that has not had this picture yet, and a Never refuses it. What you picked from a page of the book counts as **Text around what you tap**, like every image of a page.
 
 ## Drawing a picture again
 

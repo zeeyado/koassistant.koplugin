@@ -7333,6 +7333,140 @@ local function runAll()
                 end)
             end)
         end)
+        TestRunner:test("a part of a page of the book changed (B1102): the box, its own bytes, and a record that keeps where it was picked", function()
+            withApikeys(KEYS, function()
+                local Pictures = require("koassistant.request.pictures")
+                local PictureMenu = require("koassistant.ui.picture_menu")
+                local BOOK = "/b/scan.pdf"
+                local reader = { paging = {}, doc_props = { display_title = "A scan" }, document = { file = BOOK,
+                    info = { has_pages = true, number_of_pages = 28 }, hasHiddenFlows = function() return false end } }
+                local function figure(x0, unit)
+                    local at = { page = 14, x0 = x0, y0 = 0.2, x1 = 0.9, y1 = 0.5 }
+                    return { page = 14, what = { unit = unit }, passage = unit and { pos0 = { page = 14, x = 10, y = 20 } },
+                        record = Pictures.add({ data = PNG, mime = "image/png", w = 600, h = 400, kind = unit and "area" or "page", unit = unit,
+                            page = "12", at = unit and at or { page = 14, x0 = 0, y0 = 0, x1 = 1, y1 = 1 }, book = BOOK }) }
+                end
+                local features = today({ _picture_notice_seen = true })
+                local before = imageSettings(features)
+                withPicture({ features = features, entry = recorded() }, function(ui, cap, _item, ctx, plugin)
+                    plugin.ui = reader
+                    PictureMenu.change(plugin, figure(0.1, "figure"))
+                    TestRunner:assertEquals(ui:top().title, "Change the picture")
+                    TestRunner:assertEquals(ui:top().description, "Say what should be different. The rest stays as it is. "
+                        .. "You find the new picture under Generated Images; the book is not changed.")
+                    TestRunner:assert(cap.says():find("^Provider: Gemini ▾"), "who draws as the settings stand: " .. cap.says())
+                    ui:type("label the parts in English")
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests .. "," .. #cap.writers, "1,0")
+                    local parts = cap.body(1).contents[1].parts
+                    TestRunner:assertEquals(#parts .. "," .. parts[1].inlineData.mimeType .. "," .. parts[2].text,
+                        "2,image/png,label the parts in English")
+                    TestRunner:assertEquals(parts[1].inlineData.data, PNG, "the bytes of the pick")
+                    cap.step()
+                    local first, made = cap.new, cap.record()
+                    TestRunner:assertEquals(made.description .. "," .. made.book_file .. "," .. made.book_title .. "," .. made.changes[1],
+                        "Figure on page 12," .. BOOK .. ",A scan,label the parts in English")
+                    TestRunner:assertEquals(made.place.page .. "," .. made.place.share, "14,0.5", "where the figure is")
+                    TestRunner:assertEquals(tostring(made.from) .. "," .. tostring(made.stack) .. "," .. made.prompt, "nil,nil,",
+                        "the pick is no picture of the gallery")
+                    TestRunner:assertEquals(table.concat(made.kinds, ","), "nearby_text", "what it shows of the book")
+                    TestRunner:assertEquals(ImageGenerator.promptShown(made.prompt, made.provenance, made.changes),
+                        "What you asked to have changed:\nlabel the parts in English")
+                    TestRunner:assertEquals(tostring(Actions.canRegenerate(made)), "false", "nothing before it to go by")
+
+                    -- the same figure once more is a version of the same picture; another one of that page is not
+                    PictureMenu.change(plugin, figure(0.1, "figure"))
+                    TestRunner:assertEquals(ui:top():getInputText(), "")
+                    ui:type("in color")
+                    ui:tap("Change")
+                    cap.step()
+                    local second = cap.new
+                    PictureMenu.change(plugin, figure(0.6, "figure"))
+                    ui:type("in color")
+                    ui:tap("Change")
+                    cap.step()
+                    local index = ImageGenerator.readIndex()
+                    local function key(name) return ImageGenerator.stackKey(name, index[name]) end
+                    TestRunner:assertEquals(key(second), key(first))
+                    TestRunner:assert(key(cap.new) ~= key(first), "called the same, another figure")
+                    -- and the new picture changed again, as any picture is
+                    local item = { name = first, entry = index[first] }
+                    local f = assert(io.open(IMAGES_DIR .. "/" .. first, "wb"))
+                    f:write(PNG)
+                    f:close()
+                    Actions.change(item, ctx)
+                    ui:type("larger letters")
+                    ui:tap("Change")
+                    cap.step()
+                    index = ImageGenerator.readIndex()
+                    TestRunner:assertEquals(index[cap.new].from .. "," .. key(cap.new), first .. "," .. key(first))
+                    TestRunner:assertEquals(table.concat(index[cap.new].changes, "|"), "label the parts in English|larger letters")
+
+                    -- all of a page, and one this session does not hold any more
+                    PictureMenu.change(plugin, figure(0, nil))
+                    ui:type("the words in English")
+                    ui:tap("Change")
+                    cap.step()
+                    TestRunner:assertEquals(cap.record().description .. "," .. cap.record().place.page, "Page 12,14")
+                    local gone = figure(0.3, "figure")
+                    PictureMenu.change(plugin, gone)
+                    Pictures.drop(gone.record)
+                    ui:type("in color")
+                    local sent = #cap.requests
+                    ui:tap("Change")
+                    TestRunner:assertEquals(ui:top().text .. " " .. (#cap.requests - sent), "The picture is no longer there. 0")
+                end)
+                TestRunner:assertEquals(imageSettings(features), before, "no setting is touched")
+            end)
+        end)
+        TestRunner:test("a part of a page changed: asked for as every image of a page is, and who draws goes by the image lists' name", function()
+            withApikeys({ replicate = "r8-real-key", openai = "sk-real-key" }, function()
+                local Pictures = require("koassistant.request.pictures")
+                local PictureMenu = require("koassistant.ui.picture_menu")
+                local function box(features, fn)
+                    withPicture({ features = features, entry = recorded() }, function(ui, cap, _item, _ctx, plugin)
+                        plugin.ui = { paging = {}, doc_props = {}, document = { file = "/b/scan.pdf", info = {} } }
+                        plugin.getProviderDisplayName = function(_self, id) return "chat name of " .. id end
+                        PictureMenu.change(plugin, { page = 14, what = { unit = "figure" }, record = Pictures.add({ data = PNG, mime = "image/png",
+                            w = 600, h = 400, kind = "area", unit = "figure", page = "12", at = { page = 14, x0 = 0.1, y0 = 0.2, x1 = 0.9, y1 = 0.5 },
+                            book = "/b/scan.pdf" }) })
+                        ui:type("in color")
+                        ui:tap("Change")
+                        fn(ui, cap)
+                    end)
+                end
+                -- on Ask
+                local ask = today({ image_gen_provider = "replicate", nearby_text_sharing = "ask" })
+                box(ask, function(ui, cap)
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    local title = ui:top().title
+                    TestRunner:assert(title:find("Change the picture will send to Replicate:", 1, true)
+                        and title:find("an image of what you picked on page 12", 1, true), title)
+                    ui:tap("Cancel")
+                    TestRunner:assertEquals(ui:top():getInputText() .. "," .. tostring(ui:has("Provider: Replicate ▾")), "in color,true",
+                        "the box again, with the words")
+                    ui:tap("Change")
+                    ui:tap("Allow once")
+                    TestRunner:assertEquals(#cap.requests, 1)
+                    TestRunner:assertEquals(ask._data_once, nil, "this once, for this one")
+                end)
+                -- on Never it does not go
+                box(today({ image_gen_provider = "replicate", nearby_text_sharing = "never" }), function(ui, cap)
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    local said = ui:top().title or ui:top().text
+                    TestRunner:assert(said:find("needs text around what you tap", 1, true), said)
+                end)
+                -- allowed, as shipped: the first image of a page says what it shows, once
+                local shipped = today({ image_gen_provider = "replicate" })
+                box(shipped, function(ui, cap)
+                    TestRunner:assertEquals(#cap.requests, 0)
+                    TestRunner:assert(ui:top().title:find("Replicate", 1, true), ui:top().title)
+                    ui:tap("Change")
+                    TestRunner:assertEquals(#cap.requests .. "," .. tostring(shipped._picture_notice_seen), "1,true")
+                end)
+                box(shipped, function(_ui, cap) TestRunner:assertEquals(#cap.requests, 1) end)
+            end)
+        end)
         TestRunner:test("a changed picture's own words: under its title, behind the triangle and in its long press", function()
             local B = loadBrowser()
             local entry = { description = "Mara ran.", prompt = "P", style = "an ink drawing", place = { share = 0.43 },
@@ -9480,6 +9614,58 @@ local function runAll()
                     ask(o(nil, {}))
                     TestRunner:assertEquals(#cap.shown, 0)
                     TestRunner:assertEquals(#cap.writers, 1)
+                end)
+            end)
+        end)
+
+        TestRunner:test("all the text of a page is asked for as Translate Page asks for it, from everybody who gets it; a passage is the reader's own pick (B1102)", function()
+            withPlainBook(function(book, store)
+                withApikeys({ openai = "sk-real-key" }, function()
+                    local TEXT = "All that stands on the page: the horn and its use."
+                    local function o(features, opts)
+                        return { book = book, text = TEXT, features = features, opts = opts or { whole_page = true } }
+                    end
+                    -- as shipped it goes; the record says what the picture's prompt carries
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o())
+                        TestRunner:assertEquals(#cap.shown, 0)
+                        TestRunner:assert(cap.writers[1].messages[1].content:find(TEXT, 1, true), cap.writers[1].messages[1].content)
+                        cap.step()
+                        TestRunner:assertEquals(table.concat(cap.saved.meta.kinds, ","), "nearby_text")
+                    end)
+                    -- on Ask the question names it and both who read it; before it nothing goes
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o({ nearby_text_sharing = "ask" }))
+                        TestRunner:assert(title(cap):find("Generate Image will send to anthropic, to write the prompt, and to OpenAI, to draw it:\n"
+                            .. "• the text of your current page", 1, true), title(cap))
+                        cap.tap("Cancel")
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o({ nearby_text_sharing = "ask" }))
+                        cap.tap("Allow once")
+                        TestRunner:assertEquals(#cap.writers, 1)
+                    end)
+                    -- a passage, however its words came: nothing to ask
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o({ nearby_text_sharing = "ask" }, {}))
+                        TestRunner:assertEquals(#cap.shown .. " " .. #cap.writers, "0 1")
+                    end)
+                    -- on Never nothing goes, found before the run or at it
+                    store.data[KEY_OF.nearby_text] = false
+                    withTransport({ respond = drawing }, function(cap)
+                        ask(o())
+                        TestRunner:assert(title(cap):find("Never for this book", 1, true), title(cap))
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
+                    withTransport({ respond = drawing }, function(cap)
+                        ImageGenerator._run({ provider = "openai", description = TEXT, config_table = { provider = "anthropic", features = {} },
+                            settings = mockSettings({}), opts = { whole_page = true }, features = {}, writer_on = true, writer_provider = "anthropic",
+                            recipients = { "anthropic", "openai" }, entries = {}, path = book, looks = {},
+                            passage_kinds = { { kind = "nearby_text", required = true } } })
+                        TestRunner:assert(cap.shown[1].text:find("The text of this page can't be sent", 1, true), tostring(cap.shown[1].text))
+                        TestRunner:assertEquals(#cap.writers + #cap.requests, 0)
+                    end)
                 end)
             end)
         end)

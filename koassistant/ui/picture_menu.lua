@@ -14,7 +14,9 @@ dispatch asks what it asks for any run.
 What was picked is a passage of the book too: an answer about it is kept as a note on
 it, and "Highlight" makes a highlight of it (B1101). A picture has no words, so its
 highlight is called what was picked ("Word on page 14") until they are read for it
-(`readFor`). "Copy" puts the words on the clipboard, read the same way (B1150).
+(`readFor`). "Copy" puts the words on the clipboard, read the same way (B1150), and
+Generate Image draws what they tell (B1102: `wordsOf`). What is no words, a figure or a
+whole page, can itself be changed by an image model (`change`).
 
 @module koassistant.ui.picture_menu
 ]]
@@ -543,19 +545,23 @@ function PictureMenu.chat(plugin, pick)
     end)
 end
 
--- What was read last, where it stands in the file and by whom: Copy and then Highlight on
--- the same words is one request (another model, picked because a letter was wrong, reads anew)
-local last_read = {}
-local function placeInFile(record, provider, model)
-    local at, book = record.at, Pictures.bookOf(record)
-    if not (at and book) then return nil end
-    local place = { book, provider, tostring(model) }
+-- Where in its file a picture stands, nil for one the file cannot draw again
+local function placeInFile(record)
+    local at, place = record.at, {}
     -- (a passage over the end of a page has a second place)
     while at do
         for _idx, key in ipairs({ "page", "x0", "y0", "x1", "y1" }) do place[#place + 1] = at[key] end
         at = at.more
     end
-    return table.concat(place, "|")
+    return place[1] and table.concat(place, "|") or nil
+end
+
+-- What was read last, where it stands and by whom: Copy and then Highlight on the same
+-- words is one request (another model, picked because a letter was wrong, reads anew)
+local last_read = {}
+local function readBy(record, provider, model)
+    local place, book = placeInFile(record), Pictures.bookOf(record)
+    return place and book and table.concat({ book, tostring(provider), tostring(model), place }, "|") or nil
 end
 
 -- What was picked as text, for what cannot see: one small request reads it, Read as
@@ -572,7 +578,7 @@ local function read(plugin, pick, spec, done)
     action.whole_answer = true  -- (a cut answer's notice is no word of the book)
     local config, label = runConfig(plugin, pick)
     config.features._run_variant = spec.to
-    local place = placeInFile(pick.record, PictureMenu.target(action, config, spec.to, plugin.ui))
+    local place = readBy(pick.record, PictureMenu.target(action, config, spec.to, plugin.ui))
     if place and last_read.place == place then return done(last_read.answer) end
     local function keep(answer, err)
         if Pictures.asPassage(pick.record, answer) then last_read = { place = place, answer = answer } end
@@ -665,26 +671,47 @@ function PictureMenu.highlight(plugin, pick)
     if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 }) end
 end
 
---- The words of what was picked on the clipboard, as KOReader's Copy puts a selection
---- there: the book's own where it has them, else read for it, and no window opens. A word
---- or a few are shown, so that a wrong letter is seen.
-function PictureMenu.copy(plugin, pick)
-    local function put(words)
-        require("device").input.setClipboardText(words)
-        UIManager:show(require("ui/widget/notification"):new{
-            text = Pictures.isFewWords(pick.record) and T(_("Copied: %1"), words) or _("Selection copied to clipboard."),
-        })
-    end
+--- The words of what was picked (Pictures.isText): the book's own where it has them, else
+--- read for it, and no window opens.
+--- @param pick table  PageCapture.take's, or a run's features._picture
+--- @param name string  what the reader tapped (the question names it)
+--- @param done function(words)  not called without any: the reader was told, or said no
+function PictureMenu.wordsOf(plugin, pick, name, done)
     local own = pick.passage and not pick.passage.unread and pick.passage.text
     if not own and pick.record.kind == "page" and not plugin.ui.paging then
         own = require("koassistant.request.context_extractor"):new(plugin.ui, {}):getVisiblePageText().text
     end
-    if own and own:find("%S") then return put(require("util").cleanupSelectedText(own)) end
-    read(plugin, pick, { text = _("Copy"), waiting = _("Reading the words…") }, function(answer, err)
+    if own and own:find("%S") then return done(require("util").cleanupSelectedText(own)) end
+    read(plugin, pick, { text = name, waiting = _("Reading the words…") }, function(answer, err)
         local words = Pictures.asPassage(pick.record, answer)
-        if words then return put(words) end
+        if words then return done(words) end
         sayUnread(answer, err, _("The words could not be read."))
     end)
+end
+
+--- Those words on the clipboard, as KOReader's Copy puts a selection there. A word or a
+--- few are shown, so that a wrong letter is seen.
+function PictureMenu.copy(plugin, pick)
+    PictureMenu.wordsOf(plugin, pick, _("Copy"), function(words)
+        require("device").input.setClipboardText(words)
+        UIManager:show(require("ui/widget/notification"):new{
+            text = Pictures.isFewWords(pick.record) and T(_("Copied: %1"), words) or _("Selection copied to clipboard."),
+        })
+    end)
+end
+
+--- What was picked, changed in the reader's words by an image model: the box a picture of
+--- the gallery has (picture_actions.lua). The pick itself is kept nowhere; the new picture
+--- is saved among the others, with the book it is from and its place there.
+function PictureMenu.change(plugin, pick)
+    local ui, record = plugin.ui, pick.record
+    local file, place = openBook(ui), placeInFile(record) or record.id
+    require("koassistant.images.picture_actions").change({ name = place, record = record, entry = {
+        book_file = file, book_title = ui.doc_props and (ui.doc_props.display_title or ui.doc_props.title),
+        description = PictureMenu.name(record), picked = place, kinds = { "nearby_text" },
+        place = require("koassistant.images.image_generator").placeOf(ui, file,
+            pick.passage and pick.passage.pos0 or { page = pick.page }),
+    } }, { plugin = plugin, ui = ui })
 end
 
 --- An action that looks the word up here and asks no model: the X-Ray's.
@@ -898,7 +925,7 @@ function PictureMenu.show(plugin, pick, picker)
             local function run(variant)
                 if action.local_handler == "selection_chat" then
                     menu.use(PictureMenu.chat, plugin, pick)
-                elseif action.local_handler then
+                elseif action.local_handler == "xray_lookup" then
                     menu.use(PictureMenu.lookUp, plugin, action, pick)
                 else
                     menu.use(PictureMenu.run, plugin, action, pick, variant)
@@ -940,6 +967,9 @@ function PictureMenu.show(plugin, pick, picker)
         if pick.passage then add(_("Highlight"), function() menu.use(PictureMenu.highlight, plugin, pick) end) end
         if not isFigure(record) then
             add(_("Copy"), function() menu.use(PictureMenu.copy, plugin, pick) end, require("device"):hasClipboard())
+        end
+        if isFigure(record) or record.kind == "page" then
+            add(_("Change picture…"), function() menu.use(PictureMenu.change, plugin, pick) end)
         end
         if own[1] then rows[#rows + 1] = own end
         for _idx, row in ipairs(picker.rows and picker:rows(menu) or {}) do rows[#rows + 1] = row end

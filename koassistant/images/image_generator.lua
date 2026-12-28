@@ -1055,7 +1055,8 @@ end
 --- from one another have in common: the first one's file name, stackOf; B1083)
 --- and changes (what the reader asked to have changed, oldest first: a picture
 --- that was changed, B1082; its prompt and provenance are then the first
---- picture's) }.
+--- picture's), picked (a part of a page of the book it was changed from, by its
+--- place there: PictureMenu.change) }.
 function ImageGenerator.recordImage(filename, book_info, prompt, provenance, meta)
     meta = meta or {}
     local index = ImageGenerator.readIndex()
@@ -1095,6 +1096,7 @@ function ImageGenerator.recordImage(filename, book_info, prompt, provenance, met
         from = type(meta.from) == "string" and meta.from or nil,
         stack = type(meta.stack) == "string" and meta.stack or nil,
         changes = type(meta.changes) == "table" and #meta.changes > 0 and meta.changes or nil,
+        picked = type(meta.picked) == "string" and meta.picked or nil,
         created = os.time(),
     }
     writeIndex(index)
@@ -1149,11 +1151,12 @@ function ImageGenerator.placeOf(ui, file, pos)
     return ok and place or nil
 end
 
--- What a picture's record says it is of, when that is a passage (or the
--- reader's own words) of its book: the pictures with the same one belong
--- together. nil for an X-Ray entry's picture and for one that kept no words
+-- What a picture's record says it is of, when that is a passage of its book, a
+-- part of a page of it, or the reader's own words: the pictures with the same
+-- one belong together. nil for an X-Ray entry's picture and for one that kept
+-- no words
 local function passageOf(rec)
-    local text = rec.description
+    local text = rec.picked or rec.description
     if type(text) ~= "string" or text == "" then return nil end
     for _idx, name in ipairs(type(rec.entries) == "table" and rec.entries or {}) do
         if name == text then return nil end
@@ -1782,7 +1785,8 @@ function ImageGenerator.promptShown(prompt, provenance, changes)
     elseif #parts == 0 then
         return prompt
     end
-    parts[#parts + 1] = prompt or ""
+    -- (a changed part of a page has no prompt before the reader's words)
+    if type(prompt) == "string" and prompt ~= "" then parts[#parts + 1] = prompt end
     return table.concat(parts, "\n\n")
 end
 
@@ -3920,8 +3924,12 @@ function ImageGenerator._askAndRun(provider, description, config_table, settings
     if opts.xray_context then
         passage_kinds, passage_amounts = DataAccess.xrayChatKinds({ _xray_context_prefix = opts.xray_context,
             _xray_chat_kinds = features._xray_chat_kinds, _xray_chat_highlights = features._xray_chat_highlights })
-        join(passage_kinds, passage_amounts)
+    elseif opts.whole_page then
+        -- all the text of a page (B1102): asked for as Translate Page asks
+        passage_kinds, passage_amounts = { { kind = "nearby_text", required = true } },
+            { nearby_text = _("the text of your current page") }
     end
+    join(passage_kinds, passage_amounts)
     local own_kinds, own_amounts, own_shows = DataAccess.attachedKinds(own_asked)
     join(own_kinds, own_amounts)
     -- The looks the reader kept for the people the material describes (B883):
@@ -4162,7 +4170,7 @@ function ImageGenerator._run(st)
     end
     -- an X-Ray entry's text in a passage's place: what it was made from, or
     -- nothing goes; its highlights block, and what a book of the group on
-    -- Never gave to it, stay out
+    -- Never gave to it, stay out. A whole page's text goes, or nothing does
     local passage_kinds
     if st.passage_kinds then
         passage_kinds = {}
@@ -4170,12 +4178,16 @@ function ImageGenerator._run(st)
             if mayGo(k.kind) then
                 passage_kinds[#passage_kinds + 1] = k.kind
             elseif k.required then
-                showNotice(_("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from these providers."))
+                showNotice(opts.whole_page
+                    and _("The text of this page can't be sent: your privacy settings keep it from these providers.")
+                    or _("This entry's description can't be sent: its X-Ray was made from data your privacy settings keep from these providers."))
                 return
             end
         end
-        description = require("koassistant.request.attachments").xrayChatTextFor(description, features,
-            st.recipients, opts.ui)
+        if not opts.whole_page then
+            description = require("koassistant.request.attachments").xrayChatTextFor(description, features,
+                st.recipients, opts.ui)
+        end
     end
     -- what the reader attached is there for this picture: all of it, or no run
     -- (but for what a book of the group on Never gave to an attached X-Ray)
@@ -4683,7 +4695,8 @@ function ImageGenerator._run(st)
             shape = shape, screen = shape == "fit" and fitted or nil,
             detail = graded and detail or nil,
             caps = ImageGenerator.catalogCaps(provider, resolved_model, features),
-            place = st.place, from = st.from, stack = st.stack, changes = source and source.changes or nil }
+            place = st.place, from = st.from, stack = st.stack, changes = source and source.changes or nil,
+            picked = st.picked }
         -- The answer in hand: the picture is decoded, saved and shown on the UI
         -- thread, a few seconds on a slow reader while the clock cannot tick,
         -- so the window says so first

@@ -10,7 +10,9 @@ Nothing picked here is a setting. The one thing stored is a model's ID typed for
 changes at a server whose image model is a typed ID (PictureChange.modelKey).
 
 An item is the gallery's: { name (the picture's file name), entry (its record,
-nil without one) }. ctx = { plugin, ui (the reader's while the picture's book is
+nil without one) }, or, to be changed, a part of a page of the book: { name (its
+place there), record (pictures.lua's), entry (what is known of it) }
+(PictureMenu.change). ctx = { plugin, ui (the reader's while the picture's book is
 the open one), on_start (a run begins: the window that led here goes),
 on_changed(name) (the reader has seen the new picture and closed the view, on
 the picture of that name) }.
@@ -271,7 +273,7 @@ function PictureActions.change(item, ctx, opts)
                 UIManager:close(dialog)
                 start(ctx, function(configuration, settings)
                     PictureChange.run({
-                        name = item.name, entry = item.entry, words = words,
+                        name = item.name, entry = item.entry, record = item.record, words = words,
                         provider = state.provider, model = state.model, detail = state.detail,
                         plugin = plugin, ui = ctx.ui,
                         on_saved = function() kept[key] = nil end,
@@ -281,9 +283,14 @@ function PictureActions.change(item, ctx, opts)
                 end)
             end,
         })
-        local said = again_of
-            and _("The picture before this one is changed once more, with these words or your own. The picture you have is kept.")
-            or _("Say what should be different. The rest stays as it is, and the picture you have is kept.")
+        local said
+        if again_of then
+            said = _("The picture before this one is changed once more, with these words or your own. The picture you have is kept.")
+        elseif item.record then
+            said = _("Say what should be different. The rest stays as it is. You find the new picture under Generated Images; the book is not changed.")
+        else
+            said = _("Say what should be different. The rest stays as it is, and the picture you have is kept.")
+        end
         local Screen, wide = require("device").screen, sideways()
         if PictureChange.can(state.provider, state.model, PictureChange.featuresFor(state.model, features, like)) ~= true then
             -- (no room for both sideways: the one that warns)

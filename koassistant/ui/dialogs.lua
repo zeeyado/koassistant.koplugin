@@ -14337,6 +14337,22 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
 
     if handler_name == "xray_lookup" then
         handleLocalXrayLookup(ui, highlighted_text, document_path, book_metadata, config, plugin)
+    elseif handler_name == "image_gen" and plugin
+            and require("koassistant.request.pictures").passage(config and config.features, highlighted_text) then
+        -- Words picked from a page's image (B1102): they are read first (who
+        -- draws is settled before a request is spent on that), and from there
+        -- on they are drawn as selected ones are
+        local f = config.features
+        local pick = f._picture
+        require("koassistant.images.image_generator").providerFirst(plugin, function()
+            require("koassistant.ui.picture_menu").wordsOf(plugin, pick, _("Generate Image"), function(words)
+                local run = {}
+                for k, v in pairs(opts or {}) do run[k] = v end
+                run.whole_page = pick.record.kind == "page"
+                f._picture, f.selection_data = nil, f.selection_data or { pos0 = { page = pick.page } }
+                handleLocalAction(handler_name, ui, words, document_path, book_metadata, config, plugin, run)
+            end)
+        end)
     elseif handler_name == "image_gen" then
         -- The old hardcoded highlight button as a local action (2026-08-13).
         -- Consume-once framing context: the pre-extracted selection window
@@ -14351,8 +14367,10 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
         -- text from a window has none, and the picture is the reader's page's
         local selection = config and config.features and config.features.selection_data
         gen_opts.passage_at = type(selection) == "table" and selection.pos0 or nil
-        -- (an X-Ray entry's text, from the window of its chat: no passage)
+        -- (an X-Ray entry's text, from the window of its chat: no passage; or
+        -- all the text of a page)
         gen_opts.xray_context = opts and opts.xray_context
+        gen_opts.whole_page = opts and opts.whole_page or nil
         -- the reader's note: the input dialog's text, or the one typed in the popup
         gen_opts.note = typed
         if not (plugin and plugin.settings) then

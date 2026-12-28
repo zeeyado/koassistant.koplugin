@@ -15,6 +15,7 @@ pick to what is sent, with the dialogs recorded.
 - the menu on a pick, where it stands, and the ways in
 - what was picked as a highlight of the book, and its words read for it (B1101)
 - the words of a pick on the clipboard (B1150)
+- Generate Image from them, and a part of the page changed by an image model (B1102)
 
 Run: lua tests/unit/test_picture_menu.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -64,6 +65,7 @@ standIn("device", {
 })
 standIn("docsettings", { open = function() return { readSetting = function() end } end,
     getSidecarDir = function() return "/nowhere" end })
+standIn("mime", { b64 = function(s) return s end, unb64 = function(s) return s end })
 
 -- (the picking screen has a test of its own: test_page_picker.lua)
 local PagePicker = { NAME = "Select from Page Image" }
@@ -1292,6 +1294,13 @@ TestRunner:test("what is made for a picture is on this menu alone, and an action
         end
     end
     TestRunner:assertFalse(ActionService.takesPicture({ id = "x", context = "highlight", local_handler = "wikipedia" }, { words = 1 }))
+    -- what draws what the words tell can, where there are words: a few, a passage, all of
+    -- a page, and not one word alone (B1102)
+    for _i, case in ipairs({ { { words = 1, unit = "word" }, false }, { { words = 2 }, true }, { { words = 40 }, true }, { { kind = "page" }, true },
+            { { unit = "formula" }, false }, { { unit = "figure" }, false }, { { kind = "area" }, false }, { { kind = "item" }, false } }) do
+        TestRunner:assertEqual(ActionService.takesPicture(Actions.getById("image_gen"), case[1]), case[2], "Generate Image, case " .. _i)
+    end
+    TestRunner:assertFalse(ActionService.takesPicture(Actions.getById("image_gen")))
 end)
 
 TestRunner:test("the menu's list is the highlight menu's, then Read as Text; on a figure the two that are made for it come first", function()
@@ -1330,7 +1339,7 @@ TestRunner:test("the menu's list is the highlight menu's, then Read as Text; on 
     -- Answer's and Chat/Action have their place here too, where the reader has them
     list = { "model_switch", "quick_switch", "translate", "page_select", "explain", "image_gen", "add_to_notebook", "selection_chat" }
     local PAGE, FIGURE = picture("page"), picture("item")
-    TestRunner:assertEqual(ids(PAGE), "model_switch,quick_switch,translate,explain,read_as_text,selection_chat")
+    TestRunner:assertEqual(ids(PAGE), "model_switch,quick_switch,translate,explain,image_gen,read_as_text,selection_chat")
     TestRunner:assertEqual(ids(FIGURE), "model_switch,quick_switch,explain_figure,read_as_text,translate,explain,selection_chat")
     list = { "selection_chat", "translate", "model_switch", "explain" }
     TestRunner:assertEqual(ids(PAGE), "selection_chat,translate,model_switch,explain,read_as_text", "in the reader's order")
@@ -1657,7 +1666,7 @@ local function noticed()
     return last and last._widget == "ui/widget/notification" and last.text or nil
 end
 
-TestRunner:test("after the actions, what KOReader's own menu does with a selection: Highlight, Copy, its dictionary", function()
+TestRunner:test("after the actions, what KOReader's own menu does with a selection: Highlight, Copy, its dictionary; Change picture… on what is no text", function()
     local actions
     -- (all that stands after the actions, a row's end as "/"; on a page of a file with `file`)
     local function own(record, what, pass, file)
@@ -1682,12 +1691,12 @@ TestRunner:test("after the actions, what KOReader's own menu does with a selecti
     TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line", span = {} }, passage("words"), true),
         "/ Select | Highlight | Copy")
     TestRunner:assertEqual(own(picture("area", "12", { unit = "formula" }), { unit = "formula" }, passage("part")), "/ Highlight | Copy")
-    -- (something drawn has no words to copy)
-    TestRunner:assertEqual(own(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "/ Highlight")
+    -- (something drawn has no words to copy, and an image model can change it: B1102)
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "/ Highlight | Change picture…")
     -- a whole page, a file that is a picture: no highlight there
-    TestRunner:assertEqual(own(picture("page"), nil, nil), "/ Copy")
+    TestRunner:assertEqual(own(picture("page"), nil, nil), "/ Copy | Change picture…")
     TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, nil), "/ Open KOReader's dictionary / Copy")
-    TestRunner:assertEqual(own(picture("area", "12", { unit = "figure" }), { unit = "figure" }, nil), "| Explain", "nothing of it, no row")
+    TestRunner:assertEqual(own(picture("item"), nil, nil), "/ Change picture…")
     -- its dictionary is one of the actions, two to a row
     actions = { explain }
     TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")),
@@ -1828,6 +1837,152 @@ TestRunner:test("Copy: a book whose text flows has the words itself, a whole pag
         ui.paging = nil
         TestRunner:assertEqual(#reading, 1)
     end)
+end)
+
+-- Generate Image with who draws, the picture popup and the drawing itself stood in for:
+-- `fn(ready, seen)`: the calls who draws was asked for, each with what goes on then;
+-- seen = { popup = what the popup was opened with, drawn = what is drawn }
+local function onDrawing(fn)
+    local ImageGenerator, ImageOptions = require("koassistant.images.image_generator"), require("koassistant.images.image_options")
+    local saved = { ImageGenerator.providerFirst, ImageGenerator.generate, ImageGenerator.pictureXray, ImageOptions.show }
+    local ready, seen = {}, {}
+    ImageGenerator.providerFirst = function(_plugin, go) ready[#ready + 1] = go end
+    ImageGenerator.pictureXray = function() return nil end
+    ImageGenerator.generate = function(text, config, _settings, book, gen)
+        seen.drawn = { text = text, features = config.features, book = book, gen = gen }
+    end
+    ImageOptions.show = function(_plugin, spec) seen.popup = spec end
+    local ok, err = pcall(fn, ready, seen)
+    ImageGenerator.providerFirst, ImageGenerator.generate, ImageGenerator.pictureXray, ImageOptions.show =
+        saved[1], saved[2], saved[3], saved[4]
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("Generate Image on a passage: who draws comes first, then one small request reads the words, and they are drawn as selected ones are (B1102)", function()
+    local draw = Actions.getById("image_gen")
+    onHighlights(function(_list, reading)
+        onDrawing(function(ready, seen)
+            local record, pass = picture("area", "12", { unit = "paragraph", words = 30 }), passage("words")
+            reset({ _picture_notice_seen = true })
+            plugin.action_service = { getHighlightMenuActionObjects = function() return { explain, draw } end, getAction = function() return nil end }
+            local closed = 0
+            PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = { unit = "paragraph" }, passage = pass },
+                { close = function() closed = closed + 1 end })
+            rec:tap("Generate Image")
+            TestRunner:assertEqual(closed .. " " .. #ready .. " " .. #reading, "1 1 0", "no request before it is known that somebody can draw")
+            ready[1]()
+            TestRunner:assertEqual(#reading .. " " .. tostring(seen.popup), "1 nil")
+            TestRunner:assertEqual(reading[1].action.id .. " / " .. reading[1].action.text .. " / " .. reading[1].action.waiting,
+                "read_as_text / Generate Image / Reading the words…", "a question names what was tapped")
+            TestRunner:assertTrue(reading[1].asks and reading[1].config.features._picture.record == record)
+            reading[1].on_result("The horn\nand its use.\n")
+            ready[2]()
+            TestRunner:assertEqual(seen.popup.passage .. " " .. #reading .. " " .. #ready, "The horn\nand its use. 1 2")
+            TestRunner:assertTrue(seen.popup.note == true and seen.popup.words == nil, "the popup of a selection")
+            seen.popup.actions[1].callback()
+            TestRunner:assertEqual(seen.drawn.text .. " / " .. seen.drawn.book.file, "The horn\nand its use. / " .. BOOK)
+            TestRunner:assertEqual(seen.drawn.gen.passage_at, pass.pos0, "with its place in the book")
+            TestRunner:assertFalse(seen.drawn.gen.whole_page or false, "a passage is a passage, however its words were read")
+            TestRunner:assertEqual(seen.drawn.features._picture, nil, "the image has done its part")
+        end)
+    end)
+end)
+
+TestRunner:test("Generate Image: a book whose text flows has the words itself; a whole page's are said to be that; what was typed goes along", function()
+    local draw = Actions.getById("image_gen")
+    onHighlights(function(_list, reading)
+        onDrawing(function(ready, seen)
+            local function go(pick)
+                PictureMenu.run(plugin, draw, pick)
+                ready[#ready]()
+                ready[#ready]()
+                seen.popup.actions[1].callback()
+                return seen.drawn
+            end
+            reset({ _picture_notice_seen = true })
+            local pass = { text = " The horn\n", pos0 = "/body/p[3].4", pos1 = "/body/p[3].12" }
+            local drawn = go({ record = picture("area", "12", { words = 2 }), page = 14, passage = pass })
+            TestRunner:assertEqual(drawn.text .. " " .. #reading .. " " .. drawn.gen.passage_at, "The horn 0 /body/p[3].4")
+            ui.document.getTextFromXPointer = function() return "All that stands on the page." end
+            local ok, err = pcall(go, { record = picture("page"), page = 14 })
+            ui.document.getTextFromXPointer = nil
+            if not ok then error(err, 0) end
+            drawn = seen.drawn
+            TestRunner:assertEqual(drawn.text .. " " .. #reading, "All that stands on the page. 0")
+            TestRunner:assertTrue(drawn.gen.whole_page, "asked for as a page's text is, where a passage is not")
+            TestRunner:assertEqual(drawn.gen.passage_at.page, 14)
+            -- the chat window on a passage: its note, what was attached there
+            local config, record = { features = { _picture_notice_seen = true } }, picture("area", "12", { words = 30 })
+            config.features._picture = { label = PictureMenu.label(record), record = record, page = 14, path = BOOK,
+                passage = { text = "The horn", pos0 = "/body/p[3].4" } }
+            config.features.selection_data = config.features._picture.passage
+            local attached = { { type = "file", label = "a file", text = "x" } }
+            Dialogs.executeDirectAction(ui, draw, PictureMenu.label(record), config, plugin, { typed = "at night", attached = attached })
+            ready[#ready]()
+            ready[#ready]()
+            TestRunner:assertEqual(seen.popup.passage .. " " .. seen.popup.state.note .. " " .. tostring(seen.popup.state.attached == attached),
+                "The horn at night true")
+            seen.popup.actions[1].callback()
+            TestRunner:assertEqual(seen.drawn.gen.note .. " " .. tostring(seen.drawn.gen.attached == attached), "at night true")
+        end)
+    end)
+end)
+
+TestRunner:test("Generate Image: words that cannot be read are said, and nothing is drawn; one that nobody can draw reads nothing", function()
+    local draw = Actions.getById("image_gen")
+    onHighlights(function(_list, reading)
+        onDrawing(function(ready, seen)
+            reset({ _picture_notice_seen = true })
+            local function pick() return { record = picture("area", "12", { words = 30 }), page = 14, passage = passage("words") } end
+            PictureMenu.run(plugin, draw, pick())
+            ready[1]()
+            rec.shown = {}
+            reading[1].on_result("[?]")
+            has(titleOf(rec.shown[1]), "The words could not be read.")
+            PictureMenu.run(plugin, draw, pick())
+            ready[2]()
+            rec.shown = {}
+            reading[2].on_result(nil, "Request cancelled by user.")
+            TestRunner:assertEqual(#rec.shown .. " " .. #ready .. " " .. tostring(seen.popup), "0 2 nil", "the reader stopped it")
+            PictureMenu.run(plugin, draw, pick())
+            TestRunner:assertEqual(#ready .. " " .. #reading, "3 2", "the question who draws was not answered")
+        end)
+    end)
+end)
+
+TestRunner:test("Change picture…: the box of the gallery's own, with the image itself and what is known of its place", function()
+    local PictureActions = require("koassistant.images.picture_actions")
+    local change, got = PictureActions.change, nil
+    PictureActions.change = function(item, ctx) got = { item = item, ctx = ctx } end
+    local ok, err = pcall(function()
+        reset({ _picture_notice_seen = true })
+        plugin.action_service = { getHighlightMenuActionObjects = function() return { explain } end, getAction = function() return nil end }
+        local function tap(record, pass)
+            local closed = 0
+            PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = { unit = record.unit }, passage = pass },
+                { close = function() closed = closed + 1 end })
+            rec:tap("Change picture…")
+            TestRunner:assertEqual(closed .. " " .. #rec.stack, "1 0")
+            return got.item
+        end
+        local at = { page = 14, x0 = 0.1, y0 = 0.2, x1 = 0.6, y1 = 0.5 }
+        local record = picture("area", "12", { unit = "figure", at = at, book = BOOK })
+        local item = tap(record, passage("part"))
+        TestRunner:assertTrue(item.record == record and Pictures.has(record), "its bytes are still there to send")
+        TestRunner:assertEqual(item.name .. " / " .. item.entry.picked, "14|0.1|0.2|0.6|0.5 / 14|0.1|0.2|0.6|0.5", "the same part again is the same one")
+        TestRunner:assertEqual(item.entry.description .. " / " .. item.entry.book_file .. " / " .. item.entry.book_title .. " / "
+            .. table.concat(item.entry.kinds, ","), "Figure on page 12 / " .. BOOK .. " / B / nearby_text")
+        TestRunner:assertEqual(item.entry.prompt, nil, "nothing was drawn from words")
+        TestRunner:assertTrue(got.ctx.plugin == plugin and got.ctx.ui == ui)
+        -- (a picture of an EPUB has no place the file can be asked for again)
+        record = picture("item", "12")
+        item = tap(record)
+        TestRunner:assertEqual(item.name .. " " .. item.entry.picked, record.id .. " " .. record.id)
+        TestRunner:assertEqual(item.entry.description, "Image on page 12")
+        TestRunner:assertEqual(tap(picture("page")).entry.description, "Page 12")
+    end)
+    PictureActions.change = change
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("Highlight on a scan's word: made at once under its name, then one small request reads the word for it", function()

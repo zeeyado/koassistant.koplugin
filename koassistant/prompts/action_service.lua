@@ -1281,12 +1281,18 @@ end
 
 --- Whether an action of the highlight menu can run on a picture of the page
 --- (B085) as it runs on a selection. A dictionary action and the AI Wiki are
---- about a word or a term: on a picture of just that.
+--- about a word or a term: on a picture of just that. Generate Image draws
+--- what words tell: on a picture of words, which are read for it first (B1102),
+--- and not of one word, whose menu is about what it means.
 --- @param record table|nil  the picture's (pictures.lua)
 function ActionService.takesPicture(action, record)
+    local Pictures = require("koassistant.request.pictures")
+    if type(action) == "table" and action.local_handler == "image_gen" then
+        return Pictures.isText(record) and record.words ~= 1
+    end
     if not ActionService.fitsSelectionMenu(action) then return false end
     if not (action.dictionary_action or action.id == "wiki") then return true end
-    return require("koassistant.request.pictures").isFewWords(record)
+    return Pictures.isFewWords(record)
 end
 
 -- The menu's action ids in their order, and what the list follows: "popup"
