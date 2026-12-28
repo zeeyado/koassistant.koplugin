@@ -97,4 +97,27 @@ found = XrayParser.searchAll({ characters = { { name = "R2\226\128\145D9", descr
     "R2-D9", { skip_description = true })
 S.check(type(found) == "table" and #found == 1, "and a plain hyphen finds a name written with a non-breaking one")
 
+-- ── A story's label in an X-Ray of another language (B1184) ─────────────────
+-- An update's answer writes it in capitals or small: taken by the same fold,
+-- and kept as this X-Ray writes it
+local XrayEntry = require("koassistant.xray.xray_entry")
+local XrayUpdate = require("koassistant.xray.xray_update")
+local update_words = require("koassistant.prompts.actions").book.xray.update_prompt
+local function labelAfter(labels, given)
+    local story = { type = "fiction", characters = {}, current_state = { summary = "x" } }
+    for i, label in ipairs(labels) do
+        story.characters[i] = { name = "Person " .. i, identity = "Somebody who lives at the landing by the river.",
+            role = label, description = "A person of the story." }
+    end
+    local step = XrayUpdate.request(XrayEntry.begin(story, 10), update_words, { at = 20, text = "Person 1 came." })
+    local answer = XrayParser.parseUpdate('{"developments": [{"id": 1, "now": "Opens the gate to the raiders."}], "changed": [{"id": 1, "role": "'
+        .. given .. '", "identity": "The one who opened the gate to the raiders."}]}')
+    return XrayUpdate.merge(step, answer, {}).characters[1].role
+end
+local RUSSIAN = { "Второстепенный персонаж", "Антагонист" }
+S.check(labelAfter(RUSSIAN, "АНТАГОНИСТ") == "Антагонист" and labelAfter(RUSSIAN, "антагонист") == "Антагонист",
+    "a Russian label is taken however the answer writes it, in the X-Ray's own spelling")
+S.check(labelAfter(RUSSIAN, "Предатель") == "Второстепенный персонаж", "a label this X-Ray does not have is not taken")
+S.check(labelAfter({ "Γιος του βασιλιά", "ΑΝΤΑΓΩΝΙΣΤΉΣ" }, "ανταγωνιστής") == "ΑΝΤΑΓΩΝΙΣΤΉΣ", "a Greek one, with its last letter's own form")
+
 S.finish()

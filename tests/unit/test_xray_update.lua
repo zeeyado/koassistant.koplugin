@@ -1968,6 +1968,36 @@ TestRunner:test("in a story a label is one of its four fixed words, or stays as 
     eq(crossing.role, nil); has(crossing.description, "The burnt landing where the ferry used to lie.")
 end)
 
+TestRunner:test("in a story a label is one this X-Ray has beside a name, in its language and its spelling (B1184)", function()
+    local function told(labels, said, more)
+        local data = begun()
+        for i, label in ipairs(labels) do data.characters[i].role = label end
+        return entry(step(data, '{"developments": [{"id": 3, "now": "He opens the gate to the raiders."}], "changed": [{"id": 3, "kind": "side", "role": "'
+            .. said .. '", "identity": "The apprentice who opened the gate to the raiders."}]' .. (more or "") .. "}"), "Tobin").role
+    end
+    local german = { "Protagonistin", "Gegenspieler", "Nebenfigur" }
+    eq(told(german, "Gegenspieler"), "Gegenspieler")
+    eq(told(german, "gegenspieler"), "Gegenspieler", "written small in the answer")
+    eq(told(german, "nebenfigur"), "Nebenfigur", "the one it has already")
+    eq(told(german, "Verräter"), "Nebenfigur", "a word this X-Ray does not have: the old one stays")
+    eq(told(german, "antagonist"), "Antagonist", "a fixed one nobody has yet: with a capital")
+    eq(told({ "Protagonist", "Supporting", "Supporting" }, "antagonist"), "Antagonist", "... in English too")
+    eq(told({ "protagonist", "antagonist", "supporting" }, "Antagonist"), "antagonist", "an X-Ray that writes them small")
+    eq(told({ "Protagonist / Narrator", "Mara’s rival", "Supporting" }, "Mara's rival"), "Mara’s rival", "folded as the texts are")
+    eq(told({ "Protagoniste", "Secondaire", "Secondaire" }, "antagoniste",
+        ', "new": {"characters": [{"id": 7, "name": "Rask", "identity": "The raiders\' captain, who wants the ferry.", "role": "Antagoniste", "description": "He leads the raiders over the river."}]}'),
+        "Antagoniste", "one that came with this very answer")
+    -- another list's label is none of a story's
+    local data = begun()
+    data.locations[1].role = "Ruin"
+    eq(entry(step(data, '{"developments": [{"id": 3, "now": "He opens the gate."}], "changed": [{"id": 3, "role": "ruin"}]}'), "Tobin").role, "Supporting")
+    -- a text written anew brings its label the same way
+    data = begun()
+    data.characters[1].role, data.characters[2].role, data.characters[3].role = "Protagonistin", "Gegenspieler", "Nebenfigur"
+    eq(entry(step(data, [=[{"describe": [{"id": 3, "identity": "The apprentice who opened the gate to the raiders.", "role": "gegenspieler",
+        "description": "He mended the ferry's hull until the night he let the raiders in."}]}]=], { asked = { describe = { 3 } } }), "Tobin").role, "Gegenspieler")
+end)
+
 TestRunner:test("an id nobody has, what is no entry's and an empty list change nothing", function()
     local plain = show(step(account(), "{" .. HER_NEWS .. "}"))
     for _i, said in ipairs({ '[{"id": 99, "role": "Head of the guild", "identity": "The glassmaker who leads the guild."}]', "[]", '"nobody"', "null",

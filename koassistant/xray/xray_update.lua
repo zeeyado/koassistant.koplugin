@@ -725,17 +725,33 @@ local function beginsSo(E, sentence)
     return XrayEntry.says(cut and E.description:sub(1, cut) or E.description, sentence, XrayUpdate.BEGINS_SO)
 end
 
+-- A story's labels as its prompt names them, for the first time one is given
+local FIXED_ROLES = { protagonist = "Protagonist", supporting = "Supporting", antagonist = "Antagonist", minor = "Minor" }
+
+-- The label of a story that an answer means: one this X-Ray has beside a name,
+-- in its language and as it is written there, else a fixed one, else none
+local function storyRole(X, given)
+    local key = XrayEntry.fold(given)
+    if key == "" then return nil end
+    for _idx, E in ipairs(X.entries) do
+        if E.cat == "characters" and XrayEntry.fold(E.item.role) == key then return E.item.role end
+    end
+    return FIXED_ROLES[key]
+end
+
 --- The short role beside somebody's name, once another sentence says who they
 --- are: the one the answer gives, else the old one where the new sentence still
 --- says it, else none. In an account of real people it is a few words the model
 --- wrote when they first came up ("Loyal friend of the king"), and no update
 --- asks for it again: it would go on saying what somebody was then. A story's
---- is one of a few fixed words ("Protagonist") that no sentence gives: it stays.
+--- is one of a few words that stand beside its names ("Protagonist", in the
+--- X-Ray's language) and that no sentence gives: it stays until the answer gives
+--- another of them.
 --- @return boolean whether the old one went and none came
-local FIXED_ROLES = { protagonist = true, supporting = true, antagonist = true, minor = true }
-local function settleRole(E, given)
+local function settleRole(X, E, given)
     given = oneLine(given)
-    if given ~= "" and (E.cat == "key_figures" or E.cat == "characters" and FIXED_ROLES[given:lower()]) then
+    if E.cat == "characters" then given = storyRole(X, given) or "" end
+    if given ~= "" and XrayEntry.isPeople(E.cat) then
         E.item.role = given
         return false
     end
@@ -1280,7 +1296,7 @@ function XrayUpdate.merge(step, delta, reader)
     for _idx, d in ipairs(said_again) do
         if type(d) == "table" and type(d.identity) ~= "string" and oneLine(d.role) ~= "" then
             local E = refOf(d.id)
-            if E then settleRole(E, d.role); E.at = -1 end
+            if E then settleRole(X, E, d.role); E.at = -1 end
         elseif type(d) == "table" and type(d.identity) == "string" then
             local E, how = refOf(d.id)
             local first = E and missing[E.id] and E.opening == ""
@@ -1296,7 +1312,7 @@ function XrayUpdate.merge(step, delta, reader)
                     E.opening, E.description = XrayEntry.settleOpening(d.identity, E.description)
                 else
                     XrayEntry.setOpening(E, d.identity)
-                    if settleRole(E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
+                    if settleRole(X, E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
                 end
                 introduced[E] = true
                 note(first and "opening" or "identity", XrayEntry.nameOf(E.item))
@@ -1330,7 +1346,7 @@ function XrayUpdate.merge(step, delta, reader)
                     end
                 end
                 E.opening, E.description = XrayEntry.settleOpening(opening, text)
-                if (other or oneLine(d.role) ~= "") and settleRole(E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
+                if (other or oneLine(d.role) ~= "") and settleRole(X, E, d.role) then note("role_gone", XrayEntry.nameOf(E.item)) end
                 E.at, E.lines = at, {}
                 note("described", XrayEntry.nameOf(E.item))
             end
