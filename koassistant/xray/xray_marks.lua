@@ -1062,10 +1062,17 @@ local function scanPages(plugin, ui, token, next_page)
     return
   end
   -- What is kept: the pages nearest to the reader's (all those in view, with
-  -- as many before them, are never too many)
-  local kept, here = {}, in_view[1] or 1
+  -- as many before them, are never too many). A look ahead leaves what stands
+  -- on the screen, though the names' index came in between and it is out of
+  -- date: it is looked at again when it is next painted, and takes taps till then
+  local kept, here, shown = {}, in_view[1] or 1, {}
+  for _i, page in ipairs(next_page and in_view or {}) do shown[page] = true end
   for page, known in pairs(st.pages) do
-    if known.gen ~= st.gen then st.pages[page] = nil else kept[#kept + 1] = page end
+    if known.gen == st.gen then
+      kept[#kept + 1] = page
+    elseif not shown[page] then
+      st.pages[page] = nil
+    end
   end
   table.sort(kept, function(a, b) return math.abs(a - here) < math.abs(b - here) end)
   for i = PAGES_KEPT + 2 * #in_view + 1, #kept do st.pages[kept[i]] = nil end

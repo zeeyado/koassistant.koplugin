@@ -161,10 +161,11 @@ local function expected(page, but)
     table.sort(out)
     return table.concat(out, " | ")
 end
--- a mark with its dots on the screen, under words that are printed there
+-- a mark with its dots on the screen, under words that are printed there (of a name the screen's
+-- upper edge cuts, the dots alone: too little of its letters is left to look for their ink)
 local function dotted(m)
     local dots, _at, ink = S.dottedLine({ x = m.x, y = m.y, w = m.w, h = m.h })
-    return dots >= math.floor(m.w / (Screen:scaleBySize(3) + Screen:scaleBySize(2))) - 2 and ink < 100
+    return dots >= math.floor(m.w / (Screen:scaleBySize(3) + Screen:scaleBySize(2))) - 2 and (ink < 100 or m.y < 0)
 end
 local function allDotted()
     local n, bad = 0, 0

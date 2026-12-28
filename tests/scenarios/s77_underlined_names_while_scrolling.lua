@@ -133,10 +133,11 @@ local function expected(but)
     end
     return out, n
 end
--- A mark with its dots on the screen, under words that are printed there
+-- A mark with its dots on the screen, under words that are printed there (of a name the screen's
+-- upper edge cuts, the dots alone: too little of its letters is left to look for their ink)
 local function dotted(b)
     local dots, _at, ink = S.dottedLine({ x = b.x, y = b.y, w = b.w, h = b.h })
-    return dots >= math.floor(b.w / (Screen:scaleBySize(3) + Screen:scaleBySize(2))) - 2 and ink < 100
+    return dots >= math.floor(b.w / (Screen:scaleBySize(3) + Screen:scaleBySize(2))) - 2 and (ink < 100 or b.y < 0)
 end
 -- What is wrong with the lines on the screen (nil = every name has its own, and nothing else has one)
 local function wrong(but)
@@ -340,6 +341,19 @@ local function tap(m)
         pos = Geom:new{ x = m.x + math.floor(m.w / 2), y = m.y + math.floor(m.h / 2), w = 0, h = 0 } }))
     rest()
     return S.top()
+end
+-- the names' index is through between the look at the pages in view and the look at the page after them
+do
+    local request, ready = XrayIndex.request, nil
+    XrayIndex.request = function(ui, forms, done) ready = done; return request(ui, forms, done) end
+    S.plugin:syncXrayMarks()
+    S.settle(1)
+    local before = #names()
+    assert(ready)()
+    rest()
+    S.check(before > 2 and #names() == before,
+        "the names' index comes in between: every name in view still takes a tap (" .. #names() .. " of " .. before .. ")")
+    XrayIndex.request = request
 end
 for _i, style in ipairs({ "footnote", "popup" }) do
     set({ xray_card_style = style })

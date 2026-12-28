@@ -565,9 +565,10 @@ end
 function S.dottedLine(l)
     local best, at, darkest = 0, 0, 255
     local gray = require("ffi/blitbuffer").COLOR_DARK_GRAY.a
-    for y = math.floor(l.y), math.ceil(l.y + l.h * 1.3) do
+    -- (a name half out of the screen: its rows above and below are no memory of the screen's)
+    for y = math.max(0, math.floor(l.y)), math.min(Screen:getHeight() - 1, math.ceil(l.y + l.h * 1.3)) do
         local dots, inside = 0, 0
-        for x = math.floor(l.x), math.ceil(l.x + l.w) do
+        for x = math.max(0, math.floor(l.x)), math.min(Screen:getWidth() - 1, math.ceil(l.x + l.w)) do
             local a = Screen.bb:getPixel(x, y):getColor8().a
             if y < l.y + l.h * 0.8 then darkest = math.min(darkest, a) end
             if math.abs(a - gray) < 3 then
