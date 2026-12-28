@@ -46,7 +46,7 @@ if pics then
     -- (who is in them: the page of people and things)
     require("koassistant.artifacts.action_cache").setXrayCache(ui.document.file, set.xray, 1,
         { model = "scenario", used_book_text = true })
-    local shown
+    local saved = {}  -- each picture's name in the gallery, by its file there
     for i, pic in ipairs(set) do
         local f = assert(io.open(pics .. "/" .. pic.file, "rb"))
         local bytes = f:read("*a")
@@ -54,25 +54,38 @@ if pics then
         -- (each made a minute after the one before it, by its record too)
         local time, made = os.time, 1700000000 + i * 60
         os.time = function() return made end  -- luacheck: ignore
+        -- (from = the picture it was made from by Change…: the two are versions of one another)
+        local from = pic.from and assert(saved[pic.from], pic.from)
         local path, bb = ImageGenerator.saveImage(bytes, pic.subject, { file = ui.document.file, title = set.book }, pic.prompt,
             nil, { provider = pic.provider, model = pic.model, style = pic.style, place = { share = pic.share },
-                entries = pic.entries })
+                entries = pic.entries, changes = pic.changes, from = from,
+                stack = from and ImageGenerator.stackOf(from, ImageGenerator.readIndex()[from]) })
         os.time = time  -- luacheck: ignore
         lfs.touch(path, made)
         if bb then bb:free() end
-        if pic.file == set.view then shown = path:match("([^/]+)$") end
+        saved[pic.file] = path:match("([^/]+)$")
     end
     S.plugin:showImageBrowser()
     S.settle()
     local grid = S.top()
     S.wiki("generated-images-gallery.png")
-    for _idx, item in ipairs(grid.items) do
-        if item.name == shown then grid.on_tap(item) end
+    local function open(file)
+        for _idx, item in ipairs(grid.items) do
+            if item.name == saved[file] then grid.on_tap(item) end
+        end
+        S.settle()
+        S.note("on the whole screen:", S.top().title_bar.title, "|", S.top().title_bar.subtitle)
     end
-    S.settle()
-    S.note("on the whole screen:", S.top().title_bar.title, "|", S.top().title_bar.subtitle)
+    -- (the two layouts that are not one scene)
+    for file, shot in pairs({ [set.board] = "picture-storyboard.png", [set.map] = "picture-map.png" }) do
+        open(file)
+        S.wiki(shot)
+        S.top():onClose()
+        S.settle()
+    end
+    open(set.view)
     S.wiki("generated-image-view.png")
-    -- (the pictures of the same passage, on their own page)
+    -- (the picture and the ones made from it, on their own page)
     S.top().button_table:getButtonById("image_versions").callback()
     S.settle()
     S.wiki("generated-image-versions.png")

@@ -290,7 +290,7 @@ KOAssistant offers two view modes for displaying AI responses.
 - A message you typed with line breaks in it shows each line as a paragraph of its own (Plain Text shows the lines as typed)
 - Best for most users with Latin scripts
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-table.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-table.gif" width="360" alt="A question asks for a table; the table fills row by row as the answer arrives, and the finished answer is turned by a page"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-table.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/answer-table.gif" width="360" alt="A passage about two ways of thinking is selected and a table that compares them is asked for; the table fills as the answer arrives"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
 **Plain Text view**

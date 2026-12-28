@@ -19,7 +19,7 @@
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/top_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/top_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/top_phone.webp">
-    <img src="screenshots/readme/top.webp" alt="Three e-readers side by side, each going through three examples: a passage explained in a small popup, a name with its X-Ray card, its entry and its chapters, a sentence translated in place; a chat with a follow-up, the X-Ray browser, an image generated from a passage and then changed; a word in KOReader's dictionary and in the AI dictionary, a recap and a quiz, and a drawing selected on the image of a page and explained">
+    <img src="screenshots/readme/top.webp" alt="Three e-readers side by side, each going through three examples: a passage explained in a small popup, a name with its X-Ray card, its entry and its chapters, a sentence translated in place; a chat with a follow-up, the X-Ray browser, an image generated from a passage and then changed; a word in KOReader's dictionary and in the AI dictionary, a recap and a quiz, and a passage and a drawing selected on the image of a scanned page">
   </picture>
 </p>
 
@@ -40,7 +40,7 @@ Each line opens to a short description with pictures.
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-selected-text_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-selected-text_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-selected-text_phone.webp">
-    <img src="screenshots/readme/how-selected-text.webp" alt="Three e-readers: a line in dialect is explained in a small popup under it; an old passage is put into plain words; a typed request is answered with a table">
+    <img src="screenshots/readme/how-selected-text.webp" alt="Three e-readers: a line in dialect is explained in a small popup under it; an old sentence is put into plain words from the highlight menu; a typed request is answered with a table that compares two terms">
   </picture>
 </p>
 <p align="center">
@@ -87,10 +87,11 @@ Each line opens to a short description with pictures.
 </details>
 
 <details>
-<summary><b>Select from Page Image</b>: charts, tables, formulas, drawings and scanned pages</summary>
+<summary><b>Select from Page Image</b>: text on scanned pages, charts, tables, formulas and drawings</summary>
 
-- A tap takes what is under it: a chart, a table, a formula, a drawing or a word. A frame takes anything else.
-- Explained, looked up, translated, copied or asked about. Works on scanned pages, where KOReader has no text to select.
+- Words, lines and passages are selected on the image of a page, where KOReader has no text to select; a tap takes a whole chart, table, formula or drawing, and a frame anything else.
+- What is selected is explained, looked up, translated, copied as text or asked about.
+- [Read Pages as Images](wiki/Select-from-Page-Image.md#a-long-press-on-the-page): words can also be selected on the scanned page itself. Off by default; for a book, a folder or all books.
 - For AI models that read images. In the wiki: [Select from Page Image](wiki/Select-from-Page-Image.md)
 
 <p align="center">
@@ -98,7 +99,15 @@ Each line opens to a short description with pictures.
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-select_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-select_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-select_phone.webp">
-    <img src="screenshots/readme/how-select.webp" alt="Select from Page Image is picked in the Quick Actions panel, a drawing of the phases of the moon in an old manuscript is tapped, an action picked, and the answer arrives; then the same with a star atlas, a machine, a map and a chart">
+    <img src="screenshots/readme/how-select.webp" alt="Select from Page Image is picked in the Quick Actions panel, two lines of an old Arabic print are selected on the image of the page, Translate is tapped, and the English opens under them; then the same steps with a drawing of the phases of the moon, a star atlas, a machine, a map and a chart">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-scans_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-scans_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-scans_phone.webp">
+    <img src="screenshots/readme/how-scans.webp" alt="Three e-readers with scanned pages: a German word is long-pressed and defined; two Arabic lines are selected and translated; a line of a seventeenth-century print is selected and comes back as text">
   </picture>
 </p>
 </details>
@@ -116,7 +125,7 @@ Each line opens to a short description with pictures.
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-xray_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-xray_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-xray_phone.webp">
-    <img src="screenshots/readme/how-xray.webp" alt="Three e-readers: an underlined name is tapped, its card opens, then its full entry; the chapters a name appears in, its mentions in one of them, and one of these on its page; the X-Ray's categories, the list of characters, and Current State">
+    <img src="screenshots/readme/how-xray.webp" alt="Three e-readers: an underlined name is tapped, its card opens, then its full entry; the chapters a main character appears in, the mentions in one of them, and one of these on its page; the X-Ray's categories, the list of characters, and Current State">
   </picture>
 </p>
 <p align="center">
@@ -130,7 +139,7 @@ Each line opens to a short description with pictures.
 <details>
 <summary><b>Images</b>: generated from the text, changed on request, kept in a gallery</summary>
 
-- From a passage, an X-Ray entry or a description; style, shape and detail are set before.
+- From a passage, an X-Ray entry or a description: one scene, a storyboard, a map or a diagram, in any of eight styles or one of the reader's own.
 - An image can be [changed](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation#changing-a-picture) by saying what should be different; every version is kept.
 - A character can have [one look](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation#a-persons-look-in-every-picture) for every image of a book.
 - A [gallery](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation#the-gallery) on the device, by book, person or style.
@@ -146,7 +155,7 @@ Each line opens to a short description with pictures.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-images_phone.webp">
-    <img src="screenshots/readme/sheet-images.webp" alt="The options for an image, an image with its versions, and the gallery">
+    <img src="screenshots/readme/sheet-images.webp" alt="The options for an image, a storyboard and a map; on a wide screen also an image with its versions, the gallery, and the people and things in a book's images">
   </picture>
 </p>
 </details>
@@ -202,8 +211,16 @@ Each line opens to a short description with pictures.
 </p>
 <p align="center">
   <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-attach_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-attach_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-attach_phone.webp">
+    <img src="screenshots/readme/how-attach.webp" alt="The paperclip in the Chat/Action window is tapped, the X-Ray of the open book picked from its saved results, a question typed, and the answer draws both family trees of the story">
+  </picture>
+</p>
+<p align="center">
+  <picture>
     <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-chat_phone.webp">
-    <img src="screenshots/readme/sheet-chat.webp" alt="The chat input with its toolbar, the list of what can be attached, and the choice of text to include; on a wide screen also the settings of Text Search, a chat about the library, and the list of background tasks">
+    <img src="screenshots/readme/sheet-chat.webp" alt="The Chat/Action window with its toolbar, the choice of text to include, and the settings of Text Search; on a wide screen also what goes along with every request, a chat about the library, and the list of background tasks">
   </picture>
 </p>
 </details>
@@ -245,6 +262,14 @@ Each line opens to a short description with pictures.
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-series_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-series_phone.webp">
     <img src="screenshots/readme/how-series.webp" alt="A folder is long-pressed in the file browser, New group from folder tapped and Series picked, and the page of the new group opens with its books in order">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-seriesxray_phone_still.webp">
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-seriesxray_still.webp">
+    <source media="(max-width: 600px)" srcset="screenshots/readme/how-seriesxray_phone.webp">
+    <img src="screenshots/readme/how-seriesxray.webp" alt="In the Group Hub of a series, Series X-Ray opens one page for the X-Rays of its books; the cast of all of them is listed, and one character's page shows what the first and what the second book says">
   </picture>
 </p>
 <p align="center">
@@ -295,7 +320,7 @@ Each line opens to a short description with pictures.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="screenshots/readme/sheet-actions_phone.webp">
-    <img src="screenshots/readme/sheet-actions.webp" alt="The list that arranges the highlight menu, the list of behaviors, and the choice of a domain and a type">
+    <img src="screenshots/readme/sheet-actions.webp" alt="The list that arranges the highlight menu, the list of behaviors, and the domain, the type and the background of one book">
   </picture>
 </p>
 </details>
