@@ -1196,9 +1196,35 @@ TestRunner:test("Bedrock, whose format is its own: whether it works and can sear
 end)
 
 -- A provider with a format of its own, as it answers: `calls` = the tool, `after` = whether
--- the last message brings what the tool found, `says` = the words
+-- the last message brings what the tool found, `says` = the words, `stream` = the same answer
+-- in the pieces it streams
 local OWN_FORMATS = {
     anthropic = {
+        stream = function(reply)
+            local events = { '{"type":"message_start","message":{"role":"assistant","content":[],"stop_reason":null}}' }
+            for i, block in ipairs(reply.content) do
+                local words = block.text or json.encode(block.input)
+                local kind, field = "text_delta", "text"
+                local opens = '{"type":"text","text":""}'
+                if block.type == "tool_use" then
+                    kind, field = "input_json_delta", "partial_json"
+                    opens = string.format('{"type":"tool_use","id":"%s","name":"%s","input":{}}', block.id, block.name)
+                end
+                events[#events + 1] = string.format('{"type":"content_block_start","index":%d,"content_block":%s}', i - 1, opens)
+                for _idx, piece in ipairs({ words:sub(1, 6), words:sub(7) }) do
+                    events[#events + 1] = json.encode({ type = "content_block_delta", index = i - 1,
+                        delta = { type = kind, [field] = piece } })
+                end
+                events[#events + 1] = string.format('{"type":"content_block_stop","index":%d}', i - 1)
+            end
+            events[#events + 1] = json.encode({ type = "message_delta", delta = { stop_reason = reply.stop_reason } })
+            events[#events + 1] = '{"type":"message_stop"}'
+            local lines = {}
+            for _idx, event in ipairs(events) do
+                lines[#lines + 1] = "event: " .. event:match('"type":"([%w_]+)"') .. "\ndata: " .. event .. "\n\n"
+            end
+            return table.concat(lines)
+        end,
         after = function(body)
             local content = body.messages[#body.messages].content
             return type(content) == "table" and content[1].type == "tool_result"
@@ -1207,6 +1233,7 @@ local OWN_FORMATS = {
         says = function(words) return { stop_reason = "end_turn", content = { { type = "text", text = words } } } end,
     },
     gemini = {
+        stream = function(reply) return "data: " .. json.encode(reply) .. "\r\n\r\n" end,
         after = function(body) return body.contents[#body.contents].parts[1].functionResponse ~= nil end,
         calls = { candidates = { { finishReason = "STOP", content = { role = "model",
             parts = { { functionCall = { name = "ping", args = { ping = "page" } } } } } } } },
@@ -1215,6 +1242,10 @@ local OWN_FORMATS = {
         end,
     },
     ollama = {
+        stream = function(reply)
+            return json.encode({ done = false, message = reply.message }) .. "\n"
+                .. json.encode({ done = true, done_reason = "stop", message = { role = "assistant", content = "" } }) .. "\n"
+        end,
         after = function(body) return body.messages[#body.messages].role == "tool" end,
         calls = { done = true, message = { role = "assistant", content = "",
             tool_calls = { { ["function"] = { name = "ping", arguments = { ping = "page" } } } } } },
@@ -1232,22 +1263,33 @@ local OWN_FORMATS = {
         end,
     },
 }
--- Runs a test there; returns the run and the bodies it sent
-local function runOwn(provider, model)
-    local format, asked = OWN_FORMATS[provider], {}
+-- Runs a test there; returns the run, the bodies it sent and how each question with a tool in
+-- it was asked. `is.lost` = no stream there shows a lookup, `is.refuses(request)` = the sentence
+-- of a refusal, or nil
+local function runOwn(provider, model, is)
+    is = is or {}
+    local format, asked, how = OWN_FORMATS[provider], {}, {}
     local r = ProviderProbe.start{ handler = handlerOf(provider), base = baseOf(provider, model) }
     local request = r.next()
     while request do
         local body = json.decode(request.payload)
+        local streams = body.stream == true or request.url:find(":streamGenerateContent?alt=sse", 1, true) ~= nil
         asked[#asked + 1] = body
         TestRunner:assertTrue(#asked < 12, "a run ends")
         local reply = format.says("145")
         if body.tools then
+            how[#how + 1] = streams and "stream" or "whole"
             reply = format.after(body) and format.says("It answered with Solvane.") or format.calls
+            if is.lost and streams and reply == format.calls then reply = format.says("Words alone.") end
         end
-        request = r.next({ code = 200, body = json.encode(reply) })
+        local refusal = is.refuses and is.refuses(request)
+        if refusal then
+            request = r.next({ code = 400, body = json.encode({ error = { message = refusal } }) })
+        else
+            request = r.next({ code = 200, body = streams and format.stream(reply) or json.encode(reply) })
+        end
     end
-    return r, asked
+    return r, asked, table.concat(how, ", ")
 end
 
 TestRunner:test("the five we have tried that speak a format of their own: whether they work, and can search", function()
@@ -1263,6 +1305,120 @@ TestRunner:test("the five we have tried that speak a format of their own: whethe
         end
         TestRunner:assertTrue(r.tried, provider .. ": its settings stay as they are")
     end
+end)
+
+TestRunner:test("there too Text Search is asked as the app asks: in a stream, and one that loses its lookups is found out", function()
+    for _idx, case in ipairs({ { "anthropic", "claude-opus-9-1" }, { "gemini", "gemini-9-flash" }, { "ollama", "reader-model:7b" } }) do
+        local provider, model = case[1], case[2]
+        local r, _asked, how = runOwn(provider, model)
+        TestRunner:assertEqual(how, "stream, whole, stream", provider .. ": the forced one is asked for whole")
+        TestRunner:assertEqual(r.found.tools, true, provider)
+        TestRunner:assertEqual(r.found.tools_streamed, true, provider .. ": read out of its pieces")
+        r, _asked, how = runOwn(provider, model, { lost = true })
+        TestRunner:assertEqual(how, "stream, whole, stream, whole, whole", provider .. ": twice before it is blamed")
+        TestRunner:assertEqual(r.found.tools, true, provider)
+        TestRunner:assertEqual(r.found.tools_streamed, false, provider)
+        TestRunner:assertTrue(ModelConstraints.canLookUpWhileAnswering(provider, model, false), provider)
+        ModelOverrides.recordTested(provider, model, r.found)
+        TestRunner:assertFalse(ModelConstraints.canLookUpWhileAnswering(provider, model, false),
+            provider .. ": the app then looks things up before the answer")
+        ModelOverrides._setDerivedForTests(false)
+    end
+end)
+
+TestRunner:test("a count of the thinking that is refused is no fault of the stream", function()
+    local BETA = ModelConstraints.THINKING_COUNT_BETA
+    local counted, plain = 0, 0
+    local function refuses(request)
+        if request.headers["anthropic-beta"] ~= BETA then plain = plain + 1 return nil end
+        counted = counted + 1
+        return "Unexpected value(s) `" .. BETA .. "` for the `anthropic-beta` header."
+    end
+    for _idx, model in ipairs({ "claude-opus-9-1", "claude-sonnet-5-6" }) do
+        counted, plain = 0, 0
+        local r, _asked, how = runOwn("anthropic", model, { refuses = refuses })
+        TestRunner:assertEqual(how, "stream, stream, whole, stream", model .. ": once more without it, as a chat does")
+        TestRunner:assertEqual(counted, 1, model .. ": asked for once")
+        TestRunner:assertEqual(plain, 4, model)
+        TestRunner:assertEqual(r.found.tools_streamed, true, model)
+        TestRunner:assertEqual(lineOf(r, "Text Search").ok, true, model .. ": " .. tostring(lineOf(r, "Text Search").detail))
+    end
+    -- any other refusal of the stream is held against the question in one piece
+    local r, _asked, how = runOwn("anthropic", "claude-opus-9-1", { refuses = function(request)
+        return request.payload:find('"stream":true', 1, true) and "Streaming is not offered with tools here." or nil
+    end })
+    TestRunner:assertEqual(how, "stream, whole, whole, whole")
+    TestRunner:assertEqual(r.found.tools_streamed, false)
+end)
+
+-- What a provider's own handler sends for a question with a tool in it, caught before it goes
+-- out, and whether it takes the answer whole. `streaming` = Enable Streaming
+local function sentByTheApp(provider, base, streaming)
+    local handler = handlerOf(provider)
+    local own, sent = rawget(handler, "backgroundRequest"), nil
+    handler.backgroundRequest = function(_self, url, headers, body)
+        sent = { url = url, headers = headers, body = json.decode(body) }
+        return function() end
+    end
+    local config = {}
+    for name, value in pairs(base) do config[name] = value end
+    config.features = { enable_streaming = streaming }
+    for name, value in pairs(base.features or {}) do config.features[name] = value end
+    config.api_params = { max_tokens = 16, temperature = (base.features or {}).default_temperature }
+    config.enable_web_search = false
+    config.tools = { specs = { ProviderProbe.PING }, mode = "AUTO" }
+    local ok, result = pcall(handler.query, handler, { { role = "user", content = ProviderProbe.SHORT } }, config)
+    handler.backgroundRequest = own
+    assert(ok, provider .. ": " .. tostring(result))
+    return sent, type(result) == "table" and result._non_streaming == true
+end
+
+-- Two values told apart, whatever the order of their fields
+local function same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for name, value in pairs(a) do if not same(value, b[name]) then return false, name end end
+    for name in pairs(b) do if a[name] == nil then return false, name end end
+    return true
+end
+
+TestRunner:test("the test sends what each provider's own handler sends, in a stream and in one piece", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    local ToolWire = require("koassistant.api.tool_wire")
+    local streams, whole = 0, {}
+    local providers = { "custom_lab" }
+    for _idx, provider in ipairs(ModelLists.getAllProviders()) do
+        -- (the subscription is asked one short question, never this)
+        if provider ~= "openai_codex" and ToolWire.hasAdapter(provider) then providers[#providers + 1] = provider end
+    end
+    for _idx, provider in ipairs(providers) do
+        local model = provider == "custom_lab" and "m-lab" or ModelLists[provider][1]
+        local base = baseOf(provider, model, provider == "custom_lab" and LAB or {})
+        local function hold(app, stream)
+            local how = provider .. (stream and ", in a stream: " or ", in one piece: ")
+            local req = ProviderProbe.request(handlerOf(provider), base, { stream = stream, tools = "AUTO", max_tokens = 16 })
+            TestRunner:assertEqual(req.url, app.url, how .. "the address")
+            local alike, where = same(json.decode(req.payload), app.body)
+            TestRunner:assertTrue(alike, how .. "the body, " .. tostring(where))
+            -- (Ollama, whose stream is lines of JSON, is not told which form we take)
+            if stream and provider == "ollama" then app.headers["Accept"] = "text/event-stream" end
+            alike, where = same(req.headers, app.headers)
+            TestRunner:assertTrue(alike, how .. "the headers, " .. tostring(where))
+        end
+        local app, answers_whole = sentByTheApp(provider, base, true)
+        TestRunner:assertEqual(handlerOf(provider).streams == false, answers_whole,
+            provider .. ": its handler says whether its answers come whole")
+        if answers_whole then
+            whole[#whole + 1] = provider
+        else
+            streams = streams + 1
+            hold(app, true)
+        end
+        app, answers_whole = sentByTheApp(provider, base, false)
+        TestRunner:assertTrue(answers_whole, provider .. ": with streaming off every answer comes whole")
+        hold(app)
+    end
+    TestRunner:assertTrue(streams > 25, "providers asked in a stream: " .. streams)
+    TestRunner:assertEqual(table.concat(whole, " "), "bedrock")
 end)
 
 TestRunner:test("a Claude that is not on our list: what it was never sent is not called taken", function()

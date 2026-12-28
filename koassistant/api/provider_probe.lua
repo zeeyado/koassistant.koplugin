@@ -213,10 +213,12 @@ end
 ---   reasoning = what to say about it, as resolveReasoning decides it (none: not a word),
 ---   too_long = true (asks for TOO_LONG tokens), no_temperature = true, token_field = name,
 ---   thinking_back = true (a turn that asked for the tool goes back with its thinking),
+---   uncounted = true (no running count of the thinking is asked for),
 ---   fresh = true (built as if nothing had been found out about the model yet) }
 --- @return table { url, headers, payload, responses (the Responses endpoint), temperature
 ---   (the one it carries: some models are sent none), forced (the tool has to be called:
----   a model known to refuse that is left to choose) }
+---   a model known to refuse that is left to choose), counts (it asks for a running count
+---   of the thinking, as a chat asks Claude's newer models for one in a stream) }
 function ProviderProbe.request(handler, base, ask)
     local config = {}
     for k, v in pairs(base) do config[k] = v end
@@ -237,7 +239,7 @@ function ProviderProbe.request(handler, base, ask)
         forced = ask.tools == "ANY" and not ModelConstraints.supportsCapability(
             handler.getConstraintsKey and handler:getConstraintsKey(config) or base.provider,
             base.model, "no_forced_tool_choice")
-        return handler:buildRequestBody(messages, config)
+        return handler:buildRequestBody(messages, config, ask.stream)
     end
     local built = ask.fresh and ModelOverrides.withoutFound(base.provider, base.model, build) or build()
     local body = built.body
@@ -262,14 +264,18 @@ function ProviderProbe.request(handler, base, ask)
             end
         end
     end
+    local url = built.url
     if ask.stream then
-        body.stream = true
+        -- (Gemini's stream has an address of its own)
+        if built.stream_url then url = built.stream_url else body.stream = true end
         headers["Accept"] = "text/event-stream"
     end
+    if ask.uncounted then headers["anthropic-beta"] = nil end
     local payload = BaseHandler.encodeBody(body)
     headers["Content-Length"] = tostring(#payload)
-    return { url = built.url, headers = headers, payload = payload, responses = built.parser == "openai_responses",
-        temperature = temperature, forced = forced }
+    return { url = url, headers = headers, payload = payload, responses = built.parser == "openai_responses",
+        temperature = temperature, forced = forced,
+        counts = headers["anthropic-beta"] == ModelConstraints.THINKING_COUNT_BETA }
 end
 
 --------------------------------------------------------------------------------
@@ -339,6 +345,7 @@ end
 --   went wrong), sent (the request), kind, text, turn (ProviderProbe.answer), decoded }
 local function put(run, ask)
     ask.no_temperature, ask.token_field, ask.fresh = run.no_temperature, run.token_field, not run.tried
+    ask.uncounted = run.uncounted
     local answer, pause
     for try = 1, 2 do
         local request = ProviderProbe.request(run.handler, run.base, ask)
@@ -478,6 +485,15 @@ STAGES.search = { label = _("Text Search"), run = function(run)
     -- it is blamed
     local function first()
         local free = offer("AUTO")
+        if free.refused and free.sent.counts then
+            -- (refused for the count it asks for, a chat goes on without)
+            local refusal = ModelConstraints.parseSettingRefusal(free.err,
+                { provider = run.provider, model = run.model, thinking_count = true })
+            if refusal and refusal.kind == "thinking_count" then
+                run.uncounted = true
+                free = offer("AUTO")
+            end
+        end
         if not in_stream or not (free.ok or free.refused) then return free end
         local seen = lookupIn(free)
         if seen < 2 then
@@ -778,7 +794,8 @@ function ProviderProbe.start(opts)
     local chat = speaksChat(opts.handler, opts.base)
     run.room = chat and ANSWER_TOKENS or ROOMY_TOKENS
     run.stages = { STAGES.answers }
-    if chat then table.insert(run.stages, STAGES.streaming) end
+    -- (that the ones with a format of their own stream is known)
+    if chat then table.insert(run.stages, STAGES.streaming) else run.streams = opts.handler.streams ~= false end
     -- (how a provider we have tried is told to reason is known, and so is what
     -- the reader's own file says; before Text Search, which may need it off)
     if chat and untried and not run.tried and not ModelOverrides.findProfile(provider, model) then

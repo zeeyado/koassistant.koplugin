@@ -283,12 +283,12 @@ function GeminiHandler:buildRequestBody(message_history, config)
     }
 
     local base_url = config.base_url or defaults.base_url
-    local url = buildGeminiUrl(base_url, model, false)
 
     return {
         body = request_body,
         headers = headers,
-        url = url,
+        url = buildGeminiUrl(base_url, model, false),
+        stream_url = buildGeminiUrl(base_url, model, true),  -- (no word in the body asks for a stream)
         model = model,
         provider = "gemini",
         adjustments = adjustments,  -- Include for test inspector visibility
@@ -328,19 +328,14 @@ function GeminiHandler:query(message_history, config)
         ["Content-Length"] = tostring(#requestBody),
     }
 
-    local defaults = Defaults.ProviderDefaults.gemini
-    local base_url = config.base_url or defaults.base_url
-
     -- If streaming is enabled, return the background request function
     if use_streaming then
-        local stream_url = buildGeminiUrl(base_url, model, true)
         headers["Accept"] = "text/event-stream"
 
-        return self:backgroundRequest(stream_url, headers, requestBody)
+        return self:backgroundRequest(built.stream_url, headers, requestBody)
     end
 
     -- Non-streaming mode: use background request for non-blocking UI
-    local url = buildGeminiUrl(base_url, model, false)
     local debug_enabled = config and config.features and config.features.debug
 
     local response_parser = function(response)
@@ -358,7 +353,7 @@ function GeminiHandler:query(message_history, config)
     end
 
     return {
-        _background_fn = self:backgroundRequest(url, headers, requestBody),
+        _background_fn = self:backgroundRequest(built.url, headers, requestBody),
         _non_streaming = true,
         _response_parser = response_parser,
     }

@@ -20,6 +20,7 @@ local Pictures = require("koassistant.request.pictures")
 
 local Handler = BaseHandler:new()
 
+Handler.streams = false  -- every answer arrives whole (see the header)
 Handler.DEFAULT_REGION = "us-east-1"
 
 function Handler:getProviderName()

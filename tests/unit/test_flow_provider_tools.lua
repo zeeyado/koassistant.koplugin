@@ -326,9 +326,9 @@ local function withStore(fn)
 end
 
 -- ------------------------------------------------------------------ Test Model
--- What is asked and what the answers mean is test_provider_probe's; here, that the
--- requests go out one at a time behind one message for each thing that is tried, and
--- what becomes of what was found.
+-- What is asked and what the answers mean (koassistant/api/provider_probe.lua) is
+-- test_provider_probe's; here, that the requests go out one at a time behind one message
+-- for each thing that is tried, and what becomes of what was found.
 local function said(words, usage)
     return { choices = { { message = { role = "assistant", content = words }, finish_reason = "stop" } }, usage = usage }
 end
@@ -723,11 +723,12 @@ TestRunner:test("Test Model at Ollama: no key is asked for, and it is asked in i
             local p = plugin({ id = "ollama", base_url = "http://localhost:11434/api/chat", model = "qwen2.5:0.5b" })
             p:testModel("ollama", "qwen2.5:0.5b")
             TestRunner:assertEqual(#sent, 1, topText())
+            local how = {}
             while #reports == 0 do
                 local body = json.decode(sent[#sent].opts.body)
                 TestRunner:assertTrue(#sent < 8, "a run ends")
                 TestRunner:assertEqual(sent[#sent].url, "http://localhost:11434/api/chat")
-                TestRunner:assertEqual(body.stream, false, "a whole answer")
+                how[#how + 1] = body.stream and "stream" or "whole"
                 local last, message = body.messages[#body.messages], { role = "assistant", content = "145" }
                 if last.role == "tool" then
                     message.content = "It answered with Solvane."
@@ -735,8 +736,12 @@ TestRunner:test("Test Model at Ollama: no key is asked for, and it is asked in i
                     message = { role = "assistant", content = "",
                         tool_calls = { { ["function"] = { name = "ping", arguments = { ping = "page" } } } } }
                 end
-                answer(#sent, 200, json.encode({ model = "qwen2.5:0.5b", message = message, done = true, done_reason = "stop" }))
+                -- (its stream: a line for each piece, and one that ends it)
+                local pieces = body.stream and json.encode({ message = message, done = false }) .. "\n" or ""
+                if body.stream then message = { role = "assistant", content = "" } end
+                answer(#sent, 200, pieces .. json.encode({ message = message, done = true, done_reason = "stop" }))
             end
+            TestRunner:assertEqual(table.concat(how, ", "), "whole, stream, whole, stream", "a lookup is asked for as a chat does")
         end)
         BaseHandler.getApiKey = real_key
         if not ok then error(err, 0) end
