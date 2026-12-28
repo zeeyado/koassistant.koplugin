@@ -657,6 +657,28 @@ TestRunner:test("a dictionary action gets the words' sentence from the window, b
     whole.whole = true
     TestRunner:assertEqual(WindowChat.dictionaryContext(whole, "sentence"), "")
 
+    -- a chat's text as its window shows it: the lines between two messages are the window's own, and a word of a
+    -- message's first sentence went out with "KOAssistant:" before it (B1161)
+    local function inChat(chat, sel, mode)
+        return WindowChat.dictionaryContext(WindowChat.describe({ kind = "chat", text = chat }, sel, "auto"), mode or "sentence", 100)
+    end
+    for _i, rule in ipairs({ "\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}", "---" }) do
+        local chat = "Highlighted text: \"the storm\"\n\n\u{25C9} KOAssistant:\n\nA lantern still burned on the long table there. It was late\n\n"
+            .. rule .. "\n\n\u{25B6} User:\n\nWho had left the door open that night?\n\n" .. rule
+            .. "\n\n\u{25C9} KOAssistant:\n\nNobody in the whole house has ever said who it was. They slept."
+        TestRunner:assertEqual(inChat(chat, "lantern"), "A  >>>lantern<<<  still burned on the long table there....", "an answer's first words")
+        TestRunner:assertEqual(inChat(chat, "door"), "Who had left the  >>>door<<<  open that night?", "a question's")
+        TestRunner:assertEqual(inChat(chat, "late"), "A lantern still burned on the long table there. It was  >>>late<<< ", "its last, with no full stop")
+        TestRunner:assertEqual(inChat(chat, "Nobody"), " >>>Nobody<<<  in the whole house has ever said who it was....")
+        TestRunner:assertEqual(inChat(chat, "slept"), "Nobody in the whole house has ever said who it was. They  >>>slept<<< .",
+            "within a message as ever: one whole sentence before the word's own")
+        TestRunner:assertTrue(inChat(chat, "door", "characters"):find("KOAssistant", 1, true) == nil, "nor in a count of characters")
+        TestRunner:assertTrue(inChat(chat, "storm"):find("KOAssistant", 1, true) == nil, "nor after the quoted passage")
+    end
+    -- (in a window that is no chat such lines are words like any other)
+    TestRunner:assertTrue(WindowChat.dictionaryContext(WindowChat.describe({ kind = "footnote",
+        text = "He wrote:\n---\nThe lantern burned on until the morning came at last." }, "lantern", "auto"), "sentence"):find("He wrote", 1, true) ~= nil)
+
     -- what the run asks for first: the window's kinds, where the dictionary's context would be sent
     local define = Actions.getById("quick_define")
     local features = { _window_chat = wc }

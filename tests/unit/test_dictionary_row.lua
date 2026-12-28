@@ -87,6 +87,7 @@ local chunk = table.concat({
     cut("_attachLookupWindow"),
     cut("_chatAboutPageText"),
     cut("_chatAboutWord"),
+    cut("_runInLookupWindow"),
     cut("executeDictAction"),
     cut("syncDictionaryBypass"),
     "return AskGPT",
@@ -808,6 +809,132 @@ TestRunner:test("a lookup that ended without a window leaves nothing to the next
         TestRunner:assertEqual(left(ui.dictionary), "", "after a card")
     end)
     ActionCache.matchAnyXrayExact = saved
+    if not ok then error(err, 0) end
+end)
+
+-- B1161: KOReader's own dictionary window goes on by itself in two ways, with
+-- one of the reader's presets and made larger; both are its lookup again, and
+-- with the bypass on the AI's answer came in place of it. A word typed there is
+-- another word, with KOReader's selection of the first one still on the page.
+-- (another book's settings are read for its languages: none here)
+local function withWindows(windows, fn)
+    local DQL, DS = "ui/widget/dictquicklookup", "docsettings"
+    local had, had_ds = package.loaded[DQL], package.loaded[DS]
+    package.loaded[DQL] = { window_list = windows }
+    package.loaded[DS] = { open = function() return { readSetting = function() end } end }
+    local ok, err = pcall(fn)
+    package.loaded[DQL], package.loaded[DS] = had, had_ds
+    if not ok then error(err, 0) end
+end
+TestRunner:test("with a preset, or its window made larger, it stays KOReader's dictionary, whatever the bypass and the card are set to", function()
+    local saved = ActionCache.matchAnyXrayExact
+    ActionCache.matchAnyXrayExact = function() return true, "lantern" end   -- (an entry of the X-Ray, too)
+    local ok, err = pcall(function()
+        reset()
+        local plugin, ui, looked, cards, setIntercept = reader({ dictionary_bypass_enabled = true })
+        setIntercept(true)
+        plugin:syncDictionaryBypass()
+        ui.dictionary:onLookupWord("lantern", false, nil, ui.highlight)
+        TestRunner:assertEqual(#cards .. " " .. #looked, "1 0", "the control: held on the page it is the card's")
+        -- (KOReader's own words for both: cleaned already, the selection, something to do at the end)
+        ui.dictionary:onLookupWord("lantern", true, {}, ui.highlight, nil, function() end)
+        TestRunner:assertEqual(#looked .. " " .. #cards .. " " .. #ran, "1 1 0", "KOReader's window again")
+        setIntercept(false)
+        ui.dictionary:onLookupWord("lantern", true, {}, nil, nil, function() end)
+        TestRunner:assertEqual(#looked .. " " .. #ran, "2 0", "of a word with no selection (a window's) as well")
+        -- it is for that one lookup
+        ui.dictionary:onLookupWord("lantern", false, nil, ui.highlight)
+        TestRunner:assertEqual(#looked .. " " .. #ran, "2 1", "the next held word is the bypass's")
+    end)
+    ActionCache.matchAnyXrayExact = saved
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a word typed in KOReader's window with the bypass on goes out in no sentence of the first word's", function()
+    local plugin, ui
+    local function open(windows, word, is_sane, closed)
+        reset()
+        plugin, ui = reader({ dictionary_bypass_enabled = true, dictionary_context_mode = "sentence" })
+        plugin.action_service = { getAction = function(_s, _ctx, id)
+            return { id = id, compact_view = true, dictionary_action = true, prompt = "Define {highlighted_text}. {context_section}" }
+        end }
+        plugin:syncDictionaryBypass()
+        withWindows(windows, function() ui.dictionary:onLookupWord(word, is_sane, nil, nil, nil, closed) end)
+        TestRunner:assertEqual(#ran, 1)
+        return ran[1].config.features, ran[1].config
+    end
+    -- KOReader's window of a word of the page
+    local page = { word = "lantern" }
+    TestRunner:assertEqual(open({ page }, "table", true)._non_document_selection, true, "typed")
+    TestRunner:assertEqual(open({ page }, "table", nil, function() end)._non_document_selection, true,
+        "held in its entry, Enhance text selection off")
+    TestRunner:assertEqual(open({ page }, "Lantern", true)._non_document_selection, nil, "the page's word once more: the page's sentence")
+    TestRunner:assertEqual(open({}, "table", true)._non_document_selection, nil, "no window: KOReader's search from its menu, as before")
+    -- of a word of another book's chat
+    local OTHER = "/books/other.epub"
+    local chat = { word = "lantern", _koassistant_non_reader = true, _koassistant_lookup_book = OTHER,
+        _koassistant_lookup_window = { kind = "chat", kinds = {}, for_word = "lantern", at = 5, text = "A lantern still burned there. Nobody slept." } }
+    local f, config = open({ chat }, "table", true)
+    TestRunner:assertEqual(tostring(config.document_path) .. " " .. tostring(f._window_chat), OTHER .. " nil", "that book's, in no sentence")
+    f, config = open({ chat }, "lantern", true)
+    TestRunner:assertEqual(config.document_path, OTHER)
+    TestRunner:assertEqual(f._window_chat and f._window_chat.sel, "lantern", "the chat's own word: with the chat's sentence")
+end)
+
+-- A word KOReader found nowhere, corrected in its box: the sentence is the
+-- page's as it stands there (it went out with the new word in the old one's place)
+TestRunner:test("the mark in a sentence of the page is on the page's own word", function()
+    local marked = {}
+    local saved = Dialogs.extractSurroundingContext
+    Dialogs.extractSurroundingContext = function(_ui, word) marked[#marked + 1] = word return "" end
+    local ok, err = pcall(function()
+        reset()
+        local plugin, ui = reader({ dictionary_bypass_enabled = true })
+        plugin.action_service = { getAction = function(_s, _ctx, id) return { id = id } end }
+        plugin:syncDictionaryBypass()
+        ui.highlight.selected_text = { text = "lamtern" }
+        ui.highlight.getSelectedWordContext = function() end   -- (KOReader's, asked for before the text is)
+        plugin:executeDictAction({ id = "quick_define" }, "lantern", { word = "lantern" })
+        ui.dictionary:onLookupWord("lantern", true)
+        TestRunner:assertEqual(ran[1].word .. " " .. ran[2].word, "lantern lantern", "the run is about the word typed")
+        ui.highlight.selected_text = nil
+        ui.dictionary:onLookupWord("lantern", true)
+        TestRunner:assertEqual(table.concat(marked, " "), "lamtern lamtern lantern", "a button of KOReader's window, and the bypass")
+    end)
+    Dialogs.extractSurroundingContext = saved
+    if not ok then error(err, 0) end
+end)
+
+-- KOReader's own selection of a word is gone once its definition was kept with
+-- the small popup's +, and where its window came from an answer or a note about
+-- it: a button there sent the word alone (B1161)
+TestRunner:test("a button of KOReader's window finds the word's sentence at the place the window knows", function()
+    local saved = Dialogs.fetchSelectionContextWindow
+    Dialogs.fetchSelectionContextWindow = function(of) return of.highlight.selected_text end
+    local ok, err = pcall(function()
+        reset()
+        local plugin, ui = reader({ dictionary_context_mode = "sentence" })
+        ui.highlight.selected_text = nil
+        ui.highlight.getSelectedWordContext = function() end   -- (KOReader's, asked for before the text is)
+        local passage = { text = "lantern,", pos0 = "p0", pos1 = "p1" }
+        local function run(o, variant)
+            local popup = { word = "lantern", _koassistant_keep_selection = passage }
+            for k, v in pairs(o or {}) do popup[k] = v end
+            ui.dictionary.cleanSelection = function(_self, word) return (word:gsub(",$", "")) end
+            plugin:_runInLookupWindow(popup, { id = "quick_define", compact_view = true }, variant)
+            local f = ran[#ran].config.features
+            return tostring(f._selection_context_window and f._selection_context_window.pos0) .. " "
+                .. tostring(f.selection_data and f.selection_data.text), f
+        end
+        TestRunner:assertEqual(run(), "p0 lantern,", "the text around it, and its place for a note")
+        TestRunner:assertEqual(ui.highlight.selected_text, nil, "KOReader holds no selection afterwards")
+        TestRunner:assertEqual(ran[1].word, "lantern")
+        TestRunner:assertEqual(run({ _koassistant_keep_onward = true }), "nil nil", "another word's place is none for this one")
+        local said, f = run({ _koassistant_non_reader = true })
+        TestRunner:assertEqual(said, "nil nil", "a word of a window")
+        TestRunner:assertEqual(f._non_document_selection, true)
+    end)
+    Dialogs.fetchSelectionContextWindow = saved
     if not ok then error(err, 0) end
 end)
 

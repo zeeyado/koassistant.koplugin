@@ -259,24 +259,164 @@ function T:runAll()
         self:assertEquals(marks(dict), "")
     end)
 
-    self:test("startClean: only the plugin's own lookup, and the way on from KOReader's box, keep the marks", function()
-        local highlight, close = {}, function() end
-        local function after(own, is_sane, hl, callback)
+    self:test("startClean: only the plugin's own lookup, and KOReader's dictionary going on, keep the marks", function()
+        local close = function() end
+        local function after(own, is_sane, callback)
             local dict = { _koassistant_non_reader_lookup = true, _koassistant_lookup_book = "/books/other.epub",
                 _koassistant_lookup_window = {}, _koassistant_lookup_spot = {}, _koassistant_keep_selection = PASSAGE,
                 _koassistant_own_lookup = own or nil }
-            DictButtons.startClean(dict, is_sane, hl, callback)
-            return marks(dict)
+            local by_name = DictButtons.startClean(dict, is_sane, callback)
+            return marks(dict) .. (by_name and " | by name" or "")
         end
         local ALL = "keep_selection lookup_book lookup_spot lookup_window non_reader_lookup"
-        self:assertEquals(after(true, false, nil, nil), ALL, "the plugin's own (the word that it is, is for this one call)")
-        self:assertEquals(after(true, nil, nil, close), ALL, "and through a window of KOReader's, with that window's callback")
-        self:assertEquals(after(false, true, nil, close), ALL, "the box's Search with preset goes on with the same lookup")
-        self:assertEquals(after(false, false, highlight, nil), "", "a word held on the page")
-        self:assertEquals(after(false, true, highlight, close), "", "Search with preset for a word of the page")
-        self:assertEquals(after(false, true, nil, nil), "", "a typed word, a row of the history, the Vocabulary builder")
-        self:assertEquals(after(false, nil, nil, nil), "", "a result's word held in KOReader's window, another plugin's lookup")
-        self:assertEquals(after(false, nil, nil, close), "", "a word held in a window of KOReader's while the plugin leaves those alone")
+        self:assertEquals(after(true, false, nil), ALL, "the plugin's own (the word that it is, is for this one call)")
+        self:assertEquals(after(true, nil, close), ALL, "and through a window of KOReader's, with that window's callback")
+        -- KOReader's dictionary is what is meant then, whatever the bypass and the X-Ray's card would do (B1161)
+        self:assertEquals(after(false, true, close), ALL .. " | by name", "Search with preset, a window made larger")
+        self:assertEquals(after(true, true, close), ALL .. " | by name", "larger, with what that window knew")
+        self:assertEquals(after(false, false, nil), "", "a word held on the page")
+        self:assertEquals(after(false, true, nil), "", "a typed word, a row of the history, the Vocabulary builder")
+        self:assertEquals(after(false, nil, nil), "", "a result's word held in KOReader's window, another plugin's lookup")
+        self:assertEquals(after(false, nil, close), "", "a word held in a window of KOReader's while the plugin leaves those alone")
+    end)
+
+    -- ---- from one window of KOReader's to the next (B1161) ----
+    self:test("handOn and knownBy: what a window knows of its lookup is what the next one is given", function()
+        local window = { kind = "chat", for_word = "lantern", at = 5 }
+        local popup = { word = "lantern", _koassistant_non_reader = true, _koassistant_lookup_book = "/books/other.epub",
+            _koassistant_lookup_window = window, _koassistant_keep_selection = PASSAGE }
+        local dict = {}
+        DictButtons.handOn(dict, DictButtons.knownBy(popup))
+        self:assertEquals(marks(dict), "keep_selection lookup_book lookup_window non_reader_lookup")
+        self:assertEquals(dict._koassistant_lookup_window ~= window, true, "a copy: the window keeps its own")
+        self:assertEquals(window.at, 5)
+        self:assertEquals(DictButtons.lookupWindowFor(dict._koassistant_lookup_window, "lantern", os.time()) ~= nil, true,
+            "fresh again, however long the first window stood")
+        -- the window it opens reads the same from them, however often
+        local larger = { word = "lantern" }
+        self:assertEquals(DictButtons.consumeNonReader(larger, dict), true)
+        self:assertEquals(DictButtons.takeKeepSelection(larger, dict, {}), PASSAGE)
+        self:assertEquals(larger._koassistant_lookup_book, "/books/other.epub")
+        self:assertEquals(larger._koassistant_lookup_window.kind, "chat")
+        self:assertEquals(marks(dict), "", "and takes them")
+        -- a word of the page knows nothing: nothing of an earlier lookup stays either
+        dict = { _koassistant_non_reader_lookup = true, _koassistant_lookup_book = "/books/third.epub" }
+        DictButtons.handOn(dict, DictButtons.knownBy({ word = "lantern", _koassistant_non_reader = false,
+            _koassistant_lookup_window = false }))
+        self:assertEquals(marks(dict), "")
+        -- the passage of the first window's word: the next one settles it from that window again
+        self:assertEquals(DictButtons.knownBy({ word = "table", _koassistant_keep_selection = PASSAGE,
+            _koassistant_keep_onward = true }).keep_selection, nil)
+    end)
+
+    self:test("larger: KOReader's window made larger is given all this one knew, and nothing lies about after it", function()
+        local popup = { word = "lantern", _koassistant_non_reader = true, _koassistant_lookup_book = "/books/other.epub",
+            _koassistant_lookup_window = { kind = "chat", for_word = "lantern" } }
+        -- (KOReader's own: the lookup, with something to do at the end; its answer says that there was one)
+        local dict = { _koassistant_keep_selection = PASSAGE }
+        local during, by_name
+        self:assertEquals(DictButtons.larger(dict, popup, function(window)
+            self:assertEquals(window, popup)
+            by_name = DictButtons.startClean(dict, true, function() end)
+            during = marks(dict)
+            return true
+        end), true)
+        self:assertEquals(by_name, true)
+        self:assertEquals(during, "lookup_book lookup_window non_reader_lookup", "its own alone, no earlier passage")
+        self:assertEquals(marks(dict), during, "they wait for the larger window")
+        -- it is large already: no lookup, no window to come
+        dict = {}
+        self:assertEquals(DictButtons.larger(dict, popup, function() return false end), false)
+        self:assertEquals(marks(dict), "")
+        -- KOReader's failure is KOReader's
+        local ok, err = pcall(DictButtons.larger, dict, popup, function() error("no such dictionary", 0) end)
+        self:assertEquals(tostring(ok) .. " " .. tostring(err), "false no such dictionary")
+        self:assertEquals(marks(dict), "")
+    end)
+
+    self:test("wordPlace: where the window's word stands in the book, and no other word's place", function()
+        local how = { clean = function(text) return (text:gsub(",$", "")) end }
+        local passage = { pos0 = "p0", pos1 = "p1", text = "lantern," }
+        local function placeOf(o)
+            local popup = { word = "Lantern", _koassistant_keep_selection = passage }
+            for k, v in pairs(o or {}) do popup[k] = v end
+            return DictButtons.wordPlace(popup, how)
+        end
+        self:assertEquals(placeOf(), passage, "its definition was kept, or the window came from an answer about it")
+        self:assertEquals(placeOf({ _koassistant_keep_onward = true }), nil, "looked up onward: the passage is the first word's")
+        self:assertEquals(placeOf({ _koassistant_non_reader = true }), nil, "a word of a window")
+        self:assertEquals(placeOf({ word = "brass lantern" }), nil, "an answer about another passage")
+        self:assertEquals(placeOf({ _koassistant_keep_selection = false }), nil, "none is known")
+        self:assertEquals(DictButtons.wordPlace(nil, how), nil)
+        local live = { pos0 = "a", pos1 = "b", text = "lantern" }
+        self:assertEquals(placeOf({ highlight = { selected_text = live } }), live, "KOReader's own selection comes first")
+    end)
+
+    self:test("lend: KOReader holds the word's place for one call, never in place of a selection of its own", function()
+        local place = { pos0 = "p0", pos1 = "p1", text = "lantern", sboxes = {} }
+        local highlight, seen = {}, {}
+        local function call() seen[#seen + 1] = highlight.selected_text or false end
+        DictButtons.lend(highlight, place, call)
+        self:assertEquals(seen[1] and seen[1].pos0 .. " " .. seen[1].text, "p0 lantern")
+        self:assertEquals(seen[1].sboxes == place.sboxes and seen[1] ~= place, true, "all of it, on a table of its own")
+        self:assertEquals(highlight.selected_text, nil, "and gives it back")
+        -- a call that fails says so, and leaves nothing selected
+        local ok, err = pcall(DictButtons.lend, highlight, place, function() error("no such page", 0) end)
+        self:assertEquals(tostring(ok) .. " " .. tostring(err), "false no such page")
+        self:assertEquals(highlight.selected_text, nil)
+        -- the call alone: nothing is known, or a part of a page's image that has no words
+        DictButtons.lend(highlight, nil, call)
+        DictButtons.lend(highlight, { pos0 = { picked = {} }, pos1 = {}, text = "lantern" }, call)
+        self:assertEquals(tostring(seen[2]) .. " " .. tostring(seen[3]), "false false")
+        local ran = 0
+        DictButtons.lend(nil, place, function() ran = ran + 1 end)
+        self:assertEquals(ran, 1, "no highlight module (the file browser)")
+        -- KOReader's own selection stays, and one made meanwhile
+        local own, new = { text = "brass" }, { text = "table" }
+        highlight.selected_text = own
+        DictButtons.lend(highlight, place, call)
+        self:assertEquals(seen[4] == own and highlight.selected_text == own, true)
+        highlight.selected_text = nil
+        DictButtons.lend(highlight, place, function() highlight.selected_text = new end)
+        self:assertEquals(highlight.selected_text, new)
+    end)
+
+    self:test("madeInside: the same word again keeps all, any other word stands nowhere in the text", function()
+        local window = { kind = "chat", for_word = "Lantern", at = 5 }
+        local first = { word = "Lantern", non_reader = true, lookup_book = "/books/other.epub", lookup_window = window }
+        local function after(word, windows, dict, how)
+            dict = dict or {}
+            DictButtons.madeInside(dict, word, windows, how)
+            return marks(dict), dict
+        end
+        self:assertEquals((after("lantern", {})), "", "no dictionary window is open: a word of the page, a typed one")
+        -- over a word of the page, whose selection KOReader still holds
+        local page = { word = "lantern" }
+        self:assertEquals((after("table", { page })), "non_reader_lookup", "not in the page's sentence")
+        self:assertEquals((after("lantern", { page })), "", "the page's own word, with another preset")
+        -- over a word of a chat of another book
+        local left, dict = after("table", { first })
+        self:assertEquals(left, "lookup_book non_reader_lookup", "nor in the chat's; of that chat's book")
+        self:assertEquals(dict._koassistant_lookup_book, "/books/other.epub")
+        left, dict = after("lantern", { first }, nil, { fold = string.lower })
+        self:assertEquals(left, "lookup_book lookup_window non_reader_lookup", "the chat's own word, whatever its capitals")
+        self:assertEquals(dict._koassistant_lookup_window.kind, "chat")
+        self:assertEquals(window.at, 5, "the first window's description is its own")
+        -- one window over the other: the nearest that is about the word; another word is the first one's book's
+        local typed = { word = "table", non_reader = true, lookup_book = "/books/other.epub" }
+        self:assertEquals((after("table", { page, typed })), "lookup_book non_reader_lookup")
+        self:assertEquals((after("lantern", { page, typed })), "", "back to the page's word: its sentence is there again")
+        self:assertEquals((after("brass", { page, typed })), "non_reader_lookup")
+        self:assertEquals((after("lantern", { page, first }, nil, { fold = string.lower })),
+            "lookup_book lookup_window non_reader_lookup", "the word of a chat opened over the page's: the chat's")
+        -- a lookup that says itself where its word stands is left alone, and so is a passage to keep a definition on
+        self:assertEquals((after("table", { first }, { _koassistant_non_reader_lookup = true })), "non_reader_lookup")
+        self:assertEquals((after("table", { page }, { _koassistant_lookup_window = window })), "lookup_window")
+        left, dict = after("table", { page }, { _koassistant_keep_selection = PASSAGE })
+        self:assertEquals(left, "keep_selection non_reader_lookup")
+        self:assertEquals(dict._koassistant_keep_selection, PASSAGE)
+        -- a book that lies there from nobody's lookup is not the word's
+        self:assertEquals((after("table", { page }, { _koassistant_lookup_book = "/books/third.epub" })), "non_reader_lookup")
     end)
 
     self:test("a Wikipedia window takes nothing of a dictionary lookup, and it is gone", function()

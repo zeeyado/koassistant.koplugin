@@ -50,7 +50,7 @@ package.loaded["util"] = { tableDeepCopy = deepCopy }
 package.loaded["koassistant.ui.action_hold"] = { show = function() end }
 
 local DictButtons = require("koassistant.ui.dict_buttons")
-local ActionService = { getActionDisplayText = function(action) return action.text end }
+local ActionService = { getActionDisplayText = function(action) return action.text end, tapIndicatorOpts = function() end }
 local logger = { warn = function() end }
 
 local function source(rel)
@@ -68,12 +68,17 @@ local function cut(name)
 end
 local function loadPlugin()
     return assert(load(table.concat({
-        "local ActionService, logger, liveInstance = ...",
+        "local ActionService, logger, liveInstance, Constants, _ = ...",
         "local AskGPT = {}",
         cut("lookupChatButton"),
         cut("patchLookupWindowButtons"),
+        cut("patchLookupWindowSize"),
+        cut("_runInLookupWindow"),
+        cut("syncDictButtons"),
+        cut("onDictButtonsReady"),
         "return AskGPT",
-    }, "\n"), "=main.lua (cut)"))(ActionService, logger, function(fallback) return fallback end)
+    }, "\n"), "=main.lua (cut)"))(ActionService, logger, function(fallback) return fallback end,
+        require("koassistant.core.constants"), function(text) return text end)
 end
 
 -- KOReader's window class, as far as its rows go: what DictQuickLookup's
@@ -281,6 +286,120 @@ TestRunner:test("a KOReader from before the button API is left alone", function(
     local _ui, plugin = newReader(AskGPT, { CHAT })
     plugin:patchLookupWindowButtons()
     TestRunner:assertTrue(Class.buildButtonLayout == nil and Class._koassistant_layout_patched == nil, "nothing installed")
+end)
+
+-- B1161: two fingers moved apart on KOReader's window, or Shift and Home, make
+-- it larger: KOReader looks its word up again for a new window, and nothing
+-- the plugin had handed to the first one went along
+TestRunner:test("KOReader's dictionary window made larger hands on what it knew of its lookup", function()
+    local calls
+    local Class = {}
+    Class.__index = Class
+    function Class:setTemporaryLargeWindowMode()
+        local d = self.ui.dictionary
+        calls[#calls + 1] = tostring(d._koassistant_non_reader_lookup) .. " " .. tostring(d._koassistant_lookup_book)
+            .. " " .. tostring(d._koassistant_lookup_window and d._koassistant_lookup_window.kind)
+        return not self.is_large
+    end
+    package.loaded["ui/widget/dictquicklookup"] = Class
+    local AskGPT = loadPlugin()
+    local ui, plugin = newReader(AskGPT, {})
+    plugin:patchLookupWindowSize()
+    local once = Class.setTemporaryLargeWindowMode
+    plugin:patchLookupWindowSize()
+    TestRunner:assertTrue(Class.setTemporaryLargeWindowMode == once, "installed once")
+    TestRunner:assertTrue(cut("init"):find("\n  self:patchLookupWindowSize()\n", 1, true) ~= nil, "as the plugin starts")
+    calls = {}
+    local of_a_chat = { _koassistant_non_reader = true, _koassistant_lookup_book = "/books/b.epub",
+        _koassistant_lookup_window = { kind = "chat", for_word = "Lantern" } }
+    TestRunner:assertEqual(window(Class, ui, of_a_chat):setTemporaryLargeWindowMode(), true)
+    TestRunner:assertEqual(calls[1], "true /books/b.epub chat")
+    TestRunner:assertEqual(ui.dictionary._koassistant_lookup_book, "/books/b.epub", "waiting for the larger window")
+    -- a word of the page: nothing of the lookup before it
+    TestRunner:assertEqual(window(Class, ui, {}):setTemporaryLargeWindowMode(), true)
+    TestRunner:assertEqual(calls[2], "nil nil nil")
+    -- it is large already: no lookup follows, so nothing is left for a later one
+    of_a_chat.is_large = true
+    TestRunner:assertEqual(window(Class, ui, of_a_chat):setTemporaryLargeWindowMode(), false)
+    TestRunner:assertEqual(ui.dictionary._koassistant_lookup_book, nil)
+    -- a Wikipedia window looks its article up again by a module of its own
+    of_a_chat.is_large, of_a_chat.is_wiki = nil, true
+    TestRunner:assertEqual(window(Class, ui, of_a_chat):setTemporaryLargeWindowMode(), true)
+    TestRunner:assertEqual(calls[4], "nil nil nil")
+    -- a KOReader from before it could: nothing to patch
+    local old = {}
+    package.loaded["ui/widget/dictquicklookup"] = old
+    plugin:patchLookupWindowSize()
+    TestRunner:assertEqual(next(old), nil)
+end)
+
+TestRunner:test("on a KOReader from before the button API its window knows the same of its lookup", function()
+    package.loaded["ui/widget/dictquicklookup"] = { window_list = {} }
+    local ui, plugin = newReader(loadPlugin(), { DEFINE }, { show_koa_suffix_in_dictionary = false })
+    local ran = {}
+    plugin.executeDictAction = function(_s, action, word, popup, non_reader, book)
+        ran[#ran + 1] = { action = action.id, word = word, popup = popup, said = tostring(non_reader) .. " " .. tostring(book) }
+    end
+    local dictionary = ui.dictionary
+    dictionary._koassistant_non_reader_lookup, dictionary._koassistant_lookup_book = true, "/books/b.epub"
+    dictionary._koassistant_lookup_window = { kind = "chat", for_word = "lantern", at = os.time() }
+    local popup, rows = { word = "lantern" }, { { "KOReader's own" } }
+    plugin:onDictButtonsReady(popup, rows)
+    TestRunner:assertEqual(rows[2][1].text, "Quick Define")
+    rows[2][1].callback()
+    TestRunner:assertEqual(ran[1].action .. " " .. ran[1].word .. " " .. ran[1].said, "quick_define lantern true /books/b.epub")
+    TestRunner:assertTrue(ran[1].popup == popup)
+    -- kept on the window: made larger, it hands them on
+    local known = DictButtons.knownBy(popup)
+    TestRunner:assertEqual(known.lookup_book, "/books/b.epub")
+    TestRunner:assertEqual(known.non_reader, true)
+    TestRunner:assertEqual(known.lookup_window.kind, "chat")
+    TestRunner:assertEqual(dictionary._koassistant_lookup_book, nil, "and taken off the dictionary module")
+    -- a word of the page
+    popup, rows = { word = "table" }, { { "KOReader's own" } }
+    plugin:onDictButtonsReady(popup, rows)
+    rows[2][1].callback()
+    TestRunner:assertEqual(ran[2].said, "false nil")
+end)
+
+TestRunner:test("a button of that window, tapped or held for another way, runs at the place the window knows", function()
+    local HOLD = "koassistant.ui.action_hold"
+    local real_hold, held = package.loaded[HOLD], nil
+    package.loaded[HOLD] = { show = function(_plugin, _action, o) held = o end }
+    package.loaded["ui/widget/dictquicklookup"] = { window_list = {} }
+    local ok, err = pcall(function()
+        for _i, new_api in ipairs({ true, false }) do
+            local ui, plugin = newReader(loadPlugin(), { DEFINE }, { show_koa_suffix_in_dictionary = false })
+            ui.highlight = {}
+            local ran = {}
+            plugin.executeDictAction = function(_s, action, word, _popup, non_reader, book, variant)
+                local place = ui.highlight.selected_text
+                ran[#ran + 1] = action.id .. " " .. word .. " " .. tostring(place and place.pos0) .. " " .. tostring(non_reader)
+                    .. " " .. tostring(book) .. " " .. tostring(variant and variant.quick)
+            end
+            -- (kept with the small popup's +: the window has the passage, KOReader no selection)
+            local popup = { word = "lantern", _koassistant_keep_selection = { text = "lantern", pos0 = "p0", pos1 = "p1" } }
+            if new_api then
+                ui.dictionary._dict_buttons = {}
+                ui.dictionary.addToDictButtons = function(self, spec) self._dict_buttons[spec.id] = spec end
+                plugin:syncDictButtons()
+                local spec = ui.dictionary._dict_buttons[DictButtons.specId(1, "quick_define")]
+                TestRunner:assertEqual(spec.show_func(popup), true)
+                spec.callback(popup)
+                spec.hold_callback(popup)
+                held.run({ quick = true })
+                TestRunner:assertEqual(ran[2], "quick_define lantern p0 false nil true")
+            else
+                local rows = { { "KOReader's own" } }
+                plugin:onDictButtonsReady(popup, rows)
+                rows[2][1].callback()
+            end
+            TestRunner:assertEqual(ran[1], "quick_define lantern p0 false nil nil", new_api and "today's KOReader" or "an older one")
+            TestRunner:assertEqual(ui.highlight.selected_text, nil)
+        end
+    end)
+    package.loaded[HOLD] = real_hold
+    if not ok then error(err, 0) end
 end)
 
 TestRunner:test("the pure parts: a copy for the build, a button into a fixed row", function()

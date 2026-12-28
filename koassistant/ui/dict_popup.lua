@@ -95,16 +95,16 @@ end
 --- a word inside a link of the book (that window offers to follow it), a
 --- lookup with no place (the dictionary search of the menu), the word the
 --- Vocabulary builder is reviewing (its Forgot and Got it buttons are on that
---- window), and no result or an interrupted lookup (that window offers the
---- next step: a fuzzy search, Wikipedia, another word).
+--- window), that window made larger, and no result or an interrupted lookup
+--- (that window offers the next step: a fuzzy search, Wikipedia, another word).
 -- @param l { on = the reader's switch, is_wiki, link = the link the held word is part of
 --            (KOReader's), boxes = the word's rectangles on the screen, results = KOReader's,
 --            open_windows = how many of KOReader's dictionary windows are open,
---            review = the word is the one under review }
+--            larger = one of them is being made larger, review = the word is the one under review }
 -- @return boolean
 function DictPopup.takes(l)
     if type(l) ~= "table" or l.on ~= true then return false end
-    if l.is_wiki or l.link ~= nil or l.review then return false end
+    if l.is_wiki or l.link ~= nil or l.review or l.larger then return false end
     if (tonumber(l.open_windows) or 0) > 0 then return false end
     if not DictPopup.hasPlace(l.boxes) then return false end
     local results = l.results
@@ -316,18 +316,27 @@ local function captured(highlight)
     }
 end
 
--- What the lookup was handed along, back on the dictionary module: KOReader's
--- window takes it from there when its buttons are built
-local function handBack(dict, flags, keep_selection)
-    dict._koassistant_non_reader_lookup = flags.non_reader
-    dict._koassistant_lookup_book = flags.lookup_book
-    dict._koassistant_keep_selection = keep_selection
-    if type(flags.lookup_window) == "table" then
-        local copy = {}
-        for k, v in pairs(flags.lookup_window) do copy[k] = v end
-        copy.at = os.time()
-        dict._koassistant_lookup_window = copy
+--- A lookup with no selection of KOReader's: what goes along with it where a
+--- dictionary window lies under it, which it was made in then
+--- (DictButtons.madeInside has the rule). main.lua's wrappers of KOReader's
+--- lookup and of its showDict ask. The small popups come first: a window that
+--- a tap inside one opened stands over the others.
+function DictPopup.madeInside(dict, word)
+    local windows = {}
+    for i, state in ipairs(DictPopup.open) do
+        local flags = state.flags
+        windows[i] = { word = state.word, non_reader = flags.non_reader, lookup_book = flags.lookup_book,
+            lookup_window = flags.lookup_window }
     end
+    local ok, DictQuickLookup = pcall(require, "ui/widget/dictquicklookup")
+    for _idx, window in ipairs(ok and type(DictQuickLookup) == "table" and DictQuickLookup.window_list or {}) do
+        -- (a Wikipedia window over another one knows nothing of its word: that one does)
+        if not window.is_wiki or #windows == 0 then windows[#windows + 1] = DictButtons.knownBy(window) end
+    end
+    DictButtons.madeInside(dict, word, windows, {
+        fold = require("koassistant.xray.xray_parser").foldCase,
+        clean = dict.cleanSelection and function(text) return dict:cleanSelection(text) end or nil,
+    })
 end
 
 -- The Bypass Action, for the row that asks the AI about the word
@@ -385,10 +394,14 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
     local ui = plugin.ui
     local vocab = ui and ui.vocabbuilder  -- the plugin, by its folder name
     local ok_list, DictQuickLookup = pcall(require, "ui/widget/dictquicklookup")
-    local windows = ok_list and type(DictQuickLookup) == "table" and DictQuickLookup.window_list or {}
+    ok_list = ok_list and type(DictQuickLookup) == "table"
+    local windows = ok_list and DictQuickLookup.window_list or {}
+    -- (KOReader leaves word of the entry its larger window is to show, and takes the window it is
+    -- made from off its list first)
+    local request = ok_list and DictQuickLookup.temp_large_window_request or nil
     if not DictPopup.takes({
         on = true, is_wiki = dict.is_wiki, link = link, boxes = place, results = results,
-        open_windows = #windows,
+        open_windows = #windows, larger = type(request) == "table" and request.dict_index ~= nil,
         review = vocab and vocab.widget and vocab.widget.current_lookup_word == word,
     }) then
         return false
@@ -412,10 +425,7 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
     local under = not selection and DictPopup.open[1] or nil
     if under then
         if under.selection then selection, onward = under.selection, true end
-        -- (and the word stands in a popup, a link of its entry or typed
-        -- there, never on the page: no sentence of the book goes with it,
-        -- and it is the book's the first lookup is for)
-        flags.non_reader = true
+        -- (what else goes along with it: madeInside)
         if flags.lookup_book == nil then flags.lookup_book = under.flags.lookup_book end
     end
     -- (KOReader's "Looking up" notice goes, and taps made while waiting for
@@ -433,7 +443,7 @@ function DictPopup.take(plugin, dict, window, word, results, boxes, link, close_
     if not (ok and shown) then
         -- (KOReader's window after all: with everything the lookup carried)
         release(state)
-        handBack(dict, flags, flags.keep_selection)
+        DictButtons.handOn(dict, flags)
         return false
     end
     DictPopup.open[#DictPopup.open + 1] = state
@@ -467,8 +477,9 @@ function DictPopup.expand(state)
     local flags = state.flags
     -- (a passage of the plugin's: KOReader's selection is gone once the
     -- definition was kept, or the word is another popup's onward one)
-    handBack(dict, flags, flags.keep_selection
-        or ((state.onward or not captured(state.highlight)) and state.selection or nil))
+    flags.keep_selection = flags.keep_selection
+        or ((state.onward or not captured(state.highlight)) and state.selection or nil)
+    DictButtons.handOn(dict, flags)
     dict.highlight = state.highlight
     state.window(dict, state.word, state.results, state.boxes, state.link, state.close_callback)
     if state.index > 1 and type(dict.dict_window) == "table" and dict.dict_window.changeDictionary then
@@ -577,15 +588,11 @@ end
 -- lent to KOReader for that one call.
 -- @param variant table|nil a run option (the long-press menu's Run once with…)
 local function runAction(state, popup, action, variant)
-    local highlight = state.ui and state.ui.highlight
-    local lent = highlight and highlight.selected_text == nil and not state.onward
-        and captured({ selected_text = state.selection }) or nil
-    if lent then highlight.selected_text = lent end
-    local ok, err = pcall(state.plugin.executeDictAction, state.plugin, action, state.word,
-        { word = state.word, _koassistant_lookup_window = state.flags.lookup_window },
-        state.flags.non_reader, state.flags.lookup_book, variant)
-    if lent and highlight.selected_text == lent then highlight.selected_text = nil end
-    if not ok then error(err, 0) end
+    DictButtons.lend(state.ui and state.ui.highlight, not state.onward and state.selection or nil, function()
+        state.plugin:executeDictAction(action, state.word,
+            { word = state.word, _koassistant_lookup_window = state.flags.lookup_window },
+            state.flags.non_reader, state.flags.lookup_book, variant)
+    end)
     popup:onClose()
 end
 

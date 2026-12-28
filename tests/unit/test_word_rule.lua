@@ -146,6 +146,21 @@ TestRunner:test("the door: KOReader's own lookup, marked for the bypass's wrappe
         TestRunner:assertEqual(Viewer.lookupNative("   ", nil), false, "nothing to look up")
         TestRunner:assertEqual(Viewer.lookupNative(nil, nil), false)
         TestRunner:assertEqual(#seen, 2, "the two real lookups, nothing for the empty ones")
+        TestRunner:assertEqual(dict._koassistant_non_reader_lookup, nil, "a word of the page")
+        -- the answer is about a word of a window: KOReader's window gets the word's sentence from
+        -- there, as after a lookup from that window (B1161)
+        dict.cleanSelection = function(_self, word) return (word:gsub(",$", "")) end
+        local wc = { kind = "chat", text = "A lantern, still lit.", sel = "lantern," }
+        Viewer.nativeDictionaryRow("lantern,", { _window_chat = wc }, nil).callback()
+        local DictButtons = require("koassistant.ui.dict_buttons")
+        local window = DictButtons.lookupWindowFor(dict._koassistant_lookup_window, "lantern", os.time())
+        TestRunner:assertEqual(window and window.text, "A lantern, still lit.", "for the word as KOReader cleans it, now")
+        TestRunner:assertTrue(window ~= wc and wc.for_word == nil, "a copy: the answer keeps its own")
+        TestRunner:assertEqual(dict._koassistant_non_reader_lookup, true)
+        Viewer.nativeDictionaryRow("lantern", {}, nil, passage).callback()
+        TestRunner:assertEqual(dict._koassistant_lookup_window, nil, "nothing of it at the next one")
+        TestRunner:assertEqual(dict._koassistant_non_reader_lookup, nil)
+        DictButtons.dropMarks(dict)
     end)
     withReader(nil, function()
         TestRunner:assertEqual(Viewer.lookupNative("lantern", { dictionary = dict }), true, "the caller's own UI where none is on screen")

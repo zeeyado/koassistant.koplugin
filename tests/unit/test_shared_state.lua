@@ -1784,8 +1784,8 @@ TestRunner:test("a lookup in a window that found nothing leaves nothing to the n
     -- KOReader's dictionary module, with the wrapper's first line before it
     local at_start = {}
     local dict = {}
-    function dict:onLookupWord(_word, is_sane, _boxes, highlight, _link, close_callback)
-        DictButtons.startClean(self, is_sane, highlight, close_callback)
+    function dict:onLookupWord(_word, is_sane, _boxes, _highlight, _link, close_callback)
+        DictButtons.startClean(self, is_sane, close_callback)
         at_start = { window = self._koassistant_non_reader_lookup, book = self._koassistant_lookup_book,
             passage = self._koassistant_keep_selection }
     end
@@ -1810,7 +1810,7 @@ TestRunner:test("a lookup in a window that found nothing leaves nothing to the n
 
     -- nobody writes a mark on the dictionary module by hand (it would be gone
     -- when KOReader's lookup starts, or stay for the next one): but for the
-    -- small popup, which gives them back to the window it opens itself
+    -- one function that hands what a window knows to the next one (B1161)
     local by_hand = {}
     for _i, rel in ipairs({ "main.lua", "koassistant/ui/chatgptviewer.lua", "koassistant/ui/dict_buttons.lua",
         "koassistant/ui/dict_popup.lua", "koassistant/ui/minimal_popup.lua", "koassistant/quiz/quiz_viewer.lua",
@@ -1823,8 +1823,8 @@ TestRunner:test("a lookup in a window that found nothing leaves nothing to the n
             end
         end
     end
-    TestRunner:assertEqual(table.concat(by_hand, ", "), "dict_popup.lua non_reader_lookup, dict_popup.lua lookup_book, "
-        .. "dict_popup.lua keep_selection, dict_popup.lua lookup_window")
+    TestRunner:assertEqual(table.concat(by_hand, ", "), "dict_buttons.lua non_reader_lookup, dict_buttons.lua lookup_book, "
+        .. "dict_buttons.lua keep_selection, dict_buttons.lua lookup_window", "DictButtons.handOn")
 end)
 
 print(string.format("\n=== Results: %d passed, %d failed ===", TestRunner.passed, TestRunner.failed))

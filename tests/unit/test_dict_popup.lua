@@ -64,6 +64,7 @@ TestRunner:test("which lookups the popup takes: a held word with a place, answer
     TestRunner:assertFalse(DictPopup.takes(l({ link = { a = 1 } })), "a word inside a link: that window offers to follow it")
     TestRunner:assertFalse(DictPopup.takes(l({ review = true })), "the word under the Vocabulary builder's review")
     TestRunner:assertFalse(DictPopup.takes(l({ open_windows = 1 })), "a lookup made inside KOReader's window")
+    TestRunner:assertFalse(DictPopup.takes(l({ larger = true })), "KOReader's window made larger, which stands in its place")
     TestRunner:assertFalse(DictPopup.takes(l({ boxes = false })), "no place on the screen (the menu's search)")
     TestRunner:assertFalse(DictPopup.takes(l({ boxes = { { x = 1 } } })), "a rectangle that is not one")
     local cancelled = results(1)
@@ -877,6 +878,7 @@ TestRunner:test("another word: KOReader's own box with this word in it, the answ
         -- its results: a popup over the first, kept on the first word's passage, no sentence of the
         -- book's with a run on it, and the book the first lookup is for
         dict.highlight = nil
+        DictPopup.madeInside(dict, "plant")   -- (as main.lua's wrapper of showDict asks: below)
         TestRunner:assertTrue(DictPopup.take(plugin, dict, window, "plant", results(1), lookups[1].boxes, nil, function() end))
         TestRunner:assertEqual(#DictPopup.open, 2)
         TestRunner:assertEqual(DictPopup.open[2].onward, true)
@@ -925,6 +927,7 @@ TestRunner:test("a lookup of a linked word has no sentence of the book's either,
     local plugin, dict, window, close, log = reader(ON)
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
     dict.highlight = nil
+    DictPopup.madeInside(dict, "lamp")
     DictPopup.take(plugin, dict, window, "lamp", results(1), BOXES, nil, function() end)
     recorded(function() tapRow(asked[2].menu(asked[2]._popup), "Quick Define") end)
     TestRunner:assertEqual(log.ran[1].word, "lamp")
@@ -935,9 +938,91 @@ TestRunner:test("a lookup of a linked word has no sentence of the book's either,
     plugin, dict, window, close = reader(ON)
     dict._koassistant_lookup_book = "/books/b.epub"
     DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
-    dict.highlight, dict._koassistant_lookup_book = nil, "/books/c.epub"
+    dict.highlight, dict._koassistant_non_reader_lookup, dict._koassistant_lookup_book = nil, true, "/books/c.epub"
+    DictPopup.madeInside(dict, "lamp")
     DictPopup.take(plugin, dict, window, "lamp", results(1), BOXES, nil, function() end)
     TestRunner:assertEqual(DictPopup.open[2].flags.lookup_book, "/books/c.epub")
+end)
+
+-- The rule itself is DictButtons.madeInside's (test_dict_buttons.lua); here,
+-- which windows are asked (B1161)
+TestRunner:test("a lookup made inside a dictionary window: the small popup and KOReader's windows say what they know", function()
+    local MOD = "ui/widget/dictquicklookup"
+    local had = package.loaded[MOD]
+    local class = { window_list = {} }
+    package.loaded[MOD] = class
+    local ok, err = pcall(function()
+        useStandIns()
+        local plugin, dict, window, close = reader(ON)
+        local function after(word)
+            dict._koassistant_non_reader_lookup, dict._koassistant_lookup_book, dict._koassistant_lookup_window = nil, nil, nil
+            DictPopup.madeInside(dict, word)
+            return tostring(dict._koassistant_non_reader_lookup) .. " " .. tostring(dict._koassistant_lookup_book)
+                .. " " .. tostring(dict._koassistant_lookup_window and dict._koassistant_lookup_window.kind)
+        end
+        TestRunner:assertEqual(after("plant"), "nil nil nil", "no window is open: the menu's search, the page")
+        -- a word of a chat of another book, in the small popup
+        dict._koassistant_non_reader_lookup, dict._koassistant_lookup_book = true, "/books/b.epub"
+        dict._koassistant_lookup_window = { kind = "chat", for_word = "sowed", at = os.time() }
+        TestRunner:assertTrue(DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close))
+        dict.highlight = nil
+        TestRunner:assertEqual(after("sowed"), "true /books/b.epub chat", "the same word, looked up again there")
+        TestRunner:assertEqual(after("\u{201C}Sowed,"), "true /books/b.epub chat", "whatever its marks and capitals")
+        TestRunner:assertEqual(after("plant"), "true /books/b.epub nil", "another word: of that book, in no sentence of its chat")
+        -- KOReader's windows alone (the popup gone), one over the other: a word of the page, a link's word over it
+        DictPopup.open[1] = nil
+        class.window_list = { { word = "lantern" }, { word = "table", _koassistant_non_reader = true } }
+        TestRunner:assertEqual(after("lantern"), "nil nil nil", "the page's word again: its sentence is the page's")
+        TestRunner:assertEqual(after("table"), "true nil nil")
+        TestRunner:assertEqual(after("brass"), "true nil nil")
+        -- KOReader's Wikipedia window has the same box, with Search dictionary in it
+        class.window_list = { { word = "lantern", is_wiki = true } }
+        TestRunner:assertEqual(after("table"), "true nil nil", "opened from the page: another word is another word")
+        TestRunner:assertEqual(after("lantern"), "nil nil nil")
+        table.insert(class.window_list, 1, { word = "lantern", _koassistant_non_reader = true, _koassistant_lookup_book = "/books/b.epub" })
+        TestRunner:assertEqual(after("lantern"), "true /books/b.epub nil", "over a dictionary window: what that one knows")
+    end)
+    package.loaded[MOD] = had
+    for i = #DictPopup.open, 1, -1 do DictPopup.open[i] = nil end
+    if not ok then error(err, 0) end
+end)
+
+-- KOReader makes its window larger by looking the word up again: the window is
+-- off its list of open ones by then, and the small popup took the lookup, so
+-- that two fingers on KOReader's window brought the popup back over it (B1161)
+TestRunner:test("KOReader's window made larger stays KOReader's window", function()
+    local MOD = "ui/widget/dictquicklookup"
+    local had = package.loaded[MOD]
+    local class = { window_list = {}, temp_large_window_request = { dict_index = 2, is_large_window = true } }
+    package.loaded[MOD] = class
+    local ok, err = pcall(function()
+        useStandIns()
+        local plugin, dict, window, close = reader(ON)
+        dict._koassistant_lookup_book = "/books/b.epub"
+        TestRunner:assertFalse(DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close))
+        TestRunner:assertEqual(#asked, 0, "no popup")
+        TestRunner:assertEqual(dict._koassistant_lookup_book, "/books/b.epub", "what goes along is that window's")
+        -- a request that names no entry is none (KOReader's text viewer asks for a size that way)
+        class.temp_large_window_request = {}
+        TestRunner:assertTrue(DictPopup.take(plugin, dict, window, "sowed", results(2), BOXES, nil, close))
+    end)
+    package.loaded[MOD] = had
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("KOReader's larger window is as the popup and the marks take it", function()
+    local f = io.open("/Applications/KOReader.app/Contents/koreader/frontend/ui/widget/dictquicklookup.lua", "r")
+    if not f then print("    (skipped: no installed KOReader)") return end
+    local src = f:read("*a")
+    f:close()
+    local s = assert(src:find("function DictQuickLookup:setTemporaryLargeWindowMode()", 1, true), "the function that is wrapped")
+    local body = src:sub(s, (assert(src:find("\nend\n", s, true))))
+    TestRunner:assertTrue(body:find("return false", 1, true) ~= nil, "false where the window is large already")
+    TestRunner:assertTrue(body:find("DictQuickLookup.temp_large_window_request = {", 1, true) ~= nil
+        and body:find("dict_index = ", 1, true) ~= nil, "it leaves word of the entry to show")
+    TestRunner:assertTrue(body:find("table.remove(DictQuickLookup.window_list", 1, true) ~= nil, "this window is off the list first")
+    TestRunner:assertTrue(body:find('Event:new("LookupWord", self.word, true, self.word_boxes, self.highlight, nil, function()', 1, true) ~= nil,
+        "and the word is looked up again: a word that needs no cleaning, something to do at the end")
 end)
 
 TestRunner:test("the word stays marked a moment after a popup the reader closed, as after KOReader's window (B1009)", function()
@@ -1288,6 +1373,7 @@ TestRunner:test("a run after the definition was kept: the word's place is lent f
         DictPopup.take(plugin, dict, window, "sowed", results(1), BOXES, nil, close)
         dict.highlight = nil
         plugin.ui.highlight = {}
+        DictPopup.madeInside(dict, "plant")
         DictPopup.take(plugin, dict, window, "plant", results(1), BOXES, nil, function() end)
         rowOf(asked[2]).ai_action.callback()
         TestRunner:assertEqual(log2.ran[1].word, "plant")
@@ -1641,13 +1727,13 @@ end
 
 TestRunner:test("main.lua: every lookup goes through the popup's watch, on every KOReader version", function()
     local DP = "koassistant.ui.dict_popup"
-    local had = package.loaded[DP]
-    local decide, seen = false, {}
+    local had, had_dql = package.loaded[DP], package.loaded[DQL_ID]
+    local decide, seen, inside = false, {}, {}
     package.loaded[DP] = { around = function(_plugin, dict, show, hooks, word, ...)
         seen[#seen + 1] = { word = word, hooks = hooks, show = show }
         if decide then return nil, { a_popup = true } end
         return show(dict, word, ...)
-    end }
+    end, madeInside = function(_dict, word) inside[#inside + 1] = word end }
     local logger = { warn = function() end }
     local chunk = table.concat({
         "local logger = ...",
@@ -1685,6 +1771,16 @@ TestRunner:test("main.lua: every lookup goes through the popup's watch, on every
             dictionary:showDict("sowed", {}, BOXES)
             TestRunner:assertEqual(natives, 1, "not taken: KOReader's window")
             TestRunner:assertEqual(dictionary._koassistant_lookup_spot, nil, "and the handed-along place goes with it")
+            -- a lookup with no selection of KOReader's may be one made in a dictionary window (a link comes
+            -- this way alone); one with it is the page's, and nothing that lies there is its own (B1161)
+            TestRunner:assertEqual(table.concat(inside, " "), "sowed sowed", "asked for both, before the window is built")
+            dictionary.highlight, dictionary._koassistant_lookup_book = {}, "/books/b.epub"
+            decide = true
+            dictionary:showDict("lantern", {}, BOXES)
+            TestRunner:assertEqual(#inside, 2, "not for a word held on the page")
+            TestRunner:assertEqual(dictionary._koassistant_lookup_book, nil)
+            dictionary.highlight, inside = nil, {}
+            synced = synced - (new_api and 1 or 0)
             -- the window a tap inside builds gets the same: the buttons before, the settling after
             local hooks = seen[#seen].hooks
             hooks.before(dictionary)
@@ -1692,9 +1788,18 @@ TestRunner:test("main.lua: every lookup goes through the popup's watch, on every
             dictionary._koassistant_lookup_book = "/books/b.epub"
             hooks.after(dictionary)
             TestRunner:assertEqual(dictionary._koassistant_lookup_book, nil)
+            -- with the dictionary buttons turned off no button of ours has asked the window what it knows:
+            -- made larger, it has it to hand on all the same (B1161; an older KOReader's window asks at its own hook)
+            if new_api then
+                package.loaded[DQL_ID] = { window_list = {} }
+                dictionary.dict_window, dictionary._koassistant_lookup_book = { word = "sowed" }, "/books/b.epub"
+                hooks.after(dictionary)
+                TestRunner:assertEqual(dictionary.dict_window._koassistant_lookup_book, "/books/b.epub")
+                TestRunner:assertEqual(dictionary._koassistant_lookup_book, nil)
+            end
         end
     end)
-    package.loaded[DP] = had
+    package.loaded[DP], package.loaded[DQL_ID] = had, had_dql
     if not ok then error(err, 0) end
 end)
 

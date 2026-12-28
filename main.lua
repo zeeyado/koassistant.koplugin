@@ -494,6 +494,7 @@ function AskGPT:init()
   self:patchTextSelectionHandlers()
   self:patchDictionarySelectionSave()
   self:patchLookupWindowButtons()
+  self:patchLookupWindowSize()
 
   -- Patch FileManager for multi-select support
   self:patchFileManagerForMultiSelect()
@@ -4754,6 +4755,26 @@ function AskGPT:_attachLookupWindow(dict_config, window, word, action, book)
   end
 end
 
+--- An action tapped in KOReader's dictionary window: a run on the window's word
+--- with all the window knows of it. KOReader's own selection of the word is gone
+--- once its definition was kept (the small popup's +), and where the window came
+--- from an answer or a note about the word: its place in the book is lent for
+--- this call then, and the run finds the word's sentence there (B1161).
+-- @param variant table|nil a run option (the long-press window's Run once with…)
+function AskGPT:_runInLookupWindow(dict_popup, action, variant)
+  local DictButtons = require("koassistant.ui.dict_buttons")
+  local dictionary = self.ui and self.ui.dictionary
+  local place = DictButtons.wordPlace(dict_popup, {
+    fold = require("koassistant.xray.xray_parser").foldCase,
+    clean = dictionary and dictionary.cleanSelection
+      and function(text) return dictionary:cleanSelection(text) end or nil,
+  })
+  DictButtons.lend(self.ui and self.ui.highlight, place, function()
+    self:executeDictAction(action, dict_popup.word, dict_popup, dict_popup._koassistant_non_reader,
+      dict_popup._koassistant_lookup_book, variant)
+  end)
+end
+
 function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, lookup_book, run_variant)
   local features = self.settings:readSetting("features") or {}
   -- Whose this lookup is: a window opened from another book's window (or a
@@ -4801,7 +4822,9 @@ function AskGPT:executeDictAction(action, word, dict_popup, non_reader_lookup, l
     if self.ui and self.ui.highlight and self.ui.highlight.getSelectedWordContext then
       context = Dialogs.extractSurroundingContext(
         self.ui,
-        word,
+        -- The context's >>>marker<<< keeps the word as it stands on the page (one corrected in
+        -- KOReader's box "No results found" is another)
+        selection_data and selection_data.text or word,
         extraction_mode,
         context_chars,
         nil,
@@ -5048,10 +5071,7 @@ function AskGPT:syncDictButtons()
       -- The chat button (B842): the input window on the entry shown
       spec.callback = function(popup) self_ref:chatAboutLookup(popup) end
     else
-      spec.callback = function(popup)
-        self_ref:executeDictAction(act, popup.word, popup, popup._koassistant_non_reader,
-          popup._koassistant_lookup_book)
-      end
+      spec.callback = function(popup) self_ref:_runInLookupWindow(popup, act) end
     end
     -- Long press: the window every action has. KOReader builds the popup's rows
     -- once: after a change its buttons say what a tap does now, and one that was
@@ -5061,10 +5081,7 @@ function AskGPT:syncDictButtons()
         surface = "dictionary",
         on_change = function() self_ref:_relabelDictButtons(popup, popup_actions) end,
         -- (once another way, B345: the popup and the selection are still open)
-        run = popup and function(variant)
-          self_ref:executeDictAction(act, popup.word, popup, popup._koassistant_non_reader,
-            popup._koassistant_lookup_book, variant)
-        end or nil,
+        run = popup and function(variant) self_ref:_runInLookupWindow(popup, act, variant) end or nil,
       })
     end
     dictionary:addToDictButtons(spec)
@@ -5241,17 +5258,18 @@ function AskGPT:installDictButtonRegistration()
     dictionary._koassistant_original_showDict = rawget(dictionary, "showDict") or true
     local self_ref = self
     -- What KOReader's window for a lookup needs from the plugin: its buttons
-    -- before it is built; once it is, its passage for a kept definition where
-    -- no button of ours settled it (the dictionary buttons turned off: a
-    -- selected part is still saved by its own switch), and no flag left that
-    -- no show_func consumed (e.g. when our buttons are hidden), so none leaks
-    -- to a later window
+    -- before it is built; once it is, what it knows of the lookup and its
+    -- passage for a kept definition where no button of ours settled them (the
+    -- dictionary buttons turned off: a selected part is still saved by its own
+    -- switch), and no flag left that no show_func consumed (e.g. when our
+    -- buttons are hidden), so none leaks to a later window
     local function before(_dict_self)
       if new_api then self_ref:syncDictButtons() end
     end
     local function after(dict_self)
       local DictButtons = require("koassistant.ui.dict_buttons")
       if new_api and type(dict_self.dict_window) == "table" then
+        DictButtons.consumeNonReader(dict_self.dict_window, dict_self)
         DictButtons.takeKeepSelection(dict_self.dict_window, dict_self,
           require("ui/widget/dictquicklookup").window_list)
       end
@@ -5262,8 +5280,14 @@ function AskGPT:installDictButtonRegistration()
       -- A word held on the page (KOReader's highlight module goes along) has
       -- no flags: what lies there was left by an earlier lookup that no window
       -- answered. The wrapper of onLookupWord has dropped it (startClean),
-      -- where there is one: not with the bypass and the X-Ray's card both off
-      if dict_self.highlight then require("koassistant.ui.dict_buttons").dropMarks(dict_self) end
+      -- where there is one: not with the bypass and the X-Ray's card both off.
+      -- One with no selection was made in the dictionary window under it, if
+      -- there is one (a link comes this way alone)
+      if dict_self.highlight then
+        require("koassistant.ui.dict_buttons").dropMarks(dict_self)
+      else
+        require("koassistant.ui.dict_popup").madeInside(dict_self, (...))
+      end
       before(dict_self)
       local show = AskGPT.nativeMethod(dict_self, "showDict", dictionary._koassistant_original_showDict)
       if not show then return after(dict_self) end
@@ -5307,24 +5331,9 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
     return
   end
 
-  -- Check if this is a non-reader lookup (e.g., from ChatGPT viewer).
-  -- Capture early so button callbacks (fired later) can use it via closure.
-  local non_reader_lookup = self.ui and self.ui.dictionary
-      and self.ui.dictionary._koassistant_non_reader_lookup
-  local lookup_book = self.ui and self.ui.dictionary
-      and self.ui.dictionary._koassistant_lookup_book
-  if non_reader_lookup or lookup_book then
-    self.ui.dictionary._koassistant_non_reader_lookup = nil  -- Consume flags
-    self.ui.dictionary._koassistant_lookup_book = nil
-  end
-  -- (what window the word stands in, B857: onto the window, as on the new API)
-  if self.ui and self.ui.dictionary then
-    if dict_popup and dict_popup._koassistant_lookup_window == nil then
-      dict_popup._koassistant_lookup_window = require("koassistant.ui.dict_buttons").lookupWindowFor(
-        self.ui.dictionary._koassistant_lookup_window, word, os.time()) or false
-    end
-    self.ui.dictionary._koassistant_lookup_window = nil
-  end
+  -- What the lookup carried (a word that stood in a window, whose window that
+  -- is): onto KOReader's window, as on the new API
+  require("koassistant.ui.dict_buttons").consumeNonReader(dict_popup, self.ui and self.ui.dictionary)
 
   -- Get configured actions for dictionary popup
   -- Filter out actions requiring open book if no book is open (should always be true for dictionary)
@@ -5365,9 +5374,7 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
       id = id,
       text = Constants.koaLabel(ActionService.getActionDisplayText(action, features, marks), "dictionary", features, action),
       font_bold = true,
-      callback = function()
-        self_ref:executeDictAction(action, word, dict_popup, non_reader_lookup, lookup_book)
-      end,
+      callback = function() self_ref:_runInLookupWindow(dict_popup, action) end,
     }
   end
 
@@ -18771,18 +18778,22 @@ function AskGPT:syncDictionaryBypass()
     end
     dictionary.onLookupWord = function(dict_self, word, is_sane, boxes, highlight, link, dict_close_callback)
       -- (nothing an earlier lookup left counts for this one)
-      require("koassistant.ui.dict_buttons").startClean(dict_self, is_sane, highlight, dict_close_callback)
+      local goes_on = require("koassistant.ui.dict_buttons").startClean(dict_self, is_sane, dict_close_callback)
       -- KOReader's own window, past the X-Ray intercept and the bypass, for a
-      -- lookup the reader asked KOReader's dictionary for by name (B716) and
-      -- for a word under the Vocabulary Builder's review, whose Forgot and
-      -- Got it buttons live on that window (B583; the builder's own test for
-      -- "the word under review"). The lookup flags stay for the normal chain.
-      local explicit = dict_self._koassistant_explicit_dictionary
+      -- lookup the reader asked KOReader's dictionary for by name (B716; with
+      -- one of their dictionary presets and for its window made larger too,
+      -- B1161) and for a word under the Vocabulary Builder's review, whose
+      -- Forgot and Got it buttons live on that window (B583; the builder's own
+      -- test for "the word under review"). The lookup flags stay for the normal
+      -- chain.
+      local explicit = dict_self._koassistant_explicit_dictionary or goes_on
       dict_self._koassistant_explicit_dictionary = nil
       local vocab = self_ref.ui and self_ref.ui.vocabbuilder  -- the plugin, by its folder name
       if explicit or (vocab and vocab.widget and vocab.widget.current_lookup_word == word) then
         return native(dict_self, word, is_sane, boxes, highlight, link, dict_close_callback)
       end
+      -- (a word typed in KOReader's window, or held in an entry there)
+      if not highlight then require("koassistant.ui.dict_popup").madeInside(dict_self, word) end
       -- A pick of Dictionary in the plugin's own selection popup (a chat
       -- window, an X-Ray page): the dictionary flow the reader set up, the
       -- bypass included, and never the X-Ray card, which has its own row in
@@ -18978,10 +18989,11 @@ function AskGPT:syncDictionaryBypass()
       local extraction_mode = (context_mode == "none") and "sentence" or context_mode
       local sc_window = nil
       if not non_reader_lookup and self_ref.ui and self_ref.ui.highlight then
-        -- The context's >>>marker<<< keeps the word as it stands on the page
+        -- The context's >>>marker<<< keeps the word as it stands on the page (executeDictAction)
+        local on_page = self_ref.ui.highlight.selected_text
         context = Dialogs.extractSurroundingContext(
           self_ref.ui,
-          word,
+          on_page and on_page.text or word,
           extraction_mode,
           context_chars,
           nil,
@@ -22130,6 +22142,22 @@ function AskGPT:patchLookupWindowButtons()
       end)
     end
     return original(self)
+  end
+end
+
+--- KOReader's dictionary window made larger is a new lookup of KOReader's for
+--- its word: what this window knew goes along (B1161, DictButtons.larger).
+--- Installed once, on the class; KOReader has it since 2025.08. A Wikipedia
+--- window is looked up again by a module of its own and knows nothing of ours.
+function AskGPT:patchLookupWindowSize()
+  local DictQuickLookup = require("ui/widget/dictquicklookup")
+  local native = DictQuickLookup.setTemporaryLargeWindowMode
+  if DictQuickLookup._koassistant_size_patched or type(native) ~= "function" then return end
+  DictQuickLookup._koassistant_size_patched = true
+  function DictQuickLookup:setTemporaryLargeWindowMode()
+    local dictionary = self.ui and self.ui.dictionary
+    if self.is_wiki or not dictionary then return native(self) end
+    return require("koassistant.ui.dict_buttons").larger(dictionary, self, native)
   end
 end
 

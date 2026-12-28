@@ -127,15 +127,91 @@ end
 --- search away, or has another app for a dictionary. So a lookup the plugin did
 --- not start itself (withMarks) starts clean: what lies there is an earlier
 --- one's, and no word of the page is to go out as a word of that window
---- (B1019). One call alone goes ON with the lookup before it, the box's own
---- Search with preset: a word that needs no cleaning, no selection, something
---- to do at the end.
--- @param is_sane, highlight, close_callback as KOReader hands them to onLookupWord
-function DictButtons.startClean(dict, is_sane, highlight, close_callback)
+--- (B1019). One kind of call is KOReader's own dictionary going ON: Search with
+--- preset (in that box, in its window, in its search) and its window made
+--- larger, the only ones with a word that needs no cleaning AND something to do
+--- at the end. What lies there is this lookup's then.
+-- @param is_sane, close_callback as KOReader hands them to onLookupWord
+-- @return boolean such a call: KOReader's dictionary is meant, by name (B1161)
+function DictButtons.startClean(dict, is_sane, close_callback)
     local own = dict._koassistant_own_lookup
     dict._koassistant_own_lookup = nil
-    if own or (is_sane == true and highlight == nil and close_callback ~= nil) then return end
-    DictButtons.dropMarks(dict)
+    local goes_on = is_sane == true and close_callback ~= nil
+    if not (own or goes_on) then DictButtons.dropMarks(dict) end
+    return goes_on
+end
+
+--- What a lookup carried, on the dictionary module once more: for KOReader's
+--- window of that lookup (a tap inside the small popup), or for the same word
+--- looked up again (madeInside, larger).
+-- @param dict the dictionary module (or a table of marks, for withMarks)
+-- @param known { non_reader, lookup_book, lookup_window, keep_selection } (knownBy, the small popup's flags)
+function DictButtons.handOn(dict, known)
+    dict._koassistant_non_reader_lookup = known.non_reader or nil
+    dict._koassistant_lookup_book = known.lookup_book
+    dict._koassistant_keep_selection = known.keep_selection or nil
+    local window
+    if type(known.lookup_window) == "table" then
+        -- (good for a moment only: lookupWindowFor)
+        window = {}
+        for k, v in pairs(known.lookup_window) do window[k] = v end
+        window.at = os.time()
+    end
+    dict._koassistant_lookup_window = window
+end
+
+--- What KOReader's window knows of its lookup, for handOn. One opened from
+--- inside another settles its passage again from that one, which is how it
+--- says that its word is another (takeKeepSelection). Pure.
+function DictButtons.knownBy(popup)
+    return {
+        word = popup.word,
+        non_reader = popup._koassistant_non_reader,
+        lookup_book = popup._koassistant_lookup_book,
+        lookup_window = popup._koassistant_lookup_window,
+        keep_selection = not popup._koassistant_keep_onward and popup._koassistant_keep_selection or nil,
+    }
+end
+
+--- KOReader's window made larger (two fingers moved apart on it; Shift and
+--- Home): KOReader looks the word up again for a larger window and closes this
+--- one after it, with the word and its own selection alone. All this window
+--- knew goes along (B1161: a word of a chat lost the chat's sentence).
+-- @param native function(window) KOReader's own; false = nothing was looked up (it is large already)
+function DictButtons.larger(dict, window, native)
+    local marks, made = {}, nil
+    DictButtons.handOn(marks, DictButtons.knownBy(window))
+    local ok, err = DictButtons.withMarks(dict, marks, function() made = native(window) end)
+    if not ok then error(err, 0) end
+    if not made then DictButtons.dropMarks(dict) end
+    return made
+end
+
+--- A lookup made inside a dictionary window, KOReader's or the small popup
+--- (B1161): a word typed there, a link of an entry, a word held in one with
+--- Enhance text selection off. KOReader hands it on alone, while its selection
+--- on the page is still there: a word typed over the page's "lantern" went out
+--- in the middle of lantern's sentence. The word one of the windows is about
+--- (looked up again, with another preset) is still that window's, with all it
+--- knows. Any other word stands nowhere in the text: no sentence goes with it,
+--- and it is for the book the first lookup was for. Nothing is done for a
+--- lookup that says itself where its word stands; the passage a definition is
+--- kept on has a rule of its own (takeKeepSelection).
+-- @param word string the word looked up
+-- @param windows what the open windows know, the first one first ({ word, non_reader, lookup_book, lookup_window })
+-- @param how as sameWord's
+function DictButtons.madeInside(dict, word, windows, how)
+    local first = windows[1]
+    if not first or dict._koassistant_non_reader_lookup or dict._koassistant_lookup_window then return end
+    local known = { non_reader = true, lookup_book = first.lookup_book }
+    for i = #windows, 1, -1 do
+        if DictButtons.sameWord(word, windows[i].word, how) then
+            known = windows[i]
+            break
+        end
+    end
+    DictButtons.handOn(dict, { non_reader = known.non_reader, lookup_book = known.lookup_book,
+        lookup_window = known.lookup_window, keep_selection = dict._koassistant_keep_selection })
 end
 
 -- How long a window's description, handed over with a lookup, waits on the
@@ -212,6 +288,38 @@ function DictButtons.selectionOf(popup)
     local sent = popup._koassistant_keep_selection
     if type(sent) == "table" and sent.pos0 ~= nil and sent.pos1 ~= nil then return sent end
     return nil
+end
+
+--- The place in the book of the word a dictionary window is about, where the
+--- window knows it: a run reads the word's sentence there. Not a passage that
+--- is another word's (a definition of a word looked up onward is kept on the
+--- first one's), nor for a word that stood in a window. Pure.
+-- @param how as sameWord's
+-- @return table|nil { pos0, pos1, text, ... }
+function DictButtons.wordPlace(popup, how)
+    if type(popup) ~= "table" or popup._koassistant_non_reader or popup._koassistant_keep_onward then return nil end
+    local place = DictButtons.selectionOf(popup)
+    return place and DictButtons.sameWord(popup.word, place.text, how) and place or nil
+end
+
+--- A call made while KOReader holds a word's place as its selection: a run
+--- reads the word's sentence, and its place for a note, off that selection,
+--- which is gone once the word is a highlight. For this one call: KOReader
+--- reads a tap while it holds a selection as that selection's end.
+-- @param highlight KOReader's highlight module (one that holds a selection keeps it)
+-- @param place table|nil nil: the call alone
+function DictButtons.lend(highlight, place, call)
+    local lent
+    -- (KOReader has no words at a picked part of a page's image)
+    if highlight and highlight.selected_text == nil and type(place) == "table"
+        and not (type(place.pos0) == "table" and place.pos0.picked) then
+        lent = {}
+        for k, v in pairs(place) do lent[k] = v end
+        highlight.selected_text = lent
+    end
+    local ok, err = pcall(call)
+    if lent and highlight.selected_text == lent then highlight.selected_text = nil end
+    if not ok then error(err, 0) end
 end
 
 --- The passage of the dictionary window a lookup was made in (B800): a window

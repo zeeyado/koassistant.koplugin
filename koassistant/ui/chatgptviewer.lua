@@ -4908,14 +4908,21 @@ end
 ---   ({ pos0, pos1, text, ... }): KOReader's window can then keep its own
 ---   definition on it ("+Note"; DictButtons.takeKeepSelection takes it over
 ---   when the window is built, which is after this call returns)
+--- @param window table|nil what window the word stands in, for an answer about
+---   a word of a window (its run's `_window_chat`): KOReader's window then
+---   knows the word's sentence as after a lookup from there (B1161)
 --- @return boolean whether a lookup was started
-function ChatGPTViewer.lookupNative(word, ui, selection)
+function ChatGPTViewer.lookupNative(word, ui, selection, window)
   local live = ChatGPTViewer.liveUI(ui)
   local dict = live and live.dictionary
   if not dict or type(word) ~= "string" or not word:find("%S") then return false end
+  window = ChatGPTViewer.windowAt(window, nil, word)
+  if window and type(dict.cleanSelection) == "function" then window.looked_up = dict:cleanSelection(word) end
   dict._koassistant_explicit_dictionary = true
   local ok, err = require("koassistant.ui.dict_buttons").withMarks(dict, {
     _koassistant_keep_selection = type(selection) == "table" and selection or nil,
+    _koassistant_non_reader_lookup = window ~= nil or nil,
+    _koassistant_lookup_window = window,
   }, function() dict:onLookupWord(word, false) end)
   dict._koassistant_explicit_dictionary = nil
   if not ok then error(err, 0) end
@@ -5011,6 +5018,7 @@ end
 --- that text counts as a word (one name on every surface that offers it: the
 --- dictionary windows' action list, the minimal popup's mark, a saved note's
 --- menu). nil for a passage, or with no dictionary to open.
+--- @param features table|nil the answer's own
 --- @param selection table|nil the passage the answer belongs to (lookupNative)
 --- @return table|nil { text, callback }
 function ChatGPTViewer.nativeDictionaryRow(word, features, ui, selection)
@@ -5019,7 +5027,7 @@ function ChatGPTViewer.nativeDictionaryRow(word, features, ui, selection)
   if not (live and live.dictionary) then return nil end
   return {
     text = _("Open KOReader's dictionary"),
-    callback = function() ChatGPTViewer.lookupNative(word, ui, selection) end,
+    callback = function() ChatGPTViewer.lookupNative(word, ui, selection, features and features._window_chat) end,
   }
 end
 

@@ -944,6 +944,20 @@ function WindowChat.dictMode(features, path, ui)
     return ok and mode or "sentence"
 end
 
+-- The text around a place in a chat's window, to the ends of the message it
+-- stands in. The lines between two messages are the window's own, no words of
+-- the chat (B1161): who wrote the next one, and the rule before it
+-- (MessageHistory:createResultText; a rule stays dashes where Markdown is not
+-- taken out of the text).
+local BETWEEN_MESSAGES = { "\u{25B6} User:", "\u{25C9} KOAssistant:", "\u{2500}\u{2500}\u{2500}", "%-%-%-" }
+local function ownMessage(prev, nxt)
+    for _i, line in ipairs(BETWEEN_MESSAGES) do
+        prev = ("\n" .. prev):match("^.*\n" .. line .. "[^\n]*\n%s*(.*)$") or prev
+        nxt = nxt:match("^(.-)%s*\n" .. line) or nxt
+    end
+    return prev, nxt
+end
+
 --- The dictionary's context for words selected in a window (B846): what a
 --- lookup of a word of the book is given (the sentence around it, the
 --- paragraph or a count of characters, by Dictionary Settings), cut from the
@@ -959,6 +973,7 @@ function WindowChat.dictionaryContext(wc, mode, chars)
     if text == "" then return "" end
     local prev, nxt, s, e = placeOf(wc, text, sel)
     if not prev then return "" end
+    if wc.kind == "chat" then prev, nxt = ownMessage(prev, nxt) end
     if not (prev .. nxt):find("%S") then return "" end
     local ScopeResolver = require("koassistant.request.scope_resolver")
     return ScopeResolver.trimContext(prev, nxt, text:sub(s, e), mode, { char_count = chars }) or ""
