@@ -1,5 +1,5 @@
 --[[--
-Select from Page (B085): the screen on which a reader picks what a model is to
+Select from Page Image (B085): the screen on which a reader picks what a model is to
 look at. The whole page is shown once more. A tap takes what is under the finger:
 a word, a drawing, in an EPUB a picture of the book itself. A long press takes the
 word whatever it stands in, and with the finger kept down everything up to another
@@ -55,7 +55,7 @@ local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 
 --- The tool's name, on every button, row and gesture that opens it.
-local NAME = _("Select from Page")
+local NAME = _("Select from Page Image")
 
 -- The part of the screen that shows the page: it asks the tool to draw it
 local PageArea = Widget:extend{ tool = nil, dimen = nil }
@@ -111,9 +111,9 @@ function PagePicker.helpText(state, finds)
     elseif state == "key_br" then
         return _("Now the lower right corner. The middle key uses what is inside.")
     elseif finds == "part" then
-        return _("Tap a word, a picture or a table, or drag across what you want.")
+        return _("Tap a word, a figure or a table, or drag across what you want.")
     elseif finds == "picture" then
-        return _("Tap a word or a picture, or drag across what you want.")
+        return _("Tap a word or an image, or drag across what you want.")
     end
     return _("Drag across what you want.")
 end
@@ -812,7 +812,7 @@ function PagePicker.picture(view, what)
     end
     logger.warn("KOAssistant: no picture of the page:", err)
     UIManager:show(require("ui/widget/infomessage"):new{
-        text = _("The picture could not be made."),
+        text = _("The image could not be made."),
         timeout = 4,
     })
     return nil

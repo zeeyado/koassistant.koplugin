@@ -14,6 +14,7 @@ pick to what is sent, with the dialogs recorded.
 - a reply: a new picture, the one from earlier, one that is gone
 - the menu on a pick, where it stands, and the ways in
 - what was picked as a highlight of the book, and its words read for it (B1101)
+- the words of a pick on the clipboard (B1150)
 
 Run: lua tests/unit/test_picture_menu.lua  (or lua tests/run_tests.lua --unit)
 ]]
@@ -50,7 +51,10 @@ local function standIn(name, value)
     package.loaded[name] = value
 end
 standIn("ui/network/manager", { runWhenConnected = function(_self, fn) fn() end, isOnline = function() return true end })
+local clipboard
 standIn("device", {
+    hasClipboard = function() return true end,
+    input = { setClipboardText = function(text) clipboard = text end },
     screen = {
         getWidth = function() return 800 end, getHeight = function() return 1000 end,
         scaleBySize = function(_self, n) return n end, isColorEnabled = function() return false end,
@@ -62,7 +66,7 @@ standIn("docsettings", { open = function() return { readSetting = function() end
     getSidecarDir = function() return "/nowhere" end })
 
 -- (the picking screen has a test of its own: test_page_picker.lua)
-local PagePicker = { NAME = "Select from Page" }
+local PagePicker = { NAME = "Select from Page Image" }
 standIn("koassistant.ui.page_picker", PagePicker)
 standIn("koassistant.ui.page_capture", {
     pages = function(u) return u and u.document and { 5 } or {} end,
@@ -183,9 +187,9 @@ TestRunner:test("a picture is called what was picked, with the page as the reade
         local r = { kind = kind, page = page }
         return PictureMenu.name(r) .. " | " .. PictureMenu.label(r) .. " | " .. PictureMenu.amount({ r })
     end
-    TestRunner:assertEqual(words("area", "xii"), "Part of page xii | Picture: part of page xii | a picture of the part of page xii you framed")
-    TestRunner:assertEqual(words("page", "7"), "Page 7 | Picture: page 7 | a picture of page 7")
-    TestRunner:assertEqual(words("item", "7"), "Picture on page 7 | Picture on page 7 | the picture you picked on page 7")
+    TestRunner:assertEqual(words("area", "xii"), "Part of page xii | Image: part of page xii | an image of the part of page xii you framed")
+    TestRunner:assertEqual(words("page", "7"), "Page 7 | Image: page 7 | an image of page 7")
+    TestRunner:assertEqual(words("item", "7"), "Image on page 7 | Image on page 7 | the image you picked on page 7")
     -- without a number none of them is left with a hole
     for _idx, kind in ipairs({ "area", "page", "item" }) do hasNot(words(kind, nil), "%1") hasNot(words(kind, nil), "nil") end
 end)
@@ -195,16 +199,16 @@ TestRunner:test("one thing on a page goes by its own name: a word, a line, a par
         r.kind, r.page = "area", r.page or "7"
         return PictureMenu.name(r) .. " | " .. PictureMenu.label(r) .. " | " .. PictureMenu.amount({ r })
     end
-    local what = " | a picture of what you picked on page 7"
-    TestRunner:assertEqual(words{ unit = "word", words = 1 }, "Word on page 7 | Picture: a word on page 7" .. what)
-    TestRunner:assertEqual(words{ words = 3 }, "Words on page 7 | Picture: some words on page 7" .. what)
-    TestRunner:assertEqual(words{ unit = "line", words = 9 }, "Line on page 7 | Picture: a line on page 7" .. what)
-    TestRunner:assertEqual(words{ unit = "paragraph", words = 60 }, "Paragraph on page 7 | Picture: a paragraph on page 7" .. what)
-    TestRunner:assertEqual(words{ unit = "formula" }, "Formula on page 7 | Picture: a formula on page 7" .. what)
-    TestRunner:assertEqual(words{ unit = "figure" }, "Figure on page 7 | Picture: a figure on page 7" .. what)
-    TestRunner:assertEqual(words{ words = 40 }, "Part of page 7 | Picture: part of page 7 | a picture of the part of page 7 you framed", "a passage")
+    local what = " | an image of what you picked on page 7"
+    TestRunner:assertEqual(words{ unit = "word", words = 1 }, "Word on page 7 | Image: a word on page 7" .. what)
+    TestRunner:assertEqual(words{ words = 3 }, "Words on page 7 | Image: some words on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "line", words = 9 }, "Line on page 7 | Image: a line on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "paragraph", words = 60 }, "Paragraph on page 7 | Image: a paragraph on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "formula" }, "Formula on page 7 | Image: a formula on page 7" .. what)
+    TestRunner:assertEqual(words{ unit = "figure" }, "Figure on page 7 | Image: a figure on page 7" .. what)
+    TestRunner:assertEqual(words{ words = 40 }, "Part of page 7 | Image: part of page 7 | an image of the part of page 7 you framed", "a passage")
     TestRunner:assertEqual(PictureMenu.amount({ { kind = "area", unit = "word", words = 1, lines = 1, page = "7" } }),
-        "a picture of what you picked on page 7, with the lines around it", "the question says so when they go too")
+        "an image of what you picked on page 7, with the lines around it", "the question says so when they go too")
     TestRunner:assertEqual(PictureMenu.name({ kind = "area", unit = "word", words = 1 }), "Part of a page", "without a page's number")
 end)
 
@@ -216,16 +220,16 @@ TestRunner:test("what a picture shows is said of a page and of a part, not of a 
     TestRunner:assertEqual(PictureMenu.shows({ { kind = "area", unit = "word", words = 1 } }), nil, "nor of a word")
     TestRunner:assertEqual(PictureMenu.shows({ { kind = "area", unit = "formula" } }), nil, "nor of a formula")
     has(PictureMenu.shows({ { kind = "area", unit = "figure" } }), "everything in that part of the page")
-    has(PictureMenu.amount({ { kind = "item" }, { kind = "area" } }), "2 pictures")
+    has(PictureMenu.amount({ { kind = "item" }, { kind = "area" } }), "2 images")
 end)
 
 TestRunner:test("a picture counts for the text it was handed over with, and for no other", function()
     local r = picture()
-    local f = { _picture = { label = "Picture: part of page 12", record = r } }
-    TestRunner:assertEqual(Pictures.passage(f, "Picture: part of page 12"), f._picture)
+    local f = { _picture = { label = "Image: part of page 12", record = r } }
+    TestRunner:assertEqual(Pictures.passage(f, "Image: part of page 12"), f._picture)
     TestRunner:assertEqual(Pictures.passage(f, "words selected in the answer"), nil)
     TestRunner:assertEqual(Pictures.passage(f, nil), nil)
-    TestRunner:assertEqual(Pictures.passage({}, "Picture: part of page 12"), nil)
+    TestRunner:assertEqual(Pictures.passage({}, "Image: part of page 12"), nil)
 end)
 
 --------------------------------------------------------------------------------
@@ -347,7 +351,7 @@ TestRunner:test("Send it anyway is kept for that exact model; Cancel and a tap o
     reset()
     local up, got = ask("zai", "glm-5.2")
     TestRunner:assertTrue(up)
-    has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+    has(titleOf(rec:top()), "glm-5.2 does not read images")
     TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Choose another model… | Send it anyway | Cancel")
     rec:tap("Cancel")
     TestRunner:assertEqual(table.concat(got, ","), "cancel")
@@ -395,7 +399,7 @@ end)
 TestRunner:test("a model picked because the first reads none stays with that picture", function()
     reset()
     local config = { provider = "zai", model = "glm-5.2", features = {} }
-    local entry = { label = "Picture: part of page 12", record = picture(), path = BOOK }
+    local entry = { label = "Image: part of page 12", record = picture(), path = BOOK }
     config.features._picture = entry
     local pictures = PictureMenu.ofRun(explain, entry.label, config.features)
     local again = 0
@@ -404,7 +408,7 @@ TestRunner:test("a model picked because the first reads none stays with that pic
     ModelSwitch.show = function(_plugin, _after, o) opts = o end
     TestRunner:assertTrue(PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() again = again + 1 end))
     TestRunner:assertEqual(table.concat(rec:texts(), " | "),
-        "Choose a model for Select from Page… | Choose another model this time… | Send it anyway | Cancel")
+        "Choose a model for Select from Page Image… | Choose another model this time… | Send it anyway | Cancel")
     rec:tap("Choose another model this time…")
     ModelSwitch.show = saved
     opts.pick("anthropic", "claude-opus-5-6")
@@ -419,17 +423,17 @@ TestRunner:test("a model picked because the first reads none stays with that pic
     TestRunner:assertEqual(with.quick and with.provider, "anthropic")
 end)
 
-TestRunner:test("a model chosen for Select from Page is kept for every pick, and this run goes on with it (B1100)", function()
+TestRunner:test("a model chosen for Select from Page Image is kept for every pick, and this run goes on with it (B1100)", function()
     reset()
     local ModelSwitch = require("koassistant.ui.model_switch")
     local saved, opts = ModelSwitch.show, nil
     ModelSwitch.show = function(_plugin, _after, o) opts = o end
     -- an action's run
     local config = { provider = "zai", model = "glm-5.2", features = {} }
-    config.features._picture = { label = "Picture: part of page 12", record = picture(), path = BOOK }
-    local pictures, again = PictureMenu.ofRun(explain, "Picture: part of page 12", config.features), 0
+    config.features._picture = { label = "Image: part of page 12", record = picture(), path = BOOK }
+    local pictures, again = PictureMenu.ofRun(explain, "Image: part of page 12", config.features), 0
     PictureMenu.askForRun(plugin, explain, config, pictures, { ui = ui }, function() again = again + 1 end)
-    rec:tap("Choose a model for Select from Page…")
+    rec:tap("Choose a model for Select from Page Image…")
     TestRunner:assertFalse(opts.only("zai", "glm-5.2"), "of the models that read pictures")
     opts.pick("anthropic", "claude-haiku-5-5")
     TestRunner:assertEqual(stored.picture_model.provider .. "/" .. stored.picture_model.model, "anthropic/claude-haiku-5-5")
@@ -440,7 +444,7 @@ TestRunner:test("a model chosen for Select from Page is kept for every pick, and
     config = { provider = "zai", model = "glm-5.2", features = { _picture = { record = picture() } } }
     local sent_with = "nothing"
     PictureMenu.askForSend(plugin, config, nil, function(v) sent_with = v end)
-    rec:tap("Choose a model for Select from Page…")
+    rec:tap("Choose a model for Select from Page Image…")
     opts.pick("openai", "gpt-6")
     ModelSwitch.show = saved
     TestRunner:assertEqual(tostring(sent_with) .. " " .. config.features._session_model.model .. " " .. stored.picture_model.model, "nil gpt-6 gpt-6")
@@ -458,7 +462,7 @@ end)
 TestRunner:test("beside an action the pick lasts for the one dispatch, Send it anyway too", function()
     reset()
     local config = { provider = "zai", model = "glm-5.2", features = { _attachments_active = true } }
-    Attachments.add(Attachments.makePicture(picture(), "Picture: part of page 12", BOOK))
+    Attachments.add(Attachments.makePicture(picture(), "Image: part of page 12", BOOK))
     local pictures = PictureMenu.ofRun(explain, "a passage of words", config.features)
     TestRunner:assertEqual(pictures.passage, nil, "words are the passage")
     TestRunner:assertEqual(#pictures.records, 1)
@@ -515,7 +519,7 @@ TestRunner:test("on Allow the first picture is told about, once, and Send sends"
     TestRunner:assertTrue(up)
     local text = titleOf(rec:top())
     has(text, "Send will send to")
-    has(text, "a picture of the part of page 12 you framed")
+    has(text, "an image of the part of page 12 you framed")
     has(text, "its words, its drawings")
     has(text, "You see this once")
     TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Send | Cancel")
@@ -534,7 +538,7 @@ TestRunner:test("on Ask it is a line of the question, and the notice is not show
     local pics = { records = { picture() }, path = BOOK }
     local _up, done = message(stored, pics)
     local text = titleOf(rec:top())
-    has(text, "a picture of the part of page 12 you framed")
+    has(text, "an image of the part of page 12 you framed")
     has(text, "its words, its drawings")
     hasNot(text, "You see this once")
     TestRunner:assertEqual(table.concat(rec:texts(), " | "), "Allow once | Allow for this book | More… | Cancel")
@@ -549,7 +553,7 @@ TestRunner:test("the words of the page beside a picture are a line of their own"
     message(stored, { records = { picture() }, path = BOOK },
         { kinds = { { kind = "nearby_text", required = true } }, amounts = { nearby_text = "the page on screen" } })
     local text = titleOf(rec:top())
-    has(text, "• a picture of the part of page 12 you framed\n• the page on screen")
+    has(text, "• an image of the part of page 12 you framed\n• the page on screen")
 end)
 
 TestRunner:test("on Never it is refused, by the setting's name, with a word about pictures", function()
@@ -557,12 +561,12 @@ TestRunner:test("on Never it is refused, by the setting's name, with a word abou
     local _up, done = message(stored, { records = { picture() }, path = BOOK })
     TestRunner:assertEqual(table.concat(done, ","), "refused")
     local all = titleOf(rec:top()) .. " " .. tostring(rec:top() and rec:top().text)
-    has(all, "A picture of a page goes by this setting too.")
+    has(all, "An image of a page goes by this setting too.")
 end)
 
 TestRunner:test("a picture of another book than the chat's is asked for by its own book, and keeps its Allow once", function()
     reset({ nearby_text_sharing = "ask" })
-    local entry = Attachments.makePicture(picture(), "Picture: part of page 12", BOOK)
+    local entry = Attachments.makePicture(picture(), "Image: part of page 12", BOOK)
     Attachments.add(entry)
     local pics = PictureMenu.ofMessage(nil, stored)
     TestRunner:assertEqual(pics.path, BOOK)
@@ -642,7 +646,7 @@ TestRunner:test("the picture goes with the message that speaks of it, once", fun
     TestRunner:assertEqual(msg.pictures[1].id, r.id)
     has(msg.content, "The reader picked a part of a page of the text they are reading.")
     has(msg.content, Pictures.STAND_IN, "the prompt speaks of it")
-    hasNot(msg.content, "Picture: part of page 12", "not by the reader's name for it")
+    hasNot(msg.content, "Image: part of page 12", "not by the reader's name for it")
     hasNot(msg.content, "Selected text", "and no text is claimed")
 end)
 
@@ -674,9 +678,10 @@ TestRunner:test("a word goes in its lines, one picture, and the prompt speaks of
     local msg, all = withPicture()
     TestRunner:assertEqual(#msg.pictures .. " " .. msg.pictures[1].lines .. " " .. table.concat(asked, " "), "1 1 2/2")
     TestRunner:assertTrue(msg.pictures[1].id ~= record.id)
-    has(msg.content, "The lines it stands in are attached as a picture, with a box drawn around it, and the word in the box is the passage")
+    has(msg.content, "The attached picture shows the lines it stands in, with a box drawn around it. Only what is in the box is the passage")
+    has(msg.content, "do not quote, translate or explain them", "the other lines are what the text around a selection is")
     has(msg.content, "[the word in the box in the attached picture]")
-    hasNot(all, "Picture: a word on page 12", "not by the reader's name for it")
+    hasNot(all, "Image: a word on page 12", "not by the reader's name for it")
     -- by the reader's setting the word alone
     f, record = onWord({ highlight_context_mode = "none" })
     run(explain, f)
@@ -684,9 +689,14 @@ TestRunner:test("a word goes in its lines, one picture, and the prompt speaks of
     TestRunner:assertEqual(msg.pictures[1].id, record.id)
     has(msg.content, "[the word in the attached picture]")
     hasNot(msg.content, "box")
+    -- one that writes the word out is told to read all that is in the box
+    run(Actions.getById("read_as_text"), (onWord()))
+    has(withPicture().content, "and the word in the box is the passage this request speaks of. Read it as it is drawn")
 end)
 
-TestRunner:test("a dictionary on a word: its headword and its context stand for what the picture shows; Ctx: OFF sends the word alone", function()
+-- With a line of the prompt to fill in for the lines ("Word appears in this context: …"),
+-- models wrote the reader's own sentence under the entry (B1149)
+TestRunner:test("a dictionary on a word: its headword stands for what the picture shows, its context is the picture's alone; Ctx: OFF sends the word alone", function()
     reset({ _picture_notice_seen = true })
     for _i, id in ipairs({ "dictionary", "quick_define" }) do
         local f, record = onWord()
@@ -695,14 +705,17 @@ TestRunner:test("a dictionary on a word: its headword and its context stand for 
         local msg, all = withPicture()
         TestRunner:assertEqual(msg.pictures[1].lines, 1, id)
         has(all, "**[that word, as it is printed]**", id .. ": the headword is the model's to read")
-        has(all, Pictures.LINES, id .. ": its sentence is in the picture")
-        hasNot(all, "Picture: a word on page 12", id)
+        hasNot(all, "appears in this context", id .. ": the picture shows the lines, no line of the prompt speaks of them")
+        hasNot(all, Pictures.LINES, id)
+        hasNot(all, "Image: a word on page 12", id)
+        -- (the window's Ctx button is told that there is a context)
+        TestRunner:assertEqual(sent_config.features.dictionary_context, Pictures.LINES, id)
         -- the window's own button
         f, record = onWord({ _dictionary_context_explicit = true, dictionary_context_mode = "none" })
         run(Actions.getById(id), f)
         msg, all = withPicture()
         TestRunner:assertEqual(msg.pictures[1].id, record.id, id .. ", Ctx: OFF")
-        hasNot(all, Pictures.LINES, id)
+        TestRunner:assertEqual(sent_config.features.dictionary_context, "", id)
         has(all, "[the word in the attached picture]")
     end
 end)
@@ -711,11 +724,11 @@ TestRunner:test("on Ask the question names what goes: the word, or the lines it 
     reset({ nearby_text_sharing = "ask" })
     run(explain, (onWord({ nearby_text_sharing = "ask" })))
     TestRunner:assertEqual(sent, 0)
-    has(titleOf(rec:top()), "a picture of what you picked on page 12, with the lines around it")
+    has(titleOf(rec:top()), "an image of what you picked on page 12, with the lines around it")
     hasNot(titleOf(rec:top()), "everything")
     rec:tap("Cancel")
     run(explain, (onWord({ nearby_text_sharing = "ask", highlight_context_mode = "none" })))
-    has(titleOf(rec:top()), "a picture of what you picked on page 12")
+    has(titleOf(rec:top()), "an image of what you picked on page 12")
     hasNot(titleOf(rec:top()), "the lines around it")
     rec:tap("Cancel")
 end)
@@ -734,7 +747,7 @@ TestRunner:test("on Ask the run waits for the answer; Cancel sends nothing", fun
     run(explain, f)
     TestRunner:assertEqual(sent, 0)
     has(titleOf(rec:top()), "Explain will send to")
-    has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+    has(titleOf(rec:top()), "an image of the part of page 12 you framed")
     rec:tap("Cancel")
     TestRunner:assertEqual(sent, 0)
     f = onPicture({ nearby_text_sharing = "ask" })
@@ -765,7 +778,7 @@ TestRunner:test("a model that reads none is asked about before anything else", f
     reset({ nearby_text_sharing = "ask" })
     local f = onPicture({ nearby_text_sharing = "ask" })
     run(explain, f, { provider = "zai", model = "glm-5.2" })
-    has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+    has(titleOf(rec:top()), "glm-5.2 does not read images")
     rec:tap("Send it anyway")
     has(titleOf(rec:top()), "Explain will send to", "then the question about the data")
     rec:tap("Allow once")
@@ -796,7 +809,7 @@ end)
 TestRunner:test("an attached picture rides in a message of its own after the action's", function()
     reset({ _picture_notice_seen = true })
     local r = picture("page", "7")
-    Attachments.add(Attachments.makePicture(r, "Picture: page 7", BOOK))
+    Attachments.add(Attachments.makePicture(r, "Image: page 7", BOOK))
     local f = { _picture_notice_seen = true, _attachments_active = true }
     run(explain, f, { text = "a passage of words" })
     TestRunner:assertEqual(sent, 1)
@@ -811,7 +824,7 @@ end)
 TestRunner:test("an attached picture of another book is asked for by itself, by its own book, before the run", function()
     local function attach()
         local r = picture()
-        Attachments.add(Attachments.makePicture(r, "Picture: part of page 12", OTHER))
+        Attachments.add(Attachments.makePicture(r, "Image: part of page 12", OTHER))
         return r
     end
     local function start()
@@ -824,7 +837,7 @@ TestRunner:test("an attached picture of another book is asked for by itself, by 
     local r = attach()
     start()
     TestRunner:assertEqual(sent, 0, "nothing before the answer")
-    has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+    has(titleOf(rec:top()), "an image of the part of page 12 you framed")
     rec:tap("Cancel")
     TestRunner:assertEqual(sent, 0, "Cancel sends nothing")
     TestRunner:assertEqual(#(Attachments.getList() or {}), 1, "and the picture is still attached")
@@ -840,7 +853,7 @@ TestRunner:test("an attached picture of another book is asked for by itself, by 
     book_values[OTHER] = { koassistant_book_nearby_text = false }
     start()
     TestRunner:assertEqual(sent, 0, "the other book's Never")
-    has(titleOf(rec:top()), "A picture of a page goes by this setting too.")
+    has(titleOf(rec:top()), "An image of a page goes by this setting too.")
     -- its own book's Allow: nothing is asked, whatever this book says
     reset({ nearby_text_sharing = "ask", _picture_notice_seen = true })
     attach()
@@ -867,7 +880,7 @@ TestRunner:test("an action that searches the book first searches with the model 
         local f, r = onPicture()
         direct(f)
         TestRunner:assertEqual(gathered, nil, "nothing is searched before the question")
-        has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+        has(titleOf(rec:top()), "glm-5.2 does not read images")
         f, r = onPicture()
         f._picture.target = { provider = "anthropic", model = "claude-opus-5-6" }
         direct(f)
@@ -884,7 +897,7 @@ TestRunner:test("an action that searches the book first searches with the model 
             ask._picture.target = { provider = "anthropic", model = "claude-opus-5-6" }
             direct(ask)
             TestRunner:assertEqual(gathered, nil, "nothing is searched before the answer")
-            has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+            has(titleOf(rec:top()), "an image of the part of page 12 you framed")
         end
         asked()
         rec:tap("Cancel")
@@ -913,7 +926,7 @@ TestRunner:test("with a picture of another book attached, a run that searches th
     local function start(saved)
         reset(saved)
         sent, gathered = 0, 0
-        Attachments.add(Attachments.makePicture(picture(), "Picture: part of page 12", OTHER))
+        Attachments.add(Attachments.makePicture(picture(), "Image: part of page 12", OTHER))
         local features = { _attachments_active = true }
         for k, v in pairs(saved) do features[k] = v end
         local config = { provider = "anthropic", model = "claude-opus-5-6", provider_settings = {}, features = features }
@@ -932,7 +945,7 @@ TestRunner:test("with a picture of another book attached, a run that searches th
     local ok, err = pcall(function()
         -- the picture is on Ask: its own question comes first
         start({ nearby_text_sharing = "ask" })
-        has(titleOf(rec:top()), "a picture of the part of page 12 you framed")
+        has(titleOf(rec:top()), "an image of the part of page 12 you framed")
         thenAsksForThisBook("Allow once")
         rec:tap("Allow once")
         TestRunner:assertEqual(gathered, 1, "looked up")
@@ -1018,7 +1031,7 @@ TestRunner:test("a reply without a new picture asks nothing; what is left behind
     TestRunner:assertFalse((reply(h, stored)))
     TestRunner:assertEqual(#rec.shown, 0, "the picture goes again: nothing to say")
     TestRunner:assertFalse((reply(h, stored, "glm-5.2")))
-    has(titleOf(rec:top()), "glm-5.2 does not read pictures: the one from earlier in this chat is not sent to it.")
+    has(titleOf(rec:top()), "glm-5.2 does not read images: the one from earlier in this chat is not sent to it.")
     reply(h, stored, "glm-5.2")
     TestRunner:assertEqual(#rec.shown, 1, "once")
     -- a picture of an earlier session
@@ -1048,19 +1061,19 @@ TestRunner:test("a picture of an earlier session is brought back for a model tha
     reply(h, stored)
     ChatPictures.bring = saved_bring
     TestRunner:assertEqual(for_none, 0, "not for one that reads none")
-    has(said_none, "glm-5.2 does not read pictures")
+    has(said_none, "glm-5.2 does not read images")
     TestRunner:assertEqual(after, "1 of " .. BOOK .. ", the reader")
     TestRunner:assertTrue(goes and shown == 0, "nothing to say: it goes again")
-    has(titleOf(rec:top()), "The picture from earlier in this chat is no longer there, so it is not sent again.")
+    has(titleOf(rec:top()), "The image from earlier in this chat is no longer there, so it is not sent again.")
 end)
 
 TestRunner:test("a new picture with a reply: the model first, then the reader's setting", function()
     reset({ nearby_text_sharing = "ask" })
-    Attachments.add(Attachments.makePicture(picture(), "Picture: part of page 12", BOOK))
+    Attachments.add(Attachments.makePicture(picture(), "Image: part of page 12", BOOK))
     local h = chat(picture())
     local up, done = reply(h, stored, "glm-5.2")
     TestRunner:assertTrue(up)
-    has(titleOf(rec:top()), "glm-5.2 does not read pictures")
+    has(titleOf(rec:top()), "glm-5.2 does not read images")
     rec:tap("Send it anyway")
     TestRunner:assertEqual(table.concat(done, ","), "again", "the reply starts over")
     up, done = reply(h, stored, "glm-5.2")
@@ -1109,7 +1122,7 @@ TestRunner:test("what goes with a reply joins the chat's record of what it was g
     local config = { provider = "anthropic", model = "claude-opus-5-6", provider_settings = {}, features = stored }
     local window = chatWindow(h, config)
     local r = picture()
-    Attachments.add(Attachments.makePicture(r, "Picture: part of page 12", BOOK))
+    Attachments.add(Attachments.makePicture(r, "Image: part of page 12", BOOK))
     sent, answer = 0, nil
     window.onAskQuestion(window, "And this?")
     TestRunner:assertEqual(sent, 1, "sent")
@@ -1132,23 +1145,23 @@ TestRunner:test("the window names what was attached: under the question, or abov
     local h = MessageHistory:new("sys", "Explain")
     h:addUserMessage("the request", true, { picture() })
     h:addAssistantMessage("an answer", "m")
-    local text = h:createResultText("Picture: part of page 12", EMPTY)
-    local _t, times = text:gsub("Picture:", "")
+    local text = h:createResultText("Image: part of page 12", EMPTY)
+    local _t, times = text:gsub("Image:", "")
     TestRunner:assertEqual(times, 1, "the passage's own line, and no second one")
     h:addUserMessage("an attachment", true, { picture("page", "14"), picture("item", "15") })
     h:addUserMessage("And these?")
     h:addAssistantMessage("a second answer", "m")
-    has(h:createResultText("Picture: part of page 12", EMPTY),
-        "▶ User:\n\nPicture: page 14\n\nPicture on page 15\n\nAnd these?\n\n")
+    has(h:createResultText("Image: part of page 12", EMPTY),
+        "▶ User:\n\nImage: page 14\n\nImage on page 15\n\nAnd these?\n\n")
     h = MessageHistory:new("sys", "Explain")
     h:addUserMessage("the request", true)
     h:addUserMessage("an attachment", true, { picture() })
     h:addAssistantMessage("an answer", "m")
-    has(h:createResultText("a passage", EMPTY), "\n\nPicture: part of page 12\n\n◉ KOAssistant:\n\nan answer")
+    has(h:createResultText("a passage", EMPTY), "\n\nImage: part of page 12\n\n◉ KOAssistant:\n\nan answer")
     -- without a system prompt the opening message is the first
     h = chat(picture())
     h:addAssistantMessage("a second answer", "m")
-    hasNot(h:createResultText("words", EMPTY), "Picture:", "named by the caller, above")
+    hasNot(h:createResultText("words", EMPTY), "Image:", "named by the caller, above")
 end)
 
 -- A chat's window as far as its pictures ask
@@ -1168,15 +1181,15 @@ TestRunner:test("each picture's line is a link to it; the same words in a senten
     local first, second = picture(), picture()
     local h = MessageHistory:new("sys", "Explain")
     h:addUserMessage("the request", true, { first })
-    h:addAssistantMessage("The line \"Picture: part of page 12\" is no picture.", "m")
+    h:addAssistantMessage("The line \"Image: part of page 12\" is no picture.", "m")
     h:addUserMessage("an attachment", true, { second })
     h:addUserMessage("And this?")
     h:addAssistantMessage("a second answer", "m")
     local w = windowOf(h)
-    local text = w:_linkPictures(h:createResultText("Picture: part of page 12", EMPTY), links)
-    TestRunner:assertEqual(text:find("<Picture: part of page 12|1>\n\n", 1, true), 1)
-    has(text, "\"Picture: part of page 12\" is no picture")
-    has(text, "▶ User:\n\n<Picture: part of page 12|2>\n\nAnd this?", "the second picture's own")
+    local text = w:_linkPictures(h:createResultText("Image: part of page 12", EMPTY), links)
+    TestRunner:assertEqual(text:find("<Image: part of page 12|1>\n\n", 1, true), 1)
+    has(text, "\"Image: part of page 12\" is no picture")
+    has(text, "▶ User:\n\n<Image: part of page 12|2>\n\nAnd this?", "the second picture's own")
     local opened = {}
     w.showPictures = function(_self, record) opened[#opened + 1] = record end
     w:_openOwnLink(targets[2])
@@ -1186,8 +1199,8 @@ TestRunner:test("each picture's line is a link to it; the same words in a senten
     h = MessageHistory:new("sys", "Translate")
     h:addUserMessage("the request", true, { first })
     h:addAssistantMessage("Il était une fois", "m")
-    has(windowOf(h):_linkPictures(h:createTranslateViewText("Picture: part of page 12", false), links),
-        "▶ <Picture: part of page 12|3>\n\n---")
+    has(windowOf(h):_linkPictures(h:createTranslateViewText("Image: part of page 12", false), links),
+        "▶ <Image: part of page 12|3>\n\n---")
 end)
 
 TestRunner:test("a picture that can't be had is named and is no link", function()
@@ -1195,7 +1208,7 @@ TestRunner:test("a picture that can't be had is named and is no link", function(
     h:addUserMessage("the request", true, { { id = "1x1-9", mime = "image/png", kind = "page", page = "12", kept = false } })
     h:addAssistantMessage("an answer", "m")
     local w = windowOf(h)
-    local text = h:createResultText("Picture: page 12", EMPTY)
+    local text = h:createResultText("Image: page 12", EMPTY)
     TestRunner:assertEqual(w:_linkPictures(text), text)
     TestRunner:assertEqual(#w:_chatPictures(), 0)
     TestRunner:assertEqual(windowOf(nil):_linkPictures(text), text, "a window without a chat")
@@ -1236,10 +1249,10 @@ TestRunner:test("they fill the screen in KOReader's viewer, one or all; a gone o
     TestRunner:assertEqual(#views[2].image, 2, "a list, drawn when it is turned to")
     TestRunner:assertEqual(views[2].image[2]().data, Pictures.get(two))
     TestRunner:assertTrue(views[2].image.image_disposable == true)
-    TestRunner:assertEqual(views[2].title_text, "Pictures in this chat")
+    TestRunner:assertEqual(views[2].title_text, "Images in this chat")
     PictureMenu.view({ { id = "1x1-10", kind = "area" } }, BOOK, ui)
     TestRunner:assertEqual(#views, 2)
-    has(titleOf(rec:top()), "This picture can't be shown any more")
+    has(titleOf(rec:top()), "This image can't be shown any more")
 end)
 
 --------------------------------------------------------------------------------
@@ -1355,7 +1368,8 @@ TestRunner:test("the menu of a word: what else the tap can mean, the actions, KO
         rows[i] = table.concat(texts, " | ")
     end
     TestRunner:assertEqual(rows[1], "● Word | ○ Line | ○ Paragraph | ○ Figure")
-    TestRunner:assertEqual(rows[#rows - 2], "Chat/Action | Open KOReader's dictionary")
+    has(rows[#rows - 3], " | Copy")
+    TestRunner:assertEqual(rows[#rows - 2], "Open KOReader's dictionary")
     TestRunner:assertEqual(rows[#rows - 1], "", "a double line")
     TestRunner:assertEqual(rows[#rows], "Choose and Sort Actions…")
     local all = table.concat(rows, " | ")
@@ -1633,30 +1647,121 @@ local function noticed()
     return last and last._widget == "ui/widget/notification" and last.text or nil
 end
 
-TestRunner:test("the menu has KOReader's Highlight wherever one can be made: beside its dictionary for a word", function()
+TestRunner:test("after the actions, what KOReader's own menu does with a selection: Highlight, Copy, its dictionary", function()
     local actions
-    local function last(record, what, pass)
+    -- (all that stands after the actions, a row's end as "/")
+    local function own(record, what, pass)
         reset({ _picture_notice_seen = true })
         plugin.action_service = { getHighlightMenuActionObjects = function() return actions end, getAction = function() return nil end }
         PictureMenu.show(plugin, { record = record, bb = { free = function() end }, page = 14, what = what, passage = pass },
             { close = function() end })
         local rows = rec:top().buttons
         local texts = {}
-        for i, b in ipairs(rows[#rows - 2]) do texts[i] = b.text end
-        return table.concat(texts, " | ")
+        for i = 1, #rows - 2 do
+            for k, b in ipairs(rows[i]) do texts[#texts + 1] = (k == 1 and "/ " or "| ") .. b.text end
+        end
+        return (table.concat(texts, " "):gsub("^.*Explain ", ""))
     end
     actions = { explain, explain }
-    TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, passage("words")), "Highlight | Open KOReader's dictionary")
-    TestRunner:assertEqual(last(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")), "Highlight")
-    TestRunner:assertEqual(last(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "Highlight")
-    -- a whole page, a picture of the book, a file that is a picture
-    hasNot(last(picture("page"), nil, nil), "Highlight")
-    TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, nil), "Open KOReader's dictionary")
-    -- it stands beside the last action where that is alone, two stand on a row of their own
+    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, passage("words")), "/ Highlight | Copy / Open KOReader's dictionary")
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")), "/ Highlight | Copy")
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "formula" }), { unit = "formula" }, passage("part")), "/ Highlight | Copy")
+    -- (something drawn has no words to copy)
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "figure" }), { unit = "figure" }, passage("part")), "/ Highlight")
+    -- a whole page, a file that is a picture: no highlight there
+    TestRunner:assertEqual(own(picture("page"), nil, nil), "/ Copy")
+    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, nil), "/ Copy | Open KOReader's dictionary")
+    -- they follow the last action, two to a row
     actions = { explain }
-    TestRunner:assertEqual(last(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")),
-        "Explain | Highlight")
-    TestRunner:assertEqual(last(wordPicked(), { unit = "word" }, passage("words")), "Highlight | Open KOReader's dictionary")
+    TestRunner:assertEqual(own(picture("area", "12", { unit = "line", words = 9 }), { unit = "line" }, passage("words")),
+        "| Highlight / Copy")
+    TestRunner:assertEqual(own(wordPicked(), { unit = "word" }, passage("words")), "| Highlight / Copy | Open KOReader's dictionary")
+end)
+
+TestRunner:test("Copy: the words of a scan are read once, on the clipboard and shown, and nothing opens", function()
+    onHighlights(function(list, reading)
+        reset({ _picture_notice_seen = true })
+        plugin.action_service = { getHighlightMenuActionObjects = function() return { explain } end, getAction = function() return nil end }
+        local at = { page = 14, x0 = 0.1, y0 = 0.2, x1 = 0.3, y1 = 0.25 }
+        local function word() return (wordPicked({ at = at, book = BOOK })) end
+        local closed = 0
+        PictureMenu.show(plugin, { record = word(), bb = { free = function() end }, page = 14, what = { unit = "word" }, passage = passage("words") },
+            { close = function() closed = closed + 1 end })
+        rec.shown, clipboard = {}, nil
+        rec:tap("Copy")
+        TestRunner:assertEqual(closed .. " " .. #reading .. " " .. #rec.stack .. " " .. #list, "1 1 0 0")
+        TestRunner:assertEqual(reading[1].action.id .. " / " .. reading[1].action.text .. " / " .. reading[1].action.waiting,
+            "read_as_text / Copy / Reading the words…", "a question names what was tapped, the corner says what is waited for")
+        TestRunner:assertTrue(reading[1].asks and reading[1].action.whole_answer)
+        TestRunner:assertEqual(clipboard, nil, "nothing before the words are there")
+        reading[1].on_result("**horn,**")
+        TestRunner:assertEqual(clipboard .. " / " .. noticed(), "horn / Copied: horn", "shown, so that a wrong letter is seen")
+        -- the same words again, and as a highlight: nothing more is asked for
+        clipboard = nil
+        PictureMenu.copy(plugin, { record = word(), passage = passage("words") })
+        TestRunner:assertEqual(clipboard .. " " .. #reading .. " / " .. noticed(), "horn 1 / Copied: horn")
+        PictureMenu.highlight(plugin, { record = word(), passage = passage("words") })
+        TestRunner:assertEqual(list[1].text .. " " .. #reading .. " / " .. noticed(), "horn 1 / Highlighted: horn")
+        -- other words, and the same ones by a model picked because a letter was wrong
+        PictureMenu.copy(plugin, { record = wordPicked({ at = { page = 14, x0 = 0.5, y0 = 0.2, x1 = 0.6, y1 = 0.25 }, book = BOOK }) })
+        TestRunner:assertEqual(#reading, 2)
+        plugin.configuration = { features = { picture_model = { provider = "openai", model = "small" } } }
+        PictureMenu.copy(plugin, { record = word() })
+        plugin.configuration = nil
+        TestRunner:assertEqual(#reading, 3)
+        -- a passage is not shown
+        clipboard = nil
+        PictureMenu.copy(plugin, { record = picture("area", "12", { unit = "paragraph", words = 30 }), passage = passage("words") })
+        reading[4].on_result("The horn\nand its use.\n")
+        TestRunner:assertEqual(clipboard .. " / " .. noticed(), "The horn\nand its use. / Selection copied to clipboard.")
+    end)
+end)
+
+TestRunner:test("Copy: words that cannot be read are said, and the next tap asks again; a reader's own cancel is silent", function()
+    onHighlights(function(_list, reading)
+        reset({ _picture_notice_seen = true })
+        local said
+        local showRequestError = Dialogs.showRequestError
+        Dialogs.showRequestError = function(err) said = err end
+        local ok, err = pcall(function()
+            clipboard = "before"
+            local pick = { record = wordPicked({ at = { page = 15, x0 = 0.1, y0 = 0.2, x1 = 0.3, y1 = 0.25 }, book = BOOK }) }
+            for i, bad in ipairs({ "[?]", "  " }) do
+                PictureMenu.copy(plugin, pick)
+                TestRunner:assertEqual(#reading, i)
+                rec.shown = {}
+                reading[i].on_result(bad)
+                has(titleOf(rec.shown[1]), "The words could not be read.")
+            end
+            rec.shown = {}
+            PictureMenu.copy(plugin, pick)
+            reading[3].on_result(nil, "Request cancelled by user.")
+            TestRunner:assertEqual(#rec.shown .. " " .. tostring(said), "0 nil")
+            PictureMenu.copy(plugin, pick)
+            reading[4].on_result(nil, "no credit")
+            has(said, "no credit")
+            TestRunner:assertEqual(clipboard, "before", "what was there stays")
+        end)
+        Dialogs.showRequestError = showRequestError
+        if not ok then error(err, 0) end
+    end)
+end)
+
+TestRunner:test("Copy: a book whose text flows has the words itself, a whole page's too", function()
+    onHighlights(function(_list, reading)
+        reset()
+        PictureMenu.copy(plugin, { record = wordPicked(), passage = { text = " horn\n", pos0 = "/body/p[3].4", pos1 = "/body/p[3].8" } })
+        TestRunner:assertEqual(clipboard .. " / " .. noticed() .. " " .. #reading, "horn / Copied: horn 0")
+        ui.document.getTextFromXPointer = function() return "All that stands on the page." end
+        PictureMenu.copy(plugin, { record = picture("page") })
+        ui.document.getTextFromXPointer = nil
+        TestRunner:assertEqual(clipboard .. " / " .. noticed() .. " " .. #reading, "All that stands on the page. / Selection copied to clipboard. 0")
+        -- (a page of a file is a picture for this tool, whatever text lies under it)
+        ui.paging = {}
+        PictureMenu.copy(plugin, { record = picture("page") })
+        ui.paging = nil
+        TestRunner:assertEqual(#reading, 1)
+    end)
 end)
 
 TestRunner:test("Highlight on a scan's word: made at once under its name, then one small request reads the word for it", function()
@@ -1858,7 +1963,7 @@ TestRunner:test("a tap while attaching shows what it means first; a frame the re
     opened.on_pick({ record = picture("area", "12", { unit = "figure" }), what = choices[4] }, picker)
     rec:tap("Attach")
     TestRunner:assertEqual(done .. " " .. closed .. " " .. #rec.stack, "1 1 0")
-    TestRunner:assertEqual(Attachments.labels(), "Picture: a figure on page 12")
+    TestRunner:assertEqual(Attachments.labels(), "Image: a figure on page 12")
     opened.on_pick({ record = picture("area", "12"), what = { frame = {} } }, picker)
     TestRunner:assertEqual(done .. " " .. closed .. " " .. #rec.shown, "2 2 2", "no menu")
     TestRunner:assertEqual(Attachments.count(), 2)
@@ -1889,7 +1994,7 @@ TestRunner:test("an action on the menu and Chat/Action run on the picture, with 
             button.callback()
             local got = ran[#ran]
             TestRunner:assertEqual(#ran .. " " .. closed, _i .. " 1", "it runs, and the page closes")
-            TestRunner:assertEqual(got[2], "Picture: part of page xii")
+            TestRunner:assertEqual(got[2], "Image: part of page xii")
             TestRunner:assertTrue(got[3].record == record and got[3].label == got[2] and got[3].path == BOOK)
             TestRunner:assertEqual(got[3].page, 14, "the document's own number beside the one the reader sees")
             TestRunner:assertEqual(got[3].place, place, "and where on it the part stands: an answer can be shown beside it")
@@ -1900,7 +2005,7 @@ TestRunner:test("an action on the menu and Chat/Action run on the picture, with 
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("Select from Page: without a book a word, on Never a refusal, else the page", function()
+TestRunner:test("Select from Page Image: without a book a word, on Never a refusal, else the page", function()
     local opened
     PagePicker.show = function(_ui, o) opened = o return { close = function() end } end
     reset({})
@@ -1910,7 +2015,7 @@ TestRunner:test("Select from Page: without a book a word, on Never a refusal, el
     reset({ nearby_text_sharing = "never" })
     PictureMenu.open(plugin)
     TestRunner:assertEqual(opened, nil)
-    has(titleOf(rec:top()), "Select from Page")
+    has(titleOf(rec:top()), "Select from Page Image")
     reset({ nearby_text_sharing = "ask" })
     PictureMenu.open(plugin)
     TestRunner:assertTrue(opened ~= nil and #rec.shown == 0, "on Ask it opens, and asks nothing yet")
@@ -1922,7 +2027,7 @@ end)
 TestRunner:test("a long press on the book's page asks the same of the reader's setting; the tool it opens has the same menu", function()
     reset({ nearby_text_sharing = "never" })
     TestRunner:assertEqual(PictureMenu.refused(plugin), true)
-    has(titleOf(rec:top()), "Select from Page")
+    has(titleOf(rec:top()), "Select from Page Image")
     for _i, value in ipairs({ "ask", "allow" }) do
         reset({ nearby_text_sharing = value })
         TestRunner:assertEqual(PictureMenu.refused(plugin), false, value)
@@ -1964,7 +2069,7 @@ TestRunner:test("the Attach row: judged for the chat's provider, a pick is stage
         { close = function() closed = closed + 1 end })
     TestRunner:assertEqual(freed .. "," .. closed, "1,1")
     local entry = Attachments.getList()[1]
-    TestRunner:assertEqual(entry.type .. "/" .. entry.label .. "/" .. entry.path, "picture/Picture: page 7/" .. BOOK)
+    TestRunner:assertEqual(entry.type .. "/" .. entry.label .. "/" .. entry.path, "picture/Image: page 7/" .. BOOK)
     TestRunner:assertEqual(#rec.shown, 0, "nothing is asked at a pick")
 end)
 
@@ -1985,7 +2090,7 @@ TestRunner:test("the Attach list has the page's row, after the notebook", functi
     Dialogs.showAttachMenu({ configuration = { provider = "anthropic", features = stored }, ui = ui, plugin = plugin,
         document_path = BOOK, chips_book_or_highlight = true }).open()
     TestRunner:assertEqual(#rec.shown, 1)
-    has(table.concat(rec:texts(), " | "), "Notebook (this book) | Select from Page… | Artifact…")
+    has(table.concat(rec:texts(), " | "), "Notebook (this book) | Select from Page Image… | Artifact…")
 end)
 
 TestRunner:test("the same menu on a picture's own list (B965): no note there, nothing asked at a pick, the chat's list untouched", function()
@@ -1998,7 +2103,7 @@ TestRunner:test("the same menu on a picture's own list (B965): no note there, no
     menu.open()
     TestRunner:assertEqual(titleOf(rec:top()), "Attach to this picture")
     TestRunner:assertEqual(table.concat(rec:texts(), " | "),
-        "Attached (1): manage… | Notebook (this book) | Select from Page… | Artifact… | Chat… | Text file… | Cancel")
+        "Attached (1): manage… | Notebook (this book) | Select from Page Image… | Artifact… | Chat… | Text file… | Cancel")
     -- the notebook, on Ask: on the list at once (its question comes with Generate)
     local Notebook = require("koassistant.chat.notebook")
     local read = Notebook.readForRequest
@@ -2044,11 +2149,11 @@ TestRunner:test("a page picked for a picture goes on that picture's list", funct
     reset({ nearby_text_sharing = "never", trusted_providers = { "ollama" } })
     attach()
     TestRunner:assertEqual(opened, nil, "who draws may not have it: told at once")
-    has(titleOf(rec:top()), "Select from Page")
+    has(titleOf(rec:top()), "Select from Page Image")
     reset({})
     attach()
     opened.on_pick({ record = picture("page", "7") }, { close = function() end })
-    TestRunner:assertEqual(Attachments.labels(own), "Picture: page 7")
+    TestRunner:assertEqual(Attachments.labels(own), "Image: page 7")
     TestRunner:assertEqual(Attachments.getList(), nil, "nothing is staged for the chat")
     TestRunner:assertEqual(done, 1)
 end)
@@ -2061,15 +2166,15 @@ TestRunner:test("a picture is the text around what was tapped, on the chat's rec
     TestRunner:assertEqual(table.concat(DataAccess.carriedKinds({ _attached_kinds = { "notebook", "nearby_text" } }), ","), "notebook,nearby_text")
     TestRunner:assertEqual(table.concat(DataAccess.joinKinds({ "highlights" }, { "nearby_text", "book_text" }), ","), "book_text,highlights,nearby_text")
     TestRunner:assertEqual(DataAccess.joinKinds(nil, {}), nil, "nothing joined to nothing is no record")
-    has(DataAccess.chatAmounts({ { pictures = { {} } } }).nearby_text, "picture of the page")
-    hasNot(DataAccess.chatAmounts({ {} }).nearby_text, "picture")
+    has(DataAccess.chatAmounts({ { pictures = { {} } } }).nearby_text, "image of the page")
+    hasNot(DataAccess.chatAmounts({ {} }).nearby_text, "image")
 end)
 
 TestRunner:test("what is attached goes on the record of the chat it goes to", function()
     reset({})
     local text, pictures, kinds = Attachments.buildMessage({
         { type = "notebook", text = "NOTES", book_title = "B" },
-        Attachments.makePicture(picture(), "Picture: part of page 12", BOOK),
+        Attachments.makePicture(picture(), "Image: part of page 12", BOOK),
         { type = "note", text = "typed" },
     })
     has(text, "NOTES") has(text, "typed")
@@ -2099,7 +2204,7 @@ TestRunner:test("an action's run keeps on its chat's record what was attached to
         return f
     end
     TestRunner:assertEqual(record(features(), {}, "a passage"), "", "nothing attached, nothing on it")
-    TestRunner:assertEqual(record(features(), { Attachments.makePicture(picture(), "Picture: part of page 12", BOOK) }, "a passage"),
+    TestRunner:assertEqual(record(features(), { Attachments.makePicture(picture(), "Image: part of page 12", BOOK) }, "a passage"),
         "nearby_text", "a picture")
     -- (an artifact names what it was made from)
     TestRunner:assertEqual(record(features({ enable_book_text_extraction = true }),

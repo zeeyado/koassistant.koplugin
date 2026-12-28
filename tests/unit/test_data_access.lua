@@ -613,7 +613,7 @@ TestRunner:test("attachedKinds: a line for each thing under its kind, all of it 
     TestRunner:assertEqual(amounts.book_text, "Summary (attached, built from the book's text)\n\u{2022} Analysis (attached, built from the book's text)")
     TestRunner:assertEqual(amounts.highlights, "Summary (attached, built with your highlights)")
     TestRunner:assertEqual(amounts.notebook, "your notebook for this book")
-    TestRunner:assertEqual(amounts.nearby_text, "a picture of page 12")
+    TestRunner:assertEqual(amounts.nearby_text, "an image of page 12")
     TestRunner:assertTrue(shows:find("everything on the page", 1, true) ~= nil, tostring(shows))
     kinds, amounts, shows = DataAccess.attachedKinds({})
     TestRunner:assertEqual(#kinds, 0)

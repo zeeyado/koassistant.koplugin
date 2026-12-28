@@ -72,16 +72,16 @@ Tap a line to see it in action.
 </details>
 
 <details name="how">
-<summary><b>Select from Page</b>: charts, tables, formulas and scanned pages</summary>
+<summary><b>Select from Page Image</b>: charts, tables, formulas and scanned pages</summary>
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-select_phone_still.webp">
     <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/readme/how-select_still.webp">
     <source media="(max-width: 600px)" srcset="screenshots/readme/how-select_phone.webp">
-    <img src="screenshots/readme/how-select.webp" alt="Select from Page is picked in the Quick Actions panel, a chart is tapped, Explain Figure picked, and the answer arrives">
+    <img src="screenshots/readme/how-select.webp" alt="Select from Page Image is picked in the Quick Actions panel, a chart is tapped, Explain Figure picked, and the answer arrives">
   </picture>
   <br>
-  <sub>In the wiki: <a href="wiki/Select-from-Page.md">Select from Page</a></sub>
+  <sub>In the wiki: <a href="wiki/Select-from-Page-Image.md">Select from Page Image</a></sub>
 </p>
 </details>
 
@@ -257,7 +257,7 @@ Tap a line to see it in action.
 **While reading**
 
 - **[Highlight menu](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat)**: translate, explain, define, summarize, analyze or connect the selected text, or ask a question about it. Short answers open in a small popup beside the selection, longer ones in a [chat window](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) with replies. The same menu works on text selected inside an answer, a footnote or a dictionary entry.
-- **[Select from Page](wiki/Select-from-Page.md)**: pick a chart, a table, a formula or a word on a scanned page, to look up, translate or ask about. For AI models that read pictures.
+- **[Select from Page Image](wiki/Select-from-Page-Image.md)**: pick a chart, a table, a formula or a word on a scanned page, to look up, translate, copy or ask about. For AI models that read images.
 - **[Dictionary and translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation)**: an AI dictionary that takes the sentence into account, KOReader's own dictionaries in the same small popup, translation by an AI model or by Google Translate (no key needed), and lookups that open directly, without a menu.
 - **[Spoiler protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection)**: on by default. Answers stay within the pages read so far; adjustable for all books, for one book or for one chat.
 - **[Image generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)**: an image of a passage, of a character or from a description, which can then be changed by saying what should be different, with a gallery on the device.
@@ -319,7 +319,7 @@ Tap a line to see it in action.
     <img src="screenshots/readme/more-pictures.webp" alt="The menu on a chart selected on a page, the options for an image of a passage, and a box for an image in one's own words">
   </picture>
   <br>
-  <sub>In the wiki: <a href="wiki/Select-from-Page.md">Select from Page</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation">Image Generation</a></sub>
+  <sub>In the wiki: <a href="wiki/Select-from-Page-Image.md">Select from Page Image</a> · <a href="https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation">Image Generation</a></sub>
 </p>
 </details>
 
@@ -533,7 +533,7 @@ The whole list, with fonts for Arabic and other scripts, settings reset and debu
 The [Wiki](https://github.com/zeeyado/koassistant.koplugin/wiki) holds the reference, one page per feature:
 
 - **Getting started:** [Getting Started](https://github.com/zeeyado/koassistant.koplugin/wiki/Getting-Started) · [Setup, Gestures and Panels](https://github.com/zeeyado/koassistant.koplugin/wiki/Setup-Gestures-and-Panels) · [Privacy and Data](https://github.com/zeeyado/koassistant.koplugin/wiki/Privacy-and-Data)
-- **Using KOAssistant:** [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat) · [Chat Windows](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) · [Select from Page](wiki/Select-from-Page.md) · [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray) · [Book Groups and Series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series) · [Reading Analysis Actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions) · [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode) · [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection) · [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation) · [Book Settings and Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub) · [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export) · [Artifacts and Caching](https://github.com/zeeyado/koassistant.koplugin/wiki/Artifacts-and-Caching) · [Image Generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)
+- **Using KOAssistant:** [Contexts and Chat](https://github.com/zeeyado/koassistant.koplugin/wiki/Contexts-and-Chat) · [Chat Windows](https://github.com/zeeyado/koassistant.koplugin/wiki/Chat-Windows) · [Select from Page Image](wiki/Select-from-Page-Image.md) · [Using X-Ray](https://github.com/zeeyado/koassistant.koplugin/wiki/Using-X-Ray) · [Book Groups and Series](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Groups-and-Series) · [Reading Analysis Actions](https://github.com/zeeyado/koassistant.koplugin/wiki/Reading-Analysis-Actions) · [Types of Text](https://github.com/zeeyado/koassistant.koplugin/wiki/Research-Mode) · [Spoiler Protection](https://github.com/zeeyado/koassistant.koplugin/wiki/Spoiler-Protection) · [Dictionary and Translation](https://github.com/zeeyado/koassistant.koplugin/wiki/Dictionary-and-Translation) · [Book Settings and Book Hub](https://github.com/zeeyado/koassistant.koplugin/wiki/Book-Settings-and-Book-Hub) · [Conversations, Notebooks and Export](https://github.com/zeeyado/koassistant.koplugin/wiki/Conversations-Notebooks-and-Export) · [Artifacts and Caching](https://github.com/zeeyado/koassistant.koplugin/wiki/Artifacts-and-Caching) · [Image Generation](https://github.com/zeeyado/koassistant.koplugin/wiki/Image-Generation)
 - **Customization:** [Actions and Menus](https://github.com/zeeyado/koassistant.koplugin/wiki/Actions-and-Menus) · [Template Variables](https://github.com/zeeyado/koassistant.koplugin/wiki/Template-Variables) · [Prompts, Behaviors and Domains](https://github.com/zeeyado/koassistant.koplugin/wiki/Prompts-Behaviors-and-Domains) · [Languages](https://github.com/zeeyado/koassistant.koplugin/wiki/Languages)
 - **Providers and models:** [Providers and Models](https://github.com/zeeyado/koassistant.koplugin/wiki/Providers-and-Models) · [Reasoning, Web Search and Text Search](https://github.com/zeeyado/koassistant.koplugin/wiki/Reasoning-Web-Search-and-Book-Tools)
 - **Reference and support:** [Settings Reference](https://github.com/zeeyado/koassistant.koplugin/wiki/Settings-Reference) · [Sync Between Devices](wiki/Sync-Between-Devices.md) · [Backups and Updates](https://github.com/zeeyado/koassistant.koplugin/wiki/Backups-and-Updates) · [Advanced Configuration and Development](https://github.com/zeeyado/koassistant.koplugin/wiki/Advanced-Configuration-and-Development) · [Troubleshooting](https://github.com/zeeyado/koassistant.koplugin/wiki/Troubleshooting) · [Contributing](https://github.com/zeeyado/koassistant.koplugin/wiki/Contributing)

@@ -70,7 +70,7 @@ local FIXED = {
         event = "KOAssistantToggleDictionaryBypass" },
     { id = "koassistant_toggle_highlight_bypass", kind = "setting", title = _("Toggle Highlight Bypass"),
         event = "KOAssistantToggleHighlightBypass", line = true },
-    { id = "koassistant_select_from_page", kind = "page", title = _("Select from Page"),
+    { id = "koassistant_select_from_page", kind = "page", title = _("Select from Page Image"),
         event = "KOAssistantSelectFromPage", book = true },
     { id = "koassistant_translate_page", kind = "page", title = _("Translate Page"),
         event = "KOAssistantTranslatePage", book = true, line = true },

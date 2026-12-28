@@ -194,7 +194,7 @@ function Pictures.passage(features, text)
     return p
 end
 
---- The model the reader keeps for what is picked from a page (Select from Page's own
+--- The model the reader keeps for what is picked from a page (Select from Page Image's own
 --- setting, `picture_model`); nil: the one they chat with. It does the whole work, the
 --- reading and the answer, in the one request (docs/vision_plan.md 17).
 --- @return table|nil { provider, model }
@@ -305,22 +305,30 @@ local READ_IT = "Read it as it is drawn: its words, tables, figures and formulas
 
 --- The line that tells the model what the picture is, when it is the passage.
 --- (No page number, and nothing about where in the message it stands: the
---- providers put it before the text or after it. The words for a picked word in its
---- lines are the ones that were measured: docs/vision_plan.md 16.5.)
-function Pictures.passageNote(record)
+--- providers put it before the text or after it. The words for what was picked in its
+--- lines are the ones that were measured: docs/vision_plan.md 16.5 for a run that writes
+--- them out, 18.3 for every other, whose answer told the other lines and spoke of the box.)
+--- @param reading boolean|nil  the run writes the picked words out (Read as Text)
+function Pictures.passageNote(record, reading)
     local note = "The reader picked " .. Pictures.what(record) .. " of the text they are reading. "
-    if record.lines then
-        local box, name = inBox(record)
-        local many = name == "words"
-        note = note .. "The lines " .. (many and "they stand in" or name == "formula" and "it stands between" or "it stands in")
-            .. " are attached as a picture, with a box drawn around "
-            .. (record.lines > 1 and "each line of " or "") .. (many and "them" or "it") .. ", and "
-            .. (name == "passage" and box:gsub("passage", "text") or box)
-            .. (many and " are" or " is") .. " the passage this request speaks of. "
-    else
-        note = note .. "It is attached as a picture, and that picture is the passage this request speaks of. "
+    if not record.lines then
+        return note .. "It is attached as a picture, and that picture is the passage this request speaks of. " .. READ_IT
     end
-    return note .. READ_IT
+    local box, name = inBox(record)
+    local many = name == "words"
+    local around = "with a box drawn around " .. (record.lines > 1 and "each line of " or "") .. (many and "them" or "it")
+    if reading or name == "formula" then
+        return note .. "The lines " .. (many and "they stand in" or name == "formula" and "it stands between" or "it stands in")
+            .. " are attached as a picture, " .. around .. ", and "
+            .. (name == "passage" and box:gsub("passage", "text") or box)
+            .. (many and " are" or " is") .. " the passage this request speaks of. " .. READ_IT
+    end
+    return note .. "The attached picture shows the lines " .. (many and "they stand in, " or "it stands in, ") .. around
+        .. ". Only what is in the " .. (record.lines > 1 and "boxes" or "box") .. " is the passage this request speaks of. "
+        .. "The other lines are its surrounding context: use them only to inform your response, do not quote, translate or explain them. "
+        .. "The reader sees the " .. name .. " marked on their own page, so speak of the " .. name
+        .. (many and " themselves" or " itself") .. ", never of a box or a picture. "
+        .. "If " .. (many and "they" or "it") .. " cannot be read, say so and do not guess."
 end
 
 --- The same for a picture attached beside a message or an action.

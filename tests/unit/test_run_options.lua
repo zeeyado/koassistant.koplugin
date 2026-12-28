@@ -613,7 +613,7 @@ end)
 
 TestRunner:test("bake: the model kept for what is picked from a page does the run, and stays its chat's (B1100)", function()
     local kept = { provider = "openai", model = "gpt-5.5" }
-    local f = { picture_model = kept, _picture = { label = "Picture: a word", record = { id = "x" } } }
+    local f = { picture_model = kept, _picture = { label = "Image: a word", record = { id = "x" } } }
     local cfg, trust = bake(f, { id = "translate", model_tier = "fast" }, "anthropic", "claude-sonnet-5")
     TestRunner:assertEqual(cfg.provider .. "/" .. cfg.model, "openai/gpt-5.5")
     TestRunner:assertEqual(trust, "openai", "trust gate = dispatch")
@@ -621,7 +621,7 @@ TestRunner:test("bake: the model kept for what is picked from a page does the ru
         "recorded: its replies and the saved chat stay on it")
     TestRunner:assertTrue(f._run_model ~= kept, "a copy, never the setting's own table")
     -- a chat whose model was picked for it stays on that one, whatever is kept
-    f = { picture_model = kept, _picture = { label = "Picture: a word", record = { id = "x" } },
+    f = { picture_model = kept, _picture = { label = "Image: a word", record = { id = "x" } },
         _model_override_active = { provider = "gemini", model = "gemini-3.8-flash" } }
     cfg = bake(f, { id = "explain" }, "anthropic", "claude-sonnet-5")
     TestRunner:assertEqual(cfg.provider .. "/" .. cfg.model, "gemini/gemini-3.8-flash")
@@ -921,7 +921,7 @@ TestRunner:test("dispatchTarget names the provider and model the bake sends to (
     local KEPT = { provider = "anthropic", model = "claude-haiku-5-5" }
     local function PICKED(more)
         local f = more or {}
-        f.picture_model, f._picture = KEPT, { label = "Picture: a word on page 3", record = { id = "x" } }
+        f.picture_model, f._picture = KEPT, { label = "Image: a word on page 3", record = { id = "x" } }
         return f
     end
     local cases = {

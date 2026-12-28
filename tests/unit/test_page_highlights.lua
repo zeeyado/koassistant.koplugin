@@ -1,8 +1,8 @@
 -- KOReader's own selections and highlights on a page without text, and the highlight a
 -- picked part of a page becomes (B1068, B1101; koassistant/ui/page_highlights.lua), around
 -- stand-ins for KOReader's two functions:
---   * where it looks for the words of a page's picture it is given ours, while Select from
---     Page on Long-Press is on for the open book, and a page is read once
+--   * where it looks for the words of a page's picture it is given ours, while Read Pages
+--     as Images is on for the open book, and a page is read once
 --   * a highlight there is drawn where it was made, whatever the setting; on a page with
 --     text that holds for a pick alone
 --   * everything else, another document's pages included, stays KOReader's

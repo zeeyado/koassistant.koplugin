@@ -1,11 +1,11 @@
 --[[--
-What follows a pick on the page (B085; Select from Page, page_picker.lua): the
+What follows a pick on the page (B085; Select from Page Image, page_picker.lua): the
 words a picture goes by, which picture goes out (`sent`), the menu under it, the
 run it starts, the question before a picture goes to a model that reads none, and
 a chat's pictures shown again.
 
 A run about a picture is an ordinary run of a highlight action. The action gets
-a short text in place of the passage ("Picture: part of page 12": what the
+a short text in place of the passage ("Image: part of page 12": what the
 answer's window, the chat's title and an export show), and the picture rides
 that run's own configuration, `features._picture` (Pictures.passage reads it).
 The message builder puts the picture where the words would stand, and the
@@ -14,7 +14,7 @@ dispatch asks what it asks for any run.
 What was picked is a passage of the book too: an answer about it is kept as a note on
 it, and "Highlight" makes a highlight of it (B1101). A picture has no words, so its
 highlight is called what was picked ("Word on page 14") until they are read for it
-(`readFor`).
+(`readFor`). "Copy" puts the words on the clipboard, read the same way (B1150).
 
 @module koassistant.ui.picture_menu
 ]]
@@ -37,17 +37,17 @@ local function named(record)
     local page = record.page
     local unit = page and (record.unit or Pictures.isFewWords(record) and "words")
     if unit == "word" then
-        return T(_("Word on page %1"), page), T(_("Picture: a word on page %1"), page)
+        return T(_("Word on page %1"), page), T(_("Image: a word on page %1"), page)
     elseif unit == "words" then
-        return T(_("Words on page %1"), page), T(_("Picture: some words on page %1"), page)
+        return T(_("Words on page %1"), page), T(_("Image: some words on page %1"), page)
     elseif unit == "line" then
-        return T(_("Line on page %1"), page), T(_("Picture: a line on page %1"), page)
+        return T(_("Line on page %1"), page), T(_("Image: a line on page %1"), page)
     elseif unit == "paragraph" then
-        return T(_("Paragraph on page %1"), page), T(_("Picture: a paragraph on page %1"), page)
+        return T(_("Paragraph on page %1"), page), T(_("Image: a paragraph on page %1"), page)
     elseif unit == "formula" then
-        return T(_("Formula on page %1"), page), T(_("Picture: a formula on page %1"), page)
+        return T(_("Formula on page %1"), page), T(_("Image: a formula on page %1"), page)
     elseif unit == "figure" then
-        return T(_("Figure on page %1"), page), T(_("Picture: a figure on page %1"), page)
+        return T(_("Figure on page %1"), page), T(_("Image: a figure on page %1"), page)
     end
     return nil
 end
@@ -61,7 +61,7 @@ function PictureMenu.name(record)
     if name then
         return name
     elseif record.kind == "item" then
-        return page and T(_("Picture on page %1"), page) or _("A picture")
+        return page and T(_("Image on page %1"), page) or _("An image")
     elseif record.kind == "page" then
         return page and T(_("Page %1"), page) or _("A page")
     end
@@ -76,30 +76,30 @@ function PictureMenu.label(record)
     if label then
         return label
     elseif record.kind == "item" then
-        return page and T(_("Picture on page %1"), page) or _("Picture from the book")
+        return page and T(_("Image on page %1"), page) or _("Image from the book")
     elseif record.kind == "page" then
-        return page and T(_("Picture: page %1"), page) or _("Picture: a page")
+        return page and T(_("Image: page %1"), page) or _("Image: a page")
     end
-    return page and T(_("Picture: part of page %1"), page) or _("Picture: part of a page")
+    return page and T(_("Image: part of page %1"), page) or _("Image: part of a page")
 end
 
 --- The line of the question before something is sent that names the pictures.
 function PictureMenu.amount(records)
-    if #records > 1 then return T(_("%1 pictures of the book"), #records) end
+    if #records > 1 then return T(_("%1 images of the book"), #records) end
     local record = records[1]
     local page = record.page
     if record.lines then
-        return page and T(_("a picture of what you picked on page %1, with the lines around it"), page)
-            or _("a picture of what you picked, with the lines around it")
+        return page and T(_("an image of what you picked on page %1, with the lines around it"), page)
+            or _("an image of what you picked, with the lines around it")
     elseif named(record) then
-        return T(_("a picture of what you picked on page %1"), page)
+        return T(_("an image of what you picked on page %1"), page)
     elseif record.kind == "item" then
-        return page and T(_("the picture you picked on page %1"), page) or _("the picture you picked")
+        return page and T(_("the image you picked on page %1"), page) or _("the image you picked")
     elseif record.kind == "page" then
-        return page and T(_("a picture of page %1"), page) or _("a picture of the page")
+        return page and T(_("an image of page %1"), page) or _("an image of the page")
     end
-    return page and T(_("a picture of the part of page %1 you framed"), page)
-        or _("a picture of the part of the page you framed")
+    return page and T(_("an image of the part of page %1 you framed"), page)
+        or _("an image of the part of the page you framed")
 end
 
 --- What a reader may not think of: a picture of a page holds everything on it.
@@ -108,13 +108,13 @@ function PictureMenu.shows(records)
     local part = false
     for _idx, record in ipairs(records) do
         if record.kind == "page" then
-            return _("A picture shows everything on the page: its words, its drawings, and what is written on it.")
+            return _("The image shows everything on the page: its words, its drawings, and what is written on it.")
         elseif record.kind ~= "item" and not record.words and record.unit ~= "formula" then
             part = true
         end
     end
     return part
-        and _("A picture shows everything in that part of the page: its words, its drawings, and what is written on it.")
+        and _("The image shows everything in that part of the page: its words, its drawings, and what is written on it.")
         or nil
 end
 
@@ -146,7 +146,7 @@ function PictureMenu.askModel(plugin, spec)
         return { { text = text, callback = function()
             -- (the question stays under the list: a tap outside comes back to it)
             require("koassistant.ui.model_switch").show(plugin, nil, {
-                title = _("Models that read pictures"),
+                title = _("Models that read images"),
                 current = false,
                 start = { provider = spec.provider, model = spec.model },
                 only = reads,
@@ -163,9 +163,9 @@ function PictureMenu.askModel(plugin, spec)
         end },
           { text = _("Cancel"), id = "close", callback = function() done(spec.on_cancel) end } },
     }
-    if spec.keep then table.insert(buttons, 1, row(_("Choose a model for Select from Page…"), spec.keep)) end
+    if spec.keep then table.insert(buttons, 1, row(_("Choose a model for Select from Page Image…"), spec.keep)) end
     dialog = require("ui/widget/buttondialog"):new{
-        title = T(_("%1 does not read pictures."), spec.model),
+        title = T(_("%1 does not read images."), spec.model),
         title_align = "center",
         buttons = buttons,
         tap_close_callback = spec.on_cancel,
@@ -423,8 +423,8 @@ function PictureMenu.beforeReply(plugin, spec, go)
         history._picture_said = tostring(spec.model)
         UIManager:show(require("ui/widget/infomessage"):new{
             text = behind == "gone"
-                and _("The picture from earlier in this chat is no longer there, so it is not sent again. The AI still has its own answers about it.")
-                or T(_("%1 does not read pictures: the one from earlier in this chat is not sent to it."), spec.model),
+                and _("The image from earlier in this chat is no longer there, so it is not sent again. The AI still has its own answers about it.")
+                or T(_("%1 does not read images: the one from earlier in this chat is not sent to it."), spec.model),
             timeout = 5,
         })
     end
@@ -453,14 +453,14 @@ function PictureMenu.view(records, path, ui)
     end
     if not shown then
         UIManager:show(require("ui/widget/infomessage"):new{
-            text = _("This picture can't be shown any more: the book's file is no longer the same."),
+            text = _("This image can't be shown any more: the book's file is no longer the same."),
         })
         return
     end
     UIManager:show(require("ui/widget/imageviewer"):new{
         image = #images > 1 and images or images[1](),
         with_title_bar = true,
-        title_text = #images > 1 and _("Pictures in this chat") or PictureMenu.name(shown),
+        title_text = #images > 1 and _("Images in this chat") or PictureMenu.name(shown),
     })
 end
 
@@ -520,25 +520,48 @@ function PictureMenu.chat(plugin, pick)
     end)
 end
 
+-- What was read last, where it stands in the file and by whom: Copy and then Highlight on
+-- the same words is one request (another model, picked because a letter was wrong, reads anew)
+local last_read = {}
+local function placeInFile(record, provider, model)
+    local at, book = record.at, Pictures.bookOf(record)
+    return at and book and table.concat({ book, at.page, at.x0, at.y0, at.x1, at.y1, provider, tostring(model) }, "|") or nil
+end
+
 -- What was picked as text, for what cannot see: one small request reads it, Read as
--- Text's own (a word in its lines).
+-- Text's own (a word in its lines). What was read last is not asked for again.
 -- @param spec table { text = what the reader tapped (the question names it), waiting =
 --   what the screen's corner says while it is read, nil = nothing is shown, to =
 --   { provider, model } that was shown the picture already: it goes there, and nothing
 --   is asked again; nil = where a run goes, asked as one asks }
 -- @param done function(answer, err)  not called where the reader said no
 local function read(plugin, pick, spec, done)
+    local action = {}
+    for k, v in pairs(require("koassistant.prompts.actions").getById("read_as_text")) do action[k] = v end
+    action.text, action.waiting, action.unseen = spec.text, spec.waiting, spec.waiting == nil
+    action.whole_answer = true  -- (a cut answer's notice is no word of the book)
+    local config, label = runConfig(plugin, pick)
+    config.features._run_variant = spec.to
+    local place = placeInFile(pick.record, PictureMenu.target(action, config, spec.to, plugin.ui))
+    if place and last_read.place == place then return done(last_read.answer) end
+    local function keep(answer, err)
+        if Pictures.asPassage(pick.record, answer) then last_read = { place = place, answer = answer } end
+        done(answer, err)
+    end
     require("ui/network/manager"):runWhenConnected(function()
-        local action = {}
-        for k, v in pairs(require("koassistant.prompts.actions").getById("read_as_text")) do action[k] = v end
-        action.text, action.waiting, action.unseen = spec.text, spec.waiting, spec.waiting == nil
-        action.whole_answer = true  -- (a cut answer's notice is no word of the book)
-        local config, label = runConfig(plugin, pick)
-        config.features._run_variant = spec.to
         if plugin:_checkRequirements(action) then return end
         require("koassistant.ui.dialogs").executeActionForResult(action, label, plugin.ui, config, plugin, nil,
-            done, spec.to == nil)
+            keep, spec.to == nil)
     end)
+end
+
+-- That request came back without the words that were asked for
+local function sayUnread(answer, err, text)
+    if answer then
+        UIManager:show(require("ui/widget/infomessage"):new{ text = text, timeout = 4 })
+    elseif not require("koassistant.core.constants").isUserCancel(err) then
+        require("koassistant.ui.dialogs").showRequestError(_("Error: ") .. tostring(err))
+    end
 end
 
 -- The picked word, for what looks words up: KOReader's dictionary, the X-Ray
@@ -547,13 +570,8 @@ end
 local function readWord(plugin, pick, name, done)
     read(plugin, pick, { text = name, waiting = _("Reading the word…") }, function(answer, err)
         local word = Pictures.asWord(answer)
-        if word then
-            done(word)
-        elseif answer then
-            UIManager:show(require("ui/widget/infomessage"):new{ text = _("The word could not be read."), timeout = 4 })
-        elseif not require("koassistant.core.constants").isUserCancel(err) then
-            require("koassistant.ui.dialogs").showRequestError(_("Error: ") .. tostring(err))
-        end
+        if word then return done(word) end
+        sayUnread(answer, err, _("The word could not be read."))
     end)
 end
 
@@ -608,6 +626,28 @@ function PictureMenu.highlight(plugin, pick)
         text = _("This passage is a highlight already")
     end
     if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 }) end
+end
+
+--- The words of what was picked on the clipboard, as KOReader's Copy puts a selection
+--- there: the book's own where it has them, else read for it, and no window opens. A word
+--- or a few are shown, so that a wrong letter is seen.
+function PictureMenu.copy(plugin, pick)
+    local function put(words)
+        require("device").input.setClipboardText(words)
+        UIManager:show(require("ui/widget/notification"):new{
+            text = Pictures.isFewWords(pick.record) and T(_("Copied: %1"), words) or _("Selection copied to clipboard."),
+        })
+    end
+    local own = pick.passage and not pick.passage.unread and pick.passage.text
+    if not own and pick.record.kind == "page" and not plugin.ui.paging then
+        own = require("koassistant.request.context_extractor"):new(plugin.ui, {}):getVisiblePageText().text
+    end
+    if own and own:find("%S") then return put(require("util").cleanupSelectedText(own)) end
+    read(plugin, pick, { text = _("Copy"), waiting = _("Reading the words…") }, function(answer, err)
+        local words = Pictures.asPassage(pick.record, answer)
+        if words then return put(words) end
+        sayUnread(answer, err, _("The words could not be read."))
+    end)
 end
 
 --- An action that looks the word up here and asks no model: the X-Ray's.
@@ -841,24 +881,20 @@ function PictureMenu.show(plugin, pick, picker)
                 end,
             }
         end
-        local rows = {}
-        for i = 1, #flat, 2 do rows[#rows + 1] = { flat[i], flat[i + 1] } end
-        local book = {}
-        if pick.passage then
-            book[1] = { text = _("Highlight"), callback = function() menu.use(PictureMenu.highlight, plugin, pick) end }
+        -- what KOReader's own menu does with a selection, after the reader's actions
+        local function own(name, fn, enabled)
+            flat[#flat + 1] = { text = name, enabled = enabled, callback = function() menu.use(fn) end }
+        end
+        if pick.passage then own(_("Highlight"), function() PictureMenu.highlight(plugin, pick) end) end
+        if not isFigure(record) then
+            own(_("Copy"), function() PictureMenu.copy(plugin, pick) end, require("device"):hasClipboard())
         end
         if Pictures.isFewWords(record) then
             local name = _("Open KOReader's dictionary")
-            book[#book + 1] = { text = name, callback = function()
-                menu.use(PictureMenu.dictionary, plugin, name, pick)
-            end }
+            own(name, function() PictureMenu.dictionary(plugin, name, pick) end)
         end
-        -- (one alone stands beside the last of the actions where that is alone too)
-        if #book == 1 and #flat % 2 == 1 then
-            rows[#rows][2] = book[1]
-        elseif book[1] then
-            rows[#rows + 1] = book
-        end
+        local rows = {}
+        for i = 1, #flat, 2 do rows[#rows + 1] = { flat[i], flat[i + 1] } end
         for _idx, row in ipairs(picker.rows and picker:rows(menu) or {}) do rows[#rows + 1] = row end
         -- (under the double line: what changes this menu, not what runs)
         rows[#rows + 1] = {}
@@ -904,7 +940,7 @@ function PictureMenu.pick(plugin, page, what, view)
     })
 end
 
---- Select from Page itself.
+--- Select from Page Image itself.
 --- @param selected table|nil  KOReader's selected_text: the frame starts there
 --- @return table|nil picker
 function PictureMenu.open(plugin, selected)

@@ -967,10 +967,10 @@ local function runModelButtonTests()
     end)
 end
 
--- Select from Page (B085) in the highlight menu is the page_select entry of that
+-- Select from Page Image (B085) in the highlight menu is the page_select entry of that
 -- menu's list (B1037), as the model button is: added, moved and removed there
 local function runPageSelectButtonTests()
-    print("\n--- Select from Page in the highlight menu (page_select) ---")
+    print("\n--- Select from Page Image in the highlight menu (page_select) ---")
 
     local function has(list, id)
         for _i, entry in ipairs(list) do

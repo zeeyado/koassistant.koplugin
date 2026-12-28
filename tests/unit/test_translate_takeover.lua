@@ -74,7 +74,7 @@ local configuration = { provider = "anthropic", features = {} }
 local AskGPT = assert(load(table.concat({
     "local UIManager, InfoMessage, _, logger, Dialogs, NetworkMgr, configuration = ...",
     "local AskGPT = {}",
-    -- (Select from Page: tests/unit/test_picture_menu.lua)
+    -- (Select from Page Image: tests/unit/test_picture_menu.lua)
     "function AskGPT:onKOAssistantSelectFromPage(selected) self.opened[#self.opened + 1] = selected or 'no selection' end",
     cut("_saidNoText"),
     cut("runOnSelection"),
@@ -307,7 +307,7 @@ TestRunner:test("a selection with no text runs nothing and says so, from the men
         TestRunner:assertEqual(shown[1].timeout, nil, "it stays until a tap")
         TestRunner:assertEqual(r.closed, 1, "the menu and the selection are closed")
         -- its button: a picture of what was selected (B085)
-        TestRunner:assertEqual(shown[1].ok_text, "Select from Page")
+        TestRunner:assertEqual(shown[1].ok_text, "Select from Page Image")
         TestRunner:assertEqual(#opened, 0, "nothing opens by itself")
         shown[1].ok_callback()
         TestRunner:assertEqual(#opened, 1)

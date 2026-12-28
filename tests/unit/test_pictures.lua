@@ -112,8 +112,8 @@ TestRunner:test("a record says what the picture is and holds none of its data", 
     Pictures.drop(record)  -- twice is fine
 end)
 
--- What a model is told of a pick (B1038, B1040). The words for a word in its lines are
--- the ones that were measured (docs/vision_plan.md 16.5): they are pinned whole.
+-- What a model is told of a pick (B1038, B1040, B1149). The words for a word in its lines
+-- are the ones that were measured (docs/vision_plan.md 16.5 and 18.3): they are pinned whole.
 local function pickedRecord(o)
     o.id, o.kind = "x", o.kind or "area"
     return o
@@ -125,6 +125,13 @@ TestRunner:test("a word in its lines: what stands in for it, and the note, as th
     TestRunner:assertEqual(stand_in, "[the word in the box in the attached picture]")
     TestRunner:assertEqual(headword, "[that word, as it is printed]")
     TestRunner:assertEqual(Pictures.passageNote(r), "The reader picked a word of the text they are reading. "
+        .. "The attached picture shows the lines it stands in, with a box drawn around it. "
+        .. "Only what is in the box is the passage this request speaks of. "
+        .. "The other lines are its surrounding context: use them only to inform your response, do not quote, translate or explain them. "
+        .. "The reader sees the word marked on their own page, so speak of the word itself, never of a box or a picture. "
+        .. "If it cannot be read, say so and do not guess.")
+    -- a run that writes the word out
+    TestRunner:assertEqual(Pictures.passageNote(r, true), "The reader picked a word of the text they are reading. "
         .. "The lines it stands in are attached as a picture, with a box drawn around it, and the word in the box is "
         .. "the passage this request speaks of. Read it as it is drawn: its words, tables, figures and formulas. "
         .. "If something in it cannot be read, say so and do not guess.")
@@ -136,8 +143,11 @@ TestRunner:test("each other pick by its name, with a box, with several, and with
         local r = pickedRecord(o)
         local stand_in, headword = Pictures.standIn(r)
         local note = Pictures.passageNote(r)
+        local speak = note:match("so (speak of .-), never of a box or a picture%.")
+        local reading = Pictures.passageNote(r, true)
         return stand_in .. " | " .. tostring(headword) .. " | " .. note:match("^The reader picked (.-) of the text")
-            .. " | " .. note:match("reading%. (.-) this request speaks of%.")
+            .. " | " .. note:match("reading%. (.-) this request speaks of%.") .. (speak and " | " .. speak or "")
+            .. (reading ~= note and " | " .. reading:match("reading%. (.-) this request speaks of%.") or "")
     end
     for _idx, case in ipairs({
         { { unit = "word", words = 1 }, "[the word in the attached picture] | [that word, as it is printed] | a word"
@@ -145,12 +155,20 @@ TestRunner:test("each other pick by its name, with a box, with several, and with
         { { words = 3 }, "[the words in the attached picture] | [those words, as they are printed] | a few words"
             .. " | It is attached as a picture, and that picture is the passage" },
         { { words = 3, lines = 1 }, "[the words in the box in the attached picture] | [those words, as they are printed] | a few words"
+            .. " | The attached picture shows the lines they stand in, with a box drawn around them. Only what is in the box is the passage"
+            .. " | speak of the words themselves"
             .. " | The lines they stand in are attached as a picture, with a box drawn around them, and the words in the box are the passage" },
         { { words = 4, lines = 2 }, "[the words in the boxes in the attached picture] | [those words, as they are printed] | a few words"
+            .. " | The attached picture shows the lines they stand in, with a box drawn around each line of them. Only what is in the boxes is the passage"
+            .. " | speak of the words themselves"
             .. " | The lines they stand in are attached as a picture, with a box drawn around each line of them, and the words in the boxes are the passage" },
         { { unit = "line", words = 9, lines = 1 }, "[the line in the box in the attached picture] | nil | a line"
+            .. " | The attached picture shows the lines it stands in, with a box drawn around it. Only what is in the box is the passage"
+            .. " | speak of the line itself"
             .. " | The lines it stands in are attached as a picture, with a box drawn around it, and the line in the box is the passage" },
         { { words = 20, lines = 3 }, "[the passage in the boxes in the attached picture] | nil | a passage"
+            .. " | The attached picture shows the lines it stands in, with a box drawn around each line of it. Only what is in the boxes is the passage"
+            .. " | speak of the passage itself"
             .. " | The lines it stands in are attached as a picture, with a box drawn around each line of it, and the text in the boxes is the passage" },
         { { unit = "paragraph", words = 60 }, "[the attached picture] | nil | a paragraph"
             .. " | It is attached as a picture, and that picture is the passage" },

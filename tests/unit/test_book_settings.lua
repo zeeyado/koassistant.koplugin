@@ -922,7 +922,7 @@ TestRunner:test("KEY_WEB_SEARCH, KEY_DOMAIN, KEY_TYPE and KEY_RESEARCH are in SI
         "koassistant_book_xray_spacing missing from SIDECAR_KEYS (spacing slice)")
     TestRunner:assertEqual(found[BookSettings.KEY_TEXT_ALONG] == true, true,
         "koassistant_book_text_along missing from SIDECAR_KEYS (B1072)")
-    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 49, "49 per-book keys expected (what goes along with every request, B1072, 2026-12-26; what the text is, B973, 2026-12-26; Select from Page on Long-Press, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
+    TestRunner:assertEqual(#BookSettings.SIDECAR_KEYS, 49, "49 per-book keys expected (what goes along with every request, B1072, 2026-12-26; what the text is, B973, 2026-12-26; Read Pages as Images, B1039, 2026-12-24; the image layout, B882, 2026-12-22; the image style, #132, 2026-12-07; who translates, B785, 2026-11-30; the text around what you tap, B395 slice 2, 2026-10-14; the read-whole size, B402, 2026-10-03; carried entries, #116 / B393, and the status block, B271, 2026-10-03; incl. 5 privacy values + xray promotion hold + checkpoint spacing + 9 marking & lookup overrides incl. upcoming-entities, intercept, card, card length, ahead card (B269) + xray categories + xray depth (2026-08-25) + book text language (2026-09-10) + xray type (B337c, 2026-09-29); xray highlights removed with reader engagement 2026-08-18)")
 end)
 
 TestRunner:suite("resolveXrayMarking (2026-08-15: popup edits the book layer)")
@@ -2962,7 +2962,7 @@ TestRunner:test("a group with an older Storyboard style: a style pick asks once 
     TestRunner:assertNil(ds._data[KIL])
 end)
 
-TestRunner:suite("Select from Page on Long-Press (B1039)")
+TestRunner:suite("Read Pages as Images (B1039)")
 local KPH = BookSettings.KEY_PAGE_HOLD
 TestRunner:test("the book's own choice, else the one for all books; off until somebody picks", function()
     local function resolved(own, global)
@@ -2982,8 +2982,8 @@ end)
 TestRunner:test("its row says the book's choice, or the one it follows", function()
     TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({}), {}), "Follow global (Off)")
     TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({}), { page_hold = "no_text" }),
-        "Follow global (On pages without text)")
-    TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({ [KPH] = "always" }), {}), "On every page")
+        "Follow global (Pages without text)")
+    TestRunner:assertEqual(BookSettings.pageHoldRowLabel(makeDocSettings({ [KPH] = "always" }), {}), "Every page")
     local ds = makeMutableDocSettings({ [KPH] = "no_text" })
     TestRunner:assertEqual(BookSettings.countCustomized(ds), 1, "counted as customized")
     BookSettings.resetBook(ds)
@@ -3001,10 +3001,10 @@ TestRunner:test("its list, for the book and for all: turned on, KOReader's own s
             on_close = function() order[#order + 1] = "back" end }
         local function open() BookSettings.showPageHoldPicker(opts) return seen.pickers[#seen.pickers] end
         local dialog = open()
-        TestRunner:assertEqual(dialog.title:match("^(.-)\n"), "Select from Page on Long-Press")
+        TestRunner:assertEqual(dialog.title:match("^(.-)\n"), "Read Pages as Images")
         TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
-            "[For this book] | Global / ● Follow global (Off) / ○ Off / ○ On pages without text / ○ On every page / Close")
-        tapRow(dialog, "On pages without text")
+            "[For this book] | Global / ● Follow global (Off) / ○ Off / ○ Pages without text / ○ Every page / Close")
+        tapRow(dialog, "Pages without text")
         TestRunner:assertEqual(ds._data[KPH], "no_text")
         TestRunner:assertEqual(table.concat(order, ", "), "asked page, back")
         TestRunner:assertNil(plugin.features().page_hold, "the choice for all books is as it was")
@@ -3019,7 +3019,7 @@ TestRunner:test("its list, for the book and for all: turned on, KOReader's own s
         -- the other tab: for all books, with the same question
         order = {}
         tapRow(open(), "Global")
-        tapRow(seen.pickers[#seen.pickers], "On every page")
+        tapRow(seen.pickers[#seen.pickers], "Every page")
         TestRunner:assertEqual(plugin.features().page_hold, "always")
         TestRunner:assertNil(ds._data[KPH])
         TestRunner:assertEqual(table.concat(order, ", "), "asked page, back")
@@ -3035,15 +3035,15 @@ TestRunner:test("Book Settings has its row for a book of fixed pages, and none f
             local ui = { document = { file = "/b/some.book", info = info } }
             BookSettings.show({ plugin = presetPlugin({ page_hold = "always" }), ui = ui })
             for _i, text in ipairs(rowTexts(seen.pickers[#seen.pickers])) do
-                if text:find("Select from Page", 1, true) then return text end
+                if text:find("Read pages as images", 1, true) then return text end
             end
             return "none"
         end
-        TestRunner:assertEqual(rowOf({ has_pages = true }), "Select from Page on long-press: On pages without text")
+        TestRunner:assertEqual(rowOf({ has_pages = true }), "Read pages as images: Pages without text")
         TestRunner:assertEqual(rowOf({}), "none")
         ds._data[KPH] = nil
-        TestRunner:assertEqual(rowOf({ has_pages = true }), "Select from Page on long-press: Follow global (On every page)")
-        tapRow(seen.pickers[#seen.pickers], "Select from Page on long-press")
+        TestRunner:assertEqual(rowOf({ has_pages = true }), "Read pages as images: Follow global (Every page)")
+        tapRow(seen.pickers[#seen.pickers], "Read pages as images")
         TestRunner:assertEqual(rowTexts(seen.pickers[#seen.pickers])[1], "[For this book] | Global", "its list, on the book's tab")
     end)
     SDS.resolve = saved_resolve

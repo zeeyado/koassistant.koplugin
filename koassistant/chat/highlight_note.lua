@@ -15,7 +15,7 @@ over the first (KOReader's own translator does the same with the highlight it
 was opened from). A highlight that already has a note keeps it: the new text
 goes after a blank line, as KOReader's editor joins a text it is handed.
 
-A part of a page picked as a picture (Select from Page, B1101) is a passage like
+A part of a page picked as a picture (Select from Page Image, B1101) is a passage like
 any other, but for its text: a scan has none. Its highlight says what was picked
 ("Word on page 14") until its words are read, and then has them (`opts.words`,
 giveText): KOReader's lists, an export and the Anki file know it by them.

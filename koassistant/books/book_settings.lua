@@ -837,7 +837,7 @@ BookSettings.KEY_IMAGE_STYLE = "koassistant_book_image_style"
 -- follows its group's, then the global Layout. A group can hold one.
 BookSettings.KEY_IMAGE_LAYOUT = "koassistant_book_image_layout"
 
--- Per-book Select from Page on Long-Press (B1039): whether a long press on this
+-- Per-book Read Pages as Images (B1039): whether a long press on this
 -- book's pages picks from the picture of the page (koassistant/ui/page_hold.lua), in
 -- place of the choice for all books (features.page_hold). The
 -- value of one of PageHold.CHOICES. Unset, the book follows that choice.
@@ -2925,7 +2925,7 @@ function BookSettings.showImageLayoutPicker(opts)
     }, opts)
 end
 
--- One of the choices of Select from Page on Long-Press, by its value
+-- One of the choices of Read Pages as Images, by its value
 local function pageHoldChoice(value)
     for _idx, choice in ipairs(require("koassistant.ui.page_hold").CHOICES) do
         if choice.value == value then return choice end
@@ -2948,7 +2948,7 @@ function BookSettings.resolvePageHold(doc_settings, features)
     return globalPageHold(features), "global"
 end
 
---- Row label for Select from Page on Long-Press: the book's own choice, or the one
+--- Row label for Read Pages as Images: the book's own choice, or the one
 --- for all books that it follows.
 -- @return string
 function BookSettings.pageHoldRowLabel(doc_settings, features)
@@ -2957,7 +2957,7 @@ function BookSettings.pageHoldRowLabel(doc_settings, features)
     return layer == "book" and label or T(_("Follow global (%1)"), label)
 end
 
---- Select from Page on Long-Press picker (For this book ↔ Global), Book Settings'
+--- Read Pages as Images picker (For this book ↔ Global), Book Settings'
 --- row. Turned on while KOReader's Long-press on text is on "Do nothing", it says so.
 -- @param opts table: { plugin, ui, document_path, on_close, target_override }
 function BookSettings.showPageHoldPicker(opts)
@@ -2973,8 +2973,8 @@ function BookSettings.showPageHoldPicker(opts)
         end
     end
     BookSettings.showLayeredPicker({
-        title = _("Select from Page on Long-Press") .. "\n"
-            .. _("For a scan, or a book whose text comes out wrong: a long-press picks from the picture of the page."),
+        title = _("Read Pages as Images") .. "\n"
+            .. _("For a scan, or a book whose text comes out wrong: a long-press picks from the image of the page."),
         key = BookSettings.KEY_PAGE_HOLD,
         options = require("koassistant.ui.page_hold").CHOICES,
         global = globalPageHold,
@@ -4990,10 +4990,10 @@ function BookSettings.show(opts)
     addButton({ text = T(_("Image layout: %1"), BookSettings.imageLayoutRowLabel(doc_settings, features)),
         callback = function() sharedPicker(BookSettings.showImageLayoutPicker) end })
     flushPair()
-    -- Select from Page on Long-Press (B1039), where pages can be without text: a book
+    -- Read Pages as Images (B1039), where pages can be without text: a book
     -- whose text flows has KOReader's own selection everywhere
     if isPageBased(ui, opts.document_path) then
-        addFullRow({ text = T(_("Select from Page on long-press: %1"),
+        addFullRow({ text = T(_("Read pages as images: %1"),
                 BookSettings.pageHoldRowLabel(doc_settings, features)),
             callback = function() sharedPicker(BookSettings.showPageHoldPicker) end })
     end

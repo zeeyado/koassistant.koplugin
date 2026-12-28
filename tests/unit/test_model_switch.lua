@@ -2,7 +2,7 @@
 -- (koassistant/ui/model_switch.lua, #86 / B345 step 4): its list is the favorites
 -- in their order, then the recent "More models…" picks not already listed, with
 -- keyless providers left out; its label is the model in effect. And the model of its
--- own that Select from Page can have (B1100): the two tabs, the gear, the Settings row.
+-- own that Select from Page Image can have (B1100): the two tabs, the gear, the Settings row.
 --
 -- Run: lua tests/unit/test_model_switch.lua  (or lua tests/run_tests.lua --unit)
 
@@ -266,12 +266,12 @@ TestRunner:test("the model of a pick's menu: its own when one is kept, and a lis
     -- none kept: the reader's model is in use, so its tab is the one shown
     TestRunner:assertEqual(ModelSwitch.forPick(plugin), "mine")
     local opts = open()
-    TestRunner:assertEqual(tabs(opts), "Select from Page | [Global]")
+    TestRunner:assertEqual(tabs(opts), "Select from Page Image | [Global]")
     TestRunner:assertEqual(opts.current.model, "mine")
     -- its own tab: the way back first, then the models that read pictures
     opts.tabs[1].callback()
     opts = state.list.opts
-    TestRunner:assertEqual(tabs(opts), "[Select from Page] | Global")
+    TestRunner:assertEqual(tabs(opts), "[Select from Page Image] | Global")
     TestRunner:assertEqual(opts.lead[1].text, "● Follow global (mine)")
     TestRunner:assertTrue(opts.only("anthropic", "claude-haiku-5-5"))
     TestRunner:assertTrue(opts.only("openai", "nobody-knows-1"), "one nobody described can be picked")
@@ -283,7 +283,7 @@ TestRunner:test("the model of a pick's menu: its own when one is kept, and a lis
     TestRunner:assertEqual(ModelSwitch.forPick(plugin), "small")
     -- opened again: its own tab, with the kept one marked and the reader's under it
     opts = open()
-    TestRunner:assertEqual(tabs(opts), "[Select from Page] | Global")
+    TestRunner:assertEqual(tabs(opts), "[Select from Page Image] | Global")
     TestRunner:assertEqual(opts.lead[1].text, "○ Follow global (mine)")
     TestRunner:assertEqual(opts.current.provider .. "/" .. opts.current.model, "openai/small")
     TestRunner:assertEqual(opts.first[1].model .. " " .. opts.first[2].model, "small mine")
@@ -310,7 +310,7 @@ TestRunner:test("a chat's gear is the same list and lists every model; the gear 
     TestRunner:assertEqual(rows[1][1].text, "Model: small", "one about something picked from a page")
     TestRunner:assertEqual(rows[2][1].text, "Quick Settings")
     rows[1][1].callback()
-    TestRunner:assertEqual(tabs(state.list.opts), "[Select from Page] | Global")
+    TestRunner:assertEqual(tabs(state.list.opts), "[Select from Page Image] | Global")
     state.list.opts.pick("openai", "other")
     state.list.on_switched()
     TestRunner:assertEqual(state.kept() .. " " .. after, "openai/other 1", "the window draws itself again")
@@ -336,7 +336,7 @@ TestRunner:test("the Settings row of that model: what it says, and its two choic
     -- the second leads on to the list; its own menu is drawn again after the pick
     local drawn = 0
     items[2].callback({ updateItems = function() drawn = drawn + 1 end })
-    TestRunner:assertEqual(state.list.opts.title, "Models that read pictures")
+    TestRunner:assertEqual(state.list.opts.title, "Models that read images")
     TestRunner:assertEqual(state.list.opts.current, false, "none is marked while none is kept")
     TestRunner:assertFalse(state.list.opts.only("groq", "openai/gpt-oss-120b"))
     state.list.opts.pick("openai", "small")

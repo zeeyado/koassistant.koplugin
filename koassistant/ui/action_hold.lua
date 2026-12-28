@@ -61,7 +61,7 @@ local SETTINGS = {
     translate_settings = _("Translate Settings…"),
     dictionary_settings = _("Dictionary Settings…"),
     notebooks = _("Notebook Settings…"),
-    select_from_page_settings = _("Select from Page Settings…"),
+    select_from_page_settings = _("Select from Page Image Settings…"),
 }
 
 function ActionHold.surfaceLabel(surface, ctx)
@@ -246,7 +246,7 @@ end
 function ActionHold.showAttach(plugin, menu, opts)
     require("koassistant.ui.hold_window").show{
         plugin = plugin, name = _("Attach"),
-        about = _("Takes something of yours along: a notebook, a chat, a file, a picture."),
+        about = _("Takes something of yours along: a notebook, a chat, a file, an image of the page."),
         rows = function(win)
             local rows = { { { text = _("Attach Something…"), callback = function()
                 win.leave(function() menu.open() end)

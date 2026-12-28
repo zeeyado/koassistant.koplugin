@@ -72,7 +72,7 @@ What you attach in a chat window goes with the picture you start there, in your 
 - **X-Ray entries** you picked with [Attach → X-Ray entries…](Using-X-Ray#several-entries-in-any-chat) stand on the popup's own **X-Ray entries: …** button instead, before the ones your words or the passage name. A picture takes five: with more attached, a message names the ones left out.
 - **AI writes the prompt for such a picture**, whatever your setting says: an image model takes a prompt and nothing else, so [the prompt writer](#the-prompt-writer) reads what you attached and puts what matters for the picture into the prompt. It uses it for how people, places and things look; what has nothing to do with your words or your passage stays out. Pick **As you typed it** or **Passage as is** under **Prompt** and the row says **Attached, not used**. Neither changes your settings.
 - It goes to the provider of the model that writes the prompt. The provider that draws gets the prompt alone. As the prompt is made from it, your [privacy settings](Privacy-and-Data) must allow it for both, and one question names both. **Cancel** there leads back to the popup, with everything still in it.
-- [A picture of a page](Select-from-Page#a-picture-in-a-chat) needs a prompt writer that reads pictures. If yours is known to read none, you can pick another model for this picture.
+- [An image of a page](Select-from-Page-Image#an-image-in-a-chat) needs a prompt writer that reads images. If yours is known to read none, you can pick another model for this picture.
 - It goes with that one picture: the window's **Attach** chip is empty again afterwards.
 
 If the prompt writer fails, nothing is drawn, since the picture would lack what you attached. **Try again**, or **Draw without it**.

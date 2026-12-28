@@ -944,7 +944,7 @@ TestRunner:test("the list: the row's buttons ticked and numbered, then the other
     TestRunner:assertEqual(menu.item_table[#menu.item_table].text, "What is not ticked, or does not fit, is under More…")
     TestRunner:assertEqual(listRows(pm), "✓ [1] Reply / ✓ [2] Copy / ✓ [3] Save to Note / ✓ [4] Notebook / ✓ [5] ⇱ / ✓ [6] ⇲"
         .. " / ✓ [7] More… / ✓ [8] Close"
-        .. " /   Pin / ★ /   # Tags /   Save / Autosaved /   Export /   Show Picture /   Show Reasoning /   Show Sources"
+        .. " /   Pin / ★ /   # Tags /   Save / Autosaved /   Export /   Show Image /   Show Reasoning /   Show Sources"
         .. " /   → Popup /   MD ON / TXT ON /   Hide Quote")
     TestRunner:assertEqual(listRow(pm, "close").mandatory, "the X at the top closes too")
     TestRunner:assertEqual(listRow(pm, "top").mandatory, "first page")

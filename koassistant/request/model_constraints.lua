@@ -4359,7 +4359,7 @@ ModelConstraints.HINT_HEADS = {
     plan = "Tip: your ChatGPT plan",
     -- a model that takes no picture (pictureRefusal, from the router, which
     -- alone knows that the request carried one)
-    picture = "Tip: this model does not read pictures",
+    picture = "Tip: this model does not read images",
 }
 
 -- Whether a refusal is about the key the request carried: an authentication

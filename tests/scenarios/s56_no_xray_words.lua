@@ -171,7 +171,7 @@ for _i, one in ipairs({ { lost, "pages whose letters are missing" }, { scan, "a 
     form()
     S.note("the form: " .. buttons())
     inTheWindow()
-    S.check(#sent == 0 and says("No readable text was found in these pages.") and says(WORKS) and says("Select from Page"),
+    S.check(#sent == 0 and says("No readable text was found in these pages.") and says(WORKS) and says("Select from Page Image"),
         one[2] .. ": no X-Ray is asked for, and it says what works")
     S.check(buttons() == "Close", "with nothing to send anyway: " .. buttons())
     S.shot(_i == 1 and "no_letters" or "scan")
@@ -186,7 +186,7 @@ for _i, one in ipairs({ { lost, "pages whose letters are missing" }, { scan, "a 
     S.tap("Cancel")
     S.plugin:translateCurrentPage()
     S.settle()
-    S.check(#sent == 0 and says("There is no text on this page.") and row("^Select from Page$") ~= nil,
+    S.check(#sent == 0 and says("There is no text on this page.") and row("^Select from Page Image$") ~= nil,
         "a page to translate: its picture is what can be sent")
     S.closeAll()
 end

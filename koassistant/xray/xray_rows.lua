@@ -103,9 +103,9 @@ function XrayRows.noTextWords(kind, ui)
     end
     local tool = require("koassistant.ui.page_picker").NAME
     if kind == "no_text" then
-        return T(_("No readable text was found in these pages. They may be scans, or the file's text is damaged even though its pages look fine.\n\nWhat works: an EPUB of the book, or a file with good text. For one page, %1 sends its picture instead."), tool)
+        return T(_("No readable text was found in these pages. They may be scans, or the file's text is damaged even though its pages look fine.\n\nWhat works: an EPUB of the book, or a file with good text. For one page, %1 sends its image instead."), tool)
     end
-    return T(_("The AI found nothing in this text to make an X-Ray from. There may be too little of it (a title page, a table of contents), or it is damaged even though the pages look fine.\n\nIf it is damaged, an EPUB of the book or a file with good text works. For one page, %1 sends its picture instead."), tool)
+    return T(_("The AI found nothing in this text to make an X-Ray from. There may be too little of it (a title page, a table of contents), or it is damaged even though the pages look fine.\n\nIf it is damaged, an EPUB of the book or a file with good text works. For one page, %1 sends its image instead."), tool)
 end
 
 --- Why an answer cannot be the X-Ray, for "X-Ray not saved: …".

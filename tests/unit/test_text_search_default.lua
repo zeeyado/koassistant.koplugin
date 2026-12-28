@@ -29,7 +29,7 @@ local shipped = Constants.TEXT_SEARCH_DEFAULT
 -- (the page picker's name for itself, without its windows)
 local PICKER = "koassistant.ui.page_picker"
 local real_picker = package.loaded[PICKER]
-package.loaded[PICKER] = real_picker or { NAME = "Select from Page" }
+package.loaded[PICKER] = real_picker or { NAME = "Select from Page Image" }
 ModelOverrides._setDerivedForTests(false)
 
 print("")
@@ -175,7 +175,7 @@ TestRunner:test("a scan, a comic: the button says why", function()
     TestRunner:assertEqual(ok, false)
     TestRunner:assertEqual(why, "no_text")
     local said = BookToolRunner.unavailableText(why)
-    TestRunner:assertTrue(said:find("the pages are pictures", 1, true) ~= nil, said)
+    TestRunner:assertTrue(said:find("the pages are images", 1, true) ~= nil, said)
     TestRunner:assertTrue(said:find(require(PICKER).NAME, 1, true) ~= nil, "and names what reads them")
 end)
 

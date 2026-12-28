@@ -6,7 +6,7 @@ The placeholders an action's prompt can use. Each is replaced at run time with t
 
 | Variable | Context | Description | Privacy setting |
 |---|---|---|---|
-| `{highlighted_text}` | Highlight | The selected text (on a picture you picked with [Select from Page](Select-from-Page), the picture itself) | |
+| `{highlighted_text}` | Highlight | The selected text (for something you picked with [Select from Page Image](Select-from-Page-Image), its image) | |
 | `{user_input}` | Any | The text typed in the input dialog, placed where the placeholder sits (without it, typed text is appended after the prompt). Run without typed text, the placeholder is left in the prompt as written, so such an action belongs in the input dialog: **In menus** on its page offers it neither the highlight menu nor the dictionary popup (the lists of those two can still add it) | |
 | `{title}` | Book, Highlight | Book title; "this text" when [Book info](Privacy-and-Data#what-gets-sent) is None (a quoted `"{title}"` too) | |
 | `{type}` | Any | What the text is, by the word of its [Type](Types-of-Text): "paper", "article", "manual", "textbook", "academic book", "book", or your own word as you typed it. "text" when nothing is known of it, and when Book info is None | |

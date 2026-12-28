@@ -3428,7 +3428,7 @@ function ChatGPTViewer:_chatExtraButtons()
       end,
     },
     {
-      text = _("Picture"),
+      text = _("Image"),
       id = "show_picture",
       enabled_func = function()
         return #self:_chatPictures() > 0
@@ -4923,7 +4923,7 @@ function ChatGPTViewer.lookupNative(word, ui, selection)
 end
 
 --- The word this answer is about, as text: what was selected. A word picked as a
---- picture (Select from Page, B085) goes by a label that is no word: there it is the
+--- picture (Select from Page Image, B085) goes by a label that is no word: there it is the
 --- headword the answer begins with, or nil.
 function ChatGPTViewer:aboutWord()
   local text = self.original_highlighted_text

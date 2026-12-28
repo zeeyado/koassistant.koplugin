@@ -457,9 +457,11 @@ function MessageBuilder.build(params)
     -- {context_section} - the text a word stands in, with its label (dictionary
     -- actions): in the prompt's own place, or after the prompt of one that names
     -- none (Actions.takesWordContext). Nothing where there is none, or where it
-    -- is switched off.
+    -- is switched off, and nothing for a picture, which shows the lines itself: with
+    -- "[the lines in the attached picture]" after the label models filled them in, and
+    -- the entry ended with the reader's own sentence (B1149)
     local context_section = ""
-    if data.context and data.context ~= "" and data.dictionary_context_mode ~= "none" then
+    if data.context and data.context ~= "" and data.dictionary_context_mode ~= "none" and not data.picture then
         context_section = "Word appears in this context: " .. data.context
     end
     user_prompt = replace_placeholder(user_prompt, "{context_section}", context_section, true)

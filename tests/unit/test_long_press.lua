@@ -388,7 +388,7 @@ TestRunner:test("the notice: what is on, KOReader's setting by its own names, th
     end
     TestRunner:assertTrue(LongPress.notice("dictionary", { action = "nothing" }):find("The dictionary bypass is on", 1, true) ~= nil)
     TestRunner:assertTrue(LongPress.notice("short", { action = "nothing" }):find("Short Selections as a Word is on", 1, true) ~= nil)
-    TestRunner:assertTrue(LongPress.notice("page", { action = "nothing" }):find("Select from Page on Long-Press is on", 1, true) ~= nil)
+    TestRunner:assertTrue(LongPress.notice("page", { action = "nothing" }):find("Read Pages as Images is on", 1, true) ~= nil)
 end)
 
 TestRunner:test("on the picture of a page: the bypasses take what they take of text, and nothing is looked up that nobody asked for", function()

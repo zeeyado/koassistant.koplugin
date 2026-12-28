@@ -166,12 +166,12 @@ TestRunner:test("the row of the minimal popup's mark: a dictionary answer about 
     end)
 end)
 
--- A word picked on the page as a picture (Select from Page, B1040): what the run was
+-- A word picked on the page as a picture (Select from Page Image, B1040): what the run was
 -- handed is a label, never a word
 TestRunner:test("a word picked as a picture is the one the answer begins with", function()
     local ui, seen = reader()
     with(ui, function()
-        local label = "Picture: a word on page 12"
+        local label = "Image: a word on page 12"
         local function picked(answer, words)
             local messages = { { role = "user", content = "the request" }, answer and { role = "assistant", content = answer } or nil }
             return window({ original_highlighted_text = label,

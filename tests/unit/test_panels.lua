@@ -733,7 +733,7 @@ local TAP_FOOT = " / == / All Settings… + Close"
 
 -- The window of Text Selection as shipped, up to its foot
 local SELECTION = "Dictionary Bypass: Off + Quick Define ▾ / Highlight Bypass: Off + Translate ▾"
-    .. " / Select from Page on Long-Press: Off ▾ / Short Selections as a Word: Off ▾"
+    .. " / Read Pages as Images: Off ▾ / Short Selections as a Word: Off ▾"
 local SHIPPED_SELECTION = "Default: KOReader's dictionary for a single word, its highlight menu for more."
     .. " A bypass runs an action at once instead."
 
@@ -826,17 +826,17 @@ TestRunner:test("Text Selection: its sentence says what KOReader is set to, in t
     button("^D%.Bypass: On %(not running%)$")
 end)
 
-TestRunner:test("Select from Page on Long-Press: this book's own where the open one has pages, for all books elsewhere", function()
+TestRunner:test("Read Pages as Images: this book's own where the open one has pages, for all books elsewhere", function()
     local BookSettings = require("koassistant.books.book_settings")
     local PageHold = require("koassistant.ui.page_hold")
     local kept_picker, asked = BookSettings.showPageHoldPicker, nil
     BookSettings.showPageHoldPicker = function(o) asked = o end
     local p, store = openSelection{ book = BOOK }
-    button("^Select from Page on Long%-Press: Off ▾$").callback()
+    button("^Read Pages as Images: Off ▾$").callback()
     TestRunner:assertTrue(asked.plugin == p and asked.ui == nil, "an EPUB has pages of text: for all books alone")
     store.features.page_hold = PageHold.CHOICES[2].value
     asked.on_close()
-    TestRunner:assertTrue(rowsOf():find(" / Select from Page on Long-Press: " .. PageHold.CHOICES[2].label .. " ▾ / ", 1, true) ~= nil,
+    TestRunner:assertTrue(rowsOf():find(" / Read Pages as Images: " .. PageHold.CHOICES[2].label .. " ▾ / ", 1, true) ~= nil,
         rowsOf())
     -- a PDF
     p = plugin{ book = "/books/a scan.pdf" }
@@ -844,7 +844,7 @@ TestRunner:test("Select from Page on Long-Press: this book's own where the open 
     p.ui.paging = {}
     Panels.show(p, QS)
     button("^Text Selection…$").callback()
-    button("^Select from Page on Long%-Press: ").callback()
+    button("^Read Pages as Images: ").callback()
     BookSettings.showPageHoldPicker = kept_picker
     TestRunner:assertTrue(asked.ui == p.ui, "this book beside all books")
 end)

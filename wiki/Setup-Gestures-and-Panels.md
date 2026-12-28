@@ -112,7 +112,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to what you d
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
-- **Pages and chats:** Translate Page, [Select from Page](Select-from-Page), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
+- **Pages and chats:** Translate Page, [Select from Page Image](Select-from-Page-Image), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
 ### Arranging a panel
 
@@ -184,7 +184,7 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | **Quick Answer** | For this book or for all: On or Off; **What It Turns Off…** |
 | **Spoiler Protection** | For this book or for all: On or Off |
 | **Minimal Popup** | When it is used (Off, When it fits, Always), its shape, its font size, the actions that use it, KOReader's dictionary in it |
-| **Text Selection** | Dictionary Bypass and Highlight Bypass, each with its action; Select from Page on Long-Press, short selections as a word |
+| **Text Selection** | Dictionary Bypass and Highlight Bypass, each with its action; Read Pages as Images, short selections as a word |
 | **H.Bypass, D.Bypass** | On or Off, and the action it runs |
 | **Language** | The languages of the answers, the translations and the dictionary, **Answer in the Book's Language**, this book's own languages |
 | **Translate** | Who translates (AI model or Google Translate), the language, this book's own languages, Take Over KOReader's Translate, the text around the selection, saving translations as notes |
@@ -196,7 +196,7 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | **Continue Last Chat** | **Last Saved Chat**: the one saved last, in place of the one you had open last |
 | **More Settings…** | **Search Settings…** |
 | **Translate Page** | Who translates, and the language |
-| **Select from Page** | Whether a long-press on this book's page picks from it too, and which model gets what you pick ([its settings](Select-from-Page#its-settings)) |
+| **Select from Page Image** | Whether a long-press on this book's page picks from it too (**Read pages as images**), and which model gets what you pick ([its settings](Select-from-Page-Image#its-settings)) |
 | **Group Hub** | **Group Settings…** |
 | **Book Settings** | This book's Type, domain, Background, spoiler protection and languages; **All Settings…** opens the Book Settings |
 | Any other setting | On or Off, or its value |
@@ -285,7 +285,7 @@ You can also give single things their own gestures for instant one-tap access (h
 - **KOAssistant: Book Chat/Action:** start a chat about the current book or run a book action
 - **KOAssistant: Book Hub:** the book's own page, with all its artifacts, chats, notebook, group and book settings
 - **KOAssistant: Translate Page:** translate the text on the visible page; see [Dictionary and Translation](Dictionary-and-Translation)
-- **KOAssistant: Select from Page:** tap a word, a diagram or a table, or mark any part of the page, and run an action on a picture of it; see [Select from Page](Select-from-Page)
+- **KOAssistant: Select from Page Image:** tap a word, a diagram or a table, or mark any part of the page, and run an action on an image of it; see [Select from Page Image](Select-from-Page-Image)
 
 **General** (available in both the file browser's and the reader's gesture settings):
 
@@ -338,7 +338,7 @@ The **Text Selection…** tile of [Quick Settings](#quick-settings) opens one wi
 
 - **Dictionary Bypass:** on or off, for a single word. Beside it stands the action it runs ([Dictionary Bypass](#dictionary-bypass)).
 - **Highlight Bypass:** the same for a longer selection ([Highlight Bypass](#highlight-bypass)).
-- **Select from Page on Long-Press:** whether a long press picks from the picture of a page, for one that has no text ([Select from Page](Select-from-Page#a-long-press-on-the-page)).
+- **Read Pages as Images:** whether a long press picks from the image of a page, for one that has no text ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page)).
 - **Short Selections as a Word:** up to how many selected words are still looked up like one.
 
 An action you pick stays picked while its bypass is off. The window has no settings of its own: it shows the same ones as **Settings → Text Selection** and **Settings → Dictionary**. If you gave KOReader's long-press another action, the sentence at the top names it.

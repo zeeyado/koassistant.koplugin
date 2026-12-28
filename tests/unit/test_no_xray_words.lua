@@ -41,7 +41,7 @@ end
 for name in pairs(loaded_before) do package.loaded[name] = nil end
 
 -- (the page's window draws on a screen the stand-ins do not have; the words need its name alone)
-local TOOL = "Select from Page"
+local TOOL = "Select from Page Image"
 package.loaded["koassistant.ui.page_picker"] = { NAME = TOOL }
 -- (KOReader's own way to write a number, which not every file's stand-in for `util` has)
 local util = require("util")

@@ -214,7 +214,7 @@ S.shot("popup_attached")
 S.tap({ "^Attached:" })
 rows = texts()
 S.note("attach menu, picture:", rows)
-S.check(rows:find("Attached (1): manage… | Notebook (this book) | Select from Page… | Artifact… | Chat… | Text file… | Cancel", 1, true) == 1,
+S.check(rows:find("Attached (1): manage… | Notebook (this book) | Select from Page Image… | Artifact… | Chat… | Text file… | Cancel", 1, true) == 1,
     "its menu: no Note… there, the popup has the words")
 S.shot("popup_attach_menu")
 S.tap("Cancel")

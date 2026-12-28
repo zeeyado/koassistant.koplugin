@@ -95,7 +95,7 @@ SettingsOrder.SETTINGS = {
     }),
     page("highlight_settings", { text = _("Text Selection"), emoji = "\u{1F446}" }, {
         "dictionary_bypass", "highlight_bypass",
-        page("select_from_page_settings", { text = _("Select from Page"), quick = { { "picture_model" } } }, {
+        page("select_from_page_settings", { text = _("Select from Page Image"), quick = { { "picture_model" } } }, {
             "page_hold", "picture_model",
         }),
         "short_selection_words", door("xray_selection_intercept"), "skip_margin_text",

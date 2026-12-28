@@ -292,9 +292,9 @@ The 104 files, with what each one pins:
 - `test_openai_compatible.lua` - the OpenAI-compatible base handler and its hooks
 - `test_openai_responses.lua` - the OpenAI Responses path: routing, request builder, transformer, stream events
 - `test_openai_tools_request.lua` - OpenAI chat-completions tool declarations and the message-copy loop
-- `test_page_frame.lua` - Select from Page: the frame's arithmetic (a drag, its eight points, keys, the smallest frame)
+- `test_page_frame.lua` - Select from Page Image: the frame's arithmetic (a drag, its eight points, keys, the smallest frame)
 - `test_page_ink.lua` - what a touch on a page means, on small pages drawn in the test: a chart with its numbers and names, a small plot, a table between lines, a chart on two axes, a whole drawing; what stays text; how much of the page a touch reads
-- `test_page_picker.lua` - Select from Page's screen and the picture of a page: drags, taps, keys, a turned screen; how a part is drawn for a PDF, a DjVu, a picture file and an EPUB
+- `test_page_picker.lua` - Select from Page Image's screen and the picture of a page: drags, taps, keys, a turned screen; how a part is drawn for a PDF, a DjVu, a picture file and an EPUB
 - `test_picture_menu.lua` - what follows a pick: the menu, an action's run, a typed message, a reply, the question before a model that reads no pictures
 - `test_pictures.lua` - a message's pictures on every provider's wire, the store in memory, the marker that keeps them out of logs and saved chats
 - `test_perplexity_agent.lua` - the Perplexity Agent API request: presets vs direct models, retired Sonar ids mapped, web off to the direct Sonar model without tools, the system prompt as an input item, no temperature on presets, the old chat-wire base URL rewritten

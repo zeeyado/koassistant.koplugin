@@ -3887,7 +3887,7 @@ local function runAll()
         -- the prompt writer's own model was one of that provider's (B850): back to the chat model
         TestRunner:assertEquals(features.image_gen_writer_model, "chat")
         TestRunner:assertEquals(require("koassistant.images.prompt_writer").pickedModel(features), nil)
-        -- and so was Select from Page's (B1100)
+        -- and so was Select from Page Image's (B1100)
         TestRunner:assertEquals(features.picture_model, false)
         -- a writer's model of another provider is left alone
         features = customFeatures(GATEWAY, { image_gen_writer_model = "pick",
@@ -9333,7 +9333,7 @@ local function runAll()
 
         TestRunner:test("a picture of a page goes beside the message; a writer that reads none is named before anything is asked", function()
             local record = { id = "p1", mime = "image/png", kind = "page", page = 12 }
-            local function aPage() return { type = "picture", label = "Picture: page 12", record = record } end
+            local function aPage() return { type = "picture", label = "Image: page 12", record = record } end
             withApikeys({ openai = "sk-real-key" }, function()
                 withTransport({ respond = drawing }, function(cap)
                     ask{ opts = { words = true, attached = { aPage(), aChat() } } }
@@ -9351,7 +9351,7 @@ local function runAll()
                     local o = { features = { image_gen_writer_model = "pick", image_gen_writer_pick = { provider = "zai", model = "glm-5.2" } },
                         opts = { words = true, plugin = plugin, attached = { aPage() }, back = function() back = back + 1 end } }
                     ask(o)
-                    TestRunner:assert(title(cap):find("glm-5.2 does not read pictures", 1, true), title(cap))
+                    TestRunner:assert(title(cap):find("glm-5.2 does not read images", 1, true), title(cap))
                     TestRunner:assertEquals(#cap.writers, 0)
                     cap.tap("Cancel")
                     TestRunner:assertEquals(back, 1)

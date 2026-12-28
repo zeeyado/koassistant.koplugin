@@ -411,7 +411,7 @@ local function bypassRow(id)
 end
 
 -- (a book's own value counts in a PDF or a DjVu alone)
-local pageHoldRow = dial(_("Select from Page on Long-Press"), function(ctx)
+local pageHoldRow = dial(_("Read Pages as Images"), function(ctx)
     local value, layer = BookSettings().resolvePageHold(bookOf(ctx), ctx.features)
     local text
     for _idx, choice in ipairs(require("koassistant.ui.page_hold").CHOICES) do
@@ -819,9 +819,9 @@ local PAGES = {
         tap = opens(function(plugin) plugin:onKOAssistantTranslatePage() end),
     },
     {
-        id = "select_from_page", name = _("Select from Page"), needs = "book",
+        id = "select_from_page", name = _("Select from Page Image"), needs = "book",
         gesture = "koassistant_select_from_page",
-        about = _("Pick words or a drawing from a picture of the page."),
+        about = _("Pick a word, a passage or a figure from an image of the page, for an AI model that reads images."),
         panel = "select_from_page_settings",
         tap = opens(function(plugin) plugin:onKOAssistantSelectFromPage() end),
     },

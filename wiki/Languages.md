@@ -82,7 +82,7 @@ A PDF holds the shapes on a page and where each of them stands, not the order in
 
 The same holds for Persian, Urdu and Hebrew, for lines that mix them with English, and for scans whose text comes from an OCR program such as Tesseract.
 
-It cannot help where the file has no text or names the wrong letters, so that a copied word gives other letters or boxes: there [Select from Page](Select-from-Page) lets the AI read the picture of the page. Lines written up or down the page stay as KOReader reads them.
+It cannot help where the file has no text or names the wrong letters, so that a copied word gives other letters or boxes: there [Select from Page Image](Select-from-Page-Image) lets the AI read the image of the page. Lines written up or down the page stay as KOReader reads them.
 
 **Settings → Advanced → Repair Arabic and Hebrew Text in PDFs** (on by default) turns it off. It concerns PDFs alone: an EPUB holds its text in the order it is read.
 

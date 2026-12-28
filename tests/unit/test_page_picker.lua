@@ -1,5 +1,5 @@
 --[[
-Select from Page (B085): the picture a page gives (koassistant/ui/page_capture.lua)
+Select from Page Image (B085): the picture a page gives (koassistant/ui/page_capture.lua)
 and the screen on which a reader picks it (koassistant/ui/page_picker.lua), with
 stand-ins for KOReader's drawing. What only a screen shows is a scenario's.
 
@@ -330,7 +330,7 @@ end
 
 print("")
 print(string.rep("=", 50))
-print("  Select from Page: the picture and the screen (B085)")
+print("  Select from Page Image: the picture and the screen (B085)")
 print(string.rep("=", 50))
 
 --------------------------------------------------------------------------------
@@ -1390,8 +1390,8 @@ TestRunner:test("it opens on the page, whole and centred, with nothing framed", 
 end)
 
 TestRunner:test("the line above the page promises only what a tap finds there", function()
-    TestRunner:assertEqual(PagePicker.helpText("empty", "part"), "Tap a word, a picture or a table, or drag across what you want.")
-    TestRunner:assertEqual(PagePicker.helpText("empty", "picture"), "Tap a word or a picture, or drag across what you want.")
+    TestRunner:assertEqual(PagePicker.helpText("empty", "part"), "Tap a word, a figure or a table, or drag across what you want.")
+    TestRunner:assertEqual(PagePicker.helpText("empty", "picture"), "Tap a word or an image, or drag across what you want.")
     TestRunner:assertEqual(PagePicker.helpText("empty", nil), "Drag across what you want.")
     -- a page of the file, a flowing one, a picture opened as a book
     TestRunner:assertEqual(PageCapture.open(pdf()).finds, "part")
@@ -1996,7 +1996,7 @@ TestRunner:test("Whole page and Use this area hand over a picture; a failure is 
     button(p, "Whole page").callback()
     renderer.fails = nil
     TestRunner:assertEqual(#picks, 2)
-    TestRunner:assertEqual(shown[#shown].text, "The picture could not be made.")
+    TestRunner:assertEqual(shown[#shown].text, "The image could not be made.")
     -- where the menu on a pick stands: beside the frame, where that is on the screen, and
     -- nowhere for a page with nothing framed
     local from, to = at(p, 0.2, 0.3), at(p, 0.7, 0.6)
@@ -2582,7 +2582,7 @@ TestRunner:test("KOReader's own menu gets the same touch once more; the picking 
     hl:onHoldPan(nil, finger(middle(rows[2][5])))
     hl:onHoldRelease()
     TestRunner:assertEqual(#menus[1].picker:rows(menu) .. " " .. row(1).text .. " | " .. row(2).text,
-        "1 Select from Page | Open KOReader's menu")
+        "1 Select from Page Image | Open KOReader's menu")
     row(2).callback()
     TestRunner:assertEqual(closed .. " " .. marked(ui), "1 nothing", "the mark is off before KOReader makes its own")
     local from, to = finger(middle(rows[2][3])).pos, finger(middle(rows[2][5])).pos

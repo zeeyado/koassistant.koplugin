@@ -7,7 +7,7 @@ words there again. A page without text it takes apart by itself, with words that
 often beside the ones on it. Two functions of its document code are wrapped, once:
 
   - where it looks for such a page's words it is given ours (page_words.lua), while
-    Select from Page on Long-Press is on for the open book: what "Open KOReader's menu"
+    Read Pages as Images is on for the open book: what "Open KOReader's menu"
     selects is what was marked;
   - a highlight on such a page is drawn where it was made (the rectangles KOReader keeps
     with it), whoever finds its words by then. On a page with text that holds for a pick

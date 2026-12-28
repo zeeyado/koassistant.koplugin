@@ -1561,9 +1561,9 @@ TestRunner:test("keepAsNote: the save with no notice and no window closed; Ask e
     rec:restore()
 end)
 
--- A window about a part of a page picked as a picture (Select from Page, B1101): `what` =
+-- A window about a part of a page picked as a picture (Select from Page Image, B1101): `what` =
 -- the picture's record, `answers` = the chat's messages from the model
-local PICKED = "Picture: a word on page 14"
+local PICKED = "Image: a word on page 14"
 local function pickedWindow(r, action, what, answers, more)
     local messages = {}
     for _i, answer in ipairs(answers) do messages[#messages + 1] = { role = "assistant", content = answer } end

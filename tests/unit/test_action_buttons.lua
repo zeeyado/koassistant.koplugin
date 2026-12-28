@@ -5,7 +5,7 @@ koassistant/ui/action_buttons.lua and the real list, in a stand-in of KOReader's
 highlight module that builds its menu as KOReader does.
 
 - one list holds every button: the actions, the model's and Quick Answer's,
-  Select from Page, Add to Notebook, Chat/Action (B1037)
+  Select from Page Image, Add to Notebook, Chat/Action (B1037)
 - Show quick actions off leaves the two that are no quick actions
 - the settings are read once per menu; the model's and Quick Answer's buttons keep
   the menu open and every button then says what a tap does now
@@ -225,13 +225,13 @@ TestRunner:test("a list of thirty-two is shown whole", function()
     TestRunner:assertEqual(r.buttons[32].text, "Chat/Action")
 end)
 
-TestRunner:test("a tap on an action runs it on the selection; Select from Page takes its place along", function()
+TestRunner:test("a tap on an action runs it on the selection; Select from Page Image takes its place along", function()
     local r = reader()
     r.service:addToHighlightMenu("page_select")
     r.open()
     r.button("Explain").callback()
     TestRunner:assertEqual(ran[#ran][1] .. "|" .. ran[#ran][2], "explain|Morning came grey.")
-    r.button("Select from Page").callback()
+    r.button("Select from Page Image").callback()
     TestRunner:assertEqual(ran[#ran][1] .. "|" .. ran[#ran][2], "page|Morning came grey.")
     TestRunner:assertEqual(r.hl.closed, 1, "the menu and the selection are closed first")
 end)
@@ -402,7 +402,7 @@ TestRunner:test("a long press: every button's window, with a way to run it where
         local before = #ran
         held.opts.run({ web = true })
         TestRunner:assertEqual(ran[before + 1][1] .. " " .. tostring(ran[before + 1][3].web), "explain true", "on the selection, once another way")
-        TestRunner:assertEqual(holdOn("Select from Page"), "page_select")
+        TestRunner:assertEqual(holdOn("Select from Page Image"), "page_select")
         TestRunner:assertEqual(holdOn("Chat/Action"), "selection_chat")
         TestRunner:assertEqual(holdOn("Model: m-1"), "model_switch")
         TestRunner:assertEqual(holdOn("Quick Answer: Off"), "quick_switch")

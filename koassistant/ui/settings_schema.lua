@@ -143,7 +143,7 @@ local IMAGE_WRITER_MODEL_OPTIONS = {
     { value = "pick", text = _("Another model…") },
 }
 
--- The same for Select from Page's Model (ModelSwitch.pictureItems)
+-- The same for Select from Page Image's Model (ModelSwitch.pictureItems)
 local PICTURE_MODEL_OPTIONS = {
     { value = false, text = _("Chat model") },
     { value = "pick", text = _("Another model…") },
@@ -2209,7 +2209,7 @@ local SettingsSchema = {
                         return T(_("Actions Using Minimal Popup: %1"), n)
                     end,
                     callback = "buildMinimalPopupActionsMenu",
-                    help_text = _("Which highlight actions open in the minimal popup. Translate, Quick Define, Quick Explain and Simplify by default, and Read as Text for a part of the page picked with Select from Page."),
+                    help_text = _("Which highlight actions open in the minimal popup. Translate, Quick Define, Quick Explain and Simplify by default, and Read as Text for a part of the page picked with Select from Page Image."),
                 },
             },
         },
@@ -2347,14 +2347,14 @@ local SettingsSchema = {
                             -- BookSettings.resolvePageHold)
                             id = "page_hold",
                             type = "dropdown",
-                            text = _("Select from Page on Long-Press"),
+                            text = _("Read Pages as Images"),
                             path = "features.page_hold",
                             default = "off",
                             options = require("koassistant.ui.page_hold").CHOICES,
                             on_change = function(new_value, plugin)
                                 if new_value ~= "off" then plugin:warnIfLongPressBlocks("page") end
                             end,
-                            help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the picture of the page, as Select from Page does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the drawing or the table there, or a frame you drag.\n\nOn pages without text: only where KOReader finds none. On every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book can have its own choice in Book Settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book itself has this turned on."),
+                            help_text = _("For PDF and DjVu books, such as scans: a long-press picks from the image of the page, as Select from Page Image does, and its menu opens. It takes the word under your finger, or everything you drag over; where there is no word, the figure or the table there, or a frame you drag.\n\nPages without text: only where KOReader finds none. Every page: also where it finds some, for a book whose text comes out wrong. Off by default. A book can have its own choice in Book Settings.\n\nThe bypasses work there too, and a very long press opens the menu. KOReader's own menu is one of its rows. Comics keep KOReader's Panel zoom, unless the book itself has this turned on."),
                         },
                         {
                             -- (B1100; Pictures.keptModel, Pictures.modelFor)
@@ -2368,7 +2368,7 @@ local SettingsSchema = {
                             path = "features.picture_model",
                             default = false,
                             options = PICTURE_MODEL_OPTIONS,
-                            help_text = _("The model for what you pick from a page with Select from Page: the actions you run on it, the chats you start about it, and the reading of a word for the dictionary.\n\nChat model (the default): the model you chat with. Another model…: any model that reads pictures, of a provider you have set up, from your favorites, your recent picks or the full list. A small, cheap one is often enough here. It does the whole job, from reading the picture to writing the answer, and the picture goes to its provider.\n\nAn action that has a model of its own keeps it, and so does a run or a chat you pick one for. A picture you attach to a chat goes to that chat's model."),
+                            help_text = _("The model for what you pick from a page with Select from Page Image: the actions you run on it, the chats you start about it, and the reading of a word for the dictionary.\n\nChat model (the default): the model you chat with. Another model…: any model that reads images, of a provider you have set up, from your favorites, your recent picks or the full list. A small, cheap one is often enough here. It does the whole job, from reading the image to writing the answer, and the image goes to its provider.\n\nAn action that has a model of its own keeps it, and so does a run or a chat you pick one for. An image you attach to a chat goes to that chat's model."),
                         },
                     },
                 },
@@ -2732,7 +2732,7 @@ local SettingsSchema = {
                     path = "features.nearby_text_sharing",
                     default = "allow",
                     options = TRUSTED_VALUE_OPTIONS,
-                    help_text = _("The bounded text around a selection (the context of a highlight or a dictionary lookup), your current page (page translate, the Scope chip's \"Current page\"), a picture of the page or a part of it (Select from Page) and the text around an image prompt: a few sentences or one page, never more. Allow by default; independent of book text, so a book can keep its text to itself while these still work."),
+                    help_text = _("The bounded text around a selection (the context of a highlight or a dictionary lookup), your current page (page translate, the Scope chip's \"Current page\"), an image of the page or a part of it (Select from Page Image) and the text around an image prompt: a few sentences or one page, never more. Allow by default; independent of book text, so a book can keep its text to itself while these still work."),
                 },
                 -- What the AI is told about the book (B500). Never asked; the presets leave it alone.
                 {
@@ -2863,7 +2863,7 @@ local SettingsSchema = {
                     text = _("Highlight Menu Actions"),
                     callback = "showHighlightMenuManager",
                     keep_menu_open = true,
-                    help_text = _("Choose which of KOAssistant's buttons appear in the highlight menu, and in which order: your actions, Chat/Action, Add to Notebook, the model button (Switch model), Quick Answer and Select from Page. Changes take effect the next time the menu opens (up to 32 shown)."),
+                    help_text = _("Choose which of KOAssistant's buttons appear in the highlight menu, and in which order: your actions, Chat/Action, Add to Notebook, the model button (Switch model), Quick Answer and Select from Page Image. Changes take effect the next time the menu opens (up to 32 shown)."),
                 },
                 -- Dictionary popup
                 {
@@ -4116,7 +4116,7 @@ local SettingsSchema = {
                     id = "repair_right_to_left",
                     type = "toggle",
                     text = _("Repair Arabic and Hebrew Text in PDFs"),
-                    help_text = _("Puts Arabic, Persian, Urdu and Hebrew words right in PDFs where KOReader gets them with letters swapped, vowel signs on the wrong letter, or in the wrong order. This happens on your reader, without AI, for all that takes text from the page: selecting and looking up a word, highlights, KOReader's search, and everything the AI reads. It also helps with scans whose text was added by an OCR program. A highlight you already have keeps its text. It does not help where the file has no text or names wrong letters: there, Select from Page lets a model read the picture. Turn it off if a page reads worse with it."),
+                    help_text = _("Puts Arabic, Persian, Urdu and Hebrew words right in PDFs where KOReader gets them with letters swapped, vowel signs on the wrong letter, or in the wrong order. This happens on your reader, without AI, for all that takes text from the page: selecting and looking up a word, highlights, KOReader's search, and everything the AI reads. It also helps with scans whose text was added by an OCR program. A highlight you already have keeps its text. It does not help where the file has no text or names wrong letters: there, Select from Page Image lets an AI model read the image of the page. Turn it off if a page reads worse with it."),
                     path = "features.repair_right_to_left",
                     default = true,
                 },

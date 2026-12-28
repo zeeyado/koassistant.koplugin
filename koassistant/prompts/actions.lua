@@ -896,7 +896,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         no_duplicate = true,
         builtin = true,
     },
-    -- The button of Select from Page (B085, B1037; the maintainer, 2026-12-23:
+    -- The button of Select from Page Image (B085, B1037; the maintainer, 2026-12-23:
     -- "I wonder if it should be available to pick/sort in the highlight menu
     -- items? as a sort of action?"): the page with a frame around the selection
     -- (main.lua draws it, koassistant/ui/page_picker.lua). A member of the
@@ -904,13 +904,13 @@ Use plain language first, adding the technical term in parentheses when it helps
     -- in it as shipped. The tool's other doors need no selection.
     page_select = {
         id = "page_select",
-        text = _("Select from Page"),
-        about = _("Pick a word, a passage or a drawing from the picture of the page."),
-        description = _("Shows this page with a frame around your selection, to send a picture of what is inside. For a scanned page, a table, a formula or a figure."),
+        text = _("Select from Page Image"),
+        about = _("Pick a word, a passage or a figure from an image of the page, for an AI model that reads images."),
+        description = _("Shows this page with a frame around your selection, to send an image of what is inside. For a scanned page, a table, a formula or a figure."),
         settings = "select_from_page_settings",
         context = "highlight",
         local_handler = "page_select",
-        local_note = _("A button, not an action: nothing is sent until you pick an action for the picture or send a message about it. The highlight menu can show it; the tool is also in Quick Actions, and can have a gesture of its own."),
+        local_note = _("A button, not an action: nothing is sent until you pick an action for the image or send a message about it. The highlight menu can show it; the tool is also in Quick Actions, and can have a gesture of its own."),
         menu_button = true,
         menu_only = true,
         exclude_from_compact = true,
@@ -931,7 +931,7 @@ Use plain language first, adding the technical term in parentheses when it helps
         local_handler = "selection_chat",
         in_highlight_menu = 99,  -- last
         after_actions = 2,
-        local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The highlight menu shows it, and so does the menu on something you picked with Select from Page."),
+        local_note = _("A button, not an action: nothing is sent until you send a message or run an action in the window it opens. The highlight menu shows it, and so does the menu on something you picked with Select from Page Image."),
         menu_button = true,
         menu_only = true,
         exclude_from_compact = true,
@@ -3077,15 +3077,15 @@ Actions.special = {
         },
         builtin = true,
     },
-    -- The words of a picture of the page (B085: Select from Page), where
+    -- The words of a picture of the page (B085: Select from Page Image), where
     -- KOReader has none to select: a scan, a page with broken text, a figure
     read_as_text = {
         id = "read_as_text",
         skip_spoiler = true,
         enable_web_search = false,
         text = _("Read as Text"),
-        about = _("Writes out the printed words in the picture you picked."),
-        description = _("Writes out the words in the picture you picked on the page, as they are printed. For a scanned page, or for text that cannot be selected."),
+        about = _("Writes out the printed words of what you picked on the page."),
+        description = _("Writes out the words of what you picked on the page, as they are printed. For a scanned page, or for text that cannot be selected."),
         context = "highlight",
         picture_only = true,
         picture_not_kept = true,

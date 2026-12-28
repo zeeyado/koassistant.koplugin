@@ -156,7 +156,7 @@ panel()
 S.tap("Text Selection…")
 titled("Text Selection", "a tap on Text Selection… opens its window")
 local tapped, words = rows(), S.top().text
-S.check(tapped == "Dictionary Bypass: Off | Quick Define ▾ | Highlight Bypass: Off | Translate ▾ | Select from Page on Long-Press: Off ▾ | Short Selections as a Word: Off ▾",
+S.check(tapped == "Dictionary Bypass: Off | Quick Define ▾ | Highlight Bypass: Off | Translate ▾ | Read Pages as Images: Off ▾ | Short Selections as a Word: Off ▾",
     "the bypasses with their actions, and the rest: " .. tapped)
 S.check(says():find("Close$") and not says():find("Move") and not says():find("Gesture…", 1, true), "without the tile's own place")
 S.shot("text_selection")

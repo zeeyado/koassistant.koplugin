@@ -2801,7 +2801,7 @@ end
 -- context) would gather around nothing, so they leave the eligible pool
 -- entirely — defaults AND the manager's pickable list (A9 follow-up
 -- 2026-08-17; revisit if X-Ray chat ever gains document access). A
--- menu_button (the model button, the Quick Answer button, Select from Page,
+-- menu_button (the model button, the Quick Answer button, Select from Page Image,
 -- Chat/Action, Add to Notebook) is no action: never in an input dialog.
 local function excludedFromInputCtx(ctx_name, action)
     return action.menu_button == true

@@ -4096,7 +4096,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
         end
     end
 
-    -- A picture of the page in place of the passage (B085, Select from Page):
+    -- A picture of the page in place of the passage (B085, Select from Page Image):
     -- its entry on the run's own config, nil for a passage of words
     local picture = config and require("koassistant.request.pictures").passage(config.features, highlightedText)
 
@@ -4752,9 +4752,10 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     message_data._merge_payload = merge_payload
     if message_data.picture then
         local Pictures = require("koassistant.request.pictures")
-        message_data.request_prefix = Pictures.passageNote(message_data.picture)
+        message_data.request_prefix = Pictures.passageNote(message_data.picture, prompt.passage_as_text)
         -- (the text around it is in the picture or goes nowhere: what a window's
-        -- re-run brought along, and its Ctx button reads, says the same)
+        -- re-run brought along, and its Ctx button reads, says the same. The prompt
+        -- says nothing more of it: message_builder.lua, {context_section})
         message_data.context = message_data.picture.lines and Pictures.LINES or ""
         temp_config.features.dictionary_context = message_data.context
     end
@@ -12299,7 +12300,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         if input_context == "highlight" then
             -- Empty-input Send is first-class on a highlight — "talk about this"
             -- (controls_parity_plan.md §9.3): lead the rotation with it.
-            table.insert(hints, 1, picture and _("Just tap Send to discuss the picture, or type a question...")
+            table.insert(hints, 1, picture and _("Just tap Send to discuss the image, or type a question...")
                 or _("Just tap Send to discuss the highlighted text, or type a question..."))
         end
         input_hint_text = pickHint(hints)

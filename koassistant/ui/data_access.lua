@@ -1055,7 +1055,7 @@ function DataAccess.chatAmounts(messages)
         notebook = _("the notebook this chat was given"),
         book_list = _("the library scan this chat was given"),
         habits = _("the reading habits this chat was given"),
-        nearby_text = picture and _("the picture of the page this chat was given")
+        nearby_text = picture and _("the image of the page this chat was given")
             or _("the text around the selection this chat was given"),
     }
 end
@@ -1269,7 +1269,7 @@ end
 
 -- What a refusal of a picture says beside the setting's name
 local function pictureHint()
-    return _("A picture of a page goes by this setting too.")
+    return _("An image of a page goes by this setting too.")
 end
 
 --- The refusal where a picture is picked for a chat that may not have it.
@@ -1288,7 +1288,7 @@ local function pictureNote(plugin, records, plan)
         if n.kind == "nearby_text" then return shows end
     end
     if plan.refused or DataAccess.pictureNoticeSeen(plugin) then return nil end
-    local setting = _("Pictures go by your setting for the text around what you tap (now: Allow). You see this once.")
+    local setting = _("Images of a page go by your setting for the text around what you tap (now: Allow). You see this once.")
     return shows and (shows .. " " .. setting) or setting
 end
 
@@ -1854,7 +1854,7 @@ function DataAccess.askForEntryText(plugin, features, opts, run_fn)
 end
 
 --- What the pictures of a run or a message are of the reader's data (B085: a
---- page, or a part of it, picked with Select from Page): the text around what
+--- page, or a part of it, picked with Select from Page Image): the text around what
 --- you tap, required, since the reader picked them for this. nil without any.
 --- @param records table|nil  the pictures' records (pictures.lua)
 --- @return table|nil kinds, table|nil amounts, string|nil note  what they show

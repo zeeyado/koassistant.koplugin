@@ -302,7 +302,7 @@ function WindowButtons.words(id)
     if id == "tag_chat" then return "# " .. _("Tags"), "" end
     if id == "save_chat" then return _("Save") .. " / " .. _("Autosaved"), "" end
     if id == "export_chat" or id == "export_cache" then return _("Export"), "" end
-    if id == "show_picture" then return _("Show Picture"), _("what you picked on the page") end
+    if id == "show_picture" then return _("Show Image"), _("what you picked on the page") end
     if id == "show_reasoning" then return _("Show Reasoning"), _("the model's thinking") end
     if id == "show_sources" then return _("Show Sources"), _("web sources, lookups in the text") end
     if id == "to_popup" then return _("→ Popup"), _("back to the Minimal Popup it came from") end
@@ -494,7 +494,7 @@ local MENU_WORDS = {
     end,
     top = function() return "\u{21F1} " .. _("First page") end,
     bottom = function() return "\u{21F2} " .. _("Last page") end,
-    show_picture = function() return _("Show Picture") end,
+    show_picture = function() return _("Show Image") end,
     -- (a model asks itself what it must not give away, and no protection
     -- keeps that text to the reader's place: said before it is opened)
     show_reasoning = function(window)

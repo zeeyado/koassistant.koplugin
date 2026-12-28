@@ -1581,7 +1581,7 @@ TestRunner:test("the model or a setting changed from inside a window that has a 
         end,
     }, { __index = AskGPT })
     -- A: the window opens on a copy, about a picture; its Web chip is tapped
-    local picture = { label = "Picture: a word on page 3" }
+    local picture = { label = "Image: a word on page 3" }
     local own = { provider = "anthropic", model = "mine", features = { a_setting = 1, gone = "old", of_the_file = "f",
         _picture = picture, _session_web_search = true, is_book_context = true, book_metadata = { title = "T" } } }
     -- the reader picks another model in its gear, changes a setting and takes one back

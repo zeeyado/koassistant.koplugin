@@ -381,7 +381,7 @@ function Attachments.forProvider(list, features, provider, ui)
         elseif dropped.notebook then
             text = _("Your notebook was left out: it is not allowed for this provider.")
         elseif dropped.picture then
-            text = _("The picture was left out: the text around what you tap is not allowed for this provider.")
+            text = _("The image was left out: the text around what you tap is not allowed for this provider.")
         elseif dropped.xray_entries then
             text = _("The X-Ray entries were left out: what they were built from is not allowed for this provider.")
         else
@@ -599,7 +599,7 @@ function Attachments.artifactAllowed(features, provider, entry, ui)
     return true
 end
 
---- A picture of a page, or of a part of one (B085: Select from Page). The
+--- A picture of a page, or of a part of one (B085: Select from Page Image). The
 --- picture itself stays with pictures.lua; only its record is staged. It is a
 --- piece of the page, so it goes by the reader's setting for the text around
 --- what they tap, asked where it is sent (never at this pick) and judged once

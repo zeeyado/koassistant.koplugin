@@ -34,7 +34,7 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Folder** | tap: the folder's settings | the folder the book lies in, with the number of settings it holds ("Papers (3 set)"). They count for every book in the folder ([Folder Settings](#folder-settings)). When a folder above it holds settings too, a tap asks which one |
 | **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Images → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
 | **Image layout** | Follow global / One scene / Storyboard / Map or diagram | what kind of picture this book's pictures are, in place of **Settings → Images → Layout**; it goes with any style, and the picture popup's **Layout** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
-| **Select from Page on long-press** | Follow global / Off / On pages without text / On every page | only for PDF, DjVu and comics: a long-press on the page picks from the picture of it, for a scan or a book whose text comes out as the wrong letters ([Select from Page](Select-from-Page#a-long-press-on-the-page)) |
+| **Read pages as images** | Follow global / Off / Pages without text / Every page | only for PDF, DjVu and comics: a long-press on the page picks from its image, for a scan or a book whose text comes out as the wrong letters ([Select from Page Image](Select-from-Page-Image#a-long-press-on-the-page)) |
 
 ### Chat behavior
 

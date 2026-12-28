@@ -85,7 +85,7 @@ Everything is on your device, in three places. The table also says what goes int
 | Groups, and the settings you made for folders ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)) | settings folder: `koassistant_book_groups.lua`, `koassistant_folder_settings.lua` | yes, under **Groups & Book Settings** | no |
 | A book's settings (its Book Settings picks, its privacy values) | the book's `.sdr` folder: `koassistant_book_settings.lua` | yes, under **Groups & Book Settings** | no |
 | A book's chats | `.sdr`: `koassistant_chats.lua` | yes, under **Chats** | yes |
-| Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | yes, under **Chats** | no |
+| Images in the chats of an EPUB: parts of a page and images you picked ([Select from Page Image](Select-from-Page-Image#the-image-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | yes, under **Chats** | no |
 | A book's saved results (X-Rays, summaries and the rest), its X-Ray checkpoints built ahead, the names you gave X-Ray entries, its pinned answers | `.sdr`: `koassistant_cache.lua`, `koassistant_xray_ladder.lua`, `koassistant_user_aliases.lua`, `koassistant_pinned.lua` | yes, under **X-Rays & Saved Results** | yes |
 | Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | yes, under **X-Rays & Saved Results** | no |
 | A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | no |

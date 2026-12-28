@@ -69,7 +69,7 @@ end
 
 -- The line under the page's title: whose the action is, and what it works on
 local function subtitleOf(action)
-    local works_on = action.picture_only and _("a picture of the page") or ({
+    local works_on = action.picture_only and _("an image of the page") or ({
         highlight = _("selected text"),
         book = _("a book"),
         library = _("several books"),

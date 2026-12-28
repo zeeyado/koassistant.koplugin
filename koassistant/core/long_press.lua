@@ -175,7 +175,7 @@ local HEADS = {
     highlight = function() return _("The highlight bypass is on, but it cannot run yet.") end,
     dictionary = function() return _("The dictionary bypass is on, but it cannot run yet.") end,
     short = function() return _("Short Selections as a Word is on, but it cannot run yet.") end,
-    page = function() return _("Select from Page on Long-Press is on, but it cannot run yet.") end,
+    page = function() return _("Read Pages as Images is on, but a long-press cannot use it yet.") end,
 }
 
 --- The notice for a switch that cannot run: what is on, the setting of

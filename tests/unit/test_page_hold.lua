@@ -46,7 +46,7 @@ local KEY = BookSettings.KEY_PAGE_HOLD
 
 print("")
 print(string.rep("=", 50))
-print("  Select from Page on Long-Press: the ways to it (B1039)")
+print("  Read Pages as Images: the ways to it (B1039)")
 print(string.rep("=", 50))
 
 local handle = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
@@ -101,25 +101,25 @@ end
 
 TestRunner:test("a long press on a scan's page: the message says it can be had by itself, turns it on for this book and opens the tool", function()
     local r, selected = reader(), selection(SCAN)
-    TestRunner:assertEqual(message(r, nil, selected), "Select from Page | Close | " .. WAY)
+    TestRunner:assertEqual(message(r, nil, selected), "Select from Page Image | Close | " .. WAY)
     local text = rec:top().text
     TestRunner:assertTrue(text:find("^There is no text in this selection%.") ~= nil, text)
     TestRunner:assertTrue(text:find("\n\nA long-press on such a page can do that by itself.", 1, true) ~= nil, text)
     TestRunner:assertTrue(text:find("Book Settings turns it off again.", 1, true) ~= nil, "the way back is named")
     TestRunner:assertEqual(tostring(r.book[KEY]) .. " " .. r.flushed .. " " .. #r.opened, "nil 0 0", "nothing before a tap")
     -- the first button is for this once
-    rec:tap("Select from Page")
+    rec:tap("Select from Page Image")
     TestRunner:assertEqual(tostring(r.book[KEY]) .. " " .. #r.opened, "nil 1")
     rec:tap(WAY)
     TestRunner:assertEqual(r.book[KEY] .. " " .. r.flushed .. " " .. #r.opened, "no_text 1 2")
     TestRunner:assertEqual(r.opened[2], selected, "around what was pressed")
     -- it is decided now
-    TestRunner:assertEqual(message(r, nil, selected), "Select from Page | Close")
+    TestRunner:assertEqual(message(r, nil, selected), "Select from Page Image | Close")
     TestRunner:assertEqual(rec:top().text:find("by itself", 1, true), nil)
 end)
 
 TestRunner:test("it is not offered where somebody has decided, nor where it would take no touch", function()
-    local TWO = "Select from Page | Close"
+    local TWO = "Select from Page Image | Close"
     TestRunner:assertEqual(message(reader("off"), nil, selection(SCAN)), TWO, "off for this book")
     TestRunner:assertEqual(message(reader("always"), nil, selection(SCAN)), TWO, "on for it")
     TestRunner:assertEqual(message(reader(nil, { page_hold = "no_text" }), nil, selection(SCAN)), TWO, "on for all books")

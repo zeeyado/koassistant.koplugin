@@ -256,7 +256,7 @@ TestRunner:test("the X-Ray's panel: the book's own rows with their values, and n
     TestRunner:assertEqual(pickers, 2, "the picker's definition and Book Settings' row: no second copy of it")
 end)
 
-TestRunner:test("Select from Page's panel: what it is, this book's long press, its model; a pick from the model list draws it again (B1099, B1100)", function()
+TestRunner:test("Select from Page Image's panel: what it is, this book's long press, its model; a pick from the model list draws it again (B1099, B1100)", function()
     reset()
     local ModelSwitch = require("koassistant.ui.model_switch")
     local p, store = plugin()
@@ -264,12 +264,12 @@ TestRunner:test("Select from Page's panel: what it is, this book's long press, i
     p.getCurrentModel = function() return "mine" end
     p.pictureModelItems = function(self) return ModelSwitch.pictureItems(self) end
     local dialog = QuickPanel.show(p, "select_from_page_settings", { about = "What it is.", rows = function()
-        return { { top = true, { text = "On long-press: Off ▾", callback = function() end } } }
+        return { { top = true, { text = "Read pages as images: Off ▾", callback = function() end } } }
     end })
-    TestRunner:assertEqual(dialog.title, "Select from Page\nWhat it is.", "the name, then the line of its door")
+    TestRunner:assertEqual(dialog.title, "Select from Page Image\nWhat it is.", "the name, then the line of its door")
     TestRunner:assertEqual(table.concat(rowTexts(dialog), " / "),
-        "On long-press: Off ▾ / == / Model: Chat model ▾ / == / All Settings… + Close")
-    TestRunner:assertEqual(QuickPanel.show(p, "select_from_page_settings").title, "Select from Page", "without one, the name alone")
+        "Read pages as images: Off ▾ / == / Model: Chat model ▾ / == / All Settings… + Close")
+    TestRunner:assertEqual(QuickPanel.show(p, "select_from_page_settings").title, "Select from Page Image", "without one, the name alone")
     -- the model's list: its two choices, on the plugin's list popup, which closes at a pick
     dialog.buttons[3][1].callback()
     local list = p.lists[1]
@@ -287,10 +287,10 @@ TestRunner:test("Select from Page's panel: what it is, this book's long press, i
     TestRunner:assertEqual(store.features.picture_model.provider .. "/" .. store.features.picture_model.model, "openai/small")
     TestRunner:assertEqual(#shown, before + 1)
     TestRunner:assertEqual(rowTexts(shown[#shown])[3], "Model: small ▾")
-    TestRunner:assertEqual(shown[#shown].title, "Select from Page\nWhat it is.", "with its line, as it was opened")
+    TestRunner:assertEqual(shown[#shown].title, "Select from Page Image\nWhat it is.", "with its line, as it was opened")
 end)
 
-TestRunner:test("Select from Page's own row: the open book's long press, for a book whose pages can be without text alone", function()
+TestRunner:test("Select from Page Image's own row: the open book's long press, for a book whose pages can be without text alone", function()
     local main = read("main.lua")
     local body = main:match("\nfunction AskGPT:_pagePickPanelRows%(redraw, close%)\n(.-)\nend\n")
     TestRunner:assertTrue(body ~= nil, "it is one function of main.lua")
@@ -316,7 +316,7 @@ TestRunner:test("Select from Page's own row: the open book's long press, for a b
         local r = rows({ file = "/b/a.pdf" })
         TestRunner:assertEqual(#r, 1)
         TestRunner:assertTrue(r[1].top == true, "above the Settings rows")
-        TestRunner:assertEqual(r[1][1].text, "On long-press: book no_text ▾")
+        TestRunner:assertEqual(r[1][1].text, "Read pages as images: book no_text ▾")
         r[1][1].callback()
         TestRunner:assertEqual(table.concat(order, " "), "close", "the panel goes first")
         TestRunner:assertEqual(opened.document_path .. " " .. opened.target_override, "/b/a.pdf book", "Book Settings' own list, on this book's tab")
@@ -369,7 +369,7 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
         -- own rows are the caller's)
         xray_settings_menu = "xray_button_opens xray_entry_lists xray_appearances_rows",
-        -- (Select from Page's: the model; the long press on the open book's page is the caller's row)
+        -- (Select from Page Image's: the model; the long press on the open book's page is the caller's row)
         select_from_page_settings = "picture_model",
     }
     for screen_id, ids in pairs(want) do

@@ -59,7 +59,7 @@ standIn("ui/widget/menu", { new = function(_cls, o)
     o.switchItemTable = function(self_m, title, items) self_m.title, self_m.item_table = title, items end
     return o
 end })
-standIn("koassistant.ui.page_picker", { NAME = "Select from Page" })
+standIn("koassistant.ui.page_picker", { NAME = "Select from Page Image" })
 standIn("koassistant.ui.page_capture", { pages = function() return {} end, selected = function() end })
 
 local rec = require("ui_recorder").install()

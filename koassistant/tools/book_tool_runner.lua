@@ -1197,7 +1197,7 @@ function BookToolRunner.unavailableText(reason, provider)
     elseif reason == "consent" then
         return _("Text Search reads this book's text, which is set to Never for this book or for all books (Book Settings → Privacy & Data, Settings → Privacy & Data).")
     elseif reason == "no_text" then
-        return T(_("There is no text to search here: the pages are pictures (a scan or a comic). %1 sends the picture of a page instead."),
+        return T(_("There is no text to search here: the pages are images (a scan or a comic). %1 sends the image of a page instead."),
             require("koassistant.ui.page_picker").NAME)
     end
     return T(_("Text Search isn't available for %1.\n\nIt needs a provider and a model that can use tools (Test Model shows whether yours can)."),

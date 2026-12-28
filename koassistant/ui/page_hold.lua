@@ -1,8 +1,8 @@
 --[[--
-A long press in the book that picks from the picture of the page, as Select from Page
+A long press in the book that picks from the picture of the page, as Select from Page Image
 does on a screen of its own (B1039): for a scan, whose pages hold no text, and for a
 PDF whose text comes out wrong. The reader turns it on for a book or for all of them
-(Select from Page on Long-Press; BookSettings.resolvePageHold).
+(Read Pages as Images; BookSettings.resolvePageHold).
 
 The finger does what it does on a page with text. The word under it is marked, with
 the finger kept down everything up to another word, and when it lifts the menu opens
@@ -28,8 +28,8 @@ local PageHold = {}
 --- What the reader picks from, for all books and for one.
 PageHold.CHOICES = {
     { value = "off", label = _("Off") },
-    { value = "no_text", label = _("On pages without text"), short = _("Pages without text") },
-    { value = "always", label = _("On every page") },
+    { value = "no_text", label = _("Pages without text") },
+    { value = "always", label = _("Every page") },
 }
 
 --- Whether a long press on a page is ours, pure.

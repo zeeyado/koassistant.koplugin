@@ -28,10 +28,10 @@ it. Whatever was picked last from inside a chat is what that chat's next
 reply goes to. Quick Settings is the row after the model; a model changed
 there while it was opened from a chat is your model, and the chat follows it.
 
-Select from Page can have a model of its own, kept for everything that is picked
+Select from Page Image can have a model of its own, kept for everything that is picked
 from a page (B1100; `Pictures.keptModel`, `keepForPictures`). The menu on a pick and
 the gear of the input window about one show the model their run goes to
-(`forPick`), and their list has the same two tabs, **Select from Page** and **Global**
+(`forPick`), and their list has the same two tabs, **Select from Page Image** and **Global**
 (`showForPick`). Its own Settings row lists the choices as the Prompt writer's
 does (`pictureItems`).
 ]]
@@ -325,7 +325,7 @@ local function kept(plugin)
     return require("koassistant.request.pictures").keptModel(plugin.settings:readSetting("features"))
 end
 
---- Keep a model for what is picked from a page (Select from Page), or none of its
+--- Keep a model for what is picked from a page (Select from Page Image), or none of its
 --- own any more: `false` is stored, since a key taken away does not reach every copy
 --- of the settings.
 --- @param model table|false { provider, model }
@@ -349,7 +349,7 @@ end
 --- @param done function  runs after a pick
 function ModelSwitch.showForPick(plugin, done)
     layered(plugin, {
-        name = _("Select from Page"),
+        name = _("Select from Page Image"),
         target = function()
             local own = kept(plugin)
             if own then return own.provider, own.model end
@@ -364,7 +364,7 @@ function ModelSwitch.showForPick(plugin, done)
     }, kept(plugin) == nil, done)
 end
 
---- What Select from Page's own Model row says: the model kept for it, or that it is
+--- What Select from Page Image's own Model row says: the model kept for it, or that it is
 --- the one the reader chats with.
 function ModelSwitch.pictureLabel(features)
     local own = require("koassistant.request.pictures").keptModel(features)
@@ -406,7 +406,7 @@ function ModelSwitch.pictureItems(plugin)
                 ModelSwitch.show(plugin, function()
                     if menu and menu.updateItems then menu:updateItems() end
                 end, {
-                    title = _("Models that read pictures"),
+                    title = _("Models that read images"),
                     current = own or false,
                     start = own,
                     first = own and { own } or nil,
