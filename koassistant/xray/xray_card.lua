@@ -85,8 +85,10 @@ end
 --- Pure (unit-testable). Sentence end = period/question/exclamation (ASCII +
 --- Arabic ؟ / ۔) followed by whitespace; falls back to a word-boundary cap.
 --- @param desc string|nil
+--- @param whole number|nil a sentence that ends within this many bytes is
+---   never cut (nil = the cap holds for every one)
 --- @return string ("" when nothing usable)
-function XrayCard.firstSentence(desc)
+function XrayCard.firstSentence(desc, whole)
     if type(desc) ~= "string" then return "" end
     local s = desc:match("^%s*(.-)%s*$") or ""
     if s == "" then return "" end
@@ -94,7 +96,8 @@ function XrayCard.firstSentence(desc)
     -- only), so "captain.\194\160He" never found its end and the whole
     -- description rendered (device 2026-09-07: some cards full, some cut)
     s = (s:gsub("\194\160", " "))
-    local cut = XrayCard.sentenceEnd(s)
+    local cut = XrayCard.sentenceEnd(s .. "\n") -- (the last one ends where the text does)
+    if whole and cut and cut <= whole then return s:sub(1, cut) end
     return capped(cut and s:sub(1, cut) or s, 220)
 end
 
@@ -107,6 +110,12 @@ local function itemText(item)
     return ""
 end
 XrayCard.itemText = itemText
+
+-- The card's one sentence of an entry. It is whole up to 400 bytes: the one
+-- that says who a main character is runs past the cap (B1188)
+local function whoSentence(item)
+    return XrayCard.firstSentence(itemText(item), 400)
+end
 
 -- A to Z as a to z and nothing else, whatever the system's locale makes of
 -- the other bytes
@@ -371,7 +380,7 @@ end
 --- or the whole entry when the card is set to it.
 local function bodyFor(hit, opts)
     if opts.card_length == "full" then return fullBody(hit) end
-    return XrayCard.firstSentence(itemText(hit.item))
+    return whoSentence(hit.item)
 end
 
 -- A role of up to this many bytes stands beside the category ("Protagonist",
@@ -538,7 +547,7 @@ local PART_LETTERS = 140
 -- line, or else the entry's first sentence
 local function partText(hit)
     local role = roleOf(hit)
-    local s = #role > ROLE_BESIDE and role or XrayCard.firstSentence(itemText(hit.item))
+    local s = #role > ROLE_BESIDE and role or whoSentence(hit.item)
     local cut = 0
     for _n = 1, PART_LETTERS do
         cut = select(2, s:find("^[^\128-\191][\128-\191]*", cut + 1)) or #s
@@ -614,7 +623,7 @@ local function cardContent(hit, opts, fit)
                 next_stage = hit.far and "entry" or "sentence" }
         end
         return { name = name, kind = kindLabel(hit), role = roleLine(hit, opts), line = aheadLine(hit), warn = true,
-            body = XrayCard.firstSentence(itemText(hit.item)), hint = _("Tap for the full entry") }
+            body = whoSentence(hit.item), hint = _("Tap for the full entry") }
     end
     -- An entry the reader has met; `line` = where it comes from
     local function known(line)

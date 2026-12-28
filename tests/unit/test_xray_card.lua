@@ -82,6 +82,24 @@ TestRunner:test("220-char cap on a boundary with ellipsis", function()
     assert(out:sub(-3) == "…", "ellipsis")
 end)
 
+TestRunner:test("the card's sentence is whole up to 400 bytes, a longer one is cut as a text without an end (B1188)", function()
+    local function sentence(bytes) return ("Osric " .. string.rep("rows and ", 60)):sub(1, bytes - 5) .. "ends." end
+    local function onCard(text)
+        return XrayCard._cardContent({ query = "Osric Dunmere", name = "Osric Dunmere", category_key = "characters",
+            item = { name = "Osric Dunmere", role = "Supporting", description = text } }).body
+    end
+    for _idx, bytes in ipairs({ 250, 400 }) do
+        TestRunner:eq(onCard(sentence(bytes) .. " He keeps a secret."), sentence(bytes), bytes .. " bytes, whole")
+        TestRunner:eq(onCard(sentence(bytes)), sentence(bytes), bytes .. " bytes, the text's only sentence")
+    end
+    for _idx, text in ipairs({ sentence(401) .. " He keeps a secret.", string.rep("word ", 60) .. "end" }) do
+        local cut = onCard(text)
+        assert(#cut <= 223 and cut:sub(-3) == "…", "cut (" .. #cut .. ")")
+    end
+    -- whoever asks for a first sentence elsewhere keeps the cap
+    assert(#fs(sentence(250)) <= 223, "the cap for the others")
+end)
+
 TestRunner:suite("firstSentence - boundaries that used to render the whole entry (2026-09-07)")
 TestRunner:test("non-breaking space after the period still ends the sentence", function()
     TestRunner:eq(fs("He is the captain.\194\160He betrays the crew later."), "He is the captain.",
