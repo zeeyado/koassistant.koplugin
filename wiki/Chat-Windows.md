@@ -136,7 +136,7 @@ The Reply box keeps what you type for as long as the chat window stays open. You
 
 The draft is cleared when you send the message or start a new chat. Closing the chat window drops it.
 
-**When a reply fails, or you cancel it,** what you typed is back in the Reply box, with what you attached: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or Text Search, a rate limit also offers to try again without them, for that reply only. A limit for one minute that is met in the middle of a text search is [waited for once](Reasoning-Web-Search-and-Text-Search#what-you-see-of-a-text-search) instead.
+**When a reply fails, or you cancel it,** what you typed is back in the Reply box, with what you attached: tap **Reply** to change it or send it again. The message that says why stays until you tap it, and a rate limit, an overloaded model or an account out of credits comes with **Try again**, which sends the same reply once more. If the reply used web search or Text Search, a rate limit also offers to try again without them, for that reply only. A limit for one minute that is met in the middle of a text search is [waited for](Reasoning-Web-Search-and-Text-Search#what-you-see-of-a-text-search) first, up to three times in one answer.
 
 ## Streaming
 

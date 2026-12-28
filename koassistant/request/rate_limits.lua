@@ -351,6 +351,21 @@ function RateLimits.hasPerMinuteSignature(err_text)
     return perMinutePos(err_text:lower()) ~= nil
 end
 
+--- Does the text name a day's allowance ("requests per day (RPD)", "tokens per day (TPD)",
+--- OpenRouter's "free-models-per-day")? Waiting a minute does not bring that one back, whatever
+--- wait is named with it (Google has named 53 seconds). The app's own tip speaks of "per minute
+--- as well as per day" under every refusal, so the words before it count.
+--- @param err_text string|nil
+--- @return boolean
+function RateLimits.namesDay(err_text)
+    if type(err_text) ~= "string" then return false end
+    local l = err_text:lower()
+    for _idx, words in ipairs({ "requests per day", "tokens per day", "-per-day" }) do
+        if l:find(words, 1, true) then return true end
+    end
+    return false
+end
+
 --- Read "<word> N" out of a text, tolerating the separators providers use
 --- ("Limit 8000", "limit: 12,000", "Requested ~12903"). The word must stand on
 --- its own, so "delimiter" is not a limit and "caused" is not a used count, and

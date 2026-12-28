@@ -1223,12 +1223,23 @@ local function modelKey(config)
         .. tostring(ModelConstraints.dispatchModel(config))
 end
 
--- Models that answered a message without the tools right after their provider had refused it with
--- them, for no reason it named (ModelConstraints.mayBeTheTools): when that was. For a while a
--- search nobody picked stays off there (defaultOn); one the reader picked is tried every time.
-local refused_with_tools = {}
-local REFUSED_SECONDS = 3600
+-- Models on which a search nobody picked stays off for a while (defaultOn), and why: "refused" =
+-- a message was answered without the tools right after the provider had refused it with them, for
+-- no reason it named (ModelConstraints.mayBeTheTools); "plan" = an answer that looked things up
+-- ended on the plan's limit. One the reader picked is tried every time.
+local kept_off = {}  -- { why, at }
+local KEPT_OFF_SECONDS = 3600
 BookToolRunner._now = os.time  -- (the clock, for tests)
+local function keepOff(config, why)
+    kept_off[modelKey(config)] = { why = why, at = BookToolRunner._now() }
+end
+
+-- Whether a refusal is the plan's limit for a minute or so. Not a day's: a minute later that one is
+-- no nearer its end, and a message with no search in it is refused as well.
+local function onPlanLimit(err)
+    return ModelConstraints.isRateLimitError(err) and not ModelConstraints.isBillingWall(err)
+        and not require("koassistant.request.rate_limits").namesDay(err)
+end
 
 -- No provider says in its documents that it takes no streamed request with tools, and
 -- servers that take none were reported: their error speaks of both.
@@ -1290,20 +1301,20 @@ end
 --- @return boolean on
 --- @return string|nil held  it ships as On and is off here for a reason of ours: "text" (the chat
 ---   has it all), "web" (in two steps for the web search alone), "model" (in two steps whatever
----   is on), "room" (the window) or "refused" (the provider lately refused a message for its
----   tools, as it seems)
+---   is on), "room" (the window), "refused" (the provider lately refused a message for its
+---   tools, as it seems) or "plan" (an answer that searched lately ended on the plan's limit)
 function BookToolRunner.defaultOn(config, ui, opts)
     config = config or {}
     local on, chosen = BookSettings.resolveBookTools(ui and ui.doc_settings, config.features)
     local held
     if on and not chosen then
-        local refused = refused_with_tools[modelKey(config)]
+        local off = kept_off[modelKey(config)]
         local own_server, room = ModelConstraints.ownServerRoom(config.provider or config.default_provider,
             ModelConstraints.dispatchModel(config), config.features)
         if holdsAllText(config, ui, opts) then
             held = "text"
-        elseif refused and BookToolRunner._now() - refused < REFUSED_SECONDS then
-            held = "refused"
+        elseif off and BookToolRunner._now() - off.at < KEPT_OFF_SECONDS then
+            held = off.why
         elseif own_server and (room or 0) < ModelConstraints.LOOKUP_ROOM then
             held = "room"
         elseif not BookToolRunner.oneConversation(config, opts) then
@@ -1365,7 +1376,8 @@ end
 ---   eligible, reason = sessionEligible's (a text on Ask is offered),
 ---   on = whether the message searches the text,
 ---   by_quick = Quick turned it off (QuickPreset.shown),
----   held = nil | "text" | "web" | "model" | "room" | "refused": off for a reason of ours (defaultOn),
+---   held = nil | "text" | "web" | "model" | "room" | "refused" | "plan": off for a reason of ours
+---     (defaultOn),
 ---   asks_first = the text is asked for before the message is sent (asksFirst) }
 function BookToolRunner.inNextMessage(to, ui, has)
     local QuickPreset = require("koassistant.request.quick_preset")
@@ -1427,6 +1439,8 @@ function BookToolRunner.heldNote(held)
         return _("Text is off here: your own server may give the model too small a context window for it (it needs 16K or more). A tap on Text turns it on anyway.")
     elseif held == "refused" then
         return _("Text is off for now: the provider refused a message that could search, and answered it without. A tap on Text turns it on anyway.")
+    elseif held == "plan" then
+        return _("Text is off for now: the last answer that searched took more than your plan allows. A tap on Text turns it on anyway.")
     end
     return nil
 end
@@ -1817,8 +1831,9 @@ local function runToolCalls(tools, calls, opts)
     next_call()
 end
 
--- The longest wait for a plan's limit in the middle of an answer (seconds)
+-- A plan's limit in the middle of an answer: the longest wait for it (seconds), and how many
 local PLAN_WAIT_SECONDS = 60
+local PLAN_WAITS = 3
 
 -- A request that searches the text, from its first message to the answer.
 -- params: { query_fn, messages, config, settings, plugin, ui, on_complete,
@@ -1934,6 +1949,14 @@ function BookToolRunner.run(params)
         completed = true
         closeStatus()
         if lookups.window then lookups.window.close() end
+        if not success and brought > 0 and onPlanLimit(err) then
+            keepOff(config, "plan")
+            -- (said where it changes what this chat's next message does)
+            if not task and features._tools_active == nil
+                    and select(2, BookToolRunner.defaultOn(config, params.ui)) == "plan" then
+                err = err .. "\n\n" .. _("This answer took more than your plan allows, so for the next hour this model answers without searching the text. A tap on Text turns the search on anyway.")
+            end
+        end
         if success and type(answer) == "string" then
             -- The lookups trace, the raw tool-result dump (may contain book-text snippets),
             -- and the token-usage footer are developer diagnostics for the experimental tools:
@@ -1993,20 +2016,21 @@ function BookToolRunner.run(params)
     end
 
     -- A plan's limit for a minute, met in the middle of an answer: what was looked up would be
-    -- lost, and the same question would meet it again. Waited for once, where the provider says
-    -- how long; then the same request goes out.
+    -- lost, and the same question would meet it again. Waited for where the provider says how
+    -- long, PLAN_WAITS times in an answer; then the same request goes out.
+    -- @param last function|nil  what goes out after the last of these waits in place of a round
+    --   that may look something up: one lookup more, and the limit would be met with no wait left
     -- @return boolean  whether it is waited for
-    local waited = false
-    local function waitForPlan(err, request)
-        if waited or brought == 0 or ModelConstraints.isBillingWall(err)
-                or not ModelConstraints.isRateLimitError(err) then
-            return false
-        end
+    local waits = 0
+    local function waitForPlan(err, request, last)
+        if waits >= PLAN_WAITS or brought == 0 or not onPlanLimit(err) then return false end
         local seconds = require("koassistant.request.rate_limits").retryAfter(err, provider,
             ModelConstraints.dispatchModel(config))
         if not seconds or seconds > PLAN_WAIT_SECONDS then return false end
-        waited = true
-        seconds = math.ceil(seconds) + 1
+        waits = waits + 1
+        if waits < PLAN_WAITS then last = nil end
+        -- (what goes out last is longer than what was refused, by the words that ask for the answer)
+        seconds = math.ceil(seconds) + (last and 3 or 1)
         local UIManager = require("ui/uimanager")
         local box
         if offer and offer:away() then
@@ -2030,7 +2054,8 @@ function BookToolRunner.run(params)
                 UIManager:close(box)
             end
             -- (a run woken from a sleep has asked again by itself)
-            if not completed and sent == at then send(request) end
+            if completed or sent ~= at then return end
+            if last then last() else send(request) end
         end)
         return true
     end
@@ -2068,7 +2093,7 @@ function BookToolRunner.run(params)
             answerWithout()
         else
             answerWithout(function()
-                refused_with_tools[modelKey(config)] = BookToolRunner._now()
+                keepOff(config, "refused")
                 tell(_("The search was refused, so this answer is without it."))
             end)
         end
@@ -2519,15 +2544,17 @@ function BookToolRunner.run(params)
     -- later one: an answer from as much of what was found as fits, the same request a little
     -- later, or, where the server may not have taken what a lookup leaves in it (a turn it
     -- wants in another shape), an answer from what was found by a request without any of that.
+    -- @param mode string  what the request was (buildToolConfig's)
     -- @return boolean  whether it goes on
-    local function goesOnAfter(request, err)
+    local function goesOnAfter(request, err, mode)
         if Constants.isUserCancel(err) then return false end
         if brought > 0 then
             if not whole_text and not fits(TOOLS_CHARS + found_chars) then
                 startGenerate()
                 return true
             end
-            if waitForPlan(err, request) then return true end
+            local last = mode == "tools" and function() return askFinal(finalInstructions()) end or nil
+            if waitForPlan(err, request, last) then return true end
             if not ModelConstraints.mayBeTheTools(err, provider, ModelConstraints.dispatchModel(config)) then
                 return false
             end
@@ -2568,7 +2595,7 @@ function BookToolRunner.run(params)
                 pending = nil
                 token_usage = mergeUsage(token_usage, usage)
                 if not success then
-                    if goesOnAfter(request, err) then return end
+                    if goesOnAfter(request, err, mode) then return end
                     return finish(false, nil, err, reasoning, web_search_used)
                 end
                 brought = brought + 1

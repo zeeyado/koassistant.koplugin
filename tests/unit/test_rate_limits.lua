@@ -388,6 +388,23 @@ TestRunner:test("hasPerMinuteSignature: the one definition of the three spelling
     TestRunner:assertTrue(not RL.hasPerMinuteSignature(nil) and not RL.hasPerMinuteSignature(""), "nil/empty")
 end)
 
+TestRunner:test("namesDay: a day's allowance, and never the app's own tip about minutes and days", function()
+    TestRunner:assertTrue(RL.namesDay(GROQ_TPD), "a day's tokens")
+    TestRunner:assertTrue(RL.namesDay("Rate limit reached for model `openai/gpt-oss-120b` on requests per day (RPD): Limit 100, "
+        .. "Used 100, Requested 1. Please try again in 53s."), "a day's requests")
+    TestRunner:assertTrue(RL.namesDay("Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day"),
+        "OpenRouter")
+    local ModelConstraints = require("koassistant.request.model_constraints")
+    TestRunner:assertTrue(RL.namesDay(ModelConstraints.formatQuotaDetails({ error = { details = { { violations = { {
+        quotaId = "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaValue = "20" } } } } } })), "Google, as the app words it")
+    for _idx, minute in ipairs({ GROQ_BURST, OPENAI_BURST, OPENAI_RPM, ANTHROPIC_ITPM, GEMINI_LINE, CEREBRAS, GROQ_USED0 }) do
+        TestRunner:assertTrue(not RL.namesDay(minute), minute)
+        local shown = ModelConstraints.decorateRequestError(minute, "groq", "a-model")
+        TestRunner:assertTrue(not RL.namesDay(shown), "as the app shows it: " .. shown)
+    end
+    TestRunner:assertTrue(not RL.namesDay(nil) and not RL.namesDay(""), "nil/empty")
+end)
+
 TestRunner:test("findMarker: a marker line starts a line; the same bytes mid-line are content", function()
     local M = RL.PROTOCOL_MARKER
     TestRunner:assertEqual(RL.findMarker(M .. "limit_tokens=8000\n"), 1, "at the very start")

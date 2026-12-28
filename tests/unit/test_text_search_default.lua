@@ -214,6 +214,7 @@ TestRunner:test("its long press says what holds it back, and a tap on Web what t
     TestRunner:assertTrue(BookToolRunner.heldNote("web"):find("because Web is on", 1, true) ~= nil)
     TestRunner:assertTrue(BookToolRunner.heldNote("model"):find("one more request", 1, true) ~= nil)
     TestRunner:assertTrue(BookToolRunner.heldNote("refused"):find("the provider refused", 1, true) ~= nil)
+    TestRunner:assertTrue(BookToolRunner.heldNote("plan"):find("more than your plan allows", 1, true) ~= nil)
     TestRunner:assertTrue(BookToolRunner.heldNote("room"):find("16K", 1, true) ~= nil)
     TestRunner:assertEqual(require("koassistant.request.model_constraints").LOOKUP_ROOM, 16 * 1024, "the number it names")
     TestRunner:assertEqual(BookToolRunner.heldNote(nil), nil)

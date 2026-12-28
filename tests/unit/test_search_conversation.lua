@@ -1076,7 +1076,19 @@ local RateLimits = require("koassistant.request.rate_limits")
 local LIMITED = { { '{"error":{"message":"Rate limit reached for model on tokens per min (TPM): Limit 8000, Used 6000, Requested 4000. Please try again in 14.2s."}}'
     .. '\r\nX-NON-200-STATUS:Error 429: Too Many Requests\n\n' } }
 
-TestRunner:test("its minute is used up in the middle of an answer: waited for once, and a tap stops", function()
+-- (a lookup as the two steps ask for it: whole)
+local TWO_STEPS = '{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function",'
+    .. '"function":{"name":"%s","arguments":"%s"}}]},"finish_reason":"tool_calls"}]}'
+-- (the box that says how long the answer waits: how many of them there were, and the seconds each named)
+local function planBoxes()
+    local seconds = {}
+    for _idx, w in ipairs(H.shown) do
+        if has(w.text, "Your plan's limit for one minute") then seconds[#seconds + 1] = w.text:match("goes on in (%d+) s") end
+    end
+    return #seconds, table.concat(seconds, " ")
+end
+
+TestRunner:test("its minute is used up in the middle of an answer: waited for, and a tap stops", function()
     local run = ask({ { { asks("letter") } }, LIMITED, { { words("Daisy.") .. ENDS } } })
     H.advance(5)
     TestRunner:assertEqual(run.answers, 0)
@@ -1097,23 +1109,218 @@ TestRunner:test("its minute is used up in the middle of an answer: waited for on
     TestRunner:assertEqual(run.answers, 1)
     TestRunner:assertEqual(run.err, "Request cancelled by user.")
     TestRunner:assertEqual(#wire, 2)
-
-    run = ask({ { { asks("letter") } }, LIMITED, LIMITED })
-    H.advance(60)
-    TestRunner:assertEqual(run.answers, 1)
-    TestRunner:assertEqual(run.ok, false)
-    TestRunner:assertTrue(has(run.err, "Rate limit reached"), "met again: told")
-    TestRunner:assertEqual(#wire, 3)
     RateLimits.forget("deepseek", "deepseek-flash")
 end)
 
-TestRunner:test("its minute is used up before anything came: told, as for any message", function()
-    local run = ask({ LIMITED })
+TestRunner:test("met again and again: waited for three times, and after the third the answer comes from what was found", function()
+    local run = ask({ { { asks("letter") } }, LIMITED, { { asks("Daisy") } }, LIMITED, { { asks("garden") } }, LIMITED,
+        { { words("Daisy.") .. ENDS } } })
+    H.advance(100)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(run.found.book_tools.lookups, 3)
+    TestRunner:assertEqual(#wire, 7)
+    TestRunner:assertEqual(select(2, planBoxes()), "16 16 18", "the last one longer: what goes out then has more words in it")
+    TestRunner:assertEqual(standing("message"), nil, "each is gone when its time is up")
+    for _idx, i in ipairs({ 2, 4 }) do
+        TestRunner:assertEqual(dump(wire[i + 1].body.messages), dump(wire[i].body.messages), "the same request again")
+    end
+    appendsTo(6, 7)
+    local last = wire[7].body.messages
+    TestRunner:assertEqual(#last, #wire[6].body.messages + 1)
+    TestRunner:assertTrue(has(last[#last].content, "Use what you have looked up to answer"), last[#last].content)
+    TestRunner:assertEqual(wire[7].body.tool_choice, "none", "one lookup more would meet the limit with no wait left")
+    RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+TestRunner:test("its lookups are used up before the third wait: the request that asks for the answer goes out again as it was", function()
+    local run = ask({ { { asks("letter") } }, LIMITED, LIMITED, { { asks("Daisy") } }, LIMITED, { { words("Daisy.") .. ENDS } } },
+        { features = { tool_lookup_effort = "quick" } })
+    H.advance(100)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 6)
+    TestRunner:assertEqual(wire[5].body.tool_choice, "none")
+    TestRunner:assertEqual(dump(wire[6].body.messages), dump(wire[5].body.messages), "told to answer once")
+    RateLimits.forget("deepseek", "deepseek-flash")
+end)
+
+TestRunner:test("still met after three waits: told, and a search nobody picked stays off on that model for an hour", function()
+    Constants.TEXT_SEARCH_DEFAULT = true
+    BookToolRunner._now = function() return clock end
+    local to = { model = "deepseek-v5-flash", as_shipped = true }
+    local run = ask({ { { asks("letter") } }, LIMITED, LIMITED, LIMITED, LIMITED }, to)
+    H.advance(100)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.ok, false)
+    TestRunner:assertEqual(#wire, 5)
+    TestRunner:assertEqual(planBoxes(), 3)
+    TestRunner:assertTrue(has(run.err, "Rate limit reached"), run.err)
+    TestRunner:assertTrue(has(run.err, "\n\nThis answer took more than your plan allows, so for the next hour this model answers without searching the text."), run.err)
+    local on, held = BookToolRunner.defaultOn(run.cfg, ui)
+    TestRunner:assertEqual(on, false)
+    TestRunner:assertEqual(held, "plan")
+    TestRunner:assertTrue(has(BookToolRunner.heldNote(held), "more than your plan allows"), "the button's long press says why")
+    TestRunner:assertTrue((BookToolRunner.sessionEligible(run.cfg, ui, { offer = true })), "a tap turns it on")
+    TestRunner:assertEqual((BookToolRunner.defaultOn({ provider = "deepseek", model = "deepseek-v5-pro", features = run.cfg.features }, ui)), true,
+        "another model of that provider has a plan's limit of its own")
+
+    -- The next message asks for no search, and a refusal of that one says nothing of it
+    run = ask({ { { words("Hello.") .. ENDS } } }, to)
+    H.advance(20)
+    TestRunner:assertEqual(run.answer, "Hello.")
+    TestRunner:assertEqual(#wire, 1)
+    TestRunner:assertEqual(wire[1].body.tools, nil)
+    run = ask({ LIMITED }, to)
+    H.advance(20)
+    TestRunner:assertTrue(has(run.err, "Rate limit reached") and not has(run.err, "This answer took more"), run.err)
+
+    -- Turned on by a tap in this chat it is tried, and its failure says nothing of an hour
+    run = ask({ { { asks("letter") } }, LIMITED, LIMITED, LIMITED, LIMITED }, { model = "deepseek-v5-flash", as_shipped = true,
+        features = { _tools_active = true } })
+    H.advance(100)
+    TestRunner:assertEqual(#wire, 5)
+    TestRunner:assertTrue(wire[1].body.tools ~= nil)
+    TestRunner:assertFalse(has(run.err, "for the next hour"), run.err)
+
+    clock = clock + 3601
+    run = ask({ { { words("Hello.") .. ENDS } } }, to)
+    H.advance(20)
+    TestRunner:assertTrue(wire[1].body.tools ~= nil, "an hour later it is tried again")
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+    RateLimits.forget("deepseek", "deepseek-v5-flash")
+end)
+
+TestRunner:test("a search the reader picked: told as it is, and the next message searches again", function()
+    for _i = 1, 2 do
+        local run = ask({ { { asks("letter") } }, LIMITED, LIMITED, LIMITED, LIMITED }, { model = "deepseek-v5-flash" })
+        H.advance(100)
+        TestRunner:assertEqual(#wire, 5)
+        TestRunner:assertTrue(wire[1].body.tools ~= nil)
+        TestRunner:assertTrue(has(run.err, "Rate limit reached") and not has(run.err, "for the next hour"), run.err)
+    end
+    RateLimits.forget("deepseek", "deepseek-v5-flash")
+end)
+
+TestRunner:test("an action that was to look things up: told as it is, and the hour is kept for the messages after it", function()
+    Constants.TEXT_SEARCH_DEFAULT = true
+    local run = ask({ { { asks("letter") } }, LIMITED, LIMITED, LIMITED, LIMITED },
+        { model = "deepseek-v5.2-flash", as_shipped = true, features = { _tool_task = { scope = "full" } } })
+    H.advance(100)
+    TestRunner:assertEqual(#wire, 5)
+    TestRunner:assertTrue(has(run.err, "Rate limit reached") and not has(run.err, "for the next hour"), run.err)
+    TestRunner:assertEqual(select(2, BookToolRunner.defaultOn(run.cfg, ui)), "plan")
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+    RateLimits.forget("deepseek", "deepseek-v5.2-flash")
+end)
+
+TestRunner:test("in two steps: the request for the answer waits as often", function()
+    -- (deepseek-pro is the server that took no streamed request with tools, above)
+    local run = ask({ { { TWO_STEPS:format("search_text", '{\\"queries\\":[\\"letter\\"]}') } }, { { TWO_STEPS:format("done", "{}") } },
+        LIMITED, LIMITED, LIMITED, { { words("Daisy.") .. ENDS } } }, { model = "deepseek-pro" })
+    H.advance(100)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 6)
+    TestRunner:assertEqual(planBoxes(), 3)
+    TestRunner:assertEqual(dump(wire[6].body.messages), dump(wire[3].body.messages), "the same request")
+    RateLimits.forget("deepseek", "deepseek-pro")
+end)
+
+TestRunner:test("a day's allowance used up in the middle: no wait brings it back, and it is not held against the search", function()
+    Constants.TEXT_SEARCH_DEFAULT = true
+    local run = ask({ { { asks("letter") } },
+        refused(429, "Rate limit reached for model on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 53s.") },
+        { model = "deepseek-v5-pro", as_shipped = true })
+    H.advance(100)
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(planBoxes(), 0)
+    TestRunner:assertTrue(has(run.err, "requests per day (RPD)") and not has(run.err, "for the next hour"), run.err)
+    TestRunner:assertEqual((BookToolRunner.defaultOn(run.cfg, ui)), true)
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+end)
+
+TestRunner:test("a longer wait than a minute is not waited for: told, and the search stays off for the hour", function()
+    Constants.TEXT_SEARCH_DEFAULT = true
+    local run = ask({ { { asks("letter") } }, refused(429, "Rate limit reached for model on tokens per min (TPM): Limit 8000, Used 7900. Please try again in 61s.") },
+        { model = "deepseek-v5.1-pro", as_shipped = true })
+    H.advance(100)
+    TestRunner:assertEqual(#wire, 2)
+    TestRunner:assertEqual(planBoxes(), 0)
+    TestRunner:assertTrue(has(run.err, "for the next hour"), run.err)
+    TestRunner:assertEqual(select(2, BookToolRunner.defaultOn(run.cfg, ui)), "plan")
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+end)
+
+TestRunner:test("in the background: waited for as often, with no window", function()
+    BackgroundTasks._reset()
+    local run = ask({ { { asks("letter"), after = 3 } }, LIMITED, LIMITED, LIMITED, { { words("Daisy.") .. ENDS } } },
+        { offer = true, model = "deepseek-v5.1-flash" })
+    H.advance(1)
+    H.press("background")
+    local windows = #H.shown
+    H.advance(100)
+    TestRunner:assertEqual(run.err, nil)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    TestRunner:assertEqual(#wire, 5)
+    TestRunner:assertEqual(#H.shown, windows, "nothing came on the screen")
+    RateLimits.forget("deepseek", "deepseek-v5.1-flash")
+end)
+
+TestRunner:test("asleep during the last wait: woken, the answer is asked for once", function()
+    BackgroundTasks._reset()
+    local run = ask({ { { asks("letter"), after = 3 } }, LIMITED, LIMITED, LIMITED, { { words("Daisy.") .. ENDS } } },
+        { offer = true, model = "deepseek-v5.1-flash" })
+    H.advance(1)
+    H.press("background")
+    H.advance(40)
+    TestRunner:assertEqual(#wire, 4, "the third wait is on")
+    BackgroundTasks.onSuspend()
+    H.advance(60)
+    TestRunner:assertEqual(#wire, 4, "nothing goes out while it sleeps")
+    BackgroundTasks.onNetworkConnected()
+    H.advance(20)
+    TestRunner:assertEqual(#wire, 5)
+    TestRunner:assertEqual(wire[5].body.tool_choice, "none")
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    BackgroundTasks._reset()
+    RateLimits.forget("deepseek", "deepseek-v5.1-flash")
+end)
+
+TestRunner:test("asleep during the wait of a request with no lookups in it: woken it goes out at once, and only once", function()
+    BackgroundTasks._reset()
+    -- (in two steps: deepseek-pro, as above)
+    local run = ask({ { { TWO_STEPS:format("search_text", '{\\"queries\\":[\\"letter\\"]}') } }, { { TWO_STEPS:format("done", "{}") } },
+        { { LIMITED[1][1], after = 3 } }, { { words("Daisy.") .. ENDS, after = 30 } } }, { offer = true, model = "deepseek-pro" })
+    H.advance(1)
+    H.press("background")
+    H.advance(4)
+    TestRunner:assertEqual(#wire, 3, "the wait is on")
+    BackgroundTasks.onSuspend()
+    BackgroundTasks.onNetworkConnected()
+    H.advance(10)
+    TestRunner:assertEqual(#wire, 4, "before the wait is over")
+    H.advance(60)
+    TestRunner:assertEqual(#wire, 4, "the time of the wait asks for nothing more")
+    TestRunner:assertEqual(run.answers, 1)
+    TestRunner:assertEqual(run.answer, "Daisy.")
+    BackgroundTasks._reset()
+    RateLimits.forget("deepseek", "deepseek-pro")
+end)
+
+TestRunner:test("its minute is used up before anything came: told, as for any message, and nothing is held against the search", function()
+    Constants.TEXT_SEARCH_DEFAULT = true
+    local run = ask({ LIMITED }, { model = "deepseek-v5.3-flash", as_shipped = true })
     H.advance(60)
     TestRunner:assertEqual(run.answers, 1)
-    TestRunner:assertTrue(has(run.err, "Rate limit reached"), run.err)
+    TestRunner:assertTrue(has(run.err, "Rate limit reached") and not has(run.err, "for the next hour"), run.err)
     TestRunner:assertEqual(#wire, 1)
-    RateLimits.forget("deepseek", "deepseek-flash")
+    TestRunner:assertEqual((BookToolRunner.defaultOn(run.cfg, ui)), true)
+    Constants.TEXT_SEARCH_DEFAULT = shipped
+    RateLimits.forget("deepseek", "deepseek-v5.3-flash")
+    BookToolRunner._now = os.time
 end)
 
 TestRunner:test("too large for it with the tools: answered without them", function()
