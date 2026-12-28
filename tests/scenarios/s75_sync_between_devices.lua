@@ -140,10 +140,12 @@ local function pickFolder(shots)
     if shots then S.shot("4_first_sync") end
     return text, question
 end
--- Whether a text stands in any file of the cloud folder
+-- Whether a text stands in any file of the cloud folder (KOReader writes a "/" inside JSON
+-- as "\/", and that once more inside a file)
+local function plain(text) return (text:gsub("\\+/", "/")) end
 local function inCloud(text)
     for _idx, name in ipairs(C.names()) do
-        if C.read(name):find(text, 1, true) then return name end
+        if plain(C.read(name)):find(text, 1, true) then return name end
     end
 end
 local function has(list, word) return (" " .. list .. " "):find(" " .. word .. " ", 1, true) ~= nil end
@@ -156,6 +158,8 @@ local steps = {}
 
 -- Device A has everything so far; the folder is picked, the first sync
 function steps.A1()
+    -- (a volume that was read here and deleted: the later ones still name it)
+    assert(os.remove(S.BOOKS .. "/Mock Series/Mock Series 1 - The Lantern.epub"))
     S.open(FERRY)
     chat("a1", "Who keeps the lamp?", "The ferryman's sister.", "About the lamp")
     chat("a2", "What is the ferry called?", "It has no name.", "The ferry's name")
@@ -192,6 +196,7 @@ function steps.A1()
         "the folder holds the books' files and a list of the books")
     S.check(not inCloud(S.RUN) and not inCloud("a-key-of-this-device") and not inCloud("not-a-password"),
         "no path of this device, no API key and no password is in it")
+    S.check(inCloud("/koassistant.book/gone-") ~= nil, "the deleted volume is named by a code, as the others are")
     local device = assert(io.open(S.HOME .. "/settings/koassistant_sync.lua")):read("*a")
     S.check(not device:find("not-a-password", 1, true), "nor is the password in our own file here")
     local again = syncNow()
@@ -240,7 +245,7 @@ function steps.B1()
     local foreign = 0
     for _idx, file in ipairs({ ActionCache.getPath(S.ui.document.file), ActionCache.getXrayLadderPath(S.ui.document.file),
             ActionCache.getUserAliasesPath(S.ui.document.file) }) do
-        if assert(io.open(file)):read("*a"):find(S.RUN:gsub("/B$", "") .. "/Books", 1, true) then foreign = foreign + 1 end
+        if plain(assert(io.open(file)):read("*a")):find(S.RUN:gsub("/B$", "") .. "/Books", 1, true) then foreign = foreign + 1 end
     end
     S.check(foreign == 0, "no path of the other device came along")
     local text = ActionCache.getXrayCache(S.ui.document.file).result

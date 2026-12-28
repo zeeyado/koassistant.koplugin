@@ -233,6 +233,29 @@ TestRunner:test("two books trading places in one batch: each link moves once, by
     TestRunner:assertEqual(entry.merged_from[2].file, V3, "ledger: Vol 2")
 end)
 
+TestRunner:test("a quote or a backslash in a file's name: the link follows to it and away from it, the JSON stays whole", function()
+    local PLAIN, LAST = TMP .. "/names/Best.epub", TMP .. "/names/Best of.epub"
+    local ODD = TMP .. '/names/The "Best" \\ of.epub'
+    local JSON_ONLY, LEDGER_ONLY = TMP .. "/Json only.epub", TMP .. "/Ledger only.epub"
+    groups = { { books = { JSON_ONLY, LEDGER_ONLY, PLAIN, ODD, LAST } } }
+    for _idx, slash in ipairs({ "/", "\\/" }) do
+        local function naming(path)
+            return '{"__dormant":[{"name":"\\"Ann\\"\\/","file": "'
+                .. path:gsub('["\\]', "\\%0"):gsub("/", slash) .. '"}],"characters":[]}'
+        end
+        assert(ActionCache.set(JSON_ONLY, "xray", naming(PLAIN), 0.5, { timestamp = 801 }))
+        assert(ActionCache.set(LEDGER_ONLY, "xray", "{}", 0.5, { timestamp = 802, merged_from = { { title = "Best", file = PLAIN } } }))
+        for _jdx, move in ipairs({ { PLAIN, ODD }, { ODD, LAST } }) do
+            XrayMerge.noteMoved(move[1], move[2])
+            XrayMerge._sweepMoves(true)
+            local result = ActionCache.get(JSON_ONLY, "xray").result
+            TestRunner:assertEqual(result, naming(move[2]))
+            TestRunner:assertEqual(json.decode(result).__dormant[1].file, move[2])
+            TestRunner:assertEqual(ActionCache.get(LEDGER_ONLY, "xray").merged_from[1].file, move[2])
+        end
+    end
+end)
+
 print("\n  [a folder moved or renamed (B507)]")
 TestRunner:test("every book inside follows: links from outside, siblings' links, pins; a folder named alike stays", function()
     local OLD_DIR, NEW_DIR = TMP .. "/fold/Saga", TMP .. "/fold/Saga (complete)"

@@ -4071,38 +4071,48 @@ end
 -- device's paths are not this: they need an identity that does not depend on
 -- the folder (docs/cross_device_plan.md section 2).
 
--- A path-shaped quoted string: an opening quote, then "/" (or "\/", as
--- KOReader's JSON encoder writes it), up to the closing quote (book paths
--- hold no quote: FAT forbids it). Found by pattern, so a sweep costs the
--- same for one move or a hundred, and each occurrence is replaced once, by
--- its own move, whatever order the moves came in
-local QUOTED_PATH = '"(\\?/[^"]*)"'
-
--- The quoted replacement for a quoted path that names a moved book, written
--- the way the old one was (JSON-escaped or plain); nil for any other string
-local function movedQuote(inner, moves)
-    if inner:sub(1, 2) == "\\/" then
-        local new = moves[(inner:gsub("\\/", "/"))]
-        return new and ('"' .. (new:gsub("/", "\\/")) .. '"') or nil
+-- Every quoted string that begins as a path does, with "/" (or "\/", as
+-- KOReader's JSON encoder writes it): where its text begins and ends, and the
+-- path it names. A file's name can have a quote in it, which stands escaped in
+-- JSON as in a store's own Lua. Found by pattern, so a sweep costs the same for
+-- one move or a hundred
+local function quotedPaths(text)
+    local from = 1
+    return function()
+        local open = text:find('"\\?/', from)
+        local close = open and text:find('["\\]', open + 1)
+        while close and text:byte(close) == 92 do close = text:find('["\\]', close + 2) end
+        if not close then return nil end
+        from = close + 1
+        return open + 1, close - 1, (text:sub(open + 1, close - 1):gsub("\\(.)", "%1"))
     end
-    local new = moves[inner]
-    return new and ('"' .. new .. '"') or nil
 end
 
-local function replacePaths(s, moves)
-    local changed = false
-    local out = s:gsub(QUOTED_PATH, function(inner)
-        local repl = movedQuote(inner, moves)
-        if repl then changed = true end
-        return repl
-    end)
-    return out, changed
+--- The books named in a saved X-Ray's JSON, each path by another one: a moved
+--- book's, or what stands for it between devices (storage/book_sync.lua). Each
+--- is replaced once, by its own, written the way the old one was; nothing else
+--- of the text changes.
+--- @param find function(path, key) -> the new path, or nil: it stays. key = the
+---   name it stands under in the JSON
+--- @return string, boolean whether it changed
+function XrayMerge.replacePaths(text, find)
+    local out, from = {}, 1
+    for first, last, path in quotedPaths(text) do
+        local new = find(path, text:sub(math.max(1, first - 40), first - 2):match('"([%w_]+)"%s*:%s*$'))
+        if new then
+            local slash = text:sub(first, first) == "\\" and "\\/" or "/"
+            out[#out + 1] = text:sub(from, first - 1)
+            out[#out + 1] = new:gsub('[%c"\\/]', function(c)
+                if c == "/" then return slash end
+                return c:find("%c") and string.format("\\u%04x", c:byte()) or "\\" .. c
+            end)
+            from = last + 1
+        end
+    end
+    if from == 1 then return text, false end
+    out[#out + 1] = text:sub(from)
+    return table.concat(out), true
 end
-
---- The books named in a saved X-Ray's text, each path by its own name in
---- `moves` ({ [old path] = new path }, or a table that looks it up): a moved
---- book, and the sync between devices, where a book has another path on each.
-XrayMerge.replacePaths = replacePaths
 
 -- A record's own path (merged_from rows): exact equality
 local function rekeyRecords(list, moves)
@@ -4122,7 +4132,7 @@ end
 local function rekeyEntry(entry, moves)
     local changed = false
     if type(entry.result) == "string" then
-        local out, ch = replacePaths(entry.result, moves)
+        local out, ch = XrayMerge.replacePaths(entry.result, function(path) return moves[path] end)
         if ch then entry.result = out; changed = true end
     end
     if rekeyRecords(entry.merged_from, moves) then changed = true end
@@ -4141,8 +4151,8 @@ local function storeNames(path, moves, load)
     if not f then return false end
     local text = f:read("*a") or ""
     f:close()
-    for inner in text:gmatch(QUOTED_PATH) do
-        if movedQuote(inner, moves) then return true end
+    for _first, _last, named in quotedPaths(text) do
+        if moves[named] then return true end
     end
     return false
 end

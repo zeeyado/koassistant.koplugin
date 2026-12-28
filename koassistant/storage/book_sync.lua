@@ -19,9 +19,9 @@ went on in two places becomes two chats, a result that was made twice is kept
 twice, a replaced X-Ray goes among its earlier versions.
 
 What stays on its device: settings (a book's own too), groups, notebooks,
-pictures, the X-Ray's earlier versions, the name index, API keys. An imported
-story guide is made anew from its file on each device. And what the reader does not
-sync: a kind of data, a book (sync_choice.lua).
+pictures, the X-Ray's earlier versions, the name index, API keys, where a book lies
+(to_cloud). An imported story guide is made anew from its file on each device. And
+what the reader does not sync: a kind of data, a book (sync_choice.lua).
 
 A backup holds the same parts as the same records, with the X-Ray's earlier
 versions as one more, and brings them back through the same writers ("In a
@@ -88,6 +88,7 @@ end
 -- { id = this device's (thisDevice),
 --   folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
 --   codes = { [path] = { code, size, time } }, places = { [store] = memory },
+--   gone = { [path] = what stands for a book that is not here any more (to_cloud) },
 --   choice, choice_changed = what is synced (sync_choice.lua), and that it was changed
 --   since the last sync,
 --   left_out, by_hand = what cloud_backup.lua remembers in whatever folder }
@@ -99,7 +100,7 @@ end
 function BookSync.device()
     if not device then
         device = readTable(deviceFile()) or {}
-        device.codes, device.places = device.codes or {}, device.places or {}
+        device.codes, device.places, device.gone = device.codes or {}, device.places or {}, device.gone or {}
     end
     return device
 end
@@ -110,11 +111,15 @@ local learned
 
 --- Write what was learned of this device's books and of the two stores.
 --- @param only table|nil { [path] = true }: the codes worth keeping (after a look
----   at every book; a book that is gone leaves the file)
+---   at every book). Of a book that is gone its code alone stays: what names the
+---   book here still means that one
 function BookSync.saveDevice(only)
     if not device or learned then return end
-    for path in pairs(device.codes) do
-        if only and not only[path] then device.codes[path] = nil end
+    for path, known in pairs(device.codes) do
+        if only and not only[path] then
+            if not exists(path) then device.gone[path] = known[1] end
+            device.codes[path] = nil
+        end
     end
     writeTable(deviceFile(), device)
 end
@@ -137,9 +142,15 @@ function BookSync.learned()
     return codes
 end
 
+-- What a file is called that is there (again)
+local function noteCode(path, known)
+    local state = deviceState()
+    state.codes[path], state.gone[path] = known, nil
+end
+
 function BookSync.learn(codes)
     if next(codes) == nil then return end
-    for path, code in pairs(codes) do deviceState().codes[path] = code end
+    for path, known in pairs(codes) do noteCode(path, known) end
     BookSync.saveDevice()
 end
 
@@ -199,16 +210,16 @@ function BookSync.codeOf(path, ui)
     if STORE_CODES[path] then return STORE_CODES[path] end
     local attr = lfs.attributes(path)
     if not attr or attr.mode ~= "file" then return nil end
-    local codes = deviceState().codes
-    local known = codes[path]
+    local known = deviceState().codes[path]
     if known and known[2] == attr.size and known[3] == attr.modification then return known[1] end
     local ok, code = pcall(function()
         return require("koassistant.storage.doc_settings").resolve(path, ui):readSetting("partial_md5_checksum")
     end)
     if not ok or type(code) ~= "string" or code == "" then code = require("util").partialMD5(path) end
     if code then
-        codes[path] = { code, attr.size, attr.modification }
-        if learned then learned[path] = codes[path] end
+        known = { code, attr.size, attr.modification }
+        noteCode(path, known)
+        if learned then learned[path] = known end
     end
     return code
 end
@@ -247,31 +258,80 @@ local to_tokens = setmetatable({}, { __index = function(_t, path)
     return code and TOKEN .. code or nil
 end })
 
--- (by the codes this device has looked up. A book it does not have, or has not
--- seen yet, keeps its token: it reads as a book that is not there, and stands so
--- until that record is written anew)
+-- The same for the cloud folder, where no path of this device's ever goes (it says what the
+-- reader's folders are called): a book that is not here any more goes by the code it had,
+-- one this device never saw by a code made of its path
+local to_cloud = setmetatable({}, { __index = function(_t, path)
+    local token, gone = to_tokens[path], deviceState().gone
+    if token or path:sub(1, #TOKEN) == TOKEN then return token end
+    if not gone[path] then
+        local known = deviceState().codes[path]
+        gone[path] = known and known[1] or "gone-" .. fingerprint(path)
+    end
+    return TOKEN .. gone[path]
+end })
+
+-- (by the codes this device has looked up; a book that is gone from here gets the path it
+-- had. One this device does not have, or has not seen yet, keeps its token: it reads as a
+-- book that is not there, and stands so until that record is written anew)
 local to_paths = setmetatable({}, { __index = function(_t, token)
     local code = type(token) == "string" and token:sub(1, #TOKEN) == TOKEN and token:sub(#TOKEN + 1)
     if not code then return nil end
     for path, known in pairs(deviceState().codes) do
         if known[1] == code and exists(path) then return path end
     end
+    for path, known in pairs(deviceState().gone) do
+        if known == code then return path end
+    end
     return nil
 end })
 
--- A copy of a record with every book's path in the other form. A saved result's
--- text is JSON for an X-Ray: the paths in it stand in quotes
+-- For a fingerprint: by which code a record names a book is no news. It changes by itself (a
+-- deleted book is back, or was converted anew), and as a change it would bring back a chat
+-- that was deleted on another device
+local nameless = setmetatable({}, { __index = function(_t, token)
+    return token:sub(1, #TOKEN) == TOKEN and "" or nil
+end })
+
+-- A book's path stands under one of these names, in a record as in an X-Ray's JSON. Much
+-- else begins with "/" too: a place in an EPUB, how a word is said, a file a book is about
+local PATH_KEYS = { file = true, document_path = true }
+
+-- What stands for a book's path in the other form; nil = this is none
+local function otherForm(text, moves, key)
+    if text:sub(1, 1) ~= "/" then return nil end
+    if PATH_KEYS[key] or text:sub(1, #TOKEN) == TOKEN or deviceState().codes[text] then return moves[text] end
+    return nil
+end
+
+-- The same in a text with the JSON of an X-Ray that names other books, in its carried list or in
+-- their lines on its entries. That is a saved X-Ray, or a chat about one: up to v0.26 the first
+-- message of such a chat had these paths in it. They are of no use there, so the cloud folder
+-- gets none, and two devices still read the same words
+local function rewriteText(text, moves, key)
+    if not text:find('"__dormant"', 1, true)
+            and not (text:find('"background"', 1, true) and text:find('"background"%s*:%s*%[')) then
+        return text
+    end
+    return (require("koassistant.xray.xray_merge").replacePaths(text, function(path, name)
+        if key == "result" then return otherForm(path, moves, name) end
+        return moves == to_cloud and PATH_KEYS[name] and "" or nil
+    end))
+end
+
+-- A copy of a record with every book's path in the other form
 local function rewrite(value, moves, key)
     if type(value) == "table" then
         local out = {}
         for k, v in pairs(value) do out[k] = rewrite(v, moves, k) end
         return out
     elseif type(value) == "string" then
-        if key == "result" then return (require("koassistant.xray.xray_merge").replacePaths(value, moves)) end
-        if value:sub(1, 1) == "/" and #value < 1024 then return moves[value] or value end
+        return otherForm(value, moves, key) or rewriteText(value, moves, key)
     end
     return value
 end
+
+local function printOf(record) return fingerprint(rewrite(record, nameless)) end
 
 --- A book's title and author, for the list in the cloud folder.
 function BookSync.nameOf(path, ui)
@@ -327,7 +387,7 @@ function Parts.chats.read(ctx)
         chats = require("koassistant.chat.chat_history_manager"):new():readStore(ctx.path)
     end
     for id, chat in pairs(chats) do
-        records[id] = rewrite(chat, to_tokens)
+        records[id] = rewrite(chat, ctx.names)
         records[id].document_path = nil
     end
     return records
@@ -362,7 +422,7 @@ function Parts.chats.inUse()
 end
 
 function Parts.chats.print(_id, chat)
-    return fingerprint(chat)
+    return printOf(chat)
 end
 
 -- What a chat is called: its title, its tags, its star
@@ -381,8 +441,9 @@ local function goesOnFrom(chat, start)
     if #chat.messages < #start.messages then return false end
     for i, message in ipairs(start.messages) do
         local other = chat.messages[i]
-        if message.role ~= other.role
-                or (message.content ~= other.content and fingerprint(message.content) ~= fingerprint(other.content)) then
+        if message.role ~= other.role or (message.content ~= other.content
+                -- (as the cloud folder has them: what came back from there has no path in it)
+                and fingerprint(rewrite(message.content, to_cloud)) ~= fingerprint(rewrite(other.content, to_cloud))) then
             return false
         end
     end
@@ -451,7 +512,7 @@ function Parts.results.read(ctx)
     local pins = copy and (PinnedManager.readFile(copy) or {})
         or looks and PinnedManager.getPinnedForDocument(ctx.path) or {}
     for _idx, pin in ipairs(pins) do
-        local record = rewrite(pin, to_tokens)
+        local record = rewrite(pin, ctx.names)
         record.document_path = nil
         if type(pin.id) == "string" and pin.id ~= "" then records["p:" .. pin.id] = record end
     end
@@ -465,10 +526,10 @@ function Parts.results.read(ctx)
         -- written over, nor taken for a deleted X-Ray)
         ctx.left[XRAY] = true
     elseif type(live) == "table" and live.result then
-        records[XRAY] = rewrite(live, to_tokens)
+        records[XRAY] = rewrite(live, ctx.names)
     end
     for key, entry in pairs(entries) do
-        if type(entry) == "table" and entry.result then records["r:" .. key] = rewrite(entry, to_tokens) end
+        if type(entry) == "table" and entry.result then records["r:" .. key] = rewrite(entry, ctx.names) end
     end
     local lists = nameLists()
     copy, looks = sourceOf(ctx, files[3])
@@ -573,7 +634,7 @@ end
 
 function Parts.results.print(id, record)
     if id == XRAY or id:sub(1, 16) == "r:_xray_section:" then return xrayPrint(record) end
-    return fingerprint(record)
+    return printOf(record)
 end
 
 function Parts.results.knows(id)
@@ -677,7 +738,7 @@ local function listPart(id, ways)
             if require("koassistant.artifacts.action_cache").isStoryGuide(rung) then ctx.left[id] = true end
         end
         if #rungs == 0 or ctx.left[id] then return {} end
-        return { [id] = { rungs = rewrite(rungs, to_tokens) } }
+        return { [id] = { rungs = rewrite(rungs, ctx.names) } }
     end
     function kind.apply(ctx, changes)
         local record = changes[id]
@@ -893,7 +954,7 @@ function BookSync.store(path, part, memory, opts)
     local kind = Parts[part]
     local left, again = {}, false
     if kind.inUse then left, again = kind.inUse(path) end
-    local ctx = { path = path, ui = opts.ui, features = opts.features, left = left }
+    local ctx = { path = path, ui = opts.ui, features = opts.features, left = left, names = to_cloud }
     local known, stamp = memory.parts[part], nil
     return {
         memory = known and known.mark and known or nil,
@@ -941,7 +1002,7 @@ end
 --- @return table|nil { [id] = record }; nil = one of its files cannot be read
 function BookSync.records(path, part, ui)
     if not BookSync.readable(path, part) then return nil end
-    return Parts[part].read({ path = path, ui = ui, left = {} })
+    return Parts[part].read({ path = path, ui = ui, left = {}, names = to_tokens })
 end
 
 -- As long as the files under the home folder are looked through, at the most: seconds
@@ -1044,7 +1105,7 @@ end
 --- @return boolean whether it was saved, table { [id] = record, or false: taken out } what was new
 function BookSync.restore(path, part, records, opts)
     local kind = Parts[part]
-    local ctx = { path = path, ui = opts.ui, features = opts.features, from_backup = true,
+    local ctx = { path = path, ui = opts.ui, features = opts.features, from_backup = true, names = to_tokens,
         left = kind.inUse and kind.inUse(path) or {} }
     local mine, how, changes = kind.read(ctx), waysOf(kind, ctx), {}
     if opts.merge then
@@ -1097,7 +1158,8 @@ local function takeCopy(path, part, file, copy, opts, came)
     local kind = Parts[part]
     if broken(copy) or broken(file) then return false end
     if kind.inUse and select(2, kind.inUse(path)) then return false end
-    local theirs = kind.read({ path = path, ui = opts.ui, left = {}, copy = { of = file, file = copy } })
+    local theirs = kind.read({ path = path, ui = opts.ui, left = {}, names = to_tokens,
+        copy = { of = file, file = copy } })
     local how = { merge = true, ui = opts.ui, features = opts.features }
     if theirs[XRAY] then
         -- (a story guide lets no other X-Ray in: the copy waits until it is gone)

@@ -162,6 +162,261 @@ TestRunner:test("a kind of record this version does not know is left alone", fun
     TestRunner:assertEqual(BookSync.thing("results", "n:Ada"), nil, "and what goes along unnamed is not counted")
 end)
 
+-- ── How a record names a book ───────────────────────────────────────────────
+
+local HOME = os.tmpname()
+os.remove(HOME)
+HOME = HOME .. "_names"
+os.execute("mkdir -p '" .. HOME .. "'")
+local function put(name, text)
+    local f = assert(io.open(HOME .. "/" .. name, "w"))
+    f:write(text)
+    f:close()
+    return HOME .. "/" .. name
+end
+local json = require("json")
+local PinnedManager = require("koassistant.artifacts.pinned_manager")
+local NONE = HOME .. "/no such file"
+local held = { chats = {}, entries = {}, rungs = {}, pins = {} }  -- what the book has on this device
+local stood = {}
+local function stand(t, name, value) stood[#stood + 1] = { t, name, t[name] }; t[name] = value end
+for _idx, name in ipairs({ "getPath", "getUserAliasesPath", "getXrayLadderPath" }) do
+    stand(ActionCache, name, function() return NONE end)
+end
+stand(ActionCache, "allEntries", function()
+    local out = {}
+    for key, entry in pairs(held.entries) do out[key] = entry end
+    return out
+end)
+stand(ActionCache, "getUserAliases", function() return {} end)
+stand(ActionCache, "getXrayLadder", function() return held.rungs end)
+stand(ActionCache, "saveXrayLadder", function(_path, rungs) held.rungs = rungs; return true end)
+stand(ActionCache, "putEntries", function(_path, entries)
+    for key, entry in pairs(entries) do held.entries[key] = entry end
+    return true
+end)
+stand(PinnedManager, "getPath", function() return NONE end)
+stand(PinnedManager, "getPinnedForDocument", function() return held.pins end)
+stand(package.loaded, "koassistant.chat.chat_history_manager", {
+    new = function(self) return self end,
+    storeFile = function() return NONE end,
+    readStore = function() return held.chats end,
+    writeStore = function(_self, _path, chats_now) held.chats = chats_now; return true end,
+})
+stand(package.loaded, "datastorage", { getSettingsDir = function() return HOME end })
+local written
+stand(package.loaded, "dump", function(t) written = t; return "{}" end)
+stand(package.loaded["util"], "makePath", function() end)
+stand(package.loaded["util"], "partialMD5", function(path)
+    local f = assert(io.open(path))
+    local text = f:read("*a")
+    f:close()
+    return "md5" .. text
+end)
+BookSync.forgetDevice()
+
+local TOKEN = "/koassistant.book/"
+local VOL2 = put("Vol 2.epub", "two")
+local GONE = HOME .. "/Shelf/Vol 1.epub"  -- deleted before this device ever looked at it
+
+-- As KOReader's encoder writes it, "/" as "\/"
+-- @param lines_only boolean|nil without the carried list, as an older version sent it in a chat
+local function xrayJSON(file, lines_only)
+    file = file:gsub('["\\]', "\\%0"):gsub("/", "\\/")
+    return '{"type":"fiction","characters":[{"name":"Ada","aliases":["\\/\\u02c8e\\u026ad\\u0259\\/"],"description":"See \\"\\/etc\\/hosts\\".",'
+        .. '"background": [{"source":"Vol 1","text":"She rowed.","file": "' .. file .. '"}]}]' .. (lines_only and "}"
+        or ',"__dormant":[{"name":"\\/etc\\/hosts","category":"characters","source":"Vol 1","file":"' .. file .. '"}]}')
+end
+-- All it says, as text
+local function words(value)
+    if type(value) ~= "table" then return (tostring(value):gsub("\\/", "/")) end
+    local out = {}
+    for key, v in pairs(value) do out[#out + 1] = words(key) .. "=" .. words(v) end
+    table.sort(out)
+    return table.concat(out, "\n")
+end
+local function sent(part) return BookSync.store(VOL2, part, { parts = {} }, {}).read() end
+local function received(part, records) return BookSync.store(VOL2, part, { parts = {} }, {}).apply(records) end
+local function deleted(name, text)
+    local path = put(name, text)
+    BookSync.codeOf(path)
+    os.remove(path)
+    return path
+end
+local function chatFrom(file)
+    return { title = "Ada", timestamp = 1, messages = { { role = "user", content = "Who is she?" } },
+        launch_context = { title = "Vol 1", file = file } }
+end
+
+TestRunner:test("nothing that goes to the cloud folder has a path in it, whether the books are there or not", function()
+    for _idx, file in ipairs({ GONE, VOL2, deleted("Vol 3.epub", "three") }) do
+        local chat = chatFrom(file)
+        chat.metadata = { launch_context = { file = file }, books_info = { { title = "Vol 2", file = VOL2 }, { title = "Vol 1", file = file } } }
+        held = { chats = { c = chat }, pins = { { id = "p", result = xrayJSON(file), document_path = file } },
+            entries = { [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(file), merged_from = { { title = "Vol 1", file = file } } },
+                [ActionCache.SECTION_PREFIXES.xray .. "One"] = { result = xrayJSON(file, true) } },
+            rungs = { { result = xrayJSON(file), progress_decimal = 0.2, merged_from = { { file = file } } } } }
+        for _jdx, part in ipairs(BookSync.PARTS) do
+            local records = sent(part)
+            TestRunner:assertTrue(next(records) ~= nil, part .. ": something goes")
+            TestRunner:assertEqual(words(records):find(HOME, 1, true), nil, part .. ": no path of this device's")
+        end
+        -- one book has one name everywhere, and an X-Ray's JSON is whole
+        local token = sent("chats").c.launch_context.file
+        TestRunner:assertEqual(token:sub(1, #TOKEN), TOKEN)
+        local xray = sent("results")["x:xray"]
+        TestRunner:assertEqual(xray.merged_from[1].file, token)
+        local data = json.decode(xray.result)
+        TestRunner:assertEqual(data.__dormant[1].file, token)
+        TestRunner:assertEqual(data.characters[1].background[1].file, token)
+        TestRunner:assertEqual(json.decode(sent("ahead").ladder.rungs[1].result).__dormant[1].file, token)
+        TestRunner:assertEqual(xray.result, xrayJSON(token), "nothing else of the text changed")
+        TestRunner:assertEqual(sent("results")["r:" .. ActionCache.SECTION_PREFIXES.xray .. "One"].result, xrayJSON(token, true))
+    end
+end)
+
+TestRunner:test("a deleted book keeps the name it had: another device with that book finds its own copy", function()
+    local file = put("Vol 4.epub", "four")
+    held = { chats = { c = chatFrom(file) } }
+    local before = sent("chats").c
+    TestRunner:assertEqual(before.launch_context.file, TOKEN .. "md5four")
+    os.remove(file)
+    TestRunner:assertEqual(sent("chats").c.launch_context.file, TOKEN .. "md5four", "gone since the last look")
+    BookSync.saveDevice({ [VOL2] = true })
+    TestRunner:assertEqual(written.codes[file], nil, "a look at every book lets go of it")
+    TestRunner:assertEqual(written.gone[file], "md5four")
+    TestRunner:assertEqual(BookSync._parts.chats.print("c", sent("chats").c), BookSync._parts.chats.print("c", before),
+        "so an unchanged chat stays an unchanged chat")
+    -- what comes back names it by the path it had here
+    held.chats = {}
+    TestRunner:assertTrue(received("chats", { c = before }))
+    TestRunner:assertEqual(held.chats.c.launch_context.file, file)
+    -- the book again, under another name: that is the one
+    local copy = put("Vol 4 (copy).epub", "four")
+    BookSync.codeOf(copy)
+    received("chats", { c = before })
+    TestRunner:assertEqual(held.chats.c.launch_context.file, copy)
+    -- another book under the old name: what names that place means this one now
+    put("Vol 4.epub", "another")
+    TestRunner:assertEqual(BookSync.codeOf(file), "md5another")
+    TestRunner:assertEqual(BookSync.device().gone[file], nil)
+    -- a look in a child process says so too
+    os.remove(file)
+    BookSync.saveDevice({ [VOL2] = true })
+    TestRunner:assertEqual(BookSync.device().gone[file], "md5another")
+    BookSync.learn({ [file] = { "md5five", 1, 1 } })
+    TestRunner:assertEqual(BookSync.device().gone[file], nil)
+end)
+
+TestRunner:test("a book that comes back under its real code changes no chat and no pin: one deleted elsewhere stays deleted", function()
+    local file = HOME .. "/Vol 5.epub"
+    local function records()
+        held = { entries = {}, chats = { c = chatFrom(file) }, pins = { { id = "p", result = xrayJSON(file), document_path = VOL2 } } }
+        held.chats.c.metadata = { books_info = { { title = "Vol 5", file = file } } }
+        return { chats = sent("chats"), results = sent("results") }
+    end
+    local before = records()
+    TestRunner:assertEqual(before.chats.c.launch_context.file:sub(1, #TOKEN + 5), TOKEN .. "gone-", "never seen here")
+    put("Vol 5.epub", "five")
+    local after = records()
+    TestRunner:assertEqual(after.chats.c.launch_context.file, TOKEN .. "md5five")
+    for part, id in pairs({ chats = "c", results = "p:p" }) do
+        local kind = BookSync._parts[part]
+        local old, new = kind.print(id, before[part][id]), kind.print(id, after[part][id])
+        TestRunner:assertEqual(old, new, part)
+        local how = { print = kind.print, settle = function() error("nothing to settle") end }
+        local r = require("koassistant.storage.sync_join").join({ [id] = after[part][id] }, {}, { [id] = { old, old } }, how)
+        TestRunner:assertEqual(r.apply[id], false, part .. ": deleted there, so it goes here")
+    end
+    -- what an earlier version sent with a path in it is another one still: it is sent anew
+    local kind = BookSync._parts.chats
+    TestRunner:assertTrue(kind.print("c", chatFrom(file)) ~= kind.print("c", chatFrom(TOKEN .. "md5five")))
+end)
+
+TestRunner:test("a book that is there and was only not looked at is not taken for a deleted one", function()
+    local file = put("Card.epub", "card")
+    BookSync.codeOf(file)
+    BookSync.saveDevice({ [VOL2] = true })
+    TestRunner:assertEqual(BookSync.device().codes[file], nil)
+    TestRunner:assertEqual(BookSync.device().gone[file], nil)
+    TestRunner:assertEqual(BookSync.codeOf(file), "md5card")
+end)
+
+TestRunner:test("a book of another device that is not here keeps its token, there and back", function()
+    local token = TOKEN .. "md5of-another-device"
+    held = { chats = {}, entries = {} }
+    received("chats", { c = chatFrom(token) })
+    TestRunner:assertEqual(held.chats.c.launch_context.file, token)
+    TestRunner:assertEqual(sent("chats").c.launch_context.file, token)
+    received("results", { ["r:recap"] = { result = xrayJSON(token) } })
+    TestRunner:assertEqual(held.entries.recap.result, xrayJSON(token))
+end)
+
+TestRunner:test("a text that only looks like a path stays word for word, though such a file is there", function()
+    local place = "/body/DocFragment[3]/body/p[2]/text().5"
+    local answer = 'Put it there: {"file": "/etc/hosts", "background": "/etc/hosts"}, or say "/etc/hosts".'
+    held = { rungs = {}, pins = { { id = "p", result = "/etc/hosts", user_prompt = "/etc/hosts" } },
+        chats = { c = { timestamp = 1, original_highlighted_text = "/etc/hosts", title = "/etc/hosts",
+            messages = { { role = "user", content = "/etc/hosts" }, { role = "assistant", content = answer } } } },
+        entries = { recap = { result = answer, progress_xpointer = place },
+            [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(VOL2), progress_xpointer = place } } }
+    local chat = sent("chats").c
+    TestRunner:assertEqual(words(chat), words(held.chats.c))
+    local got = sent("results")
+    TestRunner:assertEqual(got["r:recap"].result, answer)
+    TestRunner:assertEqual(got["r:recap"].progress_xpointer, place)
+    TestRunner:assertEqual(got["x:xray"].progress_xpointer, place)
+    TestRunner:assertEqual(words(got["p:p"]), words(held.pins[1]))
+end)
+
+TestRunner:test("a chat of an older version about an X-Ray: the paths in its first message stay here", function()
+    local function first(file)
+        return 'What the X-Ray says ("so far"/"as read"):\n' .. xrayJSON(file, true) .. "\n\nThe text: \"/etc/hosts\"."
+    end
+    -- (whether this device knows the book or not, and on another one that got it from here)
+    for _idx, file in ipairs({ GONE, VOL2, "/mnt/other/Vol 1.epub" }) do
+        held = { chats = { c = { timestamp = 1, messages = { { role = "user", content = first(file), is_context = true },
+            { role = "assistant", content = "She rowed." } } } } }
+        TestRunner:assertEqual(sent("chats").c.messages[1].content, first(""))
+        TestRunner:assertEqual(held.chats.c.messages[1].content, first(file), "here it stays as it is")
+    end
+    -- gone on with on another device and back here; then an older backup has it with the path
+    local back, older = sent("chats").c, held.chats.c
+    back.timestamp = 2
+    back.messages[3], back.messages[4] = { role = "user", content = "And then?" }, { role = "assistant", content = "Home." }
+    local stays, beside = BookSync._parts.chats.settle({}, "c", back, older, {})
+    TestRunner:assertEqual(#stays.messages, 4)
+    TestRunner:assertEqual(beside, nil, "one chat, not two")
+    older.messages[1].content = "Something else."
+    stays, beside = BookSync._parts.chats.settle({}, "c", back, older, {})
+    TestRunner:assertTrue(stays and beside ~= nil, "two that say different things stay two")
+end)
+
+TestRunner:test("a quote or a backslash in a file's name: the X-Ray's JSON stays whole, both ways", function()
+    local odd = put('The "Best" \\ of.epub', "odd")
+    held = { rungs = { { result = xrayJSON(odd), progress_decimal = 0.2 } } }
+    local records = sent("ahead")
+    TestRunner:assertEqual(records.ladder.rungs[1].result, xrayJSON(TOKEN .. "md5odd"))
+    held.rungs = {}
+    TestRunner:assertTrue(received("ahead", records))
+    TestRunner:assertEqual(json.decode(held.rungs[1].result).__dormant[1].file, odd)
+    TestRunner:assertEqual(held.rungs[1].result, xrayJSON(odd))
+end)
+
+TestRunner:test("a backup is this device's: a book that is gone keeps its path in it, a message every word", function()
+    local first = "X-Ray: " .. xrayJSON(GONE)
+    held = { rungs = {}, chats = { c = { timestamp = 1, messages = { { role = "user", content = first } }, launch_context = { file = GONE } } },
+        entries = { [ActionCache.XRAY_CACHE_KEY] = { result = xrayJSON(GONE) } }, pins = {} }
+    local records = BookSync.records(VOL2, "chats")
+    TestRunner:assertEqual(records.c.launch_context.file, GONE)
+    TestRunner:assertEqual(records.c.messages[1].content, first)
+    TestRunner:assertEqual(BookSync.records(VOL2, "results")["x:xray"].result, xrayJSON(GONE))
+end)
+
+os.execute("rm -rf '" .. HOME .. "'")
+for i = #stood, 1, -1 do stood[i][1][stood[i][2]] = stood[i][3] end
+BookSync.forgetDevice()
+
 -- ── A backup's books on this device (BookSync.find) ─────────────────────────
 
 local ROOT = os.tmpname()
