@@ -18,6 +18,10 @@ the page engine, and a finger goes where the engine says the links stand.
   6. A chat with nothing in front of its first answer: no label, the window's
      first words are the answer's.
   7. The reader's switches: a kind that is off is named nowhere.
+  8. A dictionary window of a right-to-left language (B645): its pronunciation
+     guide gets marks that hold its slashes in place, and the links' addresses,
+     which have slashes too, get none: what the answer came with, a named link
+     and an address written out are links there as anywhere.
 ]]
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
@@ -25,6 +29,11 @@ local Event = require("ui/event")
 local Geom = require("ui/geometry")
 local Screen, UIManager = S.Screen, S.UIManager
 local tr = require("koassistant.core.gettext")
+
+-- (before the plugin is loaded: its dialogs keep the function they find; for part 8)
+local reply, came_with
+require("koassistant.request.gpt_query").query = function(_messages, _cfg, cb) cb(true, reply, nil, nil, came_with) end
+require("ui/network/manager").runWhenConnected = function(_self, fn) fn() end
 
 S.shippedSettings()
 S.features({ provider = "anthropic", api_keys = { anthropic = W.FAKE.anthropic }, enable_streaming = false })
@@ -270,5 +279,60 @@ S.check(said(links(v)) == "Sources (4)", "a kind that is switched off is named n
 W.features({ show_web_search_indicator = false })
 v = open(id)
 S.check(#links(v) == 0 and words(v):find("daughter keeps", 1, true), "all three off: the answers alone")
+
+-- ── 8. A dictionary window of a right-to-left language ──────────────────────
+W.features({ show_reasoning_indicator = true, show_web_search_indicator = true, show_book_tools_indicator = true })
+do
+    local LRM = "\u{200E}"
+    reply = "**lamp** /læmp/ — _اسم_\n\nمصباح، أداة تعطي الضوء.\n\nانظر [ويكاموس](https://en.wiktionary.org/wiki/lamp) "
+        .. "أو https://ar.wikipedia.org/wiki/lamp للمزيد."
+    came_with = { web_search = true, sources = SOURCES, queries = { "lamp etymology" } }
+    -- a word of the page, and Deep Analysis on it (it searches the web where that is on)
+    local function dictionary(language)
+        S.closeAll()
+        S.ui.highlight:clear()
+        W.features({ dictionary_language = language, enable_web_search = true, minimal_popup_actions = {} })
+        W.prose(4)
+        W.select(14, 1)
+        S.plugin:runOnSelection(S.plugin.action_service:getAction("highlight", "dictionary_deep"), S.ui.highlight)
+        S.settle(1)
+        UIManager:forceRePaint()
+        return S.top()
+    end
+    -- Every link's address as the page engine has it, KOReader's own of a web page too
+    local function addresses(w)
+        local out = {}
+        local box = boxOf(w)
+        for n = 1, box.page_count do
+            local pg = box.document:openPage(n)
+            for _idx, one in ipairs(pg:getPageLinks()) do out[#out + 1] = one.uri end
+            pg:close()
+        end
+        return out
+    end
+    local asked
+    S.ui.link.onGoToExternalLink = function(_self, uri) asked = uri return true end
+    for _idx, language in ipairs({ "English", "Arabic" }) do
+        v = dictionary(language)
+        if not S.check(type(v) == "table" and v.dictionary_view and v.render_markdown,
+            language .. ": the answer stands in a dictionary window") then break end
+        local uris = table.concat(addresses(v), " ")
+        S.note(language .. ": " .. uris)
+        S.check(uris:find("https://en.wiktionary.org/wiki/lamp", 1, true) and uris:find("https://ar.wikipedia.org/wiki/lamp", 1, true),
+            language .. ": the named link and the address written out are links")
+        S.check(not uris:find(LRM, 1, true), language .. ": no mark in an address")
+        S.check(words(v):find("/læmp/", 1, true), language .. ": the pronunciation stands in one piece")
+        S.shot("dictionary_" .. language:lower())
+        all = links(v)
+        S.check(said(all) == "Sources (4)", language .. ": under it what it came with (" .. said(all) .. ")")
+        if all[1] then
+            asked = nil
+            on(v, all[1])
+            title = opened(language .. ": a tap on Sources")
+            S.check(title == tr("Sources") and asked == nil, language .. ": a tap opens its sources ("
+                .. tostring(title) .. ", " .. tostring(asked) .. ")")
+        end
+    end
+end
 
 S.finish()

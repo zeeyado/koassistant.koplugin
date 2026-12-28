@@ -270,6 +270,17 @@ local function fixIPABidi(text)
     local LRM = "\226\128\142"            -- U+200E Left-to-Right Mark
     local PTF_BOLD_START = "\239\191\178" -- U+FFF2 in UTF-8
     local PTF_BOLD_END = "\239\191\179"   -- U+FFF3 in UTF-8
+    -- The slashes of a tag, of a link's address and of an address written out
+    -- are no pronunciation's: a mark in one broke the link (B645). These are
+    -- out of the text until the marks are in it
+    local kept = {}
+    local function keep(piece)
+        kept[#kept + 1] = piece
+        return "\1" .. #kept .. "\2"
+    end
+    for _idx, pattern in ipairs({ "</?%a[^<>\n]*>", "%]%b()", "%a[%w+.-]*://%S+", "www%.%S+" }) do
+        text = text:gsub(pattern, keep)
+    end
     -- For Latin headwords: swap IPA before headword in logical order
     -- so headword appears rightmost (read first) in RTL paragraph
     text = text:gsub(
@@ -283,6 +294,10 @@ local function fixIPABidi(text)
     )
     -- Wrap IPA in LRM to anchor slashes correctly (don't touch surrounding spaces)
     text = text:gsub("(/[^/\n]+/)", LRM .. "%1" .. LRM)
+    -- (the last one first: a piece can hold one that was taken before it)
+    for i = #kept, 1, -1 do
+        text = text:gsub("\1" .. i .. "\2", function() return kept[i] end)
+    end
     return text
 end
 

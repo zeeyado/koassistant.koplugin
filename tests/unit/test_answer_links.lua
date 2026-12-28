@@ -157,6 +157,41 @@ local function windowOf(Viewer, history, more)
     return setmetatable(w, { __index = Viewer })
 end
 
+-- (B645) A dictionary window of a right-to-left language puts invisible marks around a
+-- pronunciation, which hold its slashes in place. An address has slashes too: with a mark in it
+-- the web link was dead, and so was every link of ours under the answer
+TestRunner:test("in a right-to-left dictionary window the marks of a pronunciation stay out of every link", function()
+    local LRM = "\u{200E}"
+    withPipeline(function(Viewer)
+        local fix = Viewer.fixIPABidi
+        eq(fix("**lamp** /læmp/ اسم"), "**lamp** " .. LRM .. "/læmp/" .. LRM .. " اسم", "a pronunciation has its marks")
+        eq(fix("\u{FFF2}lamp\u{FFF3} /læmp/ اسم"), LRM .. "/læmp/" .. LRM .. " \u{FFF2}lamp\u{FFF3} اسم",
+            "and goes before a Latin headword, in plain text")
+        for _idx, same in ipairs({
+            "انظر https://en.wiktionary.org/wiki/lamp للمزيد.",
+            "انظر [ويكاموس](https://en.wiktionary.org/wiki/lamp_(light)) للمزيد.",
+            "انظر www.example.org/wiki/lamp/ للمزيد.",
+            'x<sub>2</sub> <a href="koaentry://1.1">Sources</a> · <a href="koaentry://2.1">Text</a>',
+            "[one in the other](<https://example.org/a/b>)",
+        }) do
+            eq(fix(same), same, "as it was: " .. same)
+        end
+        eq(fix("[lamp](https://example.org/a/b) /læmp/, www.example.org/c/d /lamp/"), "[lamp](https://example.org/a/b) "
+            .. LRM .. "/læmp/" .. LRM .. ", www.example.org/c/d " .. LRM .. "/lamp/" .. LRM, "beside links")
+        -- the window: the same links in Arabic as in English
+        local function html(language)
+            local w = windowOf(Viewer, chat(), { dictionary_view = true,
+                configuration = { features = { dictionary_language = language } } })
+            return (w:_markdownHtml("**lamp** /læmp/ اسم. انظر [ويكاموس](https://en.wiktionary.org/wiki/lamp) أو "
+                .. "https://ar.wikipedia.org/wiki/lamp للمزيد.\n\n*[Sources (4)](koashow://web/3)*"))
+        end
+        local arabic = html("Arabic")
+        eq(arabic:gsub(LRM, ""), html("English"), "the marks alone tell the two apart")
+        eq(select(2, arabic:gsub(LRM, "")), 2, "two of them, around the one pronunciation")
+        TestRunner:assertTrue(arabic:find(LRM .. "/læmp/" .. LRM, 1, true) ~= nil, arabic)
+    end)
+end)
+
 TestRunner:test("in the Markdown view they are links of ours, in italics, a paragraph after a list too", function()
     withPipeline(function(Viewer)
         local h = chat()
