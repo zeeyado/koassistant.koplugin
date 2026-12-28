@@ -1,5 +1,5 @@
 --[[
-Unit tests: Answer in the Book's Language (Settings → AI Language Settings), the
+Unit tests: Answer in the Book's Language (Settings → Language), the
 automatic half of issue #2.
 
 With the setting on, a request about a book whose text is in one of Your
@@ -385,7 +385,7 @@ end)
 
 -- ── The Book Settings row ───────────────────────────────────────────────────
 
-print("  [Book Settings → Languages]")
+print("  [Book Settings → Language]")
 
 -- The screen's first row, as its ButtonDialog receives it
 local function responseRow(features, ds, scope)

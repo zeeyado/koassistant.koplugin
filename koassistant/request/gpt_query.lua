@@ -769,7 +769,8 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
     if provider == "openai_codex" then
         local OAuth = require("koassistant.api.openai_codex_oauth")
         if not settings or not OAuth.isConfigured(settings) then
-            local err = "OpenAI Subscription is not connected. Connect it in Settings → API Keys."
+            local err = require("ffi/util").template(
+                _("OpenAI Subscription is not connected. Connect it in %1."), require("koassistant.ui.settings_schema").pathOf("api_keys"))
             if on_complete then
                 on_complete(false, nil, err)
                 return STREAMING_IN_PROGRESS
@@ -778,7 +779,8 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
         end
     elseif not config.api_key and api_key_required then
         local err = require("ffi/util").template(
-            _("No API key found for provider %1. Set it in Settings → API Keys & Auth or apikeys.lua"), provider)
+            _("No API key found for provider %1. Set it in %2 or apikeys.lua"), provider,
+            require("koassistant.ui.settings_schema").pathOf("api_keys"))
         if on_complete then
             on_complete(false, nil, err)
             return STREAMING_IN_PROGRESS

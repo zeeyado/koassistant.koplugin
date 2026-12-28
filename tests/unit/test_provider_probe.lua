@@ -233,10 +233,11 @@ print("\n  [Whole runs]")
 --   refuses(body)    the sentence of a 400, or nil; its second value = another status
 --   calls(body)      whether a request with tools is answered by a call (true unless told)
 --   uses_result, sees_pictures = false where the model does not
+--   slips = how often it gets the tool's word and the picture's wrong before it is right
 --   thinks_first = what it thinks before it asks for the tool
 -- Returns the function that answers a request and the list of the bodies it got.
 local function serverOf(is)
-    local bodies = {}
+    local bodies, words_told, pictures_seen = {}, 0, 0
     return function(request)
         local body = json.decode(request.payload)
         bodies[#bodies + 1] = body
@@ -249,9 +250,11 @@ local function serverOf(is)
         local last = body.messages[#body.messages]
         local words = "ok"
         if type(last.content) == "table" then
-            words = is.sees_pictures == false and "A page with a chart." or "MARET 4739"
+            pictures_seen = pictures_seen + 1
+            words = (is.sees_pictures == false or pictures_seen <= (is.slips or 0)) and "MARKET 4789" or "MARET 4739"
         elseif last.role == "tool" then
-            words = is.uses_result == false and "The tool did not say." or "It answered with Solvane."
+            words_told = words_told + 1
+            words = (is.uses_result == false or words_told <= (is.slips or 0)) and "It answered with SOLVE." or "It answered with Solvane."
         elseif last.content:find("300 pages", 1, true) then
             words = "145"
         elseif last.content:find("1/2026", 1, true) then
@@ -663,6 +666,20 @@ TestRunner:test("pictures: read, refused, or taken and not seen", function()
     TestRunner:assertEqual(lineOf(r, "Pictures").ok, false)
 end)
 
+TestRunner:test("a no takes two answers: a small model gets a word wrong now and then", function()
+    -- (Qwen 2.5 with half a billion parameters, on a real Ollama: "SOLVE" once in 25 tests)
+    local right, first = run({})
+    local r, bodies = run({ slips = 1 })
+    TestRunner:assertEqual(r.found.tools, true, "asked once more, it has the word")
+    TestRunner:assertEqual(r.found.pictures, true, "and reads the picture")
+    TestRunner:assertEqual(lineOf(r, "Text Search").ok, true)
+    TestRunner:assertEqual(#bodies, #first + 2, "one more request for each, and only then")
+    TestRunner:assertEqual(right.found.tools, true)
+    r = run({ slips = 2 })
+    TestRunner:assertEqual(r.found.tools, false, "wrong twice: it does not use it")
+    TestRunner:assertEqual(r.found.pictures, false, "nor see it")
+end)
+
 TestRunner:test("the longest answer: a range, a window, or no limit named", function()
     local function longest(sentence)
         local r = run({ refuses = function(body)
@@ -744,6 +761,24 @@ TestRunner:test("a test ends at the first step where nothing can come of it", fu
     TestRunner:assertTrue(first(200, '{"object":"weird"}'):find("cannot read", 1, true) ~= nil)
 end)
 
+TestRunner:test("nothing comes in the time there is: that is said, and not that it does not work", function()
+    -- (Google's free tier on a busy evening, 2026-12-27: its largest model silent for 100 seconds)
+    for _idx, words in ipairs({ "Cannot reach https://generativelanguage.googleapis.com: timeout", "Cannot reach https://generativelanguage.googleapis.com: connection timed out" }) do
+        local r = ProviderProbe.start{ handler = handlerOf("gemini"), base = baseOf("gemini", "gemini-4-hydrogen") }
+        r.next()
+        TestRunner:assertEqual(r.next({ body = words }), nil, "the rest is not asked")
+        TestRunner:assertEqual(#r.results, 1)
+        TestRunner:assertEqual(r.results[1].ok, nil, "it could not be told")
+        TestRunner:assertTrue(r.results[1].detail:find("no answer within 60 seconds", 1, true) ~= nil, r.results[1].detail)
+        TestRunner:assertFalse(r.answered == true, "and nothing is kept")
+    end
+    local r = ProviderProbe.start{ handler = handlerOf("gemini"), base = baseOf("gemini", "gemini-4-hydrogen") }
+    r.next()
+    r.next({ body = "Cannot reach generativelanguage.googleapis.com: host or service not provided, or not known" })
+    TestRunner:assertEqual(r.results[1].ok, false, "another fault keeps its own words")
+    TestRunner:assertTrue(r.results[1].detail:find("host or service", 1, true) ~= nil, r.results[1].detail)
+end)
+
 TestRunner:test("a request that cannot be sent is a line of the report, never a silent end", function()
     local r = ProviderProbe.start{ handler = handlerOf("custom_lab"), base = baseOf("custom_lab", "m-fault", LAB) }
     r.next()
@@ -806,6 +841,104 @@ TestRunner:test("Bedrock, whose format is its own: whether it works and can sear
     TestRunner:assertEqual(r.found.tools, true)
     TestRunner:assertEqual(r.found.pictures, nil, "OpenAI's picture block is no question to it")
     TestRunner:assertEqual(r.found.reasoning, nil)
+end)
+
+-- A provider with a format of its own, as it answers: `calls` = the tool, `after` = whether
+-- the last message brings what the tool found, `says` = the words
+local OWN_FORMATS = {
+    anthropic = {
+        after = function(body)
+            local content = body.messages[#body.messages].content
+            return type(content) == "table" and content[1].type == "tool_result"
+        end,
+        calls = { stop_reason = "tool_use", content = { { type = "tool_use", id = "t1", name = "ping", input = { ping = "page" } } } },
+        says = function(words) return { stop_reason = "end_turn", content = { { type = "text", text = words } } } end,
+    },
+    gemini = {
+        after = function(body) return body.contents[#body.contents].parts[1].functionResponse ~= nil end,
+        calls = { candidates = { { finishReason = "STOP", content = { role = "model",
+            parts = { { functionCall = { name = "ping", args = { ping = "page" } } } } } } } },
+        says = function(words)
+            return { candidates = { { finishReason = "STOP", content = { role = "model", parts = { { text = words } } } } } }
+        end,
+    },
+    ollama = {
+        after = function(body) return body.messages[#body.messages].role == "tool" end,
+        calls = { done = true, message = { role = "assistant", content = "",
+            tool_calls = { { ["function"] = { name = "ping", arguments = { ping = "page" } } } } } },
+        says = function(words) return { done = true, done_reason = "stop", message = { role = "assistant", content = words } } end,
+    },
+    perplexity = {
+        says = function(words)
+            return { status = "completed", output = { { type = "message", role = "assistant",
+                content = { { type = "output_text", text = words } } } } }
+        end,
+    },
+    cohere = {
+        says = function(words)
+            return { finish_reason = "COMPLETE", message = { role = "assistant", content = { { type = "text", text = words } } } }
+        end,
+    },
+}
+-- Runs a test there; returns the run and the bodies it sent
+local function runOwn(provider, model)
+    local format, asked = OWN_FORMATS[provider], {}
+    local r = ProviderProbe.start{ handler = handlerOf(provider), base = baseOf(provider, model) }
+    local request = r.next()
+    while request do
+        local body = json.decode(request.payload)
+        asked[#asked + 1] = body
+        TestRunner:assertTrue(#asked < 12, "a run ends")
+        local reply = format.says("145")
+        if body.tools then
+            reply = format.after(body) and format.says("It answered with Solvane.") or format.calls
+        end
+        request = r.next({ code = 200, body = json.encode(reply) })
+    end
+    return r, asked
+end
+
+TestRunner:test("the five we have tried that speak a format of their own: whether they work, and can search", function()
+    local ModelLists = require("koassistant.request.model_lists")
+    for provider, format in pairs(OWN_FORMATS) do
+        local r, asked = runOwn(provider, ModelLists[provider][1])
+        TestRunner:assertEqual(lineOf(r, "Answers").ok, true, provider .. ": " .. tostring(lineOf(r, "Answers").detail))
+        TestRunner:assertEqual(lineOf(r, "Answers").detail, '"145"', provider)
+        TestRunner:assertEqual(#r.results, format.after and 2 or 1, provider .. ": lines")
+        TestRunner:assertEqual(#asked, format.after and 4 or 1, provider .. ": requests")
+        if format.after then
+            TestRunner:assertEqual(lineOf(r, "Text Search").ok, true, provider .. ": " .. tostring(lineOf(r, "Text Search").detail))
+        end
+        TestRunner:assertTrue(r.tried, provider .. ": its settings stay as they are")
+    end
+end)
+
+TestRunner:test("a Claude that is not on our list: what it was never sent is not called taken", function()
+    -- (to one we do not know go no temperature and no forced call: ModelConstraints.unlisted)
+    local id = "claude-opus-9-1"
+    local function requests()
+        local base = baseOf("anthropic", id)
+        base.api_params = { temperature = 0.7, max_tokens = 2000 }
+        base.tools = { specs = { ProviderProbe.PING }, mode = "ANY" }
+        return handlerOf("anthropic"):buildRequestBody({ { role = "user", content = "x" } }, base).body
+    end
+    local before = requests()
+    TestRunner:assertEqual(before.temperature, nil, "none is sent")
+    TestRunner:assertEqual(before.tool_choice.type, "auto", "nor is a call forced")
+    local r, asked = runOwn("anthropic", id)
+    for _idx, body in ipairs(asked) do
+        TestRunner:assertEqual(body.temperature, nil)
+        TestRunner:assertTrue(body.tool_choice == nil or body.tool_choice.type == "auto")
+    end
+    TestRunner:assertFalse(r.tried)
+    TestRunner:assertEqual(r.found.tools, true, "that it searches is found out")
+    TestRunner:assertEqual(r.found.temperature, nil, "of a temperature nothing")
+    TestRunner:assertEqual(r.found.forced_tool, nil, "nor of a forced call")
+    ModelOverrides.recordTested("anthropic", id, r.found)
+    local after = requests()
+    TestRunner:assertEqual(after.temperature, nil, "and the next request is what it was")
+    TestRunner:assertEqual(after.tool_choice.type, "auto")
+    ModelOverrides._setDerivedForTests(false)
 end)
 
 TestRunner:test("a docs-based provider: its documented way first, a way of its own is the only one", function()

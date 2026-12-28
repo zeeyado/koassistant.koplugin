@@ -38,6 +38,9 @@ local logger = require("koassistant.core.logger")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 
+--- Where one of the settings is, for a text that sends the reader there.
+local function settingPath(id) return require("koassistant.ui.settings_schema").pathOf(id) end
+
 local SetupWizard = {}
 
 -- The plugin's root folder (for the bundled font), without a trailing slash
@@ -972,7 +975,7 @@ local function showGlyphTest(plugin, ctx, next_step)
     })
 end
 
--- The Emoji Font row, Settings → Display Settings → Emoji (B397): the install
+-- The Emoji Font row of the settings (B397): the install
 -- offer while the font is missing, the restart ask while KOReader has not
 -- loaded it, the look at the icons (which turns them on) once it has.
 function SetupWizard.showFontRow(plugin)
@@ -1002,7 +1005,7 @@ function SetupWizard.maybeOfferFont(plugin)
     end
     f._emoji_font_offered = true
     saveFeats(plugin, f)
-    SetupWizard.offerFontInstall(plugin, { later = _("Later: Settings → Display Settings → Emoji → Emoji Font.") })
+    SetupWizard.offerFontInstall(plugin, { later = T(_("Later: %1."), settingPath("emoji_font")) })
     return true
 end
 
@@ -1017,18 +1020,14 @@ local function backupDay()
         return require("koassistant.storage.backup_manager"):new():listBackups()
     end)
     for _idx, backup in ipairs(ok and backups or {}) do
-        if not backup.is_restore_point then
-            local day = type(backup.manifest) == "table" and backup.manifest.created_date
-            if type(day) ~= "string" then day = os.date("%Y-%m-%d", tonumber(backup.modified)) end
-            return day:sub(1, 10)
-        end
+        if not backup.is_restore_point then return os.date("%Y-%m-%d", backup.time) end
     end
     return nil
 end
 
 --- The first window. An install with no provider yet and a backup on the
 --- device (a reinstall, a new device) is offered the backup instead: the
---- wizard ends there, and the restore has its own preview and options.
+--- wizard ends there, and the backups have windows of their own.
 function SetupWizard.stepWelcome(plugin, ctx, next_step)
     if ctx.single or ctx.update then return next_step() end
     local day = (ctx.force or not SetupWizard.probe(plugin, "provider")) and backupDay() or nil
@@ -1156,7 +1155,7 @@ function SetupWizard.stepProvider(plugin, ctx, next_step)
         rows[#rows + 1] = { { text = _("Back"), quiet = true, run = list } }
         ask(ctx, {
             title = _("Other providers"),
-            text = _("One that is not here, or a server of your own, is added in Settings → Model."),
+            text = T(_("One that is not here, or a server of your own, is added in %1."), settingPath("provider_model")),
             rows = rows,
             outside = list,
         })
@@ -1264,8 +1263,9 @@ local function pickLanguage(plugin, ctx, next_step, back)
     if back then rows[#rows + 1] = { { text = _("Back"), quiet = true, run = back } } end
     ask(ctx, {
         title = _("Language"),
-        text = set and T(_("Your Languages: %1. Keep this, or pick one to use instead. More can be added in Settings → AI Language Settings."), set)
-            or _("Pick one. More can be added in Settings → AI Language Settings."),
+        text = set and T(_("Your Languages: %1. Keep this, or pick one to use instead. More can be added in %2."), set,
+                settingPath("ai_language_settings"))
+            or T(_("Pick one. More can be added in %1."), settingPath("ai_language_settings")),
         rows = rows,
         outside = back or next_step,
     })
@@ -1500,7 +1500,8 @@ function SetupWizard.stepGestures(plugin, ctx, next_step)
         -- don't invent its file shape; point at the manual route.
         ask(ctx, {
             title = _("Open it with a gesture"),
-            text = _("KOAssistant's two panels can open with a gesture. KOReader's gestures are not ready yet: set them later in Settings → Gestures."),
+            text = T(_("KOAssistant's two panels can open with a gesture. KOReader's gestures are not ready yet: set them later in %1."),
+                settingPath("gestures_screen")),
             rows = { { { text = _("Continue"), run = next_step } } },
             outside = next_step,
         })
@@ -1560,7 +1561,7 @@ end
 --- an answer about a sentence, on the page or in the next book opened.
 function SetupWizard.tryLine(has_provider, in_book)
     if not has_provider then
-        return _("Nothing answers yet: connect an AI provider under More choices… or in Settings → API Keys & Auth.")
+        return T(_("Nothing answers yet: connect an AI provider under More choices… or in %1."), settingPath("api_keys"))
     end
     if in_book then return _("Try it: select a sentence on the page (long-press and drag) and tap Explain.") end
     return _("Try it: open a book, select a sentence (long-press and drag) and tap Explain.")

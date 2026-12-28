@@ -319,9 +319,9 @@ function Walk:open(which, door)
             if item.prompt == action then item.hold_callback() end
         end
     else
-        require("koassistant.ui.action_hold").run(self.plugin, action, { id = "edit" }, {
-            on_change = function() self.said[#self.said + 1] = "the menu below is built again" end,
-        })
+        require("koassistant.ui.action_hold").edit(self.plugin, action, function(changed)
+            if changed then self.said[#self.said + 1] = "the menu below is built again" end
+        end)
     end
     assert(isPage(self:top()), "the page is open")
     return self

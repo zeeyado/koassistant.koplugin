@@ -12,7 +12,7 @@ It works in every kind of book KOReader opens: PDF, DjVu, comics, picture files,
 - **Quick Actions:** the **Select from Page** button of the [Quick Actions panel](Setup-Gestures-and-Panels#quick-actions). Hold it for its settings ([below](#its-settings)).
 - **A gesture:** **KOAssistant: Select from Page**, in the reader ([Setup, Gestures and Panels](Setup-Gestures-and-Panels#gestures)).
 - **A chat:** the **Attach** chip's **Select from Page…** row ([below](#a-picture-in-a-chat)).
-- **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
+- **The highlight menu,** if you want it there: tap **Select from Page** in **Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions** to add it, and hold it to move it where you like it. The page then opens with a frame around what you selected.
 - **When there is no text:** the message that a selection or a page holds no text (a scanned page) has a **Select from Page** button.
 - **A long-press on the page itself,** in a scanned book, once you turn that on: no screen to open first ([below](#a-long-press-on-the-page)).
 
@@ -43,7 +43,7 @@ In a scanned book you may want this for every word you look up. Turn on **Select
 It is for PDF, DjVu and comics, and off until you turn it on. With the book open, hold **Select from Page** in Quick Actions and tap **On long-press**: the list has a tab for this book and one for all books (**Global**). The same choice is in other places too:
 
 - **For one book:** [Book Settings](Book-Settings-and-Book-Hub) → **Select from Page on long-press**. In a scanned book, the message that your selection holds no text turns it on too, with its button **Always do this in this book**.
-- **For all books:** **Settings → Highlight Settings → Select from Page → Select from Page on Long-Press**, or **A Scanned Page** behind [Long Press on Text](Setup-Gestures-and-Panels#long-press-on-text) on the Quick Settings panel.
+- **For all books:** **Settings → Text Selection → Select from Page → Select from Page on Long-Press**, or **A Scanned Page** behind [Long Press on Text](Setup-Gestures-and-Panels#long-press-on-text) on the Quick Settings panel.
 
 **On pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **On every page** is for a book whose text comes out as the wrong letters.
 
@@ -65,7 +65,7 @@ While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or t
 A menu opens on what you picked, with the picture above it (on KOReader 2025.10 and later):
 
 - **What you mean,** after a tap: a row with **Word**, **Line**, **Paragraph**, **Formula** and **Figure**, as far as there is one. Tap another, and the menu is about that.
-- **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. **Dictionary**, **Quick Define**, **AI Wiki** and **Look up in X-Ray** are there when you picked a word or a few (up to five). **Generate Image** is left out, since it draws from text. A long press opens the same menu as elsewhere ([the action hold menu](Actions-and-Menus#the-action-hold-menu)); the models it offers are those that read pictures. A whole page you translate opens the translate window, as Translate Page does.
+- **Your highlight actions,** the ones you keep in the highlight menu and in your order: Translate, Explain, Summarize and the rest. **Dictionary**, **Quick Define**, **AI Wiki** and **Look up in X-Ray** are there when you picked a word or a few (up to five). **Generate Image** is left out, since it draws from text. A long press opens the same window as elsewhere ([A long press on an action](Actions-and-Menus#a-long-press-on-an-action)); the models it offers are those that read pictures. A whole page you translate opens the translate window, as Translate Page does.
 - **The model button and Quick Answer,** where your highlight menu has them: a tap changes the model, or turns short, fast answers on or off, and the menu stays open for the action you tap next. The model's list has two tabs: **Select from Page** for a model that only what you pick from a page goes to ([more](#a-model-of-its-own)), and **Global** for the model you chat with.
 - **Explain Figure,** on a chart, a table, a diagram, a map or another picture: what it shows, what can be read off it (what the lines of a chart stand for and what they do, which cells of a table stand out) and what to take from it. It says more about a figure than **Explain** does. On a figure it comes before your highlight actions, and **Read as Text** right after it.
 - **Highlight** makes a highlight of it in the book ([Keeping what you picked](#keeping-what-you-picked)).
@@ -104,7 +104,7 @@ Hold **Select from Page** in Quick Actions, and a small panel opens:
 - **On long-press:** whether [a long-press on the page](#a-long-press-on-the-page) picks from it too. The row is there in a PDF, a DjVu file or a comic.
 - **Model:** the model for what you pick from a page ([below](#a-model-of-its-own)).
 
-In the highlight menu, where you keep the button there, hold it and tap **Select from Page Settings…**. All of it is also in **Settings → Highlight Settings → Select from Page**.
+In the highlight menu, where you keep the button there, hold it and tap **Select from Page Settings…**. All of it is also in **Settings → Text Selection → Select from Page**.
 
 ### A model of its own
 
@@ -130,7 +130,7 @@ A chat about a book that you open again later still has its picture: the line th
 - **PDF, DjVu, comics and picture files:** nothing is stored. The chat remembers the page and your frame, and the picture is drawn again from the book's file, a whole page as well as a part of one.
 - **EPUB and its relatives:** where the lines of a page stand depends on your screen and your font, so the page cannot be drawn again as it was. A part of a page you framed and a picture you tapped are kept as a small copy in the book's own folder (5 to 60 KB as a rule, a photograph more) and are deleted with the chat. A whole page is not kept, and neither is a part you translated or read as text: its words are in the answer.
 
-One book keeps up to 6 MB of these copies; past that the oldest go. A backup does not hold them ([Backups and Updates](Backups-and-Updates#where-koassistant-keeps-your-data)).
+One book keeps up to 6 MB of these copies; past that the oldest go. A backup holds them too ([Backups and Updates](Backups-and-Updates#where-koassistant-keeps-your-data)).
 
 In a general or library chat, and for a picture of another book than the chat's, pictures last until you close KOReader. When a picture is gone the chat still names it and the AI still has its own answers about it. KOAssistant tells you that the picture itself does not go along, and you can attach it again.
 

@@ -176,6 +176,28 @@ TestRunner:test("a centred message moves from its show to its close, and its clo
     TestRunner:assertEqual(#queue, 0, "and stops the dots")
 end)
 
+TestRunner:test("a run that holds the app's loop moves its message itself, once a second", function()
+    queue, dirty = {}, {}
+    local clock, painted, UI = os.time, 0, package.loaded["ui/uimanager"]
+    local now, was_paint = 100, UI.forceRePaint
+    os.time = function() return now end  -- luacheck: ignore 122
+    UI.forceRePaint = function() painted = painted + 1 end
+    local ok, err = pcall(function()
+        local msg = Waiting.message{ text = "Restoring…", dismissable = false }
+        msg:onShow()
+        msg.move()
+        TestRunner:assertEqual(#dirty + painted, 0, "not twice in one second")
+        now = 103
+        msg.move()
+        msg.move()
+        TestRunner:assertEqual(msg.text_box.text, "Restoring…\nElapsed: 3 s  ..")
+        TestRunner:assertEqual(#dirty .. " " .. painted, "1 1", "drawn at once: nothing else draws while the loop stands")
+        msg:onCloseWidget()
+    end)
+    os.time, UI.forceRePaint = clock, was_paint  -- luacheck: ignore 122
+    if not ok then error(err, 0) end
+end)
+
 TestRunner:test("a corner notice keeps its widest width, so shorter dots leave nothing behind", function()
     queue, dirty = {}, {}
     local trap = Waiting.message{ text = "Explaining", corner = true }
@@ -240,6 +262,7 @@ TestRunner:test("a message whose text widget cannot be found still shows, standi
     package.loaded["ui/widget/infomessage"] = InfoMessageStub
     TestRunner:assertTrue(msg ~= nil, "the widget comes back")
     msg:onShow()
+    msg.move()
     TestRunner:assertEqual(#queue, 0, "nothing ticks")
 end)
 
@@ -276,8 +299,9 @@ TestRunner:test("a finished task hands its result back; the message is closed an
         widget.dismiss_callback = function() dismissed = dismissed + 1 end  -- KOReader's helper sets its own
         return true, task()
     end, function()
-        local completed, rows = Waiting.runInSubprocess("Searching the book… (tap to cancel)", function() return { "a", "b" } end)
+        local completed, rows, how = Waiting.runInSubprocess("Searching the book… (tap to cancel)", function() return { "a", "b" } end)
         TestRunner:assertTrue(completed, "completed")
+        TestRunner:assertEqual(how, "done")
         TestRunner:assertEqual(#rows, 2, "the task's result")
         TestRunner:assertEqual(#shown, 1, "one window: the message")
         TestRunner:assertTrue(shown[1].text_box.text:find("^Searching the book… %(tap to cancel%)\nElapsed: ") ~= nil,
@@ -294,16 +318,18 @@ TestRunner:test("the reader's tap: KOReader's helper returns from inside the mes
         widget:onCloseWidget()  -- the tap's close is under way when the helper returns
         return false
     end, function()
-        local completed, rows = Waiting.runInSubprocess("Searching… (tap to cancel)", function() return {} end)
+        local completed, rows, how = Waiting.runInSubprocess("Searching… (tap to cancel)", function() return {} end)
         TestRunner:assertTrue(completed == false and rows == nil, "not completed")
+        TestRunner:assertEqual(how, "stopped")
         TestRunner:assertEqual(#shown, 1, "no second window")
     end)
 end)
 
 TestRunner:test("no child process: the message is closed (KOReader leaves it up) and the reader is told", function()
     withTrapper(function() return false end, function()
-        local completed = Waiting.runInSubprocess("Finding the X-Ray names in the book… (tap to cancel)", function() return {} end)
+        local completed, _rows, how = Waiting.runInSubprocess("Finding the X-Ray names in the book… (tap to cancel)", function() return {} end)
         TestRunner:assertTrue(completed == false, "not completed")
+        TestRunner:assertEqual(how, "none", "nobody stopped it")
         TestRunner:assertTrue(closed[1] == shown[1], "the message does not stay on screen")
         TestRunner:assertEqual(#shown, 2, "a second window")
         TestRunner:assertEqual(shown[2].text, "This could not be started just now. Try again in a moment.")

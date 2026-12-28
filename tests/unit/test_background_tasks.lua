@@ -533,14 +533,17 @@ TestRunner:test("the schema's row is the setting the module reads", function()
     TestRunner:assertEqual(row.path, "features." .. BackgroundTasks.KINDS.picture.setting, "one key")
     TestRunner:assertEqual(row.default, "ask", "Ask is the default")
     TestRunner:assertTrue(row.options == BackgroundTasks.WAYS, "the module's two ways, typed once")
-    local screen = Schema:getItemById("chat_settings")
-    local found = false
-    for _idx, item in ipairs(screen.items) do
-        if item.id == "background_tasks_settings" then
-            found = item.text == "Background Tasks" and item.items[1] == row
+    local screen = Schema:getItemById("background_tasks_settings")
+    TestRunner:assertEqual(screen.text, "Background Tasks")
+    TestRunner:assertTrue(screen.items[1] == row, "on a page of its own, one row for each kind")
+    local kinds = 0
+    for _kind, spec in pairs(BackgroundTasks.KINDS) do
+        if spec.setting then
+            kinds = kinds + 1
+            TestRunner:assertEqual(Schema.above[spec.setting][2], screen, spec.setting)
         end
     end
-    TestRunner:assertTrue(found, "on its own small screen under Chat & Export Settings")
+    TestRunner:assertEqual(#screen.items, kinds)
 end)
 
 TestRunner:test("the button where there is no window yet: its own words, and the same hold", function()

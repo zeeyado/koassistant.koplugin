@@ -227,9 +227,9 @@ end)
 
 print("\n  [the wiki: menu paths]")
 
--- The KOAssistant menu as a tree of labels. A header is transparent (its rows
--- are its siblings); a row with a computed label (text_func) matches any text;
--- a row's choices count as its children so a path may end in a value.
+-- The KOAssistant menu as a tree of labels. A row with a computed label
+-- (text_func) matches any text; a row's choices, and the rows at the end of its
+-- list, count as its children so a path may end in one.
 local Schema = require("koassistant.ui.settings_schema")
 local Gen = dofile(tests_dir .. "/tools/gen_settings_reference.lua")
 local function norm(label)
@@ -246,16 +246,17 @@ local function buildNode(items)
     local children = {}
     for _idx, item in ipairs(items or {}) do
         local node = { dynamic = type(item.text) ~= "string", label = type(item.text) == "string" and norm(item.text) or nil,
-                       header = item.type == "header", children = {}, id = item.id, prefix = nil,
+                       children = {}, id = item.id, prefix = nil,
                        -- a submenu the plugin builds at run time (no items here) takes any path below it
                        runtime = item.type == "submenu" and not item.items }
         if node.dynamic then node.prefix = dynamicPrefix(item.id) end
         if item.items then node.children = buildNode(item.items) end
-        if item.options then
-            for _j, o in ipairs(item.options) do
-                node.children[#node.children + 1] = { label = norm(o.label or o.text or tostring(o.value)), children = {} }
-            end
+        for _j, o in ipairs(item.options or {}) do
+            local words = o.label or o.text or tostring(o.value)
+            -- (words that depend on another setting: "After 7 days")
+            if type(words) == "string" then node.children[#node.children + 1] = { label = norm(words), children = {} } end
         end
+        for _j, child in ipairs(buildNode(item.foot_rows)) do node.children[#node.children + 1] = child end
         children[#children + 1] = node
     end
     return children
@@ -319,11 +320,7 @@ local function checkPath(rest)
         local arrow = rest:match("^%s*→%s*")
         if not arrow or node.runtime then return true end
         rest = rest:sub(#arrow + 1)
-        if node.header then
-            -- rows under a header are its siblings
-        else
-            level = node.children
-        end
+        level = node.children
         if #level == 0 then
             return false, "'" .. table.concat(trail, " → ") .. "' has no rows under it (then '" .. segmentOf(rest) .. "')"
         end
@@ -355,7 +352,8 @@ end
 TestRunner:test("every 'Settings → …' path in the wiki is a path of the KOAssistant menu", function()
     local problems = {}
     for _idx, name in ipairs(pages) do
-        if name ~= "Settings-Reference" then
+        -- (a release's notes say where a row was then)
+        if name ~= "Settings-Reference" and not name:match("^Release%-Notes") then
             for _j, p in ipairs(checkPaths(name, page_text[name])) do problems[#problems + 1] = p end
         end
     end

@@ -337,7 +337,7 @@ local function runAll()
                     local was, ready = case.image_gen_provider, 0
                     ImageGenerator.providerFirst(plugin, function() ready = ready + 1 end)
                     TestRunner:assertEquals(shown[1].title, "OpenAI is your image provider, but it has no API key yet. "
-                        .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."
+                        .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Images → Provider)."
                         .. "\n\nMake images with:")
                     TestRunner:assertEquals(shown[1].buttons[1][1].text, "OpenAI (no key)")
                     TestRunner:assertEquals(shown[1].buttons[2][1].text, "xAI (Grok)", "then who can draw now")
@@ -370,7 +370,7 @@ local function runAll()
                 ImageGenerator._generateImpl("a castle", { provider = "deepseek", features = { image_gen_provider = "custom_gone" } },
                     plugin.settings, nil, { plugin = plugin, back = function() back = back + 1 end })
                 TestRunner:assertEquals(shown[1].title, "The image provider you picked can no longer be asked for images. "
-                    .. "Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."
+                    .. "Your answer is saved as the image provider (Settings → Images → Provider)."
                     .. "\n\nMake images with:")
                 TestRunner:assertEquals(shown[1].buttons[1][1].text, "OpenAI")
                 shown[1].buttons[2][1].callback()  -- Cancel
@@ -3444,7 +3444,7 @@ local function runAll()
                 local dialog = shown[1]
                 TestRunner:assertEquals(dialog and dialog.title,
                     "My LocalAI is not one of the image providers KOAssistant knows. Your answer is saved as the image "
-                    .. "provider (Settings → Advanced → Image Generation → Provider).\n\nMake images with:")
+                    .. "provider (Settings → Images → Provider).\n\nMake images with:")
                 TestRunner:assertEquals(dialog.title:find("can't", 1, true), nil,
                     "nobody knows of a custom server that it makes no images")
                 TestRunner:assertEquals(#dialog.buttons, 4, "the server, the two keyed providers, Cancel")
@@ -3509,33 +3509,25 @@ local function runAll()
         TestRunner:assertEquals(items[7].checked_func(), true)
         TestRunner:assertEquals(items[1].checked_func(), false)
         TestRunner:assertEquals(row.text_func(), "Provider: Gateway")
-        -- the model row: hidden from a reader with no custom provider, grayed until one is picked
-        local model_item = SettingsSchema:getItemById("image_gen_model_custom")
-        TestRunner:assert(SettingsManager:createMenuItem(plugin, model_item, SettingsSchema), "shown")
+        -- the one Model row beside it is the picked provider's, whoever that is (B1077)
+        plugin.customImageModelItems = function(self_p)
+            return require("koassistant.images.image_options").customModelItems(self_p, self_p.settings.data.features.image_gen_provider)
+        end
+        local model_row = SettingsManager:createMenuItem(plugin, SettingsSchema:getItemById("image_gen_model"), SettingsSchema)
+        TestRunner:assertEquals(model_row.text_func(), "Model: Server default")
+        TestRunner:assertEquals(model_row.enabled_func(), true)
+        items = model_row.sub_item_table_func()
+        TestRunner:assertEquals(items[2].text_func(), "Enter a model ID…", "a server's own list")
         features.image_gen_provider = "openai"
-        local model_row = SettingsManager:createMenuItem(plugin, model_item, SettingsSchema)
-        TestRunner:assertEquals(model_row.enabled_func(), false, "grayed while another provider draws")
-        features.image_gen_provider = "custom_gw"
-        TestRunner:assertEquals(model_row.enabled_func(), true)
-        TestRunner:assertEquals(model_row.text_func(), "Other provider model: Server default")
-        local or_row = SettingsManager:createMenuItem(plugin, SettingsSchema:getItemById("image_gen_model_openrouter"), SettingsSchema)
-        TestRunner:assertEquals(or_row.separator, nil, "the model rows end after the custom row")
-        local rep_item = SettingsSchema:getItemById("image_gen_model_replicate")
-        TestRunner:assertEquals(SettingsManager:createMenuItem(plugin, rep_item, SettingsSchema).separator, nil)
-        plugin.settings.data.features = {}
-        TestRunner:assertEquals(SettingsManager:createMenuItem(plugin, model_item, SettingsSchema), nil, "hidden")
-        or_row = SettingsManager:createMenuItem(plugin, SettingsSchema:getItemById("image_gen_model_openrouter"), SettingsSchema)
-        TestRunner:assertEquals(or_row.separator, nil)
-        TestRunner:assertEquals(SettingsManager:createMenuItem(plugin, rep_item, SettingsSchema).separator, true,
-            "and after Replicate's, the last provider's, without it")
-        -- a reader with no custom provider who picked another provider of theirs has the row too (B851)
+        TestRunner:assertEquals(model_row.text_func(), "Model: Default (" .. ModelLists.getDefaultImageModel("openai") .. ")")
+        items = model_row.sub_item_table_func()
+        TestRunner:assertEquals(#items, #ModelLists.getImageModels("openai") + 1, "OpenAI's list")
+        -- another provider of the reader's, with no custom provider at all (B851)
         plugin.settings.data.features = { image_gen_provider = "ollama", image_gen_model_ollama = "x/z-image-turbo" }
-        model_row = SettingsManager:createMenuItem(plugin, model_item, SettingsSchema)
-        TestRunner:assert(model_row, "shown for a provider picked under Another provider…")
+        TestRunner:assertEquals(model_row.text_func(), "Model: x/z-image-turbo")
         TestRunner:assertEquals(model_row.enabled_func(), true)
-        TestRunner:assertEquals(model_row.text_func(), "Other provider model: x/z-image-turbo")
-        TestRunner:assertEquals(SettingsManager:createMenuItem(plugin, rep_item, SettingsSchema).separator, nil,
-            "the model rows then end after that row")
+        plugin.settings.data.features = { provider = "anthropic" }
+        TestRunner:assertEquals(model_row.enabled_func(), false, "grayed while nobody draws")
     end)
     TestRunner:test("the custom model picker: Server default, or a typed ID", function()
         local ImageOptionsB = require("koassistant.images.image_options")
@@ -4185,7 +4177,7 @@ local function runAll()
                 cap.step()
                 local text = cap.shown[#cap.shown].text
                 TestRunner:assert(text:find("HTTP 400: model is required", 1, true), text)
-                TestRunner:assert(text:find("Image Generation → Other provider model.", 1, true), text)
+                TestRunner:assert(text:find("Settings → Images → Model.", 1, true), text)
             end)
         end)
         withApikeys({ together = "tg-real-key" }, function()
@@ -4215,7 +4207,7 @@ local function runAll()
             UIManager.show = function(_self, w) shown[#shown + 1] = w end
             local ok, err = pcall(function()
                 local plugin = { getProviderDisplayName = named }
-                local SAVED = "Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider)."
+                local SAVED = "Your answer is saved as the image provider (Settings → Images → Provider)."
                 -- a provider that could be asked, one there is no way to ask, a chat service: one sentence
                 for _i, case in ipairs({ { "ollama", "Ollama" }, { "anthropic", "Anthropic" }, { "deepseek", "DeepSeek" } }) do
                     shown = {}

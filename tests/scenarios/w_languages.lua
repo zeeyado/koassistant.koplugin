@@ -5,8 +5,8 @@ S.features({ user_languages = "English, Arabic" })
 
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
--- Settings → AI Language Settings → Your Languages, two picked
-S.menuPath({ "KOAssistant", "AI Language Settings" })
+-- Settings → Language → Your Languages, two picked
+S.menuPath({ "KOAssistant", "Language" })
 S.note("rows:", table.concat(S.menuRows(), " | "))
 S.menuTap({ "^Your Languages" })
 S.note("languages:", table.concat(S.menuRows(), " | "))

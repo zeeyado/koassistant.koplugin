@@ -78,7 +78,8 @@ standIn("libs/libkoreader-lfs", {
 })
 local renames, rename = 0, os.rename
 os.rename = function(from, to)  -- luacheck: ignore 122
-    renames = renames + 1
+    -- (the pictures' file alone: the chats are written the same way)
+    if to:find("koassistant_chat_pictures.lua", 1, true) then renames = renames + 1 end
     written[to] = (written[to] or 1) + 1
     return rename(from, to)
 end

@@ -1,6 +1,7 @@
 -- Generates wiki/Settings-Reference.md from koassistant/ui/settings_schema.lua:
--- every row of the KOAssistant menu in menu order, with its help text, its
--- default and its choices, and a link to the wiki page that explains it.
+-- every row of the KOAssistant menu in menu order (settings_order.lua's), with
+-- its help text, its default and its choices, and a link to the wiki page that
+-- explains it. A row that stands on a second page too is explained once.
 -- The page is never edited by hand; a schema change is followed by
 --     lua tests/tools/gen_settings_reference.lua
 -- and tests/unit/test_wiki_pages.lua fails until the committed page equals
@@ -28,7 +29,6 @@ Gen.OWNERS = {
     use_action_tiers = "Providers-and-Models",
     book_info_in_chat = "Privacy-and-Data",
     spoiler_free_chat = "Spoiler-Protection",
-    spoiler_free_chat_xray = "Spoiler-Protection",
     folder_settings = "Book-Settings-and-Book-Hub",
     -- top rows
     quick_settings_panel = "Setup-Gestures-and-Panels",
@@ -44,22 +44,17 @@ Gen.OWNERS = {
     book_groups = "Book-Groups-and-Series",
     provider_model = "Providers-and-Models",
     api_keys = "Providers-and-Models",
-    -- settings submenus
-    display_settings = "Chat-Windows",
-    emoji_settings = "Setup-Gestures-and-Panels",
-    highlight_display_settings = "Chat-Windows",
-    chat_settings = "Conversations-Notebooks-and-Export",
-    streaming_settings = "Chat-Windows",
-    background_tasks_settings = "Chat-Windows",
+    -- the pages of the settings
+    model_and_keys = "Providers-and-Models",
+    how_the_ai_answers = "Contexts-and-Chat",
+    answer_windows = "Chat-Windows",
+    emoji_settings = "Actions-and-Menus",
     quick_answer_preset = "Contexts-and-Chat",
-    content_format = "Conversations-Notebooks-and-Export",
     reading_and_library = "Reading-Analysis-Actions",
-    chapter_quiz_menu = "Reading-Analysis-Actions",
     xray_settings_menu = "Using-X-Ray",
-    recap_reminder_header = "Reading-Analysis-Actions",
-    end_of_book_header = "Reading-Analysis-Actions",
-    library_header = "Contexts-and-Chat",
+    enable_library_scanning = "Privacy-and-Data",
     library_scan_folders_reading = "Privacy-and-Data",
+    saving_and_exporting = "Conversations-Notebooks-and-Export",
     ai_language_settings = "Languages",
     repair_right_to_left = "Languages",
     dictionary_settings = "Dictionary-and-Translation",
@@ -67,16 +62,20 @@ Gen.OWNERS = {
     minimal_popup_settings = "Chat-Windows",
     highlight_settings = "Contexts-and-Chat",
     select_from_page_settings = "Select-from-Page",
-    saved_answers_settings = "Conversations-Notebooks-and-Export",
+    page_hold = "Select-from-Page",
+    dictionary_bypass = "Dictionary-and-Translation",
+    short_selection_words = "Dictionary-and-Translation",
     actions_and_prompts = "Actions-and-Menus",
+    manage_behaviors = "Prompts-Behaviors-and-Domains",
+    manage_domains = "Prompts-Behaviors-and-Domains",
+    default_behavior = "Prompts-Behaviors-and-Domains",
     default_domain = "Prompts-Behaviors-and-Domains",
     default_type = "Types-of-Text",
-    notebooks = "Conversations-Notebooks-and-Export",
     privacy_data = "Privacy-and-Data",
     menus_and_buttons = "Actions-and-Menus",
-    gestures_header = "Setup-Gestures-and-Panels",
-    panels_header = "Setup-Gestures-and-Panels",
+    window_buttons = "Chat-Windows",
     backup_and_reset = "Backups-and-Updates",
+    about_and_updates = "Backups-and-Updates",
     device_sync = "Sync-Between-Devices",
     advanced = "Advanced-Configuration-and-Development",
     reasoning_submenu = "Reasoning-Web-Search-and-Text-Search",
@@ -123,13 +122,10 @@ Gen.DYNAMIC_LABELS = {
     quick_preset_behavior = "Behavior: …",
     quick_preset_model_mode = "Model override: … (or Keep current / Fastest for provider / a tier)",
     chapter_quiz_menu = "Chapter Quiz: On / Off",
-    xray_ahead_card = "Upcoming Entity Cards: …",
     xray_card_length = "Card Shows: …",
     xray_card_connections = "Connections on the Card: Always / With the full entry / Never",
     xray_card_names = "Other Names on the Card: Always / With the full entry / Never",
-    xray_card_style = "Card Style: Footnote Panel / Floating Popup",
-    xray_marking_density = "Marking Density: All Occurrences / Once per Page / After 10 Unseen Pages / After 25 Unseen Pages / First Appearance Only",
-    xray_marking_families = "Mark: All Entities / People Only / People & Places",
+    xray_marking_families = "Entities to Mark: All / People Only / People & Places",
     xray_button_opens = "X-Ray Button Opens: The X-Ray / The Popup",
     xray_entry_lists = "Entry Lists: Roomy / Two Lines / Compact / Names Only",
     xray_entry_buttons = "Entry Page Buttons: 4",
@@ -140,7 +136,6 @@ Gen.DYNAMIC_LABELS = {
     image_window_buttons = "Image Window Buttons: 11",
     window_button_rows = "Button Rows: One / Two",
     dict_popup_buttons = "Minimal Popup Buttons: 5",
-    dictionary_popup_buttons = "Minimal Popup Buttons: 5",
     xray_entry_connections = "Entry Page Connections: One Button / Name Buttons",
     xray_appearances_rows = "Chapter Appearances Rows: KOReader ToC Settings / Compact",
     library_scan_folders_reading = "Default Scan Folders: …",
@@ -150,34 +145,28 @@ Gen.DYNAMIC_LABELS = {
     additional_languages = "Additional Languages: …",
     dictionary_language = "Dictionary Language: …",
     dictionary_context_mode = "Context Mode: Sentence / Paragraph / Characters / None",
-    dictionary_bypass_action = "Bypass Action: …",
+    dictionary_bypass = "Dictionary Bypass: Off / an action",
+    highlight_bypass = "Highlight Bypass: Off / an action",
     translation_language = "Translation Language: …",
     translate_hide_highlight_mode = "Original Text: Follow Global / Always Hide / Hide Long / Never Hide",
     minimal_popup_actions = "Actions Using Minimal Popup: …",
-    highlight_bypass_action = "Bypass Action: …",
     picture_model = "Model: Chat model / Another model…",
     auto_note_actions = "Auto-save Answers as Notes: …",
-    dictionary_auto_note = "Auto-save Answers as Notes: …",
     anki_export_actions = "Answers Exported for Anki: …",
     anki_columns = "Anki Columns: ID, Front, Back +5",
     translate_auto_note = "Auto-save Translations as Notes: …",
     manage_behaviors = "Manage Behaviors (N)",
-    default_domain = "Default Domain (…)",
-    default_type = "Default Type (Automatic / Book / Fiction / Nonfiction / Academic book / Textbook / Paper / Article / Manual / your own word)",
+    default_behavior = "Behavior: …",
+    default_domain = "Domain: …",
+    default_type = "Type: Automatic / Book / Fiction / Nonfiction / Academic book / Textbook / Paper / Article / Manual / your own word",
     trusted_providers = "Trusted Providers: …",
     privacy_preset = "Preset: Default (Ask) / Allow everything / Block everything / Custom",
-    text_extraction = "Text Extraction (book text: Ask / Allow / Never)",
     index_scan_folders = "Index Scan Folders: …",
     cloud_folder = "Cloud Folder: …",
     reasoning_stance = "Global stance: Minimal / Default / Maximum",
     web_search_effort = "Search Depth: Light / Standard / Thorough",
     image_gen_provider = "Provider: Follow main provider / … / Another provider…",
-    image_gen_model_openai = "OpenAI model: …",
-    image_gen_model_xai = "xAI model: …",
-    image_gen_model_gemini = "Gemini model: …",
-    image_gen_model_openrouter = "OpenRouter model: … (the listed models, More models…)",
-    image_gen_model_replicate = "Replicate model: … (the listed models, a model ID)",
-    image_gen_model_custom = "Other provider model: Server default / a model ID",
+    image_gen_model = "Model: …",
     image_gen_shape = "Shape: Fit my screen / Portrait / Landscape / Square / Let the model choose",
     image_gen_detail = "Detail: Draft / Standard / Best",
     image_gen_writer_model = "Prompt writer: Chat model / Fast model / Another model…",
@@ -186,7 +175,6 @@ Gen.DYNAMIC_LABELS = {
     zai_region = "Z.AI Region: International / China",
     zai_search_engine = "Z.AI Search Engine: …",
     gemini_safety = "Content Filter: Least strict / Provider default",
-    image_content_filter = "Content Filter: Least strict / Provider default",
     qwen_region = "Qwen Region: International / China / US",
     kimi_region = "Kimi Region: International / China",
     bedrock_region = "Amazon Bedrock Region: us-east-1 and 13 other AWS regions",
@@ -202,21 +190,29 @@ local function label(item)
     return "(" .. tostring(item.id or "row") .. ")"
 end
 
+-- What a row's words are asked of where they depend on the settings: a new reader's
+local NEW_READER = { settings = { data = {}, readSetting = function() return {} end } }
+
 local function plain(s)
-    -- one line, pipes escaped for the table; a computed text (a function of
-    -- the live settings) has no static form and is left out
-    if type(s) == "function" then return "" end
+    -- one line, pipes escaped for the table
     s = tostring(s or ""):gsub("\n+", " "):gsub("^%s+", ""):gsub("%s+$", "")
     return (s:gsub("|", "\\|"))
+end
+
+local function optionText(o)
+    local words = o.label or o.text
+    if type(words) == "function" then words = words(NEW_READER) end
+    return plain(words or tostring(o.value))
 end
 
 local function valueText(item, v)
     if item.options then
         for _idx, o in ipairs(item.options) do
-            if o.value == v then return plain(o.label or o.text or tostring(v)) end
+            if o.value == v then return optionText(o) end
         end
     end
-    if type(v) == "boolean" then return v and "On" or "Off" end
+    -- (a row that says the opposite of what is stored)
+    if type(v) == "boolean" then return v ~= (item.turned == true) and "On" or "Off" end
     if type(v) == "table" then return "(list)" end
     if type(v) == "function" then return "" end
     if v == nil then return "" end
@@ -226,9 +222,7 @@ end
 local function choices(item)
     if not item.options then return "" end
     local out = {}
-    for _idx, o in ipairs(item.options) do
-        out[#out + 1] = plain(o.label or o.text or tostring(o.value))
-    end
+    for _idx, o in ipairs(item.options) do out[#out + 1] = optionText(o) end
     return table.concat(out, " / ")
 end
 
@@ -245,50 +239,67 @@ function Gen.generate(schema)
     w("")
     w("Every row of the KOAssistant menu (Tools → KOAssistant, the first row of KOReader's Tools menu), in menu order, with what it does, its default and its choices, and the page that explains the feature. Generated from the plugin's settings schema by `tests/tools/gen_settings_reference.lua`; do not edit by hand, the test suite compares it with the schema.")
     w("")
-    w("A row's type: **toggle** (on or off), **choice** (a list of values), **number**, **action** (opens a screen or runs something), **submenu** (holds more rows). Rows that depend on another row are listed under it; \"Settings → …\" paths on the other pages follow the same words as this page.")
+    w("The first page of the menu holds what a tap opens, the next two the settings. The plugin's own Settings window (the KOAssistant Settings gesture, More Settings… on Quick Settings, every All Settings… button) shows the settings alone.")
+    w("")
+    w("A row's type: **toggle** (on or off), **choice** (a list of values), **number**, **action** (opens a screen or runs something), **submenu** (holds more rows). Some rows stand on two pages: they are explained on the first and named on the second. \"Settings → …\" paths on the other pages follow the same words as this page.")
     w("")
 
-    -- every row's label by id, for the "grayed out unless" notes
-    local label_by_id = {}
-    local function index(items)
-        for _idx, item in ipairs(items or {}) do
-            if item.id then label_by_id[item.id] = plain(label(item)) end
-            if item.items then index(item.items) end
+    -- what each row does, and when it is grayed out
+    local function does(item)
+        local help = item.help_text or item.info_text
+        if type(help) == "function" then
+            -- (one that needs more of the plugin than its settings has no words here)
+            local ok, words = pcall(help, NEW_READER)
+            help = ok and words or nil
         end
+        local parts = {}
+        for _idx, need in ipairs(schema.needsOf(item)) do
+            local value = need.option and optionText(need.option) or need.value ~= nil and valueText({}, need.value)
+            if value then parts[#parts + 1] = schema.nameOf(need.row) .. " is " .. value end
+        end
+        local text = plain(help)
+        if #parts == 0 then return text end
+        return text .. (text ~= "" and " " or "") .. "(Grayed out unless " .. table.concat(parts, " and ") .. ".)"
     end
-    index(schema.items)
+    local function default(item)
+        for _idx, o in ipairs(item.of and item.options or {}) do
+            local is = true
+            for id, value in pairs(o.set) do is = is and schema:getItemById(id).default == value end
+            if is then return optionText(o) end
+        end
+        local text = item.default ~= nil and valueText(item, item.default) or ""
+        if item.type == "spinner" then
+            local range = {}
+            if item.min then range[#range + 1] = "min " .. tostring(item.min) end
+            if item.max then range[#range + 1] = "max " .. tostring(item.max) end
+            if item.step then range[#range + 1] = "step " .. tostring(item.step) end
+            if #range > 0 then text = text .. " (" .. table.concat(range, ", ") .. ")" end
+        end
+        return text
+    end
 
-    local sections = {}
-    local function walk(items, path, owner, depth, bucket)
-        for _idx, item in ipairs(items or {}) do
-            local text = label(item)
-            local own = (item.id and Gen.OWNERS[item.id]) or owner
-            if item.type == "submenu" then
-                local here = path and (path .. " → " .. text) or text
-                if depth == 0 then
-                    local sec = { title = text, owner = own, rows = {}, id = item.id }
-                    sections[#sections + 1] = sec
-                    walk(item.items, here, own, depth + 1, sec.rows)
-                else
-                    bucket[#bucket + 1] = { kind = "submenu", path = here, owner = own, item = item, depth = depth }
-                    walk(item.items, here, own, depth + 1, bucket)
-                end
-            elseif item.type == "header" then
-                bucket[#bucket + 1] = { kind = "header", path = (path and (path .. " → ") or "") .. text, owner = own, item = item, depth = depth }
-            else
-                if depth == 0 then
-                    if not sections.top then
-                        sections.top = { title = "Top rows", owner = "Settings-Reference", rows = {} }
-                        table.insert(sections, 1, sections.top)
-                    end
-                    sections.top.rows[#sections.top.rows + 1] = { kind = "row", path = text, owner = own, item = item, depth = 0 }
-                else
-                    bucket[#bucket + 1] = { kind = "row", path = (path and (path .. " → ") or "") .. text, owner = own, item = item, depth = depth }
-                end
+    -- the pages, each a section; the rows between them are "Top rows"
+    local top = { title = "Top rows", owner = "Settings-Reference", rows = {} }
+    local sections = { top }
+    local function walk(items, path, owner, bucket)
+        for _idx, item in ipairs(items) do
+            local own = Gen.OWNERS[item.id] or owner
+            bucket[#bucket + 1] = { path = path .. label(item), owner = own, item = item }
+            if item.items then walk(item.items, path .. schema.nameOf(item) .. " → ", own, bucket) end
+            for _i, row in ipairs(not item.door and item.foot_rows or {}) do
+                bucket[#bucket + 1] = { path = path .. schema.nameOf(item) .. " → " .. label(row), owner = own, item = row }
             end
         end
     end
-    walk(schema.items, nil, "Settings-Reference", 0, nil)
+    for _idx, item in ipairs(schema.items) do
+        if item.items then
+            local section = { title = schema.nameOf(item), owner = Gen.OWNERS[item.id] or "Settings-Reference", rows = {} }
+            sections[#sections + 1] = section
+            walk(item.items, "", section.owner, section.rows)
+        else
+            walk({ item }, "", "Settings-Reference", top.rows)
+        end
+    end
 
     -- contents
     w("## Contents")
@@ -298,49 +309,25 @@ function Gen.generate(schema)
     end
     w("")
 
-    local TYPE_WORD = { toggle = "toggle", dropdown = "choice", radio = "choice", spinner = "number", action = "action", info = "note", submenu = "submenu", header = "" }
+    local TYPE_WORD = { toggle = "toggle", dropdown = "choice", radio = "choice", spinner = "number", action = "action", submenu = "submenu" }
 
     for _idx, sec in ipairs(sections) do
         w("## " .. sec.title)
         w("")
-        local owner_page = sec.owner
-        if owner_page ~= "Settings-Reference" then
-            w(string.format("Explained on [%s](%s).", Gen.PAGE_NAMES[owner_page] or owner_page, owner_page))
+        if sec.owner ~= "Settings-Reference" then
+            w(string.format("Explained on [%s](%s).", Gen.PAGE_NAMES[sec.owner] or sec.owner, sec.owner))
             w("")
         end
         w("| Row | Type | Does | Default | Choices | Page |")
         w("|---|---|---|---|---|---|")
         for _j, r in ipairs(sec.rows) do
             local item = r.item
-            if r.kind == "header" then
-                w(string.format("| **%s** | | | | | |", plain(label(item))))
+            if item.door then
+                w(string.format("| %s | | The same row as %s. | | | |", plain(r.path), plain(schema.pathOf(item.id))))
             else
-                -- the row's text, indented by its depth below the section
-                local rel = r.path
-                if sec.title ~= "Top rows" then
-                    rel = rel:sub(#sec.title + 6)  -- past the title and " → " (the arrow is 3 bytes)  -- drop "Section → "
-                end
-                local does = plain(item.help_text or item.info_text or "")
-                if item.depends_on then
-                    -- one { id, value } or a list of them
-                    local deps = item.depends_on.id and { item.depends_on } or item.depends_on
-                    local parts = {}
-                    for _d, dep in ipairs(deps) do
-                        parts[#parts + 1] = (label_by_id[dep.id] or tostring(dep.id)) .. " is " .. valueText({}, dep.value)
-                    end
-                    does = does .. (does ~= "" and " " or "") .. "(Grayed out unless " .. table.concat(parts, " and ") .. ".)"
-                end
-                local default = ""
-                if item.default ~= nil then default = valueText(item, item.default) end
-                if item.type == "spinner" then
-                    local range = {}
-                    if item.min then range[#range + 1] = "min " .. tostring(item.min) end
-                    if item.max then range[#range + 1] = "max " .. tostring(item.max) end
-                    if item.step then range[#range + 1] = "step " .. tostring(item.step) end
-                    if #range > 0 then default = default .. " (" .. table.concat(range, ", ") .. ")" end
-                end
+                local kind = item.of and item.type == "submenu" and "choice" or TYPE_WORD[item.type] or item.type
                 local page = r.owner ~= "Settings-Reference" and string.format("[%s](%s)", Gen.PAGE_NAMES[r.owner] or r.owner, r.owner) or ""
-                w(string.format("| %s | %s | %s | %s | %s | %s |", plain(rel), TYPE_WORD[item.type] or item.type or "", does, default, choices(item), page))
+                w(string.format("| %s | %s | %s | %s | %s | %s |", plain(r.path), kind, does(item), default(item), choices(item), page))
             end
         end
         w("")

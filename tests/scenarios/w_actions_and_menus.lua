@@ -61,20 +61,18 @@ service:removeFromHighlightMenu(own)
 service:deleteUserAction(own)
 S.closeAll()
 
--- Settings → Menus & Buttons → Highlight Menu Actions
-S.menuPath({ "KOAssistant", "Menus & Buttons", "Highlight Menu Actions" })
+-- Settings → Menus & Buttons → Highlight Menu → Highlight Menu Actions
+S.menuPath({ "KOAssistant", "Menus & Buttons", "Highlight Menu", "Highlight Menu Actions" })
 S.note("highlight menu actions:", table.concat(S.texts(), " | "):sub(1, 400))
 S.wiki("highlight_menu_manager.png")
 S.closeAll()
 
--- The highlight menu, then a long-press on one of its actions
+-- The highlight menu, then a long press on one of its actions
 W.select(2, 14)
 W.highlightMenu()
-require("koassistant.ui.action_hold").show(S.plugin, explain,
-    { surface = "highlight", run = function() end })
-S.settle()
-S.note("hold menu:", table.concat(S.texts(), " | "))
-S.wiki("action_hold_menu.png")
+S.hold({ "^Explain" })
+S.note("a long press on Explain:", table.concat(S.texts(), " | "))
+S.wiki("long_press_action.png")
 S.closeAll()
 
 -- The model button first in the highlight menu, its list open

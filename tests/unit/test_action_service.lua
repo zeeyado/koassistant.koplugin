@@ -545,6 +545,16 @@ local function runCreateDuplicateTests()
         TestRunner:assertEqual(dup.use_highlights, true, "use_highlights should be its own field")
         TestRunner:assertEqual(dup.use_annotations, nil, "use_highlights should NOT set use_annotations")
     end)
+
+    -- (a long press on its button then says what the copy does, as the built-in's says)
+    TestRunner:test("a built-in's copy is described by the built-in's one sentence, an own action's by its own words", function()
+        local service = createService({ disabled_actions = {} })
+        service.actions_cache = { highlight = {}, book = {}, library = {}, general = {} }
+        local explain = Actions.getById("explain")
+        TestRunner:assertEqual(service:createDuplicateAction(explain).description, explain.about)
+        local own = { id = "mine", text = "Mine", context = "highlight", prompt = "test", description = "What I made it for. And more." }
+        TestRunner:assertEqual(service:createDuplicateAction(own).description, own.description)
+    end)
 end
 
 -- =============================================================================
@@ -1248,6 +1258,8 @@ local function runCustomActionsFileTests()
             input_highlight_actions = { "config_1" },
         }
         -- (an action on a panel: its tile is there while the file gives it, and its place is kept)
+        local loaded = {}
+        for name in pairs(package.loaded) do loaded[name] = true end
         local PanelStore, PanelTiles = require("koassistant.ui.panel_store"), require("koassistant.ui.panel_tiles")
         local function onPanel(service)
             for _idx, entry in ipairs(PanelStore.tiles(data.features, "quick_actions")) do
@@ -1273,6 +1285,12 @@ local function runCustomActionsFileTests()
         TestRunner:assertTrue(has(service:getFileBrowserActions(), "config_1"), "file browser back")
         TestRunner:assertNotNil(service:getAction("highlight", "config_1"), "and the action is real again")
         TestRunner:assertEqual(onPanel(service).name, "Grammar Check", "its tile too")
+        -- (a tile's words come from the long press's code, which reads the X-Ray card's: none
+        -- of it stays loaded for the tests after this one, whose stand-ins of KOReader's
+        -- windows are others)
+        for name in pairs(package.loaded) do
+            if not loaded[name] and tostring(name):find("^koassistant%.") then package.loaded[name] = nil end
+        end
     end)
 
     TestRunner:test("a file that loads with fewer entries still prunes the id that is gone (the file is the truth)", function()

@@ -1085,7 +1085,8 @@ end
 --- The LADDER is never optional: a surviving prepared rung silently
 --- RESURRECTS a deleted X-Ray through promotion.
 --- @param document_path string The document file path
---- @param opts table|nil { keep_versions = true → the checkpoint ring survives }
+--- @param opts table|nil { keep_versions = true → the checkpoint ring survives,
+---   keep_ladder = true → a restore, whose backup says itself which rungs there are }
 --- @return boolean success
 function ActionCache.deleteXray(document_path, opts)
     if not document_path then return false end
@@ -1095,7 +1096,7 @@ function ActionCache.deleteXray(document_path, opts)
     -- doc-key-only clear leaves an entry background auto-update resurrects from
     ActionCache.clear(document_path, "xray")
     ActionCache.clearWikiEntries(document_path)
-    ActionCache.clearXrayLadder(document_path)
+    if not opts.keep_ladder then ActionCache.clearXrayLadder(document_path) end
     if not opts.keep_versions then
         ActionCache.clearXrayCheckpoints(document_path)
     end

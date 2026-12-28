@@ -79,23 +79,35 @@ TestRunner:test("a Settings row that opens something keeps its menu; the rows th
     end
 end)
 
--- A grey line that ends its group asked for a line under it and got none: where the
--- backups lie read as a part of the sync below it (2026-12-27)
-TestRunner:test("a row that asks for a line under it gets one, a grey one too; the sync stands between two", function()
+-- The line that said where the backups lie is the end of a help text now (B1077)
+TestRunner:test("a row that asks for a line under it gets one; backups first, then the sync; where backups lie is said", function()
     local SettingsManager = require("koassistant.ui.settings_manager")
     local plain = { settings = { readSetting = function() return {} end } }
-    for _idx, kind in ipairs({ "header", "info", "action" }) do
-        TestRunner:assertEqual(SettingsManager:createMenuItem(plain, { type = kind, text = "x", separator = true }, Schema).separator, true, kind)
-        TestRunner:assertFalse(SettingsManager:createMenuItem(plain, { type = kind, text = "x" }, Schema).separator == true, kind)
-    end
-    local ids, lines = {}, {}
-    for _idx, item in ipairs(Schema:getItemById("backup_and_reset").items) do
-        ids[#ids + 1] = item.id
-        if item.separator then lines[#lines + 1] = item.id end
-    end
-    TestRunner:assertEqual(table.concat(ids, " ", 1, 5),
-        "create_backup restore_backup manage_backups backup_settings_info device_sync")
-    TestRunner:assertEqual(table.concat(lines, " ", 1, 2), "backup_settings_info device_sync")
+    TestRunner:assertEqual(SettingsManager:createMenuItem(plain, { type = "action", text = "x", separator = true }, Schema).separator, true)
+    TestRunner:assertFalse(SettingsManager:createMenuItem(plain, { type = "action", text = "x" }, Schema).separator == true)
+    local ids = {}
+    for _idx, item in ipairs(Schema:getItemById("backup_and_reset").items) do ids[#ids + 1] = item.id end
+    TestRunner:assertEqual(table.concat(ids, " "),
+        "create_backup restore_backup manage_backups auto_backup backup_to_cloud device_sync data_indexes reset_settings")
+    TestRunner:assertTrue(Schema:getItemById("manage_backups").help_text:find("the folder koassistant_backups", 1, true) ~= nil)
+end)
+
+TestRunner:test("Upload Backups to the Cloud Folder: on asks for a folder where there is none, off forgets what waits", function()
+    local told, folder = {}, nil
+    local STAND_INS = {
+        ["koassistant.storage.cloud_sync"] = { anyFolder = function() return folder end,
+            pick = function(_plugin, _done, backups_only) told[#told + 1] = "pick " .. tostring(backups_only) end },
+        ["koassistant.storage.cloud_backup"] = { forgetWaiting = function() told[#told + 1] = "forget" end },
+    }
+    local was = {}
+    for name, module in pairs(STAND_INS) do was[name], package.loaded[name] = package.loaded[name] or false, module end
+    local turned = Schema:getItemById("backup_to_cloud").on_change
+    turned(true, {})
+    folder = {}
+    turned(true, {})
+    turned(false, {})
+    for name, module in pairs(was) do package.loaded[name] = module or nil end
+    TestRunner:assertEqual(table.concat(told, ", "), "pick true, forget")
 end)
 
 -- ------------------------------------------------------------------ the handlers
@@ -248,7 +260,7 @@ TestRunner:test("Default Domain and Default Type: the picker's close draws the m
     local BS = require("koassistant.books.book_settings")
     local features = { xray_default_type = "nonfiction" }
     p = plugin(features)
-    TestRunner:assertEqual(rows.default_type.text_func(p), "Default Type (Automatic)")
+    TestRunner:assertEqual(rows.default_type.text_func(p), "Type: Automatic")
     p[rows.default_type.callback](p, menu)
     TestRunner:assertTrue(ui:top().title:find("New X-Rays: Nonfiction, set before.", 1, true) ~= nil, ui:top().title)
     ui:tap("○ Article")
@@ -256,7 +268,7 @@ TestRunner:test("Default Domain and Default Type: the picker's close draws the m
     TestRunner:assertEqual(BS.resolveXrayType(nil, features), "nonfiction", "what an article's X-Ray is")
     TestRunner:assertEqual(features.xray_default_type, "auto", "and no longer the older setting")
     TestRunner:assertEqual(menu.drawn, 2)
-    TestRunner:assertEqual(rows.default_type.text_func(p), "Default Type (Article)")
+    TestRunner:assertEqual(rows.default_type.text_func(p), "Type: Article")
 end)
 
 -- The two managers are full pages (KOReader's Menu): a stand-in that closes as

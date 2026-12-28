@@ -232,6 +232,8 @@ The 104 files, with what each one pins:
 - `test_attachments.lua` - Attach chip engine: per-type budgets, staging list, builders, wire framing
 - `test_auto_update.lua` - auto-update helpers (verify, preserve, restore) against real temp directories
 - `test_backup_roundtrip.lua` - the real BackupManager backing up and restoring end to end in a temp filesystem
+- `test_restore_safety.lua` - what a restore must never do to a reader's data: a full card, a card that is gone, KOReader closed halfway
+- `test_cloud_backup.lua` - backups in the cloud folder and the automatic backup: names, downloads, what waits, when one is due, which ones stay
 - `test_book_groups.lua` - book-groups store: CRUD, manual ordering, move re-keying policy, merge-candidate order
 - `test_book_language_answers.lua` - Answer in the Book's Language: book-language codes and names, the precedence over the primary, the book's language read live or from what KOReader keeps for a closed book, the request bake and the dispatch's {response_language} naming the same language
 - `test_book_picker.lua` - the book picker's pure ordering helpers (the picker hands callers a set; order must be imposed)

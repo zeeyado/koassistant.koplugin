@@ -92,7 +92,9 @@ local function says(expected, what, names)
 end
 local function title()
     local w = S.top()
-    return type(w.title) == "string" and w.title or ""
+    local name = type(w.title) == "string" and w.title or ""
+    -- (a long press' window keeps the words under its name apart)
+    return type(w.text) == "string" and name .. "\n" .. w.text or name
 end
 -- a long press on a button: the words above the picker it opens
 local function held(text)
@@ -157,7 +159,8 @@ S.tap("Web OFF*", box())
 says("Web ON | Text OFF* | Quick ON", "a tap makes Web the reader's: on, no asterisk")
 S.check(noticed() == "Web search on (overrides Quick preset)", "and says so")
 words = held("Web ON")
-S.check(words == "Web Search", "its long press then has nothing to explain: " .. words)
+S.check(words:find("^Web Search\n") and not words:find("* Quick", 1, true), "its long press then has nothing to explain: "
+    .. words:gsub("\n", " / "))
 S.tap("Web ON", box())
 says("Web OFF | Text OFF* | Quick ON", "off again by hand: no asterisk")
 

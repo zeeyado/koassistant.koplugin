@@ -259,17 +259,9 @@ local logger = {
     dbg = function() end, info = function() end, err = function() end,
     warn = function(...) warned[#warned + 1] = table.concat({ ... }, " ") end,
 }
-local moved_copy = {}
-local function copyFileContent(a, b)
-    moved_copy[#moved_copy + 1] = { a, b }
-    local text = slurp(a)
-    if not text then return false, "unreadable" end
-    write(b, text)
-    return true
-end
 local Registry = require("koassistant.storage.storage_registry")
 local chunk = table.concat({
-    "local UIManager, InfoMessage, _, T, logger, lfs, util, copyFileContent, KOASSISTANT_SIDECAR_FILES, KOASSISTANT_INDICES = ...",
+    "local UIManager, InfoMessage, _, T, logger, lfs, util, StorageRegistry, KOASSISTANT_SIDECAR_FILES, KOASSISTANT_INDICES = ...",
     "local AskGPT = {}",
     main_src:sub(from, to + 4),
     "return AskGPT",
@@ -283,7 +275,7 @@ local AskGPT = assert(load(chunk, "=main.lua (cut)"))(UIManager, InfoMessage, fu
     function(s, ...)
         local args = { ... }
         return (s:gsub("%%(%d)", function(n) return tostring(args[tonumber(n)]) end))
-    end, logger, lfs, package.loaded["util"], copyFileContent, Registry.sidecarFiles(), Registry.indexKeys())
+    end, logger, lfs, package.loaded["util"], Registry, Registry.sidecarFiles(), Registry.indexKeys())
 AskGPT:patchDocSettingsForChatIndex()
 local hook = DocSettings.updateLocation
 local function runTicks()

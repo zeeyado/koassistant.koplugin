@@ -2,15 +2,18 @@
 A cloud for a scenario: KOReader's own Cloud storage plugin is on and speaks
 WebDAV to a folder of the run, through a stand-in for http.request. What a
 server does is here (a password, ETags, If-Match with 412, 409 for a folder
-that is not there, the folder list); everything KOReader does with it is its
-own code. Loaded before the first S.open:
+that is not there, the folder list, a new folder, a deletion); everything
+KOReader does with it is its own code. Loaded before the first S.open:
 
   local C = dofile(S.PLUGIN .. "/tests/scenarios/cloud_lib.lua")(S, "<folder>")
   C.account()                     -- an account in KOReader's list of clouds
   C.requests                      -- { "GET name 200", ... }, in order
   C.fail = function(method, name) return 401 | "timeout" | nil end
   C.meanwhile = function(name) end -- another device writes: once, before a PUT
-  C.read(name) / C.write(name, text) / C.names() -- the folder itself
+  C.slow = 20                     -- a PUT stands still for so long after half of it
+                                     (in a child process, which a tap can end)
+  C.read(name) / C.write(name, text) / C.names() -- the folder itself (a name
+                                     may have a folder of its own: "backups/a.koa")
 ]]
 local lfs = require("libs/libkoreader-lfs")
 local ltn12 = require("ltn12")
@@ -51,9 +54,10 @@ return function(S, root)
 
     local function list(path, url)
         local out = { '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">' }
-        local function entry(name, folder, size)
+        local function entry(name, folder, size, changed)
             out[#out + 1] = "<d:response><d:href>" .. name .. "</d:href><d:propstat><d:prop>"
                 .. (folder and "<d:resourcetype><d:collection/></d:resourcetype>" or "<d:resourcetype/>")
+                .. (changed and "<d:getlastmodified>" .. os.date("!%a, %d %b %Y %H:%M:%S GMT", changed) .. "</d:getlastmodified>" or "")
                 .. "<d:getcontentlength>" .. (size or 0) .. "</d:getcontentlength></d:prop></d:propstat></d:response>"
         end
         entry(url, true)
@@ -64,7 +68,7 @@ return function(S, root)
         table.sort(names)
         for _idx, name in ipairs(names) do
             local attr = lfs.attributes(path .. "/" .. name)
-            entry(url .. name, attr.mode == "directory", attr.size)
+            entry(url .. name, attr.mode == "directory", attr.size, attr.modification)
         end
         out[#out + 1] = "</d:multistatus>"
         return table.concat(out)
@@ -111,10 +115,20 @@ return function(S, root)
                 C.meanwhile = nil
                 other(name)
             end
+            if C.slow then
+                local text = table.concat(sent)
+                put(path, text:sub(1, math.floor(#text / 2)))
+                require("ffi/util").sleep(C.slow)
+            end
             local want, there = r.headers and r.headers["If-Match"], bytes(path)
             if want and there and want ~= tag(there) then return answer(412) end
             put(path, table.concat(sent))
             return answer(201)
+        elseif method == "MKCOL" then
+            if lfs.attributes(path, "mode") then return answer(405) end
+            return answer(lfs.mkdir(path) and 201 or 409)
+        elseif method == "DELETE" then
+            return answer(os.remove(path) and 204 or 404)
         end
         return answer(405)
     end

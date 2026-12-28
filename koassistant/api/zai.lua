@@ -77,7 +77,7 @@ function ZaiHandler:customizeRequestBody(body, config)
         -- index that returns SEO junk for international queries (field report
         -- 2026-07-25; all six engines probed — jina/bing return real sources,
         -- GitHub/Reddit vs translation-spam). Overridable for Chinese-language
-        -- use via Settings → Advanced → Provider Settings (zai_search_engine).
+        -- use via the Provider Settings page (zai_search_engine).
         local engine = (config.features and config.features.zai_search_engine)
             or "search_pro_jina"
         local web_search = { enable = true, search_result = true, search_engine = engine }

@@ -11,7 +11,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local TextViewer = require("ui/widget/textviewer")
 local UIConstants = require("koassistant.ui.constants")
 local DomainLoader = require("koassistant.prompts.domain_loader")
-local ConfigHelper = require("koassistant.core.config_helper")
+local Constants = require("koassistant.core.constants")
 
 local DomainManager = {}
 
@@ -40,28 +40,10 @@ function DomainManager:saveCustomDomains(custom_domains)
     self.plugin.settings:flush()
 end
 
--- Generate a unique ID for a new custom domain
-function DomainManager:generateDomainId()
-    -- a counter that only grows (ConfigHelper.reserveNextId; the sweep of
-    -- 2026-11-06): a deleted id is never given to a new domain
-    local features = self.plugin.settings:readSetting("features") or {}
-    local n = ConfigHelper.reserveNextId(features, features.custom_domains, "custom_domain_next_id")
-    features.custom_domain_next_id = n + 1
-    self.plugin.settings:saveSetting("features", features)
-    return "custom_" .. n
-end
-
--- The ids in the list stay reserved after a delete
-function DomainManager:reserveIds()
-    local features = self.plugin.settings:readSetting("features") or {}
-    ConfigHelper.reserveNextId(features, features.custom_domains, "custom_domain_next_id")
-    self.plugin.settings:saveSetting("features", features)
-end
-
 -- Add a new custom domain
 function DomainManager:addCustomDomain(name, context)
     local custom = self:getCustomDomains()
-    local id = self:generateDomainId()
+    local id = Constants.newId("custom_")
     table.insert(custom, {
         id = id,
         name = name,
@@ -87,7 +69,6 @@ end
 
 -- Delete a custom domain
 function DomainManager:deleteCustomDomain(id)
-    self:reserveIds()
     local custom = self:getCustomDomains()
     for i, d in ipairs(custom) do
         if d.id == id then
@@ -108,7 +89,6 @@ end
 
 -- Delete every custom domain
 function DomainManager:deleteAllCustomDomains()
-    self:reserveIds()
     local custom = self:getCustomDomains()
     self:saveCustomDomains({})
     -- If a deleted domain was selected, clear selection (as deleteCustomDomain does)

@@ -22,6 +22,10 @@ What stays on its device: settings (a book's own too), groups, notebooks,
 pictures, the X-Ray's earlier versions, the name index, API keys. An imported
 story guide is made anew from its file on each device.
 
+A backup holds the same parts as the same records, with the X-Ray's earlier
+versions as one more, and brings them back through the same writers ("In a
+backup", below; restore.lua).
+
 @module koassistant.storage.book_sync
 ]]
 
@@ -37,6 +41,9 @@ BookSync.GENERAL, BookSync.LIBRARY = "__GENERAL_CHATS__", "__LIBRARY_CHATS__"
 -- (the versions built ahead before the X-Ray: which of them shows is judged by
 -- the joined list, Parts.results.same)
 BookSync.PARTS = { "chats", "ahead", "results" }
+-- What a backup has of a book's results: in this order, since an X-Ray that is replaced
+-- goes among the earlier versions
+BookSync.BACKUP_PARTS = { "ahead", "results", "versions" }
 --- What a device remembers of its last sync: beside a book in its .sdr, and one
 --- in the settings folder, which holds the cloud folder too. Neither is ever in a
 --- backup: they are about this device
@@ -71,8 +78,10 @@ local function broken(file)
     return exists(file) and not readTable(file)
 end
 
--- { folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
---   codes = { [path] = { code, size, time } }, places = { [store] = memory } }
+-- { id = this device's (thisDevice),
+--   folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
+--   codes = { [path] = { code, size, time } }, places = { [store] = memory },
+--   left_out, by_hand = what cloud_backup.lua remembers in whatever folder }
 local device
 local function deviceFile()
     return require("datastorage"):getSettingsDir() .. "/" .. BookSync.MEMORY_FILE
@@ -87,11 +96,14 @@ function BookSync.device()
 end
 local deviceState = BookSync.device
 
+-- { [path] = a code looked up in a child process }, nil outside of one
+local learned
+
 --- Write what was learned of this device's books and of the two stores.
 --- @param only table|nil { [path] = true }: the codes worth keeping (after a look
 ---   at every book; a book that is gone leaves the file)
 function BookSync.saveDevice(only)
-    if not device then return end
+    if not device or learned then return end
     for path in pairs(device.codes) do
         if only and not only[path] then device.codes[path] = nil end
     end
@@ -101,6 +113,39 @@ end
 --- The next look reads the file again.
 function BookSync.forgetDevice()
     device = nil
+end
+
+--- In a child process: this file is the app's to write, which goes on meanwhile. What is
+--- learned from here on goes back with the child's result.
+function BookSync.asChild()
+    learned = {}
+end
+
+--- @return table the codes that were looked up since `asChild`, for `learn` in the app
+function BookSync.learned()
+    local codes = learned or {}
+    learned = nil
+    return codes
+end
+
+function BookSync.learn(codes)
+    if next(codes) == nil then return end
+    for path, code in pairs(codes) do deviceState().codes[path] = code end
+    BookSync.saveDevice()
+end
+
+--- What a backup says of the device it was made on.
+--- @return table { id = this device's, made once and never in a backup, so no other
+---   device takes it over; name = what KOReader calls it, or nil }
+function BookSync.thisDevice()
+    local state = deviceState()
+    if not state.id then
+        state.id = require("koassistant.core.constants").newId("device_")
+        BookSync.saveDevice()
+    end
+    local ok, Device = pcall(require, "device")
+    local model = ok and type(Device) == "table" and Device.model
+    return { id = state.id, name = type(model) == "string" and (model:gsub("_", " ")) or nil }
 end
 
 -- ── A book on every device ───────────────────────────────────────────────────
@@ -120,7 +165,10 @@ function BookSync.codeOf(path, ui)
         return require("koassistant.storage.doc_settings").resolve(path, ui):readSetting("partial_md5_checksum")
     end)
     if not ok or type(code) ~= "string" or code == "" then code = require("util").partialMD5(path) end
-    if code then codes[path] = { code, attr.size, attr.modification } end
+    if code then
+        codes[path] = { code, attr.size, attr.modification }
+        if learned then learned[path] = codes[path] end
+    end
     return code
 end
 
@@ -324,6 +372,7 @@ end
 Parts.results = {}
 
 local XRAY = "x:xray"
+BookSync.XRAY = XRAY
 
 local function nameLists()
     local ActionCache = require("koassistant.artifacts.action_cache")
@@ -376,15 +425,18 @@ end
 local function applyXray(ctx, entry)
     local ActionCache = require("koassistant.artifacts.action_cache")
     if not entry then
-        ActionCache.deleteXray(ctx.path, { keep_versions = true })
+        -- (the versions built ahead go with it; a backup says itself what there were of them)
+        ActionCache.deleteXray(ctx.path, { keep_versions = true, keep_ladder = ctx.from_backup })
         require("koassistant.books.book_settings").clearXrayLineageState(
             require("koassistant.storage.doc_settings").resolve(ctx.path, ctx.ui))
         return true
     end
     -- The one it replaces goes among the earlier versions, as at an update; at
-    -- least one place there when it was no older state of the same X-Ray
+    -- least one place there when it was no older state of the same X-Ray. A backup
+    -- pushes none of them out: the next update lets go what is more than the reader keeps
     local limit = ActionCache.checkpointLimitFromFeatures(ctx.features)
     if ctx.replaces_own then limit = math.max(limit, 1) end
+    if ctx.from_backup then limit = #ActionCache.getXrayCheckpoints(ctx.path) + 1 end
     return require("koassistant.xray.artifact_writeback").commitXray(ctx.path, entry.result,
         entry.progress_decimal, entry, { limit = limit })
 end
@@ -544,54 +596,108 @@ function Parts.results.settle(ctx, id, a, b)
     return a
 end
 
--- Versions built ahead: one record, the whole list. A build adds to it and the
--- reader's own changes stamp it, so its versions' stamps say what it holds
+-- The versions of an X-Ray that lie beside it: one record, the whole list. A build adds
+-- to it and the reader's own changes stamp it, so its versions' stamps say what it holds
 
-Parts.ahead = {}
+-- @param id string the record's
+-- @param ways table the names of ActionCache's functions for this list
+local function listPart(id, ways)
+    local kind = {}
+    local function call(way, ...) return require("koassistant.artifacts.action_cache")[ways[way]](...) end
+    function kind.files(path)
+        if STORE_CODES[path] then return {} end
+        return { call("file", path) }
+    end
+    function kind.read(ctx)
+        if STORE_CODES[ctx.path] then return {} end
+        local rungs = call("get", ctx.path)
+        for _idx, rung in ipairs(rungs) do
+            if require("koassistant.artifacts.action_cache").isStoryGuide(rung) then ctx.left[id] = true end
+        end
+        if #rungs == 0 or ctx.left[id] then return {} end
+        return { [id] = { rungs = rewrite(rungs, to_tokens) } }
+    end
+    function kind.apply(ctx, changes)
+        local record = changes[id]
+        if record == nil then return true end
+        if not record then return call("clear", ctx.path) end
+        return call("save", ctx.path, rewrite(record.rungs or {}, to_paths))
+    end
+    function kind.print(_id, record)
+        local out = {}
+        for _idx, rung in ipairs(record.rungs or {}) do
+            out[#out + 1] = { rung.progress_decimal or 0, rung.timestamp or 0, rung.edited_at or 0 }
+        end
+        return fingerprint(out)
+    end
+    function kind.knows(key) return key == id end
+    return kind
+end
+
+-- The ones built ahead
 
 local LADDER = "ladder"
 
-function Parts.ahead.files(path)
-    if STORE_CODES[path] then return {} end
-    return { require("koassistant.artifacts.action_cache").getXrayLadderPath(path) }
-end
+Parts.ahead = listPart(LADDER, { file = "getXrayLadderPath", get = "getXrayLadder", save = "saveXrayLadder",
+    clear = "clearXrayLadder" })
 
-function Parts.ahead.read(ctx)
-    if STORE_CODES[ctx.path] then return {} end
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local rungs = ActionCache.getXrayLadder(ctx.path)
-    for _idx, rung in ipairs(rungs) do
-        if ActionCache.isStoryGuide(rung) then ctx.left[LADDER] = true end
+-- The longer list, and what the other one has before its first and after its last: none
+-- is lost that has no other one near its place. (Taken in turn out of both, two X-Rays
+-- that call things by different names would show by turns as the reader goes on.)
+function Parts.ahead.settle(_ctx, id, a, b)
+    local function at(rung) return tonumber(rung.progress_decimal) or 0 end
+    -- (which of two is the longer one is the same on both devices)
+    local function rank(record)
+        local last = record.rungs[#record.rungs]
+        return { #record.rungs, at(last), tonumber(last.timestamp) or 0, Parts.ahead.print(id, record) }
     end
-    if #rungs == 0 or ctx.left[LADDER] then return {} end
-    return { [LADDER] = { rungs = rewrite(rungs, to_tokens) } }
-end
-
-function Parts.ahead.apply(ctx, changes)
-    local ActionCache = require("koassistant.artifacts.action_cache")
-    local record = changes[LADDER]
-    if record == nil then return true end
-    if not record then return ActionCache.clearXrayLadder(ctx.path) end
-    return ActionCache.saveXrayLadder(ctx.path, rewrite(record.rungs or {}, to_paths))
-end
-
-function Parts.ahead.print(_id, record)
-    local out = {}
-    for _idx, rung in ipairs(record.rungs or {}) do
-        out[#out + 1] = { rung.progress_decimal or 0, rung.timestamp or 0, rung.edited_at or 0 }
+    local ra, rb, long, short = rank(a), rank(b), a.rungs, b.rungs
+    for i = 1, #ra do
+        if ra[i] ~= rb[i] then
+            if rb[i] > ra[i] then long, short = short, long end
+            break
+        end
     end
-    return fingerprint(out)
+    local near = require("koassistant.artifacts.action_cache").LADDER_TOLERANCE
+    local out, first, last = {}, at(long[1]), at(long[#long])
+    for _idx, rung in ipairs(short) do
+        if at(rung) < first - near then out[#out + 1] = rung end
+    end
+    for _idx, rung in ipairs(long) do out[#out + 1] = rung end
+    for _idx, rung in ipairs(short) do
+        if at(rung) > last + near then out[#out + 1] = rung end
+    end
+    return { rungs = out }
 end
 
-function Parts.ahead.knows(id)
-    return id == LADDER
+-- The earlier ones, in a backup alone
+
+local EARLIER = "earlier"
+
+Parts.versions = listPart(EARLIER, { file = "getXrayCheckpointsPath", get = "getXrayCheckpoints",
+    save = "saveXrayCheckpoints", clear = "clearXrayCheckpoints" })
+
+local function versionId(version)
+    return string.format("%s %.6f", tostring(version.timestamp), tonumber(version.progress_decimal) or 0)
 end
 
-function Parts.ahead.settle(_ctx, _id, a, b)
-    local highest = require("koassistant.artifacts.action_cache").highestXrayLadderProgress
-    local ra, rb = highest(a.rungs) or 0, highest(b.rungs) or 0
-    if ra ~= rb then return ra > rb and a or b end
-    return #a.rungs >= #b.rungs and a or b
+-- Both sides', the one that was replaced last first
+function Parts.versions.settle(_ctx, _id, a, b)
+    local out, place = {}, {}
+    for _idx, list in ipairs({ a.rungs, b.rungs }) do
+        for _jdx, version in ipairs(list) do
+            if not place[versionId(version)] then
+                out[#out + 1] = version
+                place[versionId(version)] = #out
+            end
+        end
+    end
+    local function when(version) return tonumber(version.archived_at) or 0 end
+    table.sort(out, function(x, y)
+        if when(x) ~= when(y) then return when(x) > when(y) end
+        return place[versionId(x)] < place[versionId(y)]
+    end)
+    return { rungs = out }
 end
 
 -- A build that runs writes both: the list, and the X-Ray it installs from it
@@ -671,6 +777,17 @@ function BookSync.pending(path, memory, marks)
     return out
 end
 
+-- How the join treats a part's records (SyncJoin.join)
+local function waysOf(kind, ctx)
+    return {
+        print = kind.print,
+        row = kind.row,
+        settle = function(...) return kind.settle(ctx, ...) end,
+        same = kind.same and function(...) return kind.same(ctx, ...) end,
+        leave = function(id) return ctx.left[id] or (kind.knows ~= nil and not kind.knows(id)) end,
+    }
+end
+
 --- A place's part as sync_join.exchange takes it.
 --- @param memory table memoryOf's: what is to be remembered is written into it
 --- @param opts table { ui, features }
@@ -682,13 +799,7 @@ function BookSync.store(path, part, memory, opts)
     local known, stamp = memory.parts[part], nil
     return {
         memory = known and known.mark and known or nil,
-        how = {
-            print = kind.print,
-            row = kind.row,
-            settle = function(...) return kind.settle(ctx, ...) end,
-            same = kind.same and function(...) return kind.same(ctx, ...) end,
-            leave = function(id) return ctx.left[id] or (kind.knows ~= nil and not kind.knows(id)) end,
-        },
+        how = waysOf(kind, ctx),
         read = function()
             stamp = stampOf(path, part)
             for _idx, file in ipairs(kind.files(path)) do
@@ -713,6 +824,146 @@ function BookSync.thing(part, id)
     if part == "chats" then return "chat" end
     if part == "results" and id:match("^[xrp]:") then return "result" end
     return nil
+end
+
+-- ── In a backup ──────────────────────────────────────────────────────────────
+
+--- Whether the files of a part can be read. (KOReader keeps the last whole copy of some
+--- of them, ".old", and their stores read it where the file is torn. The sync does not go by
+--- it: what is missing in the copy would look deleted.)
+function BookSync.readable(path, part)
+    for _idx, file in ipairs(Parts[part].files(path)) do
+        if broken(file) and not readTable(file .. ".old") then return false end
+    end
+    return true
+end
+
+--- What a place has of a part, as a sync would send it.
+--- @return table|nil { [id] = record }; nil = one of its files cannot be read
+function BookSync.records(path, part, ui)
+    if not BookSync.readable(path, part) then return nil end
+    return Parts[part].read({ path = path, ui = ui, left = {} })
+end
+
+-- As long as the files under the home folder are looked through, at the most: seconds
+local SEARCH = 60
+
+--- Where a backup's books are on this device: under the path they had, where that is still
+--- the same file, else by the file itself, among the books this device knows and then among
+--- the files under KOReader's home folder (on a device they were just copied to, none has
+--- been opened yet). Of those only the ones of a wanted size are read. Where the book is
+--- nowhere, another file at its path counts for it: one that was converted anew.
+--- @param books table { [path there] = { code, size } } (an older backup has neither)
+--- @return table { [path there] = its path here }
+function BookSync.find(books)
+    local found, wanted, sizes = {}, {}, {}
+    for path, book in pairs(books) do
+        local code = type(book) == "table" and book.code
+        if exists(path) and (not code or BookSync.codeOf(path) == code) then
+            found[path] = path
+        elseif code then
+            wanted[code] = wanted[code] or {}
+            table.insert(wanted[code], path)
+        end
+    end
+    local function look(here)
+        local code = BookSync.codeOf(here)
+        for _idx, path in ipairs(code and wanted[code] or {}) do found[path] = here end
+        if code then wanted[code] = nil end
+    end
+    for _idx, here in ipairs(next(wanted) and BookSync.books() or {}) do look(here) end
+    for _code, paths in pairs(wanted) do
+        for _idx, path in ipairs(paths) do sizes[books[path].size or 0] = true end
+    end
+    local home = next(sizes) and (G_reader_settings:readSetting("home_dir") or require("device").home_dir)
+    if home then
+        local files, enough = {}, os.time() + SEARCH
+        require("koassistant.books.library_scanner").scanFolder(home, files, {}, nil, nil,
+            { stop = function() return os.time() > enough end })
+        for _idx, here in ipairs(files) do
+            if sizes[lfs.attributes(here, "size")] then look(here) end
+        end
+    end
+    for path in pairs(books) do
+        if not found[path] and exists(path) then found[path] = path end
+    end
+    return found
+end
+
+--- A record a backup holds with its books' paths in it, as `records` gives them.
+--- @param place function(path there) -> its path here, or nil
+function BookSync.fromPaths(record, place)
+    return rewrite(record, setmetatable({}, { __index = function(_t, path)
+        local here = path:sub(1, #TOKEN) ~= TOKEN and place(path)
+        return here and to_tokens[here] or nil
+    end }))
+end
+
+-- The files that bringing a part here may write. One can still lie where it was before the
+-- reader changed "Book metadata location", from where its store fetches it at the next look:
+-- it comes here first, or it would pass for one that was not there
+local function filesOf(path, part)
+    local files = Parts[part].files(path)
+    if STORE_CODES[path] then return files end
+    local BookStore = require("koassistant.storage.book_store")
+    if part == "chats" then
+        files[#files + 1] = BookStore.pathFor(path, require("koassistant.chat.chat_pictures").FILE)
+    elseif part == "results" then
+        files[#files + 1] = Parts.ahead.files(path)[1]
+        files[#files + 1] = Parts.versions.files(path)[1]
+        files[#files + 1] = BookStore.pathFor(path, BookStore.SETTINGS_FILE)
+    end
+    for _idx, file in ipairs(files) do
+        if not exists(file) then
+            require("koassistant.storage.storage_registry").migrateSidecarFile(path, file, file:match("[^/]+$"))
+        end
+    end
+    return files
+end
+
+-- For a Merge: the X-Ray a backup has, among its earlier versions, unless it is the one
+-- that shows here now. Where this device's goes further it would be lost otherwise
+local function withXray(path, records, xray)
+    local live = require("koassistant.artifacts.action_cache").getXrayCache(path)
+    if not xray or (live and xrayPrint(rewrite(live, to_tokens)) == xrayPrint(xray)) or isVersion(path, xray) then
+        return records
+    end
+    local version = {}
+    for key, value in pairs(xray) do version[key] = value end
+    version.archived_at = xray.timestamp
+    return { [EARLIER] = Parts.versions.settle(nil, EARLIER, records[EARLIER] or { rungs = {} },
+        { rungs = { version } }) }
+end
+
+--- Bring a part a backup holds here.
+--- @param records table as `records` gave them, on this device or on another one
+--- @param opts table merge = as in a sync: what only this device has stays, and where
+---   both have a thing nothing of it is lost; else the place has what the backup
+---   has, and an X-Ray that goes is kept among the earlier versions. ui, features,
+---   xray = for the part "versions", the X-Ray the backup has of the book,
+---   before(files) = called before those files are written, when there is something new
+--- @return boolean whether it was saved
+function BookSync.restore(path, part, records, opts)
+    local kind = Parts[part]
+    local ctx = { path = path, ui = opts.ui, features = opts.features, from_backup = true,
+        left = kind.inUse and kind.inUse(path) or {} }
+    local mine, how, changes = kind.read(ctx), waysOf(kind, ctx), {}
+    if opts.merge then
+        if part == "versions" then records = withXray(path, records, opts.xray) end
+        changes = SyncJoin.join(mine, records, nil, how).apply
+    else
+        for id in pairs(mine) do
+            if records[id] == nil and not how.leave(id) then changes[id] = false end
+        end
+        for id, record in pairs(records) do
+            if not how.leave(id) and not (mine[id] and how.print(id, mine[id]) == how.print(id, record)) then
+                changes[id] = record
+            end
+        end
+    end
+    if next(changes) == nil then return true end
+    if opts.before then opts.before(filesOf(path, part)) end
+    return kind.apply(ctx, changes) == true
 end
 
 BookSync._parts = Parts  -- (the tests: what each kind does with a record changed on both sides)

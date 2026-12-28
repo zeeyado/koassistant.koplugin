@@ -142,7 +142,8 @@ end
 --- @param exclude_path string|nil Path to exclude (current book)
 --- @param depth number|nil How deep the walk is (its own use)
 --- @param opts table|nil { books_only = true: pictures left out;
----   flat = true: this folder alone, not its subfolders }
+---   flat = true: this folder alone, not its subfolders;
+---   stop = function asked before each folder: true ends the walk }
 --- @return boolean false when the folder cannot be read (gone, or its card is out)
 local MAX_SCAN_DEPTH = 12  -- cap recursion so a directory-symlink cycle can't loop forever
 
@@ -152,6 +153,7 @@ local function scanFolder(folder_path, results, seen, exclude_path, depth, opts)
         logger.warn("KOAssistant: LibraryScanner max scan depth reached, skipping:", folder_path)
         return false
     end
+    if opts and opts.stop and opts.stop() then return false end
 
     -- lfs.dir RAISES (does not return nil) on a missing/unreadable folder — e.g. a removed
     -- SD card or a bad scan folder — so it must be pcall'd or it crashes any use_library

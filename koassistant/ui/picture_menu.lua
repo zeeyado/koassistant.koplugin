@@ -719,15 +719,16 @@ end
 -- @param rows function(menu) -> rows of buttons. menu.use(fn, ...) closes the menu and
 --   the picking screen and calls fn; menu.close() closes both and lets go of the pick;
 --   menu.leave(show) closes the menu for a screen of its own, the pick kept: show(back)
---   returns what closes that screen, back() brings the menu again; menu.window() is the
---   open menu
+--   returns what closes that screen, back() brings the menu again; menu.again() makes it
+--   anew where it is open; menu.window() is the open menu
 local function menuOn(ui, pick, picker, rows)
     local record, bb = pick.record, pick.bb
     local dialog
+    local over = false
     -- the menu is gone: so is the copy of the picture it showed, and the
     -- picture itself unless something is done with it
     local function gone(used)
-        picker.over = nil
+        over, picker.over = true, nil
         if bb then
             bb:free()
             bb, pick.bb = nil, nil
@@ -745,6 +746,12 @@ local function menuOn(ui, pick, picker, rows)
     end
     local menu = {}
     function menu.window() return dialog end
+    function menu.again()
+        -- (the device was turned meanwhile, and what was picked let go of)
+        if over then return end
+        UIManager:close(dialog)
+        menuOn(ui, pick, picker, rows)
+    end
     function menu.use(fn, ...)
         close(true)
         picker:close()
@@ -808,7 +815,7 @@ function PictureMenu.show(plugin, pick, picker)
     local record = pick.record
     return menuOn(plugin.ui, pick, picker, function(menu)
         local list = PictureMenu.actions(plugin, record)
-        local buttons = ActionButtons.new(plugin, list, { window = menu.window, picked = true })
+        local buttons = ActionButtons.new(plugin, list, { window = menu.window, again = menu.again, picked = true })
         local flat = {}
         for i, action in ipairs(list) do
             local function run(variant)
@@ -829,7 +836,7 @@ function PictureMenu.show(plugin, pick, picker)
                         -- (what is made for a picture is on this menu alone,
                         -- whatever the highlight menu holds)
                         surface = not action.picture_only and "highlight" or nil,
-                        picture = true, run = run,
+                        picture = true, run = run, on_change = menu.again,
                     })
                 end,
             }

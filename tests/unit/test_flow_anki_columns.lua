@@ -220,7 +220,7 @@ TestRunner:test("the menu: Reset to defaults asks, then puts the shipped columns
     TestRunner:assertEqual(pm.anki_columns_menu.title, "Anki Columns (8 in the file)")
 end)
 
-TestRunner:test("the door: one row of Saved Answers & Anki, named after the file's columns", function()
+TestRunner:test("the door: one row of the page File for Anki, named after the file's columns", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function find(id, items)
         for _idx, item in ipairs(items or Schema.items) do
@@ -370,7 +370,8 @@ TestRunner:test("the doors: two rows of the X-Ray's settings, one key registered
     TestRunner:assertEqual(how.default, "button", "one button as shipped: nobody's page changes by a stored value")
     TestRunner:assertEqual(label(how, {}), "Entry Page Connections: One Button")
     TestRunner:assertEqual(label(how, { xray_entry_connections = "names" }), "Entry Page Connections: Name Buttons")
-    TestRunner:assertEqual(find("xray_connection_buttons").default, 9, "the number of name boxes keeps its default")
+    TestRunner:assertEqual(Schema:getItemById("xray_connection_buttons").default, 9, "the number of name boxes keeps its default")
+    TestRunner:assertEqual(how.foot[1], "xray_connection_buttons", "it stands at the end of that row's list")
     local main = source("main.lua")
     TestRunner:assertTrue(main:find("function AskGPT:showXrayEntryButtons(touchmenu_instance)", 1, true) ~= nil,
         "the row's method exists")

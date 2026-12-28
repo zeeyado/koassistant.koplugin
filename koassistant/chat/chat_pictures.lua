@@ -16,7 +16,8 @@ and never a picture whose words are the chat's first answer (an action with
 
 A kept picture belongs to the chats that hold it and goes with the last of them.
 Every write of a book's chats ends in BookStore.writeChats, which calls `follow`:
-one chat deleted, all of them, a backup restored over them.
+one chat deleted, all of them, a backup restored over them. A backup has the file
+as it is, and a restore brings the pictures the book's chats then hold (`settle`).
 
 Only pictures of the chat's own book come back. A general chat, a library chat
 and a picture of another book keep the line that names the picture, no more:
@@ -136,6 +137,50 @@ local function trim(stored, added)
         total = total - #stored[id].data
         stored[id] = nil
     end
+end
+
+--- The file with the pictures of a book's chats, nil when it has none.
+function ChatPictures.fileOf(path)
+    return (fileOf(path))
+end
+
+-- Whether each picture of one is in the other, for the same chats
+local function covers(stored, other)
+    for id, p in pairs(stored) do
+        local there = other[id]
+        if not there or there.data ~= p.data then return false end
+        for chat_id in pairs(p.chats) do
+            if not there.chats[chat_id] then return false end
+        end
+    end
+    return true
+end
+
+--- After a restore of its chats: a book keeps the pictures they hold, out of its own
+--- and those the backup has.
+--- @param path string  the book
+--- @param brought table  the backup's file of pictures, as a table
+--- @param before function  called with the book's file before it is written
+--- @return boolean  false = they could not be written
+function ChatPictures.settle(path, brought, before)
+    local file, place = fileOf(path)
+    if not file and next(brought) == nil then return true end
+    local mine, stored = file and read(file) or {}, {}
+    for chat_id, chat in pairs(BookStore.readChats(path)) do
+        for _idx, record in ipairs(ChatPictures.ofChat(chat.messages)) do
+            local p = record.kept and (brought[record.id] or mine[record.id])
+            if p then
+                stored[record.id] = stored[record.id] or { mime = p.mime, when = p.when, data = p.data, chats = {} }
+                stored[record.id].chats[chat_id] = true
+            end
+        end
+    end
+    trim(stored, {})
+    if covers(stored, mine) and covers(mine, stored) then return true end
+    before(place)
+    if not write(place, stored) then return false end
+    remember(place, stored)
+    return true
 end
 
 -- Puts pictures into the book's file as this chat's, and marks the records of

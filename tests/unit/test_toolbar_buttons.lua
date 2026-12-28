@@ -341,7 +341,7 @@ end)
 print("")
 print("  [Settings]")
 
-TestRunner:test("a row of its own under Menus & Buttons, the last of the Input dialogs' group", function()
+TestRunner:test("a row of its own under Menus & Buttons, on the input window's page", function()
     local Schema = require("koassistant.ui.settings_schema")
     local function find(id, items)
         for _idx, item in ipairs(items or Schema.items) do
@@ -352,11 +352,8 @@ TestRunner:test("a row of its own under Menus & Buttons, the last of the Input d
         end
     end
     local door, at, list = find("toolbar_buttons")
-    TestRunner:assertEqual(list, find("menus_and_buttons").items, "on the Menus & Buttons screen")
-    TestRunner:assertEqual(list[at - 1].id, "input_dialog_actions")
-    TestRunner:assertEqual(list[at - 1].separator, nil)
-    TestRunner:assertEqual(door.separator, true)
-    TestRunner:assertEqual(list[at + 1].type, "header")
+    TestRunner:assertEqual(list, find("input_window", find("menus_and_buttons").items).items)
+    TestRunner:assertEqual(list[at - 1].id, "input_dialog_actions", "right after the window's actions")
     TestRunner:assertEqual(door.keep_menu_open, true)
     local function label(features)
         return door.text_func({ settings = { readSetting = function() return features end } })

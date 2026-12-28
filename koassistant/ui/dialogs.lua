@@ -530,10 +530,12 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- (what the Quick preset turns off below, as the chat itself has it:
     -- QuickPreset.own)
     features._before_quick = nil
-    local run_model, run_web
+    local run_model, run_web, run_domain
     if type(run_variant) == "table" then
         local model_only = require("koassistant.request.run_options").isModelOnly(action)
         if not model_only then
+            -- (domain_context is the reader's own then: handlePredefinedPrompt)
+            run_domain = run_variant.domain == true
             if run_variant.quick == true then
                 quick_answer = true
                 features._session_quick_answer = true
@@ -590,7 +592,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         model_override = resolveQuickPresetModel(features,
             config.provider or config.default_provider or "anthropic")
     end
-    -- Per-action model tier (item 18e, on unless disabled via Advanced → Faster
+    -- Per-action model tier (item 18e, on unless disabled via the setting Faster
     -- Models for Quick Actions): actions carrying a model_tier hint switch to a
     -- faster model — the active provider's ladder pick, or a GLOBAL tier pin's
     -- provider+model (tier GUI phase 2; effectiveDispatchProvider mirrors this
@@ -701,7 +703,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- never see a stale value.)
     if action then features._no_search_yet = true end
 
-    -- Per-book MAIN response-language override (Book Settings ▸ Languages ▸ AI response
+    -- Per-book MAIN response-language override (Book Settings ▸ Language ▸ AI response
     -- language) — applies to every action's system prompt, distinct from translate/dictionary.
     -- With Answer in the Book's Language on, a book without one is answered in its own
     -- language when that is one of Your Languages (BookSettings.responseLanguageFor).
@@ -788,7 +790,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
         -- construction. General/library are excluded here (Background is a
         -- single-book note; library's first-book metadata must not leak in).
         local skip_background = action and action.skip_background
-        if skip_background == nil then skip_background = action and action.skip_domain end
+        if skip_background == nil then skip_background = action and action.skip_domain and not run_domain end
         if not skip_background and eff_ds
                 and not features.is_general_context and not features.is_library_context then
             book_background = BookSettings.getBackground(eff_ds)
@@ -897,7 +899,7 @@ local function buildUnifiedRequestConfig(config, domain_context, action, plugin)
     -- skip_background = false ("always include") counts as a pin and wins.
     local quick_behavior
     if quick_answer then
-        if quickPresetForces("domain", quick_answer, features, action) then
+        if not run_domain and quickPresetForces("domain", quick_answer, features, action) then
             domain_context = nil
         end
         if features.quick_preset_skip_background == true
@@ -1983,7 +1985,7 @@ end
 
 -- Quick Answer preset editor — persistent GLOBAL settings for what the ⚡ tap
 -- applies (controls_parity_plan.md §2, maintainer 2026-07-19). Reachable from
--- main settings (Chat & Export → Quick Answer Preset — schema is the source of
+-- main settings (the page Quick Answer — the schema is the source of
 -- the defaults) and from the ⚡ chip / reply-window hold picker ("Preset
 -- settings…" row on the book/global default popup). Rebuilds
 -- itself per toggle so the marks stay fresh.
@@ -3702,7 +3704,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             mp_f.enable_streaming = nil
         end
     end
-    -- An answer kept as a note automatically (Saved Answers & Anki: Auto-save
+    -- An answer kept as a note automatically (the setting Auto-save
     -- Answers as Notes): the actions the reader ticked, read now (the popup's
     -- own switch writes the same list). Saved before the answer is shown, so the popup's
     -- mark arrives ticked; a cut-off answer is not kept unasked. One that
@@ -4594,7 +4596,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
             window_selection.clear()
         end
         -- The action whose answer this is, for the seam that keeps an answer
-        -- as a note automatically (Saved Answers & Anki: Auto-save Answers as Notes) and
+        -- as a note automatically (the setting Auto-save Answers as Notes) and
         -- for the popup's own switch of it. A highlight action's first answer
         -- only; a page translation has no selection to keep it with.
         if prompt.id and prompt.context == "highlight"
@@ -4672,7 +4674,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     end
 
     -- Resolve effective translation + dictionary languages (uses SystemPrompts for
-    -- consistency). A per-book language override (Book Settings ▸ Languages) is folded in
+    -- consistency). A per-book language override (Book Settings ▸ Language) is folded in
     -- first, so this book can target a different language than the global default.
     local SystemPrompts = require("koassistant.prompts.system_prompts")
     local lang_config = require("koassistant.books.book_settings").applyLanguageOverride({
@@ -5824,8 +5826,13 @@ if prune_book_text then
     local domain_context = nil
     local skip_domain = prompt and prompt.skip_domain
     local domain_id = nil
-    if not skip_domain then
-        if prompt and prompt.domain then
+    -- With your domain, picked in the action's long press for this run: the
+    -- reader's own, whatever the action says (RunOptions; the bake consumes the pick)
+    local run_pick = temp_config.features and temp_config.features._run_variant
+    local readers_own = type(run_pick) == "table" and run_pick.domain == true
+        and not require("koassistant.request.run_options").isModelOnly(prompt)
+    if readers_own or not skip_domain then
+        if prompt and prompt.domain and not readers_own then
             domain_id = prompt.domain
         else
             domain_id = require("koassistant.books.book_settings").resolveDomain(
@@ -8831,37 +8838,44 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
     -- that follows its group keeps following; the chip's own list wrote a
     -- plain value over the marker) and the global one, as the Web and Tools
     -- chips' holds open the engine. Its close re-reads what the chip shows.
-    local function showDomainSelector(note)
+    -- held: the chip was held, which opens the same settings as its window
+    local function showDomainSelector(note, held)
         local function protected()
             return BookSettings.resolveSpoilerFree(doc_settings, configuration and configuration.features)
         end
         local was_protected = protected()
+        local function done()
+            book_domain_id = getBookDomain(doc_settings)
+            -- A Global pick is written to the settings and to the plugin's
+            -- shared configuration; this dialog may run on a COPY of it (a
+            -- chat about an X-Ray entry does), which the pick never
+            -- reached: the chip and the Send kept the old domain (audit
+            -- 2026-11-12). The global values are read from the settings and
+            -- put on this dialog's own configuration (the Type's with the
+            -- two older ones it takes the place of).
+            local saved = plugin and plugin.settings and plugin.settings:readSetting("features")
+            if type(saved) == "table" and configuration and configuration.features then
+                for _idx, key in ipairs({ "selected_domain", "work_type", "research_mode", "xray_default_type" }) do
+                    configuration.features[key] = saved[key]
+                end
+            end
+            selected_domain = configuration and configuration.features
+                and configuration.features.selected_domain or nil
+            -- A Type picked there can end what there is to spoil, or bring
+            -- it back: the Spoiler button starts anew from it
+            if protected() ~= was_protected then session_spoiler_free = nil end
+            refreshInputDialog()
+        end
+        if held then
+            return BookSettings.showChatDefault("domain", {
+                plugin = plugin, note = note, on_close = done,
+                ui = doc_settings and ui_instance or nil, document_path = doc_settings and document_path or nil,
+            })
+        end
         BookSettings.showDomainResearch({
             plugin = plugin, ui = ui_instance, doc_settings = doc_settings,
             document_path = document_path, global_only = doc_settings == nil,
-            note = note,
-            on_close = function()
-                book_domain_id = getBookDomain(doc_settings)
-                -- A Global pick is written to the settings and to the plugin's
-                -- shared configuration; this dialog may run on a COPY of it (a
-                -- chat about an X-Ray entry does), which the pick never
-                -- reached: the chip and the Send kept the old domain (audit
-                -- 2026-11-12). The global values are read from the settings and
-                -- put on this dialog's own configuration (the Type's with the
-                -- two older ones it takes the place of).
-                local saved = plugin and plugin.settings and plugin.settings:readSetting("features")
-                if type(saved) == "table" and configuration and configuration.features then
-                    for _idx, key in ipairs({ "selected_domain", "work_type", "research_mode", "xray_default_type" }) do
-                        configuration.features[key] = saved[key]
-                    end
-                end
-                selected_domain = configuration and configuration.features
-                    and configuration.features.selected_domain or nil
-                -- A Type picked there can end what there is to spoil, or bring
-                -- it back: the Spoiler button starts anew from it
-                if protected() ~= was_protected then session_spoiler_free = nil end
-                refreshInputDialog()
-            end,
+            note = note, on_close = done,
         })
     end
 
@@ -10263,6 +10277,9 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     callback = function()
                         showDomainSelector(QuickPreset.note(left_out))
                     end,
+                    hold_callback = function()
+                        showDomainSelector(QuickPreset.note(left_out), true)
+                    end,
                 }
             end,
             web_search = function()
@@ -10434,11 +10451,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
             quick = function()
                 -- Quick chip (controls_parity_plan.md §2/§9 — #86): tap toggles the
                 -- Quick Answer posture for this chat (concise · reasoning off ·
-                -- web/tools off); hold opens the book/global DEFAULT picker with a
-                -- "Preset settings…" row on top (Web/Tools-chip shape — the
-                -- one-shot session reasoning/model menu retired 2026-08-11,
-                -- maintainer: crowded, the preset covers it; on-the-fly picks
-                -- move to the future per-action hold callbacks). State is
+                -- web/tools off); hold opens its default, for this book or for
+                -- all, and what the preset turns off. State is
                 -- CONFIG-RESIDENT (_session_quick_answer — 60-upvalue cap),
                 -- consumed at dispatch via the *_active transients; a fresh
                 -- dialog open clears it (scope-chip lifecycle).
@@ -10523,15 +10537,6 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             plugin = plugin,
                             ui = chips_book_or_highlight and ui_instance or nil,
                             document_path = chips_book_or_highlight and document_path or nil,
-                            preset_settings = function(chain_close)
-                                -- Runtime self-require: a direct file-local ref would
-                                -- add an upvalue to buildInputDialogButtons, which
-                                -- sits AT LuaJIT's 60-upvalue cap.
-                                require("koassistant.ui.dialogs").showQuickPresetEditor({
-                                    plugin = plugin,
-                                    on_close = chain_close,
-                                })
-                            end,
                             on_close = function(change)
                                 if change and change.on ~= nil then
                                     local qa_ds = BookSettings.quickDefaultSettings(
@@ -10841,12 +10846,17 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         opens_menu = true,
                         pick_text = openScope,
                         callback = pickMode,
-                        -- Hold = persistent defaults (book/global), tap = session — the
-                        -- established chip pattern.
+                        -- Hold = the defaults, for this book or for all: how much of the
+                        -- text around the passage, and what else goes along; a pick there
+                        -- counts in this window too
                         hold_callback = function()
-                            BookSettings.showHighlightContext({
+                            BookSettings.showChatDefault("context", {
                                 plugin = plugin, ui = ui_instance, document_path = document_path,
-                                on_close = function() refreshInputDialog() end,
+                                on_close = function(change)
+                                    if change and change.on ~= nil then feats._session_highlight_context = nil end
+                                    if change and change.keys.text_along then feats._session_scope = nil end
+                                    refreshInputDialog()
+                                end,
                             })
                         end,
                     }
@@ -10888,17 +10898,22 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                     opens_menu = true,
                     callback = menu.open,
                     hold_callback = function()
-                        if require("koassistant.request.attachments").count() > 0 then
-                            menu.manage()
-                        else
-                            menu.open()
-                        end
+                        require("koassistant.ui.action_hold").showAttach(plugin, menu, { on_change = refreshInputDialog })
                     end,
                 }
             end,
         }
 
         -- Send (freeform chat with context)
+        -- Nothing typed, and no passage to talk about: a book chat carries its
+        -- book-context string as highlighted_text (B517), so the context flags
+        -- decide, as the input context does
+        local function nothingToSend(typed_text)
+            return (not typed_text or typed_text == "")
+                and (not highlighted_text or configuration.features.is_book_context
+                    or configuration.features.is_general_context
+                    or configuration.features.is_library_context)
+        end
         local send_button
         send_button = {
                 text = enable_emoji and (_("Send") .. " ➤") or _("Send"),
@@ -10917,14 +10932,8 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 -- call: off the shared features at once, so no exit can leak it
                 local send_rv = configuration.features._send_run_variant
                 configuration.features._send_run_variant = nil
-                -- Block empty sends where there is no selection to talk about: a
-                -- book chat carries its book-context string as highlighted_text
-                -- (B517), so the context flags decide, as the input context does
                 local typed_text = input_dialog:getInputText()
-                if (not typed_text or typed_text == "")
-                        and (not highlighted_text or configuration.features.is_book_context
-                            or configuration.features.is_general_context
-                            or configuration.features.is_library_context) then
+                if nothingToSend(typed_text) then
                     UIManager:show(InfoMessage:new{
                         text = _("Type a message first, or tap an action button."),
                         timeout = 2,
@@ -11760,37 +11769,21 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                 dispatchSend()
             end,
         }
-        -- Long-press: send another way (B345 step 3), titled by the hint that
-        -- explains Send, as an action's description titles its long-press menu.
-        -- The hint alone when there is nothing to send yet.
+        -- Long-press: send another way (B345 step 3), once there is something to send
+        -- (a passage or a picture goes without a word typed)
         send_button.hold_callback = function()
-            local hint
-            local pictures = require("koassistant.ui.picture_menu").ofMessage(highlighted_text, configuration.features, ui_instance)
-            if pictures and pictures.passage then
-                hint = _("Send your typed message (or the picture) as a freeform chat to the AI, without using any action template.")
-            elseif highlighted_text then
-                hint = _("Send your typed message (or the selected text) as a freeform chat to the AI, without using any action template.")
-            else
-                hint = _("Send your typed message as a freeform chat to the AI, without using any action template.")
-            end
-            local typed = input_dialog:getInputText()
-            if not plugin or ((not typed or typed == "") and not highlighted_text) then
-                UIManager:show(InfoMessage:new{
-                    text = hint,
-                    timeout = 4,
-                })
-                return
-            end
             require("koassistant.ui.action_hold").showSend(plugin, {
-                title = hint, picture = pictures ~= nil,
+                picture = require("koassistant.ui.picture_menu").ofMessage(
+                    highlighted_text, configuration.features, ui_instance) ~= nil,
                 -- (what was picked from a page can have a model of its own)
                 base = require("koassistant.request.pictures").modelFor(configuration.features),
                 session = { quick = configuration.features._session_quick_answer == true,
                     book_info = configuration.features._session_book_info },
-                run = function(variant)
+                run = not nothingToSend(input_dialog:getInputText()) and function(variant)
                     configuration.features._send_run_variant = variant
                     send_button.callback()
-                end,
+                end or nil,
+                on_change = refreshInputDialog,
             })
         end
         chip_defs[Constants.TOOLBAR_SEND] = function() return send_button end

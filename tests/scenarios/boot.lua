@@ -125,6 +125,8 @@ if os.getenv("KOA_SCREEN") then
     local Menu = package.loaded["ui/widget/menu"]
     if Menu then Menu.is_enable_shortcut = false end
 end
+-- The home folder a walk or a file picker starts in: the run's books, not this computer's own
+Device.home_dir = RUN .. "/Books"
 local Screen = Device.screen
 Screen:init()
 require("document/canvascontext"):init(Device)

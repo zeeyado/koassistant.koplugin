@@ -427,14 +427,16 @@ local Recorder = require("ui_recorder")
 
 local function plugin(reader_data, features)
     local AskGPT = assert(load(table.concat({
-        "local UIManager, Notification, _ = ...",
+        "local UIManager, Notification, _, T, ActionService = ...",
         "local AskGPT = {}",
         cut("_longPressBlocks"),
         cut("warnIfLongPressBlocks"),
         cut("onKOAssistantToggleDictionaryBypass"),
         cut("onKOAssistantToggleHighlightBypass"),
+        cut("bypassLabel"), cut("_bypassItems"), cut("dictionaryBypassItems"), cut("highlightBypassItems"),
         "return AskGPT",
-    }, "\n"), "=main.lua (cut)"))(UIManager, Notification, _)
+    }, "\n"), "=main.lua (cut)"))(UIManager, Notification, _, require("ffi/util").template,
+        require("koassistant.prompts.action_service"))
     local stored = { features = features or {} }
     AskGPT.settings = {
         readSetting = function(_self, key) return stored[key] end,
@@ -544,14 +546,8 @@ end)
 
 TestRunner:test("the Settings rows ask when turned on, and never when turned off", function()
     local Schema = require("koassistant.ui.settings_schema")
-    local function row(id, items)
-        for _idx, item in ipairs(items or Schema.items) do
-            if item.id == id then return item end
-            local below = item.items and row(id, item.items)
-            if below then return below end
-        end
-        return nil
-    end
+    -- (the bypasses' switches too: each stands on a row with its action, and is a tile's own)
+    local function row(id) return Schema:getItemById(id) end
     local saved_tick = UIManager.nextTick
     UIManager.nextTick = function() end
     local asked = {}
@@ -570,6 +566,69 @@ TestRunner:test("the Settings rows ask when turned on, and never when turned off
     row("page_hold").on_change("off", fake, "always")
     UIManager.nextTick = saved_tick
     TestRunner:assertEqual(#asked, 4, "turning one off asks nothing")
+end)
+
+TestRunner:test("a bypass is one list: Off, then the actions; a pick turns it on with that action, Off keeps the action", function()
+    for _i, kind in ipairs({ "dictionary", "highlight" }) do
+        local AskGPT, rs, stored = plugin({ default_highlight_action = "ask" })
+        AskGPT.updateConfigFromSettings = function() end
+        AskGPT.syncHighlightBypass = AskGPT.syncDictionaryBypass
+        AskGPT.action_service = { getAction = function(_self, _context, id)
+            if id == "explain" then return { id = id, text = "Explain" } end
+        end }
+        local key, shipped = kind .. "_bypass_action", kind == "dictionary" and "quick_define" or "translate"
+        local function actions()
+            local out = {}
+            for _j, id in ipairs({ shipped, "wiki", "explain" }) do
+                out[#out + 1] = { text = id, action_id = id,
+                    checked_func = function() return (stored.features[key] or shipped) == id end }
+            end
+            return out
+        end
+        AskGPT.buildDictionaryBypassActionMenu, AskGPT.buildHighlightBypassActionMenu = actions, actions
+        withReader(rs, nil, function(ui)
+            local items = AskGPT[kind .. "BypassItems"](AskGPT)
+            local function on()
+                for _j, item in ipairs(items) do if item.checked_func() then return item.text end end
+            end
+            local name = kind == "dictionary" and "Dictionary Bypass: " or "Highlight Bypass: "
+            TestRunner:assertEqual(AskGPT:bypassLabel(kind), name .. "Off")
+            TestRunner:assertEqual(#items, 4)
+            TestRunner:assertEqual(items[1].text, "Off")
+            TestRunner:assertEqual(items[1].separator, true)
+            TestRunner:assertEqual(on(), "Off", "as shipped: the action it would run is not ticked")
+            items[4].callback()
+            TestRunner:assertEqual(stored.features[kind .. "_bypass_enabled"], true)
+            TestRunner:assertEqual(stored.features[key], "explain")
+            TestRunner:assertEqual(on(), "explain")
+            TestRunner:assertEqual(AskGPT:bypassLabel(kind), name .. "Explain")
+            TestRunner:assertEqual(AskGPT.synced, 1, "it works at once")
+            TestRunner:assertEqual(#ui.shown, 0, "KOReader's long press asks what to do: nothing to say")
+            items[1].callback()
+            TestRunner:assertEqual(stored.features[kind .. "_bypass_enabled"], false)
+            TestRunner:assertEqual(stored.features[key], "explain", "for the day a gesture turns it on again")
+            TestRunner:assertEqual(on(), "Off")
+            TestRunner:assertEqual(AskGPT.synced, 2)
+            -- an action of the reader's that is gone
+            stored.features[kind .. "_bypass_enabled"], stored.features[key] = true, "ui_gone"
+            TestRunner:assertEqual(AskGPT:bypassLabel(kind), name .. "ui_gone (no longer exists)")
+        end)
+        -- turned on while a long press does nothing in KOReader: said once, not at each pick
+        local Second, rs2, now = plugin({ default_highlight_action = "nothing" })
+        Second.updateConfigFromSettings = function() end
+        Second.syncHighlightBypass = Second.syncDictionaryBypass
+        stored = now
+        Second.buildDictionaryBypassActionMenu, Second.buildHighlightBypassActionMenu = actions, actions
+        withReader(rs2, nil, function(ui)
+            local items = Second[kind .. "BypassItems"](Second)
+            items[2].callback()
+            TestRunner:assertEqual(#ui.shown, 1)
+            items[3].callback()
+            TestRunner:assertEqual(#ui.shown, 1, "it was on")
+            items[1].callback()
+            TestRunner:assertEqual(#ui.shown, 1, "nor when it is turned off")
+        end)
+    end
 end)
 
 TestRunner:test("the panels' two bypass tiles say when they are on and not running, and ask at the tap", function()

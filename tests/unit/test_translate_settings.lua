@@ -139,141 +139,48 @@ TestRunner:test("the dictionary's row has the same name everywhere and says what
     TestRunner:assertEqual(schema_src:find('_("Translation Target', 1, true), nil, "the old name")
 end)
 
--- The two screens' layout (B785): the same headings in the same order, each
--- row under the one it belongs to. A key keeps its row whatever screen
--- or group shows it.
-TestRunner:test("Dictionary Settings and Translate Settings are grouped under the same headings; no row lost, one changed screens", function()
-    local function layout(id)
-        local out, groups = {}, {}
+-- The two pages have one shape (B785, B1077): what a lookup or a translation does first, then
+-- the pages Answer Display and Notes & Saving, by those names on both.
+TestRunner:test("Dictionary and Translate are laid out alike: the rows that decide, then the same two pages; Text Mode kept its key", function()
+    local function pages(id)
+        local names, rows = {}, 0
         for _idx, item in ipairs(row(id).items) do
-            if item.type == "header" then
-                groups[#groups + 1] = item.text
-                out[#out + 1] = "[" .. item.text .. "]"
-            else
-                out[#out + 1] = item.id
-            end
+            if item.items then names[#names + 1] = item.text else rows = rows + 1 end
         end
-        return table.concat(out, " "), groups
+        return table.concat(names, " | "), rows
     end
-    local dict, dict_groups = layout("dictionary_settings")
-    TestRunner:assertEqual(table.concat(dict_groups, " | "), "Starting a lookup | What is sent | The answer | Keeping")
-    TestRunner:assertEqual(dict, table.concat({
-        "dictionary_language",
-        "[Starting a lookup]", "dictionary_bypass_enabled", "dictionary_bypass_action", "dictionary_short_selection_words",
-        "[What is sent]", "dictionary_context_mode", "dictionary_context_chars",
-        "[The answer]", "dictionary_show_excerpt", "dictionary_enable_streaming", "dictionary_text_mode",
-        -- (KOReader's own dictionary in the Minimal Popup, B832; its headword, B895;
-        -- the dictionary's name at the popup's foot, B921; its row of buttons
-        -- and the door to their list, B1009)
-        "dictionary_in_popup", "dict_popup_headword", "dict_popup_name", "dict_popup_row", "dictionary_popup_buttons",
-        "[Keeping]", "dictionary_auto_note", "dictionary_show_note", "dict_selection_saves_note", "dict_note_headword",
-        "dictionary_note_content", "dictionary_copy_content", "dictionary_disable_auto_save", "dictionary_bypass_vocab_add",
-    }, " "))
-    local translate, translate_groups = layout("translate_settings")
-    -- Translate's first group: who translates (B785), into which language,
-    -- and whether KOReader's own Translate is shown in the plugin's windows.
-    -- No heading closes a page (the page rule below)
-    TestRunner:assertEqual(table.concat(translate_groups, " | "),
-        "Translator and language | What is sent | The answer | Keeping")
-    TestRunner:assertEqual(translate, table.concat({
-        "[Translator and language]", "translate_engine", "translation_language", "translate_takeover_koreader",
-        "[What is sent]", "translate_use_context",
-        "[The answer]", "translate_enable_streaming", "translate_hide_highlight_mode", "translate_long_highlight_threshold", "translate_hide_full_page",
-        "[Keeping]", "translate_auto_note", "translate_note_content", "translate_copy_content", "translate_disable_auto_save",
-    }, " "))
-    -- a group ends with a line under its last row; the last group needs none.
-    -- And no header is the last row of a page of ten (KOReader's menu on an
-    -- e-reader's screen): a heading alone at a page's foot names nothing.
-    for _i, id in ipairs({ "dictionary_settings", "translate_settings", "highlight_settings", "saved_answers_settings" }) do
-        local items = row(id).items
-        for i = 10, #items, 10 do
-            TestRunner:assertTrue(items[i].type ~= "header", id .. ": row " .. i .. " closes a page and is a header")
-        end
-        for i, item in ipairs(items) do
-            local next_item = items[i + 1]
-            if next_item and next_item.type == "header" then
-                TestRunner:assertEqual(item.separator, true, id .. ": a line closes the group that ends with " .. tostring(item.id))
-            elseif item.type ~= "header" then
-                TestRunner:assertEqual(item.separator, nil, id .. ": no line inside a group, after " .. tostring(item.id))
-            end
-        end
-    end
-    -- Text Mode for Dictionary: one row, in Dictionary Settings now, its key and default as they were
-    local text_mode = row("dictionary_text_mode")
+    TestRunner:assertEqual((pages("dictionary_settings")), "Answer Display | KOReader's Dictionary | Notes & Saving")
+    TestRunner:assertEqual((pages("translate_settings")), "Answer Display | Notes & Saving")
+    TestRunner:assertEqual(row("dictionary_settings").items[1].id, "dictionary_language", "the language first")
+    TestRunner:assertEqual(row("translate_settings").items[1].id, "translate_engine", "who translates first")
+    local text_mode = row("dictionary_text_mode", row("dictionary_answer").items)
     TestRunner:assertEqual(text_mode.path, "features.dictionary_text_mode")
     TestRunner:assertEqual(text_mode.default, false)
-    TestRunner:assertEqual(row("dictionary_text_mode", row("display_settings").items), nil, "no longer under Display Settings")
-    -- the door to the list of answers saved automatically: the list's own builder
-    TestRunner:assertEqual(row("dictionary_auto_note").callback, row("auto_note_actions").callback)
-    TestRunner:assertEqual(row("dictionary_auto_note").path, nil, "a second door, not a second value")
 end)
 
--- Where the rows about selecting, keeping and Anki live (B796): a row that
--- changes what a touch does stands with its feature, and what is kept of an
--- answer has a section of its own. No key and no default changed.
-TestRunner:test("Highlight Settings under two headings, Saved Answers & Anki its own section, the second doors", function()
-    local function layout(id)
-        local out = {}
-        for _idx, item in ipairs(row(id).items) do
-            out[#out + 1] = item.type == "header" and ("[" .. item.text .. "]") or item.id
-        end
-        return table.concat(out, " ")
+-- The rows about selecting, keeping and Anki (B796): a row that changes what a touch does
+-- stands with its feature. No key and no default changed. (That a second door is the same
+-- row: test_settings_order.)
+TestRunner:test("what a touch on text does is one page, with a second door where it is about a word; no key and no default changed", function()
+    local function stands(id, on)
+        return row(id, row(on).items) ~= nil
     end
-    TestRunner:assertEqual(layout("highlight_settings"), table.concat({
-        "[What is sent]", "highlight_context_mode", "highlight_context_direction", "spoiler_context_limit",
-        "highlight_context_paragraphs", "highlight_context_chars",
-        "[Selecting text]", "highlight_bypass_enabled", "highlight_bypass_action", "short_selection_words", "select_from_page_settings",
-    }, " "))
-    TestRunner:assertEqual(layout("select_from_page_settings"), "page_hold picture_model")
-    TestRunner:assertEqual(layout("saved_answers_settings"), table.concat({
-        "auto_note_actions", "kept_answer_popup",
-        "[File for Anki]", "anki_export_actions", "anki_columns", "anki_export_all",
-    }, " "))
-    -- the section is a top-level row with its icon, right after Highlight Settings
-    for i, top in ipairs(Schema.items) do
-        if top.id == "saved_answers_settings" then
-            TestRunner:assertEqual(Schema.items[i - 1].id, "highlight_settings")
-            TestRunner:assertTrue(type(top.emoji) == "string" and top.emoji ~= "", "its icon")
-        end
+    for _idx, id in ipairs({ "dictionary_bypass", "highlight_bypass", "short_selection_words", "select_from_page_settings" }) do
+        TestRunner:assertTrue(stands(id, "highlight_settings"), id)
     end
-    -- the rows kept their keys and defaults
+    TestRunner:assertTrue(stands("dictionary_bypass", "dictionary_settings") and stands("short_selection_words", "dictionary_settings"))
+    TestRunner:assertTrue(stands("auto_note_actions", "saving_and_exporting") and stands("auto_note_actions", "dictionary_saving"),
+        "Auto-save Answers as Notes: with what is saved, and with the dictionary's notes")
+    TestRunner:assertTrue(stands("show_note_in_dictionary", "menus_and_buttons") and stands("show_note_in_dictionary", "dictionary_saving"),
+        "Show +Note: with the window's other buttons too")
+    TestRunner:assertFalse(stands("dict_selection_saves_note", "menus_and_buttons"), "what a touch does is no button")
+    TestRunner:assertTrue(stands("dict_selection_saves_note", "dictionary_saving"))
     local defaults = Schema.getDefaults()
     TestRunner:assertEqual(defaults["features.kept_answer_popup"], true)
     TestRunner:assertEqual(defaults["features.dict_selection_saves_note"], false)
     TestRunner:assertEqual(defaults["features.short_selection_words"], 1)
     TestRunner:assertEqual(defaults["features.show_note_in_dictionary"], true)
     TestRunner:assertEqual(defaults["features.dictionary_bypass_vocab_add"], true)
-    -- Selecting Part of a Definition Saves It: one row, with the dictionary's other keeping rows
-    TestRunner:assertEqual(row("dict_selection_saves_note", row("menus_and_buttons").items), nil, "no longer under Menus & Buttons")
-    TestRunner:assertTrue(row("dict_selection_saves_note", row("dictionary_settings").items) ~= nil)
-    -- a second door is the same key, the same choices and the same question as its row
-    local short, short_door = row("short_selection_words"), row("dictionary_short_selection_words")
-    TestRunner:assertEqual(short_door.path, short.path)
-    TestRunner:assertEqual(short_door.default, short.default)
-    TestRunner:assertEqual(short_door.options, short.options, "one list of choices")
-    TestRunner:assertEqual(short_door.on_change, short.on_change, "one question when turned on")
-    TestRunner:assertEqual(short_door.text, short.text)
-    local note, note_door = row("show_note_in_dictionary"), row("dictionary_show_note")
-    TestRunner:assertTrue(row("show_note_in_dictionary", row("menus_and_buttons").items) ~= nil, "Show +Note stays with the popup's other buttons")
-    TestRunner:assertEqual(note_door.path, note.path)
-    TestRunner:assertEqual(note_door.default, note.default)
-    TestRunner:assertEqual(note_door.text, note.text)
-    TestRunner:assertEqual(note_door.depends_on.id, note.depends_on.id, "greyed with the popup's buttons, as its row is")
-    -- each door says where its row is
-    TestRunner:assertTrue(short_door.help_text:find("The same setting as Highlight Settings", 1, true) ~= nil)
-    TestRunner:assertTrue(note_door.help_text:find("The same switch as Menus & Buttons", 1, true) ~= nil)
-    -- no id twice in the whole menu
-    local seen = {}
-    local function walk(items)
-        for _idx, item in ipairs(items) do
-            if item.id then
-                TestRunner:assertEqual(seen[item.id], nil, "the id " .. tostring(item.id) .. " twice")
-                seen[item.id] = true
-            end
-            if item.items then walk(item.items) end
-        end
-    end
-    walk(Schema.items)
 end)
 
 -- main.lua's list, cut and run

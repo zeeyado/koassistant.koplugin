@@ -152,16 +152,15 @@ S.check(reads(menu, { "\u{26A1}" }) == "⚡ Quick Answer: On", "and the menu's b
 -- ── A book with a value of its own ──────────────────────────────────────────
 
 S.hold("⚡ Quick Answer: On")
-S.note("held:", (S.top().title or ""):gsub("\n", " / "), "|", table.concat(S.texts(), " | "))
-S.check(table.concat(S.texts(), " | ") == "Quick Answer settings… | Remove from the highlight menu | Edit…",
-    "the long press: its settings, then its place, then its page")
+S.check(S.top().title == "Quick Answer" and table.concat(S.texts(), " | ") == "○ For this book | ● Global | ● On | ○ Off"
+        .. " | What It Turns Off… | Move | Remove from Menu | All Settings… | Close",
+    "the long press: the setting itself, what it turns off, its place in the menu: " .. table.concat(S.texts(), " | "))
 S.shot("held")
-S.tap("Quick Answer settings…")
-S.check(S.texts()[1] == "Preset settings…", "the settings are the default's, the preset's own first: " .. table.concat(S.texts(), " | "))
-S.shot("settings")
 S.tap("○ For this book")
 S.tap("○ Off")
-S.check(S.top() == menu, "a pick leads back to the menu")
+S.check(S.find("● Off") ~= nil, "a pick shows at once, the window stays")
+S.tap("Close", S.top())
+menu = S.top()
 says(menu, "⚡ Quick Answer: Off (book) | Explain | Quick Explain | Explain in Context " .. EITHER .. " | Connect " .. MARKS.web,
     "off for this book, whatever is set for all")
 S.shot("menu_book_off")
@@ -285,7 +284,8 @@ end
 
 openMenu()
 S.hold("⚡ Quick Answer: Off (book)")
-S.tap("Remove from the highlight menu")
+S.tap("Remove from Menu")
+S.check(reads(S.top(), { "\u{26A1}" }) == "", "the open menu is drawn again without it")
 menu = openMenu()
 S.check(reads(menu, { "\u{26A1}" }) == "" and not service:isInHighlightMenu("quick_switch"), "removed, it is gone the next time the menu opens")
 S.closeAll()

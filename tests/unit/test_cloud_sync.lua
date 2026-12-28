@@ -139,7 +139,7 @@ TestRunner:test("a first sync, another device's, and one with nothing new", func
     TestRunner:assertTrue(r.changed["/b/one"] and not r.changed["/b/three"], "where something came")
     r = sync(b, cloud)
     TestRunner:assertEqual(table.concat(cloud.asked, ","), "get " .. LIST)
-    TestRunner:assertEqual(CloudSync.words(r), "Nothing new, here or in the cloud folder.")
+    TestRunner:assertEqual(CloudSync.words(r), "Nothing to sync: there are no changes on this device or in the cloud folder.")
 end)
 
 TestRunner:test("the list missing, damaged or behind: put right, nothing deleted", function()
@@ -171,7 +171,7 @@ TestRunner:test("stopped by the reader: what was done stays, the next sync does 
     local n = 0
     for _code in pairs(list(cloud)) do n = n + 1 end
     TestRunner:assertEqual(n, 1, "the list says what is there")
-    TestRunner:assertEqual(CloudSync.words(r), "Stopped. What was synced until then stays, the rest follows next time.\n\nSent to the cloud folder:\n• Chats: 1")
+    TestRunner:assertEqual(CloudSync.words(r), "Sync cancelled. The remaining items will be synced next time.\n\nUploaded to the cloud folder:\n• Chats: 1")
     r = sync(a, cloud)
     TestRunner:assertEqual(r.went.chat, 2)
 end)
@@ -197,7 +197,7 @@ TestRunner:test("one file the cloud does not take: the other books go on, and th
     TestRunner:assertEqual(r.why, nil)
     TestRunner:assertEqual(r.went.chat, 2)
     TestRunner:assertEqual(CloudSync.words(r),
-        "Sent to the cloud folder:\n• Chats: 2\n\nNot synced:\n• Book one: The cloud does not take a file that large.")
+        "Uploaded to the cloud folder:\n• Chats: 2\n\nNot synced:\n• Book one: The cloud server does not accept a file of this size.")
     -- a small answer that still comes tells a slow file from a lost connection
     cloud.fail = function(way, name) return way == "put" and name:find("_one_") and "unreached" or nil end
     r = sync(a, cloud)
@@ -233,9 +233,427 @@ TestRunner:test("deleted here: gone from the folder and from the other device, a
     local cloud, a, b = newCloud(), newDevice(twoBooks()), newDevice({ ["/b/one"] = {} })
     sync(a, cloud); sync(b, cloud)
     a.books["/a/one"].c1 = nil
-    TestRunner:assertEqual(CloudSync.words(sync(a, cloud)), "Deleted in the cloud folder, as here:\n• Chats: 1")
-    TestRunner:assertEqual(CloudSync.words(sync(b, cloud)), "Deleted here, as on another device:\n• Chats: 1")
+    TestRunner:assertEqual(CloudSync.words(sync(a, cloud)), "Deleted in the cloud folder:\n• Chats: 1")
+    TestRunner:assertEqual(CloudSync.words(sync(b, cloud)), "Deleted on this device (deleted on another one before):\n• Chats: 1")
     TestRunner:assertEqual(next(b.books["/b/one"]), nil)
+end)
+
+TestRunner:test("a folder for the backups alone: nothing is synced through it, and turning the sync off leaves it for them", function()
+    here = newDevice({})
+    local writes = 0
+    BookSync.saveDevice = function() writes = writes + 1 end
+    TestRunner:assertEqual(tostring(CloudSync.removeFolder()) .. writes, "false0", "a device that never had one gets no file for it")
+    package.loaded["util"] = package.loaded["util"] or {}
+    local was = package.loaded["util"].urlDecode
+    package.loaded["util"].urlDecode = function(s) return s end
+    CloudSync.setFolder({ name = "My Cloud", type = "webdav", address = "https://a", username = "me", url = "/KOA/" }, true)
+    TestRunner:assertEqual(CloudSync.folder(), nil)
+    TestRunner:assertEqual(CloudSync.anyFolder().url, "/KOA")
+    TestRunner:assertEqual(CloudSync.label(), "Cloud Folder: My Cloud /KOA (backups only)")
+    TestRunner:assertEqual(CloudSync.deleteNote() .. CloudSync.clearNote(), "", "no other device loses anything")
+    TestRunner:assertFalse(CloudSync.turnOff(), "there was no sync")
+    CloudSync.setFolder({ name = "My Cloud", type = "webdav", address = "https://a", username = "me", url = "/KOA" })
+    TestRunner:assertEqual(CloudSync.label(), "Cloud Folder: My Cloud /KOA")
+    TestRunner:assertTrue(CloudSync.folder() == CloudSync.anyFolder())
+    TestRunner:assertTrue(CloudSync.turnOff())
+    TestRunner:assertEqual(CloudSync.folder(), nil)
+    TestRunner:assertEqual(CloudSync.folderName(), "My Cloud /KOA")
+    -- a backup that waits was meant for this folder: with API keys the reader agreed to it for no other one
+    CloudSync.anyFolder().backups = { ["a.koa"] = 0 }
+    CloudSync.setFolder({ name = "Renamed", type = "webdav", address = "https://a", username = "me", url = "/KOA" }, true)
+    TestRunner:assertEqual(CloudSync.anyFolder().backups["a.koa"], 0, "the same folder chosen again")
+    for _idx, server in ipairs({ { type = "webdav", address = "https://a", username = "me", url = "/Family" },
+            { type = "webdav", address = "https://a", username = "you", url = "/Family" } }) do
+        CloudSync.setFolder(server, true)
+        TestRunner:assertEqual(CloudSync.anyFolder().backups, nil, server.username .. server.url)
+        CloudSync.anyFolder().backups = { ["a.koa"] = 0 }
+    end
+    writes = 0
+    TestRunner:assertFalse(CloudSync.removeFolder(), "it did not sync any more")
+    TestRunner:assertEqual(tostring(CloudSync.anyFolder()) .. writes, "nil1")
+    package.loaded["util"].urlDecode = was
+end)
+
+-- ── The way to the backups ───────────────────────────────────────────────────
+
+local BACKUPS = "/KOA/koassistant_backups"
+
+-- KOReader's functions for a cloud that is a table: files = { [path] = size }; `put`, `get`,
+-- `list` = what goes wrong. `kind` = as another kind of cloud does it: "ftp" (no length is told;
+-- the sizes are asked one by one, `sizes` = "refused" or "counted" as text, or "none"; a folder
+-- that is not there is an empty one, or `empty` = the error for both), "dropbox" (one number for
+-- all it does not take, its folders come by themselves)
+local sizes = {}  -- the files on this device
+local DIR = string.format("/tmp/koa_cloud_sync_%d_%d", os.time(), math.random(1, 1e9))
+local network  -- { connected, online, asked = how often KOReader opened its window about Wi-Fi }
+local places   -- the folders that were made
+local function newServer(kind)
+    local s = { type = kind or "webdav", files = {}, folders = { ["/KOA"] = true }, asked = {} }
+    local function asks(way) s.asked[#s.asked + 1] = way end
+    -- (as KOReader's three do it)
+    function s.run(go)
+        local NetworkMgr = require("ui/network/manager")
+        if s.type ~= "dropbox" then
+            if NetworkMgr:willRerunWhenConnected(function() s.run(go) end) then return end
+            return go()
+        end
+        if NetworkMgr:willRerunWhenOnline(function() s.run(go) end) then return end
+        asks("sign in")
+        if s.on_sign_in then s.on_sign_in() end
+        if not s.no_sign_in then go() end
+    end
+    local function filesIn(path)
+        for file in pairs(s.files) do if file:match("^" .. path .. "/[^/]+$") then return true end end
+        for folder in pairs(s.folders) do if folder:match("^" .. path .. "/[^/]+$") then return true end end
+    end
+    -- (KOReader's own way to ask an FTP server for a size: the answer is in what it calls an error)
+    local function sizeOf(file, size)
+        if s.type ~= "ftp" then return size end
+        local _ok, said = require("socket.ftp").command({ command = "size", argument = file, check = 250, size = size, way = s.sizes })
+        return tonumber(said:match("%d.* (%d.*)"))
+    end
+    function s.listFolder(path)
+        asks("list")
+        if s.type == "ftp" and s.empty and not filesIn(path) then
+            require("socket.ftp").get({ error = s.empty })
+            return nil
+        end
+        if s.type == "ftp" and s.list == nil and not s.folders[path] then return {} end
+        if s.list == "none" or s.list == path or not s.folders[path] then
+            if s.type == "ftp" then require("socket.ftp").get({ error = "timeout" }) end
+            return nil
+        end
+        local out = {}
+        for folder in pairs(s.folders) do
+            local name = folder:match("^" .. path .. "/([^/]+)$")
+            if name then out[#out + 1] = { is_folder = true, text = name .. "/", url = folder } end
+        end
+        for file, size in pairs(s.files) do
+            local name = file:match("^" .. path .. "/([^/]+)$")
+            size = name and sizeOf(file, size)
+            if name and not size then
+                out[#out + 1] = { is_folder = true, text = name .. "/", url = file }
+            elseif name and G_reader_settings:readSetting("show_unsupported") then
+                out[#out + 1] = { is_file = true, text = name, url = file, filesize = size }
+            end
+        end
+        return out
+    end
+    function s.uploadFile(path, file, _etag, _over, moved)
+        asks("put")
+        if s.type == "ftp" then
+            -- (it refuses before anything is sent)
+            if not s.folders[path] then return 553 end
+        else
+            moved(4096)
+            if not s.folders[path] and s.type ~= "dropbox" then return 409 end
+        end
+        if type(s.put) == "number" then return s.put end
+        if s.put == "nobody" then return "connection refused" end
+        moved(8192)
+        local size = (s.put == "half" or s.put == "half, no list") and 2 or sizes[file]
+        if s.type == "ftp" then
+            -- (as text, without the word that it is none)
+            local how = {}
+            require("socket.ftp").put(how)
+            size = how.type ~= "i" and size - 1 or size
+        end
+        s.files[path .. "/" .. file:match("[^/]+$")] = size
+        if s.put == "half, no list" then s.list = "none" end
+        if s.put then return "timeout" end
+        return 200
+    end
+    function s.createFolder(path, name)
+        asks("folder")
+        if s.read_only then return nil end
+        s.folders[path .. "/" .. name] = true
+        return true
+    end
+    function s.deleteFile(path)
+        asks("delete")
+        if not s.files[path] then return nil end  -- (as all three of KOReader's)
+        s.files[path] = nil
+        return true
+    end
+    function s.downloadFile(path, file)
+        asks("get")
+        if s.get == "half" then sizes[file] = 1 return 200 end
+        if s.get == "?" then return nil end  -- (an FTP server's reason that is no number is lost)
+        if s.get then return s.get end
+        if not s.files[path] then return 404 end
+        sizes[file] = s.files[path]
+        if path == "/KOA/" .. LIST then
+            local f = assert(io.open(file, "w"))
+            f:write("x")
+            f:close()
+        end
+        return 200
+    end
+    return s
+end
+
+local function withDoor(run, kind)
+    local was = {}
+    local util = package.loaded["util"]
+    for name, module in pairs({
+        ["libs/libkoreader-lfs"] = { attributes = function(path) return sizes[path] end, rmdir = function() end },
+        ["datastorage"] = { getDataDir = function() return DIR end },
+        ["util"] = { urlDecode = function(s) return s end, makePath = function(path) places[#places + 1] = path:match("[^/]+/[^/]+$") end,
+            tableDeepCopy = function(t) local out = {}; for k, v in pairs(t) do out[k] = v end; return out end },
+        ["socket.ftp"] = {
+            put = function() end,
+            get = function(how) return nil, how.error end,
+            -- (as luasocket does it: several commands in a table, the answer to the last one)
+            command = function(how)
+                local as_text = type(how.command) ~= "table" or how.argument[1] ~= "i"
+                if type(how.command) == "table" then
+                    assert(how.command[1] == "type" and how.command[2] == "size" and how.check[1] == 200 and how.check[2] == 250)
+                    assert(type(how.argument[2]) == "string")
+                end
+                if how.way == "none" then return nil, "502 Command not implemented" end
+                if how.way == "refused" and as_text then return nil, "550 SIZE not allowed in ASCII mode" end
+                return nil, "213 " .. (how.way == "counted" and as_text and how.size + 2 or how.size)
+            end,
+        },
+        ["ui/network/manager"] = {
+            isConnected = function() return network.connected end, isOnline = function() return network.online end,
+            willRerunWhenConnected = function(_s, again)
+                if network.connected then return false end
+                network.asked, network.again = network.asked + 1, again
+                return true
+            end,
+            willRerunWhenOnline = function(_s, again)
+                if network.online then return false end
+                network.asked, network.again = network.asked + 1, again
+                return true
+            end,
+        },
+    }) do was[name], package.loaded[name] = package.loaded[name] or false, module end
+    network = { connected = true, online = true, asked = 0 }
+    local settings, stored = rawget(_G, "G_reader_settings"), {}
+    _G.G_reader_settings = { readSetting = function(_s, key) return stored[key] end, saveSetting = function(_s, key, v) stored[key] = v end }
+    here, sizes = newDevice({}), {}
+    os.execute(string.format('mkdir -p "%s/koassistant_backups/.temp_look.read"', DIR))
+    places = {}
+    local account = { name = "My Cloud", type = kind or "webdav", address = "https://a", username = "me", url = "/KOA" }
+    CloudSync.setFolder(account, true)
+    local server = newServer(kind)
+    local cloudstorage = { loadSettings = function() end, servers = { account }, providers = { [account.type] = server } }
+    local ok, err = pcall(function()
+        CloudSync.forBackups({ ui = { cloudstorage = cloudstorage } }, false,
+            function(door) run(door, server, cloudstorage) end, function(why) error(why) end)
+        TestRunner:assertEqual(stored.show_unsupported, nil, "KOReader's own setting is as it was")
+    end)
+    _G.G_reader_settings = settings
+    os.execute(string.format('rm -rf "%s"', DIR))
+    for name, module in pairs(was) do package.loaded[name] = module or nil end
+    package.loaded["util"] = util
+    if not ok then error(err, 0) end
+end
+local function told(answer, why) return tostring(answer) .. " " .. tostring(why) end
+-- As cloud_backup.lua does it: first what is there, then the file
+local function putOne(door, file, moved, not_ours)
+    local list, why = door.list()
+    if not list then return nil, why end
+    local there
+    for _idx, item in ipairs(list) do if item.name == file:match("[^/]+$") then there = item end end
+    return door.put(file, there, not not_ours, moved)
+end
+
+TestRunner:test("the backups' folder: an empty list before there is one, made by the first upload, and in it only backups", function()
+    withDoor(function(door, server)
+        TestRunner:assertEqual(#door.list(), 0)
+        sizes["/here/a.koa"], server.asked = 7, {}
+        -- (it says when it begins, before anything of it can be there)
+        local function moved(bytes) if bytes == 0 then server.asked[#server.asked + 1] = "begins" end end
+        TestRunner:assertTrue(putOne(door, "/here/a.koa", moved))
+        TestRunner:assertEqual(table.concat(server.asked, " ") .. " " .. server.files[BACKUPS .. "/a.koa"], "list list folder begins put 7",
+            "and sent once")
+        server.asked = {}
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa", moved)) .. " " .. table.concat(server.asked, " "), "true nil list", "there already: not sent again")
+        server.files[BACKUPS .. "/The Ferry.epub"], server.files[BACKUPS .. "/.temp_1.koa"], server.files["/KOA/b.koa"] = 1, 1, 1
+        local list = door.list()
+        TestRunner:assertEqual(#list .. " " .. list[1].name .. " " .. list[1].size .. " " .. list[1].url, "1 a.koa 7 " .. BACKUPS .. "/a.koa")
+        TestRunner:assertTrue(door.delete(list[1]))
+        TestRunner:assertEqual(server.files[BACKUPS .. "/a.koa"], nil)
+    end)
+end)
+
+TestRunner:test("no list: why, though KOReader's says nothing of it", function()
+    withDoor(function(door, server)
+        server.list = "none"
+        -- (what a small file in the folder answers says it)
+        for _idx, c in ipairs({ { "timeout", "unreached" }, { 401, "refused" }, { 429, "pause" }, { 404, "no_folder" } }) do
+            server.get = c[1]
+            TestRunner:assertEqual(told(door.list()), "nil " .. c[2], tostring(c[1]))
+        end
+        TestRunner:assertEqual(#places .. places[1], "4koassistant_backups/.temp_look.read", "a sync that runs just then has its own")
+        server.get, server.files["/KOA/" .. LIST] = nil, 1
+        TestRunner:assertEqual(told(door.list()), "nil broke_off", "the folder is there")
+        server.folders[BACKUPS], server.list = true, BACKUPS
+        TestRunner:assertEqual(told(door.list()), "nil broke_off", "it is there, and does not say what is in it")
+    end)
+end)
+
+TestRunner:test("an upload without an answer: there whole, or taken away again", function()
+    withDoor(function(door, server)
+        server.folders[BACKUPS] = true
+        server.files[BACKUPS .. "/other.koa"] = 5
+        sizes["/here/a.koa"] = 7
+        local function files()
+            local out = {}
+            for path, size in pairs(server.files) do out[#out + 1] = path:match("[^/]+$") .. "=" .. size end
+            table.sort(out)
+            return table.concat(out, " ")
+        end
+        local function put(way)
+            server.files[BACKUPS .. "/a.koa"], server.put, server.asked = nil, way, {}
+            local ok, why, sent = putOne(door, "/here/a.koa")
+            return tostring(ok) .. " " .. tostring(why) .. " " .. tostring(sent) .. " " .. files()
+        end
+        TestRunner:assertEqual(put("late"), "true nil nil a.koa=7 other.koa=5", "the answer was late")
+        -- (the list answers: the connection is there, and this file was too much for it)
+        TestRunner:assertEqual(put("half"), "nil broke_off true other.koa=5", "half of it")
+        TestRunner:assertEqual(put("half, no list"), "nil unreached true a.koa=2 other.koa=5", "half of it, and then no connection: it is still there")
+        server.list = nil
+        for code, why in pairs({ [507] = "full", [413] = "too_large" }) do
+            TestRunner:assertEqual(put(code), "nil " .. why .. " true other.koa=5")
+        end
+        -- What says no to a list is not sent a file at all
+        for code, why in pairs({ [401] = "refused", [429] = "pause", timeout = "unreached", [404] = "no_folder" }) do
+            server.list, server.get = "none", code
+            TestRunner:assertEqual(put() .. " " .. table.concat(server.asked, " "), "nil " .. why .. " nil other.koa=5 list list get")
+        end
+        server.list, server.get = nil, nil
+        TestRunner:assertEqual(told(putOne(door, "/here/gone.koa")), "nil unreadable_here", "deleted on this device meanwhile")
+        server.folders[BACKUPS], server.read_only = nil, true
+        TestRunner:assertEqual(put() .. " " .. table.concat(server.asked, " "), "nil no_folder nil other.koa=5 list list folder", "a folder that is read-only")
+    end)
+end)
+
+TestRunner:test("an FTP server: a file goes there as it is, and what arrived is looked at", function()
+    withDoor(function(door, server)
+        sizes["/here/a.koa"] = 7
+        TestRunner:assertEqual(#door.list(), 0)
+        server.asked = {}
+        -- (it lists a folder that is not there as an empty one)
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa")) .. " " .. table.concat(server.asked, " ") .. " " .. server.files[BACKUPS .. "/a.koa"],
+            "true nil list put folder put list 7")
+        local ftp = package.loaded["socket.ftp"]
+        local put, command, get = ftp.put, ftp.command, ftp.get
+        server.files = {}
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "true nil")
+        TestRunner:assertTrue(ftp.put == put and ftp.command == command and ftp.get == get, "KOReader's own functions are back")
+        -- one that says no size as long as it takes everything for text, and one that counts the
+        -- ends of lines twice then
+        for _idx, way in ipairs({ "refused", "counted" }) do
+            server.files, server.sizes, server.asked = {}, way, {}
+            TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "true nil", way)
+            TestRunner:assertEqual(door.list()[1].size, 7, way)
+            TestRunner:assertEqual(told(putOne(door, "/here/a.koa")) .. " " .. table.concat(server.asked, " "), "true nil list put list list list",
+                way .. ": there already")
+        end
+        server.sizes = nil
+        -- one that takes it for text all the same
+        server.files, ftp.put = {}, function(how) how.type = "a" end
+        local ok, why, sent = putOne(door, "/here/a.koa")
+        TestRunner:assertEqual(tostring(ok) .. " " .. why .. " " .. tostring(sent) .. " " .. tostring(server.files[BACKUPS .. "/a.koa"]), "nil damaged true nil")
+        -- one that says no sizes: KOReader takes the files for folders
+        ftp.put, server.sizes = put, "none"
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "true nil")
+        server.folders[BACKUPS .. "/Books"] = true
+        local list = door.list()
+        TestRunner:assertEqual(#list .. " " .. list[1].name .. " " .. tostring(list[1].size) .. " " .. list[1].url, "1 a.koa nil " .. BACKUPS .. "/a.koa")
+        TestRunner:assertEqual(told(door.get(list[1], "/here/1")), "true nil")
+    end, "ftp")
+end)
+
+TestRunner:test("an FTP server that has an error for an empty folder: that is an empty folder", function()
+    for _idx, says in ipairs({ "550 No files found", "450 No files found or invalid directory or permission problem" }) do
+        withDoor(function(door, server)
+            server.empty, sizes["/here/a.koa"] = says, 7
+            -- nothing at all in the cloud folder, then the folder of the backups with nothing in it
+            for _jdx, asked in ipairs({ "list list folder put list", "list list put list" }) do
+                server.files, server.asked = {}, {}
+                TestRunner:assertEqual(#door.list(), 0)
+                server.asked = {}
+                TestRunner:assertEqual(told(putOne(door, "/here/a.koa")) .. " " .. table.concat(server.asked, " "), "true nil " .. asked)
+            end
+            -- the cloud folder is gone
+            server.files, server.folders, server.read_only = {}, {}, true
+            TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "nil no_folder")
+        end, "ftp")
+    end
+    -- (an error of another kind, or none at all, is no empty folder)
+    for says, why in pairs({ ["425 Can't open data connection"] = "broke_off", timeout = "broke_off" }) do
+        withDoor(function(door, server)
+            server.folders[BACKUPS], server.empty = true, says
+            TestRunner:assertEqual(told(door.list()), "nil " .. why, says)
+        end, "ftp")
+    end
+end)
+
+TestRunner:test("what has a backup's name there and is not this device's is not written over", function()
+    withDoor(function(door, server)
+        server.folders[BACKUPS], sizes["/here/a.koa"] = true, 7
+        server.files[BACKUPS .. "/a.koa"] = 5
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa", nil, true)) .. " " .. table.concat(server.asked, " "), "nil name_taken list")
+        TestRunner:assertEqual(server.files[BACKUPS .. "/a.koa"], 5)
+        sizes["/here/a.koa"] = 5
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa", nil, true)), "true nil", "the same one: it is there")
+        TestRunner:assertTrue(CloudSync.reason("name_taken"):find("with this name", 1, true) ~= nil)
+    end)
+end)
+
+TestRunner:test("Dropbox: signs in when something is to be done, never opens a window about it, and always answers", function()
+    withDoor(function(door, server, cloudstorage)
+        sizes["/here/a.koa"] = 7
+        TestRunner:assertEqual(#server.asked, 0, "nothing goes to the network before")
+        TestRunner:assertEqual(tostring(door.open()) .. " " .. table.concat(server.asked, " "), "nil sign in")
+        server.put = 409
+        TestRunner:assertEqual(told(putOne(door, "/here/a.koa")), "nil not_taken", "it makes its folders itself: that is not the reason")
+        server.no_sign_in = true
+        TestRunner:assertEqual(door.open(), "refused")
+        server.on_sign_in = function() network.online, network.connected = false, false end
+        TestRunner:assertEqual(door.open(), "unreached", "the connection went away meanwhile")
+        TestRunner:assertEqual(door.open() .. " " .. network.asked, "unreached 0")
+        TestRunner:assertTrue(require("ui/network/manager"):willRerunWhenOnline(function() end), "KOReader's own function is back")
+        -- asked for by the reader: KOReader's window about Wi-Fi, and then it goes on
+        network.asked = 0
+        local ways = {}
+        local function ask(quiet)
+            CloudSync.forBackups({ ui = { cloudstorage = cloudstorage } }, quiet, function() ways[#ways + 1] = "go" end,
+                function(why) ways[#ways + 1] = why end)
+        end
+        ask(false)
+        TestRunner:assertEqual(#ways .. " " .. network.asked, "0 1")
+        network.online, network.connected = true, true
+        network.again()
+        network.online, network.connected = false, false
+        ask(true)
+        TestRunner:assertEqual(table.concat(ways, " ") .. " " .. network.asked, "go unreached 1", "and by itself without a word")
+    end, "dropbox")
+end)
+
+TestRunner:test("a download counts at the size the list names", function()
+    withDoor(function(door, server)
+        server.files[BACKUPS .. "/a.koa"] = 7
+        local item = { name = "a.koa", size = 7, url = BACKUPS .. "/a.koa" }
+        TestRunner:assertEqual(told(door.get(item, "/here/1")), "true nil")
+        TestRunner:assertEqual(told(door.get({ name = "a.koa", url = item.url }, "/here/2")), "true nil", "a server that names no size")
+        server.get = "half"
+        TestRunner:assertEqual(told(door.get(item, DIR .. "/3")), "nil broke_off")
+        for code, why in pairs({ [404] = "gone", [401] = "refused", timeout = "unreached", ["?"] = "unreached" }) do
+            server.get = code
+            TestRunner:assertEqual(told(door.get(item, DIR .. "/4")), "nil " .. why)
+        end
+        TestRunner:assertEqual(io.open(DIR .. "/4"), nil, "nothing is left of it")
+        -- (a folder that is not there: nothing can be written, as on a card that is full)
+        for _idx, code in ipairs({ "No space left on device", "?", "half" }) do
+            server.get = code
+            TestRunner:assertEqual(told(door.get(item, DIR .. "/none/5")), "nil not_saved", code)
+        end
+    end)
 end)
 
 for _idx, name in ipairs(NAMES) do package.loaded[name] = saved[name] end

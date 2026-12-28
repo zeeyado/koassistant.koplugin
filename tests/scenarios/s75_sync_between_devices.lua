@@ -118,7 +118,7 @@ local function untilSaid(pattern)
     end
     error("not said: " .. pattern .. "; on top: " .. said())
 end
-local ENDS = "[Ss]ent to|From your other|Nothing new|Not synced|Stopped"
+local ENDS = "Uploaded to|Received from|Deleted |Nothing to sync|Not synced|Sync cancelled"
 local function syncEnds()
     for _i = 1, 400 do
         local text = said()
@@ -141,7 +141,7 @@ end
 -- The folder picked as a reader picks it: our row, KOReader's list, a long press
 local function pickFolder(shots)
     if not S.find("Cloud Folder: None") then
-        S.menuPath({ "KOAssistant", "Backup & Reset", "Sync Between Devices" })
+        S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
     end
     S.menuTap({ "^Cloud Folder" })
     S.tap("My Cloud")
@@ -178,24 +178,24 @@ function steps.A1()
     chat("g1", "What is a ferry?", "A boat that goes to and fro.", "Ferries", GENERAL)
     assert(ActionCache.setSummaryCache(S.ui.document.file, "A summary made on device A.", 1,
         { model = "fixture", used_book_text = true }))
-    S.menuPath({ "KOAssistant", "Backup & Reset", "Sync Between Devices" })
+    S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
     S.check(table.concat(S.menuRows(), "|") == "Cloud Folder: None|Sync Now|Sync When a Book Opens or Closes",
         "the settings have the three rows")
     S.shot("1_settings")
     S.menuTap("Cloud Folder: None")
-    S.check(said():find("no account yet") ~= nil, "without an account in KOReader's Cloud storage, that is said")
+    S.check(said():find("has no server yet", 1, true) ~= nil, "without an account in KOReader's Cloud storage, that is said")
     S.shot("1_no_account")
     S.closeAll()
     C.account()
     local text, question = pickFolder(true)
-    S.check(question:find("My Cloud /KOAssistant", 1, true) and question:find("Whoever can open the folder", 1, true),
+    S.check(question:find("My Cloud /KOAssistant", 1, true) and question:find("anyone with access to the folder", 1, true),
         "the question names the folder and says who can read it")
     S.note("told:", (text:gsub("\n+", " / ")))
-    S.check(text:find("Sent to the cloud folder:\n• Chats: 3\n• Saved results: ", 1, true) ~= nil
-        and not text:find("From your other", 1, true), "the first sync sent the three chats and the saved results")
+    S.check(text:find("Uploaded to the cloud folder:\n• Chats: 3\n• Saved results: ", 1, true) ~= nil
+        and not text:find("Received from", 1, true), "the first sync sent the three chats and the saved results")
     S.closeAll()
     S.openMenu("KOAssistant")
-    S.menuPath({ "KOAssistant", "Backup & Reset", "Sync Between Devices" })
+    S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
     S.check(S.menuRows()[1] == "Cloud Folder: My Cloud /KOAssistant", "the row names the folder")
     S.menuTap({ "^Cloud Folder" })
     local n_books, n_here = tostring(S.top().title):match("Books in the folder: (%d+), on this device: (%d+)")
@@ -210,7 +210,7 @@ function steps.A1()
     S.check(not device:find("not-a-password", 1, true), "nor is the password in our own file here")
     local again = syncNow()
     local n = C.count()
-    S.check(again:find("Nothing new", 1, true) and n.GET == 1 and not n.PUT,
+    S.check(again:find("Nothing to sync", 1, true) and n.GET == 1 and not n.PUT,
         "a sync with nothing new asks the cloud one thing and sends nothing")
 end
 
@@ -226,7 +226,7 @@ function steps.B1()
     S.note("told:", (text:gsub("\n+", " / ")))
     S.shot("from_the_other_device")
     S.closeAll()
-    S.check(text:find("From your other devices:\n• Chats: 3", 1, true) and text:find("Sent to the cloud folder:\n• Chats: 1\n• Saved results: 1", 1, true),
+    S.check(text:find("Received from your other devices:\n• Chats: 3", 1, true) and text:find("Uploaded to the cloud folder:\n• Chats: 1\n• Saved results: 1", 1, true),
         "what came and what went is counted")
     S.check(chatsOf() == "a1 a2 b1" and chatsOf(GENERAL) == "g1", "the chats of both devices, the general one too")
     S.note("saved results:", resultsOf())
@@ -240,7 +240,7 @@ function steps.B1()
         "a chat of the other device opens and goes on here, under this device's path")
     S.check(Manager:new():deleteChat(S.ui.document.file, "a2") and chatsOf() == "a1 b1", "the reader deletes one of them")
     text = syncNow()
-    S.check(text:find("Deleted in the cloud folder, as here:\n• Chats: 1", 1, true) ~= nil, "and the next sync takes it out of the folder")
+    S.check(text:find("Deleted in the cloud folder:\n• Chats: 1", 1, true) ~= nil, "and the next sync takes it out of the folder")
     -- the third volume, not known to this device's KOReader until it is opened
     S.open(ORCHARD)
     S.check(resultsOf() == "" and #ActionCache.getXrayLadder(S.ui.document.file) == 0, "the third volume has nothing here yet")
@@ -270,7 +270,7 @@ function steps.A2()
         timestamp = os.time(), context_type = "book" }))
     local text = syncNow("both_went_on")
     S.note("told:", (text:gsub("\n+", " / ")))
-    S.check(text:find("Deleted here, as on another device:\n• Chats: 1", 1, true) and not has(chatsOf(), "a2"),
+    S.check(text:find("Deleted on this device (deleted on another one before):\n• Chats: 1", 1, true) and not has(chatsOf(), "a2"),
         "the chat deleted on the other device is gone here too")
     local other
     for id in chatsOf():gmatch("%S+") do
@@ -293,7 +293,7 @@ function steps.B2()
     S.check(n == 3 and has(chatsOf(), "a1") and has(chatsOf(), "b1"), "both devices have the same three chats: " .. chatsOf())
     local pins = PinnedManager.getPinnedForDocument(S.ui.document.file)
     S.check(#pins == 1 and pins[1].name == "A pin" and pins[1].result == "Kept on A.", "and the pinned answer")
-    S.check(syncNow():find("Nothing new", 1, true) ~= nil, "the next sync finds nothing to do")
+    S.check(syncNow():find("Nothing to sync", 1, true) ~= nil, "the next sync finds nothing to do")
     goOn("b1", "How far past it?")
     syncNow()
 end
@@ -330,7 +330,7 @@ function steps.A3()
     end
     chat("a4", "Is it autumn?", "Late autumn.", "The season")
     local text = syncNow()
-    S.check(table.concat(C.requests, "|"):find("PUT " .. file .. " 412", 1, true) ~= nil and text:find("From your other", 1, true) ~= nil,
+    S.check(table.concat(C.requests, "|"):find("PUT " .. file .. " 412", 1, true) ~= nil and text:find("Received from", 1, true) ~= nil,
         "the server refused a file another device had written meanwhile, and it was joined once more")
     S.check(has(chatsOf(), "c1") and has(chatsOf(), "a4") and C.read(file):find("Late autumn", 1, true) and C.read(file):find("third device", 1, true),
         "neither write is lost, here or in the folder")
@@ -386,30 +386,41 @@ function steps.A4()
     S.check(next(C.count()) == nil and S.top() == S.ui, "without a connection it does nothing and says nothing")
     C.offline = false
     -- a backup, more work, the backup restored: what it does not hold is not taken for deleted
-    local backups = require("koassistant.storage.backup_manager"):new()
-    local backup = backups:createBackup({ include_settings = true, include_chats = true })
+    local backup = require("koassistant.storage.backup_manager"):new():createBackup({
+        kinds = { settings = true, actions = true, content = true, chats = true } })
     assert(backup.success, backup.error)
     chat("a6", "After the backup?", "Yes.", "Made after the backup")
     syncNow()
-    S.plugin:_performRestore(backups, { path = backup.backup_path }, { restore_chats = true, restore_settings = true })
+    S.allowForks()
+    S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Restore from Backup" })
+    S.tap(S.texts()[1])
     S.tap("Restore")
-    S.check(tostring(S.top().title):find("Sync between devices stays on", 1, true) ~= nil, "the restore says what the next sync does")
+    S.tap("Restore")
+    S.waitFor(function() return S.top().title == "Backup restored" end, 60)
+    S.check(said():find("Sync between devices is still on", 1, true) ~= nil, "the restore says what the next sync does")
     S.shot("restored")
     S.closeAll()
     S.check(not has(chatsOf(), "a6"), "the restored device does not have the newer chat")
     local text = syncNow()
     S.check(has(chatsOf(), "a6") and not text:find("Deleted", 1, true), "the next sync brings it back and deletes nothing: " .. (text:gsub("\n+", " / ")))
     local before = chatsOf()
-    S.menuPath({ "KOAssistant", "Backup & Reset", "Reset Settings..." })
+    S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Reset Settings..." })
     S.menuTap("Clear all chat history")
-    S.check(said():find("turned off here first", 1, true) ~= nil, "clearing all chats says that the sync ends here")
+    S.check(said():find("turned off on this device first", 1, true) ~= nil, "clearing all chats says that the sync ends here")
     S.shot("clear_all")
     S.tap("OK")
     S.closeAll()
     S.check(chatsOf() == "" and CloudSync.folder() == nil and inCloud("Late autumn."), "the chats are gone here, the sync is off, the folder has them all")
-    pickFolder()
+    -- the folder is still there, for backups: Sync Now asks what it asked at the first one
+    S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
+    S.check(S.menuRows()[1] == "Cloud Folder: My Cloud /KOAssistant (backups only)", "the folder stays, for the backups alone")
+    S.menuTap("Sync Now")
+    S.check(said():find("Sync this device using this folder?\n\nMy Cloud /KOAssistant", 1, true) ~= nil, "Sync Now asks before the sync is on again")
+    C.count()
+    S.tap("Sync Now")
+    syncEnds()
     S.closeAll()
-    S.check(chatsOf() == before, "the folder picked again brings them back")
+    S.check(CloudSync.folder() ~= nil and chatsOf() == before, "and the first sync brings them back")
 end
 
 function steps.B4()
@@ -433,15 +444,15 @@ function steps.A5()
     end
     chat("a7", "And now?", "Now.", "Now")
     before = chatsOf()
-    failing(function() return 401 end, "refused the sign%-in")
+    failing(function() return 401 end, "Login to the cloud server failed")
     failing(function() return "timeout" end, "could not be reached")
-    failing(function(method) return method == "PUT" and 507 or nil end, "no room left")
-    failing(function(method) return method == "PUT" and 409 or nil end, "Nothing can be saved in the folder")
+    failing(function(method) return method == "PUT" and 507 or nil end, "no free space left")
+    failing(function(method) return method == "PUT" and 409 or nil end, "cannot be written to")
     C.count()
-    failing(function() return 429 end, "wants a pause")
+    failing(function() return 429 end, "refuses further requests")
     S.check(C.count().GET == 1, "a cloud that wants a pause is not asked for the next book")
-    failing(function(method, name) return method == "PUT" and name:find("_chats") and "timeout" or nil end, "broke off in the middle")
-    S.check(syncNow():find("Sent to the cloud folder:\n• Chats: 1", 1, true) ~= nil, "and the next sync sends what had not arrived")
+    failing(function(method, name) return method == "PUT" and name:find("_chats") and "timeout" or nil end, "was interrupted")
+    S.check(syncNow():find("Uploaded to the cloud folder:\n• Chats: 1", 1, true) ~= nil, "and the next sync sends what had not arrived")
     -- a chats file that cannot be read is no empty one
     local file = BookStore.pathFor(S.ui.document.file, BookStore.CHATS_FILE)
     local whole = assert(io.open(file)):read("*a")
@@ -476,7 +487,7 @@ function steps.A5()
         "a reset of the settings keeps the folder and turns the switch off")
     S.plugin:quickResetFreshStart()
     S.settle()
-    S.check(CloudSync.folder() == nil and has(chatsOf(), "a7") and said():find("Sync between devices is off until", 1, true) ~= nil,
+    S.check(CloudSync.anyFolder() == nil and has(chatsOf(), "a7") and said():find("Sync between devices is turned off until", 1, true) ~= nil,
         "a fresh start ends the sync here, says so, and keeps the chats")
 end
 

@@ -1233,9 +1233,14 @@ TestRunner:test("the AI button: a tap runs it, a hold lists the reader's other a
             TestRunner:assertEqual(rec.closed[1], dialog)
             TestRunner:assertEqual(log.ran[1].action, "dictionary")
             TestRunner:assertEqual(popup.closed, 1)
-            -- a hold on one: its own long-press menu
+            -- a hold on one: its own window. Something was changed there: the popup and
+            -- the list it was held in, as they are by then
             dialog.buttons[3][1].hold_callback()
             TestRunner:assertEqual(parts.held[1].action.id, "translate")
+            parts.held[1].opts.on_change()
+            TestRunner:assertEqual(popup.reopened, 1)
+            TestRunner:assertEqual(rowTexts(rec.shown[2]), rowTexts(dialog))
+            popup.reopened = 0
             -- what the button runs from now on: the setting's own picker, then the popup again
             dialog.buttons[5][1].callback()
             TestRunner:assertEqual(parts.panel.asked.id, "dictionary_bypass_action", "one setting: the bypass runs it too")
@@ -1248,8 +1253,8 @@ TestRunner:test("the AI button: a tap runs it, a hold lists the reader's other a
             -- the reader's list has it already: it stands where they put it, once
             log.list = { log.actions.dictionary, log.actions.quick_define }
             defs.ai_actions.callback()
-            TestRunner:assertEqual(rowTexts(rec.shown[2]), "Dictionary | Quick Define |  | Always: Quick Define | Choose Actions…")
-            TestRunner:assertEqual(rec.shown[2].anchor().of, "ai_actions", "from the button that opened it")
+            TestRunner:assertEqual(rowTexts(rec.shown[3]), "Dictionary | Quick Define |  | Always: Quick Define | Choose Actions…")
+            TestRunner:assertEqual(rec.shown[3].anchor().of, "ai_actions", "from the button that opened it")
         end)
     end)
 end)
@@ -1722,27 +1727,21 @@ TestRunner:test("a lookup from a window hands the word's place along, for that w
     TestRunner:assertTrue(quiz:find("onLookupWord(text) end, nil, text)", 1, true) ~= nil, "the quiz window, which has no description")
 end)
 
-TestRunner:test("the switch: off as shipped, in Dictionary Settings and on the Minimal Popup screen, one key", function()
+TestRunner:test("the switch: off as shipped, with KOReader's dictionary and with the Minimal Popup, one row", function()
     local Schema = require("koassistant.ui.settings_schema")
-    local rows = {}
-    local function walk(items)
+    local on = {}
+    local function walk(items, page)
         for _i, item in ipairs(items or {}) do
-            if item.id then rows[item.id] = item end
-            walk(item.items)
+            if item.id == "dictionary_in_popup" then on[#on + 1] = page end
+            walk(item.items, item.id)
         end
     end
-    walk(Schema.items or Schema)
-    local a, b = rows.dictionary_in_popup, rows.minimal_popup_dictionary
-    TestRunner:assertTrue(a ~= nil and b ~= nil, "both doors")
-    TestRunner:assertEqual(a.path, "features.dictionary_in_popup")
-    TestRunner:assertEqual(b.path, a.path, "the same key")
-    TestRunner:assertEqual(a.default, false, "off as shipped")
-    TestRunner:assertEqual(b.default, false)
-    TestRunner:assertEqual(a.text, b.text)
-    TestRunner:assertTrue(a.help_text:find("Minimal Popup → Show KOReader's Dictionary in the Minimal Popup", 1, true) ~= nil,
-        "each names the other door")
-    TestRunner:assertTrue(b.help_text:find("Dictionary Settings → Show KOReader's Dictionary in the Minimal Popup", 1, true) ~= nil)
-    TestRunner:assertTrue(not a.help_text:find("\u{2014}", 1, true), "no em dash")
+    walk(Schema.items)
+    TestRunner:assertEqual(table.concat(on, " "), "dictionary_koreader minimal_popup_settings")
+    local row = Schema:getItemById("dictionary_in_popup")
+    TestRunner:assertEqual(row.path, "features.dictionary_in_popup")
+    TestRunner:assertEqual(row.default, false, "off as shipped")
+    TestRunner:assertTrue(not row.help_text:find("\u{2014}", 1, true), "no em dash")
 end)
 
 package.loaded["koassistant.ui.dict_popup"] = nil

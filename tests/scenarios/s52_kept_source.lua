@@ -198,7 +198,7 @@ S.open("Mock Series 2")
 W.prose(4)
 goes("the text up to the page", "another book's first tap runs at once too", ask)
 S.closeAll()
-S.menuPath({ "KOAssistant", "Advanced", "Text Search", "Source for Each Action…" })
+S.menuPath({ "KOAssistant", "How the AI Answers", "Text Search", "Source for Each Action…" })
 rows = table.concat(S.texts(), " | ")
 S.check(rows:find("Explain in Context: Send the text", 1, true) ~= nil and rows:find("Analyze in Context: Ask every time", 1, true) ~= nil
     and rows:find("Thematic Connection: Ask every time", 1, true) ~= nil, "Settings lists each action: " .. rows)

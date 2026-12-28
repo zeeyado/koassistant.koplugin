@@ -31,7 +31,7 @@ local function result(key) ActionCache.set(S.ui.document.file, key, "A text.", 0
 local function ended()
     for _i = 1, 400 do
         local text = tostring((S.top() or {}).text or "")
-        if text:find("Sent to", 1, true) or text:find("Nothing new", 1, true) then return text end
+        if text:find("Uploaded to", 1, true) or text:find("Nothing to sync", 1, true) then return text end
         S.settle(1)
     end
     error("the sync did not end")
@@ -57,7 +57,7 @@ open()
 chats(6, 7)
 result("main_points")
 
-S.menuPath({ "KOAssistant", "Backup & Reset", "Sync Between Devices" })
+S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
 S.menuTap({ "^Cloud Folder" })
 S.tap("My Cloud")
 local list = assert(S.find("KOAssistant/"), "KOReader's list does not show the folder")
@@ -70,7 +70,7 @@ S.wiki("sync-question.png")
 S.tap("Sync Now")
 local text = ended()
 S.note("told:", (text:gsub("\n+", " / ")))
-S.check(text:find("From your other devices:\n• Chats: 5\n• Saved results: 3\n\nSent to the cloud folder:\n• Chats: 2\n• Saved results: 1", 1, true) ~= nil,
+S.check(text:find("Received from your other devices:\n• Chats: 5\n• Saved results: 3\n\nUploaded to the cloud folder:\n• Chats: 2\n• Saved results: 1", 1, true) ~= nil,
     "what came and what went")
 S.wiki("sync-result.png")
 S.finish()

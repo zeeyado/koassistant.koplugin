@@ -114,7 +114,7 @@ local REFUSALS = {
     bedrock = "HTTP 403: Invalid API Key format: Must start with pre-defined prefix",
 }
 local HEAD = ModelConstraints.HINT_HEADS.region or "went to the region in your settings"
-local PLACE = "Settings → Advanced → Provider Settings"
+local PLACE = "Settings → Model & Keys → Provider Settings"
 local function count(text, needle)
     local n, from = 0, 1
     while true do

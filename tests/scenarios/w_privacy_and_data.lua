@@ -7,11 +7,12 @@ W.prose()
 
 -- Settings → Privacy & Data open
 S.menuPath({ "KOAssistant", "Privacy & Data" })
-S.check((S.menuRows()[1] or ""):find("^Trusted Providers") ~= nil, "Privacy & Data opens on Trusted Providers")
+S.check((S.menuRows()[1] or ""):find("^Preset") ~= nil, "Privacy & Data opens on its preset")
 S.wiki("privacy-data-menu.png")
 
 -- The Trusted Providers dialog with Ollama ticked
-S.menuTap({ "^Trusted Providers" })
+S.menuTap("Trusted Providers")
+S.menuTap({ "^Trusted Providers: " })
 S.tap("☐ Ollama")
 W.scrollTo("☑ Ollama")
 S.check(S.find("☑ Ollama") ~= nil, "Ollama is ticked")

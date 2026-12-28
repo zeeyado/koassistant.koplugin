@@ -33,7 +33,7 @@ The **Type** says what you are reading: a book, a paper, an article, a manual, a
 - **For the open text:** the **Domain** button under the text box of a chat about it (or the **Domain** tile in Quick Settings) → **Type: … ▾**. Or Book Settings → **Type**. Or, when you are about to build an X-Ray, the **Type** button of that window. All of them open the same picker.
 - **For a group:** Group Settings → **Type**. For books of one kind in a project, or a series.
 - **For a folder:** Folder Settings → **Type**. The quick way for a folder of papers or manuals: it counts for what you add later too.
-- **For everything:** **Settings → Actions & Prompts → Default Type**.
+- **For everything:** **Settings → How the AI Answers → Type**.
 
 The nearest one decides: the text's own, then its group's (when it follows the group), then its folder's, then the default. **Automatic** can be picked too: a text with Automatic of its own goes by its file, whatever its folder or the default says.
 

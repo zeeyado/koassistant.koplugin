@@ -38,7 +38,7 @@ These actions don't get your reading data unless you allow it: each kind is aske
 
 With **AI knowledge only** as the source, an action that normally runs without web search follows your web search setting, since without the book's text a search can help check what the AI recalls.
 
-> **Book text:** Settings → Privacy & Data → Text Extraction → Book text, Ask by default (the question names the amount, to avoid unexpected token costs), Allow to skip the question, Never to refuse.
+> **Book text:** Settings → Privacy & Data → Book text, Ask by default (the question names the amount, to avoid unexpected token costs), Allow to skip the question, Never to refuse.
 
 Highlight actions use text extraction too: **Explain in Context** and **Analyze in Context** send the document text through their source popup (`{document_context_section}`: the full text, a section, the summary or the passages the AI looks up, as you pick) to understand your passage within the work. The popup opens wherever they are tapped, the highlight menu included, and so does Thematic Connection's; each runs at once instead when you keep your pick (**Always run like this** in the popup). See [Contexts and Chat](Contexts-and-Chat#source-selection).
 
@@ -160,7 +160,7 @@ Question count, difficulty and the question types come from the [chapter quiz se
 
 ## Chapter quiz
 
-KOAssistant can offer a quiz when you finish a chapter. It is off by default: turn on **Settings → Reading & Library → Chapter Quiz → Quiz on Chapter End** (the submenu row reads "Chapter Quiz: On" or "Chapter Quiz: Off"). It needs a book with a table of contents.
+KOAssistant can offer a quiz when you finish a chapter. It is off by default: turn on **Settings → Reading & Library → Chapter Quiz → Quiz on Chapter End** (the row that leads there reads "Chapter Quiz: On" or "Chapter Quiz: Off"). It needs a book with a table of contents.
 
 When you turn the page out of a chapter into the next one (or scroll past its end, with KOReader's View Mode on continuous), a popup says "End of: *chapter*. Would you like a comprehension quiz?" with **Quiz**, **Skip**, **Not for this book** (turns chapter quizzes off for this book) and **Quiz settings…** (this book's quiz settings, after which the offer comes back). The quiz covers that chapter's own pages (their text is sent when the book's text is allowed; the first time, it asks). If you read through several chapters, the newest offer replaces the previous one.
 
@@ -200,8 +200,8 @@ The level, length and time rows are grayed out while Quiz on Chapter End is off.
 
 When you open a book you haven't read in a while, KOAssistant can ask "You haven't read this book in N days. Would you like an AI Recap to help you get back into it?"; **Recap** runs it. It is off by default.
 
-- **Settings → Reading & Library → Remind to Recap on Book Open:** show the reminder (default: Off).
-- **Settings → Reading & Library → Days Before Reminder:** how many days since you last opened the book before the reminder appears (default 7, range 1-90; grayed out while the reminder is off).
+- **Settings → Reading & Library → Recap Reminder:** **Off** (the default) or **After 7 days**.
+- **Days Before Reminder**, under the two, is that number: how many days since you last opened the book before the reminder appears (1 to 90; grayed out while the reminder is off).
 
 It skips books you haven't started and books past 95%. For a book with no record yet, it goes by when the book's sidecar folder last changed. The time you last opened a book is recorded whether or not the reminder is on, so switching the reminder on later counts from your real last open.
 
@@ -239,7 +239,7 @@ Custom actions using `{book_text}`, `{full_document}` or `{page_text}` need read
 
 ## Models and reasoning
 
-- X-Ray, About, Quiz, Suggest from Library and Next Read run with reasoning off in their own settings; the others follow your reasoning setting (**Settings → Advanced → Reasoning**). An action's own setting outranks your reasoning stance.
+- X-Ray, About, Quiz, Suggest from Library and Next Read run with reasoning off in their own settings; the others follow your reasoning setting (**Settings → How the AI Answers → Reasoning**). An action's own setting outranks your reasoning stance.
 - To change that, or to tie an action to its own provider and model (a stronger model for Document Analysis while a fast one handles everything else, for example), open **Settings → Actions & Prompts → Manage Actions**, hold the action and change **Reasoning** or **Model** on its page. See [Actions and Menus](Actions-and-Menus#an-actions-page).
 
 ## Related

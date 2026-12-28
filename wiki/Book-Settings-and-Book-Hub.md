@@ -13,11 +13,11 @@ A book must be in scope, so from the reader or the file browser:
 | **The input dialog** | the gear menu → **Book Settings** (book and highlight chats) |
 | **The Book Hub** | the **Book Settings** row, with its "N customized" count |
 
-Several per-book values are also reachable from the input dialog's chips: tap **Domain** for the Domain & Type picker, hold **Web** for web search (with its search depth), hold **Text** for Text Search (with its search depth and the read-whole size), hold **Quick** for the Quick answer default (with the preset's settings), hold **Spoiler** for spoiler protection, hold **Scope** for the text that goes with every request (in a highlight chat it reads **Ctx**, and the hold has the highlight context and that); each picker offers a "For this book / Global" target. Book Settings is the full screen; the chip holds are the fast single-setting switches, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
+Several per-book values are also reachable from the input dialog's chips. Long-press **Domain** for the domain, the Type and the Background, **Web** for web search (with its search depth), **Text** for Text Search (with its search depth and the read-whole size), **Quick** for the Quick Answer default (with what it turns off), **Spoiler** for spoiler protection, **Scope** for the text that goes with every request (in a highlight chat it reads **Ctx** and has the context around a highlight as well); each window has **For this book** and **Global**. Book Settings is the full screen; the chips' windows are the quick way to one setting, and both write the same values ([Contexts and Chat](Contexts-and-Chat)).
 
 ## What you can set per book
 
-Each row shows its current value: most read "Follow global (X)" when the book has not set them, "Follow group X (value)" when the book follows one of its [groups](Book-Groups-and-Series) for that setting, and "Follow folder X (value)" when the [folder](#folder-settings) it lies in sets it. Most open a small picker in which **Follow global** is a choice, and so is following a group or a folder that sets the value; many of these pickers also have a **Global** tab beside **For this book**, and Book Settings opens them on the book's tab (the Global tab changes the global default instead). The screen leads with a few headline rows (Type, Domain, Background, Spoiler protection, Group, Folder, Image style, Image layout) and continues with six sub-screens, each with a badge counting its customized settings (the quiz overrides count as one): **X-Ray**, **Chat behavior**, **Privacy & Data**, **Identity**, **Quiz settings**, **Languages**.
+Each row shows its current value: most read "Follow global (X)" when the book has not set them, "Follow group X (value)" when the book follows one of its [groups](Book-Groups-and-Series) for that setting, and "Follow folder X (value)" when the [folder](#folder-settings) it lies in sets it. Most open a small picker in which **Follow global** is a choice, and so is following a group or a folder that sets the value; many of these pickers also have a **Global** tab beside **For this book**, and Book Settings opens them on the book's tab (the Global tab changes the global default instead). The screen leads with a few headline rows (Type, Domain, Background, Spoiler protection, Group, Folder, Image style, Image layout) and continues with six sub-screens, each with a badge counting its customized settings (the quiz overrides count as one): **X-Ray**, **Chat behavior**, **Privacy & Data**, **Identity**, **Quiz settings**, **Language**.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-settings-main.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book-settings-main.png" width="300" alt="Book Settings of a book on its own: two values set for it, the rest following global"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book_settings.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/book_settings.png" width="300" alt="Book Settings of a book in a group: spoiler protection following the group"></a><br>
 <sub>KOAssistant 0.26.0</sub>
@@ -32,8 +32,8 @@ Each row shows its current value: most read "Follow global (X)" when the book ha
 | **Spoiler protection** | Follow global / On / Off | [Spoiler Protection](Spoiler-Protection); a Type with nothing in it to spoil (a paper, a manual) or a book marked Finished stands it down, and the row says so |
 | **Group** | tap: the Group Hub; hold: the memberships popup | the book's group membership ("None" when it is in no group): tap opens its Group Hub (a chooser when it is in several, the memberships popup when it is in none), hold opens the memberships popup, where the book joins a group or starts one |
 | **Folder** | tap: the folder's settings | the folder the book lies in, with the number of settings it holds ("Papers (3 set)"). They count for every book in the folder ([Folder Settings](#folder-settings)). When a folder above it holds settings too, a tap asks which one |
-| **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Advanced → Image Generation → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
-| **Image layout** | Follow global / One scene / Storyboard / Map or diagram | what kind of picture this book's pictures are, in place of **Settings → Advanced → Image Generation → Layout**; it goes with any style, and the picture popup's **Layout** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
+| **Image style** | Follow global / a style of the list / Custom… (your own words) | how this book's pictures look, in place of **Settings → Images → Style**; the picture popup's **Style** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
+| **Image layout** | Follow global / One scene / Storyboard / Map or diagram | what kind of picture this book's pictures are, in place of **Settings → Images → Layout**; it goes with any style, and the picture popup's **Layout** button opens the same list ([Image Generation](Image-Generation#a-books-own-style-and-layout)) |
 | **Select from Page on long-press** | Follow global / Off / On pages without text / On every page | only for PDF, DjVu and comics: a long-press on the page picks from the picture of it, for a scan or a book whose text comes out as the wrong letters ([Select from Page](Select-from-Page#a-long-press-on-the-page)) |
 
 ### Chat behavior
@@ -95,7 +95,7 @@ Overrides for the chapter-end quiz and the Quiz action on this book, each Follow
 
 The global rows and the quiz itself: [Reading Analysis Actions](Reading-Analysis-Actions#chapter-quiz).
 
-### Languages
+### Language
 
 Five overrides, each Follow global by default: the **AI response language** for every action on this book, the **Translation language**, **Translate with** (the AI model or Google Translate, for this book), the **Dictionary language**, and the **Book text language** told to the AI when it searches the text. They are explained on [Languages](Languages).
 
@@ -109,7 +109,7 @@ What you set for a folder counts for every book in it and in its subfolders: the
 
 **Where to open them:**
 
-- **In KOReader's file browser:** long-press a folder → **Folder Settings (KOA)**. Once the folder holds some, the button counts them: **Folder Settings (3) (KOA)**. (The "(KOA)" says that a button there is KOAssistant's: [Actions and Menus](Actions-and-Menus#file-browser). **Settings → Menus & Buttons → Show buttons for folders** hides KOAssistant's buttons on a folder.)
+- **In KOReader's file browser:** long-press a folder → **Folder Settings (KOA)**. Once the folder holds some, the button counts them: **Folder Settings (3) (KOA)**. (The "(KOA)" says that a button there is KOAssistant's: [Actions and Menus](Actions-and-Menus#file-browser). **Settings → Menus & Buttons → File Browser → Show buttons for folders** hides KOAssistant's buttons on a folder.)
 - **Settings → Reading & Library → Folder Settings:** every folder that holds settings, and **Choose a folder…** for one that holds none yet.
 - **From a book:** the **Folder** row of its Book Settings.
 
@@ -126,7 +126,7 @@ What you set for a folder counts for every book in it and in its subfolders: the
 
 **When a folder gets another name or place.** Renamed or moved in KOReader, it takes its settings along. Renamed or moved on a computer, KOAssistant does not find it any more, and its settings count for no book. It tells you so once, when you next open a book: **Choose where it is…** gives them to the folder you pick, **Remove its settings** takes them away, **Not now** leaves them in the list in Settings as "not there now", where the same choices are. While a memory card is out, nothing is asked.
 
-A folder's settings stay on this device: the same folder on another one does not have them. They are part of a [backup](Backups-and-Updates).
+A folder's settings stay on this device: the same folder on another one does not have them. A [backup](Backups-and-Updates#backup-and-restore) holds them, and brings them to another device where the folder is there too.
 
 ## The Book Hub
 
@@ -137,7 +137,7 @@ One full-screen page per book with everything KOAssistant knows about it:
 - rows refresh in place as you generate things;
 - the title-bar ☰ menu: **Refresh index**, **Export all artifacts…** (as Markdown files, to a folder you pick), **Export saved answers for Anki** (the book's saved translations and definitions as a file Anki imports, see [Export saved answers for Anki](Conversations-Notebooks-and-Export#export-saved-answers-for-anki)), **Browse all books…** (the cross-book artifact browser), **Delete all artifacts…** (with a confirmation naming what it covers) and **Quick Settings** (the [panel](Setup-Gestures-and-Panels#quick-settings), over the page).
 
-Open it from a file-browser long-press ("Book Hub (KOA)", switchable under **Settings → Menus & Buttons → Show Book Hub button**), the KOAssistant menu (open book), the Quick Actions panel, a gesture ("KOAssistant: Book Hub"), the "Book Hub…" row on every View Artifacts surface, a book's row in its Group Hub, or the up-arrow at the top level of the book's X-Ray browser. A chat started from a closed book's hub while another book is open belongs to the closed book: its title, settings, saved position and chat storage are that book's ([Contexts and Chat](Contexts-and-Chat)).
+Open it from a file-browser long-press ("Book Hub (KOA)", switchable under **Settings → Menus & Buttons → File Browser → File Browser Items**), the KOAssistant menu (open book), the Quick Actions panel, a gesture ("KOAssistant: Book Hub"), the "Book Hub…" row on every View Artifacts surface, a book's row in its Group Hub, or the up-arrow at the top level of the book's X-Ray browser. A chat started from a closed book's hub while another book is open belongs to the closed book: its title, settings, saved position and chat storage are that book's ([Contexts and Chat](Contexts-and-Chat)).
 
 ## Related
 

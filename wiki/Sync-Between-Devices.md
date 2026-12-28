@@ -1,32 +1,32 @@
 # Sync Between Devices
 
-Your chats, X-Rays and other saved results on each of your e-readers, phones and computers, through a folder in your own cloud. What you paid an AI for on one device, you do not pay for again on the next. There is no KOAssistant server and no account with us: KOReader's own Cloud storage carries the files, and the folder is yours.
+Your chats, X-Rays and other saved results on each of your e-readers, phones and computers, through a folder in your own cloud. What you paid an AI for on one device, you do not pay for again on the next. There is no KOAssistant server and no account with us: KOReader's own Cloud storage carries the files, and the folder is yours. The same folder can hold your [backups](Backups-and-Updates#backups-in-the-cloud-folder), with or without a sync.
 
 ## What it needs
 
 - **KOReader 2026.07 or newer**, with its **Cloud storage** plugin on (it is, unless you turned it off in KOReader's Plugin management).
-- **An account in Cloud storage** on each device: WebDAV (Koofr, Nextcloud, a NAS and many others), Dropbox or FTP. For Koofr the address is `https://app.koofr.net/dav/Koofr`, the user name is your e-mail address, and the password is an app password you make in Koofr's own settings (Preferences → Password).
+- **A server in Cloud storage** on each device, the same one: WebDAV (Koofr, Nextcloud, a NAS and many others), Dropbox or FTP. For Koofr the address is `https://app.koofr.net/dav/Koofr`, the user name is your e-mail address, and the password is an app password you make in Koofr's own settings (Preferences → Password).
 - **The same book file on each device.** Its name and its folder may differ: a book is recognized by what is in the file, as KOReader's Progress sync does it. A book that calibre converted separately for each device is a different file each time, and those copies are not brought together yet. Copy one and the same file to each device.
 
 ## Setting it up
 
 Do this once on each device, with the same folder each time.
 
-1. **Settings → Backup & Reset → Sync Between Devices → Cloud Folder** opens KOReader's list of cloud accounts. Add yours with the **+** at the top left if it is not there yet.
-2. Tap the account, then long-press the folder you want and tap **Choose**. An empty folder made for this is best.
-3. A question says what goes there and who can read it. **Sync Now** starts the first sync. Tap the message to stop it: what was done by then stays, and the rest follows the next time.
+1. **Settings → Backup, Sync & Reset → Sync Between Devices → Cloud Folder** opens the list of servers in KOReader's Cloud storage. Add yours with the **+** at the top left if it is not there yet.
+2. Tap the server, then long-press the folder you want and tap **Choose**. An empty folder made for this is best.
+3. A question says what is synced and who can read it. **Sync Now** starts the first sync. Tap the message to cancel it: what was done by then stays, and the rest follows the next time. **Use for Backups Only** keeps the folder for [backups](Backups-and-Updates#backups-in-the-cloud-folder), and nothing is synced.
 
-<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-question.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-question.png" width="300" alt="The question after a folder was picked: what goes there, what comes here, who can read it"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-result.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-result.png" width="300" alt="The end of a sync: what came from the other devices and what was sent"></a><br>
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-question.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-question.png" width="300" alt="The question after a folder was chosen: what is synced, who can read it, and a button to use the folder for backups only"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-result.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/sync-result.png" width="300" alt="The end of a sync: what was received from the other devices and what was uploaded"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-The **Cloud Folder** row then opens a small window: when the last sync was, how many books the folder holds and how many of them are on this device, **Pick Another Folder…** and **Turn Sync Off** (which deletes nothing, here or in the folder).
+The **Cloud Folder** row then opens a small window: when the last sync was, how many books the folder holds and how many of them are on this device, **Choose Another Folder…** and **Turn Off Sync**. Turning it off deletes nothing, here or in the folder. The folder is still used for backups, until you tap **Remove Cloud Folder** in the same window.
 
 ## When it syncs
 
 - **Sync Now** (in the same menu) looks at all your books. It can also stand on [a panel](Setup-Gestures-and-Panels#arranging-a-panel) or have [a gesture](Setup-Gestures-and-Panels#gestures) of its own.
 - **Sync When a Book Opens or Closes** (off as shipped) does the book you open or close, and the general and library chats, by itself. It works only while there is a connection and never asks for Wi-Fi. When something came from another device, one line says so.
 
-KOReader stands still while a file is on its way. The first sync of many books can take a while: the message counts them, and a tap on it stops the sync between two files. After that only what changed is sent or fetched, and a sync with nothing new is one short question to the cloud.
+KOReader does not respond while a file is being transferred. The first sync of many books can take a while: the message counts them, and a tap on it cancels the sync between two files. After that only what changed is uploaded or downloaded, and a sync with nothing new is one short question to the server.
 
 A book you have never opened on this device gets its chats and results at the first sync after you opened it here.
 
@@ -34,7 +34,7 @@ A book you have never opened on this device gets its chats and results at the fi
 
 | On every device | Stays on its device |
 |---|---|
-| Chats of your books, general and library chats, with their titles, tags and stars | Settings, those of a single book, a folder or a group too; API keys; your own actions, behaviors and domains |
+| Chats of your books, general and library chats, with their titles, tags and stars | Settings, those of a single book, a folder or a group too; API keys; your own actions, behaviors and domains (a [backup](#backup-restore-and-reset-beside-a-sync) brings all of these over) |
 | X-Rays, with the versions built ahead, and the names you corrected in them | Earlier versions of an X-Ray; an imported story guide |
 | Summaries, recaps, analyses, quizzes, sections, AI Wiki entries and the other saved results | Groups |
 | Pinned answers | Notebooks, generated images, and the pictures in the chats of an EPUB |
@@ -66,11 +66,11 @@ This is made for one reader with several devices. Everybody who uses the folder 
 
 ## Backup, restore and reset beside a sync
 
-A sync keeps your chats and results the same everywhere. A [backup](Backups-and-Updates#backup-and-restore) carries settings and API keys, once, when you want it.
+A sync keeps your chats and results the same everywhere, again and again. A [backup](Backups-and-Updates#backup-and-restore) carries whatever you select, the settings, groups, notebooks and API keys too, once, when you want it. They get along: what a backup brought and what the cloud folder has are recognized as the same, so nothing arrives twice.
 
-- **A new device, set up like the first one.** Make a backup with settings and API keys, copy the `.koa` file into `koassistant_backups/` on the new device and restore it there ([Moving settings to another device](Backups-and-Updates#moving-settings-to-another-device)). Leave Chat History out. Then pick the cloud folder there: the sync brings the chats, and the X-Rays, which no backup holds. Groups and the settings of single books and of folders fit the new device only if the books lie in the same folders there.
-- **Only the API keys.** In **Create Backup**, set everything but **API Keys** to Exclude, and restore that file on the other device. Its settings stay as they are. Delete the file afterwards: it holds the keys in plain text.
-- **The same settings again, later.** Another backup with Core Settings alone does it. Nothing keeps settings in step by itself.
+- **A new device, set up like the first one.** Create a backup with **API Keys** selected as well, and select **Upload to the cloud folder**. On the new device, open **Restore from Backup → Backups in the cloud folder…**, choose the same folder, and restore the backup ([Moving to another device](Backups-and-Updates#moving-to-another-device)). Then tap **Sync Now** there. The books may lie in other folders on the new device.
+- **Only the API keys.** Select nothing but **API Keys** in **Create Backup**, and restore that backup on the other device. Its settings stay as they are. Delete the backup afterwards, in the cloud folder too: it holds the keys as plain text.
+- **The same settings again, later.** Another backup with only **Settings** and **Actions** selected does it. Nothing keeps settings in step by itself.
 
 What each step means for the other devices:
 
@@ -78,9 +78,9 @@ What each step means for the other devices:
 |---|---|---|
 | Delete a chat or a result | It is gone | Gone at their next sync, unless it was changed there since |
 | **Delete all** in Chat History, or of a book's results | They are gone; the question says that your other devices delete them too | The same |
-| Reset Settings → **Clear all chat history** | The sync is turned off first, then the chats are gone here | They keep their chats. Pick the folder again and the chats come back here |
-| **Quick: Settings only** | The folder stays, **Sync When a Book Opens or Closes** goes off | Nothing |
-| **Quick: Fresh start** | The sync is off until you pick the folder again; chats and results stay | Nothing |
+| Reset Settings → **Clear all chat history** | The sync is turned off first, then the chats are gone here | They keep their chats. **Sync Now** asks whether to sync again, and then the chats come back here |
+| **Quick: Settings only** | The folder stays; **Sync When a Book Opens or Closes** and **Upload Backups to the Cloud Folder** are turned off | Nothing |
+| **Quick: Fresh start** | The sync is off, and there is no cloud folder until you choose one again; chats and results stay | Nothing |
 | Restore a backup | You have what the backup held. The next sync brings back what it lacked | They get what the backup had and they did not. Nothing is deleted |
 | Delete a book in KOReader | Its chats and results go with it. If you put the same file back, open it and sync, they return | Nothing |
 
@@ -89,22 +89,23 @@ The choice of the folder is never in a backup, so a restored device does not sta
 ## Privacy
 
 - The folder holds your chats and results as plain text files. Whoever can open the folder can read them, and so can the cloud's provider.
-- It holds no API keys, no settings, no password, and no names of your folders. It does hold the titles and authors of the books in it.
-- The account and its password stay in KOReader's Cloud storage. KOAssistant remembers which account and which folder, nothing more.
+- What the sync puts there contains no API keys, no settings, no password, and no names of your folders. It does contain the titles and authors of the books.
+- A [backup](Backups-and-Updates#backups-in-the-cloud-folder) you upload contains what you selected for it, your settings too, and the API keys if you selected them. It is not encrypted either.
+- The server's address, user name and password stay in KOReader's Cloud storage. KOAssistant remembers which server and which folder, nothing more.
 - What you allow an AI to see is another matter: a book whose text is on **Never** ([Privacy and Data](Privacy-and-Data#per-book-values)) still syncs its chats and results to your own folder.
 
 ## When it does not work
 
 The message at the end says what was wrong and what to do. Some that need a word more:
 
-- **"The sync needs KOReader's Cloud storage plugin."** Update KOReader, or turn the plugin on in KOReader's Plugin management.
-- **"The cloud wants a pause before it answers again."** Some clouds shut an account out for a while after a wrong password was tried several times (Koofr for an hour). Put the password right in KOReader's Cloud storage, then wait.
-- **"The connection broke off in the middle."** Nothing came through for fifteen seconds, or the cloud hung up. The other books are synced all the same, and Sync Now tries this one again. All chats of one book are one file, so a book with very many chats meets this first.
-- **"Another device has a newer KOAssistant."** Update KOAssistant on this one; until then its data stays as it is.
+- **"This requires KOReader's Cloud storage plugin …"** Update KOReader, or enable the plugin in KOReader's Plugin management.
+- **"The cloud server refuses further requests for now."** Some servers shut a user out for a while after a wrong password was tried several times (Koofr for an hour). Correct the password in KOReader's Cloud storage, then wait.
+- **"The connection was interrupted."** Nothing came through for fifteen seconds, or the server ended the connection. The other books are synced all the same, and **Sync Now** tries this one again. All chats of one book are one file, so a book with very many chats meets this first.
+- **"Another device uses a newer version of KOAssistant."** Update KOAssistant on this one; until then its data stays as it is.
 - **A book's chats do not arrive.** Open the book on this device once, then sync. If they still do not come, the two devices have different files of that book.
-- **Starting over.** Turn the sync off on every device, empty the folder, and pick it again on each: every device sends what it has, and nothing is deleted.
+- **Starting over.** Tap **Turn Off Sync** on every device, delete the sync's files in the folder (the `.lua` files), and tap **Sync Now** on each device: every device uploads what it has, and nothing is deleted.
 
-The files in the folder (`koassistant_books.lua` and, for each book, `koassistant_<code>_chats.lua`, `_results.lua` and `_ahead.lua`) are written by the sync and are not made to be edited.
+The files in the folder (`koassistant_books.lua` and, for each book, `koassistant_<code>_chats.lua`, `_results.lua` and `_ahead.lua`) are written by the sync and are not made to be edited. The folder `koassistant_backups` beside them holds uploaded backups.
 
 ## Related
 

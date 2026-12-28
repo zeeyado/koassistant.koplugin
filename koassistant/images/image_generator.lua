@@ -80,6 +80,9 @@ local ModelLists = require("koassistant.request.model_lists")
 local _ = require("koassistant.core.gettext")
 local T = ffiutil.template
 
+--- Where one of the settings is, for a text that sends the reader there.
+local function settingPath(id) return require("koassistant.ui.settings_schema").pathOf(id) end
+
 local ImageGenerator = {}
 
 -- ---------------------------------------------------------------------------
@@ -340,7 +343,7 @@ function ImageGenerator.otherImageProviders(tried, settings)
     return out
 end
 
---- The Provider row's listed choices (Settings → Advanced → Image Generation,
+--- The Provider row's listed choices (the Images settings,
 --- and the picture popup): Follow main provider, the image providers, then
 --- each custom provider whose address gives an image route (B845), by the
 --- name the reader gave it. Pure: { { value, text }, ... }. The list's last
@@ -535,7 +538,7 @@ function ImageGenerator.askProvider(main_provider, choices, plugin, on_pick, fea
             break
         end
     end
-    told[#told + 1] = _("Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
+    told[#told + 1] = T(_("Your answer is saved as the image provider (%1)."), settingPath("image_gen_provider"))
     dialog = ButtonDialog:new{
         title = table.concat(told, " ") .. "\n\n" .. _("Make images with:"),
         buttons = rows,
@@ -2060,7 +2063,7 @@ function ImageGenerator.replicateHint(code)
     code = tonumber(code)
     local hint
     if code == 401 then
-        hint = _("Replicate did not accept the API token. Check it under Settings → API Keys & Auth → Replicate.")
+        hint = T(_("Replicate did not accept the API token. Check it under %1 → Replicate."), settingPath("api_keys"))
     elseif code == 404 then
         hint = _("Replicate has nothing at this model's address. Check the model ID (owner/name).")
     elseif code == 500 then
@@ -3496,7 +3499,8 @@ local function withImageProvider(config_table, settings, opts, retry, run_fn)
         if unavailable == "no_key" then
             showNotice(_("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings."))
         else
-            showNotice(_("Image generation is not available for the current provider.\n\nPick who makes the images under Settings → Advanced → Image Generation → Provider: OpenAI, xAI (Grok), Gemini, OpenRouter, Replicate, or another provider of yours whose server makes images."))
+            showNotice(T(_("Image generation is not available for the current provider.\n\nPick who makes the images under %1: OpenAI, xAI (Grok), Gemini, OpenRouter, Replicate, or another provider of yours whose server makes images."),
+                settingPath("image_gen_provider")))
         end
         return
     end
@@ -3617,7 +3621,7 @@ function ImageGenerator._regenerateImpl(spec, config_table, settings)
     if not provider then
         showNotice(unavailable == "no_key"
             and _("No API key found for the image generation provider.\n\nPlease add your key in KOAssistant settings.")
-            or _("The image provider is no longer set up.\n\nPick one under Settings → Advanced → Image Generation → Provider."))
+            or T(_("The image provider is no longer set up.\n\nPick one under %1."), settingPath("image_gen_provider")))
         return
     end
     local kinds = ImageGenerator.promptKinds(entry)
@@ -4110,7 +4114,7 @@ function ImageGenerator._run(st)
     if not endpoint then
         -- a custom provider removed, or another provider's address changed,
         -- between the tap and the run
-        showNotice(_("The image provider is no longer set up.\n\nPick one under Settings → Advanced → Image Generation → Provider."))
+        showNotice(T(_("The image provider is no longer set up.\n\nPick one under %1."), settingPath("image_gen_provider")))
         return
     end
     local api_key = resolveApiKey(provider, settings)
@@ -4444,10 +4448,12 @@ function ImageGenerator._run(st)
                 and "\n\n" .. _("This server may not be able to change a picture. Another provider or model can be picked for it.") or ""
         end
         if code == 404 or code == 405 or code == 501 then
-            return "\n\n" .. _("This server may not make images. Another provider can be picked under Settings → Advanced → Image Generation → Provider.")
+            return "\n\n" .. T(_("This server may not make images. Another provider can be picked under %1."),
+                settingPath("image_gen_provider"))
         end
         if (code == 400 or code == 422) and not resolved_model then
-            return "\n\n" .. _("No image model is set for this provider. If the server needs one, enter it under Settings → Advanced → Image Generation → Other provider model.")
+            return "\n\n" .. T(_("No image model is set for this provider. If the server needs one, enter it under %1."),
+                settingPath("image_gen_model"))
         end
         return ""
     end

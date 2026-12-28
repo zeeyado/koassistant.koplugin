@@ -17,7 +17,7 @@ B496), each a button that names it and shows its value, a tap opens its list
 a setting of its own) beside Style, Shape beside Detail, the provider
 beside the model that draws. Those are the Settings rows themselves, built
 from the schema through SettingsManager, so a pick is the setting, saved as
-Settings → Advanced → Image Generation saves it. The popup stays open under
+the Images page of the settings saves it. The popup stays open under
 the pickers it opens (the note box, the entry list, the setting lists), so
 every exit of a picker returns to it; a change rebuilds it in place.
 docs/image_round_plan.md sections 12 and 13.
@@ -328,8 +328,8 @@ end
 --- being the only choice beside the four there were then: "why only that?"):
 --- Follow main provider, the image providers and the reader's custom providers that
 --- could draw (ImageGenerator.providerOptions), then Another provider…
---- (otherItems). One builder for Settings → Advanced → Image Generation →
---- Provider and the picture popup's Provider button (the row opens a level in
+--- (otherItems). One builder for the settings row Provider (Images) and the
+--- picture popup's Provider button (the row opens a level in
 --- the menu, sub_item_table_func, and swaps the popup's list, replace_items).
 --- after: run when a box this list opened closes (the popup draws again).
 --- one_picture: for a picture that has its provider by name (Regenerate…),
@@ -391,7 +391,7 @@ end
 --- selection functionality"): the chat model, the chat provider's fast model,
 --- and a model of its own picked from the usual list (ModelSwitch.show: the
 --- favorites, the recent picks, More models…), each row naming its model.
---- Settings → Advanced → Image Generation → Prompt writer lists them as they
+--- The settings row Prompt writer lists them as they
 --- are; the picture popup's Prompt list words them as who writes
 --- (opts.written: the model by its id alone, the fast model only where one
 --- is known) and a pick there turns the writer on (opts.turn_on, with

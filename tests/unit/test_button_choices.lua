@@ -171,7 +171,7 @@ TestRunner:test("Copy held: what to copy this time, then what a tap copies and t
         local plugin = pluginWith()
         window("chat", plugin):copyChat(true)
         eq(said(rec:top()), contentRows("Last response only", "Whole chat + metadata")
-            .. " | == | Always: Whole chat + metadata ▾ | Chat & Export Settings… | Cancel", "the chat window")
+            .. " | == | Always: Whole chat + metadata ▾ | Content Format… | Cancel", "the chat window")
         eq(rec:top().title, "Copy Content")
         eq(rec:top().anchor().id, "copy_chat", "it hangs from the button")
         eq(clip, nil, "nothing is copied by asking")
@@ -209,7 +209,7 @@ TestRunner:test("another choice under Always is stored, the list shows again wit
         eq(plugin.features.copy_content, "response", "stored as Settings stores it")
         eq(open(rec), 1)
         eq(said(rec:top()), contentRows("Last response only", "Last response only")
-            .. " | == | Always: Last response only ▾ | Chat & Export Settings… | Cancel", "the first list again, as it is now")
+            .. " | == | Always: Last response only ▾ | Content Format… | Cancel", "the first list again, as it is now")
         eq(clip, "markdown:full", "nothing was copied by it")
         rec:tap("Cancel")
         eq(open(rec), 0)
@@ -233,7 +233,7 @@ TestRunner:test("Ask every time: a tap is the same list with no tick, and Always
         local v = window("chat", plugin)
         v:copyChat()
         eq(clip, nil)
-        eq(said(rec:top()), contentRows("Last response only") .. " | == | Always: Ask every time ▾ | Chat & Export Settings… | Cancel")
+        eq(said(rec:top()), contentRows("Last response only") .. " | == | Always: Ask every time ▾ | Content Format… | Cancel")
         rec:tap(rowStarting(rec:top(), "Always:"))
         rec:tap("Whole chat")
         ok(rec:has(TICK .. "Whole chat"), "the pick is what a tap takes now")
@@ -262,7 +262,7 @@ end)
 
 TestRunner:test("Save to Note held: the same two rows, from the note's own setting in each kind of window", function()
     local cases = {
-        { "chat", "note_content", "Always: Whole chat ▾", "Chat & Export Settings…", "screen chat_settings" },
+        { "chat", "note_content", "Always: Whole chat ▾", "Content Format…", "screen content_format" },
         { "translate", "translate_note_content", "Always: Translation only ▾", "Translate Settings…", "panel translate_settings" },
         { "dictionary", "dictionary_note_content", "Always: Definition only (Recommended) ▾", "Dictionary Settings…", "panel dictionary_settings" },
     }
@@ -319,7 +319,7 @@ TestRunner:test("Export of a chat: a tap writes what is set, held it asks, from 
         eq(folders[#folders].export_custom_path, "/mnt/x")
         v:showExportDialog(true)
         eq(said(rec:top()), contentRows("Last response only", "Whole chat + metadata")
-            .. " | == | Always: Follow Copy Content ▾ | Chat & Export Settings… | Cancel")
+            .. " | == | Always: Follow Copy Content ▾ | Content Format… | Cancel")
         eq(rec:top().title, "Export Content")
         eq(rec:top().anchor().id, "export_chat")
         rec:tap("Always: Follow Copy Content ▾")
@@ -335,7 +335,7 @@ TestRunner:test("Export of a chat: a tap writes what is set, held it asks, from 
         -- one setting for every kind of window: its own names there too
         window("translate", pluginWith({ export_content = "response" })):showExportDialog(true)
         eq(said(rec:top()), contentRows("Last response only", "Last response only")
-            .. " | == | Always: Last response only ▾ | Chat & Export Settings… | Cancel")
+            .. " | == | Always: Last response only ▾ | Content Format… | Cancel")
     end)
 end)
 
@@ -373,13 +373,13 @@ TestRunner:test("a saved result's Export: a tap asks for the folder; held, that 
         v:exportResult()
         eq(ran, 1)
         v:exportResult(true)
-        eq(said(rec:top()), "Choose a folder… | == | Chat & Export Settings…")
+        eq(said(rec:top()), "Choose a folder… | == | Saving & Exporting…")
         eq(rec:top().anchor().id, "export_cache")
         rec:tap("Choose a folder…")
         eq(ran, 2)
         v:exportResult(true)
-        rec:tap("Chat & Export Settings…")
-        eq(plugin.opened[1], "screen chat_settings")
+        rec:tap("Saving & Exporting…")
+        eq(plugin.opened[1], "screen saving_and_exporting")
         eq(ran, 2)
         -- a window that knows no plugin: a hold is the tap
         window("result", nil, nil, { simple_view = true, on_export = function() ran = ran + 1 end }):exportResult(true)
@@ -465,8 +465,12 @@ end)
 
 TestRunner:test("a door is named as the screen it opens", function()
     local v = window("chat", pluginWith())
-    for _idx, id in ipairs({ "chat_settings", "notebooks", "translate_settings", "dictionary_settings" }) do
+    for _idx, id in ipairs({ "content_format", "saving_and_exporting" }) do
         eq(v:settingsDoor(id).text, Schema:getItemById(id).text .. "…", id)
+    end
+    -- (a page named after a thing: its door says that it is about the settings)
+    for _idx, id in ipairs({ "notebooks", "translate_settings", "dictionary_settings" }) do
+        eq(v:settingsDoor(id).text, Schema:getItemById(id).text .. " Settings…", id)
     end
 end)
 

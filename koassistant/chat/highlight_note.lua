@@ -449,8 +449,8 @@ end
 --- arrives, and a saved one is shown again at no cost. It goes by what the
 --- note was made of (piecesOf), so a note the reader has written in since, or
 --- whose answer they corrected, still opens there, shown as it is now.
---- `kept_answer_popup` is the reader's switch (Saved Answers & Anki), on unless
---- turned off.
+--- `kept_answer_popup` is the reader's switch (Show Saved Answers in the
+--- Minimal Popup), on unless turned off.
 -- @param pieces what piecesOf returned
 -- @param features the reader's settings
 function HighlightNote.popupParts(pieces, features)

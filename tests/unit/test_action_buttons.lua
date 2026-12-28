@@ -9,6 +9,8 @@ highlight module that builds its menu as KOReader does.
 - Show quick actions off leaves the two that are no quick actions
 - the settings are read once per menu; the model's and Quick Answer's buttons keep
   the menu open and every button then says what a tap does now
+- a long press opens the window every button has, and the menu comes back as it is
+  by then, on the same selection
 - Chat/Action and Add to Notebook take what they need while the selection lives,
   and say so when it holds no text
 
@@ -124,16 +126,16 @@ local function reader(data, opts)
     }, { __index = AskGPT })
     plugin:registerHighlightMenuActions()
     local r = { data = data, service = service, plugin = plugin, hl = hl, reads = 0 }
-    -- as KOReader's onShowHighlightMenu builds it: every factory in the order of
-    -- its id, a button that hides itself left out
-    function r.open(selection)
-        hl.selected_text = selection or { text = "Morning came grey.", pos0 = "p0", pos1 = "p1", sboxes = { {} } }
+    -- as KOReader's own builds it: every factory in the order of its id, a button
+    -- that hides itself left out
+    function hl:onShowHighlightMenu(index)
+        if not self.selected_text then return end
         local ids = {}
         for id in pairs(hl.factories) do ids[#ids + 1] = id end
         table.sort(ids)
         local buttons, by_id = {}, {}
         for _i, id in ipairs(ids) do
-            local button = hl.factories[id](hl)
+            local button = hl.factories[id](hl, index)
             if not button.show_in_highlight_dialog_func or button.show_in_highlight_dialog_func() then
                 buttons[#buttons + 1] = button
                 button.setText = function(b, text) b.text = text end
@@ -141,7 +143,12 @@ local function reader(data, opts)
             end
         end
         hl.highlight_dialog = { getButtonById = function(_d, id) return by_id[id] end }
-        r.buttons = buttons
+        r.buttons, r.index, r.shown = buttons, index, (r.shown or 0) + 1
+    end
+    -- @param index number|nil the highlight the menu is opened on, nil for a selection
+    function r.open(selection, index)
+        hl.selected_text = selection or { text = "Morning came grey.", pos0 = "p0", pos1 = "p1", sboxes = { {} } }
+        hl:onShowHighlightMenu(index)
         return r.texts()
     end
     function r.texts()
@@ -338,58 +345,63 @@ TestRunner:test("on something picked from a page the menu shows and marks the mo
     if not ok then error(err, 0) end
 end)
 
-TestRunner:test("a hold on Select from Page: its settings, on the panel, and closing that comes back to the hold's menu", function()
-    local r = reader()
-    r.service:addToHighlightMenu("page_select")
-    r.open()
-    local ActionHold = require("koassistant.ui.action_hold")
-    local hold, held = ActionHold.show, {}
-    ActionHold.show = function(_plugin, action, opts) held[#held + 1] = { action = action, opts = opts } end
-    local panel
-    r.plugin.showFeaturePanel = function(_self, id, opts) panel = { id = id, opts = opts } end
-    local ok, err = pcall(function()
-        r.button("Select from Page").hold_callback()
-        TestRunner:assertEqual(held[1].action.id .. " " .. held[1].opts.surface .. " " .. held[1].opts.rows[1].text,
-            "page_select highlight Select from Page Settings…")
-        held[1].opts.rows[1].callback()
-        TestRunner:assertEqual(panel.id, "select_from_page_settings")
-        panel.opts.on_close()
-        TestRunner:assertEqual(#held, 2)
-        TestRunner:assertEqual(r.hl.closed, 0, "the menu and the selection are there all along")
-    end)
-    ActionHold.show = hold
-    if not ok then error(err, 0) end
-end)
-
-TestRunner:test("Quick Answer turned on in the menu: the same, and its long press has its settings", function()
+TestRunner:test("Quick Answer turned on in the menu: it stays open, and every button says what a tap does now", function()
     local r = reader({ features = {} })
     r.service:addToHighlightMenu("quick_switch")
-    local toggle, label, settings = BookSettings.toggleQuickAnswer, BookSettings.quickAnswerLabel, BookSettings.showQuickAnswerSettings
+    local toggle, label = BookSettings.toggleQuickAnswer, BookSettings.quickAnswerLabel
     BookSettings.toggleQuickAnswer = function() r.data.features.quick_answer_default = not r.data.features.quick_answer_default end
     BookSettings.quickAnswerLabel = function(_ds, f) return "Quick Answer: " .. (f.quick_answer_default and "On" or "Off") end
-    local after
-    BookSettings.showQuickAnswerSettings = function(_plugin, _ui, on_close) after = on_close end
-    local ActionHold = require("koassistant.ui.action_hold")
-    local hold, held = ActionHold.show, nil
-    ActionHold.show = function(_plugin, action, opts) held = { action = action, opts = opts } end
     local ok, err = pcall(function()
         TestRunner:assertTrue(r.open():find("Model: m-1 | Quick Answer: Off |", 1, true) == 1, r.texts())
         r.button("Quick Answer: Off").callback()
         TestRunner:assertTrue(r.texts():find("Model: m-1 | Quick Answer: On |", 1, true) == 1, r.texts())
-        r.button("Quick Answer: On").hold_callback()
-        TestRunner:assertEqual(held.action.id .. " " .. held.opts.surface .. " " .. held.opts.rows[1].text, "quick_switch highlight Quick Answer settings…")
-        held.opts.rows[1].callback()
-        r.data.features.quick_answer_default = false
-        after()
-        TestRunner:assertTrue(r.texts():find("Model: m-1 | Quick Answer: Off |", 1, true) == 1, r.texts())
-        r.button("Model: m-1").hold_callback()
-        TestRunner:assertEqual(held.action.id .. " " .. held.opts.surface .. " " .. tostring(held.opts.rows), "model_switch highlight nil")
-        r.button("Chat/Action").hold_callback()
-        TestRunner:assertEqual(held.action.id .. " " .. held.opts.surface .. " " .. tostring(held.opts.run), "selection_chat highlight nil")
-        TestRunner:assertEqual(r.hl.closed, 0, "the menu is still open")
+        TestRunner:assertEqual(r.shown, 1, "the same menu")
+    end)
+    BookSettings.toggleQuickAnswer, BookSettings.quickAnswerLabel = toggle, label
+    if not ok then error(err, 0) end
+end)
+
+TestRunner:test("a long press: every button's window, with a way to run it where it is an action; the menu comes back as it is by then", function()
+    local r = reader()
+    r.service:addToHighlightMenu("page_select")
+    r.service:addToHighlightMenu("quick_switch")
+    r.open(nil, 7)
+    local ActionHold = require("koassistant.ui.action_hold")
+    local hold, held = ActionHold.show, nil
+    ActionHold.show = function(plugin, action, opts) held = { plugin = plugin, id = action.id, opts = opts } end
+    local function holdOn(name)
+        held = nil
+        r.button(name).hold_callback()
+        TestRunner:assertEqual(held.plugin, r.plugin)
+        TestRunner:assertEqual(held.opts.surface, "highlight", name)
+        TestRunner:assertEqual(type(held.opts.on_change), "function", name)
+        return held.id .. (held.opts.run and " runs" or "")
+    end
+    local ok, err = pcall(function()
+        TestRunner:assertEqual(holdOn("Explain"), "explain runs")
+        local before = #ran
+        held.opts.run({ web = true })
+        TestRunner:assertEqual(ran[before + 1][1] .. " " .. tostring(ran[before + 1][3].web), "explain true", "on the selection, once another way")
+        TestRunner:assertEqual(holdOn("Select from Page"), "page_select")
+        TestRunner:assertEqual(holdOn("Chat/Action"), "selection_chat")
+        TestRunner:assertEqual(holdOn("Model: m-1"), "model_switch")
+        TestRunner:assertEqual(holdOn("Quick Answer: Off"), "quick_switch")
+        TestRunner:assertEqual(r.shown, 1, "a look changes nothing")
+        -- something was changed there: the menu again, on the same selection. A wrapper of
+        -- ours around KOReader's function could run the bypass's action instead: the
+        -- function under it is asked
+        r.service:toggleHighlightMenuAction("explain")
+        r.hl._koassistant_original_onShowHighlightMenu = r.hl.onShowHighlightMenu
+        r.hl.onShowHighlightMenu = function() error("the bypass's action would run") end
+        holdOn("Quick Explain")
+        held.opts.on_change()
+        TestRunner:assertEqual(r.shown, 2)
+        TestRunner:assertTrue(r.texts():find("| Explain |", 1, true) == nil, r.texts())
+        TestRunner:assertEqual(r.index, 7, "on the highlight it was opened on")
+        TestRunner:assertEqual(r.hl.closed, 0)
+        TestRunner:assertEqual(r.hl.selected_text.text, "Morning came grey.")
     end)
     ActionHold.show = hold
-    BookSettings.toggleQuickAnswer, BookSettings.quickAnswerLabel, BookSettings.showQuickAnswerSettings = toggle, label, settings
     if not ok then error(err, 0) end
 end)
 

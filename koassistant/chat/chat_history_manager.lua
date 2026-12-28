@@ -72,40 +72,15 @@ local function safeWriteChats(document_path, chats)
     return BookStore.writeChats(document_path, chats)
 end
 
+-- The same for a store that is no book's: its one file in the settings folder
 local function safeWriteToLuaSettings(file_path, chats)
-    -- Validate each chat
     for chat_id, chat in pairs(chats) do
         local valid, err = validateChatData(chat)
         if not valid then
             return false, "Invalid chat " .. chat_id .. ": " .. err
         end
     end
-
-    -- Attempt write with error handling
-    local ok, err = pcall(function()
-        local settings = LuaSettings:open(file_path)
-        settings:saveSetting("chats", chats)
-        settings:flush()
-    end)
-
-    if not ok then
-        return false, "Write failed: " .. (err or "unknown error")
-    end
-
-    -- Verify the write succeeded by reading back
-    local verify_ok, verify_err = pcall(function()
-        local verify_settings = LuaSettings:open(file_path)
-        local read_back = verify_settings:readSetting("chats")
-        if not read_back then
-            error("Verification failed: data not found after write")
-        end
-    end)
-
-    if not verify_ok then
-        return false, "Verification failed: " .. (verify_err or "unknown error")
-    end
-
-    return true
+    return BookStore.writeKeyFile(file_path, "chats", chats)
 end
 
 function ChatHistoryManager:new()

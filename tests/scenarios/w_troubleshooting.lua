@@ -4,9 +4,7 @@ local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
 
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
--- Settings → Privacy & Data, its second page with the Text Extraction row
+-- Settings → Privacy & Data, its first page with the Book text row
 S.menuPath({ "KOAssistant", "Privacy & Data" })
-S.menu():updateItems(2)
-S.settle()
 S.wiki("troubleshooting-privacy-table.png")
 S.finish()

@@ -801,8 +801,8 @@ function WindowChat.modeLabel(mode, kind)
     return _("Whole text when short, else the paragraph")
 end
 
---- The reader's default for a new chat or run (Settings → Menus & Buttons →
---- Text Sent Along from a Window)
+--- The reader's default for a new chat or run (the setting Text Sent Along
+--- from a Window)
 function WindowChat.defaultMode(features)
     local mode = features and features.window_selection_context
     for _i, m in ipairs(WindowChat.MODES) do
@@ -1227,22 +1227,15 @@ function WindowChat.pickContext(cfg, o)
     UIManager:show(dialog)
 end
 
---- The standing choice, from a hold on the chip: what goes along from a
---- window by default (Settings → Menus & Buttons → Text Sent Along from a
---- Window), for a chat started on words selected in one and for an action
---- run on them. A pick is the setting; a chat the reader has made no pick for
---- takes it at once.
+--- A long press on the chip: the window every button of the toolbar has (hold_window.lua),
+--- with what goes along from a window by default (the setting Text Sent
+--- Along from a Window), for a chat started on words selected in one and for an action run
+--- on them. A pick is the setting; a chat the reader has made no pick for takes it at once.
 function WindowChat.pickDefault(cfg, o)
-    local UIManager = require("ui/uimanager")
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local features = cfg.features
+    local features, plugin = cfg.features, o.plugin
     local wc = features._window_chat
-    local current = WindowChat.defaultMode(features)
-    local dialog
     local function set(mode)
-        UIManager:close(dialog)
         features.window_selection_context = mode
-        local plugin = o.plugin
         if plugin and plugin.settings then
             local stored = plugin.settings:readSetting("features") or {}
             stored.window_selection_context = mode
@@ -1251,21 +1244,34 @@ function WindowChat.pickDefault(cfg, o)
             if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
         end
         if type(wc) == "table" and not wc.picked then wc.mode = mode end
-        if o.refresh then o.refresh() end
     end
-    local rows = {}
-    for _i, mode in ipairs(WindowChat.MODES) do
-        rows[#rows + 1] = { {
-            text = ((mode == current) and "\u{25CF} " or "\u{25CB} ") .. WindowChat.modeLabel(mode),
-            callback = function() set(mode) end,
-        } }
-    end
-    rows[#rows + 1] = { { text = _("Close"), callback = function() UIManager:close(dialog) end } }
-    dialog = ButtonDialog:new{
-        title = _("Text sent along from a window (every chat and action)"),
-        buttons = rows,
+    require("koassistant.ui.hold_window").show{
+        plugin = plugin, name = _("Context"),
+        about = _("How much of a window's text goes along with the words you select in it.")
+            .. "\n" .. _("A tap on the button picks it for this chat."),
+        rows = function(win)
+            local current, choices = WindowChat.defaultMode(features), {}
+            for i, mode in ipairs(WindowChat.MODES) do
+                choices[i] = {
+                    text = ((mode == current) and "\u{25CF} " or "\u{25CB} ") .. WindowChat.modeLabel(mode),
+                    callback = function()
+                        set(mode)
+                        win.redraw()
+                    end,
+                }
+            end
+            -- (the first one's name fills a row)
+            return { { choices[1] }, { choices[2], choices[3] }, { choices[4], choices[5] } }
+        end,
+        place = function(win)
+            return require("koassistant.ui.action_hold").place(plugin, win,
+                { surface = "toolbar", id = "scope", on_change = o.refresh })
+        end,
+        settings = "window_selection", back = o.refresh,
+        on_close = function(changed)
+            if changed and o.refresh then o.refresh() end
+        end,
     }
-    UIManager:show(dialog)
 end
 
 --- "Chat/Action": the input window on the selection, as the X-Ray

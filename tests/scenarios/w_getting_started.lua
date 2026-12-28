@@ -8,8 +8,8 @@ W.fileKeys({ deepseek = W.FAKE.deepseek })
 S.open(S.shotsBook("standalone") or "Mock Series 3")
 W.prose()
 
--- Settings → API Keys & Auth
-S.menuPath({ "KOAssistant", "API Keys & Auth" })
+-- Settings → Model & Keys → API Keys & Auth
+S.menuPath({ "KOAssistant", "Model & Keys", "API Keys & Auth" })
 S.note("rows:", table.concat(S.menuRows(), " | "))
 S.wiki("api-keys-menu.png")
 S.closeAll()

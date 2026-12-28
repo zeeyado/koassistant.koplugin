@@ -18,6 +18,14 @@ local logger = require("koassistant.core.logger")
 local util = require("util")
 local Screen = Device.screen
 
+-- A restore KOReader was closed in the middle of is undone before anything of the
+-- reader's is read, configuration.lua (below) included. init says so
+local undone_restore
+if require("koassistant.storage.set_aside").isLeft(DataStorage:getDataDir() .. "/koassistant_backups") then
+    local done, err = pcall(function() undone_restore = require("koassistant.storage.backup_manager"):new():finishRestore() end)
+    if not done then logger.err("KOAssistant: a restore that was interrupted could not be undone:", err) end
+end
+
 local Dialogs = require("koassistant.ui.dialogs")
 local showChatGPTDialog = Dialogs.showChatGPTDialog
 -- UpdateChecker is lazy-loaded to speed up plugin startup (defers loading ~25 UI modules)
@@ -130,28 +138,6 @@ local function getLanguageDisplay(lang_id)
     return Languages.getDisplay(lang_id)
 end
 
--- Helper function to copy file content (fallback for cross-filesystem moves)
--- Returns: success (boolean), error_message (string or nil)
-local function copyFileContent(src, dest)
-    local src_file = io.open(src, "rb")
-    if not src_file then
-        return false, "Cannot open source file"
-    end
-
-    local content = src_file:read("*all")
-    src_file:close()
-
-    local dest_file = io.open(dest, "wb")
-    if not dest_file then
-        return false, "Cannot open destination file"
-    end
-
-    dest_file:write(content)
-    dest_file:close()
-
-    return true
-end
-
 local DOIResolver = require("koassistant.books.doi_resolver")
 
 --- Get raw doc_props (with identifiers) from DocSettings for a file.
@@ -249,6 +235,12 @@ function AskGPT:init()
   require("koassistant.xray.xray_auto").on_state_change = function()
     live_self:_scheduleLiveRedraw()
     live_self:_scheduleXrayBuildTask()
+  end
+
+  if undone_restore then
+    local result = undone_restore
+    undone_restore = nil
+    UIManager:nextTick(function() require("koassistant.ui.backup_windows").interrupted(result) end)
   end
 
   -- Chat index validation deferred to first chat history browser open
@@ -522,6 +514,9 @@ function AskGPT:init()
       end
     end
   end
+
+  -- Late, as the update check: a page is on the screen by then
+  UIManager:scheduleIn(20, function() self:_backupByItself() end)
 end
 
 -- Split flat button list into rows of max N, equally distributed
@@ -767,17 +762,20 @@ function AskGPT:generateFileDialogRows(file, is_file, book_props)
           self_ref:executeFileBrowserAction(file, title, authors, book_props, fb_action.id)
         end,
         hold_callback = function()
-          -- rows rebuild on the next long-press (separator generator, 2026-08-17)
+          local UIManager = require("ui/uimanager")
+          local menu = UIManager:getTopmostVisibleWidget()
+          -- (KOReader builds this menu anew at the next long press of the file:
+          -- after a change it goes, as it does at a tap)
+          local function closeMenu()
+            if menu then UIManager:close(menu) end
+          end
           require("koassistant.ui.action_hold").show(self_ref, action_for_hold, {
             surface = "file_browser",
             book_file = file,
-            -- Run once with… (B345): close the file dialog like the tap does
+            on_change = closeMenu,
+            -- (once another way, B345)
             run = function(variant, label)
-              local UIManager = require("ui/uimanager")
-              local current_dialog = UIManager:getTopmostVisibleWidget()
-              if current_dialog then
-                UIManager:close(current_dialog)
-              end
+              closeMenu()
               self_ref:executeFileBrowserAction(file, title, authors, book_props, fb_action.id,
                 variant, label)
             end,
@@ -1478,92 +1476,19 @@ function AskGPT:initSettings()
   -- This runs even if features already exists (for users upgrading from older versions)
   local features = self.settings:readSetting("features")
   if features then
-    -- One-time feature migrations, extracted verbatim to koassistant/storage/migrations.lua
-    -- (pure, unit-tested: tests/unit/test_migrations.lua). Mutates `features` in
-    -- place; the save below persists. The model-default refresh stays HERE — it is
-    -- not one-time (re-evaluates every launch) and needs self + ModelLists.
-    local needs_save = require("koassistant.storage.migrations").run(features)
+    -- One-time migrations (koassistant/storage/migrations.lua; tests/unit/test_migrations.lua).
+    -- They change `features` in place and the lists beside it; the save below
+    -- persists. The model-default refresh stays HERE: it is not one-time
+    -- (re-evaluates every launch) and needs self + ModelLists.
+    local needs_save = require("koassistant.storage.migrations").runAll(self.settings, function(provider)
+      return require("koassistant.api.base").getApiKey(provider, self.settings) ~= nil
+    end)
 
     -- Orphan global key from an early 2026 build, never read since (registry
     -- entry legacy_chat_storage_version; storage sweep 2026-09-03)
     if G_reader_settings:has("koassistant_chat_storage_version") then
       G_reader_settings:delSetting("koassistant_chat_storage_version")
       G_reader_settings:flush()
-    end
-
-    -- Image gen became the image_gen ACTION (2026-08-13). One-time here, not in
-    -- the pure migrations module: an explicit old "Show Generate Image button"
-    -- OFF must seed a highlight-menu DISMISSAL — a top-level settings list the
-    -- features-only module can't reach — so the auto-injected action doesn't
-    -- resurrect the button against the user's choice. Stamp registered in the
-    -- storage registry's internal bucket.
-    if not features._image_gen_action_v1 then
-      features._image_gen_action_v1 = true
-      if features.show_image_gen_in_highlight == false then
-        local dismissed = self.settings:readSetting("_dismissed_highlight_menu_actions") or {}
-        local present = false
-        for _idx, id in ipairs(dismissed) do
-          if id == "image_gen" then present = true break end
-        end
-        if not present then
-          table.insert(dismissed, "image_gen")
-          self.settings:saveSetting("_dismissed_highlight_menu_actions", dismissed)
-        end
-      end
-      features.show_image_gen_in_highlight = nil
-      needs_save = true
-    end
-
-    -- Chat/Action and Add to Notebook became entries of the highlight menu's
-    -- list (B1037): here for the same reason. Not among a fresh install's
-    -- stamps: a configuration.lua that sets the old switches still counts.
-    if not features._highlight_buttons_in_list_v1 then
-      features._highlight_buttons_in_list_v1 = true
-      ActionService.adoptHighlightButtons(self.settings, features)
-      needs_save = true
-    end
-
-    -- The lists of what stands on Quick Settings and Quick Actions became one
-    -- list for each panel (B501): here, and not among a fresh install's stamps,
-    -- for the same two reasons.
-    if not features._panels_migrated then
-      features._panels_migrated = true
-      require("koassistant.ui.panel_store").adoptOldLists(self.settings, features)
-      needs_save = true
-    end
-
-    -- A dictionary action got a mark of its own (B687), where the window its
-    -- answer opens in had been one: here, since the two lists it is kept in
-    -- are out of that module's reach.
-    if not features._dictionary_action_migrated then
-      features._dictionary_action_migrated = true
-      ActionService.adoptDictionaryActions(self.settings)
-      needs_save = true
-    end
-
-    -- What an older Save stored of a built-in action that only repeats what it
-    -- ships with goes once (B571), so that the action follows later releases
-    if not features._builtin_edits_tidied then
-      features._builtin_edits_tidied = true
-      ActionService.tidyBuiltinEdits(self.settings)
-      needs_save = true
-    end
-
-    -- Kimi regional split (2026-08-14): the schema default is "international",
-    -- but every PRE-SPLIT kimi key was minted on the China platform our docs
-    -- pointed at, and Moonshot keys are region-locked. One-time here, not in
-    -- the pure migrations module: detecting an existing key needs
-    -- BaseHandler.getApiKey (GUI + apikeys.lua). Fresh installs seed the stamp
-    -- above so a brand-new key is never mis-stamped. Stamp registered in the
-    -- storage registry's internal bucket.
-    if not features._kimi_region_migrated then
-      features._kimi_region_migrated = true
-      if features.kimi_region == nil
-          and require("koassistant.api.base").getApiKey("kimi", self.settings) then
-        features.kimi_region = "china"
-        logger.info("KOAssistant: existing kimi key stamped kimi_region=china (region-locked keys)")
-      end
-      needs_save = true
     end
 
     -- Model default refresh (defaults_propagation_plan.md §3, gaps G2/G3). NOT guarded by a
@@ -1832,7 +1757,7 @@ function AskGPT:updateConfigFromSettings(opts)
     table.insert(config_parts, "markdown=off")
   end
 
-  -- Window size (Display Settings) lives in the shared UI constants so the
+  -- Window size (the setting) lives in the shared UI constants so the
   -- viewer, quiz viewer and streaming dialogs all read one truth without
   -- plumbing features through constructors that never carried it. Pushed here
   -- like the tier overrides above, so it survives a restart and reaches the
@@ -2546,14 +2471,11 @@ function AskGPT:providerSupportsFetch(provider_id)
   return d ~= nil and type(d.base_url) == "string" and d.base_url ~= ""
 end
 
--- The reader's own servers and every provider marked * have the test (Bedrock's
--- format is its own: it is asked less there, provider_probe.lua); of the ones we
--- have tried, those with OpenAI's chat format.
+-- Every provider has the test but the OpenAI Subscription (Test Connection, in
+-- the Advanced settings, sends that one a message). Which questions it is
+-- asked depends on the format it speaks: provider_probe.lua.
 function AskGPT:providerSupportsTest(provider_id)
-  local d = self:getProviderDescriptor(provider_id)
-  if not d then return false end
-  if require("koassistant.request.model_lists").isUntried(provider_id) then return true end
-  return type(d.base_url) == "string" and d.base_url:find("/chat/completions$") ~= nil
+  return provider_id ~= "openai_codex" and self:getProviderDescriptor(provider_id) ~= nil
 end
 
 -- The request for a provider's live model list (18g; universal since REVISION 2
@@ -2672,7 +2594,7 @@ function AskGPT:parseModelList(req, code, body, read)
     local n = tonumber(code)
     if n == 401 or n == 403 then
       if req.key_sent then
-        msg = msg .. "\n" .. _("The provider did not accept your API key. Check it in Settings → API Keys & Auth.")
+        msg = msg .. "\n" .. T(_("The provider did not accept your API key. Check it in %1."), SettingsSchema.pathOf("api_keys"))
         local features = self.settings:readSetting("features") or {}
         local region = require("koassistant.request.model_constraints").regionTip(req.provider, {
           features = features,
@@ -2680,7 +2602,7 @@ function AskGPT:parseModelList(req, code, body, read)
         })
         if region then msg = msg .. "\n\n" .. region end
       else
-        msg = msg .. "\n" .. _("This provider needs an API key. Add one in Settings → API Keys & Auth.")
+        msg = msg .. "\n" .. T(_("This provider needs an API key. Add one in %1."), SettingsSchema.pathOf("api_keys"))
       end
     end
     return nil, msg
@@ -2909,8 +2831,8 @@ function AskGPT:showFetchedModelsPicker(provider_id, all_ids, filter, on_change,
   UIManager:show(self._fetched_models_dialog)
 end
 
--- Test provider (providerSupportsTest says who has it): about a dozen small
--- requests, one after the other.
+-- Test provider (providerSupportsTest says who has it): a few to about a dozen
+-- small requests, one after the other.
 -- What is asked and what the answers mean is koassistant/api/provider_probe.lua's;
 -- this sends them, shows what is being tried, keeps what was found for a model
 -- the plugin has not tried (ModelOverrides.recordTested: requests to it are set
@@ -2918,13 +2840,7 @@ end
 function AskGPT:testProvider(provider_id)
   local self_ref = self
   local provider = self:getProviderDescriptor(provider_id)
-  if not provider then return end
-  if not self:providerSupportsTest(provider_id) then
-    UIManager:show(InfoMessage:new{
-      text = _("This provider's wire format isn't covered by the built-in test."),
-    })
-    return
-  end
+  if not provider or not self:providerSupportsTest(provider_id) then return end
   -- Probe the model the next request will really dispatch under (audit B3
   -- follow-up): tapping a model row writes features.model, always for the ACTIVE
   -- provider, and per-minute allowances differ per model (Groq publishes 8,000 a
@@ -2966,14 +2882,14 @@ function AskGPT:testProvider(provider_id)
   local BaseHandler = require("koassistant.api.base")
   local key = BaseHandler.getApiKey(provider_id, self.settings)
   if type(key) ~= "string" or key == "" or BaseHandler.isPlaceholderKey(key) then key = nil end
-  -- Pre-flight: no request to learn that there's no key (custom providers
-  -- marked key-not-required are exempt — local servers)
+  -- Pre-flight: no request to learn that there's no key (Ollama and custom
+  -- providers marked key-not-required are exempt — local servers)
   local cp = self:getCustomProvider(provider_id)
-  local needs_key = not (cp and cp.api_key_required == false)
+  local needs_key = provider_id ~= "ollama" and not (cp and cp.api_key_required == false)
   if needs_key and not key then
     UIManager:show(InfoMessage:new{
-      text = T(_("No API key configured for %1.\n\nAdd one in Settings → API Keys & Auth, then test again."),
-        provider.name or provider_id),
+      text = T(_("No API key configured for %1.\n\nAdd one in %2, then test again."),
+        provider.name or provider_id, SettingsSchema.pathOf("api_keys")),
     })
     return
   end
@@ -3165,7 +3081,7 @@ function AskGPT:getProviderDisplayName(provider_id)
   return provider_id:gsub("^%l", string.upper)
 end
 
--- Settings action row (Quick Answer Preset → Model override): opens the shared
+-- Settings action row (Quick Answer → Model override): opens the shared
 -- mode picker from koassistant_dialogs; refreshes the menu row on close.
 function AskGPT:showQuickPresetModelMode(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetModelMode({
@@ -3178,7 +3094,7 @@ function AskGPT:showQuickPresetModelMode(touchmenu_instance)
   })
 end
 
--- Settings action row (Quick Answer Preset → Behavior): same shape as the
+-- Settings action row (Quick Answer → Behavior): same shape as the
 -- model-mode row above.
 function AskGPT:showQuickPresetBehavior(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetBehavior({
@@ -3191,7 +3107,7 @@ function AskGPT:showQuickPresetBehavior(touchmenu_instance)
   })
 end
 
--- Settings action row (Quick Answer Preset → Brevity nudge): same shape.
+-- Settings action row (Quick Answer → Brevity nudge): same shape.
 function AskGPT:showQuickPresetNudge(touchmenu_instance)
   require("koassistant.ui.dialogs").showQuickPresetNudge({
     plugin = self,
@@ -3447,7 +3363,10 @@ end
 -- inside quick-settings ButtonDialogs, which rebuild on every open anyway).
 function AskGPT:refreshTouchMenu(touchmenu_instance, rebuild)
   if touchmenu_instance and touchmenu_instance.updateItems and rebuild then
-    touchmenu_instance.item_table = rebuild()
+    local before, rows = touchmenu_instance.item_table, rebuild()
+    -- The same page, so it keeps its name (the title of our Settings window)
+    if before and rows then rows.page_title = rows.page_title or before.page_title end
+    touchmenu_instance.item_table = rows
     touchmenu_instance:updateItems()
   end
 end
@@ -3648,7 +3567,7 @@ function AskGPT:buildProviderMenu(simplified, show_all, hub)
   end
 
   -- "Show all" escape hatch so the filtered list never hides the existence of
-  -- more providers (keys are added in Settings → API Keys & Auth)
+  -- more providers (keys are added in the API Keys & Auth row)
   if hidden_count > 0 then
     table.insert(items, {
       text = T(_("Show all providers (%1 more)…"), hidden_count),
@@ -4560,7 +4479,7 @@ function AskGPT:buildModelMenu(simplified, provider_override)
     end
 
     -- Provider-specific settings (regional endpoints, Z.AI search engine),
-    -- MIRRORED from Settings ▸ Advanced ▸ Provider Settings — same features
+    -- MIRRORED from the Provider Settings page — same features
     -- keys, two doors to one setting (maintainer 2026-08-14; option lists must
     -- stay in sync with the schema rows, cross-noted there). Row labels
     -- refresh via text_func; sub_item_table_func stays side-effect-free
@@ -4926,7 +4845,8 @@ function AskGPT:buildTierMenu(provider)
         keep_menu_open = true,
         callback = function()
           UIManager:show(InfoMessage:new{
-            text = T(_("Global tier pins override this ladder for: %1.\n\nEdit them under Settings → Advanced → Tier Models (Global)."), pinned_list),
+            text = T(_("Global tier pins override this ladder for: %1.\n\nEdit them under %2."), pinned_list,
+              SettingsSchema.pathOf("global_tier_pins")),
           })
         end,
       })
@@ -6482,7 +6402,7 @@ function AskGPT:buildMinimalPopupActionsMenu()
   return self:_actionListMenu("minimal_popup_actions")
 end
 
--- Saved Answers & Anki, Export All Books' Saved Answers for Anki (B788): one
+-- The settings row Export All Books' Saved Answers for Anki (B788): one
 -- file for every book of KOReader's history, through the Book Hub's own
 -- export (the same folder, the same notices)
 function AskGPT:exportAllForAnki()
@@ -6616,7 +6536,7 @@ end
 -- taken back when the note is gone). Then the popup: a note the plugin saved
 -- an answer in, whatever action it came from, opens in the plugin's own
 -- popup, as it is now, the reader's own changes included
--- (HighlightNote.piecesOf, popupParts; Saved Answers & Anki, Show Saved
+-- (HighlightNote.piecesOf, popupParts; the setting Show Saved
 -- Answers in the Minimal Popup). A tap in it opens the note's menu: the
 -- buttons of KOReader's note window (through the note's one writer), that
 -- window itself, and under its title where the answers came from.
@@ -6783,7 +6703,7 @@ function AskGPT:featurePanelRows(screen_id, file)
   elseif (screen_id == "translate_settings" or screen_id == "dictionary_settings")
       and self.ui and self.ui.document then
     return function(redraw, close)
-      return { { group = 1, { text = _("This Book's Languages…"), callback = function()
+      return { { group = 1, { text = _("Language for This Book…"), callback = function()
         close()
         require("koassistant.books.book_settings").showLanguageConfig({
           plugin = self_ref, ui = self_ref.ui,
@@ -6795,18 +6715,19 @@ function AskGPT:featurePanelRows(screen_id, file)
 end
 
 -- A feature's settings as a short panel (B807) from a door that is no tile: a small
--- popup's own menu, the highlight menu's Select from Page, the X-Ray browser's menu
--- and the X-Ray button's popup, which have no other door to the X-Ray's settings
--- ("xray_settings_menu"). A tile's long press shows the same rows and the same
+-- popup's own menu, an action's long press (koassistant/ui/action_hold.lua), the X-Ray
+-- browser's menu and the X-Ray button's popup, which have no other door to the X-Ray's
+-- settings ("xray_settings_menu"). A tile's long press shows the same rows and the same
 -- sentence (koassistant/ui/panel_tiles.lua).
 -- @param opts table|nil { on_close = the panel was closed (Close, a tap outside),
---   on_settings = All Settings… was tapped,
+--   on_settings = All Settings… was tapped, back = those settings were closed,
 --   file = the book the X-Ray's panel was opened for (default: the open book) }
 function AskGPT:showFeaturePanel(screen_id, opts)
   opts = opts or {}
   return require("koassistant.ui.quick_panel").show(self, screen_id, {
     on_close = opts.on_close,
     on_settings = opts.on_settings,
+    back = opts.back,
     about = require("koassistant.ui.panel_tiles").aboutScreen(screen_id),
     rows = self:featurePanelRows(screen_id, opts.file),
   })
@@ -7064,7 +6985,7 @@ function AskGPT:showManageModelsDialog()
 end
 
 -- showTranslationDialog() removed - translation language is now configured
--- via Settings → Translation Language (settings_schema.lua)
+-- via the setting Translation Language (settings_schema.lua)
 
 -- Dictionary popup hook - adds AI Dictionary button to KOReader's native dictionary popup
 -- This event is fired by KOReader when the dictionary popup is about to display
@@ -7436,12 +7357,14 @@ function AskGPT:syncDictButtons()
           popup._koassistant_lookup_book)
       end
     end
-    -- Long press: the shared hold menu (the popup keeps its buttons; the next
-    -- lookup re-syncs through the showDict wrap)
+    -- Long press: the window every action has. KOReader builds the popup's rows
+    -- once: after a change its buttons say what a tap does now, and one that was
+    -- moved or taken off is so at the next lookup (the showDict wrap)
     spec.hold_callback = function(popup)
       require("koassistant.ui.action_hold").show(self_ref, act, {
         surface = "dictionary",
-        -- Run once with… (B345): the popup (and the selection) is still open
+        on_change = function() self_ref:_relabelDictButtons(popup, popup_actions) end,
+        -- (once another way, B345: the popup and the selection are still open)
         run = popup and function(variant)
           self_ref:executeDictAction(act, popup.word, popup, popup._koassistant_non_reader,
             popup._koassistant_lookup_book, variant)
@@ -7774,14 +7697,14 @@ function AskGPT:onDictButtonsReady(dict_popup, dict_buttons)
   end
 end
 
--- Generated-images browser (Settings → Advanced → Image Generation)
+-- Generated-images browser (a row of the Images settings)
 function AskGPT:showImageBrowser()
   local ImageBrowser = require("koassistant.images.image_browser")
   ImageBrowser.show()
 end
 
 -- The exact prompt sent to the image API, rendered through the live builder
--- with the current framing toggles (Settings → Advanced → Image Generation)
+-- with the current framing toggles (a row of the Images settings)
 function AskGPT:showImageGenPromptTemplate()
   local ImageGenerator = require("koassistant.images.image_generator")
   local TextViewer = require("ui/widget/textviewer")
@@ -8524,7 +8447,7 @@ function AskGPT:showBookGroupsManager()
   GroupsUI.showManager({ plugin = self, ui = self.ui })
 end
 
---- The folders that hold settings of their own (Settings → Reading & Library, B108)
+--- The folders that hold settings of their own (Reading & Library, B108)
 function AskGPT:showFolderSettings(touchmenu_instance)
   require("koassistant.books.folder_settings_ui").showList({
     plugin = self, ui = self.ui,
@@ -8535,7 +8458,7 @@ function AskGPT:showFolderSettings(touchmenu_instance)
 end
 
 --- What a tap on Explain in Context and its like takes of the text, action by
---- action (Settings → Text Search; koassistant/ui/kept_source.lua, B202)
+--- action (the Text Search settings; koassistant/ui/kept_source.lua, B202)
 function AskGPT:showActionSources()
   require("koassistant.ui.kept_source").showList({ plugin = self, ui = self.ui, target_override = "global" })
 end
@@ -17840,7 +17763,7 @@ function AskGPT:_showXrayBuildWindow()
       local live = XrayAuto.ladderBuild()
       if live and live.task then live.task:sentAway() end
     end,
-    -- The button's long-press is the X-Ray's row of Settings → Background
+    -- The button's long-press is the X-Ray's row of the page Background
     -- Tasks, which an automatic build does not follow: none there
     background_kind = not build.silent and "xray" or nil,
   })
@@ -18014,7 +17937,7 @@ function AskGPT:_resumeSleptXrayUpdate()
 end
 
 --- An X-Ray run the reader started behind the page ended well: its task
---- tells them, by the X-Ray's row of Settings → Background Tasks (one line by
+--- tells them, by the X-Ray's row of the page Background Tasks (one line by
 --- default, or the question), and keeps the X-Ray under Background tasks
 --- until it is opened.
 --- @param build table the run that ended: the build, or a single update's
@@ -18359,6 +18282,12 @@ function AskGPT:onSuspend()
   end
 end
 
+--- The device wakes up: many are only ever put to sleep, and have no start for
+--- weeks. Never returns true (broadcast).
+function AskGPT:onResume()
+  UIManager:scheduleIn(20, function() self:_backupByItself() end)
+end
+
 --- Wi-Fi is back: a checkpoint build the sleep parked (onSuspend) fires its
 --- step again, and a background update the reader asked for runs again.
 --- Deferred a few seconds (the connection is announced before it is reliably
@@ -18369,6 +18298,7 @@ function AskGPT:onNetworkConnected()
   -- what a sleep stopped in the background is sent again, with or without
   -- an open book
   require("koassistant.ui.background_tasks").onNetworkConnected()
+  UIManager:scheduleIn(5, function() self:_backupByItself() end)
   local file = self.ui and self.ui.document and self.ui.document.file
   if not file then return end
   local XrayAuto = require("koassistant.xray.xray_auto")
@@ -19220,70 +19150,15 @@ function AskGPT:newPicture(file, on_viewer_close)
     { document_path = file, on_viewer_close = on_viewer_close })
 end
 
---- Open KOAssistant settings via menu traversal
---- Opens the main menu at the Tools tab and selects KOAssistant
--- @param open_id string|nil a screen's id in the schema ("translate_settings"),
---   at whatever depth: the window opens on that screen (a quick panel's All
---   Settings… row, B807). Anything else (a gesture's event passes nothing)
---   opens it at the top.
+--- Open the plugin's own Settings window (koassistant/ui/settings_window.lua).
+-- @param open_id string|nil what it opens on, by its id in the schema: a page or a list
+--   ("translate_settings"), at whatever depth (a window's All Settings… row, B807).
+--   Anything else (a gesture's event passes nothing) opens it at the top.
 -- @param on_close function|nil runs once the window is closed (a picker's All
 --   Settings… row: what stands under it shows the values as they are then)
 function AskGPT:onKOAssistantSettings(open_id, on_close)
-  -- Standalone settings menu built directly from our schema. The previous
-  -- implementation crawled KOReader's main menu (hardcoded tab index + 0.2s timer +
-  -- text match on private internals), which silently no-opped with user menu_order
-  -- override files, on slow devices, and after KOReader menu refactors.
   self:ensureInitialized()
-  local TouchMenu = require("ui/widget/touchmenu")
-  local CenterContainer = require("ui/widget/container/centercontainer")
-  -- the rows to tap on the way to the screen that is asked for, the outermost first
-  local function wayTo(screen)
-    for _idx, item in ipairs(type(open_id) == "string" and screen.items or {}) do
-      if item.id == open_id then return { item } end
-      local way = type(item.items) == "table" and wayTo(item)
-      if way then
-        table.insert(way, 1, item)
-        return way
-      end
-    end
-  end
-  local way = wayTo(SettingsSchema) or {}
-  -- (generateMenuFromSchema's own loop, with the first of them kept)
-  local items, open_item = {}, nil
-  for _idx, item in ipairs(SettingsSchema.items) do
-    local menu_item = SettingsManager:createMenuItem(self, item, SettingsSchema)
-    if menu_item then
-      table.insert(items, menu_item)
-      if item == way[1] then open_item = menu_item end
-    end
-  end
-  items.icon = "appbar.settings"  -- TouchMenu builds its icon bar from each tab's .icon
-  local menu_container = CenterContainer:new{
-    covers_header = true,
-    ignore = "height",
-    dimen = Screen:getSize(),
-  }
-  local main_menu = TouchMenu:new{
-    width = Screen:getWidth(),
-    tab_item_table = { items },
-    show_parent = menu_container,
-  }
-  main_menu.close_callback = function()
-    UIManager:close(menu_container)
-    if type(on_close) == "function" then on_close() end
-  end
-  menu_container[1] = main_menu
-  UIManager:show(menu_container)
-  -- on the asked screen: the row tapped as a reader taps it, and the ones
-  -- inside its screen the same way
-  if main_menu.onMenuSelect then
-    local step = 1
-    while open_item do
-      main_menu:onMenuSelect(open_item)
-      step = step + 1
-      open_item = way[step] and SettingsManager:createMenuItem(self, way[step], SettingsSchema)
-    end
-  end
+  require("koassistant.ui.settings_window").show(self, open_id, on_close)
   return true
 end
 
@@ -21016,7 +20891,7 @@ function AskGPT:registerHighlightMenuActions()
     -- 90_ comes after KOReader's built-in items
     local dialog_id = string.format("90_%02d_koassistant_slot", i)
 
-    self.ui.highlight:addToHighlightDialog(dialog_id, function(reader_highlight_instance)
+    self.ui.highlight:addToHighlightDialog(dialog_id, function(reader_highlight_instance, index)
       -- Slot 01 refreshes the memo each menu open (current toggle/membership/order);
       -- later slots fall back to resolving only if slot 01 somehow never ran
       if slot_index == 1 or not menu then
@@ -21031,6 +20906,15 @@ function AskGPT:registerHighlightMenuActions()
         end
         menu = ActionButtons.new(self, list, {
           window = function() return reader_highlight_instance.highlight_dialog end,
+          -- (KOReader's own function: ours around it could run the bypass's action
+          -- in the menu's place. The selection stays: only a tap beside the menu
+          -- lets go of it)
+          again = function()
+            UIManager:close(reader_highlight_instance.highlight_dialog)
+            local show = self.ui.highlight._koassistant_original_onShowHighlightMenu
+              or reader_highlight_instance.onShowHighlightMenu
+            show(reader_highlight_instance, index)
+          end,
           mark = function(text, act, features) return Constants.koaLabel(text, "highlight", features, act) end,
         })
       end
@@ -21056,26 +20940,18 @@ function AskGPT:registerHighlightMenuActions()
           selection_chat = function() self:chatAboutSelection(reader_highlight_instance) end,
           add_to_notebook = function() self:addSelectionToNotebook(reader_highlight_instance) end,
         }
-        local function hold()
-          require("koassistant.ui.action_hold").show(self, action, { surface = "highlight",
-            -- (its settings, on the panel that a hold in Quick Actions opens too)
-            rows = action.local_handler == "page_select" and { {
-              text = _("Select from Page Settings…"),
-              callback = function()
-                self:showFeaturePanel("select_from_page_settings", { on_close = hold })
-              end,
-            } } or nil })
-        end
         return {
           id = ActionButtons.id(slot_index),
           text = menu:text(action),
           callback = work[action.local_handler],
-          hold_callback = hold,
+          hold_callback = function()
+            require("koassistant.ui.action_hold").show(self, action, { surface = "highlight", on_change = menu.again })
+          end,
         }
       end
-      -- Tap runs the action as set up; the hold menu's "Run once with:" buttons
-      -- run it once another way (B345) through the same capture, while the
-      -- menu (and so the selection) is still open under the hold dialog
+      -- Tap runs the action as set up; its long press runs it once another way
+      -- (B345) through the same capture, while the menu (and so the selection)
+      -- is still open under that window
       local function runSlot(variant)
         self:runOnSelection(action, reader_highlight_instance, variant, menu.features)
       end
@@ -21085,11 +20961,10 @@ function AskGPT:registerHighlightMenuActions()
         enabled = Device:hasClipboard(),
         allow_hold_when_disabled = true,
         hold_callback = function()
-          -- The menu stays open (the selection lives in it); a removed row leaves
-          -- on the next open
           require("koassistant.ui.action_hold").show(self, action, {
             surface = "highlight",
             run = Device:hasClipboard() and runSlot or nil,
+            on_change = menu.again,
           })
         end,
         callback = function() runSlot(nil) end,
@@ -22619,6 +22494,57 @@ function AskGPT:buildDictionaryBypassActionMenu()
   return menu_items
 end
 
+--- A bypass as the Settings menu shows it (B1077): one row that says Off, or the action
+--- that runs.
+-- @param kind string "dictionary" (a long press on a word) | "highlight" (selected text)
+function AskGPT:bypassLabel(kind)
+  local f = self.settings:readSetting("features") or {}
+  local value = _("Off")
+  if f[kind .. "_bypass_enabled"] == true then
+    local id = f[kind .. "_bypass_action"] or (kind == "dictionary" and "quick_define" or "translate")
+    -- (the reader's own actions by name too, B610)
+    value = ActionService.bypassActionName(self, "highlight", id) or T(_("%1 (no longer exists)"), id)
+  end
+  return T(kind == "dictionary" and _("Dictionary Bypass: %1") or _("Highlight Bypass: %1"), value)
+end
+
+-- That row's list: Off, then every action. A pick turns the bypass on with it; Off leaves
+-- the action where it is, for the day a gesture or a panel turns the bypass on again.
+function AskGPT:_bypassItems(kind)
+  local enabled_key, action_key = kind .. "_bypass_enabled", kind .. "_bypass_action"
+  local function isOn()
+    return (self.settings:readSetting("features") or {})[enabled_key] == true
+  end
+  local function put(action_id)
+    local was_on, f = isOn(), self.settings:readSetting("features") or {}
+    f[enabled_key] = action_id ~= nil
+    if action_id then f[action_key] = action_id end
+    self.settings:saveSetting("features", f)
+    self.settings:flush()
+    self:updateConfigFromSettings()
+    if kind == "dictionary" then self:syncDictionaryBypass() else self:syncHighlightBypass() end
+    -- turned on while KOReader's Long-press action is "Do nothing": say so (B792, B799)
+    if action_id and not was_on then self:warnIfLongPressBlocks(kind) end
+  end
+  local items = { {
+    text = _("Off"), radio = true, separator = true,
+    checked_func = function() return not isOn() end,
+    callback = function() put(nil) end,
+  } }
+  local actions = kind == "dictionary" and self:buildDictionaryBypassActionMenu() or self:buildHighlightBypassActionMenu()
+  for _idx, action in ipairs(actions) do
+    items[#items + 1] = {
+      text = action.text, radio = true,
+      checked_func = function() return isOn() and action.checked_func() end,
+      callback = function() put(action.action_id) end,
+    }
+  end
+  return items
+end
+
+function AskGPT:dictionaryBypassItems() return self:_bypassItems("dictionary") end
+function AskGPT:highlightBypassItems() return self:_bypassItems("highlight") end
+
 -- Execute a quick action directly without showing intermediate dialog
 -- @param action: The action to execute
 -- @param highlighted_text: The selected text
@@ -23087,6 +23013,8 @@ function AskGPT:_resetFeatureSettingsInternal()
 
   self.settings:saveSetting("features", new_features)
   self.settings:flush()
+  -- (uploading backups by itself is off now, so none that waits goes any more)
+  require("koassistant.storage.cloud_backup").forgetWaiting()
   self:updateConfigFromSettings()
 end
 
@@ -23103,27 +23031,27 @@ function AskGPT:showSetupWizardDev()
   require("koassistant.ui.setup_wizard").showDevMenu(self)
 end
 
--- Settings ▸ Reading & Library ▸ X-Ray: the global default rows (B584,
+-- The X-Ray settings, New X-Rays: the global default rows (B584,
 -- #123). The schema names these methods; they left this file in the Setup
 -- Wizard commit (b7f657e6) and the rows tapped to nothing in v0.24.0 and
 -- v0.24.1, since the settings manager only logs a missing callback.
 -- tests/unit/test_named_targets.lua now checks every schema callback exists.
 -- Each opens the shared per-book picker on its Global tab.
 
---- "Preset for New X-Rays" (B383): sets the three global dials below it
+--- "Preset" (B383): sets the three global dials below it
 function AskGPT:showXrayDefaultPresetPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayPresetPicker({ plugin = self, ui = self.ui, target_override = "global" })
 end
 
---- "Categories for New X-Rays": the global working set (multiple choice;
+--- "Categories": the global working set (multiple choice;
 --- the categories picker reads opts.target, not target_override)
 function AskGPT:showXrayDefaultCategoriesPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayCategoriesPicker({ target = "global", plugin = self })
 end
 
---- "Depth of New X-Rays": the global depth rung (depth axis 2026-08-25)
+--- "Depth": the global depth rung (depth axis 2026-08-25)
 function AskGPT:showXrayDefaultDepthPicker()
   local BookSettings = require("koassistant.books.book_settings")
   BookSettings.showXrayDepthPicker({ plugin = self, ui = self.ui, target_override = "global" })
@@ -23135,13 +23063,13 @@ function AskGPT:showXrayDefaultCarriedPicker()
   BookSettings.showXrayCarriedPicker({ plugin = self, ui = self.ui, target_override = "global" })
 end
 
--- Settings ▸ Display Settings ▸ Rendering ▸ "Right-to-left text font" (B558):
+-- The setting "Right-to-left text font" (B558):
 -- the rows of its sub-menu, built when it opens (the installed fonts)
 function AskGPT:rtlFontMenuItems()
   return require("koassistant.ui.script_fonts").menuItems(self)
 end
 
--- Settings ▸ Display Settings ▸ Emoji ▸ "Emoji Font" (B397): the bundled
+-- The setting "Emoji Font" (B397): the bundled
 -- Noto Emoji font installed into KOReader, the wizard's installer reused
 function AskGPT:showEmojiFontSetup()
   require("koassistant.ui.setup_wizard").showFontRow(self)
@@ -23183,8 +23111,8 @@ function AskGPT:quickResetFreshStart()
   self:resetCustomActions(true)   -- custom_actions / custom_prompts
   self:resetActionEdits(true)     -- builtin_action_overrides, disabled_actions
   self:resetActionMenus(true)     -- highlight/dict/general/file-browser/input menus, the panels
-  -- the cloud folder this device syncs with is a choice like the settings
-  local sync_ended = require("koassistant.storage.cloud_sync").turnOff()
+  -- the cloud folder of this device is a choice like the settings
+  local sync_ended = require("koassistant.storage.cloud_sync").removeFolder()
   -- Fresh start: clear the completion flag and offer the welcome chain below
   -- (B519: with a key kept, the next start shows no face by itself)
   self.settings:delSetting("setup_wizard_completed")
@@ -23218,7 +23146,7 @@ function AskGPT:quickResetFreshStart()
     local ConfirmBox = require("ui/widget/confirmbox")
     UIManager:show(ConfirmBox:new{
       text = _("Fresh start complete. Your API keys, languages and chats are kept.") .. "\n\n"
-        .. (sync_ended and _("Sync between devices is off until you pick its cloud folder again.") .. "\n\n" or "")
+        .. (sync_ended and _("Sync between devices is turned off until you choose a cloud folder again.") .. "\n\n" or "")
         .. _("Run the Setup Wizard now? It asks every question again."),
       ok_text = _("Run the wizard"),
       cancel_text = _("Later"),
@@ -23273,8 +23201,8 @@ local function privacyPresetSummary(self, before, after, preset)
   if preset ~= "default" and type(trusted) == "table" and #trusted > 0 then
     local names = {}
     for _idx, id in ipairs(trusted) do names[#names + 1] = self:getProviderDisplayName(id) end
-    lines[#lines + 1] = T(_("Trusted providers (%1) keep their own values: Settings → Privacy & Data → What trusted providers may use."),
-      table.concat(names, ", "))
+    lines[#lines + 1] = T(_("Trusted providers (%1) keep their own values: %2."),
+      table.concat(names, ", "), SettingsSchema.pathOf("trusted_column"))
   end
   lines[#lines + 1] = _("Books with their own values keep them (Book Settings → Privacy & Data).")
   if preset == "minimal" then
@@ -23468,7 +23396,7 @@ function AskGPT:showTrustedProvidersDialog(touchmenu_instance, ticked)
   })
 
   self._trusted_providers_dialog = ButtonDialog:new{
-    title = _("Select providers to trust\n\nA trusted provider follows its own column of values (What trusted providers may use), Allow for everything unless you change it; a book's Never still wins."),
+    title = _("Select providers to trust\n\nA trusted provider has values of its own for each kind of data (Privacy & Data, Trusted Providers): Allow for everything unless you change it. A book's Never still wins."),
     buttons = buttons,
   }
   if ticked then self._trusted_providers_dialog:setScrolledOffset(ticked.offset) end
@@ -23732,32 +23660,6 @@ function AskGPT:_performCustomReset(state)
   end
 end
 
--- Validate and sanitize action overrides during restore
-function AskGPT:_validateActionOverrides(overrides)
-  if not overrides or type(overrides) ~= "table" then
-    return {}, {}
-  end
-
-  local valid_overrides = {}
-  local warnings = {}
-  local Actions = require("koassistant.prompts.actions")
-
-  for action_id, override_config in pairs(overrides) do
-    -- Check if the base action still exists
-    local base_action = Actions[action_id]
-    if base_action then
-      -- Action exists, keep the override
-      valid_overrides[action_id] = override_config
-    else
-      -- Action no longer exists, skip and warn
-      table.insert(warnings, string.format("Skipped override for missing action: %s", action_id))
-      logger.warn("BackupRestore: Skipped override for missing action:", action_id)
-    end
-  end
-
-  return valid_overrides, warnings
-end
-
 -- Validate all data indexes: prune stale entries for moved/deleted books
 function AskGPT:validateAllIndexes()
   local InfoMessage = require("ui/widget/infomessage")
@@ -23934,531 +23836,26 @@ function AskGPT:getIndexScanFoldersMenuItems()
   return items
 end
 
--- Show create backup dialog
+--- The backups (koassistant/ui/backup_windows.lua): making one, and the list of those
+--- there are, from which one is restored or deleted.
 function AskGPT:showCreateBackupDialog()
-  local BackupManager = require("koassistant.storage.backup_manager")
-  local backup_manager = BackupManager:new()
-
-  -- Go straight to options dialog with default states
-  self:_showBackupOptionsDialog(backup_manager, "", {
-    include_settings = true,
-    include_api_keys = false,
-    include_configs = true,
-    include_content = true,
-    include_chats = false,
-  })
+  require("koassistant.ui.backup_windows").create(self)
 end
 
--- Show backup options dialog (internal helper)
-function AskGPT:_showBackupOptionsDialog(backup_manager, notes, state)
-  -- Use provided state or defaults
-  local include_settings = state.include_settings
-  local include_api_keys = state.include_api_keys
-  local include_configs = state.include_configs
-  local include_content = state.include_content
-  local include_chats = state.include_chats
-
-  -- Use ButtonDialog for interactive checkbox-like behavior
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local dialog
-  local buttons = {
-    {
-      {
-        text = include_settings and _("Core Settings: ✓ Include") or _("Core Settings: ✗ Exclude"),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showBackupOptionsDialog(backup_manager, notes, {
-            include_settings = not include_settings,
-            include_api_keys = include_api_keys,
-            include_configs = include_configs,
-            include_content = include_content,
-            include_chats = include_chats,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = include_api_keys and _("API Keys: ✓ Include (⚠ Sensitive)") or _("API Keys: ✗ Exclude"),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showBackupOptionsDialog(backup_manager, notes, {
-            include_settings = include_settings,
-            include_api_keys = not include_api_keys,
-            include_configs = include_configs,
-            include_content = include_content,
-            include_chats = include_chats,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = include_configs and _("Config Files: ✓ Include") or _("Config Files: ✗ Exclude"),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showBackupOptionsDialog(backup_manager, notes, {
-            include_settings = include_settings,
-            include_api_keys = include_api_keys,
-            include_configs = not include_configs,
-            include_content = include_content,
-            include_chats = include_chats,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = include_content and _("Domains & Behaviors: ✓ Include") or _("Domains & Behaviors: ✗ Exclude"),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showBackupOptionsDialog(backup_manager, notes, {
-            include_settings = include_settings,
-            include_api_keys = include_api_keys,
-            include_configs = include_configs,
-            include_content = not include_content,
-            include_chats = include_chats,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = include_chats and _("Chat History: ✓ Include") or _("Chat History: ✗ Exclude"),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showBackupOptionsDialog(backup_manager, notes, {
-            include_settings = include_settings,
-            include_api_keys = include_api_keys,
-            include_configs = include_configs,
-            include_content = include_content,
-            include_chats = not include_chats,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = _("━━━━━━━━━━━━━━━━"),
-        enabled = false,
-      },
-    },
-    {
-      {
-        text = _("Create Backup"),
-        enabled = include_settings or include_api_keys or include_configs or include_content or include_chats,
-        callback = function()
-          UIManager:close(dialog)
-
-          local options = {
-            include_settings = include_settings,
-            include_api_keys = include_api_keys,
-            include_configs = include_configs,
-            include_content = include_content,
-            include_chats = include_chats,
-            notes = notes,
-          }
-
-          self:_performBackup(backup_manager, options)
-        end,
-      },
-    },
-  }
-
-  dialog = ButtonDialog:new{
-    title = _("What to include in backup:"),
-    buttons = buttons,
-  }
-  UIManager:show(dialog)
-end
-
--- Perform backup (internal helper)
-function AskGPT:_performBackup(backup_manager, options)
-  local InfoMessage = require("ui/widget/infomessage")
-
-  -- Show progress message
-  local progress_msg = InfoMessage:new{
-    text = _("Creating backup...\n\nThis may take a moment."),
-  }
-  UIManager:show(progress_msg)
-  UIManager:forceRePaint()
-
-  -- Perform backup
-  local result = backup_manager:createBackup(options)
-
-  UIManager:close(progress_msg)
-
-  if result.success then
-    -- Show success message
-    local success_text = T(_("Backup created successfully!\n\nLocation: %1\n\nSize: %2"),
-      result.backup_name,
-      backup_manager:_formatSize(result.size))
-
-    -- Add what was included
-    local included = {}
-    if options.include_settings then
-      table.insert(included, _("Settings"))
-    end
-    if options.include_api_keys then
-      table.insert(included, _("API Keys"))
-    end
-    if options.include_configs then
-      table.insert(included, _("Config Files"))
-    end
-    if options.include_content then
-      -- Show count of domains and behaviors
-      local content_parts = {}
-      if result.counts.domains and result.counts.domains > 0 then
-        table.insert(content_parts, T(_("%1 domains"), result.counts.domains))
-      else
-        table.insert(content_parts, _("0 domains"))
-      end
-      if result.counts.behaviors and result.counts.behaviors > 0 then
-        table.insert(content_parts, T(_("%1 behaviors"), result.counts.behaviors))
-      else
-        table.insert(content_parts, _("0 behaviors"))
-      end
-      table.insert(included, table.concat(content_parts, ", "))
-    end
-    if options.include_chats then
-      if result.counts.chats and result.counts.chats > 0 then
-        table.insert(included, T(_("%1 chats"), result.counts.chats))
-      else
-        table.insert(included, _("0 chats"))
-      end
-    end
-
-    if #included > 0 then
-      success_text = success_text .. "\n\n" .. _("Included:") .. "\n• " .. table.concat(included, "\n• ")
-    end
-
-    UIManager:show(InfoMessage:new{
-      text = success_text,
-      timeout = 10,
-    })
-  else
-    -- Show error message
-    UIManager:show(InfoMessage:new{
-      text = T(_("Backup failed:\n\n%1"), result.error or _("Unknown error")),
-      timeout = 5,
-    })
-  end
-end
-
--- Show restore backup dialog
 function AskGPT:showRestoreBackupDialog()
-  local BackupManager = require("koassistant.storage.backup_manager")
-  local backup_manager = BackupManager:new()
-
-  -- List available backups
-  local backups = backup_manager:listBackups()
-
-  if #backups == 0 then
-    local InfoMessage = require("ui/widget/infomessage")
-    UIManager:show(InfoMessage:new{
-      text = _("No backups found.\n\nCreate a backup first using:\nSettings → Backup & Reset → Create Backup"),
-      timeout = 5,
-    })
-    return
-  end
-
-  -- Show backup selection dialog
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local dialog
-  local buttons = {}
-
-  for _idx, backup in ipairs(backups) do
-    local backup_info = backup.name
-    if backup.manifest then
-      backup_info = backup_info .. "\n" .. backup.manifest.created_date
-    end
-    backup_info = backup_info .. "\n" .. backup_manager:_formatSize(backup.size)
-
-    if backup.is_restore_point then
-      local enable_emoji = self.configuration.features.enable_emoji_icons == true
-      backup_info = Constants.getEmojiText(Constants.SIGNS.restore_point, backup_info, enable_emoji) .. " (" .. _("Restore Point") .. ")"
-    end
-
-    table.insert(buttons, {
-      {
-        text = backup_info,
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestorePreviewDialog(backup_manager, backup)
-        end,
-      },
-    })
-  end
-
-  -- Add separator and cancel
-  table.insert(buttons, {
-    {
-      text = _("━━━━━━━━━━━━━━━━"),
-      enabled = false,
-    },
-  })
-
-  dialog = ButtonDialog:new{
-    title = T(_("Select backup to restore\n\nTotal: %1 backup(s)"), #backups),
-    buttons = buttons,
-  }
-  UIManager:show(dialog)
+  require("koassistant.ui.backup_windows").list(self)
 end
 
--- Show restore preview dialog (internal helper)
-function AskGPT:_showRestorePreviewDialog(backup_manager, backup)
-  local InfoMessage = require("ui/widget/infomessage")
-
-  -- Validate backup
-  local validation = backup_manager:validateBackup(backup.path)
-
-  if not validation.valid then
-    UIManager:show(InfoMessage:new{
-      text = T(_("Invalid backup:\n\n%1"), table.concat(validation.errors, "\n")),
-      timeout = 5,
-    })
-    return
-  end
-
-  local manifest = validation.manifest
-
-  -- Build preview text
-  local preview = T(_("Backup: %1\n\nCreated: %2\nPlugin version: %3\n\nContents:"),
-    backup.name,
-    manifest.created_date or "Unknown",
-    manifest.plugin_version or "Unknown")
-
-  local contents = {}
-  if manifest.contents.settings then table.insert(contents, "• " .. _("Settings")) end
-  if manifest.contents.api_keys then
-    table.insert(contents, "• " .. _("API Keys"))
-  else
-    table.insert(contents, "• ⚠ " .. _("No API keys"))
-  end
-  if manifest.contents.config_files then table.insert(contents, "• " .. _("Config Files")) end
-  -- Show domains and behaviors together
-  if manifest.contents.domains or manifest.contents.behaviors then
-    local content_parts = {}
-    if manifest.counts and manifest.counts.domains then
-      table.insert(content_parts, T(_("%1 domains"), manifest.counts.domains))
-    else
-      table.insert(content_parts, _("domains"))
-    end
-    if manifest.counts and manifest.counts.behaviors then
-      table.insert(content_parts, T(_("%1 behaviors"), manifest.counts.behaviors))
-    else
-      table.insert(content_parts, _("behaviors"))
-    end
-    table.insert(contents, "• " .. table.concat(content_parts, ", "))
-  end
-  if manifest.contents.chats then
-    if manifest.counts and manifest.counts.chats then
-      table.insert(contents, "• " .. T(_("%1 chats"), manifest.counts.chats))
-    else
-      table.insert(contents, "• " .. _("Chat history"))
-    end
-  end
-
-  if #contents > 0 then
-    preview = preview .. "\n" .. table.concat(contents, "\n")
-  end
-
-  -- Add warnings
-  if #validation.warnings > 0 then
-    preview = preview .. "\n\n⚠ " .. _("Warnings:") .. "\n• " .. table.concat(validation.warnings, "\n• ")
-  end
-
-  -- Show preview with restore button
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local dialog
-  dialog = ButtonDialog:new{
-    title = preview,
-    buttons = {
-      {
-        {
-          text = _("Cancel"),
-          callback = function()
-            UIManager:close(dialog)
-          end,
-        },
-        {
-          text = _("Restore →"),
-          callback = function()
-            UIManager:close(dialog)
-            self:_showRestoreOptionsDialog(backup_manager, backup, manifest)
-          end,
-        },
-      },
-    },
-  }
-  UIManager:show(dialog)
+function AskGPT:showBackupListDialog()
+  require("koassistant.ui.backup_windows").list(self)
 end
 
--- Show restore options dialog (internal helper)
-function AskGPT:_showRestoreOptionsDialog(backup_manager, backup, manifest, state)
-  -- Use provided state or defaults from manifest
-  local restore_settings, restore_api_keys, restore_configs, restore_content, restore_chats, merge_mode
-  if state then
-    restore_settings = state.restore_settings
-    restore_api_keys = state.restore_api_keys
-    restore_configs = state.restore_configs
-    restore_content = state.restore_content
-    restore_chats = state.restore_chats
-    merge_mode = state.merge_mode
-  else
-    restore_settings = manifest.contents.settings or false
-    restore_api_keys = manifest.contents.api_keys or false
-    restore_configs = manifest.contents.config_files or false
-    restore_content = (manifest.contents.domains or manifest.contents.behaviors) or false
-    restore_chats = manifest.contents.chats or false
-    merge_mode = false
-  end
-
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local dialog
-  local buttons = {
-    {
-      {
-        text = restore_settings and _("Settings: ✓ Restore") or _("Settings: ✗ Skip"),
-        enabled = manifest.contents.settings,
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestoreOptionsDialog(backup_manager, backup, manifest, {
-            restore_settings = not restore_settings,
-            restore_api_keys = restore_api_keys,
-            restore_configs = restore_configs,
-            restore_content = restore_content,
-            restore_chats = restore_chats,
-            merge_mode = merge_mode,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = restore_api_keys and _("API Keys: ✓ Restore") or _("API Keys: ✗ Skip"),
-        enabled = manifest.contents.api_keys,
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestoreOptionsDialog(backup_manager, backup, manifest, {
-            restore_settings = restore_settings,
-            restore_api_keys = not restore_api_keys,
-            restore_configs = restore_configs,
-            restore_content = restore_content,
-            restore_chats = restore_chats,
-            merge_mode = merge_mode,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = restore_configs and _("Config Files: ✓ Restore") or _("Config Files: ✗ Skip"),
-        enabled = manifest.contents.config_files,
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestoreOptionsDialog(backup_manager, backup, manifest, {
-            restore_settings = restore_settings,
-            restore_api_keys = restore_api_keys,
-            restore_configs = not restore_configs,
-            restore_content = restore_content,
-            restore_chats = restore_chats,
-            merge_mode = merge_mode,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = restore_content and _("Domains & Behaviors: ✓ Restore") or _("Domains & Behaviors: ✗ Skip"),
-        enabled = (manifest.contents.domains or manifest.contents.behaviors),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestoreOptionsDialog(backup_manager, backup, manifest, {
-            restore_settings = restore_settings,
-            restore_api_keys = restore_api_keys,
-            restore_configs = restore_configs,
-            restore_content = not restore_content,
-            restore_chats = restore_chats,
-            merge_mode = merge_mode,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = restore_chats and _("Chat History: ✓ Restore") or _("Chat History: ✗ Skip"),
-        enabled = manifest.contents.chats,
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestoreOptionsDialog(backup_manager, backup, manifest, {
-            restore_settings = restore_settings,
-            restore_api_keys = restore_api_keys,
-            restore_configs = restore_configs,
-            restore_content = restore_content,
-            restore_chats = not restore_chats,
-            merge_mode = merge_mode,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = _("━━━━━━━━━━━━━━━━"),
-        enabled = false,
-      },
-    },
-    {
-      {
-        text = merge_mode and _("Mode: Merge with existing") or _("Mode: Replace existing"),
-        callback = function()
-          UIManager:close(dialog)
-          self:_showRestoreOptionsDialog(backup_manager, backup, manifest, {
-            restore_settings = restore_settings,
-            restore_api_keys = restore_api_keys,
-            restore_configs = restore_configs,
-            restore_content = restore_content,
-            restore_chats = restore_chats,
-            merge_mode = not merge_mode,
-          })
-        end,
-      },
-    },
-    {
-      {
-        text = _("━━━━━━━━━━━━━━━━"),
-        enabled = false,
-      },
-    },
-    {
-      {
-        text = _("Restore Now"),
-        callback = function()
-          UIManager:close(dialog)
-
-          local options = {
-            restore_settings = restore_settings,
-            restore_api_keys = restore_api_keys,
-            restore_configs = restore_configs,
-            restore_content = restore_content,
-            restore_chats = restore_chats,
-            merge_mode = merge_mode,
-          }
-
-          self:_performRestore(backup_manager, backup, options)
-        end,
-      },
-    },
-  }
-
-  dialog = ButtonDialog:new{
-    title = _("What to restore:"),
-    buttons = buttons,
-  }
-  UIManager:show(dialog)
+--- The automatic backup when it is due, and the backups that wait to be uploaded
+--- (koassistant/storage/cloud_backup.lua).
+function AskGPT:_backupByItself()
+  require("koassistant.storage.cloud_backup").look(self)
 end
 
--- Perform restore (internal helper)
 --- Replace this instance's settings data with the file's (after a restore
 --- wrote it through another object). The settings object keeps its identity
 --- (the action service, the notebook and the menus hold it) and the features
@@ -24474,244 +23871,12 @@ function AskGPT:_reloadSettingsFromDisk()
   for k, v in pairs(fresh.data) do
     if k ~= "features" then data[k] = v end
   end
+  -- (that merge leaves keys with an underscore alone: a run's flags, and what the
+  -- reader took out of a list, which is in the file)
+  for k in pairs(data.features or {}) do
+    if k:sub(1, 11) == "_dismissed_" then data.features[k] = nil end
+  end
   self:updateConfigFromSettings()
-end
-
-function AskGPT:_performRestore(backup_manager, backup, options)
-  local InfoMessage = require("ui/widget/infomessage")
-  local ConfirmBox = require("ui/widget/confirmbox")
-
-  -- Show confirmation
-  local confirm = ConfirmBox:new{
-    text = _("Restore from backup?\n\n⚠ A restore point will be created automatically. It is a full copy of what you have now, API keys and chats included, so this restore can be undone.\n\n⚠ KOReader should be restarted after restore for changes to take full effect."),
-    ok_text = _("Restore"),
-    ok_callback = function()
-      -- Show progress
-      local progress_msg = InfoMessage:new{
-        text = _("Restoring backup...\n\nThis may take a moment."),
-      }
-      UIManager:show(progress_msg)
-      UIManager:forceRePaint()
-
-      -- Perform restore
-      local result = backup_manager:restoreBackup(backup.path, options)
-
-      UIManager:close(progress_msg)
-
-      if result.success then
-        -- This instance's settings object still held the table from before
-        -- the restore: its next flush (any toggle) would have written that
-        -- back over the restored file. Reload in place, so every module
-        -- holding this object reads the restored values (the sweep of 2026-11-06)
-        self:_reloadSettingsFromDisk()
-        -- Three more stores held what was there before the restore and would
-        -- have written it back at their next change, before any restart: the
-        -- book groups' session handle (the next group change saved the old
-        -- groups over the restored file), the folder settings, and the action
-        -- list's cache (a menu build pruned the restored custom actions it did
-        -- not know from the menus' order lists). All read the disk again
-        -- (audit 2026-11-12).
-        require("koassistant.books.book_groups").reload()
-        require("koassistant.books.folder_settings").reload()
-        if self.action_service then self.action_service.actions_cache = nil end
-        if result.v1_chats_restored then
-          -- The backup predates chat storage v2: its chats came back in the
-          -- old hash-folder layout, which nothing reads any more. Import them
-          -- into the books' chats files now (the importer merges by chat id).
-          self:migrateChatsToDocSettings()
-        end
-        -- Show success with restart option
-        local ButtonDialog = require("ui/widget/buttondialog")
-        local success_text = _("Restore completed successfully!\n\nIt's recommended to restart KOReader for all changes to take effect.")
-        if require("koassistant.storage.cloud_sync").folder() then
-          success_text = success_text .. "\n\n"
-            .. _("Sync between devices stays on. What your cloud folder has and this backup did not comes back at the next sync.")
-        end
-
-        if #result.warnings > 0 then
-          success_text = success_text .. "\n\n⚠ " .. _("Warnings:") .. "\n• " .. table.concat(result.warnings, "\n• ")
-        end
-
-        local dialog
-        dialog = ButtonDialog:new{
-          title = success_text,
-          buttons = {
-            {
-              {
-                text = _("OK"),
-                callback = function()
-                  UIManager:close(dialog)
-                end,
-              },
-              {
-                text = _("Restart Now"),
-                callback = function()
-                  UIManager:close(dialog)
-                  -- Trigger restart
-                  UIManager:restartKOReader()
-                end,
-              },
-            },
-          },
-        }
-        UIManager:show(dialog)
-      else
-        -- Show error
-        UIManager:show(InfoMessage:new{
-          text = T(_("Restore failed:\n\n%1"), result.error or _("Unknown error")),
-          timeout = 5,
-        })
-      end
-    end,
-  }
-  UIManager:show(confirm)
-end
-
--- Show backup list dialog
-function AskGPT:showBackupListDialog()
-  local BackupManager = require("koassistant.storage.backup_manager")
-  local backup_manager = BackupManager:new()
-
-  -- Clean up old restore points first
-  backup_manager:cleanupOldRestorePoints()
-
-  -- List available backups
-  local backups = backup_manager:listBackups()
-
-  if #backups == 0 then
-    local InfoMessage = require("ui/widget/infomessage")
-    UIManager:show(InfoMessage:new{
-      text = _("No backups found."),
-      timeout = 3,
-    })
-    return
-  end
-
-  -- Calculate total size
-  local total_size = 0
-  for _idx, backup in ipairs(backups) do
-    total_size = total_size + backup.size
-  end
-
-  -- Show backup list
-  local ButtonDialog = require("ui/widget/buttondialog")
-  local dialog
-  local buttons = {}
-
-  for _idx, backup in ipairs(backups) do
-    local backup_info = backup.name
-    if backup.manifest then
-      backup_info = backup_info .. "\n" .. backup.manifest.created_date
-    end
-    backup_info = backup_info .. " • " .. backup_manager:_formatSize(backup.size)
-
-    if backup.is_restore_point then
-      local enable_emoji = self.configuration.features.enable_emoji_icons == true
-      backup_info = Constants.getEmojiText(Constants.SIGNS.restore_point, backup_info, enable_emoji)
-    end
-
-    table.insert(buttons, {
-      {
-        text = backup_info,
-        callback = function()
-          UIManager:close(dialog)
-          self:_showBackupActionsDialog(backup_manager, backup)
-        end,
-      },
-    })
-  end
-
-  -- Add separator and total
-  table.insert(buttons, {
-    {
-      text = "━━━━━━━━━━━━━━━━",
-      enabled = false,
-    },
-  })
-
-  dialog = ButtonDialog:new{
-    title = T(_("Backups (%1)\n\nTotal size: %2"), #backups, backup_manager:_formatSize(total_size)),
-    buttons = buttons,
-  }
-  UIManager:show(dialog)
-end
-
--- Show backup actions dialog (internal helper)
-function AskGPT:_showBackupActionsDialog(backup_manager, backup)
-  local ButtonDialog = require("ui/widget/buttondialog")
-
-  local dialog
-  dialog = ButtonDialog:new{
-    title = backup.name,
-    buttons = {
-      {
-        {
-          text = _("Info"),
-          callback = function()
-            UIManager:close(dialog)
-
-            -- Show backup info
-            local validation = backup_manager:validateBackup(backup.path)
-            if validation.valid then
-              self:_showRestorePreviewDialog(backup_manager, backup)
-            else
-              local InfoMessage = require("ui/widget/infomessage")
-              UIManager:show(InfoMessage:new{
-                text = T(_("Invalid backup:\n\n%1"), table.concat(validation.errors, "\n")),
-                timeout = 5,
-              })
-            end
-          end,
-        },
-      },
-      {
-        {
-          text = _("Restore"),
-          callback = function()
-            UIManager:close(dialog)
-            self:_showRestorePreviewDialog(backup_manager, backup)
-          end,
-        },
-      },
-      {
-        {
-          text = _("Delete"),
-          callback = function()
-            UIManager:close(dialog)
-
-            -- Confirm deletion
-            local ConfirmBox = require("ui/widget/confirmbox")
-            local confirm = ConfirmBox:new{
-              text = T(_("Delete backup?\n\n%1\n\nThis cannot be undone."), backup.name),
-              ok_text = _("Delete"),
-              ok_callback = function()
-                local result = backup_manager:deleteBackup(backup.path)
-
-                if result.success then
-                  local Notification = require("ui/widget/notification")
-                  UIManager:show(Notification:new{
-                    text = _("Backup deleted"),
-                    timeout = 2,
-                  })
-
-                  -- Refresh backup list
-                  self:showBackupListDialog()
-                else
-                  local InfoMessage = require("ui/widget/infomessage")
-                  UIManager:show(InfoMessage:new{
-                    text = T(_("Failed to delete backup:\n\n%1"), result.error or _("Unknown error")),
-                    timeout = 3,
-                  })
-                end
-              end,
-            }
-            UIManager:show(confirm)
-          end,
-        },
-      },
-    },
-  }
-  UIManager:show(dialog)
 end
 
 --[[============================================================================
@@ -25115,7 +24280,7 @@ end
     Wizard (rerunSetupWizard). The language step below is shared.
 --]]
 
--- Settings → Gestures
+-- The settings row Gestures…
 function AskGPT:showGesturesScreen()
   require("koassistant.ui.gesture_targets").showPage(self)
 end
@@ -25182,7 +24347,7 @@ function AskGPT:checkLanguagePrompt()
 
   local text = T(_("KOAssistant detected your language as %1."), detected_display) .. "\n\n" ..
     T(_("Use %1 for AI responses, translations, and dictionary?"), detected_display) .. "\n\n" ..
-    _("You can change this anytime in Settings → AI Language Settings.")
+    T(_("You can change this anytime in %1."), SettingsSchema.pathOf("ai_language_settings"))
 
   local prompt_advancing = false
   UIManager:show(ConfirmBox:new{
@@ -25757,26 +24922,18 @@ function AskGPT:patchDocSettingsForChatIndex()
         if lfs.attributes(old_sidecar, "mode") == "file" then
           if copy then
             -- Copy: duplicate file, keep original in place
-            local ok, err = copyFileContent(old_sidecar, new_sidecar)
+            local ok, err = StorageRegistry.copyFile(old_sidecar, new_sidecar)
             if ok then
               logger.info("KOAssistant: Copied sidecar file:", filename)
             else
               logger.err("KOAssistant: Failed to copy sidecar file", filename, ":", err)
             end
           else
-            -- Move: rename (same filesystem) or copy+delete (cross-filesystem)
-            local ok, err = os.rename(old_sidecar, new_sidecar)
+            local ok, err = StorageRegistry.moveFile(old_sidecar, new_sidecar)
             if ok then
               logger.info("KOAssistant: Moved sidecar file:", filename)
             else
-              logger.dbg("KOAssistant: os.rename failed, trying copy+delete:", err)
-              local copy_ok, copy_err = copyFileContent(old_sidecar, new_sidecar)
-              if copy_ok then
-                os.remove(old_sidecar)
-                logger.info("KOAssistant: Moved sidecar file (cross-filesystem):", filename)
-              else
-                logger.err("KOAssistant: Failed to move sidecar file", filename, ":", copy_err)
-              end
+              logger.err("KOAssistant: Failed to move sidecar file", filename, ":", err)
             end
           end
         end
@@ -25917,24 +25074,13 @@ end
 
 --- Update notebook index for a document
 --- @param document_path string The document file path
---- @param operation string "update" to add/update entry, "remove" to delete entry
-function AskGPT:updateNotebookIndex(document_path, operation)
+function AskGPT:updateNotebookIndex(document_path)
   if not document_path then return end
 
   local index = G_reader_settings:readSetting("koassistant_notebook_index", {})
 
-  if operation == "remove" then
-    index[document_path] = nil
-  else
-    local Notebook = require("koassistant.chat.notebook")
-    local stats = Notebook.getStats(document_path)
-    if stats then
-      index[document_path] = stats
-    else
-      -- File doesn't exist, remove from index
-      index[document_path] = nil
-    end
-  end
+  -- (nil where the file doesn't exist: out of the index)
+  index[document_path] = require("koassistant.chat.notebook").getStats(document_path)
 
   G_reader_settings:saveSetting("koassistant_notebook_index", index)
   G_reader_settings:flush()
@@ -26093,7 +25239,7 @@ function AskGPT:openNotebookForFile(file_path, edit_mode)
         -- Create empty notebook with header
         local ok, err = Notebook.create(file_path)
         if ok then
-          self:updateNotebookIndex(file_path, "update")
+          self:updateNotebookIndex(file_path)
           -- Re-resolve path (vault mode may have generated collision-safe name)
           local created_path = Notebook.getPath(file_path)
           -- Open in edit mode for new notebooks
@@ -26301,7 +25447,7 @@ function AskGPT:openNotebookEditor(notebook_path, document_path)
     save_callback = function(edited_content, _closing)
       local ok, err = util.writeToFile(edited_content, notebook_path)
       if ok then
-        self_ref:updateNotebookIndex(document_path, "update")
+        self_ref:updateNotebookIndex(document_path)
         return true, _("Notebook saved")
       else
         return false, T(_("Failed to save: %1"), err or "unknown")

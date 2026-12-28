@@ -137,10 +137,12 @@ _G.G_reader_settings = _G.G_reader_settings or {
     saveSetting = function(self, key, value) self._store[key] = value end,
     flush = function() end,
 }
-package.loaded["docsettings"] = package.loaded["docsettings"] or {
+stub("docsettings", {
     getSidecarDir = function(_self, _doc_path, _force) return "/tmp" end,
     isHashLocationEnabled = function() return false end,
-}
+})
+-- (loaded anew, with this file's book settings and not another file's)
+stub("koassistant.artifacts.pinned_manager", nil)
 -- The dialogs are recorded from here on, and the X-Ray's pages (chat windows:
 -- the real class but for what it would lay out); the browser and the chat
 -- window are loaded fresh so they pick up this file's stubs
@@ -332,7 +334,7 @@ TestRunner:test("Illustrate… is there with no key at all: the tap asks who dra
         ui:tap("Illustrate…")
         TestRunner:assertTrue(spec == nil, "no picture popup before somebody can draw")
         TestRunner:assertEqual((ui:top().title:gsub("\n.*", "")), "OpenAI is your image provider, but it has no API key yet. "
-            .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Advanced → Image Generation → Provider).")
+            .. "A provider marked (no key) asks for its API key first. Your answer is saved as the image provider (Settings → Images → Provider).")
         ui:tap("OpenAI (no key)")
         TestRunner:assertEqual(box.provider, "openai")
         -- left without a key: the question is back

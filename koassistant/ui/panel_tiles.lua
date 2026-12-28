@@ -35,9 +35,13 @@ A tile:
     run     what KOReader is given to run (koassistant/ui/koreader_functions.lua)
 
 Its long press opens one window over the panel (PanelTiles.hold,
-koassistant/ui/hold_window.lua):
+koassistant/ui/hold_window.lua). A button elsewhere that stands for the same
+setting (the input window's and the Reply box's toolbar, the highlight menu)
+has the same window (PanelTiles.window):
 
     about   one sentence: what it is or does. EVERY tile has one
+    help    more than that, where there is more to say: a long press on its row in the
+            lists a tile is picked from
     title   its name there, where the one on the tile is cut short
     layered function(ctx) -> spec: a setting a book can have its own value of
             (BookSettings' spec of it), as the window's first rows
@@ -256,7 +260,7 @@ local keysRow = door(_("API Keys & Auth…"), function(plugin, ctx) plugin:onKOA
 
 local function bookLanguagesRow(ctx, win)
     if not ctx.ui then return nil end
-    return { { text = _("This Book's Languages…"), callback = function()
+    return { { text = _("Language for This Book…"), callback = function()
         win.close()
         BookSettings().showLanguageConfig({ plugin = ctx.plugin, ui = ctx.ui, on_close = win.redraw })
     end } }
@@ -426,7 +430,7 @@ local SETTINGS = {
         id = "provider", name = _("Provider"), emoji = "\u{1F517}", short = true,
         about = _("The company or server whose models answer you."),
         rows = { keysRow, setting("test_connection") },
-        settings = "provider_model",
+        settings = "model_and_keys",
         value = providerName,
         tap = opens(function(_plugin, ctx) showProviders(ctx, ctx.reopen) end),
     },
@@ -438,7 +442,7 @@ local SETTINGS = {
             dial(_("Reasoning"), reasoningNow, function(ctx, done) ctx.plugin:showReasoningQuickPopup(done) end),
             keysRow,
         },
-        settings = "provider_model",
+        settings = "model_and_keys",
         value = function(ctx) return select(2, target(ctx)) end,
         tap = opens(function(_plugin, ctx) showModels(ctx, ctx.reopen) end),
     },
@@ -448,7 +452,7 @@ local SETTINGS = {
         rows = { door(_("Manage Behaviors…"), function(plugin, ctx)
             plugin:showBehaviorManager({ updateItems = ctx.reopen })
         end) },
-        settings = "actions_and_prompts",
+        settings = "how_the_ai_answers",
         value = function(ctx)
             local id = ctx.features.selected_behavior or "standard"
             local info = require("koassistant.prompts.system_prompts")
@@ -463,7 +467,7 @@ local SETTINGS = {
         id = "domain", name = _("Domain"),
         about = _("The field the AI answers from."),
         layered = function() return BookSettings().domainSpecs() end,
-        settings = "actions_and_prompts",
+        settings = "how_the_ai_answers",
         sign = function(ctx)
             return BookSettings().resolveResearch(bookOf(ctx), ctx.features) and "\u{1F52C}" or "\u{1F3DB}\u{FE0F}"
         end,
@@ -602,7 +606,7 @@ local SETTINGS = {
         path = "features.spoiler_free_chat",
         about = _("The AI gives nothing away beyond your page."),
         layered = function() return BookSettings().spoilerSpec() end,
-        settings = "chat_settings",
+        settings = "how_the_ai_answers",
         value = function(ctx)
             local posture = BookSettings().resolveSpoilerPosture(bookOf(ctx), ctx.features)
             local label = onOff(posture.protected)
@@ -672,7 +676,7 @@ local SETTINGS = {
         about = _("Holding a word runs an action at once, in place of KOReader's dictionary."),
         key = "dictionary_bypass_enabled", sync = "syncDictionaryBypass", settings = "dictionary_settings" },
     {
-        id = "languages", name = _("Languages"), emoji = "\u{1F30D}",
+        id = "languages", name = _("Language"), emoji = "\u{1F30D}",
         about = _("The languages the AI writes in."),
         rows = {
             listDial(_("Answers"), answersIn, _("Primary Language"), "quickLanguageItems"),
@@ -689,7 +693,7 @@ local SETTINGS = {
     },
     -- (each of the three can still have a tile of its own)
     {
-        id = "language", name = _("Language"), emoji = "\u{1F30D}",
+        id = "language", name = _("Answer Language"), emoji = "\u{1F30D}",
         about = _("The language the AI answers in."),
         rows = { setting("answer_in_book_language"), bookLanguagesRow },
         settings = "ai_language_settings",
@@ -796,7 +800,7 @@ local PAGES = {
     {
         id = "sync_now", name = _("Sync Now"), emoji = "\u{2601}\u{FE0F}",
         title = _("Sync Between Devices"),
-        about = _("Brings your chats and saved results together with your other devices, through a folder in your cloud."),
+        about = _("Syncs your chats and saved results with your other devices, through a cloud folder."),
         rows = { setting("cloud_sync_auto") },
         settings = "device_sync",
         tap = opens(function(plugin) plugin:syncNow() end),
@@ -988,7 +992,8 @@ local function actionTile(plugin, entry)
     end
     local tile_id = PanelStore.idOf(entry)
     return {
-        id = tile_id, kind = "action", action = action, name = action.text or action.id, about = action.description,
+        id = tile_id, kind = "action", action = action, name = action.text or action.id,
+        about = require("koassistant.ui.action_hold").about(action), help = action.description,
         needs = not anywhere and "book" or nil,
         -- (its id as a list of actions has it)
         action_tile = PanelStore.actionId(action.id, general),
@@ -999,7 +1004,6 @@ local function actionTile(plugin, entry)
         hold = function(ctx)
             require("koassistant.ui.action_hold").show(plugin, action, {
                 surface = "panel", ctx = { panel = ctx.panel, name = PanelStore.name(ctx.features, ctx.panel), tile = tile_id },
-                gesture = GestureTargets().offered() and GestureTargets().forAction(plugin, action) or nil,
                 on_change = ctx.redraw,
                 move = function()
                     ctx.close()
@@ -1096,42 +1100,39 @@ end
 
 -- ── A row of the Settings menu as a tile ────────────────────────────────────
 
--- The rows that are a value: a switch, a list to pick from, a number
-local VALUES = { toggle = true, radio = true, dropdown = true, spinner = true }
-
 local function schema() return require("koassistant.ui.settings_schema") end
 
--- A page's or a row's name in the Settings menu, without the value it shows there
--- ("Chapter Quiz: Off", "Text Extraction (book text: Ask)")
-local function nameOf(plugin, item)
-    if item.text then return item.text end
-    local text = item.text_func and item.text_func(plugin) or ""
-    return ((text:match("^(.-): ") or text):gsub(" %([^)]*$", ""))
+local function nameOf(plugin, item) return schema().nameOf(item, plugin) end
+
+-- The rows that are a value: a switch, a list to pick from, a number, and one row that
+-- stands for several of them
+local VALUES = { toggle = true, radio = true, dropdown = true, spinner = true }
+local function isValue(item) return VALUES[item.type] or (item.of ~= nil and item.type ~= "action") end
+
+-- The values a row of the menu holds: its own, and the ones at the end of its list
+local function valuesOf(item)
+    local rows = { isValue(item) and item or nil }
+    for _idx, row in ipairs(item.foot_rows or {}) do
+        if isValue(row) then rows[#rows + 1] = row end
+    end
+    return rows
 end
 
--- Of every such row: the page it is on, the heading it stands under there, and for
--- each setting the first row that is it (some stand on two pages); which settings
--- have one name. Read once: the menu's rows are the same as long as KOReader runs
+-- Of every such row: the page it is on, and which of them have one name. Read once: the
+-- menu's rows are the same as long as KOReader runs
 local rows_read
 local function settingsRows(plugin)
     if rows_read then return rows_read end
-    local read = { page = {}, heading = {}, first = {}, named = {} }
+    local read = { page = {}, named = {} }
     local function walk(page)
-        local heading
         for _idx, item in ipairs(page.items) do
-            if item.type == "header" then
-                heading = item.text
-            elseif VALUES[item.type] then
-                local path, name = item.path or item.id, item.quick_text or nameOf(plugin, item)
-                read.page[item.id], read.heading[item.id] = page, heading
-                if not read.first[path] then
-                    read.first[path] = item.id
-                    read.named[name] = read.named[name] or {}
-                    table.insert(read.named[name], item.id)
-                end
-            elseif item.items then
-                walk(item)
+            for _i, row in ipairs(item.door and {} or valuesOf(item)) do
+                local name = row.quick_text or nameOf(plugin, row)
+                read.page[row.id] = page
+                read.named[name] = read.named[name] or {}
+                table.insert(read.named[name], row.id)
             end
+            if item.items then walk(item) end
         end
     end
     walk(schema())
@@ -1139,44 +1140,45 @@ local function settingsRows(plugin)
     return read
 end
 
--- What tells a setting from another one of its name: the page it is on (several
--- have a "Note Content"; a page with a long name has a shorter one for this, its
--- `quick_text`), or the heading it stands under where one page has both ("(KOA)
--- Mark"). Nil where the name is its own
+-- What tells a setting from another one of its name: the page it is on (several have a
+-- "Note Content"; a page whose name does not tell has other words for this, its
+-- `quick_text`). Nil where the name is its own
 local function placeOf(plugin, item)
     local read = settingsRows(plugin)
-    local page, others = read.page[item.id], read.named[item.quick_text or nameOf(plugin, item)] or {}
-    if #others < 2 then return nil end
-    for _idx, id in ipairs(others) do
-        if id ~= item.id and read.page[id] == page then return read.heading[item.id] end
-    end
+    if #(read.named[item.quick_text or nameOf(plugin, item)] or {}) < 2 then return nil end
+    local page = read.page[item.id]
     return page.quick_text or nameOf(plugin, page)
 end
 
--- The switch that has to be turned over first, in words, or nil
+-- What has to be set first, in words, or nil: a switch to turn over, or the choice on
+-- the row that stands for it
 local function neededFirst(plugin, item)
-    local needs = item.depends_on
-    for _idx, need in ipairs(type(needs) == "table" and (needs[1] and needs or { needs }) or {}) do
-        local other = schema():getItemById(need.id)
-        if other then
-            local now = require("koassistant.ui.settings_manager"):getSettingValue(plugin, other.path or other.id)
-            if now == nil then now = other.default end
-            if now ~= need.value then
-                return T(need.value == false and _("Turn off %1 first.") or _("Turn on %1 first."), nameOf(plugin, other))
+    local Manager = require("koassistant.ui.settings_manager")
+    for _idx, one in ipairs(schema().needsOf(item)) do
+        for _i, need in ipairs(one.needs) do
+            if Manager:valueOf(plugin, schema():getItemById(need.id)) ~= need.value then
+                local name, option = nameOf(plugin, one.row), one.option
+                if option then
+                    local words = type(option.label) == "function" and option.label(plugin) or option.label
+                    return T(_("Set %1 to \"%2\" first."), name, words)
+                end
+                return one.value ~= nil and T(one.value == false and _("Turn off %1 first.") or _("Turn on %1 first."), name) or nil
             end
         end
     end
 end
 
 local function settingTile(plugin, item_id)
-    local item = schema():getItemById(item_id)
-    if not (item and VALUES[item.type]) then return nil end
+    -- (put on a panel before another row took it in: that row)
+    local item = schema().holder[item_id] or schema():getItemById(item_id)
+    if not (item and isValue(item)) then return nil end
     local QuickPanel = require("koassistant.ui.quick_panel")
     -- (nil while the menu does not show the row)
-    local entry = QuickPanel.entry(plugin, item_id)
-    local page = settingsRows(plugin).page[item_id]
+    local entry = QuickPanel.entry(plugin, item.id)
+    local page = settingsRows(plugin).page[item.id]
+    -- (its name as the menu has it, or the longer one for a row whose page says the rest)
     local name, value = item.quick_text or nameOf(plugin, item), nil
-    if entry then name, value = QuickPanel.words(item, entry.menu_item) end
+    if entry then value = select(2, QuickPanel.words(item, entry.menu_item)) end
     local place = placeOf(plugin, item)
     -- (some names say it already: "Enable Streaming", under Streaming)
     if place and not name:find(place, 1, true) then name = T(_("%1 (%2)"), name, place) end
@@ -1185,7 +1187,7 @@ local function settingTile(plugin, item_id)
     local usable = not entry or entry.menu_item.enabled_func() ~= false
     local first = not usable and neededFirst(plugin, item)
     local is_switch = item.type == "toggle"
-    local is_list = entry and entry.menu_item.sub_item_table ~= nil
+    local is_list = entry and (entry.menu_item.sub_item_table or entry.menu_item.sub_item_table_func) ~= nil
     return {
         id = PanelStore.settingId(item_id), kind = "setting", name = name,
         help = type(help) == "string" and help or nil,
@@ -1194,7 +1196,7 @@ local function settingTile(plugin, item_id)
         shown = item.visible_func and function() return entry ~= nil end or nil,
         usable = function() return usable end,
         value = function() return value end,
-        rows = { is_switch and switch(item_id) or setting(item_id) },
+        rows = { is_switch and switch(item.id) or setting(item.id) },
         -- (a row of the menu's first page: "top", which is no page's id, opens that one)
         settings = page.id or "top",
         tap = function(ctx)
@@ -1209,10 +1211,14 @@ end
 --- for the same setting, else its own.
 -- @param item the schema's row
 -- @return string|nil nil for a row that is no value (a page, something to open)
-function PanelTiles.idOfSetting(plugin, item)
-    if not VALUES[item.type] then return nil end
-    local path = item.path or item.id
-    return BY_PATH[path] and BY_PATH[path].id or PanelStore.settingId(settingsRows(plugin).first[path])
+function PanelTiles.idOfSetting(item)
+    if not isValue(item) then return nil end
+    for _idx, id in ipairs(item.of or { item.id }) do
+        local row = schema():getItemById(id)
+        local tile = row and BY_PATH[row.path or row.id]
+        if tile then return tile.id end
+    end
+    return PanelStore.settingId(item.id)
 end
 
 -- ── What a panel asks ───────────────────────────────────────────────────────
@@ -1338,12 +1344,13 @@ end
 -- A tile's window, over the panel, which is drawn again once something was changed:
 -- the one of its long press, or the one a tap opens
 -- @param o { rows, place = function(win)|nil, and what else the long press has: about,
---   layered, gesture }
+--   layered, gesture; name = another than the tile's, on_close = in place of drawing
+--   the panel again }
 local function showWindow(tile, ctx, o)
     local plugin = ctx.plugin
     require("koassistant.ui.hold_window").show{
         plugin = plugin,
-        name = tile.title or tile.name,
+        name = o.name or tile.title or tile.name,
         about = o.about, layered = o.layered, gesture = o.gesture,
         rows = function(win)
             -- (what the panel has read by now may be what was changed)
@@ -1358,7 +1365,7 @@ local function showWindow(tile, ctx, o)
         settings = tile.panel or tile.settings,
         page = tile.page and function() tile.page(plugin) end or nil,
         leave = ctx.close, back = ctx.reopen,
-        on_close = function(changed) if changed then ctx.redraw() end end,
+        on_close = o.on_close or function(changed) if changed then ctx.redraw() end end,
     }
 end
 
@@ -1400,6 +1407,33 @@ function PanelTiles.hold(tile, ctx)
             }
         end,
         gesture = GestureTargets().offered() and GestureTargets().forTile(plugin, tile) or nil,
+    })
+end
+
+--- The window of a tile for a button that is no tile and stands for the same setting:
+--- the tile's words, values and page, with what the button's own place gives.
+-- @param tile string the tile's id, or a table with what the window needs of one (name,
+--   about, layered, rows, settings), for a button no tile stands for
+-- @param o table
+--   name, about  in the place of the tile's
+--   line     string|nil under the sentence: what a tap on the button does, or why it
+--            shows what it shows
+--   values   table|nil the opts of what a book can have its own value of (plugin, ui,
+--            document_path, on_pick: BookSettings.layeredRows); nil = the open book's
+--   place    function(win)|nil the row about the button itself
+--   on_close function(changed) runs once, when the reader closes it
+--   back     function() runs once the settings behind All Settings… are closed
+function PanelTiles.window(plugin, tile, o)
+    if type(tile) == "string" then tile = BY_ID[tile] end
+    local ctx = PanelTiles.context(plugin)
+    local function nothing() end
+    ctx.close, ctx.dialog, ctx.redraw = nothing, nothing, nothing
+    ctx.reopen = o.back or nothing
+    local about = o.about or tile.about
+    showWindow(tile, ctx, {
+        name = o.name, about = o.line and about .. "\n" .. o.line or about,
+        layered = tile.layered and { spec = tile.layered(ctx), opts = o.values or { plugin = plugin, ui = ctx.ui } },
+        rows = tile.rows, place = o.place, on_close = o.on_close,
     })
 end
 
@@ -1466,36 +1500,28 @@ function PanelTiles.groups(plugin, kind, panel_id)
 end
 
 --- One page of the Settings menu, for the list of all settings: its values and
---- the pages inside it that have some, in the menu's order and under its headings.
+--- the pages inside it that have some, in the menu's order.
 -- @param page the schema's row of that page; nil: the menu's first page
--- @return table { name, rows = { { tile } | { name, holds = the names of what is there, page }
---   | { heading }, ... } }
+-- @return table { name, rows = { { tile } | { name, holds = the names of what is there, page }, ... } }
 function PanelTiles.settingsPage(plugin, page)
     local rows = {}
-    local heading
-    -- (a heading comes with the first row under it)
-    local function add(row)
-        if heading then rows[#rows + 1] = { heading = heading } end
-        heading, rows[#rows + 1] = nil, row
-    end
     local function names(of, into)
         for _idx, item in ipairs(of.items) do
-            if VALUES[item.type] then into[#into + 1] = nameOf(plugin, item)
-            elseif item.items then names(item, into) end
+            for _i, row in ipairs(valuesOf(item)) do into[#into + 1] = nameOf(plugin, row) end
+            if item.items then names(item, into) end
         end
         return into
     end
     for _idx, item in ipairs((page or schema()).items) do
-        if item.type == "header" then
-            heading = item.text
-        elseif VALUES[item.type] then
-            local tile = PanelTiles.get(plugin, PanelTiles.idOfSetting(plugin, item))
+        for _i, row in ipairs(valuesOf(item)) do
+            local tile = PanelTiles.get(plugin, PanelTiles.idOfSetting(row))
             -- (a row the menu does not show now is not offered)
-            if tile and not (tile.shown and not tile.shown()) then add({ tile = tile }) end
-        elseif item.items and not (item.visible_func and not item.visible_func(plugin)) then
+            if tile and not (tile.shown and not tile.shown()) then rows[#rows + 1] = { tile = tile } end
+        end
+        if item.items and not (item.visible_func and not item.visible_func(plugin)) then
             local holds = names(item, {})
             if #holds > 0 then
-                add({ name = nameOf(plugin, item), holds = table.concat(holds, ", "), page = item })
+                rows[#rows + 1] = { name = nameOf(plugin, item), holds = table.concat(holds, ", "), page = item }
             end
         end
     end

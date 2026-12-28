@@ -207,7 +207,7 @@ TestRunner:test("one tap is one answer, and the window is gone before it runs", 
         local function show()
             return QuestionWindow.show({ title = "T", rows = {
                 { { text = "Picked", on = true, run = says("picked") }, { text = "Other", on = false, run = says("other"), id = "other" } },
-                { { text = "Look", stays = true, run = says("look"), align = "left" } },
+                { { text = "Look", stays = true, run = says("look"), align = "left", hold = says("held") } },
                 { { text = "Skip", quiet = true, run = says("skip") } },
                 { { text = "Close", quiet = true } },
             }, outside = says("outside") })
@@ -218,6 +218,7 @@ TestRunner:test("one tap is one answer, and the window is gone before it runs", 
         TestRunner:assertEqual(dialog.buttons[2][1].align, "left")
         TestRunner:assertEqual(dialog.buttons[3][1].font_bold, false, "the way past a question is not bold")
         TestRunner:assertEqual(dialog.buttons[1][1].font_bold, nil)
+        TestRunner:assertTrue(dialog.buttons[2][1].hold_callback ~= nil and dialog.buttons[1][1].hold_callback == nil, "a long press where one is given")
         -- a button that keeps the window, twice; then an answer, and whatever comes after it is no second one
         ui:tap("Look")
         ui:tap("Look")
@@ -233,6 +234,12 @@ TestRunner:test("one tap is one answer, and the window is gone before it runs", 
         ui:tapOutside()
         TestRunner:assertEqual(table.concat(log, ", "), "outside over 1", "KOReader closes that window itself, after this")
         TestRunner:assertEqual(#ui.stack, 0)
+        -- one that stays is handed its window
+        local given
+        dialog = QuestionWindow.show({ title = "T", rows = { { { text = "Look", stays = true, run = function(window) given = window end } } } })
+        ui:tap("Look")
+        TestRunner:assertTrue(given == dialog)
+        ui.stack = {}
         -- a button that only closes
         log = {}
         show()

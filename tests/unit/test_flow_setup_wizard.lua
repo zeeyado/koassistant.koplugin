@@ -1353,7 +1353,7 @@ TestRunner:test("the Emoji Font row in Settings: the offer, the restart, the loo
     TestRunner:assertTrue(SetupWizard.maybeOfferFont(run.plugin))
     TestRunner:assertEqual(run.ui:top().modal, true, "it too comes by itself")
     TestRunner:assertTrue(run.ui:top().title:find("KOAssistant's icons are on, but KOReader has no font for them: they show as empty boxes.", 1, true) ~= nil
-        and run.ui:top().title:find("\nLater: Settings → Display Settings → Emoji → Emoji Font.", 1, true) ~= nil, run.ui:top().title)
+        and run.ui:top().title:find("\nLater: Settings → Menus & Buttons → Emoji & Icons → Emoji Font.", 1, true) ~= nil, run.ui:top().title)
     run.ui:tap("Not now")
     TestRunner:assertFalse(SetupWizard.maybeOfferFont(run.plugin), "once")
     run.restore()
@@ -1421,7 +1421,7 @@ TestRunner:test("the first window: a start, or the backup that is on the device,
     run.ui:tap("Start")
     TestRunner:assertEqual(went_on, 1)
     -- a restore point the plugin made by itself is no backup of the reader's
-    run.backups = { { is_restore_point = true, modified = 1 }, { manifest = { created_date = "2026-12-01 10:11" }, modified = 1 } }
+    run.backups = { { is_restore_point = true, time = 1 }, { time = os.time({ year = 2026, month = 12, day = 1, hour = 10 }) } }
     box = step({ page = nil })
     TestRunner:assertTrue(box.title:find("\nThere is a backup from 2026-12-01 on this device.", 1, true) ~= nil, box.title)
     TestRunner:assertEqual(table.concat(run.ui:texts(), " | "), "Restore the backup… | Set up fresh")

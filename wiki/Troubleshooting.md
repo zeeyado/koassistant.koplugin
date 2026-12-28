@@ -4,14 +4,14 @@ What to check when something does not work, in the order people usually need it:
 
 ## Features not working or empty data
 
-If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your reading data: **highlights, notes, the notebook and the book's text are each asked for the first time an action wants them, and a kind set to Never is left out.** Check what you answered (Book Settings → Privacy & Data for the book) and **Settings → Privacy & Data** for all books (**What trusted providers may use** there, for a trusted provider); a refusal names which of the three it comes from. A highlight or note from a page after the one you are on is also left out while spoiler protection is on, and a notice says so ([Spoiler Protection](Spoiler-Protection#your-highlights-and-notes)). After an update from an earlier version every sharing switch starts on Ask, the ones that were on included ([Privacy and Data](Privacy-and-Data#upgrading-from-an-earlier-version)).
+If Analyze Notes, Connect (With Notes), X-Ray or Recap seem to ignore your reading data: **highlights, notes, the notebook and the book's text are each asked for the first time an action wants them, and a kind set to Never is left out.** Check what you answered (Book Settings → Privacy & Data for the book) and **Settings → Privacy & Data** for all books (its page **Trusted Providers**, for a trusted provider); a refusal names which of the three it comes from. A highlight or note from a page after the one you are on is also left out while spoiler protection is on, and a notice says so ([Spoiler Protection](Spoiler-Protection#your-highlights-and-notes)). After an update from an earlier version every sharing switch starts on Ask, the ones that were on included ([Privacy and Data](Privacy-and-Data#upgrading-from-an-earlier-version)).
 
 | Feature not working | What to check |
 |---|---|
 | Analyze Notes or Connect (With Notes) is refused ("needs highlights, which is set to Never") | Highlights set to Never for the book or for all books; set it to Ask or Allow |
 | Connect (With Notes) ignores your notes | Annotation notes and Notebook: answer Allow when it asks, or set them to Allow |
 | Recap misses your highlights | Highlights: answer Allow when it asks (allowing Annotation notes allows them too), or check for a Never. X-Ray does not use highlights: it reads the book's text only |
-| X-Ray is refused ("needs book text, which is set to Never") | Book text set to Never for the book or for all books (**Settings → Privacy & Data → Text Extraction**); set it to Ask or Allow, or use X-Ray (Simple) instead |
+| X-Ray is refused ("needs book text, which is set to Never") | Book text set to Never for the book or for all books (**Settings → Privacy & Data → Book text**); set it to Ask or Allow, or use X-Ray (Simple) instead |
 | Document Analysis or Document Summary is refused | Book text set to Never |
 | Recap uses only the book's title | Book text: answer Allow when it asks, or check for a Never |
 | Explain in Context or Analyze in Context use only the title | Book text: pick a text source in their popup and answer Allow, or check for a Never. If no popup opens, hold the action: **Source** says what a tap takes |
@@ -27,7 +27,7 @@ Actions that use document text still work without it: they do not fail, the AI i
 
 **Quick fix:** in **Settings → Privacy & Data → Preset**, **Allow everything** sends every kind without a question, book text included; **Default (Ask)** brings the questions back. A preset leaves each book's own values alone, so a book set to Never stays that way.
 
-**See what an action needs:** **Settings → Display Settings → Emoji → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
+**See what an action needs:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Action Indicators** adds marks to each action's name showing what a tap on it will use (📄 🔍 🔖 📝 📓 📚 📊 🌐 ⚡; a kind set to Never carries no mark, or the mark crossed out when the action cannot run without it; the legend is on [Privacy and Data](Privacy-and-Data#seeing-what-an-action-uses)). It needs an emoji font, below.
 
 ## Text extraction not working
 
@@ -38,8 +38,8 @@ If Recap, Explain in Context, Analyze in Context or a custom action with `{book_
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/troubleshooting-privacy-table.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/troubleshooting-privacy-table.png" width="360" alt="Privacy & Data, page 2: Text Extraction, with book text on Ask"></a><br>
 <sub>KOAssistant 0.26.0</sub>
 
-1. Open **Settings → Privacy & Data → Text Extraction**.
-2. Set **Book text** to Ask (the question comes back) or Allow (no question).
+1. Open **Settings → Privacy & Data → Book text**.
+2. Set it to Ask (the question comes back) or Allow (no question).
 3. On Allow a notice explains the token cost; that is expected.
 
 For a custom action, also check that **The book's text** is on Yes on the action's page, and that its prompt uses a text placeholder (`{book_text_section}` or `{full_document_section}`).
@@ -54,7 +54,7 @@ Why it asks: extraction sends the book's content to the provider, raises token u
 
 Emoji icons in the plugin's menus and buttons (Emoji Menu Icons, Emoji Action Indicators) need an emoji font installed in KOReader, which ships none. The icons work in menus, the action manager, the X-Ray browser and chat-window buttons. The Markdown chat view needs no install: it draws emoji with the plugin's bundled copy of the same font. Plain Text windows, and the Minimal Popup when your View Mode is Plain Text, use KOReader's interface fonts, so they show emoji only once the font is installed.
 
-**The short route:** **Settings → Display Settings → Emoji → Emoji Font** installs the bundled Noto Emoji font into KOReader's fonts folder, enables it as a UI fallback font and asks for a restart; after the restart, when you next open KOAssistant, it shows the icons and asks whether you see them: **Yes, turn the icons on**. Once the font is there, a tap on the row asks the same any time (with the icons already on, its answers are **Yes** and **No, install the font again**, which copies the font once more). The row's label says where you are (Not Installed, Restart KOReader, Installed). The Setup Wizard's Icons question (**Settings → Setup Wizard**) does the same install. If the icons are on and no emoji font is there, the plugin offers the install once when it starts. The steps below are the same thing by hand.
+**The short route:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Font** installs the bundled Noto Emoji font into KOReader's fonts folder, enables it as a UI fallback font and asks for a restart; after the restart, when you next open KOAssistant, it shows the icons and asks whether you see them: **Yes, turn the icons on**. Once the font is there, a tap on the row asks the same any time (with the icons already on, its answers are **Yes** and **No, install the font again**, which copies the font once more). The row's label says where you are (Not Installed, Restart KOReader, Installed). The Setup Wizard's Icons question (**Settings → Setup Wizard**) does the same install. If the icons are on and no emoji font is there, the plugin offers the install once when it starts. The steps below are the same thing by hand.
 
 **Step 1, install the font.** KOAssistant carries a copy in its own folder, `koassistant.koplugin/fonts/NotoEmoji-Regular.ttf`; you can also download **Noto Emoji** (monochrome, `.ttf`) from [Google Fonts](https://fonts.google.com/noto/specimen/Noto+Emoji): `NotoEmoji-Regular.ttf`, not Noto Color Emoji, which KOReader's text renderer cannot use. Copy it to KOReader's fonts folder (KOReader does not look for fonts inside plugin folders) and restart KOReader:
 
@@ -69,7 +69,7 @@ On Android, KOReader's **Enable system fonts** does not help here: the only emoj
 
 **Step 2, enable it as a UI fallback font.** Installing the file is not enough: from any screen, open KOReader's gear menu → **Device** → **Additional UI fallback fonts**, check **Noto Emoji**, and restart when asked.
 
-**Step 3, enable the icons in KOAssistant:** **Settings → Display Settings → Emoji → Emoji Menu Icons** and, if you want them, **Emoji Action Indicators**.
+**Step 3, enable the icons in KOAssistant:** **Settings → Menus & Buttons → Emoji & Icons → Emoji Menu Icons** and, if you want them, **Emoji Action Indicators**.
 
 Platform notes: Android, Kobo and PocketBook: copy the file, enable it as a fallback. Kindle has limited emoji support; some glyphs may stay question marks even with the font installed, and if results are poor, turn the emoji options off.
 
@@ -77,7 +77,7 @@ Still not working? The font must be Noto Emoji itself (the fallback menu lists n
 
 ## Font issues with Arabic and other right-to-left scripts
 
-The Markdown view draws Arabic, Persian and Urdu in Noto Naskh Arabic, Hebrew in FreeSans, Devanagari in KOReader's Noto UI face and emoji with the bundled Noto Emoji: its renderer (KOReader's MuPDF) cannot fall back letter by letter, but it takes a named font file for a run of text, and that is how each script gets its face wherever it appears, a word inside an English sentence included. A letter none of those faces cover (Thai, for one) goes to a fixed fallback face (the CJK font, then FreeSerif). If text renders wrongly there, switch to plain text: for one window with **View: Markdown** in its gear menu (in a dictionary window, the **MD ON / TXT ON** button), or for good with **Settings → Display Settings → Rendering → View Mode → Plain Text**; plain text uses KOReader's interface fonts letter by letter and keeps headers, bold and lists readable ([Chat Windows](Chat-Windows#markdown-and-plain-text)). For the Arabic face, **Settings → Display Settings → Rendering → Right-to-left text font** picks Noto Sans Arabic UI, any font KOReader knows, or None.
+The Markdown view draws Arabic, Persian and Urdu in Noto Naskh Arabic, Hebrew in FreeSans, Devanagari in KOReader's Noto UI face and emoji with the bundled Noto Emoji: its renderer (KOReader's MuPDF) cannot fall back letter by letter, but it takes a named font file for a run of text, and that is how each script gets its face wherever it appears, a word inside an English sentence included. A letter none of those faces cover (Thai, for one) goes to a fixed fallback face (the CJK font, then FreeSerif). If text renders wrongly there, switch to plain text: for one window with **View: Markdown** in its gear menu (in a dictionary window, the **MD ON / TXT ON** button), or for good with **Settings → Answer Windows → View Mode → Plain Text**; plain text uses KOReader's interface fonts letter by letter and keeps headers, bold and lists readable ([Chat Windows](Chat-Windows#markdown-and-plain-text)). For the Arabic face, **Settings → Answer Windows → Text & Fonts → Right-to-left text font** picks Noto Sans Arabic UI, any font KOReader knows, or None.
 
 The plugin keeps a copy of each of those font files in `koassistant_fonts/` under KOReader's data folder, made the first time an answer needs the face, because KOReader's renderer reads a window's fonts from a folder the window hands it (since MuPDF 1.28, in KOReader's builds from November 2026, it reads them from nowhere else). The folder is safe to delete; a missing file is copied again when an answer needs it.
 
@@ -85,26 +85,26 @@ Every window stays in your view mode whatever the language; plain text is your c
 
 ## "No API key found"
 
-Add the key for the selected provider in **Settings → API Keys & Auth** or in `apikeys.lua`. A key still set to a placeholder from `apikeys.lua.sample` (such as `YOUR_GEMINI_API_KEY`) counts as no key. Pasted keys are cleaned on read: spaces, line breaks (including one in the middle of the key, which is how a key copied from a wrapped text file usually fails) and invisible characters are dropped, so a key saved with them starts working without re-entering it; saving a key in Settings says how many stray characters it removed.
+Add the key for the selected provider in **Settings → Model & Keys → API Keys & Auth** or in `apikeys.lua`. A key still set to a placeholder from `apikeys.lua.sample` (such as `YOUR_GEMINI_API_KEY`) counts as no key. Pasted keys are cleaned on read: spaces, line breaks (including one in the middle of the key, which is how a key copied from a wrapped text file usually fails) and invisible characters are dropped, so a key saved with them starts working without re-entering it; saving a key in Settings says how many stray characters it removed.
 
-Once any provider has a key, the provider pickers (inside the **Settings → Model** row and in Quick Settings) list only the providers that have one, plus keyless ones such as Ollama and the current provider marked "(no key)"; **Show all providers** at the end of the list shows the rest. A provider missing from the list has no key yet.
+Once any provider has a key, the provider pickers (inside the **Settings → Model & Keys → Model** row and in Quick Settings) list only the providers that have one, plus keyless ones such as Ollama and the current provider marked "(no key)"; **Show all providers** at the end of the list shows the rest. A provider missing from the list has no key yet.
 
 ## "API key not valid"
 
 The provider did not recognize the key it was sent. Under such an error, KOAssistant names the key that was sent: its name if you gave it one, whether it was added in the app or comes from `apikeys.lua`, its first 3 characters and its length. Compare them with your key:
 
 - **The start differs?** A key copied from a file opened in KOReader often loses its start. KOReader's selection starts at the start of the letters and digits under your finger, and a dot, dash or underscore ends them, so a selection that does not begin on the key's first character leaves out its first few characters (the `AQ.` of a Gemini key, the `sk-` of an OpenAI key). What is left still looks like a key, so it saves without complaint. Hold the key's first character and drag to its end and check the start after pasting (the key window's gray note says the same), or tap **From a file…** in the key window: it reads the key from the text file itself, whole.
-- **Not the key you meant?** The key in use is the one marked ● in the provider's key list (**Settings → API Keys & Auth**, then the provider). A key you save in the app becomes the one in use; a key you add to `apikeys.lua` does not replace one entered in the app, so tap it in the list.
-- **Made for another region?** Z.AI, Qwen, Kimi and Amazon Bedrock have a server for each region, and a key made for one region can be refused by the others. The error then names the region your request went to; pick the one your key was made for in **Settings → Advanced → Provider Settings**.
+- **Not the key you meant?** The key in use is the one marked ● in the provider's key list (**Settings → Model & Keys → API Keys & Auth**, then the provider). A key you save in the app becomes the one in use; a key you add to `apikeys.lua` does not replace one entered in the app, so tap it in the list.
+- **Made for another region?** Z.AI, Qwen, Kimi and Amazon Bedrock have a server for each region, and a key made for one region can be refused by the others. The error then names the region your request went to; pick the one your key was made for in **Settings → Model & Keys → Provider Settings**.
 
 ## No response or a timeout
 
 1. Check the internet connection.
-2. Read the error: a provider's refusal names the provider and the model, keeps the provider's own sentence with its HTTP status (such as "HTTP 429"), and when the cause is a known one (a rate limit, an account out of credits, a request too large for the model) one tip says what to do. An error stays on screen until you tap it (cancelling a request is the one brief message); a rate limit, an overloaded model or an account out of credits comes with a **Try again** button where a retry makes sense. **Settings → Advanced → Console Debug** also writes the provider's own error text to `crash.log`.
+2. Read the error: a provider's refusal names the provider and the model, keeps the provider's own sentence with its HTTP status (such as "HTTP 429"), and when the cause is a known one (a rate limit, an account out of credits, a request too large for the model) one tip says what to do. An error stays on screen until you tap it (cancelling a request is the one brief message); a rate limit, an overloaded model or an account out of credits comes with a **Try again** button where a retry makes sense. **Settings → Advanced → Debug → Console Debug** also writes the provider's own error text to `crash.log`.
 3. "Cannot reach https://…" means that the server gave no answer at all. The words after it say why: "host or service not provided, or not known" when the device has no internet (or the address of a server of your own is mistyped), "connection refused" when nothing answers at that address (a local server that is not running, or listens on another port), "timeout" when no answer came in time.
-4. Try **Settings → Advanced → Test Connection**.
+4. Try **Settings → Model & Keys → Test Connection**.
 5. Be patient with very long requests: the plugin waits up to 15 minutes for the provider to send something, so a big X-Ray or a full-document run on a slow model is not cut off early.
-6. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Advanced → Provider Settings → Content Filter**.
+6. If the provider stopped the answer for a reason of its own (a content filter, a recitation block, a refusal), the reply says so by name instead of reporting a broken response; a partial answer is kept and marked as cut short, never saved as complete. For Gemini, see **Settings → Model & Keys → Provider Settings → Content Filter**.
 7. If the connection breaks in the middle of an answer that streams, what had arrived stays, with a line under it that says so. Ask for the rest in a reply, or send the question again ([Streaming](Chat-Windows#streaming)).
 
 ## The e-reader goes to sleep in the middle of a long run
@@ -123,21 +123,21 @@ These can still stop until you touch the screen:
 
 - **KOReader's start.** KOReader draws nothing while it starts, so a start that takes longer than those few seconds goes on only when the device wakes. Every plugin adds a little to the start.
 - **Work in the background.** X-Ray updates while you read, checkpoint builds, AI merges and a picture or an answer sent to the background ([Background tasks](Chat-Windows#background-tasks)) go on at each page turn. For a checkpoint build, leave its window open instead: the window keeps moving.
-- **Work that holds the screen still.** A backup or a restore, an update's install, an index rebuild and Ollama's **Refresh installed models** show nothing moving while they run.
+- **Work that holds the screen still.** An update's install, an index rebuild and Ollama's **Refresh installed models** show nothing moving while they run.
 
 What helps is a touch: tap the screen once when a start or a wait seems stuck. KOReader's own **Keep screen on** (gear menu → Screen → Screen timeout) does not stop this sleep: on the Boox where it was tried, starts stayed as slow with it, while touching the screen during a start cut it from 30 seconds or more to about 10. A start that finishes within those few seconds is never interrupted, which is why the same device starts in 3 seconds one time and in a minute the next. Your device may have a power-saving option of its own for the app. The background is in [issue #126](https://github.com/zeeyado/koassistant.koplugin/issues/126).
 
 ## Streaming not working
 
-Check **Settings → Chat & Export Settings → Streaming**; some providers differ in what they support. Dictionary and translate windows also have their own **Enable Streaming** row (under **Settings → Dictionary Settings** and **Settings → Translate Settings**), and answers shown in the Minimal Popup never stream.
+Check **Settings → Answer Windows → Streaming**; some providers differ in what they support. Dictionary and translate windows also have their own **Enable Streaming** row (**Settings → Dictionary → Answer Display**, **Settings → Translate → Answer Display**), and answers shown in the Minimal Popup never stream.
 
 ## The wrong model is used
 
-Check the **Settings → Model** row for the current global default. When you switch providers, the model resets to that provider's default. If a chat still uses an unexpected model, something is redirecting that request: the action's own **Model** (on its page), a speed instead of a model there (**Settings → Advanced → Faster Models for Quick Actions** turns those off), a global tier pin (**Settings → Advanced → Tier Models (Global)**), the Quick Answer preset's **Model override**, or a model picked for one run by holding Send or the action. See [Providers and Models](Providers-and-Models).
+Check the **Settings → Model & Keys → Model** row for the current global default. When you switch providers, the model resets to that provider's default. If a chat still uses an unexpected model, something is redirecting that request: the action's own **Model** (on its page), a speed instead of a model there (**Settings → Model & Keys → Faster Models for Quick Actions** turns those off), a global tier pin (**Settings → Model & Keys → Tier Models (Global)**), the Quick Answer preset's **Model override**, or a model picked for one run by holding Send or the action. See [Providers and Models](Providers-and-Models).
 
 ## Chats not saving
 
-Check the auto-save rows under **Settings → Chat & Export Settings**, or save by hand: **Save** is under **More…** in the chat window. Dictionary lookups and translations are not auto-saved by default: **Settings → Dictionary Settings → Disable Auto-save for Dictionary** and **Settings → Translate Settings → Disable Auto-Save for Translate** start on. See [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export).
+Check **Settings → Saving & Exporting → Auto-save Chats**, or save by hand: **Save** is under **More…** in the chat window. Dictionary lookups and translations are not saved by default: **Settings → Dictionary → Notes & Saving → Save Lookups as Chats** and **Settings → Translate → Notes & Saving → Save Translations as Chats** start off. See [Conversations, Notebooks and Export](Conversations-Notebooks-and-Export).
 
 ## Bypass or highlight menu actions do not appear
 
@@ -157,7 +157,7 @@ A bypass does not depend on these. While Highlight Bypass, Dictionary Bypass, **
 
 ## Settings reset
 
-After a problematic update, or for a fresh start: **Settings → Backup & Reset → Reset Settings...**
+After a problematic update, or for a fresh start: **Settings → Backup, Sync & Reset → Reset Settings...**
 
 - **Settings wrong?** **Quick: Settings only** resets the settings, keeps API keys, languages, your selections and actions.
 - **Action problems?** **Quick: Actions only** resets every action setting, keeps everything else.
@@ -170,7 +170,7 @@ A long press on any reset row shows exactly what it resets and keeps. The option
 
 ## Debug mode
 
-**Settings → Advanced → Console Debug** is the switch that fills `crash.log` for a bug report: KOAssistant's own tracing is silent by default, and this turns it on without raising KOReader's global log level. With it on, the log holds your questions and the answers (never your API keys): look through it before you post it. **Show Debug in Chat** shows the messages sent and the provider, model and settings used, above the conversation in the chat window. What each shows, and the token usage line: [Advanced Configuration and Development](Advanced-Configuration-and-Development#debugging).
+**Settings → Advanced → Debug → Console Debug** is the switch that fills `crash.log` for a bug report: KOAssistant's own tracing is silent by default, and this turns it on without raising KOReader's global log level. With it on, the log holds your questions and the answers (never your API keys): look through it before you post it. **Show Debug in Chat** shows the messages sent and the provider, model and settings used, above the conversation in the chat window. What each shows, and the token usage line: [Advanced Configuration and Development](Advanced-Configuration-and-Development#debugging).
 
 ## Related
 

@@ -66,6 +66,7 @@ local function plugin(features)
         warnIfLongPressBlocks = function() end,
         _longPressBlocks = function() return false end,
         patchDictionarySelectionSave = function() end,
+        bypassLabel = function(_self, kind) return (kind == "dictionary" and "Dictionary" or "Highlight") .. " Bypass: Off" end,
     }
     function p:showQuickSettingsPopup(title, items, close_on_select, on_close)
         self.lists[#self.lists + 1] = { title = title, items = items, close_on_select = close_on_select, on_close = on_close }
@@ -360,8 +361,8 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
         translate_settings = "translate_engine translation_language"
             .. " | translate_takeover_koreader translate_use_context translate_auto_note",
         -- (KOReader's dictionary in the Minimal Popup with what a long-press on a word does, B921)
-        dictionary_settings = "dictionary_language | dictionary_bypass_enabled dictionary_bypass_action dictionary_short_selection_words"
-            .. " dictionary_in_popup | dictionary_context_mode dictionary_auto_note",
+        dictionary_settings = "dictionary_language | dictionary_bypass short_selection_words dictionary_in_popup"
+            .. " | dictionary_context_mode auto_note_actions",
         -- (the saved answers' switch is on the Settings screen alone: set once)
         minimal_popup_settings = "minimal_popup_mode minimal_popup_style minimal_popup_font_size minimal_popup_actions",
         -- (the X-Ray's panel: what its button opens and how the browser's lists look; the book's
@@ -372,13 +373,17 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
     }
     for screen_id, ids in pairs(want) do
         local p = plugin()
-        local groups, screen = QuickPanel.groups(p, screen_id)
+        local groups = QuickPanel.groups(p, screen_id)
         TestRunner:assertTrue(groups ~= nil, screen_id .. " has a panel")
         TestRunner:assertEqual(idsOf(groups), ids, screen_id .. ": its rows and groups")
         local rows, on_screen = 0, 0
-        for _j, item in ipairs(screen.items) do
-            if item.type ~= "header" then on_screen = on_screen + 1 end
+        -- (all there is on the page and on the pages inside it)
+        local function count(items)
+            for _j, item in ipairs(items) do
+                if item.items then count(item.items) else on_screen = on_screen + 1 end
+            end
         end
+        count(Schema:getItemById(screen_id).items)
         for _j, group in ipairs(groups) do
             for _k, entry in ipairs(group) do
                 rows = rows + 1
@@ -404,7 +409,7 @@ TestRunner:test("each panel holds the rows the schema marks, in their groups, an
     end
     TestRunner:assertEqual(QuickPanel.groups(plugin(), "no_such_screen"), nil)
     -- a screen with no marked row has an empty panel, never every row
-    local groups = QuickPanel.groups(plugin(), "saved_answers_settings")
+    local groups = QuickPanel.groups(plugin(), "saving_and_exporting")
     TestRunner:assertEqual(#groups, 0, "nothing marked, nothing shown")
 end)
 
@@ -467,7 +472,7 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     local closed_cb = 0
     local dialog = QuickPanel.show(p, "translate_settings", { on_close = function() closed_cb = closed_cb + 1 end })
     TestRunner:assertTrue(dialog ~= nil and shown[1] == dialog, "shown")
-    TestRunner:assertEqual(dialog.title, "Translate Settings", "titled as its screen")
+    TestRunner:assertEqual(dialog.title, "Translate", "titled as its screen")
     TestRunner:assertEqual(dialog.title_align, nil, "the title where the Minimal Popup's screen has it")
     local texts = rowTexts(dialog)
     TestRunner:assertEqual(texts[1], "● AI model + ○ Google Translate", "who translates first, its choices side by side")
@@ -505,9 +510,9 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
         if t == "==" then lines = lines + 1 else TestRunner:assertTrue(t:find(" + ", 1, true) == nil or t == "All Settings… + Close", "one setting to a row: " .. t) end
     end
     TestRunner:assertEqual(lines, 3, "two double lines between its three groups and one above the foot")
-    TestRunner:assertEqual(#texts, 11, "seven rows, three lines, the foot: " .. table.concat(texts, " / "))
+    TestRunner:assertEqual(#texts, 10, "six rows, three lines, the foot: " .. table.concat(texts, " / "))
     -- a switch whose Settings name is longer than a row holds: its shorter name here (B921)
-    TestRunner:assertEqual(texts[6], "KOReader's Dictionary in the Popup: Off")
+    TestRunner:assertEqual(texts[5], "KOReader's Dictionary in the Popup: Off")
     local long = Schema:getItemById("dictionary_in_popup")
     TestRunner:assertEqual(long.text, "Show KOReader's Dictionary in the Minimal Popup", "the Settings row keeps its name")
     TestRunner:assertTrue(#long.quick_text + #": Off" <= 40, "a row of a panel at its own size (" .. #long.quick_text .. ")")
@@ -516,8 +521,8 @@ TestRunner:test("the panel: one setting to a row, the groups apart, the screen's
     local p2, store = plugin()
     local dict = QuickPanel.show(p2, "dictionary_settings")
     find(dict, "^KOReader's Dictionary in the Popup").callback()
-    TestRunner:assertEqual(store.features.dictionary_in_popup, true, "the key of Dictionary Settings' and the Minimal Popup's row")
-    TestRunner:assertEqual(rowTexts(shown[#shown])[6], "KOReader's Dictionary in the Popup: On", "drawn again, on")
+    TestRunner:assertEqual(store.features.dictionary_in_popup, true, "the key of the Dictionary page's and the Minimal Popup's row")
+    TestRunner:assertEqual(rowTexts(shown[#shown])[5], "KOReader's Dictionary in the Popup: On", "drawn again, on")
 end)
 
 TestRunner:test("a tap on a choice picks it, a tap on a switch flips it, and the panel is drawn again; a list opens in the list popup", function()
@@ -585,7 +590,7 @@ TestRunner:test("the caller's rows: one for a group ends that group, the others 
     local dialog = QuickPanel.show(plugin(), "dictionary_settings", {
         rows = function()
             return {
-                { group = 1, { text = "This Book's Languages…", callback = function() ran = ran + 1 end } },
+                { group = 1, { text = "Language for This Book…", callback = function() ran = ran + 1 end } },
                 { { text = "○ One" }, { text = "● Two" } },
                 { { text = "○ Three" } },
             }
@@ -593,7 +598,7 @@ TestRunner:test("the caller's rows: one for a group ends that group, the others 
     })
     local texts = rowTexts(dialog)
     TestRunner:assertTrue(texts[1]:find("^Dictionary Language: ") ~= nil, texts[1])
-    TestRunner:assertEqual(texts[2], "This Book's Languages…", "the book's row ends the language group")
+    TestRunner:assertEqual(texts[2], "Language for This Book…", "the book's row ends the language group")
     TestRunner:assertEqual(texts[3], "==")
     local n = #texts
     TestRunner:assertEqual(texts[n], "All Settings… + Close")
@@ -683,6 +688,37 @@ TestRunner:test("the switch a tile stands for: On and Off side by side, the one 
     TestRunner:assertEqual(shown[1].text, Schema:getItemById("highlight_bypass_enabled").help_text)
 end)
 
+TestRunner:test("a long press on Hide Quote asks what Settings asks: one question of three choices, for the chats to come", function()
+    reset()
+    local Viewer = require("koassistant.ui.chatgptviewer")
+    local p, store = plugin()
+    local window = { _plugin = p, _anchorToButton = function(_self, id) return id end }
+    local function ask()
+        Viewer.showQuoteQuickSettings(window)
+        local list = p.lists[#p.lists]
+        local words, by = {}, {}
+        for i, it in ipairs(list.items) do
+            words[i] = it.text .. (it.checked_func and it.checked_func() and "*" or "") .. (it.enabled == false and " (gray)" or "")
+            by[it.text] = it
+        end
+        return table.concat(words, " | "), by, list
+    end
+    local words, rows, list = ask()
+    TestRunner:assertEqual(list.title, "Show Quote (new chats)")
+    TestRunner:assertEqual(words, "Always | Only when short* | Never | Long Highlight Threshold: 280")
+    rows["Never"].callback()
+    TestRunner:assertEqual(tostring(store.features.hide_highlighted_text), "true")
+    words, rows = ask()
+    TestRunner:assertEqual(words:match("^(.-) | Long"), "Always | Only when short | Never*")
+    rows["Always"].callback()
+    TestRunner:assertEqual(tostring(store.features.hide_highlighted_text) .. " " .. tostring(store.features.hide_long_highlights),
+        "false false", "both keys, so that the older ones never disagree")
+    -- a window that has no settings to change asks nothing
+    local before = #p.lists
+    Viewer.showQuoteQuickSettings({})
+    TestRunner:assertEqual(#p.lists, before)
+end)
+
 TestRunner:test("the wiring: one way to a feature's panel, and the Settings window on a screen", function()
     local main = read("main.lua")
     -- one opener for a feature's panel, for every door that is no tile (the dictionary popup's menu, ...)
@@ -702,7 +738,7 @@ TestRunner:test("the wiring: one way to a feature's panel, and the Settings wind
     for _i, screen_id in ipairs({ "translate_settings", "dictionary_settings" }) do
         TestRunner:assertEqual(own({ ui = {} }, screen_id), nil, screen_id .. ": no book open")
         local rows = own(open, screen_id)(function() end, function() end)
-        TestRunner:assertEqual(#rows .. " " .. rows[1].group .. " " .. rows[1][1].text, "1 1 This Book's Languages…")
+        TestRunner:assertEqual(#rows .. " " .. rows[1].group .. " " .. rows[1][1].text, "1 1 Language for This Book…")
     end
     TestRunner:assertEqual(own(open, "minimal_popup_settings"), nil, "the Minimal Popup's are the Settings rows alone")
     TestRunner:assertTrue(own({ ui = {} }, "xray_settings_menu") ~= nil, "the X-Ray's are asked whatever is open")
@@ -731,24 +767,19 @@ TestRunner:test("the wiring: one way to a feature's panel, and the Settings wind
         and list:find('getPictureActions()', 1, true) ~= nil and list:find('key = "picture_popup_actions"', 1, true) ~= nil)
     local _q, shows = main:gsub('require%("koassistant%.ui%.quick_panel"%)%.show%(', "")
     TestRunner:assertEqual(shows, 1, "a panel is shown from one place in main.lua")
-    TestRunner:assertTrue(main:find("function AskGPT:onKOAssistantSettings(open_id, on_close)", 1, true) ~= nil
-        and main:find("main_menu:onMenuSelect(open_item)", 1, true) ~= nil, "the Settings window opens on a named screen")
-    -- the three screens are top-level rows of the schema, which is what that opening needs
-    for _i, screen_id in ipairs({ "translate_settings", "dictionary_settings", "minimal_popup_settings" }) do
-        local top = false
-        for _j, item in ipairs(Schema.items) do
-            if item.id == screen_id then top = true end
-        end
-        TestRunner:assertTrue(top, screen_id .. " is a top-level screen")
+    TestRunner:assertTrue(main:find('require("koassistant.ui.settings_window").show(self, open_id, on_close)', 1, true) ~= nil,
+        "the Settings window opens on a named screen (test_settings_window: how)")
+    -- the saved answers' switch stands on the popup's page too: the same row (a door), and
+    -- not in the panel
+    local popup_page, on_it = Schema:getItemById("minimal_popup_settings"), nil
+    for _i, item in ipairs(popup_page.items) do
+        if item.id == "kept_answer_popup" then on_it = item end
     end
-    -- the saved answers' switch on the popup's screen is a second door to the one key
-    local first, second = Schema:getItemById("kept_answer_popup"), Schema:getItemById("minimal_popup_kept_answers")
-    TestRunner:assertTrue(first ~= nil and second ~= nil, "both rows are there")
-    TestRunner:assertEqual(second.path, first.path, "one key")
-    TestRunner:assertEqual(second.default, first.default, "one default")
-    TestRunner:assertEqual(second.text, first.text, "one name")
-    TestRunner:assertTrue(second.help_text:find("Saved Answers & Anki", 1, true) ~= nil, "its help names the other place")
-    TestRunner:assertEqual(second.quick, nil, "on the Settings screen alone, not on the long-press screen")
+    TestRunner:assertTrue(on_it ~= nil and on_it.door == true, "on the popup's page")
+    TestRunner:assertEqual(on_it.path, Schema:getItemById("kept_answer_popup").path, "one key")
+    for _i, ids in ipairs(popup_page.quick) do
+        TestRunner:assertTrue((" " .. table.concat(ids, " ") .. " "):find(" kept_answer_popup ", 1, true) == nil, "not in the panel")
+    end
     -- one copy of the list-popup shaping
     local image = read("koassistant/images/image_options.lua")
     TestRunner:assertTrue(image:find('require("koassistant.ui.quick_panel").popupItems(items)', 1, true) ~= nil,

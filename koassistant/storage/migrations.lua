@@ -9,6 +9,10 @@ outcomes + idempotence.
 Contract:
   * Migrations.run(features) mutates the given features table IN PLACE and
     returns needs_save; the caller persists (initSettings saveSetting + flush).
+  * Migrations.runAll(settings, has_key) = run(), then the steps that need the
+    lists stored beside the features. A start runs it, and a restore runs it on
+    the backup's settings before anything is taken out of them, since a backup
+    may be older than this version (backup_manager.lua).
   * Every one-time stamp written here MUST also be listed in
     koassistant/storage/storage_registry.lua SETTINGS_SUBKEYS.internal — otherwise Reset
     Settings / Fresh Start delete the stamp and the migration re-fires against a
@@ -637,6 +641,85 @@ function Migrations.run(features)
       logger.info("KOAssistant: Text Search moved to its new default, on")
     end
     features._text_search_on_migrated = true
+    needs_save = true
+  end
+
+  return needs_save
+end
+
+--- The whole chain, for the settings as they are stored.
+--- @param settings table readSetting / saveSetting; its `features` is changed in place
+--- @param has_key function(provider) -> whether a key for it is stored
+--- @return boolean needs_save true when anything changed
+function Migrations.runAll(settings, has_key)
+  local features = settings:readSetting("features")
+  if type(features) ~= "table" then return false end
+  local needs_save = Migrations.run(features)
+  local ActionService = require("koassistant.prompts.action_service")
+
+  -- Image gen became the image_gen ACTION (2026-08-13): an explicit old "Show
+  -- Generate Image button" OFF must seed a highlight-menu DISMISSAL, so the
+  -- auto-injected action doesn't resurrect the button against the user's choice.
+  if not features._image_gen_action_v1 then
+    features._image_gen_action_v1 = true
+    if features.show_image_gen_in_highlight == false then
+      local dismissed = settings:readSetting("_dismissed_highlight_menu_actions") or {}
+      local present = false
+      for _idx, id in ipairs(dismissed) do
+        if id == "image_gen" then present = true break end
+      end
+      if not present then
+        table.insert(dismissed, "image_gen")
+        settings:saveSetting("_dismissed_highlight_menu_actions", dismissed)
+      end
+    end
+    features.show_image_gen_in_highlight = nil
+    needs_save = true
+  end
+
+  -- Chat/Action and Add to Notebook became entries of the highlight menu's
+  -- list (B1037). Not among a fresh install's stamps: a configuration.lua that
+  -- sets the old switches still counts.
+  if not features._highlight_buttons_in_list_v1 then
+    features._highlight_buttons_in_list_v1 = true
+    ActionService.adoptHighlightButtons(settings, features)
+    needs_save = true
+  end
+
+  -- The lists of what stands on Quick Settings and Quick Actions became one
+  -- list for each panel (B501); not among those stamps for the same reason.
+  if not features._panels_migrated then
+    features._panels_migrated = true
+    require("koassistant.ui.panel_store").adoptOldLists(settings, features)
+    needs_save = true
+  end
+
+  -- A dictionary action got a mark of its own (B687), where the window its
+  -- answer opens in had been one.
+  if not features._dictionary_action_migrated then
+    features._dictionary_action_migrated = true
+    ActionService.adoptDictionaryActions(settings)
+    needs_save = true
+  end
+
+  -- What an older Save stored of a built-in action that only repeats what it
+  -- ships with goes once (B571), so that the action follows later releases.
+  if not features._builtin_edits_tidied then
+    features._builtin_edits_tidied = true
+    ActionService.tidyBuiltinEdits(settings)
+    needs_save = true
+  end
+
+  -- Kimi regional split (2026-08-14): the schema default is "international",
+  -- but every PRE-SPLIT kimi key was minted on the China platform our docs
+  -- pointed at, and Moonshot keys are region-locked. Fresh installs seed the
+  -- stamp (initSettings) so a brand-new key is never mis-stamped.
+  if not features._kimi_region_migrated then
+    features._kimi_region_migrated = true
+    if features.kimi_region == nil and has_key("kimi") then
+      features.kimi_region = "china"
+      logger.info("KOAssistant: existing kimi key stamped kimi_region=china (region-locked keys)")
+    end
     needs_save = true
   end
 

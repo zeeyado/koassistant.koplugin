@@ -1,26 +1,27 @@
 --[[
-koassistant/ui/action_hold.lua - one long-press menu for every action trigger surface
-(docs/action_hold_unification_plan.md, 2026-09-07; backlog B122 / D9).
+koassistant/ui/action_hold.lua - the long press of an action's button, wherever
+that button stands (docs/long_press_and_settings_plan.md; backlog B122, B1077):
+the highlight menu, a picture's menu, the input window, a panel, the dictionary
+windows, the file browser's menu and the menu of a selection inside a window.
 
-A hold on an action button used to show the description on some surfaces and
-nothing on others, and every add/remove lived in a manager screen under
-Settings. Now every surface opens the same small menu: the description, add to
-or remove from THIS menu, and the action's own page (action_editor.lua: its
-settings, its prompt, every menu it stands in).
+What it shows is drawn by koassistant/ui/hold_window.lua, the window of every long
+press: the action's name; one sentence, what it does (`about` of a built-in); under it
+what the reader has on and this action does not take; the ways to run it once another
+way (run_options.lua); then, under the double line, the settings of what it runs
+(`settings` of a built-in: a page of the Settings menu, or one row of it), Move and
+Remove, Gesture… where a gesture can start it, and Edit…, its page (action_editor.lua),
+which holds all the rest: the whole description, what it takes, its prompt, Duplicate
+and Reset.
 
-Surfaces that can run the action pass `opts.run(variant, label)`: the menu
-then opens with run buttons on top (B345, docs/run_options_plan.md), each
-running the action once another way (Quick, a model, no reasoning, web), then
-a double line, then the rows that change the action for good.
-
-`plan(action, surface, on_surface)` and `layout(rows)` are pure (rows as data,
-unit-tested); `show(plugin, action, opts)` renders them as a ButtonDialog.
+The two buttons of these menus that are settings and no actions (Switch model, Quick
+Answer) have their tile's window (koassistant/ui/panel_tiles.lua). The long presses of
+the toolbar's two buttons that are neither, Send and Attach, are `showSend` and
+`showAttach`; its others are BookSettings.showChatDefault's.
 ]]
 
 local UIManager = require("ui/uimanager")
-local InfoMessage = require("ui/widget/infomessage")
-local Notification = require("ui/widget/notification")
 local logger = require("koassistant.core.logger")
+local Constants = require("koassistant.core.constants")
 local _ = require("koassistant.core.gettext")
 local T = require("ffi/util").template
 
@@ -30,7 +31,8 @@ local ActionHold = {}
 -- and toasts. "input" is per context (ctx): isInInput/toggleInputAction, and the
 -- general dialog's own pair. "panel" is one of the panels: its lists are
 -- koassistant/ui/panel_store.lua's, and ctx is { panel = its id, name = its name,
--- tile = the action's tile there }.
+-- tile = the action's tile there }. "toolbar" is the row under the box where the reader
+-- types: its buttons are no actions, but they are moved and taken off the same way.
 ActionHold.SURFACES = {
     highlight     = { is_in = "isInHighlightMenu",   toggle = "toggleHighlightMenuAction" },
     dictionary    = { is_in = "isInDictionaryPopup", toggle = "toggleDictionaryPopupAction" },
@@ -39,6 +41,27 @@ ActionHold.SURFACES = {
     selection     = { is_in = "isInSelectionMenu",   toggle = "toggleSelectionMenuAction" },
     input         = {},
     panel         = {},
+    toolbar       = {},
+}
+
+-- What takes a button off the place it stands in (short: it shares its row with Move)
+local REMOVE = {
+    highlight = _("Remove from Menu"), file_browser = _("Remove from Menu"), selection = _("Remove from Menu"),
+    panel = _("Remove from Panel"), input = _("Remove from Window"), dictionary = _("Remove from Popup"),
+    toolbar = _("Remove from Toolbar"),
+}
+
+-- The row that leads to a page of the Settings menu, by the page's id
+local SETTINGS = {
+    xray_settings_menu = _("X-Ray Settings…"),
+    chapter_quiz_menu = _("Quiz Settings…"),
+    web_search_submenu = _("Web Search Settings…"),
+    reading_and_library = _("Library Settings…"),
+    image_generation_submenu = _("Image Settings…"),
+    translate_settings = _("Translate Settings…"),
+    dictionary_settings = _("Dictionary Settings…"),
+    notebooks = _("Notebook Settings…"),
+    select_from_page_settings = _("Select from Page Settings…"),
 }
 
 function ActionHold.surfaceLabel(surface, ctx)
@@ -48,13 +71,15 @@ function ActionHold.surfaceLabel(surface, ctx)
     elseif surface == "file_browser" then return _("the file browser menu")
     elseif surface == "input" then return _("this input dialog")
     elseif surface == "selection" then return _("the selection menu")
+    elseif surface == "toolbar" then return _("the toolbar")
     end
     return nil
 end
 
 --- Is the action on the surface right now?
 --- @return boolean|nil nil when the surface has no membership
-function ActionHold.isOn(action_service, surface, ctx, action_id)
+function ActionHold.isOn(plugin, surface, ctx, action_id)
+    local action_service = plugin and plugin.action_service
     if not action_service then return nil end
     if surface == "input" then
         if ctx == "general" then return action_service:isInGeneralMenu(action_id) and true or false end
@@ -65,6 +90,13 @@ function ActionHold.isOn(action_service, surface, ctx, action_id)
         return require("koassistant.ui.panel_store").holds(
             action_service.settings:readSetting("features") or {}, ctx.panel, ctx.tile)
     end
+    if surface == "toolbar" then
+        local features = action_service.settings:readSetting("features") or {}
+        for _idx, id in ipairs(Constants.resolveSessionChips(features.session_chips, features._dismissed_session_chips)) do
+            if id == action_id then return true end
+        end
+        return false
+    end
     local spec = ActionHold.SURFACES[surface]
     if not spec or not spec.is_in then return nil end
     return action_service[spec.is_in](action_service, action_id) and true or false
@@ -72,9 +104,10 @@ end
 
 --- Flip membership on the surface.
 --- @return boolean|nil the new state, nil when nothing was toggled
-function ActionHold.toggle(action_service, surface, ctx, action_id)
-    local before = ActionHold.isOn(action_service, surface, ctx, action_id)
+function ActionHold.toggle(plugin, surface, ctx, action_id)
+    local before = ActionHold.isOn(plugin, surface, ctx, action_id)
     if before == nil then return nil end
+    local action_service = plugin.action_service
     if surface == "input" then
         if ctx == "general" then
             action_service:toggleGeneralMenuAction(action_id)
@@ -86,100 +119,62 @@ function ActionHold.toggle(action_service, surface, ctx, action_id)
         PanelStore.change(action_service.settings, function(features)
             PanelStore[before and "take" or "put"](features, ctx.panel, ctx.tile)
         end)
+    elseif surface == "toolbar" then
+        require("koassistant.ui.prompts_manager"):new(plugin):toggleToolbarButton(action_id)
     else
         local spec = ActionHold.SURFACES[surface]
         action_service[spec.toggle](action_service, action_id)
     end
-    return ActionHold.isOn(action_service, surface, ctx, action_id)
+    return ActionHold.isOn(plugin, surface, ctx, action_id)
 end
 
---- The rows the menu shows, as data.
---- @param action table Action object (source: builtin | ui | config)
---- @param surface string|nil Surface id the reader is holding on
---- @param on_surface boolean|nil Membership right now (nil = no membership here)
---- @return table rows { {id = "membership", on = bool} | {id = "edit"} | {id = "duplicate"} | {id = "reset"} }
-function ActionHold.plan(action, surface, on_surface)
-    local rows = {}
-    if surface and on_surface ~= nil then
-        table.insert(rows, { id = "membership", on = on_surface })
+--- The row about where a button itself stands, right above the foot of its window:
+--- [Move | Remove from Menu], or what puts it there where it is not on that menu.
+--- @param win table the window (HoldWindow.show)
+--- @param o table { surface, ctx, id = the action's or the button's,
+---   move = function()|nil (a panel's own), fixed = true: only its order can be changed here,
+---   on_change = function(now_on)|nil: the place is to be shown again }
+--- @return table|nil a row of buttons; nil: it stands in no menu that can be changed
+function ActionHold.place(plugin, win, o)
+    local on = ActionHold.isOn(plugin, o.surface, o.ctx, o.id)
+    if on == nil or (o.fixed and not on) then return nil end
+    local where = ActionHold.surfaceLabel(o.surface, o.ctx)
+    local function change()
+        win.leave(function()
+            local now_on = ActionHold.toggle(plugin, o.surface, o.ctx, o.id)
+            if o.on_change then o.on_change(now_on) end
+            UIManager:show(require("ui/widget/notification"):new{
+                text = now_on and T(_("Added to %1"), where) or T(_("Removed from %1"), where),
+                timeout = 2,
+            })
+        end)
     end
-    table.insert(rows, { id = "edit" })
-    if not action.local_handler and not action.no_duplicate then
-        table.insert(rows, { id = "duplicate" })
-    end
-    if (action.source or "builtin") == "builtin" and action.has_override then
-        table.insert(rows, { id = "reset" })
-    end
-    return rows
-end
-
-function ActionHold.rowLabel(row, surface)
-    if row.id == "membership" then
-        -- (short: it shares its row with Move)
-        if surface == "panel" then return _("Remove from Panel") end
-        local where = ActionHold.surfaceLabel(surface) or _("this menu")
-        return row.on and T(_("Remove from %1"), where) or T(_("Add to %1"), where)
-    elseif row.id == "edit" then return _("Edit…")
-    elseif row.id == "duplicate" then return _("Duplicate")
-    elseif row.id == "reset" then return _("Reset to default")
-    end
-    return row.id
-end
-
-local function toast(text)
-    UIManager:show(Notification:new{ text = text, timeout = 2 })
-end
-
---- Run one row.
-function ActionHold.run(plugin, action, row, opts)
-    local svc = plugin.action_service
-    if row.id == "membership" then
-        local now_on = ActionHold.toggle(svc, opts.surface, opts.ctx, action.id)
-        local where = ActionHold.surfaceLabel(opts.surface, opts.ctx) or _("this menu")
-        toast(now_on and T(_("Added to %1"), where) or T(_("Removed from %1"), where))
-        if opts.on_change then opts.on_change(now_on) end
-        return
-    end
-    local pm = require("koassistant.ui.prompts_manager"):new(plugin)
-    local ActionEditor = require("koassistant.ui.action_editor")
-    -- Closing the page leads back here: what was changed there shows
-    local function on_close(changed)
-        if changed and opts.on_change then opts.on_change() end
-    end
-    if row.id == "edit" then
-        ActionEditor.open(pm, action, { on_close = on_close })
-    elseif row.id == "duplicate" then
-        ActionEditor.openCopy(pm, action, { on_close = on_close })
-    elseif row.id == "reset" then
-        pm:resetBuiltinOverride(action)
-    end
-end
-
---- Split the manage rows (run_options_plan.md Q1): membership and Edit stay in
---- the menu; duplicate and reset go under "More…". A single folded row is shown
---- directly (a group of one is a detour).
---- @return table primary, table more
-function ActionHold.layout(rows)
-    local primary, more = {}, {}
-    for _idx, r in ipairs(rows) do
-        if r.id == "membership" or r.id == "edit" then
-            primary[#primary + 1] = r
-        else
-            more[#more + 1] = r
+    if not on then return { { text = T(_("Add to %1"), where), callback = change } } end
+    local row = {}
+    local move = o.move
+    if not move and require("koassistant.ui.prompts_manager").canMove(o.surface, o.ctx) then
+        move = function()
+            require("koassistant.ui.prompts_manager"):new(plugin):moveInMenu(o.surface, o.ctx, o.id, o.on_change)
         end
     end
-    if #more == 1 then
-        primary[#primary + 1] = more[1]
-        more = {}
-    end
-    return primary, more
+    if move then row[1] = { text = _("Move"), callback = function() win.leave(function() move() end) end } end
+    if not o.fixed then row[#row + 1] = { text = REMOVE[o.surface], callback = change } end
+    return #row > 0 and row or nil
+end
+
+-- A menu's buttons two to a row
+local function pairedRows(buttons)
+    local rows = {}
+    for i = 1, #buttons, 2 do rows[#rows + 1] = { buttons[i], buttons[i + 1] } end
+    return rows
 end
 
 --- The run buttons: the run options that apply to this action here, then
 --- "More models…". Each entry is { label, run = function() }.
-function ActionHold.runButtons(plugin, action, opts)
+--- @param st table|nil RunOptions.stateFor's, where the caller has read it
+function ActionHold.runButtons(plugin, action, opts, st)
     local RunOptions = require("koassistant.request.run_options")
-    local st = RunOptions.stateFor(plugin, action, opts)
+    st = st or RunOptions.stateFor(plugin, action, opts)
     local features = (plugin.settings and plugin.settings:readSetting("features")) or {}
     local out = {}
     local list = RunOptions.list(features, { send = opts.send })
@@ -207,96 +202,80 @@ function ActionHold.runButtons(plugin, action, opts)
     return out
 end
 
--- What a long-press on Send stands for: a message that takes Quick from the
+-- What a long press on Send stands for: a message that takes Quick from the
 -- chip (so the state reads the ⚡ chip) and sets nothing itself
 local SEND = { id = "send", accept_quick_answer = true }
 
---- A long-press on Send (input dialog, reply, artifact chat): the model spots,
---- No reasoning and More models…; the pick applies to this message and the rest
---- of the chat (run_options_plan.md step 3). Quick and web stay on their chips.
---- @param opts table { run = function(variant, label), base = {provider, model}|nil (the chat's
----   model, for a reply), session = { quick }|nil (the ⚡ chip), title = string|nil }
+--- A long press on Send (input window, Reply box, a saved result's chat box): the model
+--- spots, No reasoning and More models…; the pick applies to this message and the rest of
+--- the chat (run_options_plan.md step 3). Quick and web stay on their chips.
+--- @param opts table { run = function(variant, label)|nil (nil: nothing typed that could go),
+---   base = {provider, model}|nil (the chat's model, for a reply), session = { quick }|nil
+---   (the ⚡ chip), picture = true with a picture, on_change = function()|nil: Send stands on
+---   the reader's toolbar, and the window that has it is to be shown again }
 function ActionHold.showSend(plugin, opts)
-    local ok, res = pcall(ActionHold.runButtons, plugin, SEND,
-        { run = opts.run, base = opts.base, session = opts.session, picture = opts.picture, send = true })
-    if not ok then
-        logger.warn("KOAssistant: Send run options failed:", res)
-        return
-    end
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dialog
-    local buttons, row = {}, {}
-    for _idx, b in ipairs(res) do
-        local rb = b
-        table.insert(row, {
-            text = rb.label,
-            callback = function()
-                UIManager:close(dialog)
-                rb.run()
-            end,
-        })
-        if #row == 2 then
-            table.insert(buttons, row)
-            row = {}
-        end
-    end
-    if #row > 0 then table.insert(buttons, row) end
-    dialog = ButtonDialog:new{
-        title = opts.title,
-        title_align = "left",
-        width_factor = 0.7,
-        buttons = buttons,
+    require("koassistant.ui.hold_window").show{
+        plugin = plugin, name = _("Send"),
+        about = opts.run and _("Sends your message to another model. The chat goes on with it.")
+            or _("Sends what you typed. Type a message first."),
+        rows = opts.run and function(win)
+            local ok, res = pcall(ActionHold.runButtons, plugin, SEND,
+                { run = opts.run, base = opts.base, session = opts.session, picture = opts.picture, send = true })
+            if not ok then
+                logger.warn("KOAssistant: Send run options failed:", res)
+                return {}
+            end
+            local buttons = {}
+            for i, b in ipairs(res) do
+                buttons[i] = { text = b.label, callback = function() win.leave(b.run) end }
+            end
+            return pairedRows(buttons)
+        end or nil,
+        place = opts.on_change and function(win)
+            return ActionHold.place(plugin, win, { surface = "toolbar", id = Constants.TOOLBAR_SEND, fixed = true,
+                on_change = opts.on_change })
+        end or nil,
     }
-    UIManager:show(dialog)
 end
 
-local function showMore(plugin, action, rows, opts)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dialog
-    local buttons = {}
-    for _idx, row in ipairs(rows) do
-        local r = row
-        table.insert(buttons, { {
-            text = ActionHold.rowLabel(r, opts.surface),
-            callback = function()
-                UIManager:close(dialog)
-                ActionHold.run(plugin, action, r, opts)
-            end,
-        } })
-    end
-    dialog = ButtonDialog:new{
-        title = action.text or action.id or "",
-        title_align = "left",
-        buttons = buttons,
+--- A long press on Attach (input window, Reply box): what can be taken along, and what is
+--- already.
+--- @param menu table Dialogs.showAttachMenu's { open, manage }
+--- @param opts table { on_change = function(): the toolbar the button stands on is to be
+---   shown again, fixed = true in the Reply box (ActionHold.place) }
+function ActionHold.showAttach(plugin, menu, opts)
+    require("koassistant.ui.hold_window").show{
+        plugin = plugin, name = _("Attach"),
+        about = _("Takes something of yours along: a notebook, a chat, a file, a picture."),
+        rows = function(win)
+            local rows = { { { text = _("Attach Something…"), callback = function()
+                win.leave(function() menu.open() end)
+            end } } }
+            local n = require("koassistant.request.attachments").count()
+            if n > 0 then
+                rows[2] = { { text = T(_("Attached (%1): manage…"), n), callback = function()
+                    win.leave(function() menu.manage() end)
+                end } }
+            end
+            return rows
+        end,
+        place = function(win)
+            return ActionHold.place(plugin, win, { surface = "toolbar", id = "attach", fixed = opts.fixed,
+                on_change = opts.on_change })
+        end,
     }
-    UIManager:show(dialog)
 end
 
 -- The input window's toolbar chips, in their row's order
 local CHIPS = { "domain", "web", "tools", "quick", "ctx", "attach", "spoiler" }
 
--- A chip by the name a reader knows it by (the domain chip shows the domain's own name)
-local function chipName(id)
-    if id == "domain" then return _("your domain")
-    elseif id == "web" then return _("Web")
-    elseif id == "tools" then return _("Text Search")
-    elseif id == "quick" then return _("Quick")
-    elseif id == "ctx" then return _("Ctx")
-    elseif id == "attach" then return _("Attach")
-    elseif id == "spoiler" then return _("Spoiler Protection")
-    end
-    return id
-end
-
 --- What ONE action takes of the input window's toolbar chips, and of the
---- settings they stand for wherever else the action is started (B849; the
---- maintainer, 2026-12-06: "should we have some indicators that those dont
---- affect certain actions somehow?"). The chips describe a typed message; an
+--- settings they stand for wherever else the action is started (B849): what its page
+--- says in full and `leavesOut` in one line. The chips describe a typed message; an
 --- action follows a chip only where its own definition leaves that open. Each
 --- fact is read from what the request's assembly reads, never restated:
 ---   domain   the reader's domain (the chip's): unless the action leaves it out or
----            names a domain of its own, which the line then says. The book's
----            Background has no chip and is not said here (the action's page says it)
+---            names a domain of its own
 ---   web      the action's own flag beats the chip (always / never); none = the chip
 ---   tools    a typed message alone. An action that can search the text is asked
 ---            about it in its own source popup, whatever the chip says, so the
@@ -351,213 +330,172 @@ function ActionHold.chipFacts(action, features, picture)
     return facts
 end
 
-local function chipNames(ids)
-    local names = {}
-    for _idx, id in ipairs(ids) do names[#names + 1] = chipName(id) end
-    return table.concat(names, ", ")
+-- The most a sentence of the reader's own takes: two lines
+local ABOUT_BYTES = 110
+
+--- What an action does, in one sentence: a built-in's own (`about`), else the first one
+--- of the description the reader gave it. Nil when there is none.
+function ActionHold.about(action)
+    if action.about then return action.about end
+    local first = require("koassistant.xray.xray_card").firstSentence(action.description)
+    if first == "" then return nil end
+    local head = require("koassistant.request.scope_resolver").utf8Head(first, ABOUT_BYTES)
+    return #head < #first and head .. "…" or head
 end
 
---- The same as one line for the hold menu, under the action's description.
---- nil for a button that is no request (a local action, the model button).
-function ActionHold.followsLine(action, features, picture)
-    if type(action) ~= "table" or action.local_handler or action.menu_button then return nil end
-    local facts = ActionHold.chipFacts(action, features, picture)
-    local parts = {}
-    if #facts.follows > 0 then
-        parts[#parts + 1] = T(_("Follows: %1."), chipNames(facts.follows))
-        if #facts.always > 0 then
-            parts[#parts + 1] = T(_("Always: %1."), chipNames(facts.always))
-        end
-        if #facts.never > 0 then
-            parts[#parts + 1] = T(_("Never: %1."), chipNames(facts.never))
-        end
-    elseif #facts.always > 0 then
-        -- (what it leaves out is every other chip: said once)
-        parts[#parts + 1] = T(_("Always: %1."), chipNames(facts.always))
-        parts[#parts + 1] = _("Follows none of the other toolbar chips.")
-    else
-        parts[#parts + 1] = _("Follows none of the toolbar chips.")
+--- What the reader has on and this action does not take, in one line; nil when it takes all
+--- of it, as it does while nothing of the kind is on (B762, B849). Its page says what it
+--- takes at all. Spoiler Protection and the text around a selection are never named: an
+--- action that leaves one of those out has its own handling of it.
+--- @param st table RunOptions.stateFor's: what is on (`standing`)
+--- @param opts table|nil ActionHold.show's (surface, picture)
+function ActionHold.leavesOut(action, features, st, opts)
+    opts = opts or {}
+    -- (Google translates with none of them)
+    if action.local_handler or action.menu_button or st.engine.current == "machine" then return nil end
+    local never, on, names = {}, st.standing, {}
+    for _idx, id in ipairs(ActionHold.chipFacts(action, features, opts.picture).never) do never[id] = true end
+    if never.domain and on.domain and on.domain ~= action.domain then names[#names + 1] = _("your domain") end
+    if never.web and on.web then names[#names + 1] = _("Web Search") end
+    if never.quick and on.quick then names[#names + 1] = _("Quick Answer") end
+    -- (what is staged goes with a run from the window it is staged in alone)
+    if never.attach and opts.surface == "input" and require("koassistant.request.attachments").count() > 0 then
+        names[#names + 1] = _("what you attached")
     end
-    if facts.own_domain then
-        local domain = require("koassistant.prompts.domain_loader")
-            .getDomainById(facts.own_domain, (features or {}).custom_domains or {})
-        parts[#parts + 1] = T(_("Its own domain: %1."),
-            domain and (domain.display_name or domain.name) or facts.own_domain)
-    end
-    if facts.dict_context then
-        parts[#parts + 1] = _("Its context: Dictionary Settings.")
-    end
-    return table.concat(parts, " ")
+    return #names > 0 and T(_("Leaves out: %1."), table.concat(names, ", ")) or nil
 end
 
---- Open the hold menu.
+--- An action's own page, over whatever is on the screen.
+--- @param done function(changed) runs when it is closed
+function ActionHold.edit(plugin, action, done)
+    require("koassistant.ui.action_editor").open(require("koassistant.ui.prompts_manager"):new(plugin), action,
+        { on_close = done })
+end
+
+-- The row that leads to the settings of what an action runs: its page of the Settings menu,
+-- as the short panel where it has one, or the one row of that menu there is
+local function settingsRow(plugin, action, opts, win)
+    local id = action.settings
+    local item = id and require("koassistant.ui.settings_schema"):getItemById(id)
+    if not item then return nil end
+    local QuickPanel = require("koassistant.ui.quick_panel")
+    if type(item.items) ~= "table" then
+        local entry = QuickPanel.entry(plugin, id)
+        return entry and QuickPanel.buttons(plugin, entry, win.redraw)
+    end
+    return { { text = SETTINGS[id], callback = function()
+        win.close()
+        if #QuickPanel.groups(plugin, id) > 0 then
+            plugin:showFeaturePanel(id, { file = opts.book_file, on_close = win.redraw, back = win.redraw })
+        else
+            plugin:onKOAssistantSettings(id, win.redraw)
+        end
+    end } }
+end
+
+-- The two buttons that stand for a setting, by their handler: the tile whose window they
+-- have
+local TILES = { model_switch = "model", quick_switch = "quick_answer" }
+
+--- Open the long press of an action's button.
 --- @param plugin table The AskGPT instance (action_service, settings)
 --- @param action table The action held
---- @param opts table { surface = string|nil, ctx = input context|nil, on_change = function(now_on)|nil,
+--- @param opts table { surface = string|nil, ctx = what else says where it stands (an input
+---   context, a panel), on_change = function(now_on)|nil: the place is to be shown again,
 ---   run = function(variant, label, popup)|nil (the surface runs the action once with a run option;
 ---   popup = true, with no option: the X-Ray's popup, where a tap opens the X-Ray itself),
----   rows = { { text, callback }, ... }|nil (rows of a button's own, above the double line),
----   move = function()|nil (Move, beside the row that takes the action off this menu),
----   gesture = table|nil (its target, koassistant/ui/gesture_targets.lua: Gesture…),
+---   move = function()|nil (Move, on a panel),
 ---   session = { quick, web }|nil (input dialog chips), book_file = string|nil (file-browser row),
 ---   picture = true on the menu of a picture of the page (B085) }
 function ActionHold.show(plugin, action, opts)
     opts = opts or {}
     if not action then return end
     if not (plugin and plugin.action_service) then
-        if action.description then UIManager:show(InfoMessage:new{ text = action.description }) end
-        return
+        return require("koassistant.ui.hold_window").show{
+            name = action.text or action.id, about = ActionHold.about(action),
+        }
     end
-    local on = ActionHold.isOn(plugin.action_service, opts.surface, opts.ctx, action.id)
-    local primary, more = ActionHold.layout(ActionHold.plan(action, opts.surface, on))
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dialog
-    local buttons = {}
-    -- Run once with… (B345): a failure here must never cost the reader the menu
-    local run_buttons
-    -- (none for a handler of its own: Generate Image's choices are in the
-    -- popup its tap opens, as an action's with a scope popup are)
-    if opts.run and not action.local_handler then
-        local ok, res = pcall(ActionHold.runButtons, plugin, action, opts)
-        if ok then
-            run_buttons = res
-        else
-            logger.warn("KOAssistant: hold menu run options failed:", res)
-        end
+    local function place(win)
+        return ActionHold.place(plugin, win, { surface = opts.surface, ctx = opts.ctx, id = action.id,
+            move = opts.move, on_change = opts.on_change })
     end
-    if run_buttons then
-        local row = {}
-        for _idx, b in ipairs(run_buttons) do
-            local rb = b
-            table.insert(row, {
-                text = rb.label,
-                callback = function()
-                    UIManager:close(dialog)
-                    rb.run()
-                end,
-            })
-            if #row == 2 then
-                table.insert(buttons, row)
-                row = {}
+    local function closed(changed)
+        if changed and opts.on_change then opts.on_change() end
+    end
+    local tile = TILES[action.local_handler]
+    if tile then
+        -- (among what can be done with a pick from a page the model is the one kept for those)
+        local for_picks = tile == "model" and opts.picture
+        return require("koassistant.ui.panel_tiles").window(plugin, for_picks and "select_from_page" or tile, {
+            name = for_picks and _("Model") or nil,
+            about = for_picks and _("The AI model for what you pick from a page.") or nil,
+            place = place, on_close = closed, back = opts.on_change,
+        })
+    end
+
+    local KeptSource = require("koassistant.ui.kept_source")
+    -- What a tap would run with, read once for each drawing, and what a tap takes of the
+    -- book where the reader keeps that (B202)
+    local st, source
+    local GestureTargets = require("koassistant.ui.gesture_targets")
+    return require("koassistant.ui.hold_window").show{
+        plugin = plugin, name = action.text or action.id,
+        about = function()
+            local features = plugin.settings:readSetting("features") or {}
+            source = KeptSource.holdRows(plugin, action, opts)
+            local words, left = ActionHold.about(action), nil
+            -- (a failure here must never cost the reader the window)
+            local ok, res = pcall(require("koassistant.request.run_options").stateFor, plugin, action, opts)
+            st = ok and res or nil
+            if ok then
+                left = ActionHold.leavesOut(action, features, st, opts)
+            else
+                logger.warn("KOAssistant: an action's run options failed:", res)
             end
-        end
-        if #row > 0 then table.insert(buttons, row) end
-    end
-    -- Where a tap opens the book's X-Ray itself (as shipped: Settings, X-Ray,
-    -- X-Ray Button Opens), its popup stays one long press away
-    if opts.run and action.cache_as_xray and plugin._xrayTapOpens and plugin:_xrayTapOpens() then
-        table.insert(buttons, { { text = _("Open the X-Ray popup…"), callback = function()
-            UIManager:close(dialog)
-            opts.run(nil, nil, true)
-        end } })
-    end
-    -- What a tap takes of the book, kept by the reader (B202): the choice of all
-    -- times is a setting below; while a pick is kept, the popup itself stays one
-    -- long press away
-    local source = require("koassistant.ui.kept_source").holdRows(plugin, action, opts)
-    if source and source.once then
-        table.insert(buttons, { { text = source.once.text, callback = function()
-            UIManager:close(dialog)
-            source.once.callback()
-        end } })
-    end
-    for _idx, spec in ipairs(opts.rows or {}) do
-        local own = spec
-        table.insert(buttons, { { text = own.text, callback = function()
-            UIManager:close(dialog)
-            own.callback()
-        end } })
-    end
-    local manage = {}
-    for _idx, row in ipairs(primary) do
-        local r = row
-        table.insert(manage, {
-            text = ActionHold.rowLabel(r, opts.surface),
-            callback = function()
-                UIManager:close(dialog)
-                ActionHold.run(plugin, action, r, opts)
-            end,
-        })
-    end
-    -- What gives it a gesture, before what changes it
-    if opts.gesture then
-        local at = primary[1] and primary[1].id == "membership" and 2 or 1
-        table.insert(manage, at, { text = _("Gesture…"), callback = function()
-            UIManager:close(dialog)
-            require("koassistant.ui.gesture_targets").show(plugin, opts.gesture, function()
-                ActionHold.show(plugin, action, opts)
-            end)
-        end })
-    end
-    if #more > 0 then
-        table.insert(manage, {
-            text = _("More…"),
-            callback = function()
-                UIManager:close(dialog)
-                showMore(plugin, action, more, opts)
-            end,
-        })
-    end
-    -- The X-Ray's settings: the panel its popup and its own menu open too.
-    -- Closing it comes back here
-    local xray_settings = action.cache_as_xray and plugin.showFeaturePanel ~= nil
-    if #buttons > 0 and (#manage > 0 or source or xray_settings) then
-        -- KOReader's group separator (an empty row, as in the file browser's
-        -- long-press dialog): what runs now above, what changes the action below
-        table.insert(buttons, {})
-    end
-    -- The membership row reads longest, so it stands alone, or with Move before
-    -- it; the rest pair up
-    local i = 1
-    if primary[1] and primary[1].id == "membership" then
-        table.insert(buttons, opts.move and { { text = _("Move"), callback = function()
-            UIManager:close(dialog)
-            opts.move()
-        end }, manage[1] } or { manage[1] })
-        i = 2
-    end
-    if source then
-        table.insert(buttons, { { text = source.always.text, callback = function()
-            UIManager:close(dialog)
-            source.always.callback()
-        end } })
-    end
-    if xray_settings then
-        table.insert(buttons, { { text = _("X-Ray Settings…"), callback = function()
-            UIManager:close(dialog)
-            plugin:showFeaturePanel("xray_settings_menu", { file = opts.book_file, on_close = function()
-                ActionHold.show(plugin, action, opts)
-            end })
-        end } })
-    end
-    while i <= #manage do
-        table.insert(buttons, { manage[i], manage[i + 1] })
-        i = i + 2
-    end
-    -- The description alone (the reader knows which action they held), then
-    -- which of the toolbar chips and their settings the action follows (B849)
-    local title
-    if action.description and action.description ~= "" then
-        title = action.description
-    end
-    local ok_line, line = pcall(ActionHold.followsLine, action,
-        plugin.settings and plugin.settings:readSetting("features") or {}, opts.picture)
-    if ok_line and line then
-        title = title and (title .. "\n\n" .. line) or line
-    end
-    local gestures = opts.gesture and require("koassistant.ui.gesture_targets").words(plugin, opts.gesture)
-    if gestures then
-        gestures = T(_("Gesture: %1"), gestures)
-        title = title and (title .. "\n\n" .. gestures) or gestures
-    end
-    dialog = ButtonDialog:new{
-        title = title,
-        title_align = "left",
-        -- Narrower than the 0.9 default, so the menu underneath shows at the edges
-        width_factor = 0.7,
-        buttons = buttons,
+            return words and left and words .. "\n" .. left or words or left
+        end,
+        rows = function(win)
+            local rows = {}
+            -- (none for a handler of its own: Generate Image's choices are in the
+            -- popup its tap opens, as an action's with a scope popup are)
+            if opts.run and st and not action.local_handler then
+                local buttons = {}
+                for i, b in ipairs(ActionHold.runButtons(plugin, action, opts, st)) do
+                    buttons[i] = { text = b.label, callback = function() win.leave(b.run) end }
+                end
+                rows = pairedRows(buttons)
+            end
+            -- Where a tap opens the book's X-Ray itself (as shipped: Settings, X-Ray,
+            -- X-Ray Button Opens), its popup stays one long press away
+            if opts.run and action.cache_as_xray and plugin:_xrayTapOpens() then
+                rows[#rows + 1] = { { text = _("Open the X-Ray popup…"), callback = function()
+                    win.leave(function() opts.run(nil, nil, true) end)
+                end } }
+            end
+            -- While a pick of the source is kept, its popup stays one long press away
+            if source and source.once then
+                rows[#rows + 1] = { { text = source.once.text, callback = function() win.leave(source.once.callback) end } }
+            end
+            return rows
+        end,
+        own = function(win)
+            local rows = {}
+            if source then
+                rows[1] = { { text = source.always.text, callback = function()
+                    win.close()
+                    source.always.callback(win.redraw)
+                end } }
+            end
+            rows[#rows + 1] = settingsRow(plugin, action, opts, win)
+            return rows
+        end,
+        place = place,
+        gesture = GestureTargets.offered() and GestureTargets.forAction(plugin, action) or nil,
+        edit = function(changed)
+            ActionHold.edit(plugin, action, function(edited) closed(edited or changed) end)
+        end,
+        on_close = closed,
     }
-    UIManager:show(dialog)
 end
 
 return ActionHold
