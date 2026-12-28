@@ -11,7 +11,8 @@ Lua), no book opened:
   400 documents put together from their blocks at random, streamed in random
   steps: the kept conversion equals the whole one at every step;
 - a table and a link streamed byte by byte: no line of pipes and no address
-  is shown while they arrive (healTail);
+  is shown while they arrive (healTail); bold words, in a list too, and code:
+  never a star or a code tick that waits for its word (B1174);
 - every rule of the cut taken out in turn (a changed copy of the module's
   source, never the file): the same check must then find differences, so no
   rule is left without a sample that needs it.
@@ -127,6 +128,11 @@ local bad_links, first_link = everyStep(LINK, function(html)
 end)
 S.check(bad_links == 0, string.format("a link never shows its address while it arrives (%d steps do%s)",
     bad_links, first_link and (", first at byte " .. first_link) or ""))
+local MARKS = "He keeps the **lamp** and the **oil**, and `every night` he climbs.\n\n- **First**: the stairs.\n"
+    .. "- Then the **long wick**.\n\n**In short:** nobody asks.\n"
+local bad_marks, first_mark = everyStep(MARKS, function(html) return not html:find("[*`]") end)
+S.check(bad_marks == 0, string.format("no star and no code tick is shown while its word is on its way (%d steps do%s)",
+    bad_marks, first_mark and (", first at byte " .. first_mark) or ""))
 
 -- ── Every rule of the cut is needed ─────────────────────────────────────────
 -- name, the source text of the rule, what replaces it

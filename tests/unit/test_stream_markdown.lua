@@ -270,7 +270,6 @@ TestRunner:test("healTail: the last line's open bold or code mark is closed for 
     TestRunner:assertEqual(heal("Run `luac -p fi"), "Run `luac -p fi`", "an open code tick")
     TestRunner:assertEqual(heal("Run `a ** b"), "Run `a ** b`", "inside code the stars are not markup")
     TestRunner:assertEqual(heal("All **closed** here"), "All **closed** here")
-    TestRunner:assertEqual(heal("Then **"), "Then **", "a pair that only just opened")
     TestRunner:assertEqual(heal("**open on the line before\nplain last line"), "**open on the line before\nplain last line",
         "only the last line")
     TestRunner:assertEqual(heal("text\n```lua\nlocal a = b ** c"), "text\n```lua\nlocal a = b ** c", "inside an open fence")
@@ -283,6 +282,32 @@ TestRunner:test("healTail: the last line's open bold or code mark is closed for 
     TestRunner:assertEqual(heal("ends with a newline\n"), "ends with a newline\n")
     TestRunner:assertEqual(heal(""), "")
     TestRunner:assertEqual(heal(nil), nil)
+end)
+
+TestRunner:test("healTail: a mark whose word has not begun waits for its first letter (B1174)", function()
+    local heal = SM.healTail
+    TestRunner:assertEqual(heal("Then **"), "Then", "two stars")
+    TestRunner:assertEqual(heal("Then *"), "Then", "one, or the first of two")
+    TestRunner:assertEqual(heal("Then ***"), "Then", "three")
+    TestRunner:assertEqual(heal("Run `"), "Run", "a code tick")
+    TestRunner:assertEqual(heal("Run **`"), "Run", "code in bold")
+    TestRunner:assertEqual(heal("one line\n**"), "one line\n", "at a line's start: the line waits")
+    TestRunner:assertEqual(heal("- one\n- **"), "- one\n", "an item with nothing but the mark")
+    TestRunner:assertEqual(heal("1. one\n2. **"), "1. one\n")
+    TestRunner:assertEqual(heal("- one\n- t **"), "- one\n- t", "an item with a word stays")
+    TestRunner:assertEqual(heal("**"), "", "the answer's first piece")
+    -- the word has begun
+    TestRunner:assertEqual(heal("Then **t"), "Then **t**")
+    TestRunner:assertEqual(heal("5 * 3"), "5 * 3")
+    -- marks that close are left, the first star of two waits for the second
+    TestRunner:assertEqual(heal("He said **yes**"), "He said **yes**")
+    TestRunner:assertEqual(heal("He said **yes*"), "He said **yes**")
+    TestRunner:assertEqual(heal("He said *yes*"), "He said *yes*")
+    TestRunner:assertEqual(heal("He said ***yes***"), "He said ***yes***")
+    TestRunner:assertEqual(heal("* **one**"), "* **one**", "a list item's own star opens nothing")
+    TestRunner:assertEqual(heal("* one **"), "* one")
+    TestRunner:assertEqual(heal("Run `a **"), "Run `a **`", "inside code the stars are not markup")
+    TestRunner:assertEqual(heal("text\n```lua\nlocal a = b **"), "text\n```lua\nlocal a = b **", "nor in an open fence")
 end)
 
 TestRunner:test("healTail: a table's row waits until it is whole, its header until the line under it", function()

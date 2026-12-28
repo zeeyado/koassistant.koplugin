@@ -378,10 +378,30 @@ local function tableHold(text)
     return nil
 end
 
+-- How many bytes at a line's end are a mark whose word has not begun: the stars
+-- of a bold or an italic word, a code tick, with the space before them. The
+-- first star of a pair that closes counts too, until its second arrives.
+local function bareMark(line)
+    local _rest, ticks = line:gsub("`", "")
+    if ticks % 2 == 1 then
+        local before = line:match("^(.-)%s*`$")
+        -- (inside a code span nothing else is markup)
+        return before and #line - #before or 0
+    end
+    local before, stars = line:match("^(.-)%s*(%*+)$")
+    if not before then return 0 end
+    -- what is open before them (a list item's own star is no mark of a word)
+    local rest, pairs_of_stars = before:gsub("^%s*%*%s+", ""):gsub("%*%*", "")
+    local _r, singles = rest:gsub("%*", "")
+    local closes = #stars == 1 and singles % 2 == 1 or #stars > 1 and pairs_of_stars % 2 + singles % 2 > 0
+    return closes and 0 or #line - #before
+end
+
 --- The text as it stands mid-stream, readied for the render: what its last
 --- line opened and has not closed yet is closed (a bold pair, a code tick, a
 --- link's parenthesis: the link shows its words while its address arrives),
---- a last line that is so far only a block's mark (a list item's dash or
+--- a mark whose word has not begun waits for its first letter (bareMark), a
+--- last line that is so far only a block's mark (a list item's dash or
 --- number, a heading's hashes, a quote's bracket) waits for its first word
 --- instead of showing as a stray "-", and a table's row waits until it is
 --- whole (tableHold). Never inside an open code fence. Pure; display only
@@ -400,6 +420,12 @@ function StreamMarkdown.healTail(text)
     end
     if fences % 2 == 1 then return text end
     if hold then return text:sub(1, hold - 1) end
+    local bare = bareMark(last)
+    while bare > 0 do
+        text, last = text:sub(1, #text - bare), last:sub(1, #last - bare)
+        bare = bareMark(last)
+    end
+    if last == "" then return text end
     if last:match("^%s*[-*+>]%s*$") or last:match("^%s*%d+[.)]?%s*$") or last:match("^%s*#+%s*$") then
         return text:sub(1, #text - #last)
     end
@@ -412,7 +438,7 @@ function StreamMarkdown.healTail(text)
         closing = ")"
     end
     local _paired, pairs_of_stars = last:gsub("%*%*", "")
-    -- a pair that only just opened has nothing to make bold yet
+    -- (two stars and a space are no mark)
     if pairs_of_stars % 2 == 1 and not last:match("%*%*%s*$") then closing = closing .. "**" end
     if closing ~= "" then return text .. closing end
     return text

@@ -23024,9 +23024,19 @@ function AskGPT:openNotebookInChatViewer(notebook_path, document_path)
     return
   end
 
-  -- Build title from document filename
-  local book_name = document_path:match("([^/]+)%.[^%.]+$") or document_path:match("([^/]+)$") or ""
-  local title = T(_("Notebook - %1"), book_name)
+  -- The book's title and author as every list has them (B1175). The book need not
+  -- be open, and one without a title goes by its file's name
+  local props
+  if self.ui and self.ui.document and self.ui.document.file == document_path then
+    props = self.ui.doc_props
+  else
+    props = require("koassistant.storage.doc_settings").effectiveProps(getRawDocProps(document_path), document_path, self.ui)
+  end
+  local book_title = props and (props.display_title or props.title)
+  local book_author = props and props.authors
+  if not book_title or book_title == "" then
+    book_title = document_path:match("([^/]+)%.[^%.]+$") or document_path:match("([^/]+)$") or ""
+  end
 
   local features = self.settings:readSetting("features") or {}
   local viewer_config = { features = features }
@@ -23090,22 +23100,8 @@ function AskGPT:openNotebookInChatViewer(notebook_path, document_path)
     UIManager:show(path_chooser)
   end
 
-  -- Resolve book title/author for the "→ Chat" context (best-effort; the book may
-  -- not be open when the notebook is viewed from the file browser / notebook manager).
-  local book_title, book_author
-  if self_ref.ui and self_ref.ui.document and self_ref.ui.document.file == document_path then
-    local props = self_ref.ui.doc_props
-    book_title = props and (props.display_title or props.title)
-    book_author = props and props.authors
-  else
-    local props = require("koassistant.storage.doc_settings").overlayCustomProps(getRawDocProps(document_path), document_path)
-    book_title = props and (props.display_title or props.title)
-    book_author = props and props.authors
-  end
-  book_title = book_title or book_name
-
   local viewer = ChatGPTViewer:new{
-    title = title,
+    title = T(_("Notebook - %1"), book_title),
     text = content,
     simple_view = true,
     configuration = viewer_config,
