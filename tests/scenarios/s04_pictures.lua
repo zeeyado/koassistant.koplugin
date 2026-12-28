@@ -51,9 +51,10 @@ S.check(more:find("Illustrate…", 1, true) ~= nil, "beside Illustrate…")
 S.shot("more")
 S.tap("Pictures (1)…")
 local grid = S.top()
-local title = grid and grid.title_bar and grid.title_bar.title or (grid and grid.title)
-S.note("the gallery:", tostring(title))
-S.check(type(title) == "string" and title:find("Gil Rook", 1, true) ~= nil, "the gallery opens on Gil Rook's pictures")
+local bar = grid and (grid.title_bar or grid) or {}
+S.note("the gallery:", tostring(bar.title), "/", tostring(bar.subtitle))
+S.check(bar.title == "Generated Images (1)" and bar.subtitle == "Gil Rook",
+    "the gallery opens on Gil Rook's pictures: the name under the page's title")
 S.shot("gallery")
 S.UIManager:close(grid)
 S.settle()
