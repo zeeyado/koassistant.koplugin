@@ -17,8 +17,9 @@ local function setupPaths()
     package.path = table.concat({
         plugin_dir .. "/?.lua", tests_dir .. "/?.lua", tests_dir .. "/lib/?.lua", package.path,
     }, ";")
+    return plugin_dir
 end
-setupPaths()
+local PLUGIN_DIR = setupPaths()
 require("mock_koreader")
 local TestRunner = require("test_runner"):new()
 
@@ -204,6 +205,38 @@ TestRunner:test("the bar says which page is open: a page, a list of choices, a l
     menu:updateItems(1)
     eq((name(menu)), "Models")
     for i = 1, #names - 1 do truthy(names[i].freed or names[i].text ~= "", "each name is freed when the next one comes") end
+end)
+
+-- (main.lua's own function, cut from the source: a key saved, a server added, a tier picked
+-- and a language ticked all draw their page's rows anew through it)
+TestRunner:test("a page whose rows are drawn anew keeps its name", function()
+    local f = assert(io.open(PLUGIN_DIR .. "/main.lua", "r"))
+    local src = f:read("*a")
+    f:close()
+    local from = assert(src:find("\nfunction AskGPT:refreshTouchMenu(", 1, true))
+    local upto = select(2, assert(src:find("\nend\n", from, true)))
+    local AskGPT = assert(load("local AskGPT = {}\n" .. src:sub(from + 1, upto) .. "\nreturn AskGPT", "=main.lua (cut)"))()
+    local function anew(menu, rows) AskGPT:refreshTouchMenu(menu, function() return rows end) end
+    local menu = SettingsWindow.show(plugin(), "api_keys")
+    eq((name(menu)), "API Keys & Auth")
+    anew(menu, { { text = "Anthropic [set]" } })
+    eq(menu.item_table[1].text, "Anthropic [set]")
+    eq((name(menu)), "API Keys & Auth", "not the name of the page above it")
+    anew(menu, { { text = "Anthropic" } })
+    eq((name(menu)), "API Keys & Auth", "the second time too")
+    menu:backToUpperMenu()
+    eq((name(menu)), "Model & Keys")
+    -- a list inside a plugin's own list has none of its own, before and after
+    menu = SettingsWindow.show(plugin(), "provider_model")
+    local above = (name(menu))
+    eq(above, "Model")
+    menu.item_table_stack[#menu.item_table_stack + 1] = menu.item_table
+    menu.item_table = { { text = "a model" } }
+    menu:updateItems(1)
+    eq((name(menu)), above)
+    anew(menu, { { text = "another model" } })
+    eq((name(menu)), above)
+    AskGPT:refreshTouchMenu(nil, function() error("nothing to draw") end)
 end)
 
 TestRunner:test("a door that names a row to run runs it over its page; what this window does not hold leaves it on the first one", function()

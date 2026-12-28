@@ -8,6 +8,8 @@ What stands where is unit-tested (tests/unit/test_settings_order.lua). Here:
 - in the plugin's own Settings window every page is one screen (Privacy & Data has two),
   with its name whole in the bar and no row cut short, whatever the setting is on; the
   same for every list of choices;
+- every row tapped as a finger does, each switch and each choice: nothing breaks, the row
+  shows what was picked and the page keeps its name;
 - the way back: the name in the bar is the page's again, and a tap on a panel's door opens
   its page.
 ]]
@@ -145,6 +147,110 @@ local function withChoices(items)
 end
 withChoices(Schema.settings)
 S.check(rows > 250 and #long == 0, "nor on any of its other choices (" .. rows .. " read)" .. (#long > 0 and "; cut: " .. table.concat(long, " | ") or ""))
+
+-- ── Every row tapped ────────────────────────────────────────────────────────
+-- A switch twice, each choice of a list (the one it was on comes last), any other row once,
+-- with what it opens closed again. Left alone: what asks for the network or starts a run.
+local LEFT = { search_settings = true, test_connection = true, setup_wizard = true, sync_now = true, check_updates = true }
+local stack = UIManager._window_stack
+local broken, unnamed, unmarked, taps, on, picks, grey = {}, {}, {}, 0, 0, 0, 0
+-- One tap; what opened over the window is closed again
+local function tapped(w, row, what)
+    local under, name = #stack, SettingsWindow.titleOf(w)
+    local ok, why = pcall(function()
+        w:onMenuSelect(row)
+        S.settle()
+        UIManager:forceRePaint()
+    end)
+    taps = taps + 1
+    if not ok then broken[#broken + 1] = what .. ": " .. tostring(why) end
+    for i = #stack, under + 1, -1 do
+        if stack[i] then UIManager:close(stack[i].widget) end
+    end
+    return name
+end
+local function sameName(w, name, what)
+    local now = SettingsWindow.titleOf(w)
+    if now ~= name then unnamed[#unnamed + 1] = what .. " (" .. tostring(now) .. ")" end
+end
+local function tapAll(id)
+    local w = SettingsWindow.show(S.plugin, id)
+    S.settle()
+    for _idx, row in ipairs(w.item_table) do
+        local item = Schema:getItemById(row.menu_item_id or "") or {}
+        local what = tostring(SettingsWindow.titleOf(w)) .. " → " .. tostring(S.itemText(row))
+        if LEFT[row.menu_item_id] or item.items then
+            what = nil
+        elseif row.enabled_func and not row.enabled_func() then
+            grey = grey + 1 -- (a finger cannot)
+        elseif row.sub_item_table or row.sub_item_table_func then
+            local page = tapped(w, row, what)
+            local list = SettingsWindow.titleOf(w)
+            local was
+            for _i, one in ipairs(item.options and w.item_table or {}) do
+                if one.radio and one.checked_func() then was = one end
+            end
+            local order = {}
+            for _i, one in ipairs(item.options and w.item_table or {}) do
+                if one ~= was then order[#order + 1] = one end
+            end
+            order[#order + 1] = was
+            for _i, one in ipairs(order) do
+                local choice = what .. " → " .. tostring(S.itemText(one))
+                local depth = #w.item_table_stack
+                tapped(w, one, choice)
+                while #w.item_table_stack > depth do w:backToUpperMenu() end
+                sameName(w, list, choice)
+                -- ("Another model…" is a door: nothing was picked behind it)
+                if one.radio and not one.checked_func() and not choice:find("…", 1, true) then unmarked[#unmarked + 1] = choice end
+                picks = picks + 1
+            end
+            w:backToUpperMenu()
+            S.settle()
+            sameName(w, page, what)
+        else
+            local was = row.checked_func and row.checked_func()
+            for turn = 1, row.checked_func and 2 or 1 do
+                sameName(w, tapped(w, row, what), what)
+                if row.checked_func and row.checked_func() ~= ((turn == 1) ~= was) then unmarked[#unmarked + 1] = what end
+            end
+            if row.checked_func then on = on + 1 end
+        end
+    end
+    w:closeMenu()
+    S.settle()
+end
+local function tapPages(items)
+    for _idx, item in ipairs(items) do
+        if item.items and not item.door then
+            tapAll(item.id)
+            tapPages(item.items)
+        end
+    end
+end
+tapAll(nil)
+tapPages(Schema.settings)
+S.check(#broken == 0 and on > 60 and picks > 250, "every row was tapped (" .. taps .. " taps, " .. on .. " switches, " .. picks .. " choices; " .. grey .. " grey)"
+    .. (#broken > 0 and "; broken: " .. table.concat(broken, " | ") or ""))
+S.check(#unnamed == 0, "the page keeps its name" .. (#unnamed > 0 and "; not after: " .. table.concat(unnamed, " | ") or ""))
+S.check(#unmarked == 0, "and a row shows what was picked" .. (#unmarked > 0 and "; not: " .. table.concat(unmarked, " | ") or ""))
+-- A list that draws its rows anew keeps it too: a language of the reader's own is gone from
+-- the list when it is unticked (a saved key, an added folder or server do the same)
+SettingsManager:setSettingValue(S.plugin, "features.interaction_languages", { "English", "Ladino" })
+window = SettingsWindow.show(S.plugin, "interaction_languages")
+S.settle()
+local function own()
+    for _idx, row in ipairs(window.item_table) do
+        if S.itemText(row) == "Ladino" then return row end
+    end
+end
+local list, there = SettingsWindow.titleOf(window), own()
+tapped(window, there or window.item_table[1], "Ladino")
+S.check(there ~= nil and own() == nil, "a language of the reader's own, unticked, leaves the list")
+S.check(list == "Your Languages" and SettingsWindow.titleOf(window) == list,
+    "whose name is as it was: " .. tostring(SettingsWindow.titleOf(window)))
+window:closeMenu()
+S.settle()
 
 -- ── In and out again ────────────────────────────────────────────────────────
 window = SettingsWindow.show(S.plugin)

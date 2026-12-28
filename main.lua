@@ -3356,7 +3356,10 @@ end
 -- inside quick-settings ButtonDialogs, which rebuild on every open anyway).
 function AskGPT:refreshTouchMenu(touchmenu_instance, rebuild)
   if touchmenu_instance and touchmenu_instance.updateItems and rebuild then
-    touchmenu_instance.item_table = rebuild()
+    local before, rows = touchmenu_instance.item_table, rebuild()
+    -- The same page, so it keeps its name (the title of our Settings window)
+    if before and rows then rows.page_title = rows.page_title or before.page_title end
+    touchmenu_instance.item_table = rows
     touchmenu_instance:updateItems()
   end
 end
