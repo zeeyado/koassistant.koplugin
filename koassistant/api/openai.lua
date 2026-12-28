@@ -4,6 +4,7 @@ local ltn12 = require("ltn12")
 local json = require("json")
 local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
+local CacheMarks = require("koassistant.request.cache_marks")
 local ModelConstraints = require("koassistant.request.model_constraints")
 local Pictures = require("koassistant.request.pictures")
 local DebugUtils = require("koassistant.core.debug_utils")
@@ -44,13 +45,36 @@ local function shouldUseResponses(config, model)
     return webSearchEnabled(config)
 end
 
--- One conversation, one cache key (B285): steers every turn of a chat to the server holding
+-- Before GPT-5.6: one conversation, one cache key (B285). It steers every turn of a chat to the server holding
 -- its prefix cache. A request that begins with a text that goes along with every question
 -- about it has the text's own, so that the next question, another chat, reaches the server
 -- that has just read it. nil (no conversation) = omitted.
 local function cacheKey(message_history, config)
     return config.conversation_id
         and (require("koassistant.request.message_history").textKey(message_history) or config.conversation_id)
+end
+
+--- Whether marks say how far this request is kept for the next one (cache_marks.lua). The
+--- models from GPT-5.6 on read back by marks alone; the ones before them find by themselves what
+--- they have read. An address of the reader's own may be a relay that refuses a field it does
+--- not know: it gets none (unless what they wrote is OpenAI's own).
+function OpenAIHandler:takesCacheMarks(config, model)
+    local own = config.base_url
+    return (own == nil or own == Defaults.ProviderDefaults.openai.base_url)
+        and ModelConstraints.supportsCapability("openai", model, "cache_breakpoints")
+end
+
+--- What a request says of the cache: its key where it has one, else its marks. With marks a key
+--- does harm: requests with different keys read nothing of each other's, and a new chat begins
+--- with the tools and the system text of the last one, a step of a chain too. One whose answer is
+--- saved as a result (one_shot, B728) is kept at our marks alone: OpenAI adds none of its own.
+--- @return table marks (cache_marks.lua's), string|nil prompt_cache_key, table|nil prompt_cache_options
+local function caching(self, message_history, config, model, block_type)
+    if not self:takesCacheMarks(config, model) then
+        return CacheMarks.new(nil), cacheKey(message_history, config)
+    end
+    local one_shot = type(config.system) == "table" and config.system.one_shot
+    return CacheMarks.new("openai", block_type, one_shot), nil, one_shot and { mode = "explicit" } or nil
 end
 
 --- Build a Responses API request. Differences from Chat Completions: `input`
@@ -65,17 +89,25 @@ function OpenAIHandler:buildResponsesRequest(message_history, config, model)
         responses_api = { to = "/v1/responses", reason = "native web search / book tools" },
     }
 
+    local marks, cache_key, cache_options = caching(self, message_history, config, model, "input_text")
     local request_body = {
         model = model,
         input = {},
         -- Stateless by design: full history is resent each turn and chats must
         -- never be retained server-side (the API default is store=true).
         store = false,
-        prompt_cache_key = cacheKey(message_history, config),
+        prompt_cache_key = cache_key,
+        prompt_cache_options = cache_options,
     }
 
     if config.system and config.system.text and config.system.text ~= "" then
-        request_body.instructions = config.system.text
+        if marks.kind then
+            -- From GPT-6.2 on `instructions` stand after the input, and are paid for in full with
+            -- every message. As the input's first message they are read back with the rest.
+            table.insert(request_body.input, { role = "developer", content = marks:system(config.system.text) })
+        else
+            request_body.instructions = config.system.text
+        end
     end
 
     for _, msg in ipairs(message_history) do
@@ -88,12 +120,15 @@ function OpenAIHandler:buildResponsesRequest(message_history, config, model)
                 table.insert(request_body.input, item)
             end
         elseif msg.role ~= "system" and hasContent(msg) then
-            table.insert(request_body.input, {
+            local built = {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = Pictures.content(msg, "responses", config.provider or "openai", model),
-            })
+                content = marks:staying(msg) or Pictures.content(msg, "responses", config.provider or "openai", model),
+            }
+            table.insert(request_body.input, built)
+            marks:chatEnd(msg, built)
         end
     end
+    marks:close(request_body.input)
 
     local api_params = config.api_params or {}
     local default_params = defaults.additional_parameters or {}
@@ -196,17 +231,19 @@ function OpenAIHandler:buildRequestBody(message_history, config)
     end
 
     -- Build request body using unified config
+    local marks, cache_key, cache_options = caching(self, message_history, config, model, "text")
     local request_body = {
         model = model,
         messages = {},
-        prompt_cache_key = cacheKey(message_history, config),
+        prompt_cache_key = cache_key,
+        prompt_cache_options = cache_options,
     }
 
     -- Add system message from unified config
     if config.system and config.system.text and config.system.text ~= "" then
         table.insert(request_body.messages, {
             role = "system",
-            content = config.system.text,
+            content = marks:system(config.system.text),
         })
     end
 
@@ -229,12 +266,15 @@ function OpenAIHandler:buildRequestBody(message_history, config)
                 reasoning_details = msg.reasoning_details,
             })
         elseif msg.role ~= "system" and hasContent(msg) then
-            table.insert(request_body.messages, {
+            local built = {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = Pictures.content(msg, "chat", config.provider or "openai", model),
-            })
+                content = marks:staying(msg) or Pictures.content(msg, "chat", config.provider or "openai", model),
+            }
+            table.insert(request_body.messages, built)
+            marks:chatEnd(msg, built)
         end
     end
+    marks:close(request_body.messages)
 
     -- Apply API parameters from unified config
     local api_params = config.api_params or {}

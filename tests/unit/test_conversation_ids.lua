@@ -154,6 +154,9 @@ do
         "openai Responses wire sends prompt_cache_key too, url " .. tostring(resp.url))
     TestRunner.assert(OA:buildRequestBody(MESSAGES, cfg("openai", { model = "gpt-4o-mini" })).body.prompt_cache_key == nil,
         "openai sends no prompt_cache_key without a conversation")
+    -- (from GPT-5.6 on it only keeps apart what two chats have in common: koassistant/request/cache_marks.lua)
+    TestRunner.assert(OA:buildRequestBody(MESSAGES, cfg("openai", { model = "gpt-6-luna", conversation_id = "17_6" })).body.prompt_cache_key == nil,
+        "openai sends no prompt_cache_key to the models that read back by marks")
 
     -- A text of the book that goes along with every question about it (B1072): the key is
     -- the text's, the same for the next question, which is a chat of its own

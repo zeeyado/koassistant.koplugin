@@ -14,7 +14,7 @@
 -- it (B1072): the next question, another chat as often as not, reads it back.
 -- And the mark where a chat itself ends and lines of ours begin (B1154): each
 -- message of a chat about a text reads the conversation before it back
--- (tests/lib/claude_cache.lua has the provider's rules).
+-- (tests/lib/claude_cache.lua and openai_cache.lua have the providers' rules).
 --
 -- Run: lua tests/unit/test_one_shot_cache.lua  (or lua tests/run_tests.lua --unit)
 
@@ -38,8 +38,10 @@ require("mock_koreader")
 
 local Dialogs = require("koassistant.ui.dialogs")
 local AnthropicHandler = require("koassistant.api.anthropic")
+local OpenAIHandler = require("koassistant.api.openai")
 local OpenRouterHandler = require("koassistant.api.openrouter")
 local ClaudeCache = require("claude_cache")
+local OpenAICache = require("openai_cache")
 local TestRunner = require("test_runner"):new()
 
 print("")
@@ -288,6 +290,209 @@ TestRunner:test("Anthropic: the chat's end is marked on its last block, and the 
     TestRunner:assertEqual(parts[2].cache_control, nil, "on a copy")
 end)
 
+-- How far each of five messages of a chat is read back, and how many marks each has
+local function readBack(cache, build, opts)
+    local upto, marks, blocks = {}, {}, {}
+    for n = 1, 5 do
+        local got = cache:send(build(chatAt(n, opts)))
+        upto[n], marks[n], blocks[n] = #(got.upto or "") > 40 and "the text or the system" or got.upto or "nothing", got.marks, got.blocks
+    end
+    return table.concat(upto, " | "), table.concat(marks, " ")
+end
+local EACH_THE_ONE_BEFORE = "nothing | question 1 | question 2 | question 3 | question 4"
+local LINE = "A line of the book, some sixty characters long, as they are.\n"
+
+-- OpenAI's two APIs: the first is the one of a request with neither the web nor a search of the text
+local OPENAI_APIS = { { name = "Chat Completions", web = false, list = "messages" }, { name = "Responses", web = true, list = "input" } }
+local function openai(api, model, action)
+    local cfg = bake("openai", model or "gpt-6-luna", {}, action)
+    cfg.enable_web_search = api.web
+    cfg.conversation_id = "chat_1"
+    return cfg, function(messages) return OpenAIHandler:buildRequestBody(messages, cfg).body end
+end
+
+TestRunner:test("OpenAI: each message of a chat about a text reads the conversation before it back, on either of its APIs", function()
+    for _idx, api in ipairs(OPENAI_APIS) do
+        for _i, model in ipairs({ "gpt-6-luna", "gpt-6.2-sol", "gpt-5.6-terra" }) do
+            local what = api.name .. ", " .. model
+            local _cfg, build = openai(api, model)
+            TestRunner:assertTrue(type(build(MESSAGES)[api.list]) == "table", what)
+            local read, marks = readBack(OpenAICache.new(), build)
+            TestRunner:assertEqual(read, EACH_THE_ONE_BEFORE, what)
+            TestRunner:assertEqual(marks, "1 1 1 1 1", what)
+            -- the control: without it every message pays for the whole conversation again
+            TestRunner:assertEqual(readBack(OpenAICache.new(), build, { unsaid = true }),
+                "nothing | the text or the system | the text or the system | the text or the system | the text or the system", what)
+            -- a chat no lines follow needs none
+            read, marks = readBack(OpenAICache.new(), build, { alone = true })
+            TestRunner:assertEqual(read, EACH_THE_ONE_BEFORE, what)
+            TestRunner:assertEqual(marks, "0 0 0 0 0", what)
+            -- with a text that goes along, short or long
+            TestRunner:assertEqual(readBack(OpenAICache.new(), build, { text = "This chapter:\n" .. LINE }), EACH_THE_ONE_BEFORE, what)
+            TestRunner:assertEqual(readBack(OpenAICache.new(), build, { text = LINE:rep(4000) }), EACH_THE_ONE_BEFORE, what)
+        end
+    end
+end)
+
+TestRunner:test("OpenAI: a new chat reads the system text of the last one back, and a step of a chain does", function()
+    for _idx, api in ipairs(OPENAI_APIS) do
+        for _i, one_shot in ipairs({ false, true }) do
+            local cache = OpenAICache.new()
+            for n = 1, 3 do
+                local cfg, build = openai(api)
+                cfg.conversation_id, cfg.system.one_shot = "chat_" .. n, one_shot or nil
+                local body = build({ { role = "user", content = "asked in " .. n, chat_end = true }, { role = "user", content = "The reader is at 10%." } })
+                TestRunner:assertEqual(cache:send(body).upto, n > 1 and cfg.system.text or nil, api.name .. ", chat " .. n)
+                TestRunner:assertEqual(body.prompt_cache_key, nil, "requests with different keys read nothing of each other's")
+            end
+        end
+    end
+end)
+
+TestRunner:test("OpenAI: the mark is on the last block of the message the chat ends with, and nothing else is changed", function()
+    for _idx, api in ipairs(OPENAI_APIS) do
+        local cfg, build = openai(api)
+        local sent = chatAt(2)
+        local list = build(sent)[api.list]
+        local plain = build(chatAt(2, { unsaid = true }))[api.list]
+        TestRunner:assertEqual(#list, 7, api.name)   -- (the system text, and six messages)
+        for at, message in ipairs(list) do
+            if at == 5 then
+                TestRunner:assertEqual(#message.content, 1)
+                TestRunner:assertEqual(message.content[1].type, api.web and "input_text" or "text")
+                TestRunner:assertEqual(message.content[1].text, "question 2")
+                TestRunner:assertEqual(message.content[1].prompt_cache_breakpoint.mode, "explicit")
+            else
+                TestRunner:assertEqual(message.content, plain[at].content, api.name .. ", message " .. at)
+                TestRunner:assertEqual(type(message.content), "string")
+            end
+        end
+        TestRunner:assertEqual(sent[4].content, "question 2", "the chat's own is as it was")
+        TestRunner:assertEqual(cfg.system.text, list[1].content, "the system text first")
+        TestRunner:assertEqual(list[1].role, api.web and "developer" or "system")
+        TestRunner:assertEqual(build(sent).instructions, nil)
+        TestRunner:assertEqual(build(sent).prompt_cache_options, nil, "OpenAI's own mark stays: the lookups of one answer read by it")
+    end
+end)
+
+TestRunner:test("OpenAI: a text that goes along is read back by the next question about it, in another chat too, while it grows", function()
+    for _idx, api in ipairs(OPENAI_APIS) do
+        local cache = OpenAICache.new()
+        -- the question of a new chat about the text's first `lines` lines; how much of the text is read back
+        local function asked(lines, chat)
+            local cfg, build = openai(api)
+            cfg.conversation_id = chat
+            local text = LINE:rep(lines)
+            local body = build({ { role = "user", content = text, is_context = true, stays = true },
+                { role = "user", content = "asked in " .. chat, chat_end = true }, { role = "user", content = "[What you can look up]", is_context = true } })
+            local parts, back = {}, 0
+            local got = cache:send(body)
+            for i, block in ipairs(body[api.list][2].content) do
+                parts[i] = block.text
+                TestRunner:assertEqual(block.prompt_cache_breakpoint ~= nil, true, "each step has a mark: OpenAI looks at the marks alone")
+                -- (the tools and the system text come before the first)
+                if i <= got.read - (got.blocks - 2 - #body[api.list][2].content) then back = back + #block.text end
+            end
+            TestRunner:assertEqual(table.concat(parts), text, "nothing of it is lost")
+            return back, #parts
+        end
+        local function step(n) return n * 50000 - n * 50000 % #LINE end   -- (where the nth step ends)
+        TestRunner:assertEqual(asked(1000, "chat a"), 0, api.name)
+        TestRunner:assertEqual(asked(1000, "chat b"), 1000 * #LINE, "the same text again")
+        TestRunner:assertEqual(asked(1100, "chat c"), step(1), "ten pages on: its first step")
+        TestRunner:assertEqual(asked(3300, "chat d"), step(1), "three steps on: that one still")
+        local back, parts = asked(3400, "chat e")
+        TestRunner:assertEqual(back, step(4))
+        TestRunner:assertEqual(parts, 5)
+    end
+end)
+
+TestRunner:test("OpenAI: of the request of an answer that is saved the system text alone is kept, for the next step of a chain", function()
+    for _idx, api in ipairs(OPENAI_APIS) do
+        local cfg, build = openai(api, nil, XRAY_LIKE)
+        cfg.enable_web_search = false
+        TestRunner:assertEqual(build(MESSAGES).prompt_cache_options, nil, "a chat's is")
+        TestRunner:assertTrue(OpenAICache.new():send(build(MESSAGES)).written > 0)
+        TestRunner:assertEqual(Dialogs._markOneShot(cfg, "/books/a.epub"), true)
+        cfg.tools = api.web and { specs = {}, mode = "AUTO" } or nil   -- (what sends it to the other API)
+        local cache = OpenAICache.new()
+        for step, messages in ipairs({ MESSAGES, withText("This chapter:\nrain"), chatAt(1) }) do
+            local body = build(messages)
+            TestRunner:assertEqual(body.prompt_cache_options and body.prompt_cache_options.mode, "explicit", api.name)
+            local got = cache:send(body)
+            TestRunner:assertEqual(got.marks .. " " .. got.written, step == 1 and "1 1" or "1 0", "one mark: nothing of the messages is written")
+            TestRunner:assertEqual(got.upto, step > 1 and cfg.system.text or nil, "a step reads the one before it back")
+            TestRunner:assertEqual(body.instructions, nil)
+            for at, message in ipairs(body[api.list]) do
+                TestRunner:assertEqual(type(message.content), at == 1 and "table" or "string", "message " .. at)
+            end
+            TestRunner:assertEqual(body[api.list][1].content[1].type, api.web and "input_text" or "text")
+        end
+        TestRunner:assertEqual(build(MESSAGES).one_shot, nil)
+    end
+end)
+
+TestRunner:test("OpenAI: the models before GPT-5.6, a relay and the Subscription get no word of it", function()
+    local json = require("json")
+    local Codex = require("koassistant.api.openai_codex")
+    local function plain(body, what)
+        local wire = json.encode(body)
+        TestRunner:assertTrue(not wire:find("prompt_cache_breakpoint", 1, true) and not wire:find("prompt_cache_options", 1, true), what)
+        for _idx, message in ipairs(body.input or body.messages) do
+            TestRunner:assertEqual(type(message.content), "string", what)
+        end
+        if body.input then TestRunner:assertTrue(#(body.instructions or "") > 0 and body.input[1].role == "user", what) end
+    end
+    for _idx, api in ipairs(OPENAI_APIS) do
+        for _i, messages in ipairs({ chatAt(3), chatAt(2, { text = LINE:rep(1700) }) }) do
+            for _j, one_shot in ipairs({ false, true }) do
+                for _k, model in ipairs({ "gpt-5.5", "gpt-5.4-mini", "gpt-5", "gpt-4.1" }) do
+                    local cfg, build = openai(api, model)
+                    cfg.system.one_shot = one_shot or nil
+                    plain(build(messages), model)
+                end
+                local cfg, build = openai(api)
+                cfg.system.one_shot, cfg.base_url = one_shot or nil, "https://relay.example/v1/chat/completions"
+                plain(build(messages), "an address of the reader's own")
+                -- (one who wrote OpenAI's own address out, as our first sample file did, has them)
+                cfg.base_url = require("koassistant.api.defaults").ProviderDefaults.openai.base_url
+                TestRunner:assertTrue(json.encode(build(messages)):find("prompt_cache_breakpoint", 1, true) ~= nil, "OpenAI's own, written out")
+                cfg = bake("openai_codex", "gpt-6.2-sol", {}, nil)
+                cfg.system.one_shot, cfg.oauth = one_shot or nil, { chatgpt_account_id = "a" }
+                plain(Codex:buildRequestBody(messages, cfg).body, "the Subscription")
+            end
+        end
+    end
+end)
+
+TestRunner:test("OpenRouter: Claude and OpenAI's newer models have their maker's marks, the others none", function()
+    local function openrouter(model)
+        local cfg = bake("openrouter", model, {}, nil)
+        return function(messages) return OpenRouterHandler:buildRequestBody(messages, cfg).body end, cfg
+    end
+    local build, cfg = openrouter("anthropic/claude-haiku-5.5")
+    local read, marks = readBack(ClaudeCache.new(), build)
+    TestRunner:assertEqual(read, EACH_THE_ONE_BEFORE)
+    TestRunner:assertEqual(marks, "2 2 2 2 2")
+    TestRunner:assertEqual(readBack(ClaudeCache.new(), build, { unsaid = true }), "nothing | nothing | nothing | nothing | nothing", "the control")
+    read, marks = readBack(ClaudeCache.new(), build, { text = LINE:rep(4000) })
+    TestRunner:assertEqual(read, EACH_THE_ONE_BEFORE)
+    TestRunner:assertEqual(marks, "4 4 4 4 4", "one more is refused")
+    TestRunner:assertEqual(build(chatAt(2)).messages[5].content[1].type, "text")
+    Dialogs._markOneShot(cfg, true)
+    TestRunner:assertEqual(ClaudeCache.new():send(build(chatAt(2, { text = LINE:rep(4000) }))).marks, 0, "an answer that is saved")
+
+    build = openrouter("openai/gpt-6-luna")
+    read, marks = readBack(OpenAICache.new(), build)
+    TestRunner:assertEqual(read, EACH_THE_ONE_BEFORE)
+    TestRunner:assertEqual(marks, "1 1 1 1 1")
+    for _idx, model in ipairs({ "google/gemini-3.8-flash", "openai/gpt-oss-120b", "deepseek/deepseek-v4-pro" }) do
+        for _i, message in ipairs(openrouter(model)(chatAt(3, { text = LINE:rep(1700) })).messages) do
+            TestRunner:assertEqual(type(message.content), "string", model)
+        end
+    end
+end)
+
 TestRunner:test("every provider: the text is in its request, and no word of ours beside it", function()
     local json = require("json")
     local lists = require("koassistant.request.model_lists")
@@ -391,17 +596,18 @@ TestRunner:test("every handler that sends a mark for the messages reads the one-
     for name in lfs.dir(dir) do
         if name:match("%.lua$") then
             local src = readFile("koassistant/api/" .. name)
-            -- a mark on the request body itself (not the system block's own)
-            if src:find("body%.cache_control%s*=") then
+            -- a mark on the request body itself (not the system block's own), or marks in its
+            -- messages (cache_marks.lua; openai_compatible.lua asks the handler, and has none itself)
+            if src:find("body%.cache_control%s*=") or src:find("CacheMarks.new(", 1, true) or src:find(":cacheMarks(", 1, true) then
                 senders[#senders + 1] = name
-                TestRunner:assertTrue(src:find("one_shot", 1, true) ~= nil,
-                    name .. " sends a top-level cache mark and must leave it off a one-shot request")
+                TestRunner:assertTrue(src:find("one_shot", 1, true) ~= nil or name == "openai_compatible.lua",
+                    name .. " sends cache marks and must leave them off a one-shot request")
             end
         end
     end
     table.sort(senders)
-    TestRunner:assertEqual(table.concat(senders, " "), "anthropic_request.lua openrouter.lua",
-        "the handlers that send a top-level mark (a new one joins this list and reads the flag)")
+    TestRunner:assertEqual(table.concat(senders, " "), "anthropic_request.lua openai.lua openai_compatible.lua openrouter.lua",
+        "the handlers that send marks (a new one joins this list and reads the flag)")
 end)
 
 return TestRunner:summary()

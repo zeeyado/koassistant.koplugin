@@ -27,6 +27,19 @@ function OpenRouterHandler:customizeHeaders(headers, config)
     return headers
 end
 
+-- Whether no later request begins like this one (config.system.one_shot, B728)
+local function oneShot(config)
+    return type(config.system) == "table" and config.system.one_shot or false
+end
+
+-- Claude and OpenAI's models from GPT-5.6 on read back by marks alone here too, and each takes its
+-- own maker's. (The mark for the request as a whole is OpenRouter's, below.)
+function OpenRouterHandler:cacheMarks(config, model)
+    if oneShot(config) then return nil end
+    if model:find("^anthropic/claude") then return "claude" end
+    return ModelConstraints.supportsCapability("openrouter", model, "cache_breakpoints") and "openai" or nil
+end
+
 -- Add web search via :online suffix if enabled
 -- OpenRouter uses Exa search ($0.007/request incl. up to 10 results, +$0.001
 -- each beyond; 5 results default — price re-verified against OR's server-tool
@@ -46,7 +59,7 @@ function OpenRouterHandler:customizeRequestBody(body, config)
     -- as a result has no later turn, and a cache write is billed above the
     -- input price (a quarter more on a Claude backend; the same probe's first
     -- run: $0.0172).
-    if not (type(config.system) == "table" and config.system.one_shot) then
+    if not oneShot(config) then
         body.cache_control = { type = "ephemeral" }
     end
     -- session_id sticky routing: every turn of one chat lands on the endpoint

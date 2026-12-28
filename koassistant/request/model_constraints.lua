@@ -203,6 +203,8 @@ ModelConstraints.capabilities = {
             "gpt-5.6", "gpt-5.5", "gpt-5.4",
             "gpt-5",
         },
+        -- What is kept of a request is read back by marks alone (prompt_cache_breakpoint, cache_marks.lua)
+        cache_breakpoints = { "gpt-6", "gpt-5.6" },
     },
     deepseek = {
         -- V4: both models support thinking toggle (type: enabled/disabled), ON by default
@@ -296,6 +298,7 @@ ModelConstraints.capabilities = {
         },
     },
     openrouter = {
+        cache_breakpoints = { "openai/gpt-6", "openai/gpt-5.6" },  -- as on OpenAI's own API
         -- Unified reasoning object works for all backend models
         -- OpenRouter auto-translates effort to each provider's native format
         -- No model list needed — controlled by whether reasoning param is sent

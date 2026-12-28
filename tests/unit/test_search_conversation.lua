@@ -50,7 +50,7 @@ local words, thinks, asks, ENDS, LONG = H.words, H.thinks, H.asks, H.ENDS, H.LON
 
 -- Each request as its provider's handler builds it, and nothing sent
 local wire
-local HANDLERS = { "deepseek", "anthropic", "gemini", "novita", "groq" }
+local HANDLERS = { "deepseek", "anthropic", "gemini", "novita", "groq", "openai" }
 local real_query = {}
 for _idx, provider in ipairs(HANDLERS) do
     local Handler = require("koassistant.api." .. provider)
@@ -100,7 +100,7 @@ BookTools.executeAsync = function(self, name, args, done, on_wait)
     return function() killed = true end
 end
 
-local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k", novita = "k", groq = "k" } } end }
+local KEYS = { readSetting = function() return { api_keys = { deepseek = "k", anthropic = "k", gemini = "k", novita = "k", groq = "k", openai = "k" } } end }
 local DocSettings = require("koassistant.storage.doc_settings")
 local real_resolve = DocSettings.resolve
 DocSettings.resolve = function() return ui.doc_settings end
@@ -205,6 +205,20 @@ local function claudeAsks(id, query)
         '{"type":"input_json_delta","partial_json":"\\"]}"}' }
 end
 
+--- What an OpenAI model writes on its Responses API: words, or a lookup.
+local function openaiTurn(item, before)
+    return 'data: {"type":"response.created","response":{"id":"r","status":"in_progress","output":[]}}\n\n' .. (before or "")
+        .. 'data: {"type":"response.output_item.done","output_index":0,"item":' .. item .. '}\n\n'
+        .. 'data: {"type":"response.completed","response":{"status":"completed","output":[' .. item .. ']}}\n\n'
+end
+local function openaiSays(text)
+    return openaiTurn('{"id":"m","type":"message","role":"assistant","content":[{"type":"output_text","text":"' .. text .. '"}]}',
+        'data: {"type":"response.output_text.delta","output_index":0,"delta":"' .. text .. '"}\n\n')
+end
+local function openaiAsks(id, query)
+    return openaiTurn('{"id":"fc_' .. id .. '","type":"function_call","call_id":"' .. id .. '","name":"search_text","arguments":"{\\"queries\\": [\\"' .. query .. '\\"]}"}')
+end
+
 -- ------------------------------------------------------------------
 print("\n  [from the question to the answer]")
 -- ------------------------------------------------------------------
@@ -261,17 +275,18 @@ TestRunner:test("the next question of the chat has what was looked up for the la
         "(after the system text)")
 end)
 
-TestRunner:test("Claude: each message of a chat reads the conversation before it back, what was looked up too (B1154)", function()
+-- Five questions of one chat, three of them looked up, the reader a page further each time. How far
+-- each request is read back by the provider's rules (`cache`); what = provider, model, says, asks
+local function fiveQuestions(cache, what)
     local MessageHistory = require("koassistant.request.message_history")
-    local cache = require("claude_cache").new()
     local chat, page, read = MessageHistory:new(), ui.view.state.page, {}
     openText({ "Alice saw the white rabbit.", "Daisy was mentioned in a letter.", "The garden path curved.", "A kite rose.", "The end." })
     for i, looked_up in ipairs({ "rabbit", "letter", false, "kite", false }) do
         ui.view.state.page = i   -- the reader reads on: the line of the place says another one each time
         chat:addUserMessage("Question " .. i, false)
-        local answer = { { claude({ claudeSays("Answer " .. i) }, "end_turn") } }
-        local run = ask(looked_up and { { { claude({ claudeAsks("toolu_" .. i, looked_up) }, "tool_use") } }, answer } or { answer },
-            { provider = "anthropic", model = "claude-haiku-5-5", messages = chat:getMessages(),
+        local answer = { { what.says("Answer " .. i) } }
+        local run = ask(looked_up and { { { what.asks("toolu_" .. i, looked_up) } }, answer } or { answer },
+            { provider = what.provider, model = what.model, messages = chat:getMessages(),
                 features = { spoiler_free_chat = true, _spoiler_live = true, enable_progress_sharing = true } })
         H.advance(20)
         TestRunner:assertEqual(run.answer, "Answer " .. i)
@@ -282,7 +297,7 @@ TestRunner:test("Claude: each message of a chat reads the conversation before it
             TestRunner:assertTrue(got.marks <= 4, got.marks .. " marks: more than four are refused")
             local upto = got.upto or "nothing"
             places[n] = has(upto, "[What you can look up]") and "all of the last request" or upto
-            for _idx, message in ipairs(request.body.messages) do
+            for _idx, message in ipairs(request.body.messages or request.body.input) do
                 TestRunner:assertEqual(message.chat_end, nil, "a word of ours in message " .. i)
             end
         end
@@ -291,8 +306,22 @@ TestRunner:test("Claude: each message of a chat reads the conversation before it
     end
     ui.view.state.page = page
     openText(TWO_PAGES)
-    TestRunner:assertEqual(table.concat(read, " | "), "nothing, then all of the last request"
-        .. " | Question 1, then all of the last request | Question 2 | Question 3, then all of the last request | Question 4")
+    return table.concat(read, " | ")
+end
+local EACH_READS_THE_LAST = "nothing, then all of the last request"
+    .. " | Question 1, then all of the last request | Question 2 | Question 3, then all of the last request | Question 4"
+
+TestRunner:test("Claude: each message of a chat reads the conversation before it back, what was looked up too (B1154)", function()
+    TestRunner:assertEqual(fiveQuestions(require("claude_cache").new(), { provider = "anthropic", model = "claude-haiku-5-5",
+        says = function(text) return claude({ claudeSays(text) }, "end_turn") end,
+        asks = function(id, query) return claude({ claudeAsks(id, query) }, "tool_use") end }), EACH_READS_THE_LAST)
+end)
+
+TestRunner:test("OpenAI: the same (B1154)", function()
+    for _idx, model in ipairs({ "gpt-6-luna", "gpt-6.2-sol" }) do
+        TestRunner:assertEqual(fiveQuestions(require("openai_cache").new(), { provider = "openai", model = model,
+            says = openaiSays, asks = openaiAsks }), EACH_READS_THE_LAST, model)
+    end
 end)
 
 -- A chat with Claude that starts with the open text, from its first page to `page`; then each

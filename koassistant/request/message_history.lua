@@ -353,7 +353,7 @@ end
 -- The texts that are not saved with the chat, first in the request, and the lines that stand
 -- for them left out. First, because a provider charges little for the start of a request it
 -- has just read, and the next question about the same text, in another chat too, begins with
--- it (`stays`: what a provider's own mark for that goes by, anthropic_request.lua, openai.lua).
+-- it (`stays`: what a provider's own mark for that goes by, cache_marks.lua, and its key, openai.lua).
 -- @return table messages, number how many bytes they are
 local function withUnsaved(messages)
     local texts, bytes, out = {}, 0, {}

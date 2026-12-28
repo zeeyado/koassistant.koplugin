@@ -73,6 +73,12 @@ local function makeCollectedRequest(url, headers, body, response_transform)
     end
 end
 
+-- A plan's use is not counted by what is read back, and this backend refuses fields of the
+-- public API
+function CodexHandler:takesCacheMarks()
+    return false
+end
+
 function CodexHandler:buildRequestBody(message_history, config)
     local model = config.model or "gpt-6-luna"
     local built = self:buildResponsesRequest(message_history, config, model)

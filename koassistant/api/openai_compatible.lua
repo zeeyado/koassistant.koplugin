@@ -25,6 +25,7 @@ local ltn12 = require("ltn12")
 local json = require("json")
 local Defaults = require("koassistant.api.defaults")
 local ResponseParser = require("koassistant.api.response_parser")
+local CacheMarks = require("koassistant.request.cache_marks")
 local DebugUtils = require("koassistant.core.debug_utils")
 local ModelConstraints = require("koassistant.request.model_constraints")
 local Pictures = require("koassistant.request.pictures")
@@ -176,6 +177,15 @@ function OpenAICompatibleHandler:getConstraintsKey(config)
     return self:getProviderKey()
 end
 
+--- Which marks say how far a request is kept for the next one (cache_marks.lua):
+--- "claude", "openai", or nil where the provider takes none.
+--- @param config table Unified config
+--- @param model string
+--- @return string|nil
+function OpenAICompatibleHandler:cacheMarks(config, model)
+    return nil
+end
+
 ---------------------------------------------------------------------------
 -- Shared implementation
 ---------------------------------------------------------------------------
@@ -205,6 +215,7 @@ function OpenAICompatibleHandler:buildRequestBody(message_history, config)
     -- Add conversation messages (filter out system role and empty content).
     -- Tool turns must survive intact: an assistant tool-call turn keeps tool_calls (its content
     -- may legitimately be nil), and a tool-result turn keeps role="tool" + tool_call_id.
+    local marks = CacheMarks.new(self:cacheMarks(config, model))
     for _, msg in ipairs(message_history) do
         if msg.role == "tool" and msg.tool_call_id then
             table.insert(request_body.messages, {
@@ -225,12 +236,15 @@ function OpenAICompatibleHandler:buildRequestBody(message_history, config)
                     and msg.reasoning_content or nil,
             })
         elseif msg.role ~= "system" and hasContent(msg) then
-            table.insert(request_body.messages, {
+            local built = {
                 role = msg.role == "assistant" and "assistant" or "user",
-                content = Pictures.content(msg, "chat", self:getConstraintsKey(config), model),
-            })
+                content = marks:staying(msg) or Pictures.content(msg, "chat", self:getConstraintsKey(config), model),
+            }
+            table.insert(request_body.messages, built)
+            marks:chatEnd(msg, built)
         end
     end
+    marks:close(request_body.messages)
 
     -- Apply API parameters from unified config
     local api_params = config.api_params or {}

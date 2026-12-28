@@ -465,8 +465,9 @@ end
 -- cache nothing reads (Anthropic bills the write at 1.25 times the input price:
 -- 18% of a whole-book X-Ray, measured 2026-11-18), so the request says it is
 -- one-shot and the handlers that send a mark for the messages leave it off
--- (anthropic_request.lua, openrouter.lua; the system block keeps its own mark,
--- which a chain of checkpoint steps reads back). Not with web search on: the
+-- (anthropic_request.lua, openrouter.lua, openai.lua; to Claude and to OpenAI the
+-- system text keeps its own mark, which a chain of checkpoint steps reads back).
+-- Not with web search on: the
 -- provider runs several passes inside that one request, which was not measured.
 -- config.system is built per request, so the mark ends with the request.
 -- Returns whether it marked.
