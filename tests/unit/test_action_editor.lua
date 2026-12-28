@@ -834,6 +834,25 @@ local ActionFields = require("koassistant.prompts.action_fields")
 local Actions = require("koassistant.prompts.actions")
 local function shippedText(id) return ActionFields.promptText(Actions.getById(id)) end
 
+TestRunner:test("an action's own behavior text is typed in a long text's box: from its first line, and it scrolls (B1180)", function()
+    local w = world()
+    w:open("explain")
+    w:act("row:behavior")
+    local own
+    for _idx, name in ipairs({ "○ Its own text…", "Its own text…" }) do
+        if w:button(name) then own = name end
+    end
+    TestRunner:assertTrue(own ~= nil, "the choice is there: " .. w:rows())
+    w:act("tap:" .. own)
+    same(ui:top().title, "Explain: how it answers")
+    same(ui:top().fullscreen, true)
+    same(ui:top().cursor_at_end, false, "KOReader's full-screen box would open at the text's end")
+    same(ui:top().add_nav_bar, true)
+    same(ui:top().scroll_by_pan, true)
+    same(ui:top().allow_newline, true)
+    w:act("tap:Cancel")
+end)
+
 TestRunner:test("a built-in's prompt can be written anew: theirs counts everywhere, the shipped one is a tap away", function()
     local w = world()
     local MINE = "Say {highlighted_text} as a captain would."
@@ -842,6 +861,11 @@ TestRunner:test("a built-in's prompt can be written anew: theirs counts everywhe
     w:act("row:prompt")
     same(ui:top().title, "Explain: prompt")
     same(ui:top():getInputText(), shippedText("explain"), "it opens with the text as it ships")
+    -- (B1180: a prompt of many lines opened at its end, with nothing to scroll it by)
+    same(ui:top().cursor_at_end, false, "from its first line")
+    same(ui:top().add_nav_bar, true, "with KOReader's row for scrolling")
+    same(ui:top().scroll_by_pan, true)
+    same(ui:top().fullscreen, true)
     same(w:rows(), "Cancel | As shipped | Insert... | Save")
     w:go("type:" .. MINE, "tap:Save")
     says(w, "prompt", "Yours", "in black")

@@ -1044,6 +1044,20 @@ function WindowButtons.overKeyboard(rows, window)
     return rows
 end
 
+--- The fields of a text box for a long text of the reader's (a prompt, a behavior,
+--- a domain): the whole screen, from the text's first line, with KOReader's own
+--- row for scrolling it, finding a word in it and putting the keyboard away, and
+--- a drag scrolls. KOReader's full-screen box measures one line of the text, so
+--- it never finds a long one too long: left to itself it opens at the text's end,
+--- and there is nothing to scroll it with.
+-- @param fields table what the caller hands InputDialog:new (changed in place)
+-- @return table fields
+function WindowButtons.longTextBox(fields)
+    fields.fullscreen, fields.allow_newline = true, true
+    fields.cursor_at_end, fields.add_nav_bar, fields.scroll_by_pan = false, true, true
+    return fields
+end
+
 --- A shown button's words after what it says changed, in any window. KOReader
 --- fits a label when it builds a button: a longer one put into a button that is
 --- there is cut at its end, and a button whose label it had made smaller is not

@@ -197,6 +197,7 @@ Tap **Prompt** on the action's page: the text it ships with stands in the box. C
 
 - **Insert...** puts a placeholder where the cursor stands ([Template Variables](Template-Variables)). Those the original has and your text does not come first. A placeholder that needs something of the book or of yours switches that on under **WHAT IT MAY USE**, and a line says so.
 - **As shipped** shows the original, and **Use it again** puts it back into the box. Save it, and the row says **As shipped**.
+- **A long prompt** opens at its first line. The row under the buttons puts the keyboard away (its first button) so that more of the text shows, finds a word (**Find**) and jumps to the start or the end or a screen up or down (the arrows); a drag over the text scrolls it too. The boxes for a behavior's and a domain's text work the same way.
 - **An update never touches your text.** When a new version of KOAssistant changes the original, the row says **Yours (the original has changed)** until you have looked at it.
 - **Your text is the whole prompt.** Some actions send a second text as they ship: About, Find Similar and X-Ray (Simple) for a [paper](Types-of-Text#papers), and Recap to bring a saved Recap up to date. With a prompt of yours, yours is used there too.
 - **Your language still counts.** A built-in you tap still ends its request with a line that names your answer language ([Languages](Languages)), unless your text names a language itself ("Explain it in simple German").

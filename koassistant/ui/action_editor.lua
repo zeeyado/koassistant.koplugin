@@ -1008,12 +1008,11 @@ end
 ---   save      gets the text; back = where Cancel leads (nil = the page below)
 function ActionEditor:_type(words, input, save, back)
     local dialog
-    dialog = InputDialog:new{
+    local fields = {
         title = words.title,
         input = input or "",
         input_hint = words.hint,
         description = words.about,
-        fullscreen = words.fullscreen,
         allow_newline = words.newlines,
         buttons = { {
             { text = _("Cancel"), id = "close", callback = function()
@@ -1031,6 +1030,9 @@ function ActionEditor:_type(words, input, save, back)
             end },
         } },
     }
+    -- (a text of many lines: from its first one, and it can be scrolled)
+    if words.fullscreen then WindowButtons.longTextBox(fields) end
+    dialog = InputDialog:new(fields)
     UIManager:show(dialog)
     dialog:onShowKeyboard()
 end
@@ -1897,14 +1899,12 @@ function ActionEditor:_promptBox(words, text, leave, save, original)
             self:_showOriginal(dialog, text, original)
         end })
     end
-    dialog = InputDialog:new{
+    dialog = InputDialog:new(WindowButtons.longTextBox{
         title = words.title,
         input = text,
         input_hint = _("What should the AI do?"),
-        fullscreen = true,
-        allow_newline = true,
         buttons = WindowButtons.overKeyboard({ buttons }, function() return dialog end),
-    }
+    })
     UIManager:show(dialog)
     dialog:onShowKeyboard()
 end

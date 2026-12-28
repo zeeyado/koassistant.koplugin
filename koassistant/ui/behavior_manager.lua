@@ -479,14 +479,12 @@ function BehaviorManager:showBehaviorTextEditor(behavior, name, initial_text)
     local is_new = (behavior == nil)
 
     local text_dialog
-    text_dialog = InputDialog:new{
+    text_dialog = InputDialog:new(require("koassistant.ui.window_buttons").longTextBox{
         title = is_new and _("New Behavior - Content") or _("Edit Behavior - Content"),
         input = initial_text,
         input_hint = _("Enter behavior instructions for the AI..."),
         description = T(_("Name: %1\n\nDefine how the AI should behave. This text is sent as part of the system prompt."), name),
         input_type = "text",
-        allow_newline = true,
-        fullscreen = true,
         buttons = {
             {
                 {
@@ -541,7 +539,7 @@ function BehaviorManager:showBehaviorTextEditor(behavior, name, initial_text)
                 },
             },
         },
-    }
+    })
 
     UIManager:show(text_dialog)
 end

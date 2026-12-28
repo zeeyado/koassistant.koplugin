@@ -1883,6 +1883,8 @@ TestRunner:test("every window with a text box and a long press hands its buttons
     local seen = {}
     for path in files:lines() do
         local text = source(path):gsub("%-%-[^\n]*", "")
+        -- (a long text's box is made through WindowButtons.longTextBox{ ... })
+        text = text:gsub("InputDialog:new%([%w_%.%(%)\"]-longTextBox%s*{", "InputDialog:new{")
         local at = 1
         while true do
             local _from, open_at = text:find("InputDialog:new%s*{", at)
@@ -1916,6 +1918,47 @@ UIManager.nextTick = saved_tick
 package.loaded[MENU] = saved_menu
 package.loaded[BUTTON] = saved_button
 package.loaded[LABEL], package.loaded[FONT] = saved_label, saved_font
+TestRunner:test("a long text's box: the whole screen, from its first line, with a way to scroll (B1180)", function()
+    local fields = { title = "A prompt", input = "many lines" }
+    TestRunner:assertTrue(WindowButtons.longTextBox(fields) == fields, "the same table")
+    TestRunner:assertEqual(fields.fullscreen, true)
+    TestRunner:assertEqual(fields.allow_newline, true)
+    TestRunner:assertEqual(fields.cursor_at_end, false, "left to itself KOReader's full-screen box opens at the text's end")
+    TestRunner:assertEqual(fields.add_nav_bar, true, "KOReader's row scrolls it and puts the keyboard away")
+    TestRunner:assertEqual(fields.scroll_by_pan, true, "a drag scrolls")
+    TestRunner:assertEqual(fields.title, "A prompt", "what the caller said stays")
+end)
+
+TestRunner:test("every full-screen text box of ours opens at its text's first line", function()
+    -- KOReader's full-screen box measures ONE line of the text (inputdialog.lua: the stand-in it measures holds
+    -- "-"), so its own rule "stay at start if overflowed" never fires there: a long prompt opened at its end
+    local files = io.popen('cd "' .. PLUGIN_DIR .. '" && find koassistant main.lua -name "*.lua"')
+    local boxes, through = 0, {}
+    for path in files:lines() do
+        local text = source(path):gsub("%-%-[^\n]*", "")
+        local _text, calls = text:gsub("longTextBox%s*[{%(]", "")
+        if calls > 0 and path ~= "koassistant/ui/window_buttons.lua" then through[#through + 1] = path .. " " .. calls end
+        local at = 1
+        while true do
+            local _from, open_at = text:find("InputDialog:new%s*{", at)
+            if not open_at then break end
+            local box = text:match("%b{}", open_at) or ""
+            if box:find("fullscreen%s*=%s*true") then
+                boxes = boxes + 1
+                TestRunner:assertTrue(box:find("cursor_at_end%s*=%s*false") ~= nil,
+                    path .. ": a full-screen text box that opens at its text's end (WindowButtons.longTextBox)")
+            end
+            at = open_at + 1
+        end
+    end
+    files:close()
+    table.sort(through)
+    TestRunner:assertEqual(boxes, 2, "built by hand: the notebook's editor and the old box for a behavior of one's own")
+    TestRunner:assertEqual(table.concat(through, ", "),
+        "koassistant/ui/action_editor.lua 2, koassistant/ui/behavior_manager.lua 1, koassistant/ui/domain_manager.lua 1",
+        "an action's prompt and its own behavior text, a behavior's content, a domain's content")
+end)
+
 Screen.scaleBySize = saved_scale
 for _idx, name in ipairs(MODULES) do package.loaded[name] = saved_modules[name] end
 
