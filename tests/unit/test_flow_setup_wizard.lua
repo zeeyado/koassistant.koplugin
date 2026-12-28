@@ -2,8 +2,9 @@
 -- layer 1): the real showApiKeyDialog cut from provider_pages.lua, the wizard's
 -- provider step driven through the UI recorder.
 --
--- The first setup asks six questions (B1063): the provider, privacy, the
--- language, a long press on a word, the panels' gestures, the icons.
+-- The first setup asks seven questions (B1063): the provider, privacy, the
+-- language, a long press on a word, the panels' gestures, the automatic backup
+-- (B1128), the icons.
 --
 -- The sweep of 2026-11-06: a key entry cancelled from the provider list
 -- (Cancel, an empty Save, the Back key) returns to the list instead of
@@ -533,8 +534,8 @@ TestRunner:test("the last window offers Quick Settings and the wizard's other to
     more:tap("More choices…")
     TestRunner:assertEqual(#more.stack, 1, "the topics stand over the reader's own page")
     TestRunner:assertEqual(table.concat(more:texts(), " | "), "AI provider: ✓ anthropic | Privacy: not set | Language: not set"
-        .. " | Long press on a word: not set | Selection menu: not set | Button marks: not set | Gestures: not set | Icons: not set"
-        .. " | Run everything | Close", "the topics in the wizard's order")
+        .. " | Long press on a word: not set | Selection menu: not set | Button marks: not set | Gestures: not set | Automatic backup: not set"
+        .. " | Icons: not set | Run everything | Close", "the topics in the wizard's order")
     more:restore()
     -- a single topic run from the menu has no last window
     local ui = Recorder.install()
@@ -601,7 +602,7 @@ TestRunner:test("the step about the selection menu: its probe, its place in the 
     local src = read("koassistant/ui/setup_wizard.lua")
     TestRunner:assertEqual(select(2, src:gsub('key = "selection"', "")), 1, "CHAIN lists the step, and the topic menu is made from it")
     TestRunner:assertTrue(src:find("selection = true", 1, true) ~= nil, "PROBED lists it")
-    TestRunner:assertTrue(src:find('"language", "dictionary", "selection", "marks", "gestures", "icons"', 1, true) ~= nil,
+    TestRunner:assertTrue(src:find('"language", "dictionary", "selection", "marks", "gestures", "backup", "icons"', 1, true) ~= nil,
         "the probe inspector lists it, in the chain's order")
     TestRunner:assertTrue(src:find('elseif name == "selection" then', 1, true) ~= nil, "probeRaw answers it")
     TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.26.0"] or {}, ","), "selection")
@@ -749,7 +750,7 @@ TestRunner:test("the long-press step: its probe, its place in the chain, the top
     TestRunner:assertEqual(select(2, src:gsub('key = "dictionary"', "")), 1, "CHAIN lists the step, and the topic menu is made from it")
     TestRunner:assertTrue(src:find("dictionary = true", 1, true) ~= nil, "PROBED lists it")
     TestRunner:assertTrue(src:find('elseif name == "dictionary" then', 1, true) ~= nil, "probeRaw answers it")
-    TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.27.0"] or {}, ","), "dictionary,panels")
+    TestRunner:assertEqual(table.concat(SetupWizard.UPDATE_STEPS["0.27.0"] or {}, ","), "dictionary,panels,backup")
     TestRunner:assertTrue(src:find("dictionary = _(", 1, true) ~= nil, "the update note has its line")
     -- the switches are the ones the settings and the dictionary door read, off as shipped
     local Schema = require("koassistant.ui.settings_schema")
@@ -780,15 +781,17 @@ TestRunner:test("the question about a long-pressed word comes only where there i
     TestRunner:assertEqual(SetupWizard.dictionariesInUse((dictionaryPlugin({}, nil))), nil)
     TestRunner:assertEqual(SetupWizard.dictionariesInUse({ ui = { dictionary = { getNumberOfDictionaries = function() error("no list") end } } }), nil)
     -- the face of an update to this release: the note comes only where the question does
-    local STEPS = SetupWizard.UPDATE_STEPS
+    -- (its other question, the automatic backup, is answered here)
+    local STEPS, BACKUP = SetupWizard.UPDATE_STEPS, "weekly"
     local function face(plugin, last)
         return SetupWizard.faceFor(true, true, last, "0.27.0-dev", STEPS, function(key) return SetupWizard.applies(plugin, key, true) end)
     end
-    TestRunner:assertEqual(face((dictionaryPlugin({}, 1)), "0.26.0"), "update")
-    TestRunner:assertEqual(face((dictionaryPlugin({}, 0)), "0.26.0"), "none", "no dictionary: no note about nothing")
-    TestRunner:assertEqual(face((dictionaryPlugin({ dictionary_in_popup = true }, 1)), "0.26.0"), "none", "the popup on already")
+    TestRunner:assertEqual(face((dictionaryPlugin({ auto_backup = BACKUP }, 1)), "0.26.0"), "update")
+    TestRunner:assertEqual(face((dictionaryPlugin({ auto_backup = BACKUP }, 0)), "0.26.0"), "none", "no dictionary: no note about nothing")
+    TestRunner:assertEqual(face((dictionaryPlugin({ auto_backup = BACKUP, dictionary_in_popup = true }, 1)), "0.26.0"), "none",
+        "the popup on already")
     TestRunner:assertEqual(face((dictionaryPlugin({}, 1)), "0.27.0"), "none", "once")
-    TestRunner:assertEqual(face((dictionaryPlugin({}, 0)), "0.25.0"), "update", "an older release's step still asks")
+    TestRunner:assertEqual(face((dictionaryPlugin({ auto_backup = BACKUP }, 0)), "0.25.0"), "update", "an older release's step still asks")
     TestRunner:assertTrue(SetupWizard.applies((dictionaryPlugin({}, 0)), "selection", true), "no other step is held back")
 end)
 
@@ -799,13 +802,14 @@ local function updateCheck(features, configured, version)
     local SetupWizard = require("koassistant.ui.setup_wizard")
     local saved = {}
     for _i, name in ipairs({ "thisVersion", "probe", "stepProvider", "stepPrivacy", "stepLanguage", "stepIcons",
-        "stepMarks", "stepSelection", "stepDictionary", "stepPanels", "stepGestures", "stepFinish" }) do
+        "stepMarks", "stepSelection", "stepDictionary", "stepPanels", "stepGestures", "stepBackup", "stepFinish" }) do
         saved[name] = SetupWizard[name]
     end
     local asked = {}
     SetupWizard.thisVersion = function() return version end
     SetupWizard.probe = function(_plugin, name) return configured[name] == true end
-    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Dictionary", "Panels", "Gestures", "Finish" }) do
+    for _i, key in ipairs({ "Provider", "Privacy", "Language", "Icons", "Marks", "Selection", "Dictionary", "Panels", "Gestures",
+        "Backup", "Finish" }) do
         SetupWizard["step" .. key] = function(_plugin, ctx, next_step)
             asked[#asked + 1] = key:lower() .. (ctx.force and " (forced)" or "") .. " " .. ctx.step.at .. "/" .. ctx.step.of
             if next_step then next_step() end
@@ -820,7 +824,7 @@ end
 TestRunner:test("a version with no step of its own: the note names what the skipped release asked and what is not set, and Check now asks exactly that", function()
     local ui = Recorder.install()
     local SetupWizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.25.0" },
-        { provider = true, privacy = true, language = true, gestures = true }, "0.26.1")
+        { provider = true, privacy = true, language = true, gestures = true, backup = true }, "0.26.1")
     TestRunner:assertEqual(SetupWizard.faceFor(true, true, "0.25.0", "0.26.1", SetupWizard.UPDATE_STEPS), "update")
     SetupWizard.runUpdate(plugin)
     local note = ui:top()
@@ -858,7 +862,8 @@ TestRunner:test("a version with no step of its own: the note names what the skip
     -- a reader two listed releases behind is asked both releases' steps
     ui = Recorder.install()
     SetupWizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.23.0" },
-        { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }, "0.26.1")
+        { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true, backup = true },
+        "0.26.1")
     SetupWizard.runUpdate(plugin)
     local both = ui:top().title
     TestRunner:assertTrue(both:find("Privacy: the first action that needs your data asks you first", 1, true) ~= nil
@@ -887,18 +892,19 @@ TestRunner:test("the update check of 0.27.0: the dictionary's line and its quest
         ui:restore()
         return title, table.concat(asked, " > "), stored
     end
-    local title, asked, stored = run({ _wizard_version = "0.26.0" }, 2)
+    -- (the automatic backup, new in this release too, is answered here; its own test is below)
+    local title, asked, stored = run({ _wizard_version = "0.26.0", auto_backup = "off" }, 2)
     TestRunner:assertTrue(title:find("KOAssistant was updated to v0.27.0\n", 1, true) == 1
         and title:find("\u{2022} Long press on a word: the dictionary in a small popup beside the word", 1, true) ~= nil, title)
     TestRunner:assertTrue(title:find("not set", 1, true) == nil, "said once, not again as not set: " .. title)
     TestRunner:assertEqual(asked, "dictionary (forced) 1/1 > finish 1/1")
     TestRunner:assertEqual(stored.features._wizard_version, "0.27.0", "and stamped")
     -- two releases skipped, no dictionary: the older release's question alone
-    title, asked = run({ _wizard_version = "0.25.0" }, 0)
+    title, asked = run({ _wizard_version = "0.25.0", auto_backup = "off" }, 0)
     TestRunner:assertTrue(title:find("Selection menu: ", 1, true) ~= nil and title:find("Long press on a word", 1, true) == nil, title)
     TestRunner:assertEqual(asked, "selection (forced) 1/1 > finish 1/1")
     -- the bypass on: a long-press never reaches the dictionary
-    title, asked = run({ _wizard_version = "0.25.0", dictionary_bypass_enabled = true }, 2)
+    title, asked = run({ _wizard_version = "0.25.0", auto_backup = "off", dictionary_bypass_enabled = true }, 2)
     TestRunner:assertTrue(title:find("Long press on a word", 1, true) == nil, title)
     TestRunner:assertEqual(asked, "selection (forced) 1/1 > finish 1/1")
 end)
@@ -984,7 +990,7 @@ TestRunner:test("that question comes to readers whose own list was kept, after t
     local all_set = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }
     local function note(arranged)
         local ui = Recorder.install()
-        local Wizard, p, kept, asked, restore = updateCheck({ _wizard_version = "0.26.0" }, all_set, "0.27.0")
+        local Wizard, p, kept, asked, restore = updateCheck({ _wizard_version = "0.26.0", auto_backup = "off" }, all_set, "0.27.0")
         p.ui = { dictionary = { getNumberOfDictionaries = function() return 1, 1, 0 end } }
         if arranged then
             kept.features.qs_show_book_tools = false
@@ -1015,7 +1021,105 @@ TestRunner:test("that question comes to readers whose own list was kept, after t
     TestRunner:assertTrue(stamps._panels_decided, "the registry knows the stamp")
 end)
 
-TestRunner:test("the first setup asks six questions, a long-pressed word only where there is a choice; Run everything asks them all", function()
+-- ── The automatic backup (B1128) ───────────────────────────────────────────
+
+-- What a pick there begins is cloud_backup.lua's: how often it was asked for
+local function withLooks(fn)
+    local UIManager = require("ui/uimanager")
+    local kept, tick = package.loaded["koassistant.storage.cloud_backup"], rawget(UIManager, "nextTick")
+    local looks = {}
+    UIManager.nextTick = function(_um, f) f() end
+    package.loaded["koassistant.storage.cloud_backup"] = { look = function(plugin) looks[#looks + 1] = plugin end }
+    local ok, err = pcall(fn, looks)
+    package.loaded["koassistant.storage.cloud_backup"], UIManager.nextTick = kept, tick
+    if not ok then error(err, 0) end
+end
+
+TestRunner:test("the question about the automatic backup: an answer is a pick of the row in Settings, and nothing is on without one", function()
+    withLooks(function(looks)
+        local SetupWizard = require("koassistant.ui.setup_wizard")
+        local ui = Recorder.install()
+        local plugin, stored = selectionPlugin({})
+        local on_disk = "nothing"
+        plugin.settings.flush = function() on_disk = stored.features.auto_backup end
+        local went_on = 0
+        local function step(ctx) SetupWizard.stepBackup(plugin, ctx, function() went_on = went_on + 1 end) end
+        step({})
+        local title = ui:top().title
+        TestRunner:assertTrue(title:find("Automatic backup\n", 1, true) == 1, title)
+        TestRunner:assertTrue(title:find("on this device, without your API keys", 1, true) ~= nil, "where they are, and what is not in them: " .. title)
+        TestRunner:assertTrue(title:find("\u{2014}", 1, true) == nil, "no em dash")
+        TestRunner:assertEqual(table.concat(ui:texts(), " | "),
+            "○ Weekly (recommended) | ○ Daily | ○ Monthly | ● No automatic backup | Skip", "off is what holds")
+        ui:tap("○ Weekly (recommended)")
+        TestRunner:assertEqual(stored.features.auto_backup, "weekly")
+        TestRunner:assertEqual(on_disk, "weekly", "written at once")
+        TestRunner:assertTrue(#looks == 1 and looks[1] == plugin, "the first one is made right away, as after a pick in Settings")
+        TestRunner:assertEqual(went_on, 1, "the next question comes")
+        TestRunner:assertEqual(SetupWizard.stateOf(plugin, "backup"), "Weekly", "in the words of the row")
+        step({})
+        TestRunner:assertEqual(went_on, 2, "answered: a chain passes it by")
+        -- from the list of topics: what holds is marked, and it can go off
+        step({ force = true, single = true })
+        TestRunner:assertEqual(table.concat(ui:texts(), " | "),
+            "● Weekly (recommended) | ○ Daily | ○ Monthly | ○ No automatic backup | Back")
+        ui:tap("○ No automatic backup")
+        TestRunner:assertEqual(stored.features.auto_backup, "off")
+        TestRunner:assertEqual(#looks, 1, "nothing is made")
+        TestRunner:assertEqual(SetupWizard.stateOf(plugin, "backup"), "Off")
+        step({})
+        TestRunner:assertEqual(went_on, 4, "no is an answer too")
+        for _i, how in ipairs({ "Daily", "Monthly" }) do
+            step({ force = true })
+            ui:tap("○ " .. how)
+            TestRunner:assertEqual(stored.features.auto_backup, how:lower())
+        end
+        ui:restore()
+        -- passed by, by its button and by a tap outside: nothing is stored, and it is asked another time
+        for _i, way in ipairs({ "button", "outside" }) do
+            ui = Recorder.install()
+            local later, later_stored = selectionPlugin({})
+            local passed = 0
+            SetupWizard.stepBackup(later, {}, function() passed = passed + 1 end)
+            if way == "button" then ui:tap("Skip") else ui:tapOutside() end
+            TestRunner:assertEqual(next(later_stored.features), nil, way)
+            TestRunner:assertEqual(passed, 1, way)
+            ui:restore()
+        end
+        TestRunner:assertEqual(#looks, 3)
+    end)
+end)
+
+TestRunner:test("that question after an update: named and asked once, of nobody who has picked something, and a settings reset asks again", function()
+    local SetupWizard = require("koassistant.ui.setup_wizard")
+    local Schema = require("koassistant.ui.settings_schema")
+    local all_set = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true, gestures = true }
+    local ui = Recorder.install()
+    local Wizard, plugin, stored, asked, restore = updateCheck({ _wizard_version = "0.26.1" }, all_set, "0.27.0")
+    TestRunner:assertEqual(Wizard.faceFor(true, true, "0.26.1", "0.27.0", Wizard.UPDATE_STEPS,
+        function(key) return Wizard.applies(plugin, key, true) end), "update", "a reader without a dictionary too")
+    Wizard.runUpdate(plugin)
+    local title = ui:top().title
+    TestRunner:assertTrue(title:find("\u{2022} Automatic backup: KOAssistant can back up your data once a week", 1, true) ~= nil, title)
+    TestRunner:assertTrue(title:find("not set", 1, true) == nil, "said once: " .. title)
+    ui:tap("Check now")
+    TestRunner:assertEqual(table.concat(asked, " > "), "backup (forced) 1/1 > finish 1/1")
+    TestRunner:assertEqual(stored.features.auto_backup, nil, "the update itself turns nothing on")
+    restore()
+    ui:restore()
+    for _i, how in ipairs({ "off", "daily" }) do
+        TestRunner:assertFalse(SetupWizard.applies((selectionPlugin({ auto_backup = how })), "backup", true), "picked: " .. how)
+        TestRunner:assertTrue(SetupWizard.applies((selectionPlugin({ auto_backup = how })), "backup", false), "Run everything asks it all the same")
+    end
+    -- a stored value is a pick: a reset must not leave one there
+    local fresh = Schema.applyDefaults({ auto_backup = "weekly" }, {})
+    TestRunner:assertEqual(fresh.auto_backup, nil)
+    local decided, detail = SetupWizard.probeBackupF(fresh)
+    TestRunner:assertFalse(decided)
+    TestRunner:assertEqual(detail, "Off", "and it is off")
+end)
+
+TestRunner:test("the first setup asks seven questions, a long-pressed word only where there is a choice; Run everything asks them all", function()
     local function chain(features, n, opts, configured)
         local ui = Recorder.install()
         local SetupWizard, plugin, _stored, asked, restore = updateCheck(features, configured or {}, "0.27.0")
@@ -1032,21 +1136,21 @@ TestRunner:test("the first setup asks six questions, a long-pressed word only wh
         return table.concat(asked, " > ")
     end
     TestRunner:assertEqual(chain({}, 1, { mark_complete = true }),
-        "0/6 > provider 1/6 > privacy 2/6 > language 3/6 > dictionary 4/6 > gestures 5/6 > icons 6/6 > finish 6/6",
+        "0/7 > provider 1/7 > privacy 2/7 > language 3/7 > dictionary 4/7 > gestures 5/7 > backup 6/7 > icons 7/7 > finish 7/7",
         "a new reader's chain: nothing about button marks or the selection menu, the icons last")
     TestRunner:assertEqual(chain({ api_keys = { anthropic = "stand-in" } }, 0, { mark_complete = true }),
-        "0/6 > provider 1/6 > privacy 2/6 > language 3/6 > dictionary 4/6 > gestures 5/6 > icons 6/6 > finish 6/6",
+        "0/7 > provider 1/7 > privacy 2/7 > language 3/7 > dictionary 4/7 > gestures 5/7 > backup 6/7 > icons 7/7 > finish 7/7",
         "a provider and no dictionary: an AI answer or not")
     -- (the strip counts on a provider while it is still being asked about: most readers connect one)
     TestRunner:assertEqual(chain({}, 0, { mark_complete = true }),
-        "0/6 > provider 1/6 > privacy 2/5 > language 3/5 > gestures 4/5 > icons 5/5 > finish 5/5", "neither: nothing to choose")
+        "0/7 > provider 1/7 > privacy 2/6 > language 3/6 > gestures 4/6 > backup 5/6 > icons 6/6 > finish 6/6", "neither: nothing to choose")
     -- what is answered already is passed by, and not counted
     TestRunner:assertEqual(chain({}, 1, { mark_complete = true }, { provider = true, language = true }),
-        "0/4 > provider 0/4 > privacy 1/4 > language 1/4 > dictionary 2/4 > gestures 3/4 > icons 4/4 > finish 4/4",
+        "0/5 > provider 0/5 > privacy 1/5 > language 1/5 > dictionary 2/5 > gestures 3/5 > backup 4/5 > icons 5/5 > finish 5/5",
         "a step whose question is answered passes by itself")
     TestRunner:assertEqual(chain({ dictionary_in_popup = true }, 1, { force = true }),
-        "0/8 > provider (forced) 1/8 > privacy (forced) 2/8 > language (forced) 3/8 > dictionary (forced) 4/8 > selection (forced) 5/8"
-            .. " > marks (forced) 6/8 > gestures (forced) 7/8 > icons (forced) 8/8 > finish (forced) 8/8",
+        "0/9 > provider (forced) 1/9 > privacy (forced) 2/9 > language (forced) 3/9 > dictionary (forced) 4/9 > selection (forced) 5/9"
+            .. " > marks (forced) 6/9 > gestures (forced) 7/9 > backup (forced) 8/9 > icons (forced) 9/9 > finish (forced) 9/9",
         "Run everything: every question, answered before or not")
 end)
 
@@ -1283,7 +1387,7 @@ end
 local KEEP = { "Start", "Keep as it is", "Keep as they are", "● No icons", "Skip" }
 -- the windows of a wizard that asks everything, from the first to the icons
 local ASKED = "Welcome to KOAssistant > AI provider > Privacy > Language > Long press on a word > Selection menu"
-    .. " > Button marks > Open it with a gesture > Icons"
+    .. " > Button marks > Open it with a gesture > Automatic backup > Icons"
 
 TestRunner:test("after a Fresh start, Run the wizard asks every question, and what was kept stays (B519)", function()
     local run = freshStart({ api_keys = { openai = "stand-in" }, interaction_languages = { "English", "French" },

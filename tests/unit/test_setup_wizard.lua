@@ -456,8 +456,8 @@ TestRunner:test("shouldRun: button marks and text selection wait until a reader 
         TestRunner:assertTrue(run and not forced, key .. ": a later update check asks what is not set")
         TestRunner:assertFalse(SetupWizard.shouldRun(key, { update = true, only = {} }, true), key .. ": once")
     end
-    for _i, key in ipairs({ "provider", "privacy", "language", "dictionary", "gestures", "icons" }) do
-        TestRunner:assertTrue(SetupWizard.shouldRun(key, {}, false), key .. ": one of the six")
+    for _i, key in ipairs({ "provider", "privacy", "language", "dictionary", "gestures", "backup", "icons" }) do
+        TestRunner:assertTrue(SetupWizard.shouldRun(key, {}, false), key .. ": one of the seven")
     end
 end)
 
@@ -563,7 +563,7 @@ TestRunner:test("marks: the step sits in the chain, the topic menu, the probes a
     local n = select(2, src:gsub('key = "marks"', ""))
     TestRunner:assertEqual(n, 1, "CHAIN lists the step, and the topic menu is made from it")
     TestRunner:assertTrue(src:find("marks = true", 1, true) ~= nil, "PROBED lists it")
-    TestRunner:assertTrue(src:find('"dictionary", "selection", "marks", "gestures", "icons"', 1, true) ~= nil, "the probe inspector lists it")
+    TestRunner:assertTrue(src:find('"dictionary", "selection", "marks", "gestures", "backup", "icons"', 1, true) ~= nil, "the probe inspector lists it")
     TestRunner:assertTrue(src:find('elseif name == "marks" then', 1, true) ~= nil, "probeRaw answers it")
 end)
 

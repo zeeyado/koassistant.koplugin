@@ -1046,11 +1046,13 @@ TestRunner:test("a settings reset leaves it as it ships: the default is not writ
         TestRunner:assertEqual(on, true)
         TestRunner:assertEqual(chosen, false)
     end
-    -- the only switch of that kind: every other default is written as before
+    -- one of two rows of that kind (the Setup Wizard asks about the automatic backup
+    -- while nothing is stored, B1128): every other default is written as before
     local defaults, unset = Schema.getDefaults()
     local left = {}
     for key in pairs(unset) do left[#left + 1] = key end
-    TestRunner:assertEqual(table.concat(left, " "), "features.enable_book_tools")
+    table.sort(left)
+    TestRunner:assertEqual(table.concat(left, " "), "features.auto_backup features.enable_book_tools")
     TestRunner:assertEqual(defaults["features.enable_book_tools"], true, "the settings screen still knows it")
 end)
 

@@ -138,7 +138,7 @@ Anyone with access to a file with API keys can use them. Select that row only fo
 
 ### Automatic backup
 
-**Settings → Backup, Sync & Reset → Automatic Backup** creates a backup by itself once a day, a week or a month (off as shipped). It contains everything except the API keys. It is created in the background, shortly after KOReader is started, a book is opened or the device wakes up, so you can go on reading meanwhile.
+**Settings → Backup, Sync & Reset → Automatic Backup** creates a backup by itself once a day, a week or a month. It is off as shipped; the [Setup Wizard](Setup-Gestures-and-Panels#setup-wizard) asks about it, once after an update too, and recommends **Weekly**. It contains everything except the API keys. The first one is created as soon as you turn it on, the next ones shortly after KOReader is started, a book is opened or the device wakes up. All of them are created in the background, so you can go on reading meanwhile.
 
 - **The last three are kept**, older automatic ones are deleted. A memory card with books may have been missing when these were created, so two others can stay as well: the last one that is complete, and an older one that is clearly larger than all of these.
 - **Backups you create yourself** are never deleted automatically.

@@ -45,7 +45,7 @@ do
     local function question(name, at, step)
         local page = require("koassistant.ui.question_window").page("KOAssistant Setup Wizard")
         S.UIManager:show(page)
-        step(S.plugin, { force = true, page = page, step = { at = at, of = 6 } }, function() end)
+        step(S.plugin, { force = true, page = page, step = { at = at, of = 7 } }, function() end)
         S.settle()
         S.note("the wizard's question", name .. ":", table.concat(S.texts(), " | "))
         S.wiki("setup-wizard-" .. name .. ".png")
@@ -70,7 +70,7 @@ do
     end
     set(false)
     SetupWizard.readFontState = function() return "missing" end
-    question("icons", 6, SetupWizard.stepIcons)
+    question("icons", 7, SetupWizard.stepIcons)
     SetupWizard.readFontState = readFontState
     set(true)
 end

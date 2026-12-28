@@ -11,7 +11,8 @@ to a window.
   3. The arrow keys reach every answer, and nothing else.
   4. A key saved in the box between two windows; each answer stored; what the
      last window says of them. Then the page is gone and nothing is left on
-     the screen but the topics.
+     the screen but the topics. The backup that the answer Weekly begins (B1128)
+     is made meanwhile, in a real child process, with nothing on the screen.
   5. The screen turned in the middle of it (an Android phone: every window is
      told): the page fills it, the question stands on it as before.
   6. A tap that finds no question closes the page: nobody is shut in.
@@ -152,18 +153,35 @@ S.tap("Assign both to tap bottom-right corner")
 question("Open it with a gesture", "08b_assigned")
 S.tap("Done")
 
+w = question("Automatic backup", "08c_backup")
+S.check(table.concat(S.texts(w), " | ") == "○ Weekly (recommended) | ○ Daily | ○ Monthly | ● No automatic backup | Skip",
+    "off is what holds, Weekly is what it recommends")
+S.check(features().auto_backup == nil, "nothing is on before an answer")
+S.allowForks()
+local function backups() return require("koassistant.storage.backup_manager"):new():listBackups() end
+S.check(#backups() == 0, "and there is no backup yet")
+S.tap("○ Weekly (recommended)")
+
 question("Icons", "09_icons")
+S.waitFor(function() return #backups() == 1 end, 60)
+do
+    local made = backups()[1]
+    local manifest = made and require("koassistant.storage.backup_manager"):new():validateBackup(made.path).manifest
+    S.check(manifest and made.auto and made.ours and manifest.contents.kinds.settings == true and manifest.contents.kinds.api_keys == nil,
+        "the first one is made meanwhile, without the key that was just saved")
+    S.check(S.top().title == "Icons", "and nothing came over the question")
+end
 S.tap("● No icons")
 
 w = question("Setup complete", "10_finish")
 for _i, line in ipairs({ "AI provider: DeepSeek", "Privacy: Block everything", "Language: English",
-    "Long press on a word: the dictionary in a small popup", "Icons: off" }) do
+    "Long press on a word: the dictionary in a small popup", "Automatic backup: Weekly", "Icons: off" }) do
     S.check(w.text:find("• " .. line, 1, true) ~= nil, "the last window says it: " .. line)
 end
 S.check(select(2, w.text:gsub("[Tt]ap bottom%-right corner", "")) == 2, "and both panels' gesture")
 local f = features()
 S.check(f.provider == "deepseek" and f.api_keys.deepseek ~= nil and f.dictionary_in_popup == true
-    and f.enable_emoji_icons == false and f.interaction_languages[1] == "English", "every answer is stored")
+    and f.auto_backup == "weekly" and f.enable_emoji_icons == false and f.interaction_languages[1] == "English", "every answer is stored")
 S.check(S.plugin.settings:readSetting("setup_wizard_completed") == true, "and the setup is done")
 S.tap("More choices…")
 UIManager:forceRePaint()

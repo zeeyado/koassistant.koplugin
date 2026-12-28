@@ -3245,7 +3245,7 @@ local SettingsSchema = {
             emoji = "🪄",
             callback = "rerunSetupWizard",
             keep_menu_open = true,
-            help_text = _("Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows what it is set to."),
+            help_text = _("Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the automatic backup, the emoji icons and their font. Each topic shows what it is set to."),
         },
         -- Backup, sync and reset
         {
@@ -3281,6 +3281,8 @@ local SettingsSchema = {
                     text = _("Automatic Backup"),
                     path = "features.auto_backup",
                     default = "off",
+                    -- (a stored value is the reader's pick: the Setup Wizard asks where there is none)
+                    reset_unsets = true,
                     options = {
                         { value = "off", label = _("Off") },
                         { value = "daily", label = _("Daily") },

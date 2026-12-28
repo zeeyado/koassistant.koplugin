@@ -43,7 +43,7 @@ A row's type: **toggle** (on or off), **choice** (a list of values), **number**,
 | Browse Artifacts | action |  |  |  | [Artifacts and Caching](Artifacts-and-Caching) |
 | Groups | action |  |  |  | [Book Groups and Series](Book-Groups-and-Series) |
 | Search Settings | action | Find a setting by a word of its name. The results say where each one is and can take you there. Opened from KOReader's Tools menu, the search covers KOReader's own menus too. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
-| Setup Wizard | action | Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the emoji icons and their font. Each topic shows what it is set to. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
+| Setup Wizard | action | Re-run any part of the setup: the provider, privacy, your language, what a long press on a word brings up, text selection in KOReader's windows, the (KOA) mark on the plugin's buttons, the panels' gestures, the automatic backup, the emoji icons and their font. Each topic shows what it is set to. |  |  | [Setup, Gestures and Panels](Setup-Gestures-and-Panels) |
 
 ## Model & Keys
 

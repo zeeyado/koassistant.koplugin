@@ -6,10 +6,10 @@ a new install, or the check after an update; SetupWizard.face), Settings >
 Setup Wizard (the topic menu), Quick: Fresh start (every topic) and the dev
 tools (Settings > Advanced, visible with Console Debug on).
 
-The welcome asks six questions (B1063): the provider, privacy, the language,
-what a long press on a word brings up, the panels' gestures, the icons (last:
-their font restarts KOReader). NOT_IN_WELCOME's two wait for the topic menu,
-Run everything or a later update check.
+The welcome asks seven questions (B1063): the provider, privacy, the language,
+what a long press on a word brings up, the panels' gestures, the automatic
+backup, the icons (last: their font restarts KOReader). NOT_IN_WELCOME's two
+wait for the topic menu, Run everything or a later update check.
 
 Steps are FUNCTIONS with per-step "configured?" PROBES, so one implementation
 serves both first-run onboarding and the completer re-run (maintainer
@@ -81,7 +81,7 @@ SetupWizard.PROVIDER_CHOICES = {
 SetupWizard.UPDATE_STEPS = {
     ["0.24.0"] = { "privacy", "icons", "gestures" },
     ["0.26.0"] = { "selection" },
-    ["0.27.0"] = { "dictionary", "panels" },
+    ["0.27.0"] = { "dictionary", "panels", "backup" },
 }
 
 --========================================================================--
@@ -248,6 +248,17 @@ function SetupWizard.probeDictionaryF(features, action_name)
     local on = features.dictionary_in_popup == true
     return on or features._dictionary_popup_decided == true,
         on and _("the dictionary in a small popup") or _("KOReader's dictionary window")
+end
+
+--- The automatic backup (B1128; Backup, Sync & Reset), off as shipped. What is
+--- stored is the reader's own pick, an "off" too: a settings reset leaves this
+--- one unset (reset_unsets). The detail is the word of the row in Settings.
+function SetupWizard.probeBackupF(features)
+    local detail
+    for _idx, option in ipairs(require("koassistant.ui.settings_schema"):getItemById("auto_backup").options) do
+        if option.value == (features.auto_backup or "off") then detail = option.label end
+    end
+    return features.auto_backup ~= nil, detail
 end
 
 --- Whether the question about a long-pressed word has something to ask this
@@ -568,6 +579,8 @@ local function probeRaw(plugin, name)
     elseif name == "panels" then
         return f._panels_decided == true,
             require("koassistant.ui.panel_store").isArranged(f, "quick_settings") and _("your own tiles") or _("the new tiles")
+    elseif name == "backup" then
+        return SetupWizard.probeBackupF(f)
     elseif name == "gestures" then
         local data = readGesturesData(plugin)
         local count = SetupWizard.scanGestures(data)
@@ -619,7 +632,8 @@ end
 --- update check (update = true); the topic menu opens every step. A question
 --- whose answer nobody could see is not asked: the one about a long-pressed
 --- word (dictionaryAsks), and in an update check the icons where they are on
---- and the font is there (the maintainer, 2026-10-19).
+--- and the font is there (the maintainer, 2026-10-19), and the automatic backup
+--- where the reader has picked something already.
 --- @param provider_to_come boolean|nil the provider is still being asked about:
 ---   count the questions that need one as if it were connected
 function SetupWizard.applies(plugin, key, update, provider_to_come)
@@ -633,6 +647,7 @@ function SetupWizard.applies(plugin, key, update, provider_to_come)
         return update == true
             and require("koassistant.ui.panel_store").keepsOldQuickSettings(plugin.settings, feats(plugin))
     end
+    if key == "backup" then return not update or feats(plugin).auto_backup == nil end
     if key ~= "dictionary" then return true end
     return SetupWizard.dictionaryAsks(feats(plugin), SetupWizard.dictionariesInUse(plugin), update,
         provider_to_come == true or probeRaw(plugin, "provider") == true)
@@ -702,6 +717,7 @@ local function topicLabel(key)
     if key == "dictionary" then return _("Long press on a word") end
     if key == "panels" then return _("Quick Settings") end
     if key == "gestures" then return _("Gestures") end
+    if key == "backup" then return _("Automatic backup") end
     return tostring(key)
 end
 
@@ -1598,6 +1614,42 @@ function SetupWizard.stepGestures(plugin, ctx, next_step)
     question()
 end
 
+--- The automatic backup (B1128): off as shipped, and an update turns nothing
+--- on. An answer is a pick of the row in Backup, Sync & Reset and does what a
+--- pick there does: the first backup is made right away, in the background. A
+--- CONFIGURE step: the welcome chain, the topic menu, and the update check of
+--- 0.27.0 where nothing was picked yet (applies).
+function SetupWizard.stepBackup(plugin, ctx, next_step)
+    if not ctx.force and SetupWizard.probe(plugin, "backup") then
+        return next_step()
+    end
+    local now = feats(plugin).auto_backup or "off"
+    local function choice(text, how)
+        return { text = text, on = now == how, run = function()
+            local f = feats(plugin)
+            f.auto_backup = how
+            saveFeats(plugin, f)
+            logger.dbg("KOAssistant wizard: automatic backup", how)
+            require("koassistant.ui.settings_schema"):getItemById("auto_backup").on_change(how, plugin)
+            next_step()
+        end }
+    end
+    ask(ctx, {
+        title = topicLabel("backup"),
+        text = {
+            _("KOAssistant can back up your settings, chats, X-Rays, saved results and notebooks automatically, so that you can go back if something goes wrong."),
+            _("It keeps the last three backups on this device, without your API keys."),
+        },
+        rows = {
+            { choice(_("Weekly (recommended)"), "weekly") },
+            { choice(_("Daily"), "daily"), choice(_("Monthly"), "monthly") },
+            { choice(_("No automatic backup"), "off") },
+            pastRow(ctx, next_step),
+        },
+        outside = next_step,
+    })
+end
+
 --- The one thing to do first, the last words of a first setup (pure; B1063):
 --- an answer about a sentence, on the page or in the next book opened.
 function SetupWizard.tryLine(has_provider, in_book)
@@ -1679,13 +1731,14 @@ local CHAIN = {
     { key = "marks",    fn = function(...) return SetupWizard.stepMarks(...) end },
     { key = "panels",   fn = function(...) return SetupWizard.stepPanels(...) end },
     { key = "gestures", fn = function(...) return SetupWizard.stepGestures(...) end },
+    { key = "backup",   fn = function(...) return SetupWizard.stepBackup(...) end },
     { key = "icons",    fn = function(...) return SetupWizard.stepIcons(...) end },
     { key = "finish",   fn = function(...) return SetupWizard.stepFinish(...) end },
 }
 
 -- The steps that ask something: the topics
 local PROBED = { provider = true, privacy = true, language = true, icons = true, marks = true, selection = true,
-    dictionary = true, panels = true, gestures = true }
+    dictionary = true, panels = true, gestures = true, backup = true }
 
 -- opts: force (run every step), mark_complete (write the completion flag at
 -- the finish step: the first interaction passes this; dev runs never do),
@@ -1859,6 +1912,7 @@ function SetupWizard.runUpdate(plugin)
         selection = _("KOAssistant's menu in KOReader's own windows too"),
         dictionary = _("the dictionary in a small popup beside the word"),
         panels = _("a new, shorter set of tiles; yours was kept"),
+        backup = _("KOAssistant can back up your data once a week"),
     }
     local facts = {}
     for _idx, key in ipairs(keys) do
@@ -1935,7 +1989,7 @@ function SetupWizard.showDevMenu(plugin)
                 callback = function()
                     UIManager:close(dialog)
                     local lines = { _("Wizard probes (raw state):"), "" }
-                    for _idx, name in ipairs({ "provider", "privacy", "language", "dictionary", "selection", "marks", "gestures", "icons" }) do
+                    for _idx, name in ipairs({ "provider", "privacy", "language", "dictionary", "selection", "marks", "gestures", "backup", "icons" }) do
                         local configured, detail = probeRaw(plugin, name)
                         local state = configured and "✓" or "✗"
                         table.insert(lines, string.format("%s %s%s", state, name,
