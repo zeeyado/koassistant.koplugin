@@ -11,29 +11,9 @@ a book opened and closed with the switch on, a restore, a reset.
 ]]
 local SITTING = os.getenv("KOA_SITTING")
 
--- ── The driver: the devices' homes, one sitting after the other ─────────────
 if not SITTING then
-    local RUN, PLUGIN, FILE = os.getenv("KOA_RUN"), os.getenv("KOA_PLUGIN"), arg[0]
-    local function sh(command)
-        local ok = os.execute(command)
-        return ok == true or ok == 0
-    end
-    local B = RUN .. "/B"
-    assert(sh(string.format("mkdir -p %q/home/plugins %q/home/settings %q", B, B, B .. "/Books/On the Kobo")))
-    assert(sh(string.format("ln -s %q %q", PLUGIN, B .. "/home/plugins/koassistant.koplugin")))
-    -- the same files, in another folder, with nothing of ours beside them
-    assert(sh(string.format("cp %q/Books/Mock\\ Series/*.epub %q", RUN, B .. "/Books/On the Kobo/")))
-    for _idx, step in ipairs({ "A1", "B1", "A2", "B2", "A3", "B3", "A4", "B4", "A5" }) do
-        local home = step:sub(1, 1) == "A" and RUN or B
-        print("    -- device " .. step:sub(1, 1) .. ", sitting " .. step)
-        io.stdout:flush()
-        -- (each builds on the one before it)
-        if not sh(string.format("KO_HOME=%q KOA_RUN=%q KOA_CLOUD=%q KOA_SITTING=%s ./luajit %q 2>&1",
-                home .. "/home", home, RUN .. "/cloud", step, FILE)) then
-            os.exit(1)
-        end
-    end
-    os.exit(0)
+    dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){
+        steps = { "A1", "B1", "A2", "B2", "A3", "B3", "A4", "B4", "A5" } }
 end
 
 -- ── One sitting ─────────────────────────────────────────────────────────────
@@ -183,8 +163,8 @@ function steps.A1()
     assert(ActionCache.setSummaryCache(S.ui.document.file, "A summary made on device A.", 1,
         { model = "fixture", used_book_text = true }))
     S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
-    S.check(table.concat(S.menuRows(), "|") == "Cloud Folder: None|Sync Now|Sync When a Book Opens or Closes",
-        "the settings have the three rows")
+    S.check(table.concat(S.menuRows(), "|") == "Cloud Folder: None|What to Sync|Sync Now|Sync When a Book Opens or Closes",
+        "the settings have the four rows")
     S.check(next(G_reader_settings:readSetting("koassistant_sync_waiting") or {}) == nil, "a device that does not sync counts nothing")
     S.shot("1_settings")
     S.menuTap("Cloud Folder: None")
@@ -202,7 +182,7 @@ function steps.A1()
     S.openMenu("KOAssistant")
     S.menuPath({ "KOAssistant", "Backup, Sync & Reset", "Sync Between Devices" })
     S.check(S.menuRows()[1] == "Cloud Folder: My Cloud /KOAssistant", "the row names the folder")
-    S.check(S.menuRows()[2] == "Sync Now ✓", "and the next one says that everything is synced: " .. S.menuRows()[2])
+    S.check(S.menuRows()[3] == "Sync Now ✓", "and Sync Now says that everything is synced: " .. S.menuRows()[3])
     S.menuTap({ "^Cloud Folder" })
     local n_books, n_here = tostring(S.top().title):match("Books in the folder: (%d+), on this device: (%d+)")
     S.check(n_books and n_books == n_here, "its window counts the books in the folder and on this device: " .. tostring(n_here))

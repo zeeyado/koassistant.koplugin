@@ -99,7 +99,7 @@ TestRunner:test("a page is one screen of ten rows; Privacy & Data alone is longe
         end
         if id then truthy(one.depth <= 2, id .. " is a page inside a page of the first level at the most") end
     end
-    eq(#Schema:getItemById("privacy_data").items, 13, "the eight kinds together, and what belongs to them")
+    eq(#Schema:getItemById("privacy_data").items, 14, "the eight kinds together, and what belongs to them")
     eq(#SettingsOrder.OPEN, 10)
     eq(#Schema.settings, 20)
     eq(#Schema.items, 30)

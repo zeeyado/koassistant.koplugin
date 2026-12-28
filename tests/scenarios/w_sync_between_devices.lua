@@ -1,7 +1,7 @@
 -- Wiki shots for the Sync Between Devices page (docs/assets/wiki_shotlist.txt):
--- the question after a folder was picked, and the end of a first sync with
--- something from another device. KOReader's own Cloud storage on a stand-in
--- server (cloud_lib.lua)
+-- the question after a folder was picked, the end of a first sync with
+-- something from another device, and the page What to Sync with a folder turned
+-- off. KOReader's own Cloud storage on a stand-in server (cloud_lib.lua)
 local S = dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/boot.lua")
 local W = dofile(S.PLUGIN .. "/tests/scenarios/wiki_lib.lua")(S)
 local C = dofile(S.PLUGIN .. "/tests/scenarios/cloud_lib.lua")(S, S.RUN .. "/cloud")
@@ -73,4 +73,13 @@ S.note("told:", (text:gsub("\n+", " / ")))
 S.check(text:find("Received from your other devices:\n• Chats: 5\n• Saved results: 3\n\nUploaded to the cloud folder:\n• Chats: 2\n• Saved results: 1", 1, true) ~= nil,
     "what came and what went")
 S.wiki("sync-result.png")
+
+S.closeAll()
+local private = S.BOOKS .. "/Private"
+require("libs/libkoreader-lfs").mkdir(private)
+require("koassistant.books.folder_settings").set(private, { [require("koassistant.storage.sync_choice").KEY] = false })
+S.plugin:showWhatToSync()
+S.settle()
+S.check(S.find("Private") ~= nil, "the folder is listed")
+S.wiki("what-to-sync.png")
 S.finish()

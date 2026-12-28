@@ -29,9 +29,11 @@ without its memory, and what was lost is sent again.
 
 local SyncJoin = {}
 
---- The shape of the files. One with a higher number was written by a newer
---- KOAssistant: it is left alone, and the reader is told to update.
-SyncJoin.VERSION = 1
+--- The newest shape of the files this version reads: 2 has a list of books that says what
+--- is synced (sync_choice.lua), which a version that knows nothing of it must not write to;
+--- all others have 1. One with a higher number was written by a newer KOAssistant: it is
+--- left alone, and the reader is told to update.
+SyncJoin.VERSION = 2
 
 -- How many uploads a file remembers: a device that was away for more of them
 -- joins without its memory
@@ -94,7 +96,7 @@ function SyncJoin.decode(text)
 end
 
 function SyncJoin.encode(data)
-    data.v = SyncJoin.VERSION
+    data.v = data.v or 1
     return "-- KOAssistant: written by its sync, not to be edited\nreturn " .. require("dump")(data) .. "\n"
 end
 
@@ -207,8 +209,9 @@ end
 -- A file of the folder; one that is not there is an empty one. One that cannot
 -- be read was cut off: on its way here (then it comes whole the second time), or
 -- on its way there (FTP). Every device still has what it put into that one: it
--- is started anew, the piece kept beside it
-local function fetch(door, name)
+-- is started anew (`damaged`), the piece kept beside it
+-- @param no_copy boolean|nil true = the piece is not kept
+local function fetch(door, name, no_copy)
     local text, etag
     for _try = 1, 2 do
         local state
@@ -219,9 +222,16 @@ local function fetch(door, name)
         if file then return file, etag end
         if why ~= "unreadable" then return nil, why end
     end
-    local kept, why = door.put(name:gsub("%.lua$", "") .. "_damaged.lua", text)
+    if no_copy then return {}, etag end
+    local kept, why = door.put(SyncJoin.damagedName(name), text)
     if not kept then return nil, why end
-    return {}, etag
+    return { damaged = true }, etag
+end
+
+--- Where what is left of a file that was cut off lies, beside the new one, which says so
+--- (`damaged`).
+function SyncJoin.damagedName(name)
+    return (name:gsub("%.lua$", "") .. "_damaged.lua")
 end
 
 --- Change a file of the folder that other devices write too.
@@ -232,11 +242,12 @@ end
 --- @param change function(file) -> what the file is to hold | nil (leave it as it is)
 ---   | nil, why (stop); called again with what is there by then each time another
 ---   device wrote in between
+--- @param no_copy boolean|nil true = of a file that was cut off nothing is kept
 --- @return boolean|nil true, string|nil why
-function SyncJoin.write(door, name, change)
+function SyncJoin.write(door, name, change, no_copy)
     local refused
     for _round = 1, ROUNDS do
-        local file, etag = fetch(door, name)
+        local file, etag = fetch(door, name, no_copy)
         if not file then return nil, etag end
         local data, why = change(file)
         if not data then
@@ -261,7 +272,11 @@ end
 ---   read() -> { [id] = record } | nil, why
 ---   apply(changes) -> true | nil, why
 ---   remember(mark, held)
---- @return table|nil what the join did (see join) with `mark`, string|nil why
+---   v = the shape of the file (see VERSION), where it is not the one it had
+---   no_copy = see write
+---   take_only = true: what is new in the file comes here, and it stays as it is
+--- @return table|nil what the join did (see join) with `mark` and `file`, the file as it
+---   was; string|nil why
 function SyncJoin.exchange(door, name, store)
     local how, memory = store.how, store.memory
     local file, mine, held, r
@@ -292,15 +307,23 @@ function SyncJoin.exchange(door, name, store)
             if not mine then return nil, failed end
             for id, record in pairs(r.apply) do came[id] = record end
         end
-        r.mark = file.mark
+        r.mark, r.file = file.mark, file
+        if store.take_only then
+            r.went, r.removed = {}, {}
+            return nil
+        end
         if not r.send then return nil end
         r.mark = SyncJoin.newMark()
         local seen = { r.mark }
         for _idx, mark in ipairs(type(file.seen) == "table" and file.seen or {}) do
             if #seen < MARKS_KEPT then seen[#seen + 1] = mark end
         end
-        return { mark = r.mark, seen = seen, records = r.joined }
-    end)
+        -- (whatever else the file holds stays in it: the list of books)
+        local data = {}
+        for key, value in pairs(file) do data[key] = value end
+        data.v, data.mark, data.seen, data.records = store.v or file.v, r.mark, seen, r.joined
+        return data
+    end, store.no_copy)
     if not ok then return nil, why end
     store.remember(r.mark, rowsOf(r, r.joined, mine, held, how))
     return r

@@ -1571,6 +1571,11 @@ BookSettings.KEY_NOTEBOOK_SHARING = "koassistant_book_notebook_sharing"
 BookSettings.KEY_TEXT_EXTRACTION = "koassistant_book_text_extraction"
 BookSettings.KEY_NEARBY_TEXT = "koassistant_book_nearby_text"
 
+--- Whether the book's chats and saved results are synced with the reader's other devices
+--- (B1129): true | false | nil = as for all books. One answer for all of them
+--- (koassistant/storage/sync_choice.lua). Nothing of it is about an AI provider.
+BookSettings.KEY_SYNC = require("koassistant.storage.sync_choice").KEY
+
 --- The per-book key of each kind a book can hold a value for (privacy_gates'
 --- BOOK_KINDS), for the question's "Allow for this book" and "Not for this book".
 BookSettings.PRIVACY_KEY_OF_KIND = {
@@ -1675,6 +1680,7 @@ BookSettings.SIDECAR_KEYS = {
     BookSettings.KEY_NOTEBOOK_SHARING,
     BookSettings.KEY_TEXT_EXTRACTION,
     BookSettings.KEY_NEARBY_TEXT,
+    BookSettings.KEY_SYNC,
 }
 
 --- Every per-book key a book can hold a value under: the fixed ones, and those
@@ -1717,6 +1723,7 @@ function BookSettings.resetBook(doc_settings)
     local keys = BookSettings.perBookKeys(doc_settings)
     require("koassistant.core.logger").dbg("KOAssistant BookSettings: clearing all",
         #keys, "per-book overrides")
+    local synced = BookSettings.held(doc_settings, BookSettings.KEY_SYNC)
     -- G1: markers go too (the reset IS the reader's pick); one reset, no toast per marker
     BookStore.suppress_marker_hook = true
     for _i, key in ipairs(keys) do
@@ -1727,6 +1734,7 @@ function BookSettings.resetBook(doc_settings)
     end
     BookStore.suppress_marker_hook = false
     doc_settings:flush()
+    if synced ~= nil then require("koassistant.storage.sync_choice").changed({ doc_settings._path }) end
 end
 
 --- Read the per-book AI title/author overrides (what the AI sees for this book).
@@ -2548,6 +2556,7 @@ function BookSettings.layeredRows(spec, opts, host)
             or spec.decided and spec.decided(doc_settings, features)) and "book")
         or "global"
     local is_book_target = doc_settings ~= nil and target == "book"
+    local ctx
 
     local function commit(val)
         if host.leave then host.leave() end
@@ -2556,7 +2565,7 @@ function BookSettings.layeredRows(spec, opts, host)
         if opts.on_pick then opts.on_pick(val) end
         if host.done then host.done() end
     end
-    local function pickBook(val)
+    local function writeBook(val)
         require("koassistant.core.logger").dbg("KOAssistant BookSettings: book override",
             spec.key, "=", tostring(val))
         if spec.set_book then
@@ -2566,6 +2575,10 @@ function BookSettings.layeredRows(spec, opts, host)
         end
         doc_settings:flush()
         commit(val)
+    end
+    local function pickBook(val)
+        if spec.ask then return spec.ask(ctx, val, function() writeBook(val) end) end
+        writeBook(val)
     end
     local function pickGlobal(val)
         require("koassistant.core.logger").dbg("KOAssistant BookSettings: global",
@@ -2583,7 +2596,7 @@ function BookSettings.layeredRows(spec, opts, host)
     local function dot(active) return active and "● " or "○ " end
     local function valueLabel(v) return specWord(spec, v) end
 
-    local ctx = {
+    ctx = {
         doc_settings = doc_settings, features = features,
         is_book_target = is_book_target, plugin = plugin, ui = ui,
         document_path = document_path, place = opts.doc_settings, scope = opts.scope,
@@ -2721,6 +2734,8 @@ end
 --                of its own, a marker = follow that group, or the value for all
 --                books where a folder gives another (BookStore.globalMarker).
 --                The engine flushes. Default: saveSetting(spec.key, val)
+--   ask          optional fn(ctx, value, go): before a pick for the book is written
+--                (value as for set_book): a question where it needs one, then go()
 --   value_label  optional fn(value) -> short label for the Follow-global row
 --                (default: the matching option's label)
 --   top_rows     optional fn(ctx) -> button rows ABOVE the target toggle
@@ -2736,7 +2751,8 @@ end
 --                its own picker and coming back through ctx.reopen; the
 --                Privacy & Data screen). key, options, global and the value
 --                rows are not used then.
---   book_only    true: such a list for the book alone, without the tabs
+--   book_only    true: for the book alone, without the tabs (such a list, or a value
+--                whose choice for all books has a page of its own)
 -- ctx handed to title/note/top_rows/bottom_rows/rows/hold: { doc_settings,
 -- features, is_book_target, plugin, ui, document_path, place + scope (a group's or
 -- a folder's values: opts.doc_settings, opts.scope), on_close, closeDialog, reopen
@@ -5037,7 +5053,7 @@ function BookSettings.show(opts)
     addButton(subScreenRow(_("Privacy & Data"), groupCount({
         BookSettings.KEY_HIGHLIGHTS_SHARING, BookSettings.KEY_ANNOTATIONS_SHARING,
         BookSettings.KEY_NOTEBOOK_SHARING, BookSettings.KEY_TEXT_EXTRACTION,
-        BookSettings.KEY_NEARBY_TEXT, BookSettings.KEY_BOOK_INFO,
+        BookSettings.KEY_NEARBY_TEXT, BookSettings.KEY_BOOK_INFO, BookSettings.KEY_SYNC,
     }), BookSettings.showPrivacyConfig))
     addButton(subScreenRow(_("Identity"), groupCount({
         BookSettings.KEY_AI_TITLE, BookSettings.KEY_AI_AUTHOR,
@@ -5063,6 +5079,9 @@ function BookSettings.show(opts)
             if folder then
                 text = text .. "\n" .. T(_("What its folder %1 sets then counts for it."),
                     require("koassistant.books.folder_settings").nameOf(folder))
+            end
+            if BookSettings.held(doc_settings, BookSettings.KEY_SYNC) ~= nil then
+                text = text .. "\n" .. _("This includes the choice whether the book is synced with your other devices.")
             end
             UIManager:show(ConfirmBox:new{
                 text = text,
@@ -5713,6 +5732,86 @@ function BookSettings.showPrivacyPicker(opts)
     BookSettings.showLayeredPicker(BookSettings.privacySpec(opts.kind), opts)
 end
 
+--- Whether a book, a group or a folder is synced between devices, and whether it is once
+--- something else is picked for it.
+--- @param val see spec.set_book
+--- @return boolean, boolean
+function BookSettings.syncChange(doc_settings, val)
+    local all = require("koassistant.storage.sync_choice").picked("mode") ~= "chosen"
+    local was, will = doc_settings:readSetting(BookSettings.KEY_SYNC), nil
+    if type(val) == "boolean" then
+        will = val
+    elseif val == nil then
+        will = BookSettings.folderValue(doc_settings, BookSettings.KEY_SYNC)
+    elseif not BookStore.isGlobalMarker(val) then
+        will = require("koassistant.books.book_groups").getSetting(val[BookStore.MARKER_FIELD], BookSettings.KEY_SYNC)
+    end
+    if was == nil then was = all end
+    if will == nil then will = all end
+    return was, will
+end
+
+-- Sync between devices, on the shared picker: for a book, a group, a folder. What counts for
+-- all books is picked on a page of its own (koassistant/ui/sync_page.lua)
+-- @param opts table see showSyncPicker
+local function syncSpec(opts)
+    local SyncChoice = require("koassistant.storage.sync_choice")
+    return {
+        title = _("Sync between devices"),
+        about = _("Whether chats and saved results are uploaded to your cloud folder for your other devices. The choice applies to all your devices."),
+        note = function()
+            local off = {}
+            if not SyncChoice.goesOfKind("chats") then off[1] = _("Chats") end
+            if not SyncChoice.goesOfKind("results") then off[#off + 1] = _("Saved Results") end
+            return #off > 0 and T(_("Turned off for all books under What to Sync: %1"), table.concat(off, ", ")) or nil
+        end,
+        key = BookSettings.KEY_SYNC,
+        book_only = true,
+        options = { { value = true, label = _("On") }, { value = false, label = _("Off") } },
+        global = function() return SyncChoice.picked("mode") ~= "chosen" end,
+        ask = function(ctx, val, go)
+            -- (On and Off of a group have their one question where they are written)
+            if ctx.scope == "group" and val ~= nil then return go() end
+            local was, will = BookSettings.syncChange(ctx.doc_settings, val)
+            if will or not was then return go() end
+            local CloudSync = require("koassistant.storage.cloud_sync")
+            CloudSync.askOff(BookSettings.byPlace(ctx.scope, _("Stop syncing this book?"),
+                _("Stop syncing the books in this group?"), _("Stop syncing the books in this folder?")), go,
+                { more = ctx.scope == "folder" and CloudSync.staysOnNote(ctx.doc_settings.folder) or nil })
+        end,
+        -- (of a group's and a folder's GroupSettings tells the sync)
+        on_commit = function()
+            local open_file = opts.ui and opts.ui.document and opts.ui.document.file
+            if not opts.scope then SyncChoice.changed({ opts.document_path or open_file }) end
+        end,
+        bottom_rows = not opts.on_sync_page and function(ctx)
+            return { {{ text = _("What to Sync…"), callback = function()
+                ctx.closeDialog()
+                require("koassistant.ui.sync_page").show(ctx.plugin, ctx.on_close)
+            end }} }
+        end or nil,
+    }
+end
+
+--- Its picker.
+--- @param opts table: { plugin, ui, document_path, doc_settings, scope, on_close,
+---   on_sync_page = opened from the page What to Sync }
+function BookSettings.showSyncPicker(opts)
+    BookSettings.showLayeredPicker(syncSpec(opts), opts)
+end
+
+--- What a book, a group or a folder has there, for the rows that open it: "Follow global (On)".
+function BookSettings.syncValue(doc_settings)
+    return BookSettings.specValue(syncSpec({}), doc_settings, nil, true)
+end
+
+--- Whether a screen shows it: where this device syncs, and where it was picked.
+--- @param doc_settings table|nil the book's, the group's, the folder's
+function BookSettings.showsSync(doc_settings)
+    return require("koassistant.storage.cloud_sync").folder() ~= nil
+        or doc_settings ~= nil and BookSettings.held(doc_settings, BookSettings.KEY_SYNC) ~= nil
+end
+
 --- The Book info levels, in picker order.
 BookSettings.BOOK_INFO_OPTIONS = {
     { value = "none", label = _("None") },
@@ -5817,10 +5916,21 @@ function BookSettings.showPrivacyConfig(opts)
             info_label = v ~= nil and BookSettings.bookInfoLabel(v) or T(_("Follow global (%1)"), global_info)
         end
         row(T(_("Book info: %1"), info_label), picker(BookSettings.showBookInfoPicker))
+        -- What goes to the reader's own cloud folder, and to no AI provider (B1129)
+        local shows_sync = BookSettings.showsSync(ds)
+        if shows_sync and book_tab then
+            row(T(_("%1: %2"), _("Sync between devices"), BookSettings.syncValue(ds)), picker(BookSettings.showSyncPicker))
+        elseif shows_sync then
+            row(_("What to Sync…"), function()
+                ctx.closeDialog()
+                require("koassistant.ui.sync_page").show(plugin, ctx.reopen)
+            end)
+        end
         -- The rules, spelled out (device note 2026-08-13; the model of 2026-10-14)
         row(_("How this works…"), function()
             UIManager:show(require("ui/widget/infomessage"):new{
-                text = _("Each kind of data has a value for all books (the Global tab, also Settings → Privacy & Data), and a book can have its own (For this book), or follow a group's (Group Settings → Privacy & Data) or its folder's (Folder Settings → Privacy & Data). Ask means KOAssistant asks the first time an action wants it, and \"Allow for this book\" in that question sets Allow here. Never wins over everything, trusted providers included. Allow lets the data go without a question; actions still take only the kinds they declare. Allowing annotation notes allows highlights; Never for highlights is Never for notes.\n\nBook info is not asked: it is what the AI is told about the book with every request (the title, the author, your position). None sends nothing that names the book."),
+                text = _("Each kind of data has a value for all books (the Global tab, also Settings → Privacy & Data), and a book can have its own (For this book), or follow a group's (Group Settings → Privacy & Data) or its folder's (Folder Settings → Privacy & Data). Ask means KOAssistant asks the first time an action wants it, and \"Allow for this book\" in that question sets Allow here. Never wins over everything, trusted providers included. Allow lets the data go without a question; actions still take only the kinds they declare. Allowing annotation notes allows highlights; Never for highlights is Never for notes.\n\nBook info is not asked: it is what the AI is told about the book with every request (the title, the author, your position). None sends nothing that names the book.")
+                    .. (shows_sync and "\n\n" .. _("Sync between devices is about your own cloud folder, not about the AI. Neither changes the other.") or ""),
             })
         end)
         return out

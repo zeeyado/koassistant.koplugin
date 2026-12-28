@@ -326,6 +326,14 @@ local function bookLanguagesRow(ctx, win)
     end } }
 end
 
+-- Whether the open book is synced, once this device syncs
+local bookSyncDial = dial(_("Sync this book"), function(ctx) return BookSettings().syncValue(bookOf(ctx)) end,
+    function(ctx, done) BookSettings().showSyncPicker({ plugin = ctx.plugin, ui = ctx.ui, on_close = done }) end)
+local function bookSyncRow(ctx, win)
+    local book = bookOf(ctx)
+    return book and BookSettings().showsSync(book) and bookSyncDial(ctx, win) or nil
+end
+
 local function providerName(ctx) return ctx.plugin:getProviderDisplayName((target(ctx))) end
 local function modelName(ctx) return select(2, target(ctx)) end
 
@@ -751,7 +759,7 @@ local PAGES = {
         now = function() return SYNCS .. "\n" .. CloudSync().stateWords() end,
         -- (its name with a sign for how things stand)
         text = function() return CloudSync().syncLabel() end,
-        rows = { setting("cloud_sync_auto"), setting("cloud_folder", true) },
+        rows = { bookSyncRow, setting("what_to_sync", true), setting("cloud_sync_auto"), setting("cloud_folder", true) },
         settings = "device_sync",
         tap = opens(function(plugin) plugin:syncNow() end),
     },

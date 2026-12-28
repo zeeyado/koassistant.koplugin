@@ -10,7 +10,7 @@ This is not privacy theater: the "threat model" is simply users including sensit
 
 Everything below goes to the AI provider a request is sent to. One feature sends text somewhere else, and only when you choose it: **Settings → Translate → Translate With → Google Translate (no AI)** sends the text you translate, and the two languages, to Google's translation service (the one KOReader's own Translate button uses) in place of your AI provider. Nothing else goes with it: no prompt, no book info, no text around your selection, no key. A page translated that way counts as the text around what you tap, and the text of an X-Ray entry (**Translate** in the window of a chat about it) follows what the X-Ray was built from; the question names Google Translate. See [Dictionary and Translation](Dictionary-and-Translation#translate-with-google-instead-of-ai). The same holds for **Take Over KOReader's Translate** (off by default): KOReader's own Translate already sends your selection to Google, and with that switch on KOAssistant sends it in KOReader's place, the same text and nothing more ([KOReader's own Translate in KOAssistant's windows](Dictionary-and-Translation#koreaders-own-translate-in-koassistants-windows)).
 
-[Sync Between Devices](Sync-Between-Devices) sends nothing to an AI provider. Once you pick a folder for it in your own cloud, your chats and saved results go to that folder, as files that whoever can open it can read; without a folder nothing goes anywhere.
+[Sync Between Devices](Sync-Between-Devices) sends nothing to an AI provider. Once you pick a folder for it in your own cloud, your chats and saved results go to that folder, as files that whoever can open it can read; without a folder nothing goes anywhere. You choose what goes there, and for which books, under **What to Sync** ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs)). That choice and the values on this page are two things: neither changes the other.
 
 ### Always sent (cannot be disabled)
 
@@ -118,6 +118,7 @@ The rows sit under the presets in **Settings → Privacy & Data**, each with Ask
 - **Book info** (default: Title & author): what the AI is told about the book; see [What Gets Sent](#what-gets-sent).
 - **Trusted Providers**: the providers you trust, and the values for requests that go to them; see [Trusted Providers](#trusted-providers).
 - **Text Extraction**: the limits on how much of a book's text goes along; see [Text Extraction Settings](#text-extraction-settings).
+- **What to Sync**: what goes to your own cloud folder for your other devices, and for which books. No AI provider gets anything by it; see [Choosing what syncs](Sync-Between-Devices#choosing-what-syncs).
 - **Tip: Per-book values**, the last row, explains [Per-Book Values](#per-book-values).
 
 ### Library Scanning Settings
@@ -183,6 +184,7 @@ Every kind that concerns one book's data (book text, highlights, annotation note
 - **A book's Allow satisfies only the global gate**: per-action flags still apply (see [Double-gating for Custom Actions](#double-gating-for-custom-actions)).
 - Allowing annotation notes for a book implies highlights; Never for highlights is Never for notes too.
 - Reading position, the library scan and reading habits have no per-book value.
+- Once this device [syncs with your others](Sync-Between-Devices), the screen also has **Sync between devices**: whether the chats and saved results of this book go to your own cloud folder. A group's and a folder's Privacy & Data have the same row. It is not about the AI ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs)).
 
 This lets you keep a kind on Ask or Never for all books and allow it for specific books, or allow it everywhere and fence off a sensitive one. **How this works…** at the bottom of the screen restates these rules.
 

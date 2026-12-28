@@ -225,7 +225,7 @@ SettingsOrder.SETTINGS = {
         page("text_extraction", { text = _("Text Extraction") }, {
             "max_book_text_chars", "max_pdf_pages", "suppress_truncation_warning", "suppress_large_extraction_warning",
         }),
-        "privacy_per_book_tip",
+        door("what_to_sync"), "privacy_per_book_tip",
     }),
     page("actions_and_prompts", { text = _("Actions & Prompts"), emoji = "🔧" }, {
         "manage_actions", "manage_behaviors", "manage_domains",
@@ -259,7 +259,7 @@ SettingsOrder.SETTINGS = {
     "setup_wizard",
     page("backup_and_reset", { text = _("Backup, Sync & Reset"), emoji = "💾" }, {
         "create_backup", "restore_backup", "manage_backups", "auto_backup", "backup_to_cloud",
-        page("device_sync", { text = _("Sync Between Devices") }, { "cloud_folder", "sync_now", "cloud_sync_auto" }),
+        page("device_sync", { text = _("Sync Between Devices") }, { "cloud_folder", "what_to_sync", "sync_now", "cloud_sync_auto" }),
         page("data_indexes", { text = _("Data Indexes") }, {
             "validate_indexes", "rebuild_indexes", "index_scan_folders", "index_rebuild_on_start",
         }),

@@ -39,7 +39,7 @@ local ARTIFACT_KEYS = { "_xray_cache", "_summary_cache", "_analyze_cache", "reca
 
 -- A file the sync between devices carries was written
 local function noteWritten(document_path)
-    require("koassistant.storage.book_sync").touched(document_path)
+    require("koassistant.storage.book_sync").touched(document_path, "results")
 end
 
 --- Update the artifact index in g_reader_settings after any cache mutation.

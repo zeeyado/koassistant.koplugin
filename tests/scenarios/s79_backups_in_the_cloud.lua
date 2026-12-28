@@ -13,29 +13,8 @@ B2  the same folder for the sync, and off again: the backups go on
 ]]
 local SITTING = os.getenv("KOA_SITTING")
 
--- ── The driver ──────────────────────────────────────────────────────────────
 if not SITTING then
-    local RUN, PLUGIN, FILE = os.getenv("KOA_RUN"), os.getenv("KOA_PLUGIN"), arg[0]
-    local function sh(command)
-        local ok = os.execute(command)
-        return ok == true or ok == 0
-    end
-    local B = RUN .. "/B"
-    assert(sh(string.format("mkdir -p %q/home/plugins %q/home/settings %q", B, B, B .. "/Books/On the Kobo")))
-    assert(sh(string.format("ln -s %q %q", PLUGIN, B .. "/home/plugins/koassistant.koplugin")))
-    assert(sh(string.format("cp %q/Books/Mock\\ Series/*.epub %q", RUN, B .. "/Books/On the Kobo/")))
-    for _idx, step in ipairs({ "A1", "B1", "A2", "B2" }) do
-        local on_a = step:sub(1, 1) == "A"
-        local home = on_a and RUN or B
-        print("    -- device " .. step:sub(1, 1) .. ", sitting " .. step)
-        io.stdout:flush()
-        if not on_a then assert(os.rename(RUN .. "/Books", RUN .. "/Books_of_A")) end
-        local ok = sh(string.format("KO_HOME=%q KOA_RUN=%q KOA_CLOUD=%q KOA_SITTING=%s ./luajit %q 2>&1", home .. "/home", home,
-            RUN .. "/cloud", step, FILE))
-        if not on_a then assert(os.rename(RUN .. "/Books_of_A", RUN .. "/Books")) end
-        if not ok then os.exit(1) end
-    end
-    os.exit(0)
+    dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){ apart = true, steps = { "A1", "B1", "A2", "B2" } }
 end
 
 -- ── One sitting ─────────────────────────────────────────────────────────────

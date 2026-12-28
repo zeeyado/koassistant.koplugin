@@ -394,7 +394,7 @@ Registry.entries = {
         location = "settings_dir", ref = "koassistant_sync.lua",
         category = "internal", backup = false,
         reset_in = { "wipe_all" }, uninstall = true,
-        notes = "This device's own (B506; koassistant/storage/book_sync.lua, device()): the cloud folder of its syncs and backups (its account by a fingerprint, never a password), the backups that wait to be uploaded, the codes of its books by path, and what was last synced of the general and library chats. Never in a backup: another device picks its own folder, and what was synced is remembered of this one alone.",
+        notes = "This device's own (B506; koassistant/storage/book_sync.lua, device()): the cloud folder of its syncs and backups (its account by a fingerprint, never a password), the backups that wait to be uploaded, the codes of its books by path, what was last synced of the general and library chats, and what is synced (B1129; koassistant/storage/sync_choice.lua: which books, which kinds, the two chat stores). Never in a backup: another device picks its own folder and gets what is synced from there, and what was synced is remembered of this one alone.",
     },
     {
         id = "legacy_multi_book_chats", label = "Legacy multi-book chats",

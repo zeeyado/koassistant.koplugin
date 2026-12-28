@@ -20,9 +20,9 @@ settings asks once per add (offerJoin).
 Wave 1 = what the texts are (the Type, B973), domain, Background, spoiler
 protection, the image style (#132), automatic X-Ray, the categories and depth of
 new X-Rays, where carried entries are listed (#116), the three per-book
-languages, and the five privacy values a book can hold (B316, B395 slice 4: a
+languages, the five privacy values a book can hold (B316, B395 slice 4: a
 group's Never keeps that kind of every member from every provider, as a book's
-own does)
+own does), and whether its books are synced with the reader's other devices (B1129)
 (the chat dials stay per book for now, Q-E in the plan). Nothing new
 is defined: every row opens the shared BookSettings picker on a GROUP FACADE
 (`GroupSettings.facade`) — an object with the doc_settings surface the
@@ -71,7 +71,7 @@ function GroupSettings.keys()
         BS.KEY_RESEARCH, BS.KEY_XRAY_TYPE,
         BS.KEY_RESPONSE_LANG, BS.KEY_TRANSLATION_LANG, BS.KEY_DICTIONARY_LANG, BS.KEY_TEXT_LANG,
         BS.KEY_TEXT_EXTRACTION, BS.KEY_HIGHLIGHTS_SHARING, BS.KEY_ANNOTATIONS_SHARING,
-        BS.KEY_NOTEBOOK_SHARING, BS.KEY_NEARBY_TEXT,
+        BS.KEY_NOTEBOOK_SHARING, BS.KEY_NEARBY_TEXT, BS.KEY_SYNC,
     }
 end
 
@@ -107,6 +107,7 @@ function GroupSettings.keyLabel(key, host)
         [BS.KEY_ANNOTATIONS_SHARING] = _("Annotation notes"),
         [BS.KEY_NOTEBOOK_SHARING] = _("Notebook"),
         [BS.KEY_NEARBY_TEXT] = _("Text around what you tap"),
+        [BS.KEY_SYNC] = _("Sync between devices"),
     }
     if labels[key] then return labels[key] end
     local action_name = require("koassistant.ui.kept_source").nameOfKey(key, host and host.plugin)
@@ -150,7 +151,7 @@ function GroupSettings.valueLabel(key, v, features, facade)
     -- (what it stands for: BookSettings.pickedType)
     if key == BS.KEY_RESEARCH then return WorkType.label(v and "paper" or WorkType.AUTO) end
     if key == BS.KEY_DOMAIN then return domainName(v, features or {}) end
-    if key == BS.KEY_SPOILER_FREE then return v and _("On") or _("Off") end
+    if key == BS.KEY_SPOILER_FREE or key == BS.KEY_SYNC then return v and _("On") or _("Off") end
     if key == BS.KEY_IMAGE_STYLE then return BS.imageStyleLabel(v, features) end
     if key == BS.KEY_IMAGE_LAYOUT then return BS.imageLayoutLabel(v) end
     if key == BS.KEY_TEXT_ALONG then return BS.textAlongLabel(v) end
@@ -208,6 +209,32 @@ local function follows(st, key, group_id)
     return true
 end
 
+-- Whether a book is off the sync between devices by itself, or by another group it follows,
+-- while this group is on: then it stays off. Only the reader turns a book on that they had
+-- turned off, and by that very book (B1129)
+local function staysOff(st, group_id, key)
+    if key ~= bookSettings().KEY_SYNC or groups().getSetting(group_id, key) ~= true
+        or isOwnMarker(st:readRaw(key), group_id) then return false end
+    local value, layer = st:lookup(key)
+    return value == false and layer ~= "folder"
+end
+
+-- What a question that writes the group's values into some books adds for the sync: what one
+-- that is taken out of it loses in the cloud folder, and that one that is off keeps its own
+local function syncNote(group_id, paths)
+    local BS = bookSettings()
+    local value = groups().getSetting(group_id, BS.KEY_SYNC)
+    for _idx, path in ipairs(value ~= nil and paths or {}) do
+        local st = storeFor(path)
+        if st and value and staysOff(st, group_id, BS.KEY_SYNC) then
+            return "\n" .. _("Books that have Sync between devices turned off themselves stay off.")
+        elseif st and not value and BS.syncChange(st, value) and require("koassistant.storage.cloud_sync").folder() then
+            return "\n\n" .. _("They are no longer synced then: their chats and saved results stay on your devices and are deleted in the cloud folder at the next sync.")
+        end
+    end
+    return ""
+end
+
 --- Number of values the group sets.
 function GroupSettings.setCount(group_id)
     local n = 0
@@ -217,7 +244,7 @@ end
 
 --- Members that do not follow the group for at least one of its set keys. A
 --- book whose file is away (its card is out) is not one of them: what it
---- follows cannot be read now.
+--- follows cannot be read now. Nor is one that stays off the sync by itself.
 --- @return table { { file, keys = { key, ... } }, ... }
 function GroupSettings.outOfSync(group_id)
     local out = {}
@@ -228,7 +255,7 @@ function GroupSettings.outOfSync(group_id)
         if st then
             local keys = {}
             for key in pairs(settings) do
-                if not follows(st, key, group_id) then keys[#keys + 1] = key end
+                if not follows(st, key, group_id) and not staysOff(st, group_id, key) then keys[#keys + 1] = key end
             end
             if #keys > 0 then
                 table.sort(keys)
@@ -241,11 +268,17 @@ end
 
 --- What the pickers' own hooks do after a write for a book, after one for a
 --- group or a folder. host = { plugin }
-local function afterApply(host, keys)
+--- @param keys table those that were written
+--- @param paths table|nil the books a value was picked for, as the group's
+--- @param folder string|nil the folder it was picked for
+local function afterApply(host, keys, paths, folder)
+    local BS = bookSettings()
+    for _idx, key in ipairs(keys) do
+        if key == BS.KEY_SYNC and (paths or folder) then require("koassistant.storage.sync_choice").changed(paths, folder) end
+    end
     local plugin = host and host.plugin
     if not plugin then return end
     if plugin.updateConfigFromSettings then plugin:updateConfigFromSettings() end
-    local BS = bookSettings()
     for _idx, key in ipairs(keys) do
         if (key == BS.KEY_SPOILER_FREE or key == BS.KEY_TYPE or key == BS.KEY_RESEARCH)
             and plugin._scheduleXrayLadderPromotion then
@@ -257,6 +290,15 @@ local function afterApply(host, keys)
 end
 
 GroupSettings.afterApply = afterApply
+
+--- Those of the keys that a folder holds a value for.
+function GroupSettings.keysOfFolder(folder)
+    local held = {}
+    for _idx, key in ipairs(GroupSettings.keys()) do
+        if folders().get(folder, key) ~= nil then held[#held + 1] = key end
+    end
+    return held
+end
 
 -- The group's marker for `keys` into each of `paths`, a book's file written
 -- once; what a book holds under a key that one of them takes the place of goes.
@@ -277,13 +319,15 @@ local function writeMarkers(group_id, keys, paths, takes)
                     markers = markers + 1
                 end
             end
-            if next(values) then st:saveSettings(values) end
+            if next(values) then
+                st:saveSettings(values)
+                books = books + 1
+            end
             for key in pairs(values) do
                 for _k, older in ipairs(takes_place_of[key] or {}) do
                     if values[older] == nil then st:delSetting(older) end
                 end
             end
-            books = books + 1
         end
     end
     BookStore.suppress_marker_hook = false
@@ -311,12 +355,14 @@ local function takeOver(group_id, key, older)
     for _idx, k in ipairs(older) do groups().setSetting(group_id, k, nil) end
 end
 
---- Write the group's marker for `keys` into `paths` (nil = every member).
+--- Write the group's marker for `keys` into `paths` (nil = every member). (A book that
+--- stays off the sync by itself keeps its own: staysOff.)
 --- @return integer books written
 function GroupSettings.apply(group_id, keys, paths, host)
-    local written = writeMarkers(group_id, keys, paths or members(group_id))
+    paths = paths or members(group_id)
+    local written = writeMarkers(group_id, keys, paths, function(st, _path, key) return not staysOff(st, group_id, key) end)
     logger.info("KOAssistant GroupSettings: applied", #keys, "setting(s) of", group_id, "to", written, "book(s)")
-    afterApply(host, keys)
+    afterApply(host, keys, paths)
     return written
 end
 
@@ -353,7 +399,7 @@ function GroupSettings.joinQuietly(group_id, paths, host)
     if written > 0 then
         logger.info("KOAssistant GroupSettings:", #paths, "book(s) joined", group_id, "by themselves and took",
             written, "setting(s)")
-        afterApply(host, keys)
+        afterApply(host, keys, paths)
     end
     return written
 end
@@ -367,7 +413,7 @@ function GroupSettings.joinNote(group_id)
     local settings = groups().settingsOf(group_id)
     local lines = {}
     for key, value in pairs(settings) do
-        if value == true and isPrivacyKey(key) then
+        if value == true and (isPrivacyKey(key) or key == bookSettings().KEY_SYNC) then
             lines[1] = _("New books also take what this group allows to be sent.")
             break
         end
@@ -379,27 +425,30 @@ function GroupSettings.joinNote(group_id)
 end
 
 --- Turn this group's markers into follow-global on `paths` (nil = every
---- member), for `keys` (nil = every per-book key).
+--- member), for `keys` (those whose value the reader took from the group; nil = every
+--- per-book key, of a book that left it).
 function GroupSettings.clearMarkers(group_id, paths, keys, host)
     local BookStore = bookStore()
     paths = paths or members(group_id)
-    local cleared = 0
+    local cleared, which, had, followers = 0, {}, {}, {}
     BookStore.suppress_marker_hook = true
     for _idx, path in ipairs(paths) do
-        local st = storeFor(path)
+        local st, before = storeFor(path), cleared
         if st then
             for _k, key in ipairs(keys or bookSettings().perBookKeys(st)) do
                 if isOwnMarker(st:readRaw(key), group_id) then
                     st:delSetting(key)
                     cleared = cleared + 1
+                    if not had[key] then had[key], which[#which + 1] = true, key end
                 end
             end
+            if cleared > before then followers[#followers + 1] = path end
         end
     end
     BookStore.suppress_marker_hook = false
     if cleared > 0 then
         logger.info("KOAssistant GroupSettings: cleared", cleared, "marker(s) of", group_id)
-        afterApply(host, keys or bookSettings().SIDECAR_KEYS)
+        afterApply(host, which, keys and followers)
     end
     return cleared
 end
@@ -495,6 +544,84 @@ local function offerApply(group_id, key, host, label)
     end)
 end
 
+--- What a group says of the sync between devices, for all its books (B1129). The question
+--- comes before anything is saved, since the books that follow the group have its answer at
+--- once. A book that is off by itself stays off when its group is turned on; a group that is
+--- turned off takes every book along.
+--- @param value boolean
+--- @param host table { plugin, refresh = runs after the reader's yes }
+--- @return boolean whether it is done, with nothing to ask
+function GroupSettings.setSync(group_id, value, host)
+    local group = groups().byId(group_id)
+    if not group then return true end
+    local key, other = bookSettings().KEY_SYNC, not value
+    local CloudSync = require("koassistant.storage.cloud_sync")
+    local all = require("koassistant.storage.sync_choice").picked("mode") ~= "chosen"
+    local synced, own, by_folder = 0, 0, 0
+    for _idx, path in ipairs(members(group_id)) do
+        local st = storeFor(path)
+        if st then
+            local said, layer = st:lookup(key)
+            if said == true or said == nil and all then synced = synced + 1 end
+            if said == other and layer == "folder" then
+                by_folder = by_folder + 1
+            elseif said == other and not isOwnMarker(st:readRaw(key), group_id) then
+                own = own + 1
+            end
+        end
+    end
+    local lines = {}
+    if own > 0 then
+        lines[1] = value and T(_("Books that are off by their own setting, and stay off: %1."), own)
+            or T(_("Books with their own setting (On), which this replaces: %1."), own)
+    end
+    if value and by_folder > 0 then
+        lines[#lines + 1] = T(_("Books in a folder that is off: %1. The group's setting comes first, so they are synced."), by_folder)
+    end
+    if type(group.follow) == "table" and group.follow.settings ~= false then
+        lines[#lines + 1] = _("Books that join by themselves later take it too.")
+    end
+    local function go()
+        groups().setSetting(group_id, key, value)
+        local n = GroupSettings.apply(group_id, { key }, nil, host)
+        if n > 0 then UIManager:show(require("ui/widget/notification"):new{ text = T(_("Applied to %1 book(s)."), n) }) end
+    end
+    if not CloudSync.folder() or value and #lines == 0 or not value and synced == 0 then
+        go()
+        return true
+    end
+    -- (a tick later: above the screen that the picker opens again)
+    UIManager:nextTick(function()
+        local more = table.concat(lines, "\n")
+        local function yes()
+            go()
+            if host and host.refresh then host.refresh() end
+        end
+        if not value then
+            return CloudSync.askOff(T(_("Stop syncing the books in the group %1?"), displayName(group)), yes, { more = more })
+        end
+        UIManager:show(require("ui/widget/confirmbox"):new{
+            text = T(_("Sync the books in the group %1?"), displayName(group)) .. "\n\n"
+                .. _("Their chats and saved results are uploaded to your cloud folder at the next sync.")
+                .. " " .. _("This applies to all your devices.") .. "\n\n" .. more,
+            ok_text = _("Sync"), ok_callback = yes,
+        })
+    end)
+    return false
+end
+
+-- For the question before all settings of a group or a folder are cleared: what follows for the
+-- sync between devices, "" where nothing does
+local function clearSyncNote(place)
+    local BS, CloudSync = bookSettings(), require("koassistant.storage.cloud_sync")
+    if not CloudSync.folder() or not place:has(BS.KEY_SYNC) then return "" end
+    local was, will = BS.syncChange(place, nil)
+    if was == will then return "" end
+    if was then return CloudSync.offNote() end
+    return "\n\n" .. _("Sync between devices is off for its books now. Without this setting, their chats and saved results are uploaded to your cloud folder at the next sync.")
+        .. " " .. _("This applies to all your devices.")
+end
+
 --- The doc_settings-shaped object the shared pickers edit for a GROUP.
 --- host = { plugin, ui, refresh } (refresh = re-read the host screen after an apply).
 function GroupSettings.facade(group_id, host)
@@ -514,6 +641,10 @@ function GroupSettings.facade(group_id, host)
     function f:has(key) return groups().getSetting(group_id, key) ~= nil end
     function f:saveSetting(key, value)
         if value == nil then return self:delSetting(key) end
+        if key == bookSettings().KEY_SYNC then
+            GroupSettings.setSync(group_id, value, host)
+            return self
+        end
         groups().setSetting(group_id, key, value)
         logger.dbg("KOAssistant GroupSettings: set", group_id, key)
         offerApply(group_id, key, host)
@@ -575,7 +706,7 @@ function GroupSettings.offerJoin(group_id, paths, host, done)
     local name = group and displayName(group) or ""
     UIManager:show(require("ui/widget/confirmbox"):new{
         text = T(_("The group %1 sets: %2.\nApply these to the %3 added book(s)? Their own values for these settings would be replaced."),
-            name, table.concat(labels, ", "), #paths),
+            name, table.concat(labels, ", "), #paths) .. syncNote(group_id, paths),
         ok_text = _("Apply"),
         cancel_text = _("Keep their own"),
         ok_callback = function()
@@ -625,7 +756,7 @@ function GroupSettings.show(opts)
     local host = { plugin = plugin, ui = ui, refresh = reopen }
     local facade
     if folder then
-        facade = folders().facade(folder, { on_write = function(keys) afterApply(host, keys) end })
+        facade = folders().facade(folder, { on_write = function(keys) afterApply(host, keys, nil, folder) end })
     else
         facade = GroupSettings.facade(group_id, host)
     end
@@ -703,6 +834,7 @@ function GroupSettings.show(opts)
     for _idx, kind in ipairs(PRIVACY_KINDS) do
         if facade:has(BS.PRIVACY_KEY_OF_KIND[kind]) then privacy_set = privacy_set + 1 end
     end
+    if facade:has(BS.KEY_SYNC) then privacy_set = privacy_set + 1 end
     row(privacy_set > 0 and T(_("Privacy & Data (%1 set) ▸"), privacy_set) or _("Privacy & Data ▸"),
         function() showSection("privacy") end)
     elseif on_privacy then
@@ -712,6 +844,9 @@ function GroupSettings.show(opts)
         local key = BS.PRIVACY_KEY_OF_KIND[kind]
         row(T(_("%1: %2"), GroupSettings.keyLabel(key), value(key)),
             picker(BS.showPrivacyPicker, { kind = kind }))
+    end
+    if BS.showsSync(facade) then
+        row(T(_("%1: %2"), GroupSettings.keyLabel(BS.KEY_SYNC), value(BS.KEY_SYNC)), picker(BS.showSyncPicker))
     end
     else
     row(T(_("Automatic X-Ray: %1"), value(BS.KEY_XRAY_AUTO)),
@@ -774,7 +909,8 @@ function GroupSettings.show(opts)
         if #out > 3 then who = T(_("%1 +%2"), who, #out - 3) end
         row(T(_("Re-apply to all (%1 not following: %2)"), #out, who), function()
             UIManager:show(require("ui/widget/confirmbox"):new{
-                text = T(_("Write every group setting into all %1 books? Their own values for these settings are replaced."), #group.books),
+                text = T(_("Write every group setting into all %1 books? Their own values for these settings are replaced."), #group.books)
+                    .. syncNote(group_id, group.books),
                 ok_text = _("Apply"),
                 ok_callback = function()
                     local keys = {}
@@ -792,11 +928,13 @@ function GroupSettings.show(opts)
     if n_set > 0 and on_main and folder then
         row(_("Clear all folder settings…"), function()
             UIManager:show(require("ui/widget/confirmbox"):new{
-                text = _("Clear every setting of this folder? Its books go back to following the global settings."),
+                text = _("Clear every setting of this folder? Its books go back to following the global settings.")
+                    .. clearSyncNote(facade),
                 ok_text = _("Clear"),
                 ok_callback = function()
+                    local held = GroupSettings.keysOfFolder(folder)
                     folders().clear(folder)
-                    afterApply(host, GroupSettings.keys())
+                    afterApply(host, held, nil, folder)
                     reopen()
                 end,
             })
@@ -804,7 +942,8 @@ function GroupSettings.show(opts)
     elseif n_set > 0 and on_main then
         row(_("Clear all group settings…"), function()
             UIManager:show(require("ui/widget/confirmbox"):new{
-                text = _("Clear every setting this group sets? Books that follow the group go back to following the global settings."),
+                text = _("Clear every setting this group sets? Books that follow the group go back to following the global settings.")
+                    .. clearSyncNote(facade),
                 ok_text = _("Clear"),
                 ok_callback = function()
                     local keys = {}
@@ -834,6 +973,7 @@ function GroupSettings.show(opts)
         title = title .. "\n" .. _("For every book in this folder and its subfolders, the ones you add later too. A book's own setting and its group's count first.")
         if on_privacy then
             title = title .. " " .. _("Kept on this device: the same folder on another one does not have them.")
+            if BS.showsSync(facade) then title = title .. " " .. _("Only Sync between devices applies to all your devices.") end
         end
     else
         title = on_xray and T(_("%1: X-Ray settings of the group"), displayName(group))

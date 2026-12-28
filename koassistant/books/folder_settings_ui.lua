@@ -133,7 +133,7 @@ local function moveTo(folder, picked, plugin)
         folders().updateForFolderMove(folder, new)
     end
     local GroupSettings = require("koassistant.books.group_settings")
-    GroupSettings.afterApply({ plugin = plugin }, GroupSettings.keys())
+    GroupSettings.afterApply({ plugin = plugin }, GroupSettings.keysOfFolder(new), nil, new)
     UIManager:show(require("ui/widget/notification"):new{
         text = T(_("The settings of \"%1\" count for \"%2\" now."), folders().nameOf(folder), folders().nameOf(new)),
     })

@@ -12,6 +12,9 @@ screens over it, driven through the real code with the dialogs recorded.
   books, nothing where a group, a folder or something else about the book says it; and
   the words beside a value that say whose it is
 - a folder moved, gone, chosen again; the doors
+- whether a book, a group or a folder is synced between devices (B1129; what a sync makes
+  of it: test_cloud_sync.lua): what is asked, what counts as the reader's pick; the page
+  What to Sync
 - main.lua's own part, cut from the source and run: the spacing picker, Cancel after
   Automatic X-Ray was turned on, the question about a folder that is gone
 
@@ -118,7 +121,9 @@ _G.G_reader_settings = { readSetting = function(_s, key) return reader[key] end,
 for _idx, name in ipairs({ "koassistant.storage.book_store", "koassistant.storage.doc_settings",
     "koassistant.books.folder_settings", "koassistant.books.folder_settings_ui", "koassistant.books.book_groups",
     "koassistant.books.book_groups_ui", "koassistant.books.group_settings", "koassistant.books.book_settings",
-    "koassistant.request.privacy_gates", "koassistant.storage.storage_registry" }) do
+    "koassistant.request.privacy_gates", "koassistant.storage.storage_registry",
+    "koassistant.books.library_scanner", "koassistant.storage.sync_choice", "koassistant.storage.sync_join",
+    "koassistant.storage.book_sync", "koassistant.storage.cloud_sync" }) do
     stub(name, nil)
 end
 local UIManager = require("ui/uimanager")
@@ -651,6 +656,592 @@ test("Cancel in the chooser comes back to the question; Remove takes them away; 
     FolderUI.askGone("/lib/Papers", { plugin = plugin })
     ui:tap("Remove its settings")
     eq(FolderSettings.count("/lib/Papers"), 0)
+end)
+
+-- ------------------------------------------------------------------ what is synced
+print("\n  [what is synced between devices]")
+
+local BookSync = require("koassistant.storage.book_sync")
+local CloudSync = require("koassistant.storage.cloud_sync")
+local SyncChoice = require("koassistant.storage.sync_choice")
+local SYNC = BS.KEY_SYNC
+BookSync.saveDevice = function() end
+stub("document/documentregistry", { hasProvider = function(_r, path) return path:find("%.%a+$") ~= nil end })
+stub("ffi/sha2", { md5 = function(s)
+    local a = 7
+    for i = 1, #s do a = (a * 31 + s:byte(i)) % 4294967291 end
+    return ("%08x"):format(a):rep(4)
+end })
+
+-- Books and folders as given; the device syncs unless `folder` is false
+local function syncing(folder, mode)
+    fresh()
+    BookSync.forgetDevice()
+    local device = BookSync.device()
+    device.folder = folder ~= false and { epoch = "e" } or nil
+    device.choice = { mode = mode }
+    put("/lib/a.epub", "/lib/Papers/b.pdf", "/lib/Papers/2024/c.pdf")
+    UIManager.nextTick = function(_um, fn) fn() end
+end
+local function confirm()
+    local w = ui:top()
+    return w and w._widget == "ui/widget/confirmbox" and w or nil
+end
+-- KOReader's question closes itself at a tap
+local function answer(text)
+    local w = confirm()
+    UIManager:close(w)
+    ui:tap(text, w)
+end
+-- What the next sync hears of as the reader's pick
+local function wordFor(path) return tostring((SyncChoice.wordOf(path))) end
+local function picked()
+    local out = {}
+    for _idx, path in ipairs({ "/lib/a.epub", "/lib/Papers/b.pdf", "/lib/Papers/2024/c.pdf" }) do
+        local _word, is_picked = SyncChoice.wordOf(path)
+        if is_picked then out[#out + 1] = path:match("([^/]+)%.%w+$") end
+    end
+    return table.concat(out, " ")
+end
+local function pickerOf(path, scope, place)
+    BS.showSyncPicker({ plugin = plugin, document_path = path, scope = scope, doc_settings = place })
+    return ui:top()
+end
+
+-- The page What to Sync, its list as rows: "Chats: On | Books | ..."
+local shown_page
+stub("koassistant.ui.list_rows", { page = function(o)
+    shown_page = o
+    function o:switchItemTable(_title, items) self.items = items end
+    return o
+end })
+local picker_of_books
+stub("koassistant.ui.book_picker", { show = function(_p, o) picker_of_books = o end })
+stub("koassistant.ui.sync_page", nil)
+stub("apps/filemanager/filemanagerutil", { abbreviate = function(path) return path end })
+local SyncPage = require("koassistant.ui.sync_page")
+local function pageRows(o)
+    local out = {}
+    for _idx, item in ipairs((o or shown_page).items) do
+        out[#out + 1] = item.text .. (item.list_row.right and ": " .. item.list_row.right or "")
+    end
+    return table.concat(out, " | ")
+end
+local function tapRow(text, o)
+    for _idx, item in ipairs((o or shown_page).items) do
+        if item.text == text then return item.callback() end
+    end
+    error("no row " .. text .. " in: " .. pageRows(o), 2)
+end
+
+test("a book: what takes it out of the sync is asked first, what does not is not", function()
+    syncing()
+    local path = "/lib/a.epub"
+    local ds = bookOf(path)
+    pickerOf(path)
+    eq(marked(), "Follow global (On)")
+    ui:tap("○ Off")
+    ok(confirm() and confirm().text:find("Stop syncing this book?", 1, true) == 1, "asked")
+    ok(confirm().text:find("stay on your devices and are deleted in the cloud folder at the next sync. This applies to all your devices.", 1, true), confirm().text)
+    eq(ds:readRaw(SYNC), nil, "nothing is written before the answer")
+    eq(picked(), "", "nor told")
+    answer("Stop Syncing")
+    eq(ds:readRaw(SYNC), false); eq(picked() .. " " .. wordFor(path), "a false")
+    for _idx, row in ipairs({ "○ On", "○ Follow global (On)" }) do
+        BookSync.device().choice.picked = nil
+        ds:saveSetting(SYNC, false)
+        pickerOf(path)
+        eq(marked(), "Off")
+        ui:tap(row)
+        eq(confirm(), nil, "back into the sync: nothing to ask")
+        eq(ds:readRaw(SYNC), row == "○ On" and true or nil)
+        eq(picked() .. " " .. wordFor(path), row == "○ On" and "a true" or "a nil", "a value taken away is a pick too")
+    end
+end)
+
+test("only chosen books are synced: Follow global takes one out and asks; without a cloud folder nothing asks", function()
+    syncing(nil, "chosen")
+    local ds = bookOf("/lib/a.epub")
+    ds:saveSetting(SYNC, true)
+    pickerOf("/lib/a.epub")
+    ok(rowOf("Follow global (Off)"), table.concat(ui:texts(), " | "))
+    ui:tap("○ Follow global (Off)")
+    ok(confirm(), "asked")
+    answer("Cancel")
+    eq(ds:readRaw(SYNC), true)
+    pickerOf("/lib/Papers/b.pdf")
+    ui:tap("○ Off")
+    eq(confirm(), nil, "it was not synced")
+    eq(bookOf("/lib/Papers/b.pdf"):readRaw(SYNC), false)
+    syncing(false)
+    pickerOf("/lib/a.epub")
+    ui:tap("○ Off")
+    eq(confirm(), nil)
+    eq(bookOf("/lib/a.epub"):readRaw(SYNC), false)
+end)
+
+test("a folder: asked about its books, told as picked with all that lies in it, taken away as well", function()
+    syncing()
+    FolderUI.open("/lib/Papers", { plugin = plugin })
+    ui:tap("Privacy & Data ▸")
+    ui:tap("Sync between devices: not set")
+    eq(marked(), "Not set (books follow global: On)")
+    ui:tap("○ Off")
+    ok(confirm() and confirm().text:find("Stop syncing the books in this folder?", 1, true) == 1, "asked")
+    eq(FolderSettings.get("/lib/Papers", SYNC), nil)
+    answer("Stop Syncing")
+    eq(FolderSettings.get("/lib/Papers", SYNC), false)
+    eq(picked(), "b c")
+    ok(ui:has("Sync between devices: Off"), table.concat(ui:texts(), " | "))
+    BookSync.device().choice.picked = nil
+    ui:tap("Back")
+    ui:tap("Clear all folder settings…")
+    answer("Clear")
+    eq(FolderSettings.count("/lib/Papers"), 0)
+    eq(picked(), "b c", "cleared by the reader")
+end)
+
+test("a folder that is off: books that stay on by another setting are counted, a cleared one says what follows", function()
+    syncing()
+    put("/lib/Papers/2024/d.pdf")
+    BookSync.books = function() return { "/lib/a.epub", "/lib/Papers/b.pdf", "/lib/Papers/2024/c.pdf", "/lib/Papers/2024/d.pdf" } end
+    local g = BookGroups.create("Course")
+    BookGroups.addBook(g.id, "/lib/Papers/2024/c.pdf")
+    GroupSettings.setSync(g.id, true, { plugin = plugin })
+    SyncChoice.say({ "/lib/a.epub", "/lib/Papers/b.pdf" }, true)
+    FolderSettings.set("/lib/Papers/2024", { [SYNC] = true })
+    local facade = FolderSettings.facade("/lib/Papers", { on_write = function(keys)
+        GroupSettings.afterApply({ plugin = plugin }, keys, nil, "/lib/Papers")
+    end })
+    pickerOf(nil, "folder", facade)
+    ui:tap("○ Off")
+    ok(confirm().text:find("Books in it that stay on by another setting (their own, their group's or a subfolder's): 3.", 1, true),
+        confirm().text)
+    answer("Stop Syncing")
+    eq(picked(), "a b c")
+    SyncPage.show(plugin)
+    tapRow("Turn Off for a Book, Group or Folder…")
+    ui:tap("Folder…")
+    local chooser = ui:top()
+    UIManager:close(chooser)
+    chooser.onConfirm("/lib/Papers")
+    ok(confirm().text:find("Stop syncing the books in the folder Papers?", 1, true) == 1
+        and confirm().text:find("Books in it that stay on by another setting", 1, true), "the page's question too: " .. confirm().text)
+    answer("Cancel")
+    for _idx, mode in ipairs({ "all", "chosen" }) do
+        BookSync.device().choice.mode = mode == "chosen" and mode or nil
+        for _j, value in ipairs({ false, true }) do
+            facade:saveSetting(SYNC, value)
+            FolderUI.open("/lib/Papers", { plugin = plugin })
+            ui:tap("Clear all folder settings…")
+            local text = confirm().text
+            eq(text:find("are uploaded to your cloud folder at the next sync", 1, true) ~= nil, not value and mode == "all", text)
+            eq(text:find("are deleted in the cloud folder at the next sync", 1, true) ~= nil, value and mode == "chosen", text)
+            answer("Cancel")
+            ui:tap("Privacy & Data (1 set) ▸")
+            ok(ui:top().title:find("Kept on this device: the same folder on another one does not have them. Only Sync between devices applies to all your devices.", 1, true),
+                ui:top().title)
+        end
+    end
+end)
+
+test("a group turned off: one question before anything is saved; a book that leaves it, or a group that goes, is no pick", function()
+    syncing()
+    local g = BookGroups.create("Course")
+    BookGroups.addBook(g.id, "/lib/a.epub")
+    BookGroups.addBook(g.id, "/lib/Papers/b.pdf")
+    bookOf("/lib/a.epub"):saveSetting(SYNC, true)
+    local host = { plugin = plugin }
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ Off")
+    ok(confirm() and confirm().text:find("Stop syncing the books in the group Course?", 1, true) == 1, confirm() and confirm().text)
+    ok(confirm().text:find("deleted in the cloud folder at the next sync", 1, true), confirm().text)
+    ok(confirm().text:find("Books with their own setting (On), which this replaces: 1.", 1, true), confirm().text)
+    answer("Cancel")
+    eq(tostring(BookGroups.getSetting(g.id, SYNC)) .. " " .. tostring(bookOf("/lib/a.epub"):readRaw(SYNC)), "nil true")
+    eq(picked(), "", "nothing is saved, nor told")
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ Off")
+    answer("Stop Syncing")
+    eq(confirm(), nil, "one question")
+    eq(tostring(bookOf("/lib/a.epub"):readSetting(SYNC)) .. " " .. tostring(bookOf("/lib/Papers/b.pdf"):readSetting(SYNC)), "false false")
+    eq(picked() .. " " .. wordFor("/lib/a.epub"), "a b false")
+    eq(#GroupSettings.outOfSync(g.id), 0)
+    -- the books follow it now: on again is done at once, and Cancel at the next Off keeps them on
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ On")
+    eq(lastNotice(), "Applied to 2 book(s).")
+    eq(bookOf("/lib/a.epub"):readSetting(SYNC), true)
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ Off")
+    ok(not confirm().text:find("own setting", 1, true), confirm().text)
+    answer("Cancel")
+    eq(tostring(BookGroups.getSetting(g.id, SYNC)) .. " " .. tostring(bookOf("/lib/a.epub"):readSetting(SYNC)), "true true")
+    -- without a cloud folder there is nothing to ask
+    BookSync.device().folder = nil
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ Off")
+    eq(confirm(), nil)
+    eq(bookOf("/lib/a.epub"):readSetting(SYNC), false)
+    bookOf("/lib/a.epub"):saveSetting(SYNC, false)
+    GroupSettings.setSync(g.id, true, host)
+    eq(confirm(), nil)
+    GroupSettings.setSync(g.id, false, host)
+    BookSync.device().folder = { epoch = "e" }
+    -- a book that joins, asked about
+    BookGroups.addBook(g.id, "/lib/Papers/2024/c.pdf")
+    GroupSettings.offerJoin(g.id, { "/lib/Papers/2024/c.pdf" }, host)
+    ok(confirm().text:find("They are no longer synced then: their chats and saved results stay on your devices and are deleted in the cloud folder", 1, true),
+        confirm().text)
+    answer("Keep their own")
+    BookGroups.removeBook(g.id, "/lib/Papers/2024/c.pdf")
+    BookSync.device().choice.picked = nil
+    GroupSettings.onLeave(g.id, "/lib/a.epub")
+    eq(bookOf("/lib/a.epub"):readSetting(SYNC), nil)
+    eq(picked(), "", "it left: nobody asked for it to be synced")
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap(rowOf("Not set"))
+    eq(bookOf("/lib/Papers/b.pdf"):readSetting(SYNC), nil)
+    eq(picked() .. " " .. wordFor("/lib/Papers/b.pdf"), "b nil", "the group's answer taken away by the reader")
+    BookSync.device().choice.picked = nil
+    GroupSettings.apply(g.id, { SYNC }, { "/lib/Papers/b.pdf" }, host)
+    BookSync.device().choice.picked = nil
+    GroupSettings.onRemoved(g.id, { "/lib/Papers/b.pdf" })
+    eq(picked(), "")
+end)
+
+test("a group turned on: a book that is off by itself stays off, by whatever door; new books take what the group says", function()
+    syncing(nil, "chosen")
+    local g = BookGroups.create("Course")
+    local all = { "/lib/a.epub", "/lib/Papers/b.pdf", "/lib/Papers/2024/c.pdf" }
+    for _idx, path in ipairs(all) do BookGroups.addBook(g.id, path) end
+    local own, host = bookOf(all[1]), { plugin = plugin }
+    own:saveSetting(SYNC, false)
+    FolderSettings.set("/lib/Papers/2024", { [SYNC] = false })
+    local function said()
+        local out = {}
+        for i, path in ipairs(all) do out[i] = tostring(bookOf(path):readSetting(SYNC)) end
+        return table.concat(out, " ") .. " " .. tostring(own:readRaw(SYNC))
+    end
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ On")
+    for _idx, line in ipairs({ "Sync the books in the group Course?", "uploaded to your cloud folder at the next sync",
+            "Books that are off by their own setting, and stay off: 1.",
+            "Books in a folder that is off: 1. The group's setting comes first, so they are synced." }) do
+        ok(confirm().text:find(line, 1, true), line .. " in: " .. confirm().text)
+    end
+    ok(not confirm().text:find("join by themselves", 1, true), confirm().text)
+    answer("Cancel")
+    eq(tostring(BookGroups.getSetting(g.id, SYNC)) .. " " .. picked(), "nil ")
+    pickerOf(nil, "group", GroupSettings.facade(g.id, host))
+    ui:tap("○ On")
+    answer("Sync")
+    eq(said(), "false true true false")
+    eq(lastNotice(), "Applied to 2 book(s).")
+    eq(#GroupSettings.outOfSync(g.id), 0, "it is as the reader wants it, not out of step")
+    -- the group's other settings written again, and a book that joins
+    BookGroups.setSetting(g.id, DOMAIN, "science")
+    GroupSettings.show({ group_id = g.id, plugin = plugin })
+    ui:tap(rowOf("Re-apply to all"))
+    ok(confirm().text:find("Books that have Sync between devices turned off themselves stay off.", 1, true), confirm().text)
+    answer("Apply")
+    eq(said() .. " " .. own:readSetting(DOMAIN), "false true true false science")
+    GroupSettings.offerJoin(g.id, { all[1] }, host)
+    ok(confirm().text:find("Books that have Sync between devices turned off themselves stay off.", 1, true), confirm().text)
+    answer("Apply")
+    eq(said(), "false true true false")
+    GroupSettings.offerJoin(g.id, { all[2] }, host)
+    ok(not confirm().text:find("stay off", 1, true), confirm().text)
+    answer("Keep their own")
+    -- off by another group it follows: likewise
+    local other = BookGroups.create("Other")
+    BookGroups.addBook(other.id, all[2])
+    GroupSettings.setSync(other.id, false, host)
+    answer("Stop Syncing")
+    eq(said(), "false false true false")
+    GroupSettings.apply(g.id, { SYNC }, nil, host)
+    eq(said(), "false false true false")
+    -- the reader turns the book itself on, then it goes along with its group
+    own:saveSetting(SYNC, true)
+    GroupSettings.apply(g.id, { SYNC }, { all[1] }, host)
+    ok(BookStore.isMarker(own:readRaw(SYNC)))
+    -- the group's clearing says what follows
+    GroupSettings.show({ group_id = g.id, plugin = plugin })
+    ui:tap("Clear all group settings…")
+    ok(confirm().text:find("deleted in the cloud folder at the next sync", 1, true), confirm().text)
+    answer("Cancel")
+    BookGroups.byId(g.id).follow = { folder = "/lib" }
+    ok(GroupSettings.joinNote(g.id):find("New books also take what this group allows to be sent.", 1, true),
+        tostring(GroupSettings.joinNote(g.id)))
+    GroupSettings.setSync(g.id, true, host)
+    ok(confirm().text:find("Books that join by themselves later take it too.", 1, true), confirm().text)
+    answer("Cancel")
+    BookSync.device().choice.picked = nil
+    GroupSettings.joinQuietly(g.id, { all[3] }, host)
+    eq(picked(), "", "it had it")
+    bookOf(all[3]):delSetting(SYNC)
+    GroupSettings.joinQuietly(g.id, { all[3] }, host)
+    eq(picked(), "", "off by its folder: nobody is there to ask")
+    FolderSettings.clear("/lib/Papers/2024")
+    GroupSettings.joinQuietly(g.id, { all[3] }, host)
+    eq(picked(), "c")
+end)
+
+test("a book's reset: a pick where the book held an answer, said in its question", function()
+    syncing()
+    local ds = bookOf("/lib/a.epub")
+    ds:saveSetting(DOMAIN, "science")
+    BS.resetBook(ds)
+    eq(picked(), "")
+    ds:saveSetting(SYNC, false)
+    BS.resetBook(ds)
+    eq(ds:readRaw(SYNC), nil)
+    eq(picked() .. " " .. wordFor("/lib/a.epub"), "a nil")
+end)
+
+test("the books the other devices have to hear of: those given an answer, and all in a folder with one", function()
+    syncing()
+    eq(#SyncChoice.answered(), 0)
+    SyncChoice.say({ "/lib/a.epub" }, false)
+    FolderSettings.set("/lib/Papers", { [SYNC] = false })
+    FolderSettings.set("/lib", { [DOMAIN] = "science" })
+    FolderSettings.set("/lib/Gone", { [SYNC] = true })
+    local out = SyncChoice.answered()
+    table.sort(out)
+    eq(table.concat(out, " "), "/lib/Papers/2024/c.pdf /lib/Papers/b.pdf /lib/a.epub", "never opened ones too")
+    -- the reader takes the folder's answer back: until a sync is through they have to hear that too
+    FolderUI.open("/lib/Papers", { plugin = plugin })
+    ui:tap("Privacy & Data (1 set) ▸")
+    ui:tap("Sync between devices: Off")
+    ui:tap("○ Not set (books follow global: On)")
+    eq(FolderSettings.get("/lib/Papers", SYNC), nil)
+    eq(#SyncChoice.answered(), 3)
+    SyncChoice.settled(BookSync.device().choice_changed)
+    eq(table.concat(SyncChoice.answered(), " "), "/lib/a.epub")
+end)
+
+test("what has its own answer: folders, groups, books, and a book that is as all others in a folder that is not", function()
+    syncing()
+    SyncChoice.say({ "/lib/a.epub" }, false)
+    FolderSettings.set("/lib/Papers", { [SYNC] = false })
+    SyncChoice.say({ "/lib/Papers/b.pdf" }, BookStore.globalMarker())
+    BookGroups.setSetting(BookGroups.create("Course").id, SYNC, true)
+    BookGroups.create("Other")
+    local function own()
+        local out = {}
+        for _idx, one in ipairs(SyncChoice.own()) do
+            out[#out + 1] = one.kind .. " " .. (one.path or one.group.name) .. "=" .. tostring(one.value)
+        end
+        table.sort(out)
+        return table.concat(out, ", ")
+    end
+    eq(own(), "book /lib/Papers/b.pdf=true, book /lib/a.epub=false, folder /lib/Papers=false, group Course=true")
+    BookSync.device().choice.mode = "chosen"
+    ok(own():find("b.pdf=false", 1, true), own())
+    SyncChoice.reset()
+    eq(SyncChoice.picked("mode"), nil)
+    ok(own():find("a.epub=false", 1, true), "a fresh start leaves a book its answer: " .. own())
+    -- on a device where nothing was ever picked it writes nothing
+    local was, writes = BookSync.saveDevice, 0
+    BookSync.saveDevice = function() writes = writes + 1 end
+    BookSync.device().choice, BookSync.device().choice_changed = nil, nil
+    SyncChoice.reset()
+    eq(writes, 0)
+    SyncChoice.pick("chats", false)
+    SyncChoice.reset()
+    BookSync.saveDevice = was
+    eq(writes .. " " .. tostring(SyncChoice.picked("chats")), "2 nil")
+end)
+
+test("a folder that was renamed on a computer and is found again: the next sync looks at its books", function()
+    syncing()
+    FolderSettings.set("/lib/Gone", { [SYNC] = false })
+    FolderUI.askGone("/lib/Gone", { plugin = plugin }, function() end)
+    ui:tap("Choose where it is…")
+    local chooser = ui:top()
+    UIManager:close(chooser)
+    chooser.onConfirm("/lib/Papers")
+    eq(FolderSettings.get("/lib/Papers", SYNC), false)
+    eq(picked(), "b c")
+end)
+
+test("whose pick it was: the folder's, for all that lies in it and nothing beside it, until a whole sync is through", function()
+    syncing()
+    SyncChoice.changed(nil, "/lib/Papers/2024")
+    eq(picked(), "c")
+    local mark = BookSync.device().choice_changed
+    SyncChoice.changed({ "/lib/a.epub" })
+    SyncChoice.settled(mark)
+    eq(picked(), "a c", "something was picked while it ran: the next sync does it")
+    SyncChoice.settled(BookSync.device().choice_changed)
+    eq(picked(), ""); eq(BookSync.device().choice_changed, nil)
+end)
+
+test("what was picked is the word, whatever comes over the book's settings before the next sync", function()
+    syncing()
+    local path = "/lib/Papers/b.pdf"
+    SyncChoice.say({ path }, false)
+    bookOf(path):saveSetting(SYNC, true)  -- (a file sync's older copy)
+    eq(wordFor(path) .. " " .. tostring(SyncChoice.saidOf(path)), "false true")
+    -- the folder's own is picked later: the book has nothing of its own by then
+    SyncChoice.say({ path }, nil)
+    eq(wordFor(path), "nil")
+    FolderSettings.set("/lib/Papers", { [SYNC] = false })
+    SyncChoice.changed(nil, "/lib/Papers")
+    eq(wordFor(path) .. " " .. picked(), "false b c")
+end)
+
+test("the rows that open the picker: once this device syncs, or where something was picked", function()
+    syncing(false)
+    local ds = bookOf("/lib/a.epub")
+    eq(BS.showsSync(ds), false); eq(BS.showsSync(nil), false)
+    ds:saveSetting(SYNC, false)
+    eq(BS.showsSync(ds), true); eq(BS.showsSync(nil), false)
+    syncing()
+    eq(BS.showsSync(bookOf("/lib/a.epub")), true); eq(BS.showsSync(nil), true)
+    eq(BS.syncValue(bookOf("/lib/a.epub")), "Follow global (On)")
+    BookSync.device().choice.chats = false
+    pickerOf("/lib/a.epub")
+    ok(ui:top().title:find("Turned off for all books under What to Sync: Chats", 1, true), ui:top().title)
+end)
+
+test("the page: a row says what is; what is on asks before it goes off; what is shipped is stored as nothing", function()
+    syncing()
+    SyncPage.show(plugin)
+    eq(pageRows(), "Chats: On | Saved Results: On | Books | Which Books: All | General Chats: On | Library Chats: On"
+        .. " | With Their Own Setting | Turn Off for a Book, Group or Folder… | How This Works…")
+    tapRow("Saved Results")
+    ok(confirm().text:find("They stay on your devices and are deleted in the cloud folder at the next sync. This applies to all your devices.", 1, true),
+        confirm().text)
+    answer("Cancel")
+    eq(SyncChoice.picked("results"), nil)
+    tapRow("Saved Results")
+    answer("Stop Syncing")
+    eq(SyncChoice.picked("results"), false)
+    ok(pageRows():find("Saved Results: Off", 1, true), pageRows())
+    tapRow("Saved Results")
+    eq(confirm(), nil, "back on: nothing to ask")
+    eq(SyncChoice.picked("results"), nil)
+    tapRow("Which Books")
+    ok(confirm().text:find("Sync only the books you choose?", 1, true) == 1 and confirm().text:find("of all other books", 1, true), confirm().text)
+    answer("Only Chosen Books")
+    eq(SyncChoice.picked("mode"), "chosen")
+    ok(pageRows():find("Which Books: Only chosen ones | General Chats: Off | Library Chats: Off", 1, true), pageRows())
+    ok(pageRows():find("Turn On for a Book, Group or Folder…", 1, true), pageRows())
+    tapRow("General Chats")
+    eq(confirm(), nil)
+    eq(SyncChoice.picked("general"), true)
+    tapRow("General Chats")
+    answer("Stop Syncing")
+    eq(SyncChoice.picked("general"), nil)
+    tapRow("Which Books")
+    ok(confirm().text:find("Sync all books?", 1, true) == 1, confirm().text)
+    answer("Sync All Books")
+    eq(SyncChoice.picked("mode"), nil)
+end)
+
+test("one more on the page: books, a group, a folder; each is asked about once and listed, and its row opens its picker", function()
+    syncing()
+    local reads, writes = {}, 0
+    CloudSync.nameOfBook = function(path)
+        reads[path] = (reads[path] or 0) + 1
+        return path:match("([^/]+)%.%w+$"), "Ann"
+    end
+    BookSync.saveDevice = function() writes = writes + 1 end
+    SyncPage.show(plugin)
+    local add = "Turn Off for a Book, Group or Folder…"
+    tapRow(add)
+    eq(table.concat(ui:texts(), " | "), "Books… | Folder… | Cancel", "no group with books: no row for one")
+    ui:tap("Books…")
+    picker_of_books.on_confirm({ ["/lib/a.epub"] = true, ["/lib/Papers/b.pdf"] = true })
+    ok(confirm().text:find("Stop syncing these 2 books?", 1, true) == 1, confirm().text)
+    eq(bookOf("/lib/a.epub"):readSetting(SYNC), nil)
+    answer("Stop Syncing")
+    eq(picked(), "a b")
+    eq(writes, 1, "the device's own file is written once for all of them")
+    ok(pageRows():find("With Their Own Setting | a: Off | b: Off | ", 1, true), pageRows())
+    local g = BookGroups.create("Course")
+    BookGroups.addBook(g.id, "/lib/a.epub")
+    BookGroups.addBook(g.id, "/lib/Papers/2024/c.pdf")
+    tapRow(add)
+    ui:tap("Group…")
+    ok(confirm().text:find("Stop syncing the books in the group Course?", 1, true) == 1, "the only one there is: " .. confirm().text)
+    answer("Cancel")
+    eq(BookGroups.getSetting(g.id, SYNC), nil)
+    ok(not pageRows():find("Course", 1, true), pageRows())
+    tapRow(add)
+    ui:tap("Group…")
+    answer("Stop Syncing")
+    ok(BookStore.isMarker(bookOf("/lib/a.epub"):readRaw(SYNC)), "the book follows its group")
+    eq(confirm(), nil, "one question, not the group's own as well")
+    ok(pageRows():find("Course: Off", 1, true), pageRows())
+    BookSync.device().choice.picked = nil
+    tapRow(add)
+    ui:tap("Folder…")
+    local chooser = ui:top()
+    UIManager:close(chooser)
+    chooser.onConfirm("/lib/Papers")
+    answer("Stop Syncing")
+    eq(FolderSettings.get("/lib/Papers", SYNC), false)
+    eq(picked(), "b c")
+    ok(pageRows():find("With Their Own Setting | Papers: Off | Course: Off | b: Off | ", 1, true), pageRows())
+    tapRow("Papers")
+    ui:tap("○ Not set (books follow global: On)")
+    eq(FolderSettings.get("/lib/Papers", SYNC), nil)
+    ok(not pageRows():find("Papers", 1, true), "drawn again: " .. pageRows())
+    eq(reads["/lib/Papers/b.pdf"], 1, "a book's name is read once, however often the page is drawn")
+end)
+
+test("only chosen ones, a group turned on from the page: its books that are off stay off, and the page says so before", function()
+    syncing(nil, "chosen")
+    local g = BookGroups.create("Course")
+    BookGroups.addBook(g.id, "/lib/a.epub")
+    SyncPage.show(plugin)
+    local add = "Turn On for a Book, Group or Folder…"
+    tapRow(add)
+    ui:tap("Group…")
+    eq(confirm(), nil, "nothing to say")
+    eq(bookOf("/lib/a.epub"):readSetting(SYNC), true)
+    ok(pageRows():find("With Their Own Setting | Course: On", 1, true), pageRows())
+    GroupSettings.setSync(g.id, false, { plugin = plugin })
+    answer("Stop Syncing")
+    bookOf("/lib/a.epub"):saveSetting(SYNC, false)
+    BookGroups.addBook(g.id, "/lib/Papers/b.pdf")
+    tapRow(add)
+    ui:tap("Group…")
+    ok(confirm().text:find("Books that are off by their own setting, and stay off: 1.", 1, true), confirm().text)
+    answer("Sync")
+    eq(tostring(bookOf("/lib/a.epub"):readSetting(SYNC)) .. " " .. tostring(bookOf("/lib/Papers/b.pdf"):readSetting(SYNC)), "false true")
+    ok(pageRows():find("With Their Own Setting | Course: On | a: Off", 1, true), pageRows())
+end)
+
+test("books of other devices: deleted in the cloud folder by the reader's word alone, which can be taken back", function()
+    syncing()
+    local folder = CloudSync.folder()
+    folder.others = { c1 = { "Zebra", "Ann\nBo" }, c2 = { "", nil } }
+    SyncPage.show(plugin)
+    ok(pageRows():find("Books From Other Devices: 2 ▸", 1, true), pageRows())
+    tapRow("Books From Other Devices")
+    local list = shown_page
+    eq(pageRows(list), "(unnamed) | Zebra")
+    eq(list.items[2].list_row.detail, "Ann, Bo")
+    tapRow("Zebra", list)
+    ok(confirm().text:find("The devices that have them keep them, and stop syncing this book.", 1, true), confirm().text)
+    answer("Cancel")
+    eq(next(folder.dropped or {}), nil)
+    tapRow("Zebra", list)
+    answer("Delete")
+    eq(folder.dropped.c1, true)
+    ok(BookSync.device().choice_changed ~= nil, "the next sync does it")
+    eq(pageRows(list), "(unnamed) | Zebra: Deleted at the next sync")
+    tapRow("Zebra", list)
+    eq(confirm(), nil)
+    eq(folder.dropped.c1, nil)
+    -- the sync was turned off while the list stood open
+    tapRow("Zebra", list)
+    BookSync.device().folder = nil
+    answer("Delete")
+    eq(pageRows(list), "")
 end)
 
 -- ------------------------------------------------------------------ main.lua's part

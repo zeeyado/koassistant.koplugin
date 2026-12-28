@@ -17561,6 +17561,13 @@ function AskGPT:showCloudFolder(touchmenu_instance)
   end)
 end
 
+--- What is synced, and of which books (koassistant/ui/sync_page.lua).
+function AskGPT:showWhatToSync(touchmenu_instance)
+  require("koassistant.ui.sync_page").show(self, function()
+    if touchmenu_instance then touchmenu_instance:updateItems() end
+  end)
+end
+
 function AskGPT:syncNow(touchmenu_instance)
   require("koassistant.storage.cloud_sync").sync(self, {
     done = touchmenu_instance and function() touchmenu_instance:updateItems() end,
@@ -20790,6 +20797,7 @@ function AskGPT:quickResetFreshStart()
   self:resetActionMenus(true)     -- highlight/dict/general/file-browser/input menus, the panels
   -- the cloud folder of this device is a choice like the settings
   local sync_ended = require("koassistant.storage.cloud_sync").removeFolder()
+  require("koassistant.storage.sync_choice").reset()
   -- Fresh start: clear the completion flag and offer the welcome chain below
   -- (B519: with a key kept, the next start shows no face by itself)
   self.settings:delSetting("setup_wizard_completed")

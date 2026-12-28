@@ -17,45 +17,28 @@ B5  the next start has undone it and says so
 ]]
 local SITTING = os.getenv("KOA_SITTING")
 
--- ── The driver: the devices' homes, one sitting after the other ─────────────
 if not SITTING then
-    local RUN, PLUGIN, FILE = os.getenv("KOA_RUN"), os.getenv("KOA_PLUGIN"), arg[0]
-    local function sh(command)
-        local ok = os.execute(command)
-        return ok == true or ok == 0
-    end
-    local B = RUN .. "/B"
-    assert(sh(string.format("mkdir -p %q/home/plugins %q/home/settings %q/home/koassistant_backups %q", B, B, B,
-        B .. "/Books/On the Kobo")))
-    assert(sh(string.format("ln -s %q %q", PLUGIN, B .. "/home/plugins/koassistant.koplugin")))
-    -- the same files, in another folder, with nothing of ours beside them
-    assert(sh(string.format("cp %q/Books/Mock\\ Series/*.epub %q", RUN, B .. "/Books/On the Kobo/")))
-    -- (and one of them under a name of its own)
-    assert(sh(string.format("mv %q/Mock\\ Series\\ 4* %q", B .. "/Books/On the Kobo", B .. "/Books/Renamed.epub")))
-    for _idx, step in ipairs({ "A1", "B1", "B2", "A2", "A3", "B3", "B4", "B5" }) do
-        local on_a = step:sub(1, 1) == "A"
-        local home = on_a and RUN or B
-        print("    -- device " .. step:sub(1, 1) .. ", sitting " .. step)
-        io.stdout:flush()
-        -- (a book is looked for under its path first: the other device's are out of reach)
-        if not on_a then assert(os.rename(RUN .. "/Books", RUN .. "/Books_of_A")) end
-        -- (each builds on the one before it)
-        local ok = sh(string.format("KO_HOME=%q KOA_RUN=%q KOA_CLOUD=%q KOA_SITTING=%s ./luajit %q 2>&1", home .. "/home", home,
-            RUN .. "/cloud", step, FILE))
-        if not on_a then assert(os.rename(RUN .. "/Books_of_A", RUN .. "/Books")) end
-        if step == "B4" and not ok then
-            local killed = io.open(B .. "/killed", "r")
-            ok = killed ~= nil
-            if killed then killed:close() end
-        end
-        if not ok then os.exit(1) end
-        if step == "A1" then
-            -- the reader copies the file over
-            assert(sh(string.format("cp %q/home/koassistant_backups/koassistant_backup_*.koa %q", RUN,
-                B .. "/home/koassistant_backups/")))
-        end
-    end
-    os.exit(0)
+    local RUN = os.getenv("KOA_RUN")
+    dofile(os.getenv("KOA_PLUGIN") .. "/tests/scenarios/devices_lib.lua"){
+        steps = { "A1", "B1", "B2", "A2", "A3", "B3", "B4", "B5" }, apart = true,
+        prepare = function(B, sh)
+            assert(sh("mkdir -p %q/home/koassistant_backups", B))
+            -- (one of the books under a name of its own)
+            assert(sh("mv %q/Mock\\ Series\\ 4* %q", B .. "/Books/On the Kobo", B .. "/Books/Renamed.epub"))
+        end,
+        ended = function(step, ok, B, sh)
+            if step == "B4" and not ok then
+                local killed = io.open(B .. "/killed", "r")
+                ok = killed ~= nil
+                if killed then killed:close() end
+            end
+            if ok and step == "A1" then
+                -- the reader copies the file over
+                assert(sh("cp %q/home/koassistant_backups/koassistant_backup_*.koa %q", RUN, B .. "/home/koassistant_backups/"))
+            end
+            return ok
+        end,
+    }
 end
 
 -- ── One sitting ─────────────────────────────────────────────────────────────

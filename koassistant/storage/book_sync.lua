@@ -20,7 +20,8 @@ twice, a replaced X-Ray goes among its earlier versions.
 
 What stays on its device: settings (a book's own too), groups, notebooks,
 pictures, the X-Ray's earlier versions, the name index, API keys. An imported
-story guide is made anew from its file on each device.
+story guide is made anew from its file on each device. And what the reader does not
+sync: a kind of data, a book (sync_choice.lua).
 
 A backup holds the same parts as the same records, with the X-Ray's earlier
 versions as one more, and brings them back through the same writers ("In a
@@ -32,6 +33,7 @@ backup", below; restore.lua). So does what an app that syncs whole files puts as
 
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("koassistant.core.logger")
+local SyncChoice = require("koassistant.storage.sync_choice")
 local SyncJoin = require("koassistant.storage.sync_join")
 local T = require("ffi/util").template
 local _ = require("koassistant.core.gettext")
@@ -50,7 +52,11 @@ BookSync.BACKUP_PARTS = { "ahead", "results", "versions" }
 --- backup: they are about this device
 BookSync.MEMORY_FILE = "koassistant_sync.lua"
 
+-- What is still to be synced where it is no place (waiting): a change of what is synced
+BookSync.CHOICE = "__WHAT_TO_SYNC__"
+
 local STORE_CODES = { [BookSync.GENERAL] = "general", [BookSync.LIBRARY] = "library" }
+BookSync.STORE_CODES = STORE_CODES
 
 local fingerprint = SyncJoin.fingerprint
 
@@ -82,6 +88,8 @@ end
 -- { id = this device's (thisDevice),
 --   folder = the cloud folder and what the last sync saw there (cloud_sync.lua),
 --   codes = { [path] = { code, size, time } }, places = { [store] = memory },
+--   choice, choice_changed = what is synced (sync_choice.lua), and that it was changed
+--   since the last sync,
 --   left_out, by_hand = what cloud_backup.lua remembers in whatever folder }
 local device
 local function deviceFile()
@@ -141,9 +149,10 @@ local WAITING = "koassistant_sync_waiting"
 
 --- Something about a book was written on this device: its store's writer says so. (Of the
 --- two stores that are no book's `waiting` asks the files.)
-function BookSync.touched(path)
+--- @param kind string "chats" | "results"
+function BookSync.touched(path, kind)
     local folder = not STORE_CODES[path or BookSync.GENERAL] and deviceState().folder
-    if not folder or folder.backups_only then return end
+    if not folder or folder.backups_only or not SyncChoice.goesOfKind(kind) then return end
     local waiting = G_reader_settings:readSetting(WAITING) or {}
     if waiting[path] then return end
     waiting[path] = true
@@ -206,8 +215,9 @@ end
 
 --- Every book this device knows: the ones that were read, the latest first, the
 --- ones with something saved, the members of a group.
+--- @param also table|nil { [path] = true } more of them, where they are there
 --- @return table paths
-function BookSync.books()
+function BookSync.books(also)
     local seen, out = {}, {}
     local function add(path)
         if type(path) ~= "string" or path:sub(1, 2) == "__" or seen[path] then return end
@@ -222,6 +232,7 @@ function BookSync.books()
     for _idx, group in ipairs(require("koassistant.books.book_groups").all()) do
         for _jdx, path in ipairs(group.books or {}) do add(path) end
     end
+    for path in pairs(also or {}) do add(path) end
     return out
 end
 
@@ -819,35 +830,44 @@ end
 --- The parts of a place that a sync has to look at: changed here since the last
 --- one, or, by the marks in the folder's list, changed there.
 --- @param marks table|nil { [part] = mark } the list's
-function BookSync.pending(path, memory, marks)
+--- @param goes function(part) whether it is synced at all
+function BookSync.pending(path, memory, marks, goes)
     local out = {}
     for _idx, part in ipairs(BookSync.PARTS) do
         local known = memory.parts[part] or {}
-        if stampOf(path, part) ~= known.stamp or (marks or {})[part] ~= known.mark then out[#out + 1] = part end
+        if goes(part) and (stampOf(path, part) ~= known.stamp or (marks or {})[part] ~= known.mark) then
+            out[#out + 1] = part
+        end
     end
     return out
 end
 
 --- Whether something of a place was written here that its last sync did not see.
-function BookSync.isBehind(path, memory)
+--- @param goes function(part) see pending
+function BookSync.isBehind(path, memory, goes)
     for _idx, part in ipairs(BookSync.PARTS) do
-        if stampOf(path, part) ~= (memory.parts[part] or {}).stamp then return true end
+        if goes(part) and stampOf(path, part) ~= (memory.parts[part] or {}).stamp then return true end
     end
     return false
 end
 
---- What is still to be synced, as far as this device knows: the two stores that are no
---- book's, then books.
+--- What is still to be synced, as far as this device knows: a change of what is synced
+--- (CHOICE), the two stores that are no book's, then books.
 --- @param key string see memoryOf
 --- @return table paths
 function BookSync.waiting(key)
     local marked, out = G_reader_settings:readSetting(WAITING) or {}, {}
+    if deviceState().choice_changed then out[1] = BookSync.CHOICE end
     for _idx, store in ipairs({ BookSync.GENERAL, BookSync.LIBRARY }) do
-        if marked[store] or BookSync.isBehind(store, BookSync.memoryOf(store, key)) then out[#out + 1] = store end
+        local function goes(part) return SyncChoice.goes(store, part) end
+        if SyncChoice.goes(store)
+                and (marked[store] or BookSync.isBehind(store, BookSync.memoryOf(store, key), goes)) then
+            out[#out + 1] = store
+        end
     end
     local books = {}
     for path in pairs(marked) do
-        if not STORE_CODES[path] and exists(path) then books[#books + 1] = path end
+        if not STORE_CODES[path] and exists(path) and SyncChoice.goes(path) then books[#books + 1] = path end
     end
     table.sort(books)
     for _idx, path in ipairs(books) do out[#out + 1] = path end
@@ -865,7 +885,8 @@ local function waysOf(kind, ctx)
     }
 end
 
---- A place's part as sync_join.exchange takes it.
+--- A place's part as sync_join.exchange takes it (`in_use`: something of it is not
+--- touched now, so a later sync has to look at it again).
 --- @param memory table memoryOf's: what is to be remembered is written into it
 --- @param opts table { ui, features }
 function BookSync.store(path, part, memory, opts)
@@ -876,6 +897,7 @@ function BookSync.store(path, part, memory, opts)
     local known, stamp = memory.parts[part], nil
     return {
         memory = known and known.mark and known or nil,
+        in_use = again,
         how = waysOf(kind, ctx),
         read = function()
             stamp = stampOf(path, part)

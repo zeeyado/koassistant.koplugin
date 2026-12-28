@@ -75,7 +75,7 @@ To turn the automatic check off: **Settings → About & Updates → Auto-check f
 
 ## Where KOAssistant keeps your data
 
-Everything is on your device, in three places. The table also says what goes into a [backup](#backup-and-restore) and what [Sync Between Devices](Sync-Between-Devices) keeps the same on all of them. KOReader's data folder is `.adds/koreader/` on a Kobo (a hidden folder when the device is plugged into a Mac or a Linux computer) and `koreader/` at the top of the storage on Android and Kindle; its settings folder is `settings/` inside it. A book's `.sdr` folder sits beside the book, or in KOReader's `docsettings` or `hashdocsettings` folder, by KOReader's Book metadata location setting.
+Everything is on your device, in three places. The table also says what goes into a [backup](#backup-and-restore) and what [Sync Between Devices](Sync-Between-Devices) keeps the same on all of them, unless you [chose less](Sync-Between-Devices#choosing-what-syncs). KOReader's data folder is `.adds/koreader/` on a Kobo (a hidden folder when the device is plugged into a Mac or a Linux computer) and `koreader/` at the top of the storage on Android and Kindle; its settings folder is `settings/` inside it. A book's `.sdr` folder sits beside the book, or in KOReader's `docsettings` or `hashdocsettings` folder, by KOReader's Book metadata location setting.
 
 | What | Where | In a backup | Synced |
 |---|---|---|---|
@@ -91,6 +91,7 @@ Everything is on your device, in three places. The table also says what goes int
 | A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | no |
 | The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` | no, it is built again from the book | no |
 | The cloud folder of this device, the backups still to be uploaded, and what the last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
+| What you chose under **What to Sync** for all books ([Choosing what syncs](Sync-Between-Devices#choosing-what-syncs)); for a book, a group or a folder it is with their settings | settings folder: `koassistant_sync.lua` | no; what you chose for a book, a group or a folder: yes, under **Groups & Book Settings** | yes |
 | Exported chats and results | data folder: `koassistant_exports/`, or a folder you pick | no | no |
 | Generated images | data folder: `koassistant_images/` | no | no |
 | Backups | data folder: `koassistant_backups/`; uploaded ones also in `koassistant_backups` in your [cloud folder](#backups-in-the-cloud-folder) | no | no |
