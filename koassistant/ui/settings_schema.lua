@@ -594,6 +594,21 @@ local SettingsSchema = {
                     },
                     help_text = _("All chats: every new chat is saved to Chat History by itself, and its replies with it.\n\nContinued chats only: a new chat is saved when you tap Save. From then on its new replies are saved by themselves.\n\nOff: a chat and its new replies are saved only when you tap Save."),
                 },
+                -- Read by ChatHistoryManager:lastChat alone. The tile and the gesture of
+                -- this name follow it, and This Book's Last Chat among the open book's chats
+                {
+                    id = "continue_last_chat",
+                    type = "dropdown",
+                    quick_choices = true,
+                    text = _("Continue Last Chat"),
+                    path = "features.continue_last_chat",
+                    default = "opened",
+                    options = {
+                        { value = "opened", label = _("Last opened chat"), short = _("Last opened") },
+                        { value = "saved", label = _("Last saved chat"), short = _("Last saved") },
+                    },
+                    help_text = _("Which chat Continue Last Chat goes on with, on a panel and by a gesture.\n\nLast opened: the chat you had open last, also when you wrote nothing in it.\n\nLast saved: the chat with the newest message, also when it came from another of your devices.\n\nThis Book's Last Chat goes by it too, among the chats of the open book."),
+                },
                 -- Streaming
                 {
                     items = {

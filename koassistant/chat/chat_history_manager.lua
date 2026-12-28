@@ -733,11 +733,12 @@ function ChatHistoryManager:exportChat(document_path, chat_id, content, style)
 end
 
 -- Get the most recently saved chat across all documents
-function ChatHistoryManager:getMostRecentChat()
+-- @param places table|nil these places alone (as chatPlaces lists them)
+function ChatHistoryManager:getMostRecentChat(places)
     local newest, newest_path
     self:eachChat(function(chat, path)
         if (chat.timestamp or 0) > (newest and newest.timestamp or 0) then newest, newest_path = chat, path end
-    end)
+    end, places)
     return newest, newest_path
 end
 
@@ -782,12 +783,17 @@ function ChatHistoryManager.lastOpenedMoved(old_path, new_path)
     settings:flush()
 end
 
+-- Which chat was open last: { document_path, chat_id, … }, or nil
+local function lastOpened()
+    local last_opened = LuaSettings:open(LAST_OPENED_FILE):readSetting("last_opened")
+    return last_opened and last_opened.document_path and last_opened.chat_id and last_opened or nil
+end
+
 -- Get the last opened chat (regardless of when it was last saved)
 function ChatHistoryManager:getLastOpenedChat()
-    local settings = LuaSettings:open(LAST_OPENED_FILE)
-    local last_opened = settings:readSetting("last_opened")
+    local last_opened = lastOpened()
 
-    if not last_opened or not last_opened.document_path or not last_opened.chat_id then
+    if not last_opened then
         logger.dbg("No last opened chat found")
         return nil, nil
     end
@@ -813,6 +819,23 @@ function ChatHistoryManager:getLastOpenedChat()
     end
 
     return chat, last_opened.document_path
+end
+
+--- The last chat, by the reader's pick (Continue Last Chat, `features.continue_last_chat`):
+--- the one that was open last ("opened", as shipped), or the one with the newest message
+--- ("saved").
+--- Of one book, by the same pick, its own. No book keeps which of its chats was open last:
+--- while that one is about something else, it is the book's with the newest message.
+--- @param features table
+--- @param document_path string|nil one book's alone
+--- @return table|nil chat, string|nil where it is kept
+function ChatHistoryManager:lastChat(features, document_path)
+    if features.continue_last_chat ~= "saved"
+            and (not document_path or (lastOpened() or {}).document_path == document_path) then
+        local chat, path = self:getLastOpenedChat()
+        if chat or not document_path then return chat, path end
+    end
+    return self:getMostRecentChat(document_path and { document_path })
 end
 
 -- Get all chats grouped by domain

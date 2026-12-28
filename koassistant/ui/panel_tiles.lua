@@ -23,7 +23,9 @@ A tile:
     kind    "setting", "action", "page" (a page or a chat), "panel", "koreader"
             (one of KOReader's own functions), "line"
     name    its name
-    emoji   the sign before its words (Emoji Panel Icons)
+    emoji   the sign before its words (Emoji Panel Icons). A row of the Settings menu has
+            the sign of its page there, a function of KOReader's one of its own; an action
+            has its marks, and none
     sign    function(ctx): that sign, where it depends on a value
     value   function(ctx): what it is set to; the tile then reads "Name: value"
     short   with its sign on, the tile reads the value alone
@@ -305,7 +307,19 @@ local function door(text, run, shown)
     end
 end
 
+-- Another tile as a row, while a panel would show it (PanelTiles.rowOf, written once the
+-- windows are)
+local function tileRow(id)
+    return function(ctx, win)
+        local tile = BY_ID[id]
+        return PanelTiles.isShown(tile, ctx) and PanelTiles.rowOf(tile, ctx, win) or nil
+    end
+end
+
 local function bookIsOpen(ctx) return ctx.ui ~= nil end
+local function bookHasChats(ctx)
+    return ctx.ui ~= nil and ctx.plugin:documentHasChats(ctx.ui.document.file) == true
+end
 local function bookHasResults(ctx)
     return ctx.ui ~= nil
         and #require("koassistant.artifacts.action_cache").getAvailableArtifactsWithPinned(ctx.ui.document.file) > 0
@@ -693,11 +707,10 @@ local SETTINGS = {
 
 -- ── The pages and the chats, and the two panels ─────────────────────────────
 
--- The lists Browse… leads to, a tile each. Their rows are written once the windows are
--- (PanelTiles.rowOf)
+-- The lists Browse… leads to, a tile each
 local LISTS = {}
 for i, id in ipairs({ "chat_history", "browse_notebooks", "browse_artifacts", "browse_images", "book_groups" }) do
-    LISTS[i] = function(ctx, win) return PanelTiles.rowOf(BY_ID[id], ctx, win) end
+    LISTS[i] = tileRow(id)
 end
 
 local SYNCS = _("Syncs your chats and saved results with your other devices.")
@@ -716,7 +729,7 @@ local PAGES = {
         title = _("Chat History (All Books)"),
         about = _("Your saved chats. A tap opens the chats of all books."),
         rows = {
-            door(_("This Book's Chats"), function(plugin) plugin:onKOAssistantChatHistory() end, bookIsOpen),
+            tileRow("book_chats"),
             door(_("General Chats"), function(plugin) plugin:showChatHistoryForFile("__GENERAL_CHATS__") end),
             door(_("Starred Chats"), function(plugin) plugin:showChatHistory({ starred = true }) end),
         },
@@ -790,8 +803,10 @@ local PAGES = {
     {
         id = "continue_last_chat", name = _("Continue Last Chat"), emoji = Constants.SIGNS.continue_chat,
         gesture = "koassistant_continue_last_opened",
-        about = _("Opens the chat you had open last."),
-        rows = { door(_("Last Saved Chat"), function(plugin) plugin:onKOAssistantContinueLast() end) },
+        path = "features.continue_last_chat",
+        about = _("Goes on with your last chat, about any book or none."),
+        rows = { setting("continue_last_chat"), tileRow("book_last_chat") },
+        settings = "saving_and_exporting",
         tap = opens(function(plugin) plugin:onKOAssistantContinueLastOpened() end),
     },
     {
@@ -841,10 +856,22 @@ local PAGES = {
         tap = opens(function(plugin) plugin:onKOAssistantBookChat() end),
     },
     {
-        id = "book_chats", name = _("Chat History"), emoji = "\u{1F4DC}", needs = "book",
-        title = _("Chat History (This Book)"), gesture = "koassistant_chat_history",
+        id = "book_chats", name = _("This Book's Chats"), emoji = "\u{1F4DC}", needs = "book",
+        gesture = "koassistant_chat_history",
         about = _("Your saved chats about this book."),
+        rows = { tileRow("chat_history") },
+        -- (Chat History's gesture opens the chats of all books where this one has none)
+        usable = bookHasChats,
         tap = opens(function(plugin) plugin:onKOAssistantChatHistory() end),
+    },
+    {
+        id = "book_last_chat", name = _("This Book's Last Chat"), emoji = Constants.SIGNS.continue_chat, needs = "book",
+        about = _("Goes on with your last chat about this book."),
+        rows = { tileRow("book_chats"), tileRow("continue_last_chat") },
+        -- (which of the last chats: Continue Last Chat's choice, this book's by it too)
+        settings = "saving_and_exporting",
+        usable = bookHasChats,
+        tap = opens(function(plugin) plugin:continueLastBookChat() end),
     },
     {
         id = "notebook", name = _("Notebook"), emoji = "\u{1F4D3}", needs = "book",
@@ -1042,7 +1069,7 @@ local function koreaderTile(entry)
     if not name then return nil end
     local function_id = next(run)
     return {
-        id = entry.id, kind = "koreader", run = run, name = name,
+        id = entry.id, kind = "koreader", run = run, name = name, emoji = Constants.SIGNS.koreader,
         about = _("One of KOReader's functions, or another plugin's."),
         shown = function(ctx)
             local one = functionOf(ctx, function_id)
@@ -1128,6 +1155,12 @@ local function neededFirst(plugin, item)
     end
 end
 
+-- The sign of the page a row is under, on the menu's first level
+local function signOf(item)
+    local page = (schema().above[item.id] or {})[1]
+    return page and page.emoji
+end
+
 local function settingTile(plugin, item_id)
     -- (put on a panel before another row took it in: that row)
     local item = schema().holder[item_id] or schema():getItemById(item_id)
@@ -1149,7 +1182,7 @@ local function settingTile(plugin, item_id)
     local is_switch = item.type == "toggle"
     local is_list = entry and (entry.menu_item.sub_item_table or entry.menu_item.sub_item_table_func) ~= nil
     return {
-        id = PanelStore.settingId(item_id), kind = "setting", name = name,
+        id = PanelStore.settingId(item_id), kind = "setting", name = name, emoji = signOf(item),
         help = type(help) == "string" and help or nil,
         about = first and (about and about .. "\n" .. first or first) or about
             or T(_("On the Settings page \"%1\"."), nameOf(plugin, page)),
@@ -1388,6 +1421,7 @@ function PanelTiles.rowOf(tile, ctx, win)
     local plugin = ctx.plugin
     return { {
         text = PanelTiles.words(tile, ctx),
+        enabled = PanelTiles.isUsable(tile, ctx), allow_hold_when_disabled = true,
         callback = function()
             -- (its tap takes the panel away itself)
             win.close()

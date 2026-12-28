@@ -368,13 +368,15 @@ TestRunner:test("a reader who arranged nothing has nothing arranged after the mo
         qs_items_order = without(BEFORE),
         quick_actions_list = { "xray", "recap", "book_info", "summarize_full_document", "main_points", "analyze_highlights",
             "extract_insights", "key_arguments", "discussion_questions", "quiz", "suggest_from_library" },
-        qa_utilities_order = { "translate_page", "select_from_page", "new_book_chat", "continue_last_chat", "general_chat",
+        qa_utilities_order = { "translate_page", "new_book_chat", "continue_last_chat", "general_chat",
             "chat_history", "notebook", "view_caches", "background_tasks", "book_group", "book_overview", "book_settings",
             "ai_quick_settings" },
         features = { qs_left_align = true, qa_left_align = false, qs_show_model = true },
     })
     TestRunner:assertEqual(features.panels, nil, "so the panels of a later version reach them")
     TestRunner:assertEqual(tiles(features, QS), line(PanelStore.shipped(QS)), "today's shorter Quick Settings is the first one")
+    TestRunner:assertTrue(PanelStore.holds(features, QA, "book_last_chat") and not PanelStore.holds(features, QA, "continue_last_chat"),
+        "and Quick Actions has the open book's last chat")
 end)
 
 TestRunner:test("Quick Settings: the reader's order, without what they had hidden; what is missing in it comes beside its neighbour", function()
@@ -413,20 +415,40 @@ TestRunner:test("Quick Actions: the actions, then the rest, each in the reader's
         quick_actions_list = { "recap", "ui_1", "xray" },
         _dismissed_quick_actions = { "book_info", "summarize_full_document", "main_points", "analyze_highlights", "extract_insights",
             "key_arguments", "discussion_questions", "quiz", "suggest_from_library", "xray" },
-        qa_utilities_order = { "book_settings", "chat_history", "translate_page", "select_from_page", "new_book_chat",
+        qa_utilities_order = { "book_settings", "chat_history", "translate_page", "new_book_chat",
             "continue_last_chat", "general_chat", "notebook", "view_caches", "background_tasks", "book_group", "book_overview",
             "ai_quick_settings" },
         features = { qa_show_notebook = false, qa_show_chat_history = true, qa_left_align = true },
     })
     TestRunner:assertEqual(tiles(features, QA), "action:recap action:ui_1 action:xray book_settings book_chats translate_page "
         .. "select_from_page new_book_chat continue_last_chat general_chat view_caches background_tasks book_group book_overview "
-        .. "ai_quick_settings", "one that is in the list is on it, dismissed once or not")
+        .. "ai_quick_settings", "one that is in the list is on it, dismissed once or not; Continue Last Chat stays theirs, "
+        .. "and Select from Page Image, which came with v0.27, stands where it ships")
     TestRunner:assertEqual(PanelStore.isLeft(features, QA), true)
     TestRunner:assertEqual(PanelStore.isArranged(features, QS), false)
     -- a book's own chats were hidden under the name both panels had for theirs
     features = moved({ features = { qa_show_chat_history = false } })
     TestRunner:assertEqual(PanelStore.holds(features, QA, "book_chats"), false)
     TestRunner:assertEqual(PanelStore.isArranged(features, QS), false, "every book's, on the other panel, were not")
+end)
+
+TestRunner:test("Quick Actions arranged since: This Book's Last Chat took the place of Continue Last Chat, so nothing is put on it or taken off", function()
+    local before = "action:xray translate_page select_from_page line:1 new_book_chat continue_last_chat general_chat book_chats"
+    local list, features = {}, nil
+    for id in before:gmatch("%S+") do list[#list + 1] = id end
+    -- (what its list knew: what shipped by then)
+    local knew = without(PanelStore.shipped(QA), "book_last_chat", "line:1")
+    knew[#knew + 1] = "continue_last_chat"
+    features = { panels = { { id = QA, tiles = list, seen = knew } } }
+    TestRunner:assertEqual(tiles(features, QA), before)
+    -- also where they had taken that one off
+    features = { panels = { { id = QA, tiles = without(list, "continue_last_chat"), seen = knew } } }
+    TestRunner:assertTrue(not PanelStore.holds(features, QA, "book_last_chat"), tiles(features, QA))
+    -- and one who had hidden it before v0.27
+    features = moved({ features = { qa_show_continue_last_chat = false } })
+    TestRunner:assertTrue(not PanelStore.holds(features, QA, "book_last_chat") and not PanelStore.holds(features, QA, "continue_last_chat"),
+        tiles(features, QA))
+    TestRunner:assertTrue(tiles(features, QA):find(" translate_page select_from_page new_book_chat general_chat ", 1, true) ~= nil, tiles(features, QA))
 end)
 
 TestRunner:test("the old lists stay in the file, unread", function()

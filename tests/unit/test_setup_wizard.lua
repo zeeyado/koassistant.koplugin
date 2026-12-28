@@ -598,7 +598,8 @@ TestRunner:test("whatever a gesture of ours opens first brings what the wizard l
     -- the two switches open nothing: they flip and say so in one line
     local SWITCHES = { KOAssistantToggleDictionaryBypass = true, KOAssistantToggleHighlightBypass = true }
     -- a door whose next function holds the call
-    local THROUGH = { KOAssistantBookChat = "showKOAssistantDialogForFile", KOAssistantLibraryActions = "openLibraryDialog" }
+    local THROUGH = { KOAssistantBookChat = "showKOAssistantDialogForFile", KOAssistantLibraryActions = "openLibraryDialog",
+        KOAssistantContinueLast = "_continueLast", KOAssistantContinueLastOpened = "_continueLast" }
     -- the panels are shown by their own file, which makes the same call
     local p = assert(io.open(PLUGIN_DIR .. "/koassistant/ui/panels.lua", "r"))
     local panels = p:read("*a"); p:close()

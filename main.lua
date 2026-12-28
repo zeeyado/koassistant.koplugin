@@ -5767,54 +5767,44 @@ function AskGPT:onKOAssistantChatHistory()
   return true
 end
 
-function AskGPT:onKOAssistantContinueLast()
+-- Goes on with the last chat of one kind, or says that there is none
+-- @param find function(manager, features) -> chat|nil, where it is kept (as
+--   ChatHistoryManager:lastChat gives them), what to say without one
+function AskGPT:_continueLast(find)
   self:ensureInitialized()
-  local ChatHistoryManager = require("koassistant.chat.chat_history_manager")
-  local ChatHistoryDialog = require("koassistant.chat.chat_history_dialog")
-
-  -- Get the most recently saved chat across all documents
-  local most_recent_chat, document_path = ChatHistoryManager:getMostRecentChat()
-
-  if not most_recent_chat then
-    UIManager:show(InfoMessage:new{
-      icon = "notice-warning",
-      text = _("No saved chats found")
-    })
-    return true
+  local manager = require("koassistant.chat.chat_history_manager"):new()
+  local chat, document_path, none = find(manager, self.settings:readSetting("features") or {})
+  if chat then
+    require("koassistant.chat.chat_history_dialog"):continueChat(self.ui, document_path, chat, manager, configuration)
+  else
+    UIManager:show(InfoMessage:new{ icon = "notice-warning", text = none })
   end
-
-  logger.dbg("Continue last saved chat: found chat ID " .. (most_recent_chat.id or "nil") ..
-              " for document: " .. (document_path or "nil"))
-
-  -- Continue the most recent chat
-  local chat_history_manager = ChatHistoryManager:new()
-  ChatHistoryDialog:continueChat(self.ui, document_path, most_recent_chat, chat_history_manager, configuration)
   return true
 end
 
+-- The gesture Continue Last Saved Chat: the newest one, whatever Continue Last Chat is set to
+function AskGPT:onKOAssistantContinueLast()
+  return self:_continueLast(function(manager)
+    local chat, document_path = manager:getMostRecentChat()
+    return chat, document_path, _("No saved chats found")
+  end)
+end
+
+-- Continue Last Chat, its tile and its gesture
 function AskGPT:onKOAssistantContinueLastOpened()
-  self:ensureInitialized()
-  local ChatHistoryManager = require("koassistant.chat.chat_history_manager")
-  local ChatHistoryDialog = require("koassistant.chat.chat_history_dialog")
+  return self:_continueLast(function(manager, features)
+    local chat, document_path = manager:lastChat(features)
+    return chat, document_path,
+      features.continue_last_chat == "saved" and _("No saved chats found") or _("No previously opened chat found")
+  end)
+end
 
-  -- Get the last opened chat (regardless of when it was last saved)
-  local chat_history_manager = ChatHistoryManager:new()
-  local last_opened_chat, document_path = chat_history_manager:getLastOpenedChat()
-
-  if not last_opened_chat then
-    UIManager:show(InfoMessage:new{
-      icon = "notice-warning",
-      text = _("No previously opened chat found")
-    })
-    return true
-  end
-
-  logger.dbg("Continue last opened chat: found chat ID " .. (last_opened_chat.id or "nil") ..
-              " for document: " .. (document_path or "nil"))
-
-  -- Continue the last opened chat
-  ChatHistoryDialog:continueChat(self.ui, document_path, last_opened_chat, chat_history_manager, configuration)
-  return true
+-- The same for the open book's chats (the tile This Book's Last Chat)
+function AskGPT:continueLastBookChat()
+  return self:_continueLast(function(manager, features)
+    local chat, document_path = manager:lastChat(features, self.ui.document.file)
+    return chat, document_path, _("No saved chats found for this document")
+  end)
 end
 
 function AskGPT:onKOAssistantGeneralChat()

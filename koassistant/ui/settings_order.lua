@@ -194,7 +194,7 @@ SettingsOrder.SETTINGS = {
         door("enable_library_scanning"), "library_scan_folders_reading", "folder_settings",
     }),
     page("saving_and_exporting", { text = _("Saving & Exporting"), emoji = "\u{1F516}", quick_text = _("Chats") }, {
-        "auto_save", "auto_note_actions", "kept_answer_popup",
+        "auto_save", "continue_last_chat", "auto_note_actions", "kept_answer_popup",
         page("content_format", { text = _("Content Format"), quick_text = _("Chats") }, {
             "export_style", "copy_content", "note_content", "export_content", "history_copy_content",
         }),

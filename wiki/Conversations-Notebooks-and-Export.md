@@ -22,6 +22,17 @@ The document view lists, in order: a **Starred** folder with every starred chat 
 
 A chat that was started from text selected in a window carries a label before its title in the lists: **Footnote**, **Lookup** (KOReader's dictionary window, whatever its source holds), **Wikipedia**, **Chat**, **Saved result** or **Text window** ([Chat/Action on selected words](Chat-Windows#chataction-on-selected-words)); a chat about an X-Ray entry is labelled **X-Ray**.
 
+### Continuing your last chat
+
+**Continue Last Chat** opens the chat you were in, about any book or none, without a way through the lists. It is a tile on [Quick Settings](Setup-Gestures-and-Panels#quick-settings), and it can have a gesture. Which chat that is, you pick: long-press the tile, or use **Settings → Saving & Exporting → Continue Last Chat**.
+
+- **Last opened** (as shipped): the chat you had open last, also when you only read it.
+- **Last saved**: the chat with the newest message, also when that came from another of your [devices](Sync-Between-Devices).
+
+**This Book's Last Chat** does the same among the chats of the open book, and stands on [Quick Actions](Setup-Gestures-and-Panels#quick-actions). Under **Last opened**, when the chat you had open last is about something else, it opens the book's chat with the newest message.
+
+Only saved chats count, so a chat you closed without saving is not among them ([Auto-save](#auto-save)). KOReader's gesture list also has **Continue Last Saved Chat**, which always takes the one saved last.
+
 ### Searching your chats
 
 **Search chats…** finds a chat by any words you remember of it. It is in the ☰ menu of Chat History and of every list of chats: a book's, the starred ones, a domain's, a tag's, a [group's](Book-Groups-and-Series#the-group-hub). From such a list you choose where to look: in that list alone (**This book**, **Starred**, **This tag** and so on) or in **All chats**.

@@ -247,7 +247,7 @@ TestRunner:test("Quick Actions as shipped: the actions, then the other tiles", f
     TestRunner:assertEqual(kept(plugin(), QA),
         "action:xray action:recap action:book_info action:summarize_full_document action:main_points action:analyze_highlights "
         .. "action:extract_insights action:key_arguments action:discussion_questions action:quiz "
-        .. "action:suggest_from_library translate_page select_from_page line:1 new_book_chat continue_last_chat general_chat "
+        .. "action:suggest_from_library translate_page select_from_page line:1 new_book_chat book_last_chat general_chat "
         .. "book_chats notebook view_caches background_tasks book_group book_overview book_settings ai_quick_settings")
 end)
 
@@ -302,7 +302,7 @@ end)
 TestRunner:test("Quick Actions with no book open: the tiles that need none; and what a panel says that shows nothing", function()
     Panels.show(plugin(), QA)
     TestRunner:assertEqual(top().title, "Quick Actions")
-    TestRunner:assertEqual(words(), "Continue Last Chat | General Chat/Action | Quick Settings…")
+    TestRunner:assertEqual(words(), "General Chat/Action | Quick Settings…")
     -- (its sign beside an action's name is the web's)
     local p = plugin{ features = arranged(QA, { "action:recap", "action:general:news_update", "notebook" }) }
     Panels.show(p, QA)
@@ -492,14 +492,19 @@ TestRunner:test("Model: its list begins with the provider, whose list leads back
     TestRunner:assertEqual(top().title, "Quick Settings", "and from there back to the panel")
 end)
 
-TestRunner:test("Chat History is every book's in Quick Settings and the open book's in Quick Actions", function()
-    local p = plugin{ book = BOOK, features = arranged(QS, { "chat_history" }) }
+TestRunner:test("Chat History is every book's, This Book's Chats and its last one the open book's: Quick Actions comes with those two", function()
+    local p = plugin{ book = BOOK, features = arranged(QS, { "chat_history" }), answers = { documentHasChats = true } }
     Panels.show(p, QS)
     button("^Chat History$").callback()
     TestRunner:assertEqual(p.args.showChatHistory[1].all_books, true)
     Panels.show(p, QA)
-    button("^Chat History$").callback()
+    TestRunner:assertTrue(words():find("Chat History", 1, true) == nil and words():find("Continue Last Chat", 1, true) == nil, words())
+    button("^This Book's Chats$").callback()
     TestRunner:assertEqual(called(p, "onKOAssistantChatHistory"), 1)
+    Panels.show(p, QA)
+    button("^This Book's Last Chat$").callback()
+    TestRunner:assertEqual(called(p, "continueLastBookChat"), 1)
+    TestRunner:assertEqual(#shown, 0, "the panel closed first")
 end)
 
 local function hold(pattern) button(pattern).hold_callback() end
@@ -709,6 +714,7 @@ TestRunner:test("the pages: a long press leads to the parts of what a tap opens 
     end
     open("^Chat History$", "^This Book's Chats$")
     TestRunner:assertEqual(called(p, "onKOAssistantChatHistory"), 1)
+    TestRunner:assertEqual(called(p, "showChatHistory"), 0)
     open("^Chat History$", "^General Chats$")
     TestRunner:assertEqual(p.args.showChatHistoryForFile[1], "__GENERAL_CHATS__")
     open("^Chat History$", "^Starred Chats$")
@@ -717,8 +723,6 @@ TestRunner:test("the pages: a long press leads to the parts of what a tap opens 
     TestRunner:assertEqual(called(p, "onKOAssistantNotebook"), 1)
     open("^Artifacts$", "^Generated Images$")
     TestRunner:assertEqual(called(p, "showImageBrowser"), 1)
-    open("^Continue Last Chat$", "^Last Saved Chat$")
-    TestRunner:assertEqual(called(p, "onKOAssistantContinueLast"), 1)
     open("^More Settings", "^Search Settings…$")
     TestRunner:assertEqual(p.args.onKOAssistantSettings[1], "search_settings")
     -- no book open: nothing of a book's
@@ -728,6 +732,86 @@ TestRunner:test("the pages: a long press leads to the parts of what a tap opens 
     button("^Close$").callback()
     hold("^Artifacts$")
     TestRunner:assertEqual(rowsOf(), "Generated Images" .. BARE)
+end)
+
+TestRunner:test("Continue Last Chat: which one is a choice in its window, and the open book's has a tile beside it (B1144, B1145)", function()
+    local tiles = { "continue_last_chat", "book_last_chat", "book_chats" }
+    local p, store = plugin{ book = BOOK, features = arranged(QS, tiles), answers = { documentHasChats = true } }
+    Panels.show(p, QS)
+    button("^Continue Last Chat$").callback()
+    TestRunner:assertEqual(called(p, "onKOAssistantContinueLastOpened"), 1)
+    Panels.show(p, QS)
+    hold("^Continue Last Chat$")
+    TestRunner:assertEqual(rowsOf(), "● Last opened + ○ Last saved / This Book's Last Chat" .. FOOT, "as it comes: the one that was open last")
+    button("^○ Last saved$").callback()
+    TestRunner:assertEqual(store.features.continue_last_chat, "saved")
+    TestRunner:assertEqual(rowsOf(), "○ Last opened + ● Last saved / This Book's Last Chat" .. FOOT)
+    TestRunner:assertEqual(called(p, "onKOAssistantContinueLastOpened"), 1, "a long press opens no chat")
+    -- the setting has no tile of its own beside this one
+    local item = require("koassistant.ui.settings_schema"):getItemById("continue_last_chat")
+    TestRunner:assertEqual(PanelTiles.idOfSetting(item), "continue_last_chat")
+    button("^This Book's Last Chat$").callback()
+    TestRunner:assertEqual(called(p, "continueLastBookChat"), 1)
+    TestRunner:assertEqual(#shown, 0)
+    -- the open book's two lead to each other's list and to the one of all books
+    Panels.show(p, QS)
+    hold("^This Book's Last Chat$")
+    TestRunner:assertEqual(rowsOf(), "This Book's Chats / Continue Last Chat" .. FOOT)
+    button("^Close$").callback()
+    hold("^This Book's Chats$")
+    TestRunner:assertEqual(rowsOf(), "Chat History" .. BARE)
+    button("^Chat History$").callback()
+    TestRunner:assertEqual(p.args.showChatHistory[1].all_books, true)
+end)
+
+TestRunner:test("the open book's two chat tiles are gray while it has no chat, their long press open all the same; with no book they are not there", function()
+    local tiles = { "book_last_chat", "book_chats", "continue_last_chat" }
+    local p = plugin{ book = BOOK, features = arranged(QS, tiles) }
+    Panels.show(p, QS)
+    TestRunner:assertEqual(p.args.documentHasChats[1], BOOK, "asked of the open book")
+    for _idx, name in ipairs({ "^This Book's Last Chat$", "^This Book's Chats$" }) do
+        local tile = button(name)
+        TestRunner:assertEqual(tile.enabled, false, name)
+        TestRunner:assertEqual(tile.allow_hold_when_disabled, true)
+    end
+    hold("^This Book's Last Chat$")
+    TestRunner:assertTrue(top().title:find("Goes on with your last chat about this book.", 1, true) ~= nil, top().title)
+    button("^Close$").callback()
+    hold("^Continue Last Chat$")
+    local row = button("^This Book's Last Chat$")
+    TestRunner:assertTrue(row.enabled == false and row.allow_hold_when_disabled, "as a row of another window too")
+    Panels.show(plugin{ features = arranged(QS, tiles) }, QS)
+    TestRunner:assertEqual(words(), "Continue Last Chat")
+    hold("^Continue Last Chat$")
+    TestRunner:assertEqual(rowsOf(), "● Last opened + ○ Last saved" .. FOOT)
+end)
+
+TestRunner:test("a tile the reader adds has the sign of its kind: a setting its Settings page's, a function of KOReader's its own (B1146)", function()
+    local functions = require("koassistant.ui.koreader_functions").list().sections[1].functions
+    local entry = PanelStore.functionEntry(functions[1].id, true)
+    local p, store = plugin{ book = BOOK, features = arranged(QS, { "setting:show_quote", "setting:auto_save", "setting:gemini_safety",
+        entry, "action:recap", "translate_page" }) }
+    Panels.show(p, QS)
+    TestRunner:assertTrue(words():find("^Show Quote: ") ~= nil, "none while the panels show no signs: " .. words())
+    store.features.enable_emoji_panel_icons = true
+    Panels.show(p, QS)
+    local menu = {}
+    for _idx, item in ipairs(require("koassistant.ui.settings_schema").items) do menu[item.id] = item.emoji end
+    local function begins(pattern, sign)
+        local text = button(pattern).text
+        TestRunner:assertEqual(text:sub(1, #Constants.getEmojiText(sign, "", true)), Constants.getEmojiText(sign, "", true), text)
+    end
+    begins("Show Quote: ", menu.answer_windows)
+    begins("Auto%-save Chats: ", menu.saving_and_exporting)
+    begins("Content Filter: ", menu.model_and_keys)
+    begins(functions[1].name, Constants.SIGNS.koreader)
+    TestRunner:assertTrue(button("^Recap") ~= nil and button("^Translate Page") ~= nil, "an action has its marks alone")
+    -- every row of the Settings that can be a tile stands under a page with a sign
+    for _idx, item in ipairs(require("koassistant.ui.settings_schema").items) do
+        if item.type == "submenu" and item.items then
+            TestRunner:assertTrue(type(item.emoji) == "string", item.id)
+        end
+    end
 end)
 
 -- ── A tile with a window of its own: the three that stand for several ───────

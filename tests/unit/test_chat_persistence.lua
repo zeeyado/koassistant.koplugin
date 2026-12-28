@@ -804,6 +804,36 @@ TestRunner:test("the starred, a tag's, a domain's chats and the newest one are t
     TestRunner:assertEqual(chat.id .. "@" .. path, "a2@" .. ONE)
 end)
 
+TestRunner:test("the last chat, by Continue Last Chat's choice: the one that was open last, or the one with the newest message; of one book its own (B1144)", function()
+    local mgr = shelf()
+    local function last(pick, book)
+        local chat, path = mgr:lastChat({ continue_last_chat = pick }, book)
+        return chat and chat.id .. "@" .. path:match("[^/]+$") or "none"
+    end
+    mgr:setLastOpenedChat(TWO, "b1")
+    TestRunner:assertEqual(last(nil), "b1@two.epub", "as it comes")
+    TestRunner:assertEqual(last("opened"), "b1@two.epub")
+    TestRunner:assertEqual(last("saved"), "a2@one.epub")
+    -- the open book's: what was open last is another book's, so its newest one
+    TestRunner:assertEqual(last("opened", ONE), "a2@one.epub")
+    TestRunner:assertEqual(last("saved", TWO), "b1@two.epub")
+    -- an older one of this book was open last
+    mgr:setLastOpenedChat(ONE, "a1")
+    TestRunner:assertEqual(last("opened", ONE) .. " " .. last("opened"), "a1@one.epub a1@one.epub", "both tiles go on with the same one")
+    TestRunner:assertEqual(last("saved", ONE), "a2@one.epub")
+    TestRunner:assertEqual(last("opened", TWO), "b1@two.epub")
+    -- it is gone since: the book has others, and the tile of the last chat of all says there is none
+    mgr:deleteChat(ONE, "a1")
+    mgr:setLastOpenedChat(ONE, "a1")
+    TestRunner:assertEqual(last("opened", ONE), "a2@one.epub")
+    TestRunner:assertEqual(last("opened"), "none")
+    -- a book without a chat, and a general chat open last
+    mgr:setLastOpenedChat("__GENERAL_CHATS__", "g1")
+    TestRunner:assertEqual(last("opened"), "g1@__GENERAL_CHATS__")
+    registerMockFile("/books/three.epub")
+    TestRunner:assertEqual(last("opened", "/books/three.epub") .. " " .. last("saved", "/books/three.epub"), "none none")
+end)
+
 TestRunner:test("before a child process walks over the chats, a book whose chats lie elsewhere is read here: that writes", function()
     local mgr = shelf()
     local BookStore = require("koassistant.storage.book_store")

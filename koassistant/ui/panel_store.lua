@@ -130,7 +130,10 @@ local QUICK_SETTINGS_BEFORE = {
 
 -- A shipped tile that took the place of others, with one of those: it is nothing
 -- new to a list that was arranged while those came with the panel
-local IN_PLACE_OF = { long_press = "h_bypass", languages = "language", browse = "chat_history" }
+local IN_PLACE_OF = {
+    long_press = "h_bypass", languages = "language", browse = "chat_history",
+    book_last_chat = "continue_last_chat",
+}
 
 -- A tile that was made one with another: a panel that keeps it shows that one
 local NOW = { language = "languages" }
@@ -139,7 +142,14 @@ local NOW = { language = "languages" }
 local QUICK_ACTIONS = {
     "translate_page", "select_from_page",
     "line:1",
-    "new_book_chat", "continue_last_chat", "general_chat", "book_chats",
+    "new_book_chat", "book_last_chat", "general_chat", "book_chats",
+    "notebook", "view_caches", "background_tasks", "book_group", "book_overview",
+    "book_settings", "ai_quick_settings",
+}
+
+-- Until v0.27 (`adoptOldLists`): never changed again
+local QUICK_ACTIONS_BEFORE = {
+    "translate_page", "new_book_chat", "continue_last_chat", "general_chat", "book_chats",
     "notebook", "view_caches", "background_tasks", "book_group", "book_overview",
     "book_settings", "ai_quick_settings",
 }
@@ -481,7 +491,8 @@ end
 -- @param settings the plugin's settings (some of the lists are keys of their own there)
 -- @param features the stored features
 function PanelStore.adoptOldLists(settings, features)
-    -- what a list held, then what is missing in it, without what was taken off
+    -- what a list held, then what is missing in it, without what was taken off, then what
+    -- the panel comes with since
     -- @param shipped the tiles the panel came with then
     local function adopt(id, shipped, stored, off)
         local have, entries = {}, {}
@@ -498,6 +509,8 @@ function PanelStore.adoptOldLists(settings, features)
         local same = #entries == #shipped
         for i, tile_id in ipairs(shipped) do same = same and entries[i] == tile_id end
         if not same then
+            for _idx, tile_id in ipairs(shipped) do have[tile_id] = true end
+            withNew(entries, PanelStore.shipped(id), have)
             -- (it knew these too: one of them that ships again some day is nothing new)
             ownRecord(features, id).seen = shipped
             PanelStore.setTiles(features, id, entries)
@@ -533,16 +546,16 @@ function PanelStore.adoptOldLists(settings, features)
             if PanelStore.actionOf(tile_id) then stored[#stored + 1] = tile_id end
         end
     end
-    for _idx, tile_id in ipairs(QUICK_ACTIONS) do
+    for _idx, tile_id in ipairs(QUICK_ACTIONS_BEFORE) do
         local old = tile_id == names.chat_history and "chat_history" or tile_id
         if features["qa_show_" .. old] == false then off[tile_id] = true end
     end
-    for _idx, old in ipairs(listAt("qa_utilities_order") or QUICK_ACTIONS) do stored[#stored + 1] = names[old] or old end
-    -- (the separator it ships with came with v0.27)
+    for _idx, old in ipairs(listAt("qa_utilities_order") or QUICK_ACTIONS_BEFORE) do stored[#stored + 1] = names[old] or old end
     local shipped = {}
     for _idx, tile_id in ipairs(PanelStore.shipped("quick_actions")) do
-        if not PanelStore.isLine(tile_id) then shipped[#shipped + 1] = tile_id end
+        if PanelStore.actionOf(tile_id) then shipped[#shipped + 1] = tile_id end
     end
+    for _idx, tile_id in ipairs(QUICK_ACTIONS_BEFORE) do shipped[#shipped + 1] = tile_id end
     adopt("quick_actions", shipped, stored, off)
     if features.qa_left_align == true then PanelStore.setLeft(features, "quick_actions", true) end
 end

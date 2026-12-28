@@ -57,7 +57,7 @@ The words on a tile say what a tap on it does:
 - **Web Search: On** is a name with On or Off: a tap turns it over.
 - **Reasoning: Default** is a name with another value: a tap opens the list of its values. With emoji icons on, the model, the provider and the behavior stand there without their name.
 - **Browse…** is a name that ends with dots: a tap opens a small window, another panel or the Settings.
-- **Chat History** is a name alone: a tap opens the page or the chat, or runs the action.
+- **This Book's Chats** is a name alone: a tap opens the page or the chat, or runs the action.
 
 A long press on any tile opens one window with everything about it: what it does, its other settings, its gesture, and the rows that move it or take it off the panel ([A long press on a tile](#a-long-press-on-a-tile)).
 
@@ -88,7 +88,7 @@ A gesture works on the reading screen and in the file browser. A full page of KO
 - **Text Selection…:** what happens when you select text. It opens one window with both bypasses and their actions, the long press on the picture of a page, and short selections as a word ([Text Selection](#text-selection)).
 - **Privacy & Data:** the Privacy & Data screen (Book Settings → Privacy & Data). It opens on the open book's tab, or on the values for all books when no book is open. See [Privacy and Data](Privacy-and-Data#per-book-values).
 - **General Chat/Action:** start a context-free conversation or run a general action.
-- **Continue Last Chat:** resume your most recent conversation.
+- **Continue Last Chat:** go on with your last chat, about any book or none. A long press picks which chat that is: the one you had open last, or the one saved last ([Continuing your last chat](Conversations-Notebooks-and-Export#continuing-your-last-chat)).
 - **Library Chat/Action:** run library actions on books you select from your reading history.
 - **Browse…:** the lists of what you have saved: **Chat History** (the chats of all books), **Notebooks**, **Artifacts**, **Generated Images** and **Groups**.
 - **More Settings…:** open the full settings menu.
@@ -112,7 +112,7 @@ Assign **KOAssistant: Quick Actions** to a gesture for fast access to what you d
 
 - **Default actions:** X-Ray, Recap, About, Document Summary, Main Points, Analyze Notes, Extract Key Insights, Key Arguments, Discussion Questions, Quiz, Suggest from Library.
 - **View Artifacts:** appears when the book has any artifacts. It opens a picker that shows each cached artifact with its progress and age (for example "X-Ray (100%, 3d ago)"). The picker gathers the fourteen per-action artifacts (X-Ray, X-Ray (Simple), Summary, Analysis, Recap, About, Notes Analysis, Main Points, Key Arguments, Counterarguments, Discussion Questions, Quiz, Key Insights, Reading Guide) plus any section-scoped groups, AI Wiki entries, any pinned artifacts, a **Generated Images** entry (the book's image gallery) and a **Previous X-Ray Versions** entry (archived X-Ray snapshots) when those exist. See [Artifacts and Caching](Artifacts-and-Caching).
-- **Pages and chats:** Translate Page, [Select from Page Image](Select-from-Page-Image), Book Chat/Action, Continue Last Chat, General Chat/Action, Chat History, Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
+- **Pages and chats:** Translate Page, [Select from Page Image](Select-from-Page-Image), Book Chat/Action, This Book's Last Chat, General Chat/Action, This Book's Chats (this and the last chat are gray while the book has no saved chats), Notebook, View Artifacts, Background tasks (while something runs in the background or waits to be opened: [Background tasks](Chat-Windows#background-tasks)), Group Hub (when the book is in a group), Book Hub, Book Settings, Quick Settings.
 
 ### Arranging a panel
 
@@ -193,7 +193,9 @@ What a tap on the tile lists is in the window too, mostly behind its first row (
 | **Browse** | The five lists. Long-press one for its own window, with **Add to Quick Settings** (or the panel you are on) and **Gesture…** |
 | **Chat History** (of all books) | **This Book's Chats**, **General Chats**, **Starred Chats** |
 | **Notebooks, Artifacts, Groups** | This book's own notebook, artifacts or group; **Generated Images**; **New Group…** |
-| **Continue Last Chat** | **Last Saved Chat**: the one saved last, in place of the one you had open last |
+| **This Book's Chats** | **Chat History**, the chats of all books |
+| **Continue Last Chat** | Which chat that is: **Last opened** or **Last saved**; and **This Book's Last Chat** |
+| **This Book's Last Chat** | **This Book's Chats** and **Continue Last Chat** |
 | **More Settings…** | **Search Settings…** |
 | **Translate Page** | Who translates, and the language |
 | **Select from Page Image** | Whether a long-press on this book's page picks from it too (**Read pages as images**), and which model gets what you pick ([its settings](Select-from-Page-Image#its-settings)) |
@@ -275,7 +277,7 @@ You can also give single things their own gestures for instant one-tap access (h
 
 - **Translate Page** on a multiswipe, for instant page translation
 - **Toggle Dictionary Bypass** on a corner tap, if you switch modes often
-- **Continue Last Chat**, to resume conversations quickly
+- **Continue Last Chat** or **This Book's Last Chat**, to resume conversations quickly
 
 ### Available Gesture Actions
 
@@ -289,9 +291,9 @@ You can also give single things their own gestures for instant one-tap access (h
 
 **General** (available in both the file browser's and the reader's gesture settings):
 
-- **KOAssistant: Chat History:** browse all saved chats
-- **KOAssistant: Continue Last Saved Chat:** resume the most recently saved chat
-- **KOAssistant: Continue Last Chat:** resume the most recently viewed chat
+- **KOAssistant: Chat History:** the saved chats of the open book; those of all books when it has none, or when no book is open
+- **KOAssistant: Continue Last Saved Chat:** go on with the chat saved last
+- **KOAssistant: Continue Last Chat:** go on with the chat you had open last, or the one saved last: whichever you picked for [Continue Last Chat](Conversations-Notebooks-and-Export#continuing-your-last-chat)
 - **KOAssistant: Settings:** open the main settings menu
 - **KOAssistant: General Chat/Action:** start a new general conversation or run a general action
 - **KOAssistant: Quick Settings:** the two-column settings panel

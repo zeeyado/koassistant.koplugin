@@ -394,7 +394,8 @@ end
 -- switches. The globe is the language's alone (Quick Settings had it on
 -- Translate and Dictionary too). `other_panel` = a tap swaps the panel for the
 -- other one: Quick Settings' door to Quick Actions, and the one back. `follows`
--- = a group that keeps in step with a folder or a collection. (The emojis of
+-- = a group that keeps in step with a folder or a collection. `koreader` = one
+-- of KOReader's own functions among ours, on a panel. (The emojis of
 -- arrows are all black boxes, and its ℹ is a small letter with no picture.)
 Constants.SIGNS = {
     translate = "\u{ECC9}",
@@ -402,6 +403,7 @@ Constants.SIGNS = {
     continue_chat = "\u{EC4C}",
     other_panel = "\u{EB55}",
     follows = "\u{EBE5}",
+    koreader = "\u{F10A}",
     restore_point = "\u{E76E}",
     info = "\u{E9FC}",
 }
