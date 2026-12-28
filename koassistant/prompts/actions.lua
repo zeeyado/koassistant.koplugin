@@ -143,6 +143,11 @@ local Constants = require("koassistant.core.constants")
 --                      a run on a part of it says instead: { { whole = "...", part = "..." } },
 --                      or `section` / `so_far` in place of `part` for one kind of run; a
 --                      pair whose `whole` is not in the prompt does nothing (optional)
+--   text_places      - What the text of the work says of its own place when this action reads
+--                      it (Actions.textPlaces): nil = the number of each page, or its chapters
+--                      where the document has no page numbers that stay, with a line that asks
+--                      for the place of what the answer quotes; "chapters" = which chapter it
+--                      is in, and nothing asked (X-Ray, Recap); "none" (the quiz) (optional)
 --   prompt_from      - Never written here: on a loaded built-in it marks that its prompt is
 --                      the reader's own text in place of the one below, and is the digest of
 --                      the text it was made from (koassistant/prompts/action_fields.lua).
@@ -1969,6 +1974,7 @@ Do not use emojis. {hallucination_nudge}]],
         context = "book",
         requires = {"book_text"},       -- Block if text extraction is off
         blocked_hint = _("Or use X-Ray (Simple) for an overview based on AI knowledge."),
+        text_places = "chapters",  -- the timeline names the chapter of each event
         -- Context extraction flags
         use_book_text = true,
         use_reading_progress = true,
@@ -2160,6 +2166,7 @@ CRITICAL: Do not reveal ANYTHING beyond {reading_progress}. No foreshadowing, no
         context = "book",
         -- Context extraction flags
         use_book_text = true,
+        text_places = "chapters",  -- (a line about quotations makes a recap quote: up to 13 times on one model)
         use_highlights = true,
         use_reading_progress = true,
         prompt = [[Help me get back into "{title}"{author_clause}.{doi_clause}
@@ -2565,6 +2572,7 @@ Note: These are general questions for the complete work. If the reader is partwa
         use_response_caching = true,  -- Cached as artifact
         storage_key = "__SKIP__",     -- Result lives in artifact cache, not chat history
         interactive_quiz = true,  -- Route to quiz viewer instead of chat viewer
+        text_places = "none",  -- its questions and answers are taken out of JSON, word for word
         reasoning_config = "off",  -- Quiz needs deterministic JSON; on adaptive-thinking-default models the thinking tokens bill against max_tokens and truncate the JSON
         in_quick_actions = 10,
         section_subject = true,
@@ -3287,6 +3295,26 @@ function Actions.getForContext(context)
 end
 
 -- ============================================================
+-- Where in the work something stands
+-- ============================================================
+
+--- What the text of the work says of its own place when an action reads it (ContextExtractor:_marksFor).
+--- THE list of who has what:
+---   "answer"    every action whose answer is there to be read, the reader's own too: page numbers, or
+---               chapters where the document has none that stay, and a line that asks for the place of what
+---               the answer quotes. A message typed with a part of the text has the same (BookPart.read)
+---   "chapters"  X-Ray and Recap (text_places)
+---   nil         an action that reads none of the text, and the quiz (text_places = "none"). No text that
+---               is translated, quoted, searched, counted or drawn from has any either: whoever reads it for
+---               that asks for none
+--- @return string|nil
+function Actions.textPlaces(action)
+    if not (type(action) == "table" and action.use_book_text) then return nil end
+    local places = action.text_places or "answer"
+    return places ~= "none" and places or nil
+end
+
+-- ============================================================
 -- A run on part of the work
 -- ============================================================
 -- An action's prompt speaks of the whole work ("Summarize: <title>", "Cover the
@@ -3300,7 +3328,9 @@ end
 --     each with what a run on a part says instead: { whole = "...", part = "..." },
 --     or `section` / `so_far` in place of `part` for one kind of run alone;
 --   * {reading_progress} is the reader's real position in a so-far run (the
---     section pipeline resolves it to 100%).
+--     section pipeline resolves it to 100%);
+--   * a section's pages, KOReader's count of them, are named only for an action
+--     whose text does not say itself which page it is on (Actions.textPlaces).
 -- A prompt without the fields (a custom action, or a built-in whose prompt the
 -- reader rewrote and whose words are gone) keeps the line in front of it and
 -- changes in nothing else. Pure: the action is not touched.
@@ -3350,7 +3380,8 @@ function Actions.scopedPrompt(action, scope)
             tostring(scope.section or ""), SCOPE_SUBJECT, tostring(scope.position or "")) .. SCOPE_BOUNDARY
     else
         local label = tostring(scope.label or "")
-        local pages = type(scope.pages) == "string" and scope.pages ~= "" and scope.pages or nil
+        local pages = Actions.textPlaces(action) ~= "answer" and type(scope.pages) == "string"
+            and scope.pages ~= "" and scope.pages or nil
         local named = false
         if action.section_subject then
             local section = pages

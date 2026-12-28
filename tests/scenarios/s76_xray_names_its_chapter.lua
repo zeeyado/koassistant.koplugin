@@ -10,7 +10,8 @@ numbers. Each is walked with the reader's taps, and the request read as it goes 
      them the text is the book's, word for word.
   2. An update from the middle of a chapter: its first line says which one.
   3. An X-Ray of one section.
-  4. Another action's text has none, and neither has a page that is translated.
+  4. Another action's text has them too, with a line before it that asks for the place of what is quoted
+     (a PDF's page numbers: s88_page_numbers.lua); a page that is translated has none.
   5. The reader is where they were, and the text is the same in another font size.
 
 The stub's answers name a chapter in the line's own words ("The Ferry, continued"), as a small model may:
@@ -242,7 +243,11 @@ local function walk(what)
     S.tap("Run")
     S.settle(3)
     goesOut()
-    S.check(#sent == 1 and sent[1]:find("Tale 5 line", 1, true) ~= nil and not sent[1]:find(MARK), what .. ": another action's text has none")
+    local PAGE = "%[p%. %d+%] "
+    count, wrong = marks((sent[1] or ""):gsub(PAGE, ""))
+    S.check(#sent == 1 and count >= 3 and wrong == "", what .. ", another action: " .. count .. " lines, all right " .. wrong)
+    S.check((sent[1]:find(PAGE) ~= nil) == (what == "PDF") and sent[1]:find("a sentence or more that you quote word for word", 1, true) ~= nil,
+        what .. ": it is asked to say where a quotation stands, " .. (what == "PDF" and "by its page" or "by its chapter"))
     waiting(false, nil, "stopped")
     S.settle()
     S.closeAll()
@@ -256,7 +261,7 @@ local function walk(what)
             S.ui.toc:fillToc()
             goTo(pageOf("The Flood") + 1)
             local place = S.ui.document:getXPointer()
-            local got = extractor():getFullDocumentText({ chapters = true }).text
+            local got = extractor():getFullDocumentText({ marks = "chapters" }).text
             count, wrong = marks(got)
             S.check(count >= 4 and wrong == "" and (got:gsub(MARK, "")) == extractor():getFullDocumentText({}).text,
                 what .. ", font size " .. size .. ": " .. count .. " lines, the text the same byte for byte " .. wrong)

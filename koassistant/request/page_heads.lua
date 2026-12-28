@@ -616,17 +616,23 @@ end
 ---   something at its side that it cannot tell by itself
 --- @param page number
 --- @return table { [number of a line] = true }
+--- @return table|nil the page's number where it stands there: { n, roman }
 function PageHeads.beside(outerOf, page)
     local out, here = {}, outerOf(page)
     if not here then return out end
+    local number
     for _i, side in ipairs({ "left", "right" }) do
         for _j, p in ipairs(#here[side] <= FEW and here[side] or {}) do
+            local goes_on
             if twice(seenAround(outerOf, page, side, twiceOrNot, function(q, off)
                 -- (a poem has its 5 and its 10 at the same heights on every page: no step)
-                local _same, _number, step = sayTheSame(p.words, q.words, off)
-                return step and sameHeight(p, q) and math.abs(q.x0 + q.x1 - p.x0 - p.x1) <= 2 * p.h and step
+                local _same, word, step = sayTheSame(p.words, q.words, off)
+                if not (step and sameHeight(p, q) and math.abs(q.x0 + q.x1 - p.x0 - p.x1) <= 2 * p.h) then return nil end
+                goes_on = word
+                return step
             end)) then
                 out[p.line] = true
+                number = goes_on
             end
         end
     end
@@ -662,7 +668,7 @@ function PageHeads.beside(outerOf, page)
             end
         end
     end
-    return out
+    return out, number
 end
 
 --- The lines of a page that are printed over or under its text, and beside it.
@@ -675,11 +681,12 @@ end
 --- @return table { [number of a line] = "top" | "foot" }: the lines of a row that may be one too, and
 ---   this is the first page to have it
 --- @return table { [number of a line] = true }: those of the first that stand beside the text
+--- @return table|nil the page's number as it is printed, { n, roman = in Roman figures? }
 function PageHeads.find(outerOf, page, isWide)
     local out, first = {}, {}
     local here = outerOf(page)
     if not here then return out, first end
-    local foot_number
+    local foot_number, printed
     for _i, end_ in ipairs({ "foot", "top" }) do
         for rank, row in ipairs(here[end_]) do
             local verdict, number = judge(outerOf, page, end_, rank, row, foot_number, isWide)
@@ -688,14 +695,15 @@ function PageHeads.find(outerOf, page, isWide)
                 if verdict == "out" then out[p.line] = true else first[p.line] = end_ end
             end
             if verdict == "first" then break end
+            if number then printed = printed or number.number end
             if number and end_ == "foot" and #row == 1 and #number.words == 1 then foot_number = number.number.n end
         end
     end
-    local side = PageHeads.beside(outerOf, page)
+    local side, number_beside = PageHeads.beside(outerOf, page)
     for i in pairs(side) do
         out[i], first[i] = true, nil
     end
-    return out, first, side
+    return out, first, side, printed or number_beside
 end
 
 return PageHeads

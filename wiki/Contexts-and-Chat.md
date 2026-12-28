@@ -184,6 +184,15 @@ The [Scope chip](#session-controls-chips) sends a part of the text once, with on
 - **The cost:** the text is paid for each time, and a whole novel is often more than 100,000 tokens ([what that costs](Artifacts-and-Caching#text-extraction-limits-context-windows-and-costs)). A provider that [caches prompts](Artifacts-and-Caching#prompt-caching) charges it at a fraction while you go on asking within some minutes. For more than 500,000 characters you are asked once each time you have opened the book, with the size and a way to send without it.
 - **A saved chat does not keep the text,** only a line that says what went along. The chat you have open still has it; for one you open again from the history, attach the text again if your next question needs it.
 
+### Page numbers in answers
+
+When the text goes along (an action that reads it, **Send the text**, a part under Scope or Attach), the AI is told which page it is on. It then gives the page after a sentence it quotes word for word, "(p. 132)", and when you ask where something stands. Elsewhere it is asked to leave page numbers out. For more of them, or for none, say so in your message or in an action's prompt.
+
+- **In a PDF or a DjVu** it is the number printed on the page, the one a table of contents and anybody who cites it go by. KOReader counts the pages of the file, so the two can differ: a journal's paper may begin on page 1051, which is page 1 in KOReader. Where no number is printed, or the numbers begin again (several papers in one file), it is KOReader's count.
+- **In an EPUB** it is KOReader's stable page number: the publisher's, if the file has them, or KOReader's own once you turn them on in KOReader's menu, under **Stable page numbers**. The pages you see on the screen are not used, since they change with the font size. A book without stable page numbers gets the chapter instead: "(Chapter 3)".
+- **Not in** a translation, an X-Ray or a quiz. A Recap is told the chapters, not the pages.
+- **What [Text Search](Reasoning-Web-Search-and-Text-Search#text-search) finds** still comes with the page KOReader shows.
+
 ## Book/document mode
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ask-the-book.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/ask-the-book.gif" width="360" alt="A question about who is related to whom is typed into a book chat, and the answer arrives, up to the page the reader is on"></a><br>

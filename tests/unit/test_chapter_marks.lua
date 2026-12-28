@@ -3,7 +3,7 @@
 -- the titles over its pages were gone, and for one in 13 of an EPUB, which never had any. With a line
 -- "[Chapter X, continued]" now and then it is none or one in 150. The marks are lines of ours in a text
 -- of the book's: what stands here is that not one word of it changes, that each mark names the chapter
--- it stands in, and that no request but an X-Ray's has them.
+-- it stands in, and who has them. (The page numbers that other requests have: test_page_marks.lua.)
 --
 -- Run: lua tests/unit/test_chapter_marks.lua  (or lua tests/run_tests.lua --unit)
 
@@ -23,6 +23,9 @@ local function setupPaths()
 end
 local PLUGIN_DIR = setupPaths()
 require("mock_koreader")
+-- (the engine tells a document's end by a screen of some size)
+local kept_device = package.loaded["device"]
+package.loaded["device"] = { screen = { getWidth = function() return 600 end, getHeight = function() return 800 end } }
 
 local TestRunner = require("test_runner"):new()
 local ChapterMarks = require("koassistant.request.chapter_marks")
@@ -224,6 +227,32 @@ TestRunner:test("where only the page of a heading is known: not before that page
     TestRunner:assertEqual(got:sub(1, 22), "[One, continued]\none_1")
 end)
 
+TestRunner:test("for an answer: a text that is sent again, longer, begins with the very same bytes", function()
+    -- (what a provider has kept of the first request counts for the second only that far; the last chapter
+    -- but one is one paragraph, the last one's paragraphs are long)
+    local one, two = paragraphs("one", 33), paragraphs("two", 17)
+    local three = ("The keeper said that Mr. Hale had gone with the boat. "):rep(700) .. "\n"
+    local four = (("Nobody asked him where it went. "):rep(90) .. "\n"):rep(8)
+    local text = one .. two .. three .. four
+    local begin = { 1, #one + 1, #one + #two + 1, #one + #two + #three + 1 }
+    local function upTo(size)
+        local chapters = {}
+        for i, title in ipairs({ "One", "Two", "Three", "Four" }) do
+            if begin[i] <= size then chapters[i] = { at = begin[i], title = title } end
+        end
+        return ChapterMarks.apply(text:sub(1, size), chapters, true)
+    end
+    local whole = upTo(#text)
+    TestRunner:assertEqual(names(select(2, without(whole))),
+        "One / One / Two" .. (" / Three"):rep(9) .. (" / Four"):rep(3))
+    TestRunner:assertEqual((whole:gsub("%[%a+, continued%]\n", ""):gsub("\n", "")), (text:gsub("\n", "")), "not a word is changed")
+    for size = begin[2], #text, 61 do
+        local part = upTo(size)
+        TestRunner:assertEqual(part, whole:sub(1, #part), "up to byte " .. size)
+    end
+    TestRunner:assertEqual(upTo(begin[2] - 1), one, "all of one chapter: nothing to tell apart")
+end)
+
 -- A reflowable book ---------------------------------------------------------------------------------------
 
 print("\n  [In a reflowable book]")
@@ -244,7 +273,7 @@ local function reader(doc, toc, settings)
     settings.enable_book_text_extraction = true
     return ContextExtractor:new({ document = doc, toc = { toc = toc }, view = { state = { page = doc.page } } }, settings)
 end
-local TELLS = { chapters = true }
+local TELLS = { marks = "chapters" }
 -- The chapter a mark stands in, by the name of the first paragraph after it (before the next heading:
 -- a text may begin with a chapter's last lines)
 local function rightly(text)
@@ -340,7 +369,7 @@ TestRunner:test("a section, from its own heading to the next, and a heading insi
     local ex = reader(doc, toc)
     local function section(from, upto)
         return ex:getPageRangeText(toc[from].page, toc[upto] and toc[upto].page - 1 or doc.info.number_of_pages,
-            { chapters = true, starts_at = toc[from], ends_at = toc[upto] }).text
+            { marks = "chapters", starts_at = toc[from], ends_at = toc[upto] }).text
     end
     TestRunner:assertEqual(section(1, 3):sub(1, 9), "CHAPTER 1", "it begins with its heading")
     local _bare, marks = without(section(3))
@@ -474,18 +503,19 @@ TestRunner:test("where each chapter begins in the text: with the first word of i
         function doc.hasHiddenFlows() return true end
         function doc.getPageFlow(_self, p) return p == 5 and 1 or 0 end
         local toc = contents(2, 4, 5, 7, 10, 10, 13, 16)
-        FixedPage.rangeText(doc, 1, 15, nil, nil, nil, ChapterMarks.titles(toc))
+        FixedPage.rangeText(doc, 1, 15, nil, nil, nil, { chapters = ChapterMarks.titles(toc) })
         local said = {}
         for _i, chapter in ipairs(given.chapters) do
             said[#said + 1] = chapter.title:match("%d+") .. " on " .. given.text:match("^k(%d+)x", chapter.at)
                 .. (chapter.inside and " inside" or "")
         end
         TestRunner:assertEqual(table.concat(said, ", "), "1 on 2, 2 on 4, 3 on 6 inside, 4 on 8 inside, 6 on 10, 7 on 13")
-        FixedPage.rangeText(doc, 3, 3, nil, nil, nil, ChapterMarks.titles(toc))
+        FixedPage.rangeText(doc, 3, 3, nil, nil, nil, { chapters = ChapterMarks.titles(toc) })
         TestRunner:assertEqual(#given.chapters .. given.chapters[1].title, "1Chapter 1")
         TestRunner:assertEqual(given.chapters[1].inside, true)
+        given = nil
         FixedPage.rangeText(doc, 1, 15)
-        TestRunner:assertEqual(#given.chapters, 0, "a caller that asked for none")
+        TestRunner:assertEqual(given, nil, "a caller that asked for none")
     end)
     ChapterMarks.apply = was
     if not ok then error(err, 0) end
@@ -522,10 +552,10 @@ TestRunner:test("a heading in the middle of a page: no line names its chapter ab
     doc.getPageText = lines_of
     TestRunner:assertEqual(first(8), "Chapter 5")
     -- a part that begins with its own heading, further down on that page than another one
-    local got = ex:getPageRangeText(5, 6, { chapters = true, starts_at = toc[4], ends_at = toc[5] }).text
+    local got = ex:getPageRangeText(5, 6, { marks = "chapters", starts_at = toc[4], ends_at = toc[5] }).text
     TestRunner:assertEqual(got:sub(1, 10), "Chapter 4\n")
     TestRunner:assertEqual(names(select(2, without(got))), "", "it is too short for one: " .. #got)
-    got = ex:getPageRangeText(3, 9, { chapters = true, starts_at = toc[2] }).text
+    got = ex:getPageRangeText(3, 9, { marks = "chapters", starts_at = toc[2] }).text
     TestRunner:assertEqual(got:sub(1, 10), "Chapter 2\n")
     TestRunner:assertEqual(names(select(2, without(got))), "Chapter 4 / Chapter 5 / Chapter 5")
 end)
@@ -534,34 +564,49 @@ end)
 
 print("\n  [Whose text has them]")
 
-TestRunner:test("an X-Ray's request, whatever its way to the text, and no other action's", function()
+TestRunner:test("an X-Ray's request and a recap's, whatever their way to the text, with no line that explains them", function()
     local doc, toc = novel({ 40, 3, 25, 30 })
     doc.page = 20
-    local function has(action, settings)
+    local function text(action, settings)
         local data = reader(doc, toc, settings):extractForAction(action)
-        return (data.book_text or data.full_document or ""):find("%[Chapter %d, continued%]") ~= nil
+        return data.book_text or data.full_document or ""
+    end
+    local function check(action, what, settings)
+        local got = text(action, settings)
+        TestRunner:assertTrue(got:find("%[Chapter %d, continued%]") ~= nil, what)
+        TestRunner:assertEqual(got:find("quote word for word", 1, true), nil, what .. ": nothing is asked with them")
     end
     local UP_TO, WHOLE = "{book_text_section}", "{full_document_section}"
-    TestRunner:assertEqual(has({ use_book_text = true, cache_as_xray = true, prompt = UP_TO }), true, "up to the reader")
-    TestRunner:assertEqual(has({ use_book_text = true, cache_as_xray = true, prompt = UP_TO }, { _ladder_target_ratio = 0.5 }), true,
-        "a checkpoint")
-    TestRunner:assertEqual(has({ use_book_text = true, cache_as_xray = true, prompt = WHOLE }), true, "the whole text")
-    -- (as main.lua hands a section's X-Ray over: _generateSectionXray)
-    TestRunner:assertEqual(has({ id = "section_xray", use_book_text = true, cache_as_xray = false, prompt = WHOLE,
-        _section_scope = { start_page = toc[4].page, end_page = doc.info.number_of_pages, starts_at = toc[4] } }), true, "a section's")
-    for _i, prompt in ipairs({ UP_TO, WHOLE }) do
-        TestRunner:assertEqual(has({ use_book_text = true, prompt = prompt }), false, "another action")
-    end
-    -- which actions are X-Rays, by the shipped list
-    local with = {}
-    for _context, list in pairs({ Actions.book, Actions.highlight, Actions.library, Actions.general, Actions.special }) do
-        for _i, action in pairs(list or {}) do
-            if type(action) == "table" and action.cache_as_xray then with[action.id] = true end
+    local xray = { use_book_text = true, text_places = Actions.getById("xray").text_places, prompt = UP_TO }
+    check(xray, "up to the reader")
+    check(xray, "a checkpoint", { _ladder_target_ratio = 0.5 })
+    check({ use_book_text = true, text_places = xray.text_places, prompt = WHOLE }, "the whole text")
+    -- (as main.lua hands a section's X-Ray over: every field of the X-Ray's, _generateSectionXray)
+    check({ id = "section_xray", use_book_text = true, text_places = xray.text_places, prompt = WHOLE,
+        _section_scope = { start_page = toc[4].page, end_page = doc.info.number_of_pages, starts_at = toc[4] } }, "a section's")
+    check({ use_book_text = true, text_places = Actions.getById("recap").text_places, prompt = UP_TO }, "a recap")
+end)
+
+TestRunner:test("who asks for what: the one list", function()
+    local chapters, none, answer = {}, {}, 0
+    for _context, group in pairs(Actions.getAllBuiltin()) do
+        for id, action in pairs(group) do
+            if type(action) == "table" and action.use_book_text then
+                local places = Actions.textPlaces(action)
+                if places == "chapters" then chapters[#chapters + 1] = id
+                elseif places == "answer" then answer = answer + 1
+                else none[#none + 1] = id end
+            elseif type(action) == "table" and action.id then
+                TestRunner:assertEqual(Actions.textPlaces(action), nil, id .. " reads no text of the work")
+            end
         end
     end
-    TestRunner:assertEqual(with.xray, true)
-    with.xray = nil
-    TestRunner:assertEqual(next(with), nil, "no other shipped action")
+    table.sort(chapters)
+    TestRunner:assertEqual(table.concat(chapters, " "), "recap xray", "the chapters alone")
+    TestRunner:assertEqual(table.concat(none, " "), "quiz", "nothing, though it reads the text")
+    TestRunner:assertTrue(answer >= 11, "the others say where a quotation stands: " .. answer)
+    TestRunner:assertEqual(Actions.textPlaces({ use_book_text = true, prompt = "x" }), "answer", "the reader's own")
+    TestRunner:assertEqual(Actions.textPlaces(nil), nil)
 end)
 
 TestRunner:test("an update's text has them too: what dialogs.lua asks the extractor for", function()
@@ -569,17 +614,19 @@ TestRunner:test("an update's text has them too: what dialogs.lua asks the extrac
     local source = file:read("*a")
     file:close()
     local asked, calls = nil, 0
-    for args in source:gmatch("extractor:getBookTextRange%(from_raw, to_raw, (%b{})%)") do asked, calls = args, calls + 1 end
+    for args in source:gmatch("extractor:getBookTextRange%(from_raw, to_raw,%s+(%b{})%)") do asked, calls = args, calls + 1 end
     TestRunner:assertEqual(calls, 1, "one place reads what is new")
     local loader = loadstring or load
     local function options(prompt)
-        local chunk = assert(loader("return function(prompt) return " .. asked .. " end"))
-        return chunk()(prompt)
+        local chunk = assert(loader("return function(PromptsActions, prompt) return " .. asked .. " end"))
+        return chunk()(Actions, prompt)
     end
     local doc, toc = novel({ 40, 3, 25, 30 })
     local ex = reader(doc, toc)
-    TestRunner:assertEqual(ex:getBookTextRange(0.2, 0.3, options({ cache_as_xray = true })).text:match("^" .. MARK), "Chapter 1")
-    TestRunner:assertEqual(ex:getBookTextRange(0.2, 0.3, options({ cache_as_recap = true })).text:match("^" .. MARK), nil)
+    local function first(action) return ex:getBookTextRange(0.2, 0.3, options(action)).text:match("^" .. MARK) end
+    TestRunner:assertEqual(first(Actions.getById("xray")), "Chapter 1")
+    TestRunner:assertEqual(first(Actions.getById("recap")), "Chapter 1")
+    TestRunner:assertEqual(first(Actions.getById("quiz")), nil)
 end)
 
 -- What comes back ----------------------------------------------------------------------------------------
@@ -616,4 +663,5 @@ TestRunner:test("a document whose own chapters are called so keeps them", functi
         '{"timeline": [{"event": "They land.", "chapter": "The Voyage"}]}')
 end)
 
+package.loaded["device"] = kept_device
 return TestRunner:summary()

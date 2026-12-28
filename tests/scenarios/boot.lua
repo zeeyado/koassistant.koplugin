@@ -306,7 +306,8 @@ end
 --- (dir under S.BOOKS), one file of the book per entry of `files` (the inside of its <body>, so
 --- each one starts a page), and with `toc` a table of contents: { title, the id it points to in
 --- the first file, depth (1) } per entry. `more` = what else its metadata says: identifiers = {
---- "a number", ... }, series = "its name". Returns its path
+--- "a number", ... }, series = "its name"; and with a table of contents pages = its publisher's page
+--- numbers, { "12", the id in the first file the page begins at } per page. Returns its path
 function S.makeEpub(dir, name, title, files, toc, more)
     local function run(cmd)
         local ok = os.execute(cmd)
@@ -353,9 +354,15 @@ function S.makeEpub(dir, name, title, files, toc, more)
             open = depth
         end
         for _d = 1, open do points[#points + 1] = "</navPoint>" end
+        points[#points + 1] = "</navMap>"
+        for i, page in ipairs(more and more.pages or {}) do
+            points[#points + 1] = string.format('%s<pageTarget id="p%d" type="normal" playOrder="%d"><navLabel><text>%s</text></navLabel>'
+                .. '<content src="part01.xhtml#%s"/></pageTarget>', i == 1 and "<pageList>" or "", i, #toc + i, S.xml(page[1]), page[2])
+        end
+        if more and more.pages then points[#points + 1] = "</pageList>" end
         write("OEBPS/toc.ncx", { '<?xml version="1.0" encoding="UTF-8"?>',
             '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/>',
-            "<docTitle><text>" .. S.xml(title) .. "</text></docTitle><navMap>", table.concat(points, "\n"), "</navMap></ncx>", "" })
+            "<docTitle><text>" .. S.xml(title) .. "</text></docTitle><navMap>", table.concat(points, "\n"), "</ncx>", "" })
         manifest[#manifest + 1] = '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
     end
     local said = {}

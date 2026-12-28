@@ -311,15 +311,20 @@ local function runMessageBuilderTests()
             local text = "Pages " .. s .. "-" .. e .. " text."
             return { text = text, char_count = #text }
         end
-        local function sent(scope)
-            local data = extractor:extractForAction({ use_book_text = true,
+        local function sent(scope, places)
+            local data = extractor:extractForAction({ use_book_text = true, text_places = places,
                 prompt = "{full_document_section}", _section_scope = scope })
             return MessageBuilder.build({ prompt = { prompt = "{full_document_section}" },
                 context = "general", data = data })
         end
-        local named = sent({ label = "III", page_summary = "pp 32–38", start_page = 32, end_page = 38 })
-        TestRunner:assertContains(named, 'Text of section "III" (pp 32–38):\nPages 32-38 text.', "a named section")
+        local III = { label = "III", page_summary = "pp 32–38", start_page = 32, end_page = 38 }
+        local named = sent(III)
+        TestRunner:assertContains(named, 'Text of section "III":\nPages 32-38 text.', "a named section: its text says which page it is on")
         TestRunner:assertNotContains(named, "Full document:")
+        for _i, places in ipairs({ "chapters", "none" }) do
+            TestRunner:assertContains(sent(III, places), 'Text of section "III" (pp 32–38):\nPages 32-38 text.',
+                "with KOReader's count of its pages where the text says nothing of them")
+        end
         TestRunner:assertContains(sent({ start_page = 1, end_page = 5 }),
             "Text of the selected pages:\nPages 1-5 text.", "a page range without a name")
         local whole = MessageBuilder.build({ prompt = { prompt = "{full_document_section}" }, context = "general",

@@ -82,6 +82,7 @@ local FIELDS = {
     -- Shown by no editor: they stay in the record, and a copy takes them along
     { id = "requires", hidden = true },
     { id = "blocked_hint", hidden = true },
+    { id = "text_places", hidden = true },                  -- a copy of Recap or of the quiz asks for no pages either
     { id = "max_tokens", api = true, hidden = true },
 }
 ActionFields.LIST = FIELDS

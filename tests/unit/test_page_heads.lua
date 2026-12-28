@@ -158,6 +158,26 @@ TestRunner:test("in Roman figures, in the digits of another script, two of them 
         function(p) return 2 * p .. " / " .. 2 * p + 1 end, "two pages of a book on one of the file")
 end)
 
+TestRunner:test("and which number it is, for whoever names the page (B1132)", function()
+    local function numbers(b)
+        local out = {}
+        for p = 1, b.total do
+            local number = select(4, PageHeads.find(b.outerOf, p, function() return false end))
+            out[p] = number and (number.roman and "r" or "") .. number.n or "."
+        end
+        return table.concat(out, " ")
+    end
+    TestRunner:assertEqual(numbers(book(6, function(p) return { foot = { { middle(tostring(p + 40)) } } } end)), "41 42 43 44 45 46")
+    TestRunner:assertEqual(numbers(book(6, function(p)
+        return { top = { { p % 2 == 0 and left(p + 40 .. " THE FERRY BOOK") or right("THE TOLL " .. p + 40) } } }
+    end)), "41 42 43 44 45 46", "beside a title")
+    local ROMAN = { "iv", "v", "vi", "vii", "viii", "ix" }
+    TestRunner:assertEqual(numbers(book(6, function(p) return { foot = { { middle(ROMAN[p]) } } } end)), "r4 r5 r6 r7 r8 r9")
+    TestRunner:assertEqual(numbers(book(6, function(p) return p ~= 3 and { foot = { { middle(tostring(p + 40)) } } } or {} end)),
+        "41 42 . 44 45 46", "none is printed on the third")
+    TestRunner:assertEqual(numbers(book(6, function() return { top = { { middle("THE FERRY BOOK") } } } end)), ". . . . . .")
+end)
+
 TestRunner:test("titles of the left pages and the right ones, the number beside them", function()
     local function head(p) return p % 2 == 0 and p .. " THE FERRY BOOK" or "THE KEEPER'S YEARS " .. p end
     check(book(10, function(p) return { top = { { p % 2 == 0 and left(head(p)) or right(head(p)) } } } end), head, "in one piece")

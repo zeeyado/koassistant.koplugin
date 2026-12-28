@@ -39,6 +39,7 @@ No settings and no gate: who may read the text is the caller's question.
 local ChapterMarks = require("koassistant.request.chapter_marks")
 local logger = require("koassistant.core.logger")
 local PageHeads = require("koassistant.request.page_heads")
+local PageMarks = require("koassistant.request.page_marks")
 local PageParagraphs = require("koassistant.request.page_paragraphs")
 local RightToLeft = require("koassistant.request.right_to_left")
 
@@ -502,15 +503,18 @@ local function isWide(document, page)
 end
 
 -- The page without what is printed around its text. Added to it: out = { [number of a line] = true } for
--- those, first = the same for a row this page is the first to have (PageHeads.find), core = the lines
--- without either, starts and rows = how these are set (PageParagraphs.starts)
+-- those, first = the same for a row this page is the first to have (PageHeads.find), number = the page's as
+-- it is printed, { n, roman }, core = the lines without either, starts and rows = how these are set
+-- (PageParagraphs.starts)
 local function coreOf(run, page)
     local sheet = sheetOf(run, page, true)
     if not sheet or sheet.core or type(sheet.lines) ~= "table" then return sheet end
-    sheet.out, sheet.first = PageHeads.find(function(p)
+    local number, _beside
+    sheet.out, sheet.first, _beside, number = PageHeads.find(function(p)
         local other = sheetOf(run, p)
         return other and other.outer
     end, page, function(p) return isWide(run.document, p) end)
+    sheet.number = number and { n = number.n, roman = number.roman or nil }
     sheet.core = {}
     for i, line in ipairs(sheet.lines) do
         if not sheet.out[i] and not sheet.first[i] then sheet.core[#sheet.core + 1] = line end
@@ -699,8 +703,9 @@ local function keepText(run, key, got)
 end
 
 -- A page as a run of pages has it. Raises an error where it cannot be read.
--- @return table { text, cut, link }: where the next page's text follows, `cut` bytes of this one's end
---   go (its last word's hyphen with the word) and `link` stands between the two
+-- @return table { text, cut, link, joined, number }: where the next page's text follows, `cut` bytes of this
+--   one's end go (its last word's hyphen with the word) and `link` stands between the two; joined = so many
+--   bytes at its end belong to a word that goes on there; number = the page's, as it is printed
 local function runningText(run, page)
     local got = run.kept.texts[page]
     if got then return got end
@@ -708,12 +713,17 @@ local function runningText(run, page)
     local sheet = bodyOf(run, page)
     if not sheet then return { text = "", cut = 0, link = "\n" } end
     if sheet.why then error(sheet.why, 0) end
-    got = { text = textOf(sheet.body or sheet.lines, sheet.starts), cut = 0, link = "\n" }
+    got = { text = textOf(sheet.body or sheet.lines, sheet.starts), cut = 0, link = "\n", number = sheet.number }
     if got.text ~= "" and goesOn(run, page) then
         local last = lastWord(sheet.core)
         local word, between = acrossLines(last, firstWord(coreOf(run, page + 1).core))
-        if word == last then got.link = between
-        else got.cut, got.link = #last, word .. between end
+        if word == last then
+            got.link = between
+            -- (a name with a hyphen of its own, "Anglo-" and "Saxon")
+            got.joined = between == "" and last:find("%-$") and #last or nil
+        else
+            got.cut, got.link = #last, word .. between
+        end
     end
     keepText(run, page, got)
     return got
@@ -745,13 +755,33 @@ local function cutText(run, page, begin, stop, unless_found)
         else
             local ends = lines[#lines] == sheet.body[#sheet.body]
             got = { text = textOf(lines, sheet.starts), cut = ends and got.cut or 0, link = ends and got.link or "\n",
-                apart = lines[1] ~= sheet.body[1] }
+                joined = ends and got.joined or nil, apart = lines[1] ~= sheet.body[1], number = got.number }
         end
     elseif unless_found then
         got = false
     end
     keepText(run, key, got)
     return got
+end
+
+-- The pages of a run that has no printed number at all (a chapter's first one alone, two of pictures) go
+-- by those beside it: the nearest one on either side with a number, up to so many pages away
+local BESIDE = 4
+local function withThoseBeside(run, numbered)
+    for _i, it in ipairs(numbered) do
+        if it.number then return end
+    end
+    local first, last = numbered[1].page, numbered[#numbered].page
+    local function nearest(from, step)
+        for page = from + step, from + BESIDE * step, step do
+            moveTo(run, page)
+            local ok, sheet = pcall(coreOf, run, page)
+            if ok and sheet and sheet.number then return { page = page, number = sheet.number } end
+        end
+    end
+    local before, after = nearest(first, -1), nearest(last, 1)
+    if before then table.insert(numbered, 1, before) end
+    if after then numbered[#numbered + 1] = after end
 end
 
 -- When the rest of a run goes to a child process, in milliseconds: once the app has read for SOON
@@ -769,9 +799,12 @@ local SOON, LONG = 300, 1000
 --- @param from table|nil the heading the text begins with, { title, page } (ScopeResolver.section)
 --- @param upto table|nil the heading it ends before. Where that one stands on the page after
 ---   `to_page`, the lines above it there belong to the text; none of that page where it is not found
---- @param chapters table|nil the text says now and then which of these it is in (ChapterMarks.titles)
+--- @param marks table|nil what the text says of its own place: chapters = now and then which of these it is
+---   in (ChapterMarks.titles), answer = as an answer needs that (ChapterMarks.apply), pages = true for the
+---   number of each page where it begins (PageMarks). What it then has is noted there: `numbered`, `named`
 --- @return string
-function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto, chapters)
+function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto, marks)
+    local chapters, numbered = marks and marks.chapters, marks and marks.pages and {}
     local run = startRun(document)
     local has_hidden = document.hasHiddenFlows and document:hasHiddenFlows()
     local function hidden(page) return has_hidden and document:getPageFlow(page) ~= 0 end
@@ -847,12 +880,19 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto
             unread, why = unread + 1, got
         elseif got and got.text ~= "" then
             pages = pages + 1
+            local begun = 0   -- (so many bytes of the page's first word stand on the page before)
             if before then
                 local link = page_before == page - 1 and not got.apart and before.link or "\n"
                 if link ~= "\n" and before.cut > 0 then
                     out[#out], length = out[#out]:sub(1, #out[#out] - before.cut), length - before.cut
+                    begun = #link
+                elseif link == "" then
+                    begun = before.joined or 0
                 end
                 out[#out + 1], length = link, length + #link
+            end
+            if numbered and got.text:find("%S") then
+                numbered[#numbered + 1] = { at = length + 1 - begun, page = page, number = got.number }
             end
             chapterAt(page, got.text)
             out[#out + 1], length = got.text, length + #got.text
@@ -867,7 +907,17 @@ function FixedPage.rangeText(document, from_page, to_page, max_bytes, from, upto
     if pages > 20 then
         logger.dbg("FixedPage: read", pages, "pages,", size, "bytes, in", clock() - started, "ms,", run.reads, "by the app")
     end
-    return ChapterMarks.apply(table.concat(out), starts)
+    local text = table.concat(out)
+    if numbered and numbered[1] then
+        withThoseBeside(run, numbered)
+        PageMarks.name(numbered)
+        text, marks.numbered = PageMarks.apply(text, numbered, starts), true
+    end
+    if not chapters then return text end
+    local named
+    text, named = ChapterMarks.apply(text, starts, marks.answer)
+    marks.named = marks.named or named
+    return text
 end
 
 return FixedPage

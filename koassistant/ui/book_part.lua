@@ -135,9 +135,9 @@ function BookPart.read(pick, opts)
             max_book_text_chars = features.max_book_text_chars,
             max_pdf_pages = features.max_pdf_pages,
         })
-        if pick.kind == "full" and not range.clamped then return reader:getFullDocumentText() end
+        if pick.kind == "full" and not range.clamped then return reader:getFullDocumentText({ marks = "answer" }) end
         return reader:getPageRangeText(range.start_page, range.end_page, {
-            starts_at = range.starts_at, ends_at = range.ends_at, place = to_place and page or nil,
+            starts_at = range.starts_at, ends_at = range.ends_at, place = to_place and page or nil, marks = "answer",
         })
     end)
     local text = ok and res and res.text or ""

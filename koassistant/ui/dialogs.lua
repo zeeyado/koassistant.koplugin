@@ -6042,7 +6042,8 @@ if prune_book_text then
                         or ContextExtractor.rawPageAt(ui.document, current_progress) or 0
                     local from_raw = total_pages > 0 and from_page / total_pages or cached_progress
                     local to_raw = total_pages > 0 and to_page / total_pages or current_progress
-                    local range_result = extractor:getBookTextRange(from_raw, to_raw, { chapters = prompt.cache_as_xray })
+                    local range_result = extractor:getBookTextRange(from_raw, to_raw,
+                        { marks = PromptsActions.textPlaces(prompt) })
                     message_data.incremental_book_text = range_result.text
                     logger.dbg("KOAssistant: Extracted incremental book text:", range_result.char_count, "chars")
                     -- Nothing readable in what is new, for an action that updates from it (Step 0.5)

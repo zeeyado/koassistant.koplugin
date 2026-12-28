@@ -671,6 +671,13 @@ TestRunner:test("a copy of any built-in has its settings, and nothing that belon
     local popup = ActionFields.copy(Actions.getById("explain_in_context"))
     TestRunner:assertTrue(popup.source_selection and popup.smart_retrieval and popup.use_summary_cache and popup.use_book_text)
     TestRunner:assertEqual(popup.use_response_caching, nil, "what saves its answer stays behind")
+    -- and what the text says of its own place (asked for pages, a recap begins to quote, and a
+    -- quiz would have them in its answers)
+    for id, places in pairs({ recap = "chapters", xray = "chapters", quiz = "none", key_arguments = "answer" }) do
+        local shipped = Actions.getById(id)
+        TestRunner:assertEqual(Actions.textPlaces(shipped) or "none", places, id)
+        TestRunner:assertEqual(Actions.textPlaces(ActionFields.copy(shipped)) or "none", places, "a copy of " .. id)
+    end
 end)
 
 -- ------------------------------------------------------------------ who takes an action as it ships

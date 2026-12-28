@@ -63,7 +63,9 @@ print("  [The prompt of a run on part of the work]")
 
 local SUBJECT = '"{title}"{author_clause}'
 local SECTION = { kind = "section", label = "Part Two", pages = "pp 40–62" }
-local SECTION_SUBJECT = 'the section "Part Two" (pp 40–62) of ' .. SUBJECT
+local SECTION_SUBJECT = 'the section "Part Two" of ' .. SUBJECT
+-- KOReader's count of its pages stands beside its name where the text does not say itself which page it is on
+local WITH_PAGES = 'the section "Part Two" (pp 40–62) of ' .. SUBJECT
 local NEW_LEAD = "This request is about one section of a longer work, not the whole work.\n\n"
 local BOUNDARY = "Cover only material up to this point — do not use, reference, or reveal anything beyond it (no later events, results, or conclusions).\n\n"
 
@@ -133,9 +135,11 @@ TestRunner:test("a run on a section: the section stands where the work stood, an
         local before = action.prompt
         local out = Actions.scopedPrompt(action, SECTION)
         TestRunner:assertEqual(out:sub(1, #NEW_LEAD), NEW_LEAD, id .. ": the lead")
-        assert(out:find(SECTION_SUBJECT, 1, true), id .. ": the section is the subject")
+        local subject = id == "quiz" and WITH_PAGES or SECTION_SUBJECT
+        assert(out:find(subject, 1, true), id .. ": the section is the subject")
         TestRunner:assertEqual(count(out, SUBJECT), count(before, SUBJECT), id .. ": the work is still named, inside the section's phrase")
-        TestRunner:assertEqual(count(out, SECTION_SUBJECT), 1, id .. ": the section is named once")
+        TestRunner:assertEqual(count(out, subject), 1, id .. ": the section is named once")
+        TestRunner:assertEqual(count(out, "pp 40"), id == "quiz" and 1 or 0, id .. ": KOReader's count of its pages")
         for _k, gone in ipairs({ "entire work", "complete work", "the full text", "on this section only",
                 "{reading_progress}" }) do
             TestRunner:assertEqual(out:find(gone, 1, true), nil, id .. ': no "' .. gone .. '"')
@@ -204,7 +208,7 @@ TestRunner:test("the other section wordings", function()
     TestRunner:assertEqual(points:find("what this work says", 1, true), nil, "nothing asks for the whole work")
     assert(section("discussion_questions"):find("Note: These are questions for the part named above alone. ", 1, true),
         "discussion questions")
-    assert(section("quiz"):find("Create a comprehension quiz for " .. SECTION_SUBJECT .. ".", 1, true), "quiz")
+    assert(section("quiz"):find("Create a comprehension quiz for " .. WITH_PAGES .. ".", 1, true), "quiz")
     assert(section("key_arguments"):find("Analyze the main arguments in " .. SECTION_SUBJECT .. ".", 1, true), "key arguments")
 end)
 
@@ -246,6 +250,11 @@ TestRunner:test("a prompt without the fields keeps the line it always got", func
     TestRunner:assertEqual(section,
         'This is a section of "{title}"{author_clause}.\nSection: "Part Two" (pp 40–62)\nFocus your analysis on this section only.\n\n'
         .. custom.prompt, "a section run, byte for byte")
+    -- one that reads the text has its page numbers there, and no second count of them here (B1132)
+    local reads = { id = "config_2", prompt = custom.prompt, use_book_text = true }
+    TestRunner:assertEqual(Actions.scopedPrompt(reads, SECTION),
+        'This is a section of "{title}"{author_clause}.\nSection: "Part Two"\nFocus your analysis on this section only.\n\n'
+        .. custom.prompt, "a section run of one that reads the text")
     local so_far = Actions.scopedPrompt(custom, { kind = "so_far", label = "Up to 42%" })
     TestRunner:assertEqual(so_far,
         'This concerns "{title}"{author_clause} only up to the reader\'s current position (Up to 42%).\n' .. BOUNDARY

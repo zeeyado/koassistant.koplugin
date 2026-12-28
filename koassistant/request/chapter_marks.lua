@@ -8,8 +8,8 @@ that begins in the middle of a chapter, an update from the reader's place, does 
 printed book says it over its pages; here a line in square brackets says it again now and then,
 "[Chapter X, continued]", in the words of the document's table of contents.
 
-For a request whose answer names chapters (an X-Ray's), never for a text that is quoted, translated or
-searched. Pure.
+For a request whose answer names chapters or points to a place (Actions.textPlaces says which), never for a
+text that is translated, quoted or searched. Pure.
 
 @module koassistant.request.chapter_marks
 ]]
@@ -30,6 +30,13 @@ local LONGEST = 100
 local MOST = 3000
 -- What tells a mark from a heading
 local CONTINUED = ", continued"
+
+--- Stands before a text whose answer is to say where a quotation stands, where the document has no page
+--- numbers that stay (PageMarks.ABOUT for one that has, with the same rule). (Untranslated, as every line
+--- for the model.)
+ChapterMarks.ABOUT = "[Lines such as [Chapter 3" .. CONTINUED .. "] say which chapter of this text you are in. "
+    .. "Name the chapter as (Chapter 3) after a sentence or more that you quote word for word, and wherever "
+    .. "the reader asks where something stands, and nowhere else. Leave these lines out of quotations.]"
 
 -- Is a heading another one, or under it?
 local function isUnder(heading, other)
@@ -75,27 +82,36 @@ function ChapterMarks.titles(entries)
     return out[1] and out or nil
 end
 
--- Where the next mark goes, EVERY bytes after the last one or further on: the beginning of a line
-local function nextPlace(text, last)
-    local line = text:match("\n()", last + EVERY)
-    if line and line - last <= NO_BREAK then return line end
-    local stop = ScopeResolver.sentenceEndPos(text:sub(last + EVERY, last + NO_BREAK), 1, true)
-    return stop and last + EVERY + stop or line
+-- Where the next mark goes, EVERY bytes after the last one or further on: the beginning of a line, in a
+-- chapter set as one paragraph a sentence's end. In a text that grows (ChapterMarks.apply) nothing that
+-- comes after a place has a say in it: there a paragraph is broken once it has gone on for EVERY bytes
+local function nextPlace(text, last, grows)
+    local from, to = last + EVERY, last + NO_BREAK
+    local line = text:match("\n()", from)
+    if grows then
+        local begun = text:sub(last + 1, from - 1):match("^.*\n()") or 1
+        from = math.max(from, last + begun + EVERY)
+        to = from
+    end
+    if line and line <= to then return line end
+    local stop = ScopeResolver.sentenceEndPos(text:sub(from, grows and from + NO_BREAK or to), 1, true)
+    if grows and line and not (stop and text:sub(from + stop, line - 2):find("%S")) then return line end
+    return stop and from + stop or line
 end
 
 -- One chapter's text with its marks, each in a line of its own
-local function withMarks(text, chapter)
+local function withMarks(text, chapter, grows)
     local title = chapter.title
     if not title or title == "" then return text end
     local mark = "[" .. title .. CONTINUED .. "]\n"
     local out, from = { chapter.inside and mark or "" }, 1
-    local at = nextPlace(text, math.max(0, (chapter.sure or 0) - chapter.at - EVERY))
-    while at and #text - at >= REST do
+    local at = nextPlace(text, math.max(0, (chapter.sure or 0) - chapter.at - EVERY), grows)
+    while at and (grows and text:find("%S", at) or not grows and #text - at >= REST) do
         local before = text:sub(from, at - 1)
         out[#out + 1] = before
         if before:sub(-1) ~= "\n" then out[#out + 1] = "\n" end
         out[#out + 1] = mark
-        from, at = at, nextPlace(text, at)
+        from, at = at, nextPlace(text, at, grows)
     end
     out[#out + 1] = text:sub(from)
     return table.concat(out)
@@ -106,15 +122,29 @@ end
 --- @param chapters table where each chapter begins in it, in the text's order: { at = its first byte,
 ---   title = "" or nil for none, inside = true where the text has it from the middle on, sure = the byte
 ---   it has begun by, where only the page of its heading is known }
+--- @param for_answer boolean|nil for an answer that names the chapter of a quotation. None in a text that
+---   is all of one chapter: it would say nothing there. And none that hangs on where the text ends: one up
+---   to the reader's place is sent again, longer, and what a provider has kept of it counts only while it
+---   begins with the very same bytes
 --- @return string
-function ChapterMarks.apply(text, chapters)
-    if not chapters[1] or not text:find("%S") then return text end
+--- @return boolean whether it has any
+function ChapterMarks.apply(text, chapters, for_answer)
+    if not chapters[1] or not text:find("%S") then return text, false end
+    local one, more = nil, false
+    for _i, chapter in ipairs(chapters) do
+        if (chapter.title or "") ~= "" then
+            more = more or one ~= nil and one ~= chapter.title
+            one = one or chapter.title
+        end
+    end
+    if for_answer and not more then return text, false end
     local out = { text:sub(1, chapters[1].at - 1) }
     for i, chapter in ipairs(chapters) do
         local after = chapters[i + 1]
-        out[#out + 1] = withMarks(text:sub(chapter.at, after and after.at - 1 or #text), chapter)
+        out[#out + 1] = withMarks(text:sub(chapter.at, after and after.at - 1 or #text), chapter, for_answer)
     end
-    return table.concat(out)
+    local marked = table.concat(out)
+    return marked, #marked > #text
 end
 
 --- A model's answer without the marks' own word: one that calls a chapter "Chapter 2, continued" means
