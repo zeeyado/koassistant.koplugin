@@ -650,6 +650,16 @@ function S.pageName(w)
     return type(w) == "table" and w.full_page and w.text:match("^[^\n]*") or ""
 end
 
+--- How many lines a notice of ours has (koassistant/ui/notice.lua: KOReader's one line, or a box
+--- where its text needed two), and whether its text is cut off
+function S.noticeLines(notice)
+    local box = notice.frame[1]
+    -- (KOReader's own line stands in a container)
+    if not box.vertical_string_list then return 1, box[1]:isTruncated() end
+    local lines = #box.vertical_string_list
+    return math.min(lines, box.lines_per_page), lines > box.lines_per_page
+end
+
 --- The texts of S.buttons, or of a menu's rows. The tab a window stands on (a frame on
 --- the screen) reads in brackets: "[For this book]", "Global"; S.tap takes either bare
 function S.texts(w)

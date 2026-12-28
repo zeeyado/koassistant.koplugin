@@ -686,7 +686,7 @@ showActions = function(state, popup, id)
 end
 
 local function notify(text)
-    UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 })
+    UIManager:show(require("koassistant.ui.notice"):new{ text = text, timeout = 2 })
 end
 
 -- A button's words after a tap changed what it says; one that shows its icon

@@ -1358,7 +1358,7 @@ function PanelTiles.run(plugin, tile_id)
         local text = now and words(now)
         if text and text ~= before then
             before = text
-            UIManager:show(require("ui/widget/notification"):new{ text = text })
+            UIManager:show(require("koassistant.ui.notice"):new{ text = text })
         end
     end
     ctx.close, ctx.dialog = function() end, function() end
@@ -1420,7 +1420,7 @@ local function gestureOf(plugin, tile)
     return GestureTargets().offered() and GestureTargets().forTile(plugin, tile) or nil
 end
 
-local function notify(text) UIManager:show(require("ui/widget/notification"):new{ text = text }) end
+local function notify(text) UIManager:show(require("koassistant.ui.notice"):new{ text = text }) end
 
 --- A long press on a tile: an action's own window, or the one every other tile
 --- has.

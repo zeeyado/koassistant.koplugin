@@ -645,7 +645,7 @@ function PictureMenu.readFor(plugin, pick, annotation, to)
                 and not require("koassistant.core.constants").isUserCancel(err) then
             text = _("Highlighted, but the words could not be read")
         end
-        if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 3 }) end
+        if text then UIManager:show(require("koassistant.ui.notice"):new{ text = text, timeout = 3 }) end
     end)
 end
 
@@ -668,7 +668,7 @@ function PictureMenu.highlight(plugin, pick)
     elseif not made.created then
         text = _("This passage is a highlight already")
     end
-    if text then UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 }) end
+    if text then UIManager:show(require("koassistant.ui.notice"):new{ text = text, timeout = 2 }) end
 end
 
 --- The words of what was picked (Pictures.isText): the book's own where it has them, else
@@ -694,7 +694,7 @@ end
 function PictureMenu.copy(plugin, pick)
     PictureMenu.wordsOf(plugin, pick, _("Copy"), function(words)
         require("device").input.setClipboardText(words)
-        UIManager:show(require("ui/widget/notification"):new{
+        UIManager:show(require("koassistant.ui.notice"):new{
             text = Pictures.isFewWords(pick.record) and T(_("Copied: %1"), words) or _("Selection copied to clipboard."),
         })
     end)

@@ -76,8 +76,7 @@ local function noticed()
     local texts, cut = {}, false
     for _i, w in ipairs(notices) do
         texts[#texts + 1] = w.text
-        local label = w.frame[1][1]
-        if label:isTruncated() then cut = true end
+        if select(2, S.noticeLines(w)) then cut = true end
     end
     notices = {}
     return table.concat(texts, " | ") .. (cut and " (CUT)" or "")

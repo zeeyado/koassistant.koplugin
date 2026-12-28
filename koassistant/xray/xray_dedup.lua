@@ -903,7 +903,7 @@ end
 local function runAiMerge(opts, state, pair, keep_side, on_finished)
     local Dialogs = require("koassistant.ui.dialogs")
     local XrayMerge = require("koassistant.xray.xray_merge")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
 
     local keep_name = keep_side == "b" and pair.name_b or pair.name_a
     local drop_name = keep_side == "b" and pair.name_a or pair.name_b
@@ -1025,7 +1025,7 @@ function XrayDedup.startFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
     local InfoMessage = require("ui/widget/infomessage")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local ButtonDialog = require("ui/widget/buttondialog")
 
     -- Cross-instance staleness: the AI-merge consent gate must see CURRENT

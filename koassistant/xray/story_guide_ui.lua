@@ -448,7 +448,7 @@ function UI.remove(plugin, file, after)
                 if plugin._refreshXrayAutoState then plugin:_refreshXrayAutoState() end
                 plugin._file_dialog_row_cache = { file = nil, rows = nil }
             end
-            require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = _("Story guide removed.") })
+            require("ui/uimanager"):show(require("koassistant.ui.notice"):new{ text = _("Story guide removed.") })
             if after then after() end
         end,
     })

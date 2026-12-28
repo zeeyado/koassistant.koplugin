@@ -595,7 +595,7 @@ function BookPart.forRun(action, features, opts)
         and BookPart.read(pick, { ui = ui, features = features, protected = protected })
     if block then return block end
     if not pick.standing then
-        require("ui/uimanager"):show(require("ui/widget/notification"):new{
+        require("ui/uimanager"):show(require("koassistant.ui.notice"):new{
             text = _("The part of the text you picked could not be read. Sent without it."), timeout = 4,
         })
     end

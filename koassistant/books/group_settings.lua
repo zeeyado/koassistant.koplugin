@@ -538,7 +538,7 @@ local function offerApply(group_id, key, host, label)
             cancel_text = _("Not now"),
             ok_callback = function()
                 local n = GroupSettings.apply(group_id, keys, nil, host)
-                UIManager:show(require("ui/widget/notification"):new{
+                UIManager:show(require("koassistant.ui.notice"):new{
                     text = T(_("Applied to %1 book(s)."), n),
                 })
                 if host and host.refresh then host.refresh() end
@@ -587,7 +587,7 @@ function GroupSettings.setSync(group_id, value, host)
     local function go()
         groups().setSetting(group_id, key, value)
         local n = GroupSettings.apply(group_id, { key }, nil, host)
-        if n > 0 then UIManager:show(require("ui/widget/notification"):new{ text = T(_("Applied to %1 book(s)."), n) }) end
+        if n > 0 then UIManager:show(require("koassistant.ui.notice"):new{ text = T(_("Applied to %1 book(s)."), n) }) end
     end
     if not CloudSync.folder() or value and #lines == 0 or not value and synced == 0 then
         go()
@@ -927,7 +927,7 @@ function GroupSettings.show(opts)
                     for key in pairs(BookGroups.settingsOf(group_id)) do keys[#keys + 1] = key end
                     table.sort(keys)
                     local n = GroupSettings.apply(group_id, keys, nil, host)
-                    UIManager:show(require("ui/widget/notification"):new{
+                    UIManager:show(require("koassistant.ui.notice"):new{
                         text = T(_("Applied to %1 book(s)."), n),
                     })
                     reopen()

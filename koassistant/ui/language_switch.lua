@@ -107,7 +107,7 @@ function LanguageSwitch.show(plugin, spec, done)
         if language ~= picked then
             spec.pick(language)
             if spec.say then
-                UIManager:show(require("ui/widget/notification"):new{
+                UIManager:show(require("koassistant.ui.notice"):new{
                     text = T(_("This chat now answers in %1."), Languages.getDisplay(
                         language or follows or LanguageSwitch.globalLanguage(features))),
                 })

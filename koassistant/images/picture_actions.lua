@@ -265,7 +265,7 @@ function PictureActions.change(item, ctx, opts)
                 local words = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
                 if words == "" then
                     -- (a toast: any other window would open under the keyboard)
-                    UIManager:show(require("ui/widget/notification"):new{ text = _("Say first what should be different.") })
+                    UIManager:show(require("koassistant.ui.notice"):new{ text = _("Say first what should be different.") })
                     return
                 end
                 state.words = words

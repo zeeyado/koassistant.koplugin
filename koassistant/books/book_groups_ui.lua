@@ -281,7 +281,7 @@ local function runSeriesScan(group_id, seed_path, sp, candidates, source_label, 
                         for i, e in ipairs(sorted) do order[i] = e.path end
                         BookGroups.setOrder(group_id, order)
                     end
-                    UIManager:show(require("ui/widget/notification"):new{
+                    UIManager:show(require("koassistant.ui.notice"):new{
                         text = T(_("Added %1 book(s)."), added),
                     })
                     done()
@@ -477,7 +477,7 @@ function GroupsUI.showMoveDialog(group_id, path, opts)
                 -- Its folder still holds it (B105): say that it stays out
                 local follow = BookGroups.followOf(group_id)
                 if follow and follow.out and follow.out[path] then
-                    UIManager:show(require("ui/widget/notification"):new{
+                    UIManager:show(require("koassistant.ui.notice"):new{
                         text = _("Taken out. It does not join again by itself."),
                     })
                 end
@@ -671,7 +671,7 @@ function GroupsUI.syncTick(source, checked)
 end
 
 local function notify(text)
-    UIManager:show(require("ui/widget/notification"):new{ text = text })
+    UIManager:show(require("koassistant.ui.notice"):new{ text = text })
 end
 
 -- One look at what the group follows, and a word when books joined.
@@ -958,7 +958,7 @@ local function addedDone(group_id, opts, added)
         BookGroups.rename(group_id, BookGroups.displayTitle(g.books[1], opts.ui))
     end
     if added and #added > 0 then
-        UIManager:show(require("ui/widget/notification"):new{
+        UIManager:show(require("koassistant.ui.notice"):new{
             text = T(_("Added %1 book(s)."), #added),
         })
     end
@@ -1048,7 +1048,7 @@ function GroupsUI.addFolderFlow(group_id, opts)
                 if BookGroups.addBook(group_id, folder) then
                     added[1] = folder
                 else
-                    UIManager:show(require("ui/widget/notification"):new{
+                    UIManager:show(require("koassistant.ui.notice"):new{
                         text = _("That book is already in this group."),
                     })
                 end

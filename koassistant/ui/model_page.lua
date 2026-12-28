@@ -272,11 +272,11 @@ local function update(page)
     local function told(kept, nothing)
         page.redraw()
         if not kept then return say(nothing) end
-        UIManager:show(require("ui/widget/notification"):new{ text = T(_("Updated from %1's model list"), name) })
+        UIManager:show(require("koassistant.ui.notice"):new{ text = T(_("Updated from %1's model list"), name) })
     end
     if provider == "ollama" then
         -- (asked while the screen waits: its server is close by)
-        UIManager:show(require("ui/widget/notification"):new{ text = _("Checking the server..."), timeout = 1 })
+        UIManager:show(require("koassistant.ui.notice"):new{ text = _("Checking the server..."), timeout = 1 })
         UIManager:scheduleIn(0.2, function()
             told(plugin:fetchDerivedModelCaps(provider, model),
                 _("Ollama says nothing about this model. Is its server running?"))

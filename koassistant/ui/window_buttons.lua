@@ -530,7 +530,7 @@ end
 --- that, or two seconds.
 -- @param text string
 function WindowButtons.holdNotice(text)
-    local notice = require("ui/widget/notification"):new{ text = text, timeout = 2 }
+    local notice = require("koassistant.ui.notice"):new{ text = text, timeout = 2 }
     local onGesture = notice.onGesture
     if onGesture then
         notice.onGesture = function(self, ges)
@@ -1011,7 +1011,7 @@ function WindowButtons.arrange(window)
         -- (our own windows under this one with it: Button Rows and Button
         -- Icons are theirs too)
         if not (window._rebuildWithThoseBelow and window:_rebuildWithThoseBelow()) then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = _("The buttons change from the next window."),
                 timeout = 2,
             })

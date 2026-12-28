@@ -387,7 +387,7 @@ function Attachments.forProvider(list, features, provider, ui)
         else
             text = _("An attached artifact was left out: what it was built from is not allowed for this provider.")
         end
-        require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = text, timeout = 3 })
+        require("ui/uimanager"):show(require("koassistant.ui.notice"):new{ text = text, timeout = 3 })
     end
     if #out == 0 then return nil end
     return out

@@ -355,7 +355,7 @@ function ChatHistoryDialog:_showChats(ui, chat_history_manager, config, nav_cont
         -- (the last chat it showed was deleted, or has changed)
         if #entries == 0 then
             filter, entries = {}, spec.entries
-            UIManager:show(require("ui/widget/notification"):new{ text = _("The filter shows no chat any more: here are all of them.") })
+            UIManager:show(require("koassistant.ui.notice"):new{ text = _("The filter shows no chat any more: here are all of them.") })
         end
     end
     local narrowed = #entries < #spec.entries
@@ -995,7 +995,7 @@ end
 --- Hold options for level 2 chat items (book documents only — "Open Book")
 --- @param found string|nil the words a search found the chat by: Continue Chat opens there
 function ChatHistoryDialog:showChatOptions(ui, document_path, chat, chat_history_manager, config, document, nav_context, on_list_changed, found)
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     logger.dbg("KOAssistant: showChatOptions - self.current_menu = " .. tostring(self.current_menu))
     -- Close any existing options dialog first
     safeClose(self.current_options_dialog)
@@ -2394,7 +2394,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                     local text = chat_history_manager:exportChat(document_path, chat.id, selected_content, style)
                     if text then
                         Device.input.setClipboardText(text)
-                        local Notification = require("ui/widget/notification")
+                        local Notification = require("koassistant.ui.notice")
                         UIManager:show(Notification:new{
                             text = _("Chat copied to clipboard"),
                             timeout = 2,
@@ -2449,7 +2449,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
             get_pin_state = getPinState,
             get_star_state = getStarState,
             pin_callback = function()
-                local Notification = require("ui/widget/notification")
+                local Notification = require("koassistant.ui.notice")
                 local last_response, last_prompt = getLastResponseAndPrompt()
                 if last_response == "" then
                     UIManager:show(Notification:new{
@@ -2540,7 +2540,7 @@ function ChatHistoryDialog:continueChat(ui, document_path, chat, chat_history_ma
                 end
             end,
             star_callback = function()
-                local Notification = require("ui/widget/notification")
+                local Notification = require("koassistant.ui.notice")
                 local is_starred = getStarState()
                 if is_starred then
                     chat_history_manager:unstarChat(document_path, history.chat_id)

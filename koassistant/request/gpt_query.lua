@@ -982,7 +982,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             temperature = _("This model takes no temperature: it is left out now."),
         })[setting]
         if line then
-            require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = line, timeout = 3 })
+            require("ui/uimanager"):show(require("koassistant.ui.notice"):new{ text = line, timeout = 3 })
         end
     end
     -- Whether a turn that asked for a lookup went out without the thinking it came with
@@ -1150,7 +1150,7 @@ local function queryChatGPT(message_history, temp_config, on_complete, settings)
             -- sized down is the fix working as designed, and stays silent.
             if pinned_budget and attended and first_pass then
                 local ok_ui, UIManager = pcall(require, "ui/uimanager")
-                local ok_note, Notification = pcall(require, "ui/widget/notification")
+                local ok_note, Notification = pcall(require, "koassistant.ui.notice")
                 if ok_ui and ok_note then
                     local T = require("ffi/util").template
                     local text = T(source == "context"

@@ -130,7 +130,7 @@ function GroupSync.bookSeen(path, host)
         return
     end
     for _idx, came in ipairs(out) do
-        require("ui/uimanager"):show(require("ui/widget/notification"):new{
+        require("ui/uimanager"):show(require("koassistant.ui.notice"):new{
             text = GroupSync.joinedText(came.id, came.joined, path),
         })
     end

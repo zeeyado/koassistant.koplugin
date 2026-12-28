@@ -140,7 +140,7 @@ function RunOptions.toggleFavorite(plugin, provider, model)
     plugin.settings:saveSetting("features", f)
     plugin.settings:flush()
     local T = require("ffi/util").template
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     require("ui/uimanager"):show(Notification:new{
         text = now_on and T(_("Added to favorites: %1"), model)
             or T(_("Removed from favorites: %1"), model),

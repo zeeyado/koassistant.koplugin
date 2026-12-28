@@ -38,7 +38,7 @@ local function say(text)
 end
 
 local function notify(text)
-    UIManager:show(require("ui/widget/notification"):new{ text = text })
+    UIManager:show(require("koassistant.ui.notice"):new{ text = text })
 end
 
 local function featuresOf(plugin) return plugin.settings:readSetting("features") or {} end

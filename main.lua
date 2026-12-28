@@ -8,7 +8,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local Menu = require("ui/widget/menu")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local ButtonDialog = require("ui/widget/buttondialog")
-local Notification = require("ui/widget/notification")
+local Notification = require("koassistant.ui.notice")
 local LuaSettings = require("luasettings")
 local DataStorage = require("datastorage")
 local FileManager = require("apps/filemanager/filemanager")
@@ -6341,7 +6341,7 @@ function AskGPT:_installGroupSeedingHooks()
   require("koassistant.storage.book_store").on_marker_replaced = function(_path, key, group_id)
     local text = GroupSettings.replacedNotice(key, group_id, { plugin = self_ref })  -- nil = the group is gone
     if text then
-      UIManager:show(require("ui/widget/notification"):new{ text = text })
+      UIManager:show(require("koassistant.ui.notice"):new{ text = text })
     end
   end
   ActionCache.on_live_xray_written = function(file)

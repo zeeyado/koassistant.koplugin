@@ -228,7 +228,7 @@ end
 -- One line at the top of the page (a tap passes through it, and it leaves
 -- by itself): kept short, since KOReader cuts it at the screen's edge
 local function toast(text)
-    require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = text })
+    require("ui/uimanager"):show(require("koassistant.ui.notice"):new{ text = text })
 end
 
 -- A message the reader did not ask for: the taps already on their way (a

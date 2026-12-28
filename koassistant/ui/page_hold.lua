@@ -147,7 +147,7 @@ function PageHold.begin(plugin, began)
             ui.highlight:onStartHighlightIndicator()
         end
     end
-    require("ui/uimanager"):show(require("ui/widget/notification"):new{
+    require("ui/uimanager"):show(require("koassistant.ui.notice"):new{
         text = _("Now long-press the last word, here or on the next page"), timeout = 4,
     })
 end

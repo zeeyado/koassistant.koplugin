@@ -439,7 +439,7 @@ local function lookAtOwn(ctx)
     local joined, state = GroupSync.look(ctx.group_id, { plugin = ctx.plugin, ui = ctx.ui })
     if #joined > 0 then
         refreshPage("", ctx)
-        UIManager:show(require("ui/widget/notification"):new{
+        UIManager:show(require("koassistant.ui.notice"):new{
             text = GroupSync.joinedText(ctx.group_id, joined),
         })
     elseif state == "here" and known ~= "here" and #BookGroups.goneFromSource(BookGroups.byId(ctx.group_id)) > 0 then

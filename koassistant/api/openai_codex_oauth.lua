@@ -382,7 +382,7 @@ end
 function OAuth.showManageDialog(plugin, on_done)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local auth = OAuth.readAuth(plugin and plugin.settings)
     local connected = OAuth.isConfigured(plugin and plugin.settings)
     local dialog
@@ -450,7 +450,7 @@ end
 local function startInteractiveConnectOnline(plugin, on_done)
     local UIManager = require("ui/uimanager")
     local ButtonDialog = require("ui/widget/buttondialog")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local Device = require("device")
 
     local active_pid

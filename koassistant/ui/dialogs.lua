@@ -3345,7 +3345,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         export_callback = function()
             -- Copy chat using user's export settings
             local Device = require("device")
-            local Notification = require("ui/widget/notification")
+            local Notification = require("koassistant.ui.notice")
             local features = temp_config and temp_config.features or {}
             local content = features.copy_content or "full"
             local style = features.export_style or "markdown"
@@ -3408,7 +3408,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             end
         end,
         tag_callback = function()
-            local Notification = require("ui/widget/notification")
+            local Notification = require("koassistant.ui.notice")
             -- If chat not saved yet, force-save first
             if not history.chat_id then
                 local viewer = _G.ActiveChatViewer
@@ -3449,7 +3449,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         get_pin_state = getPinState,
         get_star_state = getStarState,
         pin_callback = function()
-            local Notification = require("ui/widget/notification")
+            local Notification = require("koassistant.ui.notice")
             local last_response, last_prompt = getLastResponseAndPrompt()
             if last_response == "" then
                 UIManager:show(Notification:new{
@@ -3548,7 +3548,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
             end
         end,
         star_callback = function()
-            local Notification = require("ui/widget/notification")
+            local Notification = require("koassistant.ui.notice")
             -- If chat not saved yet, force-save first
             if not history.chat_id then
                 local viewer = _G.ActiveChatViewer
@@ -3713,7 +3713,7 @@ local function showResponseDialog(title, history, highlightedText, addMessage, t
         UIManager:show(chatgpt_viewer)
         -- No mark to show it in a full window: say that the answer was kept
         if kept_note and not kept_note.already then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = kept_note.created and _("Saved as a note") or _("Added to the highlight's note"),
                 timeout = 2,
             })
@@ -3976,7 +3976,7 @@ local function offerBackground(on_complete, temp_config, action, features, cache
         local cut = history and temp_config._not_saved == true
             and require("koassistant.api.response_parser").cutReason(newestText(history))
         if cut then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = T(_("%1 not saved: %2."), _(action.text or action.id), cut), timeout = 4 })
         end
     end
@@ -4304,7 +4304,7 @@ handlePredefinedPrompt = function(prompt_type_or_action, highlightedText, ui, co
     if attachments_active and require("koassistant.request.attachments").skippedBy(prompt) then
         attachments_active = nil
         if require("koassistant.request.attachments").dropFor(prompt) > 0 then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = _("This action takes no attachments: they were not sent."),
                 timeout = 3,
             })
@@ -5523,7 +5523,7 @@ if prune_book_text then
                     message_data.full_document = nil
                     logger.warn("KOAssistant: smart retrieval passages left out: book text not allowed for",
                         effective_provider)
-                    UIManager:show(require("ui/widget/notification"):new{
+                    UIManager:show(require("koassistant.ui.notice"):new{
                         text = _("The book passages were left out: book text sharing is off for this provider."),
                         timeout = 3,
                     })
@@ -6381,7 +6381,7 @@ if prune_book_text then
                             parsed and "brought nothing for the entries" or "could not be read")
                         if not (message_data._background_request or message_data._ladder_build
                                 or runIsAway(temp_config)) then
-                            UIManager:show(require("ui/widget/notification"):new{
+                            UIManager:show(require("koassistant.ui.notice"):new{
                                 text = _("The answer was incomplete. Asking once more..."),
                                 timeout = 3,
                             })
@@ -7337,7 +7337,7 @@ if prune_book_text then
         -- Highlights the place rule left out (B917): said once, as the
         -- request goes, never by a run nobody watches
         if (message_data._notes_left_out or 0) > 0 and not message_data._background_request then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = T(_("Spoiler protection left out later highlights: %1"), message_data._notes_left_out),
                 timeout = 3,
             })
@@ -7617,7 +7617,7 @@ if prune_book_text then
                 if plugin and plugin._sayXrayBuildStep then
                     plugin:_sayXrayBuildStep(toast)
                 else
-                    UIManager:show(require("ui/widget/notification"):new{ text = toast })
+                    UIManager:show(require("koassistant.ui.notice"):new{ text = toast })
                 end
             end
         end
@@ -7956,7 +7956,7 @@ local function runSmartRetrieval(action, action_id, highlighted_text, ui_instanc
             if answer_now and ActionServiceModule.canAnswerNow(action) then
                 config.features._answering_now = true
             end
-            local Notification = require("ui/widget/notification")
+            local Notification = require("koassistant.ui.notice")
             local note
             if info and info.whole_text then
                 -- The readable text fit the whole-text budget: sent in full, no lookups.
@@ -8972,7 +8972,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
         end
         if run_variant and run_label
                 and (action.use_response_caching or ActionServiceModule.picksSource(action)) then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = T(_("Runs once with %1"), run_label), timeout = 3,
             })
         end
@@ -10250,10 +10250,10 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- Refresh FIRST so the toast paints above the reopened dialog
                         refreshInputDialog()
                         if text_gone then
-                            UIManager:show(require("ui/widget/notification"):new{ text = text_gone, timeout = 4 })
+                            UIManager:show(require("koassistant.ui.notice"):new{ text = text_gone, timeout = 4 })
                         elseif qf._session_quick_answer and qf.quick_preset_web_off ~= false
                             and session_web_search then
-                            UIManager:show(require("ui/widget/notification"):new{
+                            UIManager:show(require("koassistant.ui.notice"):new{
                                 text = _("Web search on (overrides Quick preset)"),
                             })
                         end
@@ -10373,7 +10373,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         refreshInputDialog()
                         if qf._session_quick_answer and qf.quick_preset_tools_off ~= false
                             and session_book_tools then
-                            UIManager:show(require("ui/widget/notification"):new{
+                            UIManager:show(require("koassistant.ui.notice"):new{
                                 text = _("Text search on (overrides Quick preset)"),
                             })
                         end
@@ -10458,7 +10458,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                         -- Refresh FIRST so the toast paints above the reopened dialog
                         refreshInputDialog()
                         if msg then
-                            UIManager:show(require("ui/widget/notification"):new{ text = msg })
+                            UIManager:show(require("koassistant.ui.notice"):new{ text = msg })
                         end
                     end,
                     hold_callback = function()
@@ -11172,7 +11172,7 @@ local function showChatGPTDialog(ui_instance, highlighted_text, config, prompt_t
                             -- The dialog offered the list for its own provider; say why
                             -- this Send goes without it rather than drop it silently
                             -- (not after the question's Continue without: the reader chose)
-                            UIManager:show(require("ui/widget/notification"):new{
+                            UIManager:show(require("koassistant.ui.notice"):new{
                                 text = _("Your library scan was left out: it is not allowed for this provider."),
                                 timeout = 3,
                             })
@@ -12622,7 +12622,7 @@ end
 local function openXrayBrowserFromCache(ui, data, cached, config, plugin, book_metadata, best, cleanup_widgets, document_path)
     local XrayBrowser = require("koassistant.xray.xray_browser")
     local ActionCache = require("koassistant.artifacts.action_cache")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local config_features = (config or {}).features or {}
     -- The lookup's target book — may differ from the open document (chat-
     -- launched lookups); the browser identity AND the delete callback must
@@ -12923,7 +12923,7 @@ local function showPredecessorEntity(opts)
                 UIManager:close(viewer)
                 -- A hand-added entry cancels an earlier removal (S4 tombstones)
                 ActionCache.clearRemovedStub(opts.document_path, hit.name)
-                local Notification = require("ui/widget/notification")
+                local Notification = require("koassistant.ui.notice")
                 UIManager:show(Notification:new{
                     text = T(_("Added to the carried list: %1"), hit.name),
                 })
@@ -14323,7 +14323,7 @@ local function handleLocalAction(handler_name, ui, highlighted_text, document_pa
     local attached = opts and type(opts.attached) == "table" and #opts.attached > 0 and opts.attached or nil
     if attached and handler_name ~= "image_gen" and handler_name ~= "image_words" then
         -- as after an action that takes none (B525)
-        UIManager:show(require("ui/widget/notification"):new{
+        UIManager:show(require("koassistant.ui.notice"):new{
             text = _("This action takes no attachments: they were not sent."), timeout = 3,
         })
     end
@@ -14672,7 +14672,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                     if parsed then
                         local XrayBrowser = require("koassistant.xray.xray_browser")
                         local book_title = (book_metadata and book_metadata.title) or ""
-                        local Notification = require("ui/widget/notification")
+                        local Notification = require("koassistant.ui.notice")
                         local config_features = (configuration or CONFIGURATION or {}).features or {}
                         local source_label = section_cache.used_book_text == false
                             and _("Based on AI training data knowledge")
@@ -14757,7 +14757,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                     if parsed then
                         local XrayBrowser = require("koassistant.xray.xray_browser")
                         local book_title = (book_metadata and book_metadata.title) or ""
-                        local Notification = require("ui/widget/notification")
+                        local Notification = require("koassistant.ui.notice")
                         local config_features = (configuration or CONFIGURATION or {}).features or {}
                         local source_label = xray_cache.used_book_text == false
                             and _("Based on AI training data knowledge")
@@ -14868,7 +14868,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
                         },
                     })
                     if requested_count and #parsed.questions ~= requested_count then
-                        local Notification = require("ui/widget/notification")
+                        local Notification = require("koassistant.ui.notice")
                         UIManager:show(Notification:new{
                             text = T(_("The model generated %1 of %2 requested questions."),
                                 #parsed.questions, requested_count),
@@ -15050,7 +15050,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
         -- @param unsaved table|nil an entry the book does not keep (keepAndShow):
         --   its title says so, and there is nothing to delete
         showWikiArtifact = function(wiki_text, unsaved)
-            local Notification = require("ui/widget/notification")
+            local Notification = require("koassistant.ui.notice")
             local entry = unsaved or ActionCache.getWikiEntry(document_path, wiki_category, normalized)
             local wiki_title = T(_("AI Wiki: %1"), normalized)
             local wiki_viewer = ChatGPTViewer:new{
@@ -15107,7 +15107,7 @@ local function executeDirectAction(ui, action, highlighted_text, configuration, 
             local unsaved = { result = result, timestamp = os.time() }
             for k, v in pairs(meta) do unsaved[k] = v end
             showWikiArtifact(result, unsaved)
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = T(_("Nothing was saved: %1."), meta.cut), timeout = 4 })
         end
 
@@ -15456,7 +15456,7 @@ local function generateSummaryCache(ui, configuration, plugin, book_metadata, on
     end
 
     -- Show progress notification
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     UIManager:show(Notification:new{
         text = then_background and _("Summary first, then it goes on in the background.")
             or section_scope and _("Generating section summary...") or _("Generating document summary..."),

@@ -526,7 +526,7 @@ function Import.follow(plugin, opts)
         else
             text = _("Story guide: back to the start of the book.")
         end
-        require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = text })
+        require("ui/uimanager"):show(require("koassistant.ui.notice"):new{ text = text })
     end
     return want ~= nil, why
 end

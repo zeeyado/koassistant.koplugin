@@ -4074,7 +4074,7 @@ function ImageGenerator._findScene(st)
             return
         end
         if bundle == "" then
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = _("Nothing to look up: drawn from your words"), timeout = 3 })
             ImageGenerator._run(from_words)
             return

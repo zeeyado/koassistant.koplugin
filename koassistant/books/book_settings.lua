@@ -4422,7 +4422,7 @@ function BookSettings.showXrayCategoriesPicker(opts)
         buttons[#buttons + 1] = {{ text = mark(set[id]) .. XRAY_CATEGORY_LABELS[id],
             callback = function()
                 if set[id] and countChecked() == 1 then
-                    UIManager:show(require("ui/widget/notification"):new{
+                    UIManager:show(require("koassistant.ui.notice"):new{
                         text = _("At least one category must stay selected."),
                     })
                     return

@@ -2502,7 +2502,7 @@ function XrayMerge.startFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local ButtonDialog = require("ui/widget/buttondialog")
     local InfoMessage = require("ui/widget/infomessage")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local XrayParser = require("koassistant.xray.xray_parser")
 
     -- Cross-instance staleness: the consent gate below must see CURRENT
@@ -2933,7 +2933,7 @@ end
 function XrayMerge.runSeriesChain(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local chain = opts.chain or {}
     local n_merges = #chain - 1
     if n_merges < 1 then return end
@@ -3054,7 +3054,7 @@ end
 function XrayMerge.runFanIn(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local sources = opts.sources or {}
     local n_total = #sources
     if n_total < 1 then return end
@@ -3265,7 +3265,7 @@ function XrayMerge.runPostCreateFold(opts)
     local BookGroups = require("koassistant.books.book_groups")
     local ActionCache = require("koassistant.artifacts.action_cache")
     local XrayParser = require("koassistant.xray.xray_parser")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local preds = BookGroups.predecessorsOf(opts.file)
     if #preds == 0 then return end
     local main_entry = ActionCache.getXrayCache(opts.file)
@@ -3709,7 +3709,7 @@ function XrayMerge.startCrossBookFlow(opts)
     local ActionCache = require("koassistant.artifacts.action_cache")
     local ButtonDialog = require("ui/widget/buttondialog")
     local InfoMessage = require("ui/widget/infomessage")
-    local Notification = require("ui/widget/notification")
+    local Notification = require("koassistant.ui.notice")
     local XrayParser = require("koassistant.xray.xray_parser")
 
     -- Cross-instance staleness: the consent gates below must see CURRENT settings

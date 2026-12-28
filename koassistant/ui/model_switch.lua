@@ -448,7 +448,7 @@ function ModelSwitch.gearRows(plugin, opts)
         after()
     end
     local function say(model)
-        UIManager:show(require("ui/widget/notification"):new{
+        UIManager:show(require("koassistant.ui.notice"):new{
             text = T(_("This chat's replies now go to %1."), model or "?"),
         })
     end

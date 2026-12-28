@@ -282,7 +282,7 @@ end
 function ImageView:turn(step)
     local at = self.at + step
     if at < 1 or at > #self.items then
-        UIManager:show(require("ui/widget/notification"):new{
+        UIManager:show(require("koassistant.ui.notice"):new{
             text = step > 0 and _("This is the last picture.") or _("This is the first picture."),
             timeout = 2,
         })

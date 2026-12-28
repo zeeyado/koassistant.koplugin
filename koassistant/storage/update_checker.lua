@@ -34,7 +34,7 @@ local function loadUI()
     Screen = Device.screen
     BD = require("ui/bidi")
     ButtonDialog = require("ui/widget/buttondialog")
-    Notification = require("ui/widget/notification")
+    Notification = require("koassistant.ui.notice")
     NetworkMgr = require("ui/network/manager")
     LuaSettings = require("luasettings")
     DataStorage = require("datastorage")

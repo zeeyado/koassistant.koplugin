@@ -54,7 +54,7 @@ local STORES = { general = true, library = true }
 
 local function show(widget) require("ui/uimanager"):show(widget) end
 local function say(text) show(require("ui/widget/infomessage"):new{ text = text }) end
-local function notice(text) show(require("ui/widget/notification"):new{ text = text, timeout = 4 }) end
+local function notice(text) show(require("koassistant.ui.notice"):new{ text = text, timeout = 4 }) end
 
 -- ── The folder ───────────────────────────────────────────────────────────────
 

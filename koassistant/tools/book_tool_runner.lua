@@ -2168,7 +2168,7 @@ function BookToolRunner.run(params)
         if task or not (named or ModelConstraints.mayBeTheTools(err, provider, model)) then return false end
         local function tell(text)
             if offer and offer:away() then return end
-            require("ui/uimanager"):show(require("ui/widget/notification"):new{ text = text, timeout = 3 })
+            require("ui/uimanager"):show(require("koassistant.ui.notice"):new{ text = text, timeout = 3 })
         end
         if named then
             tell(_("This model can't search the text, so it answers without."))

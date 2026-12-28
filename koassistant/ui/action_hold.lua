@@ -143,7 +143,7 @@ function ActionHold.place(plugin, win, o)
         win.leave(function()
             local now_on = ActionHold.toggle(plugin, o.surface, o.ctx, o.id)
             if o.on_change then o.on_change(now_on) end
-            UIManager:show(require("ui/widget/notification"):new{
+            UIManager:show(require("koassistant.ui.notice"):new{
                 text = now_on and T(_("Added to %1"), where) or T(_("Removed from %1"), where),
                 timeout = 2,
             })

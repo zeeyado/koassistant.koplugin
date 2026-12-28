@@ -25,7 +25,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local InputDialog = require("ui/widget/inputdialog")
 local MovableContainer = require("ui/widget/container/movablecontainer")
-local Notification = require("ui/widget/notification")
+local Notification = require("koassistant.ui.notice")
 local ScrollTextWidget = require("ui/widget/scrolltextwidget")
 local ScrollHtmlWidget = require("ui/widget/scrollhtmlwidget")
 local Size = require("ui/size")
@@ -2158,7 +2158,7 @@ function ChatGPTViewer:init()
       if self.save_callback then
         self.save_callback()
       else
-        local Notification = require("ui/widget/notification")
+        local Notification = require("koassistant.ui.notice")
         UIManager:show(Notification:new{
           text = _("Save function not available"),
           timeout = 2,

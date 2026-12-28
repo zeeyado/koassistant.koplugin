@@ -266,7 +266,7 @@ function GestureTargets.words(plugin, target)
 end
 
 local function notify(text)
-    UIManager:show(require("ui/widget/notification"):new{ text = text, timeout = 2 })
+    UIManager:show(require("koassistant.ui.notice"):new{ text = text, timeout = 2 })
 end
 
 -- Where a gesture for it can work, the place the reader is in first
