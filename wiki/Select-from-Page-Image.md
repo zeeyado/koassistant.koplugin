@@ -46,6 +46,9 @@ It is for PDF, DjVu and comics, and off until you turn it on. With the book open
 - **For a shelf of scans:** the same row in the settings of a [folder](Book-Settings-and-Book-Hub#folder-settings) or a [group](Book-Groups-and-Series#group-settings). A book's own choice counts first.
 - **For all books:** **Settings → Text Selection → Select from Page Image → Read Pages as Images**, or the row of the same name behind [Text Selection](Setup-Gestures-and-Panels#text-selection) on the Quick Settings panel.
 
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long-press-turn-on.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/long-press-turn-on.gif" width="360" alt="Select from Page Image is long-pressed in the Quick Actions panel and a small panel opens; Read pages as images is set to Pages without text there, for this book; back on the scanned page a word is long-pressed, and the menu with its image opens"></a><br>
+<sub>KOAssistant 0.27.0</sub>
+
 **Pages without text** takes only the long-presses on pages where KOReader finds no text; on all others they do what they always did. **Every page** is for a book whose text comes out as the wrong letters. The same choice says what [Translate Page](Dictionary-and-Translation#translate-page) sends in this book: the text of a page, or its image.
 
 Your finger does what it does on a page with text: long-press a word to take it, or keep the finger down and move on to take everything up to another word. Long-press a chart, a table or a drawing to take all of it. From a place where nothing is printed, drag a frame. The menu is the one [below](#what-you-can-do-with-it), with two more buttons:
@@ -61,6 +64,9 @@ While the [dictionary bypass](Dictionary-and-Translation#dictionary-bypass) or t
 ## A passage over two pages
 
 A sentence of a scan often begins on one page and ends on the next. To take it as one passage, pick its first word as above and tap **Select** in the menu. Then turn the page and long-press the last word: the menu opens for everything from the first word to the last.
+
+<a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/passage-over-two-pages.gif"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/passage-over-two-pages.gif" width="360" alt="The first word of a sentence on a scanned page is long-pressed and Select is tapped in its menu; the page is turned, the last word is long-pressed on the next page, and the menu opens for the whole sentence, its two parts in one image"></a><br>
+<sub>KOAssistant 0.27.0</sub>
 
 - **This is KOReader's own Select.** While it waits for the last word, a striped square stands in the upper left corner of the page: tap it to stop. The last word can also be on the same page, which is easier than a long drag, or on the page before.
 - **The AI gets one image,** the second part right under the first. The title at the top of a page, its number, its footnotes and what is printed in the margin are left out.
