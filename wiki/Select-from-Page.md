@@ -130,7 +130,7 @@ A chat about a book that you open again later still has its picture: the line th
 - **PDF, DjVu, comics and picture files:** nothing is stored. The chat remembers the page and your frame, and the picture is drawn again from the book's file, a whole page as well as a part of one.
 - **EPUB and its relatives:** where the lines of a page stand depends on your screen and your font, so the page cannot be drawn again as it was. A part of a page you framed and a picture you tapped are kept as a small copy in the book's own folder (5 to 60 KB as a rule, a photograph more) and are deleted with the chat. A whole page is not kept, and neither is a part you translated or read as text: its words are in the answer.
 
-One book keeps up to 6 MB of these copies; past that the oldest go. A backup does not hold them ([Backups and Updates](Backups-and-Updates#where-koassistant-keeps-your-data)).
+One book keeps up to 6 MB of these copies; past that the oldest go. A backup holds them too ([Backups and Updates](Backups-and-Updates#where-koassistant-keeps-your-data)).
 
 In a general or library chat, and for a picture of another book than the chat's, pictures last until you close KOReader. When a picture is gone the chat still names it and the AI still has its own answers about it. KOAssistant tells you that the picture itself does not go along, and you can attach it again.
 

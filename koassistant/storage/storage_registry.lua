@@ -300,6 +300,7 @@ end
 ---           `_dismissed_<key>` beside it, what was taken out there stays out
 ---   lists   a table of such lists
 ---   keys    the keys of each provider, both sides'
+---   parts   a table with such lists and tables in it, beside single values
 ---   panels  koassistant/ui/panel_store.lua's records
 Registry.JOIN = {
     custom_domains = "things", custom_behaviors = "things",
@@ -315,6 +316,7 @@ Registry.JOIN = {
     auto_note_actions = "list", anki_export_actions = "list",
     selection_menu_actions = "list", selection_menu_order = "list",
     session_chips = "list", _dismissed_session_chips = "list",
+    ollama_endpoints = "parts", reasoning_prefs = "parts",
     panels = "panels",
 }
 
@@ -500,10 +502,10 @@ Registry.entries = {
     {
         id = "sidecar_xray_checkpoints", label = "Per-book X-Ray checkpoints",
         location = "sidecar_file", ref = "koassistant_xray_checkpoints.lua",
-        category = "artifacts", backup = false,
+        category = "artifacts", backup = true, kind = "results",
         index_key = "koassistant_artifact_index",  -- best-effort: shares the artifact sidecar dir (like user_aliases)
         opt_in_reset = true,
-        notes = "Snapshot ring of pre-update X-Ray JSONs (max 5, newest first); deleted with the X-Ray. Not in a backup and not in the sync: earlier states of an X-Ray that is in them.",
+        notes = "Snapshot ring of pre-update X-Ray JSONs (max 5, newest first; a restore with Merge can leave more until the next update); deleted with the X-Ray. Not in the sync: earlier states of an X-Ray that is in it.",
     },
     {
         id = "sidecar_xray_ladder", label = "Per-book X-Ray version ladder",
@@ -563,10 +565,10 @@ Registry.entries = {
     {
         id = "sidecar_chat_pictures", label = "Per-book pictures in chats",
         location = "sidecar_file", ref = "koassistant_chat_pictures.lua",
-        category = "conversations", backup = false,
+        category = "conversations", backup = true, kind = "chats",
         index_key = "koassistant_chat_index",
         opt_in_reset = true,
-        notes = "The parts of a page and the pictures of an EPUB that a chat about the book was given (B085; koassistant/chat/chat_pictures.lua): { [picture id] = { mime, when, chats, data in base64 } }, 6 MB at most. Whole pages are never here, and nothing of a PDF, DjVu or comic, whose file draws it again. A picture leaves with the last chat that holds it (BookStore.writeChats). Not in a backup, which holds the chats as text.",
+        notes = "The parts of a page and the pictures of an EPUB that a chat about the book was given (B085; koassistant/chat/chat_pictures.lua): { [picture id] = { mime, when, chats, data in base64 } }, 6 MB at most. Whole pages are never here, and nothing of a PDF, DjVu or comic, whose file draws it again. A picture leaves with the last chat that holds it (BookStore.writeChats). In a backup the file is copied as it is; not in the sync.",
     },
 
     --========================= Plugin-folder files (USER_FILES) ===============
@@ -632,6 +634,7 @@ Registry.entries = {
         category = "backups", backup = false,
         -- NEVER auto-deleted: the survival point across uninstall/reinstall.
         uninstall = false,
+        notes = "While a restore runs, .restoring lists the files it has changed and where they are kept as they were (koassistant/storage/set_aside.lua); previous_files_<date>_<time> has the ones a failed restore could not put back.",
     },
     {
         id = "exports_dir", label = "Exports",
@@ -779,6 +782,54 @@ function Registry.indexKeys()
     return out
 end
 
+-- ── Copying and moving a file ────────────────────────────────────────────────
+
+--- A copy, whole or an error: a card that is full can cut one short and report nothing.
+--- @param over boolean|nil straight over the file at `dest`, for a place that has no room
+---   for both: it is torn where that fails. Else the file there stays as it is then
+--- @return boolean ok, string|nil err for the log
+function Registry.copyFile(src, dest, over)
+    local lfs = require("libs/libkoreader-lfs")
+    local at = over and dest or dest .. ".tmp"
+    local from = io.open(src, "rb")
+    local to = from and io.open(at, "wb")
+    local ok = to ~= nil
+    while ok do
+        local block = from:read(65536)
+        if not block then break end
+        ok = to:write(block) and true or false
+    end
+    if from then from:close() end
+    if to and not to:close() then ok = false end
+    ok = ok and lfs.attributes(src, "size") == lfs.attributes(at, "size")
+    if ok and (over or os.rename(at, dest)) then return true end
+    if to and not over then os.remove(at) end
+    return false, "no whole copy could be written"
+end
+
+--- What was written to a file is on the disk when this returns: a device that is switched
+--- off by force loses what was written in the last seconds.
+function Registry.toDisk(path)
+    local ffiutil = require("ffi/util")
+    local file = ffiutil.fsyncOpenedFile and io.open(path, "rb")
+    if not file then return end
+    ffiutil.fsyncOpenedFile(file)
+    file:close()
+end
+
+--- To another place. That can be on another card, and no file is renamed from one card to
+--- another: there it is copied, and removed here once the copy is whole.
+--- @return boolean ok, string|nil err for the log
+function Registry.moveFile(src, dest)
+    if os.rename(src, dest) then return true end
+    local ok, err = Registry.copyFile(src, dest)
+    if ok then
+        Registry.toDisk(dest)
+        os.remove(src)
+    end
+    return ok, err
+end
+
 -- ── Sidecar relocation ───────────────────────────────────────────────────────
 -- KOReader's "Book metadata location" moves ONLY its own metadata file. Every
 -- plugin sidecar file follows lazily: when a reader finds its file missing at
@@ -805,7 +856,7 @@ function Registry.migrateSidecarFile(document_path, current_path, filename)
             if alt_path and lfs.attributes(alt_path, "mode") == "file" then
                 local dir = current_path:match("(.*/)") or ""
                 if dir ~= "" then require("util").makePath(dir) end
-                local ok, err = os.rename(alt_path, current_path)
+                local ok, err = Registry.moveFile(alt_path, current_path)
                 local logger = require("koassistant.core.logger")
                 if ok then
                     logger.info("KOAssistant: Migrated sidecar file", filename, "from alternate storage location")

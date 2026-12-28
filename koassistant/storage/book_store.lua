@@ -114,22 +114,33 @@ local function readKeyFile(file_path, key)
     return v
 end
 
+-- Written beside the file, read back, and only then put in its place. KOReader's own way is
+-- to write over the file, and it says nothing of a write that a full card cut short: the
+-- next read finds the file torn and takes the copy before it (".old"), so a chat that was
+-- never written passed for saved
 local function writeKeyFile(file_path, key, value)
     local LuaSettings = require("luasettings")
     ensureDir(file_path)
+    local tmp = file_path .. ".tmp"
+    os.remove(tmp)  -- (one that KOReader was closed over)
     local ok, err = pcall(function()
-        local ls = LuaSettings:open(file_path)
+        local ls = LuaSettings:open(tmp)
         ls:saveSetting(key, value)
         ls:flush()
     end)
-    if not ok then return false, "write failed: " .. tostring(err) end
-    -- Read-back verify (the old safeWriteToMetadata contract)
-    local back = readKeyFile(file_path, key)
-    if not back then
-        return false, "verification failed: data not found after write"
+    if ok and not readKeyFile(tmp, key) then ok, err = false, "it is not whole" end
+    if ok then
+        -- (as KOReader keeps one: what the file was a minute ago or before)
+        local written = lfs.attributes(file_path, "modification")
+        if written and written < os.time() - 60 then os.rename(file_path, file_path .. ".old") end
+        ok, err = os.rename(tmp, file_path)
     end
-    return true
+    if ok then return true end
+    os.remove(tmp)
+    return false, "write failed: " .. tostring(err)
 end
+
+BookStore.writeKeyFile = writeKeyFile
 
 local function removeFile(file_path)
     if file_path and lfs.attributes(file_path, "mode") == "file" then

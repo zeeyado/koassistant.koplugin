@@ -25,82 +25,13 @@ local TestRunner = require("test_runner"):new()
 print("")
 print("  [backups: what goes in, what comes back]")
 
-local has_lfs, lfs = pcall(require, "lfs")
-if not has_lfs then
+local D = require("backup_device").new("backup_test")
+if not D then
     print("  SKIP: real luafilesystem not available in this Lua")
     return true
 end
-
--- ── A device: a folder with its settings, its data and the plugin's folder ───
-
--- A folder per run: several sessions run this suite at the same time (B938)
-local TMP = string.format("/tmp/koa_backup_test_%d_%d", os.time(), math.random(1, 1e9))
-local ROOT = TMP
-local function sh(command, ...) return os.execute(string.format(command, ...)) end
-local function exists(path) return lfs.attributes(path, "mode") ~= nil end
-local function read(path)
-    local file = io.open(path, "rb")
-    if not file then return nil end
-    local text = file:read("*a")
-    file:close()
-    return text
-end
-local function write(path, text)
-    sh('mkdir -p "%s"', path:match("^(.+)/"))
-    local file = assert(io.open(path, "wb"))
-    file:write(text)
-    file:close()
-end
-
--- Every module of ours is loaded anew under these, and what was there comes back at the end
-local STAND_INS = { "datastorage", "luasettings", "docsettings", "dump", "ffi/sha2", "util", "libs/libkoreader-lfs", "readhistory" }
-local before = { G = rawget(_G, "G_reader_settings") }
-for name, module in pairs(package.loaded) do
-    if name:find("^koassistant%.") then before[name], package.loaded[name] = module, nil end
-end
-for _idx, name in ipairs(STAND_INS) do before[name], package.loaded[name] = package.loaded[name], nil end
-local function putBack()
-    for name in pairs(package.loaded) do
-        if name:find("^koassistant%.") then package.loaded[name] = nil end
-    end
-    for _idx, name in ipairs(STAND_INS) do package.loaded[name] = nil end
-    _G.G_reader_settings, before.G = before.G, nil
-    for name, module in pairs(before) do package.loaded[name] = module end
-    sh('rm -rf "%s"', TMP)
-end
-
-local function dump(v)
-    if type(v) ~= "table" then return type(v) == "string" and string.format("%q", v) or tostring(v) end
-    local out = {}
-    for k, x in pairs(v) do out[#out + 1] = "[" .. dump(k) .. "]=" .. dump(x) end
-    return "{" .. table.concat(out, ",") .. "}"
-end
-local function tableIn(path)
-    local ok, data = pcall(assert(load(read(path) or "return {}", "=file", "t", {})))
-    return ok and data or {}
-end
-local function store(data, path)
-    return {
-        data = data,
-        readSetting = function(self, key, default)
-            if self.data[key] == nil then return default end
-            return self.data[key]
-        end,
-        saveSetting = function(self, key, value) self.data[key] = value end,
-        delSetting = function(self, key) self.data[key] = nil end,
-        flush = function(self) if path then write(path, "return " .. dump(self.data) .. "\n") end end,
-    }
-end
-package.loaded["libs/libkoreader-lfs"] = lfs
-package.loaded["datastorage"] = { getDataDir = function() return ROOT .. "/data" end,
-    getSettingsDir = function() return ROOT .. "/settings" end }
-package.loaded["luasettings"] = { open = function(_self, path) return store(exists(path) and tableIn(path) or {}, path) end }
-package.loaded["docsettings"] = { getSidecarDir = function(_self, path) return (path:gsub("%.%w+$", "")) .. ".sdr" end }
-package.loaded["dump"] = dump
-package.loaded["ffi/sha2"] = { md5 = function(s) return string.format("%016x", #s) end }
-package.loaded["util"] = { makePath = function(path) sh('mkdir -p "%s"', path); return true end }
-package.loaded["readhistory"] = { hist = {} }
-_G.G_reader_settings = store({})
+local TMP, lfs = D.TMP, D.lfs
+local sh, exists, read, write, dump, tableIn = D.sh, D.exists, D.read, D.write, D.dump, D.tableIn
 
 local BackupManager = require("koassistant.storage.backup_manager")
 local ActionService = require("koassistant.prompts.action_service")
@@ -192,17 +123,7 @@ local function otherDevice()
 end
 -- Every file of the device by its name, as one table
 local function state()
-    local out = {}
-    local function walk(dir)
-        for entry in lfs.dir(dir) do
-            local path = dir .. "/" .. entry
-            if entry ~= "." and entry ~= ".." then
-                if lfs.attributes(path, "mode") == "directory" then walk(path) else out[path:sub(#TMP + 2)] = read(path) end
-            end
-        end
-    end
-    walk(TMP .. "/settings")
-    walk(TMP .. "/plugin")
+    local out = D.files("settings", "plugin")
     -- (this device's own file about its syncs and its books' codes)
     out["settings/koassistant_sync.lua"] = nil
     return out
@@ -304,11 +225,11 @@ TestRunner:test("two backups in one second are two; the folders may be relative 
         absolute[name] = BackupManager[name]
         BackupManager[name] = "." .. BackupManager[name]:sub(#TMP + 1)
     end
-    ROOT = "."
+    D.ROOT = "."
     lfs.chdir(TMP)
     local made = BackupManager:new():createBackup({ kinds = ALL })
     lfs.chdir(was)
-    ROOT = TMP
+    D.ROOT = TMP
     for name, path in pairs(absolute) do BackupManager[name] = path end
     good(made)
     TestRunner:assertTrue(made.size > 0)
@@ -506,15 +427,27 @@ TestRunner:test("before anything is changed: a restore point of what the restore
     TestRunner:assertEqual(result.success, false)
     TestRunner:assertEqual(result.error, "No restore point could be created, so nothing was changed. No space left on device")
     sameState(was, state())
-    -- restore points go after a week, backups stay; the name says when, whatever time the file has
-    local day = os.date("%Y%m%d", os.time() - 8 * 86400)
+    -- restore points go after a week, all but the latest, and backups stay; the name says
+    -- when, whatever time the file has
+    local points, last = 0, nil
     for _idx, held in ipairs(manager:listBackups()) do
-        os.rename(held.path, BACKUPS .. "/" .. (held.name:gsub("_%d%d%d%d%d%d%d%d_", "_" .. day .. "_")))
+        local day = os.date("%Y%m%d", os.time() - 8 * 86400)
+        if held.is_restore_point then
+            points = points + 1
+            day = os.date("%Y%m%d", os.time() - (8 + points) * 86400)
+        end
+        local name = held.name:gsub("_%d%d%d%d%d%d%d%d_", "_" .. day .. "_")
+        os.rename(held.path, BACKUPS .. "/" .. name)
+        if points == 1 then last = last or name end
     end
+    TestRunner:assertTrue(points > 1, "several restore points were made")
     manager:cleanupOldRestorePoints()
-    local left = manager:listBackups()
-    TestRunner:assertEqual(#left .. left[1].name:sub(1, 27), "1koassistant_backup_" .. day)
-    TestRunner:assertEqual(os.date("%Y%m%d", left[1].time), day)
+    local left = {}
+    for _idx, held in ipairs(manager:listBackups()) do
+        left[#left + 1] = held.is_restore_point and held.name or held.name:sub(1, 27)
+        TestRunner:assertEqual(os.date("%Y%m%d", held.time), held.name:match("_(%d%d%d%d%d%d%d%d)_"))
+    end
+    TestRunner:assertEqual(table.concat(left, " "), "koassistant_backup_" .. os.date("%Y%m%d", os.time() - 8 * 86400) .. " " .. last)
 end)
 
 TestRunner:test("a restore point restored: it is as it was, and what there was none of is gone again", function()
@@ -697,6 +630,6 @@ TestRunner:test("own actions from before they kept their ids: each has its place
     TestRunner:assertEqual((BackupManager:_validateCustomActions(nil)), nil, "none stays none")
 end)
 
-putBack()
+D.leave()
 TestRunner:summary()
 return TestRunner.failed == 0

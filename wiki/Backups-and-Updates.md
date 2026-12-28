@@ -85,9 +85,9 @@ Everything is on your device, in three places. The table also says what goes int
 | Groups, and the settings you made for folders ([Folder Settings](Book-Settings-and-Book-Hub#folder-settings)) | settings folder: `koassistant_book_groups.lua`, `koassistant_folder_settings.lua` | yes, under **Groups & Book Settings** | no |
 | A book's settings (its Book Settings picks, its privacy values) | the book's `.sdr` folder: `koassistant_book_settings.lua` | yes, under **Groups & Book Settings** | no |
 | A book's chats | `.sdr`: `koassistant_chats.lua` | yes, under **Chats** | yes |
-| Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | no | no |
+| Pictures in the chats of an EPUB: parts of a page and pictures you picked ([Select from Page](Select-from-Page#the-picture-in-a-saved-chat)) | `.sdr`: `koassistant_chat_pictures.lua` | yes, under **Chats** | no |
 | A book's saved results (X-Rays, summaries and the rest), its X-Ray checkpoints built ahead, the names you gave X-Ray entries, its pinned answers | `.sdr`: `koassistant_cache.lua`, `koassistant_xray_ladder.lua`, `koassistant_user_aliases.lua`, `koassistant_pinned.lua` | yes, under **X-Rays & Saved Results** | yes |
-| Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | no | no |
+| Earlier versions of a book's X-Ray | `.sdr`: `koassistant_xray_checkpoints.lua` | yes, under **X-Rays & Saved Results** | no |
 | A book's notebook | `.sdr`: `koassistant_notebook.md` by default; or `koassistant_notebooks/` in the data folder; or a folder you pick ([Save Location](Conversations-Notebooks-and-Export)) | yes, under **Notebooks** | no |
 | The name index behind the X-Ray underlines | `.sdr`: `koassistant_xray_index.lua` | no, it is built again from the book | no |
 | The cloud folder this device syncs with, and what its last sync saw ([Sync Between Devices](Sync-Between-Devices)) | settings folder and `.sdr`: `koassistant_sync.lua` | no, they are this device's own | no |
@@ -114,12 +114,12 @@ A backup is one file with KOAssistant's data and settings, as they were at one m
 | **Actions** | custom actions, changes to built-in actions, the action menus and the panels; the file `custom_actions.lua`, if it exists |
 | **Domains & Behaviors** | custom domains and behaviors, created in the app or as files (hidden files, such as a macOS `._name.md`, are left out) |
 | **Groups & Book Settings** | your groups, and the settings of single books, groups and folders |
-| **Chats** | all saved chats, with or without a book |
-| **X-Rays & Saved Results** | for each book: the X-Ray with the checkpoints built ahead, other saved results, pinned answers and corrected names; the general and library pinned answers too |
+| **Chats** | all saved chats, with or without a book, and the pictures in them |
+| **X-Rays & Saved Results** | for each book: the X-Ray with its earlier versions and the checkpoints built ahead, other saved results, pinned answers and corrected names; the general and library pinned answers too |
 | **Notebooks** | all KOAssistant notebooks, including those of deleted books |
 | **API Keys** | API keys, the file `apikeys.lua`, if it exists, and the sign-in of an OpenAI subscription, all as plain text |
 
-**Not in a backup:** the pictures in a book's chats, earlier versions of an X-Ray, an imported story guide, generated images and exports. KOReader's own highlights, notes and reading positions are not KOAssistant's and stay where KOReader keeps them. The table [above](#where-koassistant-keeps-your-data) says it file by file.
+**Not in a backup:** an imported story guide, generated images and exports. KOReader's own highlights, notes and reading positions are not KOAssistant's and stay where KOReader keeps them. The table [above](#where-koassistant-keeps-your-data) says it file by file.
 
 ### Creating a backup
 
@@ -127,7 +127,7 @@ A backup is one file with KOAssistant's data and settings, as they were at one m
 2. Select what to include. A long press on a row says what it holds. Everything is selected at first, except the API keys.
 3. Tap **Create Backup**. The backup is saved in `koassistant_backups/` in KOReader's data folder, as `koassistant_backup_<date>_<time>.koa`.
 
-With many books it takes a moment; a tap on the message cancels it, and then no file is left behind. If some data of a book cannot be read, the last message names that book, so that you know what is missing.
+With many books it takes a moment; a tap on the message cancels it, and then no file is left behind. The last message names what is missing in the backup: the data of a book whose file is not there (on a memory card that was taken out, for example), or a file that could not be read.
 
 Anyone with access to a file with API keys can use them. Select that row only for a file you keep to yourself, and delete the file when you no longer need it.
 
@@ -140,24 +140,28 @@ Anyone with access to a file with API keys can use them. Select that row only fo
 2. Its window shows its size, the device and the version it was created with, and a row for everything in it. All rows are selected at first; tap the ones you do not want to restore.
 3. Pick **Replace** or **Merge**:
    - **Replace** sets the selected items back to the state in the backup; what was added later is removed. Books without data in the backup are not changed. This is the way back to an earlier state, and the one selected at first for a backup created on this device.
-   - **Merge** adds the selected items to the existing ones, and nothing is removed. If a setting exists in both, the value from the backup is used. This is the way to bring one device's data to another, and the one selected at first for a backup created on another device.
+   - **Merge** adds the selected items to the existing ones. If a setting exists in both, the value from the backup is used. This is the way to bring one device's data to another, and the one selected at first for a backup created on another device.
 4. Tap **Restore**. At the end, restart KOReader (the last window offers it) for all changes to take effect.
 
 <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-list.png" width="300" alt="The list of backups: two backups and a restore point, with their dates and sizes"></a> <a href="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png"><img src="https://raw.githubusercontent.com/zeeyado/koassistant.koplugin/main/screenshots/wiki/backup-window.png" width="300" alt="The window of a backup: where it was created, Replace or Merge, and a checkbox for everything in it"></a><br>
 <sub>KOAssistant 0.27.0</sub>
 
-**A restore can be undone.** Before anything is changed, a restore point is created: a copy of the items the restore is about to change, API keys only when you restore keys. Restore points are in the same list, marked as such, and are deleted after a week. Restore one with **Replace**, and everything is as it was before. A restore that fails returns everything to its previous state by itself and says so.
+**A restore can be undone.** Before anything is changed, a restore point is created: a copy of the items the restore is about to change, API keys only when you restore keys. Restore points are in the same list, marked as such, and are deleted after a week, all but the latest one. Restore one with **Replace**, and everything is as it was before.
+
+**When something goes wrong.** A restore that fails, because the storage is full for example, returns everything to its previous state by itself and says so. If KOReader is closed during a restore (the battery is empty, the app is killed), the next start undoes it and a message says so; then restore the backup again. If a file cannot be put back, because its memory card is gone, the message names it and the folder with its previous content, `koassistant_backups/previous_files_<date>_<time>/`; that folder stays until you delete it.
 
 **Not while something is running.** A restore does not start during a sync, while there are unfinished or unopened [background tasks](Chat-Windows#background-tasks), or while an X-Ray is being updated in the background; a message says which it is.
 
-**Your own files.** Where a backup has no `configuration.lua`, `custom_models.lua`, `custom_actions.lua` or `apikeys.lua`, the one on the device stays, even with **Replace**, and the last window says so.
+**Your own files.** Where a backup has no `configuration.lua`, `custom_models.lua`, `custom_actions.lua` or `apikeys.lua`, the one on the device stays, even with **Replace**, and the last window says so. With **Merge** the one on the device always stays: two files you wrote yourself cannot be joined. The last window says where the backup has a different one, and of `apikeys.lua` the keys you do not have yet are added to your settings.
 
 **What Merge does with each thing:**
 
-- **Settings**: if both have a value, the one from the backup is used. Lists you add to (favorite models, custom providers and models) are joined.
+- **Settings**: if both have a value, the one from the backup is used. Lists you add to (favorite models, custom providers and models, Ollama servers) are joined, and so are the reasoning settings of single models.
 - **Actions, menus, domains, behaviors, groups**: yours and the backup's are both there. One that both have, by its name or its words, takes the backup's version. A book that uses one of them goes on using the right one.
-- **Chats**: joined one by one. A chat that went on in both places becomes two chats, each whole.
-- **X-Rays and saved results**: where the two differ, the one that reaches further into the book stays in its place and the other is kept beside it, the same way as [in a sync](Sync-Between-Devices#work-on-two-devices-before-they-synced).
+- **The settings of a book, a group or a folder**: joined one by one, the backup's value where both have one.
+- **Chats**: joined one by one, with their pictures. A chat that went on in both places becomes two chats, each whole.
+- **X-Rays**: of two different ones, the one that reaches further into the book shows, and the other is among its earlier versions. No earlier version and no checkpoint built ahead is lost.
+- **Other saved results**: of two different ones, the one that reaches further into the book stays in its place and the other becomes a pinned answer; of two quizzes or AI Wiki entries the newer one stays. It is the same way as [in a sync](Sync-Between-Devices#work-on-two-devices-before-they-synced).
 - **Notebooks**: a notebook that is different on both sides becomes one with both texts in it.
 - **API keys**: the keys of both are kept. If a provider has several, the one selected in the backup is used.
 

@@ -194,10 +194,12 @@ end
 
 -- ── One setting both sides hold ──────────────────────────────────────────────
 
--- What tells one entry of a list from another: its id, a model by its provider
+-- What tells one entry of a list from another: its id, a server's address, a model by its
+-- provider
 local function keyOf(entry)
     if type(entry) ~= "table" then return entry end
     if entry.id ~= nil then return entry.id end
+    if entry.url ~= nil then return entry.url end
     return tostring(entry.provider) .. "\0" .. tostring(entry.model)
 end
 
@@ -286,6 +288,20 @@ function Join.panels(mine, theirs)
                 end
             end
             out[i] = joined
+        end
+    end
+    return out
+end
+
+-- Several things in one setting, as { active = an address, list = { { url, name } },
+-- models = { [url] = model } }: the lists and tables in it are joined
+function Join.parts(mine, theirs)
+    local out = Join.each(mine, theirs)
+    for key, value in pairs(theirs) do
+        local here = mine[key]
+        if type(value) == "table" and type(here) == "table" then
+            local how = (value[1] or here[1]) ~= nil and Join.things or Join.each
+            out[key] = how(here, value)
         end
     end
     return out
@@ -470,7 +486,7 @@ function SettingsJoin.folders(mine, theirs, opts)
     local out, missing = { folders = copyOf(mine.folders), asked = mine.asked }, 0
     for folder, values in pairs(theirs.folders) do
         if opts.same_device or opts.exists(folder) then
-            out.folders[folder] = values
+            out.folders[folder] = opts.merge and mine.folders[folder] and Join.each(mine.folders[folder], values) or values
         else
             missing = missing + 1
         end

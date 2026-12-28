@@ -10,26 +10,33 @@ What goes in is picked by kind (Registry.KINDS). In the archive:
                     the book's path; the groups, the folders with settings of their own,
                     the pinned answers that are no book's
   configs/, domains/, behaviors/   the reader's own files in the plugin's folder
-  koassistant_chats.json   every chat, by its book
-  results/<n>.lua   what one book has of X-Rays, other saved results, pinned answers and
-                    corrected names: the records the sync carries (book_sync.lua)
+  koassistant_chats.json   every chat, by its book, and the number of the file with the
+                    pictures its chats keep
+  pictures/<n>.lua  these files, as they are
+  results/<n>.lua   what one book has of X-Rays with their earlier versions, other saved
+                    results, pinned answers and corrected names: the records the sync
+                    carries (book_sync.lua)
   notebooks.lua     every notebook, as its file is
   books.json        the code and the size of the file of every book named in it, by the
                     book's path: on another device a book is found by them (BookSync.find)
   names.json        what the ids of own domains, behaviors, actions and groups stand for
                     where the things themselves are not in it (SettingsJoin.namesIn)
 
-A book's file that cannot be read is left out, and the reader is told whose it is
-(`left_out`). Anything else that goes wrong fails the backup, and no archive is left.
+A file that cannot be read is left out, and so is what is saved for a book whose file is
+not there (a card that is out). The reader is told whose it is (`left_out`). Anything else
+that goes wrong fails the backup, and no archive is left.
 
 Bringing one back is restore.lua's. Before anything is changed a RESTORE POINT is made: a
-backup of the kinds the restore will change, which stays among the others for a week. It
-says of the books and files the restore brings something for that there was nothing, where
-there was nothing: restored with Replace, it is as it was. (An ordinary backup says so of
-the stores that are no book's alone: the groups, the chats without a book and the like.)
+backup of the kinds the restore will change, which stays among the others for a week, and
+the latest one until there is another. It says of the books and files the restore brings
+something for that there was nothing, where there was nothing: restored with Replace, it is
+as it was. (An ordinary backup says so of the stores that are no book's alone: the groups,
+the chats without a book and the like.)
 
 Backup and restore run under one lock. What they make on the way is named .temp_… and is
-gone when the lock is, also after a run the reader stopped.
+gone when the lock is, also after a run the reader stopped. A restore that KOReader was
+closed in the middle of is undone at the next start (`finishRestore`), and nothing else is
+begun before.
 
 @module koassistant.storage.backup_manager
 ]]
@@ -42,6 +49,7 @@ local LuaSettings = require("luasettings")
 local Paths = require("koassistant.core.paths")
 local Registry = require("koassistant.storage.storage_registry")
 local Restore = require("koassistant.storage.restore")
+local SetAside = require("koassistant.storage.set_aside")
 local SettingsJoin = require("koassistant.storage.settings_join")
 local SyncJoin = require("koassistant.storage.sync_join")
 local lfs = require("libs/libkoreader-lfs")
@@ -168,33 +176,11 @@ end
 
 -- ── Files ────────────────────────────────────────────────────────────────────
 
---- A copy, whole or an error: a card that is full can cut one short and report nothing.
 --- @return boolean ok, string|nil the sentence for the reader
 function BackupManager:_copyFile(src, dest)
-    local from = io.open(src, "rb")
-    local to = from and io.open(dest, "wb")
-    local ok = to ~= nil
-    while ok do
-        local block = from:read(65536)
-        if not block then break end
-        ok = to:write(block) and true or false
-    end
-    if from then from:close() end
-    if to and not to:close() then ok = false end
-    if ok and lfs.attributes(src, "size") == lfs.attributes(dest, "size") then return true end
+    if Registry.copyFile(src, dest, true) then return true end
     logger.warn("BackupManager: not copied:", src, "to", dest)
     return false, T(_("%1 could not be copied. The storage may be full."), src:match("[^/]+$"))
-end
-
---- A folder and all in it.
-function BackupManager:_copyDirectory(src, dest)
-    if not isFolder(dest) then lfs.mkdir(dest) end
-    for _idx, entry in ipairs(entriesOf(src)) do
-        local copy = isFolder(src .. "/" .. entry) and self._copyDirectory or self._copyFile
-        local ok, why = copy(self, src .. "/" .. entry, dest .. "/" .. entry)
-        if not ok then return false, why end
-    end
-    return true
 end
 
 --- The domains or behaviors a folder holds, as the loaders see them: .md and .txt, and
@@ -219,9 +205,13 @@ end
 
 -- ── One at a time ────────────────────────────────────────────────────────────
 
+-- (the clock may have been set back since: then the time ahead counts)
+local function secondsSince(path)
+    return math.abs(os.time() - (lfs.attributes(path, "modification") or 0))
+end
+
 function BackupManager:_acquireLock()
-    local touched = lfs.attributes(self.LOCK_FILE, "modification")
-    if touched and os.time() - touched < self.LOCK_TIMEOUT then
+    if exists(self.LOCK_FILE) and secondsSince(self.LOCK_FILE) < self.LOCK_TIMEOUT then
         return false, _("Another backup or restore is in progress.")
     end
     local file = io.open(self.LOCK_FILE, "w")
@@ -242,10 +232,11 @@ end
 
 -- @param older_than number|nil seconds
 function BackupManager:_removeTemps(older_than)
+    -- (the files as they were before a restore that is not undone yet lie in one)
+    if SetAside.isLeft(self.BACKUP_DIR) then return end
     for _idx, entry in ipairs(entriesOf(self.BACKUP_DIR)) do
         local path = self.BACKUP_DIR .. "/" .. entry
-        if entry:match("^%.temp_")
-                and os.time() - (lfs.attributes(path, "modification") or 0) >= (older_than or 0) then
+        if entry:match("^%.temp_") and secondsSince(path) >= (older_than or 0) then
             self:_shell('rm -rf "%s"', path)
         end
     end
@@ -263,6 +254,9 @@ local function attempt(fn)
 end
 
 function BackupManager:_underLock(work)
+    if SetAside.isLeft(self.BACKUP_DIR) then
+        return { success = false, error = _("A previous restore was interrupted. Restart KOReader to undo it first.") }
+    end
     local locked, why = self:_acquireLock()
     if not locked then return { success = false, error = why } end
     local result = attempt(work)
@@ -351,12 +345,36 @@ function Pack:leaveOut(path)
     self.left_out[path:match("[^/]+$")] = true
 end
 
+-- The books something is saved for, by KOReader's own lists, whose file is not there. (A
+-- restore does not touch them: its restore point has nothing to say of them.) One that was
+-- deleted with all that was beside it is none.
+function Pack:nameAway(...)
+    for _idx, index in ipairs(self.is_point and {} or { ... }) do
+        for path in pairs(G_reader_settings:readSetting(index) or {}) do
+            if type(path) == "string" and path:sub(1, 1) == "/" and not exists(path) then
+                local beside = BookStore.pathFor(path, "") or ""
+                if isFolder((beside:gsub("/$", ""))) or not isFolder(path:match("^(.*)/")) then self:leaveOut(path) end
+            end
+        end
+    end
+end
+
 -- A file of the settings or the plugin's folder, or that there was none: for Replace,
 -- which leaves only the reader's own files in the plugin's folder where they are, unless
 -- it is a restore point that is restored
 function Pack:file(entry, from, name)
     if not self.kinds[entry.kind] then return end
-    if exists(from) then
+    local held = exists(from) or (entry.holds and exists(from .. ".old"))
+    if entry.holds and held and not Restore.tableIn(from) then
+        -- KOReader keeps the last whole copy of some of them, and reads that one
+        from = from .. ".old"
+        if not Restore.tableIn(from) then
+            self:leaveOut(entry.ref)
+            self.unread[#self.unread + 1] = entry.ref
+            return
+        end
+    end
+    if held then
         self:copy(from, name)
     elseif entry.holds or self.is_point then
         self.absent[#self.absent + 1] = entry.ref
@@ -415,7 +433,8 @@ local function singleBooks(pack)
     local out = {}
     for _idx, path in ipairs(pack:books()) do
         local store = BookStore.settings(path)
-        if store and store:isEmpty() and exists(store.file) and not Restore.tableIn(store.file) then
+        if store and store:isEmpty() and exists(store.file) and not Restore.tableIn(store.file)
+                and not Restore.tableIn(store.file .. ".old") then
             pack:leaveOut(path)
         elseif store and (pack.places[path] or not store:isEmpty()) then
             out[path] = store.data
@@ -429,13 +448,28 @@ end
 local function chats(pack)
     if not pack.kinds.chats then return end
     local manager = require("koassistant.chat.chat_history_manager"):new()
-    local out, n = {}, 0
+    local ChatPictures = require("koassistant.chat.chat_pictures")
+    local out, n, files_of_pictures = {}, 0, 0
+    -- The number of the file with a book's pictures: 0 = there are none, false = unreadable
+    local function pictures(place)
+        local file = ChatPictures.fileOf(place)
+        if not file then return 0 end
+        if not Restore.tableIn(file) then
+            pack:leaveOut(place)
+            return false
+        end
+        files_of_pictures = files_of_pictures + 1
+        pack:folder("pictures")
+        pack:copy(file, "pictures/" .. files_of_pictures .. ".lua")
+        return files_of_pictures
+    end
     local function add(place, title, author)
         if not BookSync.readable(place, "chats") then return pack:leaveOut(place) end
         local held = manager:readStore(place)
         -- (of the chats without a book it says that there are none)
         if next(held) == nil and exists(place) and not pack.places[place] then return end
-        out[place] = { chats = held, book_title = title or "", book_author = author or "", chat_count = count(held) }
+        out[place] = { chats = held, book_title = title or "", book_author = author or "", chat_count = count(held),
+            pictures = pictures(place) }
         n = n + count(held)
         pack:namesIn(held)
         if exists(place) then pack:names(place) end
@@ -449,32 +483,44 @@ local function chats(pack)
     for place in pairs(pack.places) do
         if not out[place] then add(place) end
     end
+    pack:nameAway("koassistant_chat_index")
     pack.counts.chats = n
     pack:writeJson("koassistant_chats.json", out)
 end
 
 local function results(pack)
     if not pack.kinds.results then return end
+    local BookSettings = require("koassistant.books.book_settings")
     pack:folder("results")
     local n = 0
     pack.counts.results = 0
     for _idx, path in ipairs(pack:books()) do
-        local parts = {}
-        for _idx2, part in ipairs({ "ahead", "results" }) do
+        local parts, any = {}, false
+        for _idx2, part in ipairs(BookSync.BACKUP_PARTS) do
             local records = BookSync.records(path, part)
             if not records then pack:leaveOut(path) end
-            -- (false: not known, which is not the same as none)
-            if not records or next(records) then parts[part] = records or false end
+            -- (false: not known, which is not the same as none. Of the earlier versions an
+            -- older backup says nothing: that there were none is said)
+            if not records or next(records) or part == "versions" then parts[part] = records or false end
+            any = any or (records ~= nil and next(records) ~= nil)
         end
-        local any = parts.ahead or parts.results
-        if any or pack.places[path] then
+        if any or parts.ahead == false or parts.results == false or pack.places[path] then
             n = n + 1
             pack:names(path)
-            pack:write("results/" .. n .. ".lua", SyncJoin.encode({ path = path, parts = parts }))
+            -- An X-Ray that goes switches its book's updates off, and this brings it back
+            local store, updates = pack.is_point and not pack.kinds.books and BookStore.settings(path), nil
+            if store then
+                updates = {}
+                for _idx2, key in ipairs({ BookSettings.KEY_XRAY_AUTO, BookSettings.KEY_XRAY_PROMOTION }) do
+                    updates[key] = store:readRaw(key) or false
+                end
+            end
+            pack:write("results/" .. n .. ".lua", SyncJoin.encode({ path = path, parts = parts, updates = updates }))
         end
         if any then pack.counts.results = pack.counts.results + 1 end
         pack.step()
     end
+    pack:nameAway("koassistant_artifact_index", "koassistant_pinned_index")
 end
 
 local function notebooks(pack)
@@ -488,6 +534,7 @@ local function notebooks(pack)
             pack:names(path)
         end
     end
+    pack:nameAway("koassistant_notebook_index")
     pack.counts.notebooks = count(held.books) + count(held.kept)
     pack:write("notebooks.lua", SyncJoin.encode(held))
 end
@@ -528,6 +575,7 @@ local function manifest(pack)
         },
         counts = pack.counts,
         absent = pack.absent,
+        unread = pack.unread,
         settings_schema_version = "2",
         notes = pack.notes,
     })
@@ -545,7 +593,8 @@ function BackupManager:_pack(prefix, opts)
     local last = os.time()
     local pack = setmetatable({
         manager = self, dir = self:_temp(), kinds = kinds, notes = opts.notes or "", settings = data,
-        is_point = opts.places ~= nil, places = opts.places or {}, absent = {}, counts = {}, named = {}, left_out = {},
+        is_point = opts.places ~= nil, places = opts.places or {}, absent = {}, unread = {}, counts = {}, named = {},
+        left_out = {},
         -- (the lock counts as left behind when nothing was heard for some minutes)
         step = function()
             if os.time() - last > 30 then
@@ -587,7 +636,8 @@ end
 ---   wait   function(task) -> the task's result, nil = the reader stopped it: runs it in a
 ---          child process (Waiting.runInSubprocess)
 --- @return table { success = true, backup_path, backup_name, size, counts, left_out = the
----   file names of books of which something could not be read, sorted }, or
+---   names, sorted, of files that could not be read and of books with something saved that
+---   is not in it: it cannot be read, or their file is not there }, or
 ---   { success = false, error | cancelled }
 function BackupManager:createBackup(opts)
     if next(opts and opts.kinds or {}) == nil then
@@ -740,8 +790,30 @@ function BackupManager:restoreBackup(backup_path, opts)
         if not ready.success then return ready end
         local result = Restore.run(self, dir, manifestIn(dir), opts)
         result.restore_point = ready.backup_path
+        for _idx, name in ipairs(result.success and ready.left_out or {}) do
+            result.notes[#result.notes + 1] =
+                T(_("The previous data of %1 could not be read and is not in the restore point."), name)
+        end
         return result
     end)
+end
+
+--- At the start of KOReader, before anything of the reader's is read: a restore it was
+--- closed in the middle of is undone.
+--- @return table|nil SetAside:undo's; or { unfinished = true, kept = a folder } where the
+---   files were used since, and stay as they are; nil = there was no such restore
+function BackupManager:finishRestore()
+    local left = SetAside.left(self)
+    if not left then return nil end
+    local result
+    if left:isUsedSince() then
+        result = { unfinished = true, lost = {}, kept = left:giveUp() }
+    else
+        result = left:undo()
+    end
+    self:_removeTemps()
+    self:_releaseLock()
+    return result
 end
 
 -- ── The backups there are ────────────────────────────────────────────────────
@@ -778,12 +850,20 @@ function BackupManager:deleteBackup(backup_path)
     return ok and true or false
 end
 
---- Restore points go after RESTORE_POINT_RETENTION_DAYS.
+-- No backup is older than the plugin: one with an earlier date was made while the device's
+-- clock was wrong, as it is after its battery was empty
+local FIRST_DAY = os.time({ year = 2025, month = 1, day = 1 })
+
+--- Restore points go after RESTORE_POINT_RETENTION_DAYS, but never the latest one.
 function BackupManager:cleanupOldRestorePoints()
+    local latest = true
     for _idx, backup in ipairs(self:listBackups()) do
-        if backup.is_restore_point
-                and os.time() - backup.time > self.RESTORE_POINT_RETENTION_DAYS * 24 * 60 * 60 then
-            self:deleteBackup(backup.path)
+        if backup.is_restore_point then
+            if not latest and backup.time > FIRST_DAY
+                    and os.time() - backup.time > self.RESTORE_POINT_RETENTION_DAYS * 24 * 60 * 60 then
+                self:deleteBackup(backup.path)
+            end
+            latest = false
         end
     end
 end

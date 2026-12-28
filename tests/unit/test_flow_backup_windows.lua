@@ -204,7 +204,7 @@ TestRunner:test("Create Backup: nothing ticked, stopped, failed, books that coul
         BackupWindows.create(plugin)
         ui:tap("Create Backup")
         TestRunner:assertTrue(ui:top().text:find(
-            "of these books could not be read and is not included:\n• 1.epub\n• 2.epub\n• 3.epub\n• 4.epub\n• 5.epub\n• 2 more", 1, true) ~= nil, ui:top().text)
+            "\n\nNot included, because the file was not found or could not be read:\n• 1.epub\n• 2.epub\n• 3.epub\n• 4.epub\n• 5.epub\n• 2 more", 1, true) ~= nil, ui:top().text)
         ui.stack = {}
         BackupWindows.create(plugin)
         ui:tap("Cancel")
@@ -227,7 +227,7 @@ TestRunner:test("the list: when each was made and its size; none says where one 
         TestRunner:assertEqual(manager.asked[#manager.asked], "clean", "old restore points go first")
         TestRunner:assertEqual(texts(ui), "2026-12-27 22:05 (1.0 KB), restore point|2026-12-26 09:05 (3.0 MB)|Close")
         TestRunner:assertTrue(ui:top().title:find("^Backups: 2 %(3.0 MB%)") ~= nil, ui:top().title)
-        TestRunner:assertTrue(ui:top().text:find("deleted after a week", 1, true) ~= nil)
+        TestRunner:assertTrue(ui:top().text:find("All but the latest are deleted after a week", 1, true) ~= nil)
         ui:tap("Close")
         TestRunner:assertEqual(#ui.stack, 0)
     end)
@@ -412,10 +412,31 @@ TestRunner:test("a restore that is stopped, or that fails", function()
         manager.gives.result = function() return { success = false, error = "No room.", rolled_back = true, lost = {} } end
         restore(ui, manager, plugin)
         TestRunner:assertEqual(#ui.stack .. ui:top().text, "1Restore failed. No room.\n\nNo data was changed.")
-        manager.gives.result = function() return { success = false, error = "No room.", rolled_back = false, lost = { "x.lua" } } end
+        manager.gives.result = function()
+            return { success = false, error = "No room.", rolled_back = false, lost = { "x.lua" }, kept = "/koreader/koassistant_backups/previous_files_1" }
+        end
         restore(ui, manager, plugin)
-        TestRunner:assertTrue(ui:top().text:find("could not be returned to their previous state:\n• x.lua\n\nTheir previous content is in the latest restore point.", 1, true) ~= nil, ui:top().text)
+        TestRunner:assertEqual(ui:top().text, "Restore failed. No room.\n\nThese files could not be returned to their previous state:\n• x.lua\n\n"
+            .. "Their previous content is in this folder:\n/koreader/koassistant_backups/previous_files_1")
         TestRunner:assertEqual(#plugin.calls, 4, "the settings file, before each; nothing else")
+    end)
+end)
+
+TestRunner:test("KOReader was closed in the middle of a restore: what the next start says", function()
+    with(function(ui)
+        local function says(result)
+            ui.stack = {}
+            BackupWindows.interrupted(result)
+            TestRunner:assertEqual(#ui.stack, 1)
+            return ui:top().text
+        end
+        local folder = "/koreader/koassistant_backups/previous_files_1"
+        TestRunner:assertEqual(says({ lost = {} }), "KOReader was closed during a restore. The restore was undone.\n\n"
+            .. "No data was changed. To restore the backup, start again.")
+        TestRunner:assertEqual(says({ lost = { "a.sdr/x.lua" }, kept = folder }), "KOReader was closed during a restore. The restore was undone.\n\n"
+            .. "These files could not be returned to their previous state:\n• a.sdr/x.lua\n\nTheir previous content is in this folder:\n" .. folder)
+        TestRunner:assertEqual(says({ unfinished = true, lost = {}, kept = folder }), "A restore was interrupted, and KOAssistant was used after it. "
+            .. "The restore was not undone and may be incomplete.\n\nThe files as they were before the restore are in this folder:\n" .. folder)
     end)
 end)
 

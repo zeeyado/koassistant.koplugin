@@ -125,11 +125,27 @@ TestRunner:test("which version built ahead shows is each device's own matter", f
     ActionCache.getXrayLadder = saved_ladder
 end)
 
-TestRunner:test("two lists of versions built ahead: the one that goes further", function()
-    local short = { rungs = { { progress_decimal = 0.2 } } }
-    local long = { rungs = { { progress_decimal = 0.2 }, { progress_decimal = 0.6 } } }
-    TestRunner:assertEqual(ahead.settle(CTX, "ladder", short, long), long)
-    TestRunner:assertEqual(ahead.settle(CTX, "ladder", long, short), long)
+TestRunner:test("two lists of versions built ahead: the longer one, and what the other has before and after it", function()
+    local function list(who, ...)
+        local rungs = {}
+        for i, at in ipairs({ ... }) do rungs[i] = { progress_decimal = at, result = who .. at, timestamp = 1 } end
+        return { rungs = rungs }
+    end
+    -- Both devices come to the same one, whichever is asked
+    local function joined(a, b)
+        local out = {}
+        for i, pair in ipairs({ { a, b }, { b, a } }) do
+            local names = {}
+            for _idx, rung in ipairs(ahead.settle(CTX, "ladder", pair[1], pair[2]).rungs) do names[#names + 1] = rung.result end
+            out[i] = table.concat(names, " ")
+        end
+        TestRunner:assertEqual(out[1], out[2])
+        return out[1]
+    end
+    TestRunner:assertEqual(joined(list("a", 0.2), list("b", 0.2, 0.6)), "b0.2 b0.6")
+    TestRunner:assertEqual(joined(list("a", 0.3, 0.4, 0.5), list("b", 0.2, 0.6)), "b0.2 a0.3 a0.4 a0.5 b0.6")
+    TestRunner:assertEqual(joined(list("a", 0.2, 0.4), list("b", 0.3, 0.6)), "a0.2 b0.3 b0.6", "as many: the one that goes further")
+    TestRunner:assertEqual(joined(list("a", 0.2, 0.4), list("b", 0.201, 0.404)), "b0.201 b0.404", "one at the same place is no other one")
 end)
 
 TestRunner:test("a name corrected in two places: both corrections, this device's word where one can count", function()
@@ -178,7 +194,7 @@ local function find(wanted)
     return BookSync.find(wanted)
 end
 
-TestRunner:test("a backup's books here: under the path they had, else by the file, opened here or not", function()
+TestRunner:test("a backup's books here: the file it was made of, opened here or not, under whatever name", function()
     local same, opened = file("Same place.epub", "aaaa"), file("Opened.epub", "bbbb")
     local copied, other = file("deep/Under another name.epub", "cccccc"), file("Of the same size.epub", "dddddd")
     local longer = file("Longer.epub", "eeeeeeeeee")
@@ -202,7 +218,7 @@ TestRunner:test("a backup's books here: under the path they had, else by the fil
     TestRunner:assertEqual(found["/there/A copy of it.epub"], copied, "two there that are one file")
     TestRunner:assertEqual(found["/there/Not here.epub"], nil)
     TestRunner:assertEqual(found["/there/Not here either.epub"], nil)
-    TestRunner:assertEqual(table.concat(read, "|"), "Opened.epub|Of the same size.epub|Under another name.epub",
+    TestRunner:assertEqual(table.concat(read, "|"), "Same place.epub|Opened.epub|Of the same size.epub|Under another name.epub",
         "of all the files only the ones of a wanted size are read")
 end)
 

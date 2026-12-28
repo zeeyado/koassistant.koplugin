@@ -55,6 +55,13 @@ DS.readSetting, DS.saveSetting, DS.flush = LS.readSetting, LS.saveSetting, LS.fl
 function DS:has() return false end
 function DS:getSidecarDir(p) return (p:match("(.*)%.") or p) .. ".sdr" end
 package.loaded["luasettings"] = LS
+-- (a store is written beside its file and moved over it: BookStore.writeKeyFile)
+local rename = os.rename
+os.rename = function(from, to) -- luacheck: ignore 122
+    if not store[from] then return rename(from, to) end
+    store[to], store[from] = store[from], nil
+    return true
+end
 package.loaded["docsettings"] = DS
 package.loaded["util"] = { makePath = function() end }
 local g = {}
@@ -65,8 +72,9 @@ _G.G_reader_settings = {
 local files = {}
 lfs.attributes = function(p, a)
     if files[p] then
-        if a == "mode" then return "file" end
-        return { mode = "file", modification = 1, size = 1 }
+        local attr = { mode = "file", modification = 1, size = 1 }
+        if a then return attr[a] end
+        return attr
     end
     return nil
 end
@@ -107,6 +115,7 @@ TestRunner:test("deleting a chat through the moved book's path updates the index
 end)
 
 lfs.attributes = saved_attr
+os.rename = rename -- luacheck: ignore 122
 package.loaded["luasettings"] = saved.luasettings
 package.loaded["docsettings"] = saved.docsettings
 package.loaded["util"] = saved.util

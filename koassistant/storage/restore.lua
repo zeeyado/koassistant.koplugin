@@ -16,9 +16,13 @@ out, and the reader is told.
 A restore point says of the books and files its restore was about to bring something for
 that there was nothing (`places`, `absent`): Replace takes that away again. An ordinary
 backup says it of the stores that are no book's (groups, chats without a book, ...).
+What a backup should have and has not is never taken for "there was nothing": what could
+not be read when it was made it says itself (`unread`), and anything else that is missing
+in it stops the restore.
 
-Every file is kept aside before it is written. Whatever goes wrong, a part of the
-backup that cannot be read too, puts all of it back as it was, file by file.
+Every file is kept aside before it is written (set_aside.lua). Whatever goes wrong puts all
+of it back as it was, file by file, and so does the next start where KOReader was closed in
+the middle (BackupManager:finishRestore).
 
 @module koassistant.storage.restore
 ]]
@@ -30,6 +34,7 @@ local logger = require("koassistant.core.logger")
 local BookStore = require("koassistant.storage.book_store")
 local BookSync = require("koassistant.storage.book_sync")
 local Registry = require("koassistant.storage.storage_registry")
+local SetAside = require("koassistant.storage.set_aside")
 local SettingsJoin = require("koassistant.storage.settings_join")
 local SyncJoin = require("koassistant.storage.sync_join")
 local T = require("ffi/util").template
@@ -69,8 +74,7 @@ end
 --- A Lua file's table, read as text alone: it finds nothing of ours to call.
 --- @return table|nil
 function Restore.tableIn(file)
-    local text = textOf(file)
-    local chunk = text and load(text, "=backup", "t", {})
+    local chunk = file and loadfile(file, "t", {})
     local ok, data = pcall(chunk or error)
     return chunk and ok and type(data) == "table" and data or nil
 end
@@ -89,29 +93,15 @@ end
 
 -- ── What was here, kept until the restore is done ────────────────────────────
 
-local INDEXES = { "koassistant_chat_index", "koassistant_artifact_index", "koassistant_pinned_index",
-    "koassistant_notebook_index" }
-
-local function deepCopy(v)
-    if type(v) ~= "table" then return v end
-    local out = {}
-    for k, x in pairs(v) do out[k] = deepCopy(x) end
-    return out
-end
-
 local Run = {}
 Run.__index = Run
 
---- Before a file is written or removed.
-function Run:keep(file)
-    if not file or self.was[file] ~= nil then return end
-    self.was[file] = false
-    if not exists(file) then return end
-    self.kept = self.kept + 1
-    local aside = self.aside .. "/" .. self.kept
-    local ok, why = self.manager:_copyFile(file, aside)
+--- Before files are written or removed.
+--- @param files table|string|nil
+--- @param made boolean|nil they were made just now, and go again when the restore fails
+function Run:keep(files, made)
+    local ok, why = self.was:keep(type(files) == "table" and files or { files }, made)
     if not ok then stop(why) end
-    self.was[file] = aside
 end
 
 -- The stores that hold a file in memory read it again
@@ -120,27 +110,6 @@ local function forget(run)
     require("koassistant.books.book_groups").reload()
     require("koassistant.books.folder_settings").reload()
     if run.reload then run.reload() end
-end
-
--- @return table the names of files that could not be put back
-local function undo(run)
-    local lost = {}
-    for file, aside in pairs(run.was) do
-        if aside then
-            -- (a card that is full has room for a move)
-            if not os.rename(aside, file) and not run.manager:_copyFile(aside, file) then
-                lost[#lost + 1] = file:match("[^/]+$")
-            end
-        else
-            os.remove(file)
-        end
-    end
-    for key, index in pairs(run.indexes) do
-        if index then G_reader_settings:saveSetting(key, index) else G_reader_settings:delSetting(key) end
-    end
-    G_reader_settings:flush()
-    forget(run)
-    return lost
 end
 
 -- ── The steps ────────────────────────────────────────────────────────────────
@@ -166,30 +135,51 @@ local function decoded(dir, file)
 end
 
 local function jsonIn(run, file, kind)
-    return decoded(run.dir, file) or unreadable(run, kind)
+    local data
+    -- (one from before v0.27 has no file where there was nothing)
+    if exists(run.dir .. "/" .. file) or not run.contents.kinds then data = decoded(run.dir, file) end
+    return data or unreadable(run, kind)
 end
 
 local BOOKS, BOOK_SETTINGS, CHATS = "books.json", "settings/koassistant_book_settings.json", "koassistant_chats.json"
 
---- Where a book of the backup is here, for what is left out without it.
-function Run:at(path)
+--- Where a book of the backup is here. One that is not is told at the end.
+--- @param nothing boolean|nil the backup only says that there was nothing of it: it says so
+---   of that file alone, never of another copy of the book, and nobody misses it
+function Run:at(path, nothing)
     local here = self.find(path)
-    if not here then self.missing[path] = true end
+    if nothing then
+        if here ~= path then here = nil end
+    elseif not here then
+        self.missing[path] = true
+    end
     return here
 end
+
+--- A book's own settings, about to be changed. (The store is asked first: it finds the
+--- file also where it lay before the reader changed "Book metadata location".)
+function Run:bookSettings(here)
+    self.books[here] = true
+    local store = BookStore.settings(here)
+    if store then self:keep(store.file) end
+    return store
+end
+
+-- The kinds that stand in the settings file
+local IN_SETTINGS = { "settings", "actions", "content", "api_keys" }
 
 -- The backup's settings, brought up to this version. What the plugin's steps at its
 -- start ask of a settings object is this
 local function theirSettings(run)
-    local data = {}
+    local contents = run.contents
     local there = exists(run.dir .. "/settings/" .. SETTINGS_FILE)
-    if there then
-        data = tableIn(run.dir .. "/settings/" .. SETTINGS_FILE)
-        if not data then unreadable(run, "settings") end
+    local data = tableIn(run.dir .. "/settings/" .. SETTINGS_FILE)
+    for _idx, kind in ipairs(not data and (there or contents.kinds) and IN_SETTINGS or {}) do
+        if run.kinds[kind] then unreadable(run, kind) end
     end
+    data = data or {}
     if type(data.features) ~= "table" then data.features = {} end
     -- What of the settings is in it: an older backup held all of them or the keys alone
-    local contents = run.contents
     run.holds_settings = there and (contents.kinds or { settings = contents.settings, actions = contents.settings,
         content = contents.settings, api_keys = contents.api_keys }) or {}
     if run.holds_settings.settings or contents.kinds then
@@ -211,8 +201,9 @@ end
 -- Both devices have a file of their own with API keys: this one's stays, the keys it
 -- lacks go with the ones that were typed into Settings
 local function keysOfFile(run)
-    local mine, theirs = tableIn(run.manager.PLUGIN_DIR .. "/apikeys.lua"), tableIn(run.dir .. "/configs/apikeys.lua")
-    if not (run.merge and run.kinds.api_keys and mine and theirs) then return end
+    local file, theirs = run.manager.PLUGIN_DIR .. "/apikeys.lua", tableIn(run.dir .. "/configs/apikeys.lua")
+    if not (run.merge and run.kinds.api_keys and theirs and exists(file)) then return end
+    local mine = tableIn(file) or {}
     local BaseHandler = require("koassistant.api.base")
     local features = run.theirs.features
     for provider, value in pairs(theirs) do
@@ -233,9 +224,7 @@ end
 
 local function settings(run)
     local kinds = {}
-    for _idx, kind in ipairs({ "settings", "actions", "content", "api_keys" }) do
-        kinds[kind] = run.kinds[kind] and run.holds_settings[kind] or nil
-    end
+    for _idx, kind in ipairs(IN_SETTINGS) do kinds[kind] = run.kinds[kind] and run.holds_settings[kind] or nil end
     if next(kinds) == nil then return end
     local theirs = SettingsJoin.rename(run.theirs, run.maps)
     local features = theirs.features
@@ -261,13 +250,26 @@ local function bringFile(run, from, to)
     if not ok then stop(why) end
 end
 
--- A file the backup says there was none of
+-- A folder and all in it
+local function bringFolder(run, from, to)
+    if not isFolder(to) then lfs.mkdir(to) end
+    for name in lfs.dir(from) do
+        if name ~= "." and name ~= ".." then
+            local bring = isFolder(from .. "/" .. name) and bringFolder or bringFile
+            bring(run, from .. "/" .. name, to .. "/" .. name)
+        end
+    end
+end
+
+-- A file the backup says there was none of, with KOReader's copy of it (".old"), which is
+-- read where the file is gone
 local function takeAway(run, entry, file)
-    if run.merge or not run.absent[entry.ref] or not exists(file) then return false end
+    if run.merge or not run.absent[entry.ref] or not (exists(file) or exists(file .. ".old")) then return false end
     -- (another device's folders say nothing about the ones that are here)
     if entry.holds == "folders" and not run.same_device then return false end
     run:keep(file)
     os.remove(file)
+    os.remove(file .. ".old")
     return true
 end
 
@@ -279,8 +281,11 @@ local function files(run)
                 if not takeAway(run, entry, to) and not run.merge and exists(to) then
                     run.notes[#run.notes + 1] = T(_("The backup does not contain %1. The existing file was kept."), entry.ref)
                 end
-            elseif not (run.merge and entry.kind == "api_keys" and tableIn(to)) then
+            elseif not (run.merge and exists(to)) then
                 bringFile(run, from, to)
+            elseif entry.kind ~= "api_keys" and textOf(from) ~= textOf(to) then
+                -- (nobody can join two files a reader wrote; of apikeys.lua the keys are taken)
+                run.notes[#run.notes + 1] = T(_("%1 was not changed. The backup contains a different version. To use it, restore with Replace."), entry.ref)
             end
         end
     end
@@ -294,15 +299,16 @@ local function folders(run)
         if isFolder(from) then
             local there = run.manager:_textFiles(from)
             if not isFolder(to) then lfs.mkdir(to) end
-            for file in pairs(there) do bringFile(run, from .. "/" .. file, to .. "/" .. file) end
-            if not run.merge then
-                for file in pairs(run.manager:_textFiles(to)) do
-                    if not there[file] then
-                        run:keep(to .. "/" .. file)
-                        os.remove(to .. "/" .. file)
-                    end
+            -- (first what goes: "History.md" and "history.md" can be one file)
+            for file in pairs(run.merge and {} or run.manager:_textFiles(to)) do
+                if not there[file] then
+                    run:keep(to .. "/" .. file)
+                    os.remove(to .. "/" .. file)
                 end
             end
+            for file in pairs(there) do bringFile(run, from .. "/" .. file, to .. "/" .. file) end
+        elseif run.contents.kinds then
+            unreadable(run, "content")
         end
     end
 end
@@ -310,15 +316,13 @@ end
 local function singleBooks(run)
     if not run.kinds.books then return end
     for path, values in sorted(jsonIn(run, BOOK_SETTINGS, "books")) do
-        local here = type(values) == "table" and run:at(path)
-        local store = here and BookStore.settings(here)
+        local here = type(values) == "table" and run:at(path, next(values) == nil)
+        local store = here and run:bookSettings(here)
         if store then
             local theirs = {}
             for key, value in pairs(SettingsJoin.rename(values, run.maps)) do
                 if BookStore.isPluginKey(key) and type(value) ~= "function" then theirs[key] = value end
             end
-            run.books[here] = true
-            run:keep(store.file)
             store.data = SettingsJoin.book(store.data, theirs, run.merge or run:again(here, "settings"))
             store.dirty = true
             if not store:flush() then notWritten(here:match("[^/]+$")) end
@@ -366,12 +370,7 @@ STORES.groups = {
         mine.next_id = math.max(tonumber(mine.next_id) or 1, tonumber(theirs.next_id) or 1)
         return mine
     end,
-    write = function(file, data)
-        local store = LuaSettings:open(file)
-        store:saveSetting("book_groups", data)
-        store:flush()
-        return tableIn(file) ~= nil
-    end,
+    write = function(file, data) return BookStore.writeKeyFile(file, "book_groups", data) end,
 }
 
 local function stores(run)
@@ -382,14 +381,17 @@ local function stores(run)
             from = run.dir .. "/settings/koassistant_pinned_multi_book.lua"  -- (its name in an old backup)
         end
         if run.kinds[entry.kind] and not exists(from) then
+            if run.contents.kinds and not run.absent[entry.ref] and not run.unread[entry.ref] then
+                unreadable(run, entry.kind)
+            end
             takeAway(run, entry, to)
         elseif run.kinds[entry.kind] then
             local theirs = way.read(from)
             if not theirs then unreadable(run, entry.kind) end
             run:keep(to)
-            if not way.write(to, way.join(run, exists(to) and way.read(to) or way.empty(), theirs)) then
-                notWritten(entry.ref)
-            end
+            -- (KOReader's last whole copy where the file is torn)
+            local mine = way.read(to) or way.read(to .. ".old") or way.empty()
+            if not way.write(to, way.join(run, mine, theirs)) then notWritten(entry.ref) end
         end
     end
 end
@@ -402,11 +404,24 @@ function Run:again(here, what)
     return again
 end
 
-function Run:part(here, part, records)
+-- @param xray table|nil the X-Ray the backup has of this book, for its earlier versions
+function Run:part(here, part, records, xray)
     self.books[here] = true
     if not BookSync.restore(here, part, records, { merge = self.merge or self:again(here, part), ui = self.ui,
-            features = self.mine.data.features or {},
-            before = function(list) for _idx, file in ipairs(list) do self:keep(file) end end }) then
+            features = self.mine.data.features or {}, xray = xray,
+            before = function(list) self:keep(list) end }) then
+        notWritten(here:match("[^/]+$"))
+    end
+end
+
+-- The pictures of a book's chats, once the chats are there.
+-- @param n number|false|nil the file of the backup with them (0: there were none; false:
+--   it could not be read; nil: a backup from before they were in one)
+function Run:pictures(here, n)
+    if not n then return end
+    local brought = {}
+    if n > 0 then brought = tableIn(self.dir .. "/pictures/" .. n .. ".lua") or unreadable(self, "chats") end
+    if not require("koassistant.chat.chat_pictures").settle(here, brought, function(file) self:keep(file) end) then
         notWritten(here:match("[^/]+$"))
     end
 end
@@ -414,16 +429,18 @@ end
 local function chats(run)
     if not run.kinds.chats then return end
     for path, held in sorted(jsonIn(run, CHATS, "chats")) do
-        local here = run:at(path == "__MULTI_BOOK_CHATS__" and BookSync.LIBRARY or path)
-        if here and type(held) == "table" and type(held.chats) == "table" then
+        local there = type(held) == "table" and type(held.chats) == "table" and held.chats
+        local here = there and run:at(path == "__MULTI_BOOK_CHATS__" and BookSync.LIBRARY or path, next(there) == nil)
+        if here then
             local records = {}
-            for id, chat in pairs(held.chats) do
+            for id, chat in pairs(there) do
                 if type(chat) == "table" then
                     chat.document_path = nil
                     records[id] = BookSync.fromPaths(SettingsJoin.rename(chat, run.maps), run.find)
                 end
             end
             run:part(here, "chats", records)
+            run:pictures(here, held.pictures)
         end
         run.step()
     end
@@ -431,14 +448,17 @@ local function chats(run)
     -- them looks (AskGPT:migrateChatsToDocSettings), which the caller starts
     local old = run.dir .. "/chats"
     if isFolder(old) then
-        local ok, why = run.manager:_copyDirectory(old, run.manager.CHAT_DIR)
-        if not ok then stop(why) end
+        bringFolder(run, old, run.manager.CHAT_DIR)
         run.v1_chats = true
     end
 end
 
 local function results(run)
-    if not (run.kinds.results and isFolder(run.dir .. "/results")) then return end
+    if not run.kinds.results then return end
+    if not isFolder(run.dir .. "/results") then
+        if run.contents.kinds then unreadable(run, "results") end
+        return
+    end
     local names = {}
     for name in lfs.dir(run.dir .. "/results") do
         if name:match("%.lua$") then names[name] = true end
@@ -446,29 +466,37 @@ local function results(run)
     for name in sorted(names) do
         local held = SyncJoin.decode(textOf(run.dir .. "/results/" .. name))
         if not (held and type(held.parts) == "table") then unreadable(run, "results") end
-        local here = run:at(held.path)
-        for _idx, part in ipairs(here and { "ahead", "results" } or {}) do
+        local nothing = true
+        for _part, records in pairs(held.parts) do
+            if records and next(records) ~= nil then nothing = false end
+        end
+        local here = run:at(held.path, nothing)
+        for _idx, part in ipairs(here and BookSync.BACKUP_PARTS or {}) do
             local records = held.parts[part]
-            if records == nil and not run.merge then records = {} end
+            -- (the earlier versions of an X-Ray are in no backup from before they were in one)
+            if records == nil and part ~= "versions" and not run.merge then records = {} end
             -- (false: it could not be read when the backup was made)
-            if records then run:part(here, part, records) end
+            if records then run:part(here, part, records, held.parts.results and held.parts.results[BookSync.XRAY]) end
+        end
+        -- An X-Ray that went has switched its book's updates off: as they were set again
+        local store = here and held.updates and not run.merge and run:bookSettings(here)
+        if store then
+            for key, value in pairs(held.updates) do store.data[key] = value or nil end
+            store.dirty = true
+            if not store:flush() then notWritten(here:match("[^/]+$")) end
         end
         run.step()
     end
 end
 
 local function notebooks(run)
-    if not (run.kinds.notebooks and exists(run.dir .. "/notebooks.lua")) then return end
+    if not run.kinds.notebooks then return end
     local Notebook = require("koassistant.chat.notebook")
     local held = SyncJoin.decode(textOf(run.dir .. "/notebooks.lua"))
     if not (held and type(held.books) == "table" and type(held.kept) == "table") then unreadable(run, "notebooks") end
-    -- (one that was made now goes again when the restore fails)
-    local function aside(file, made)
-        if not made then run:keep(file) elseif run.was[file] == nil then run.was[file] = false end
-    end
+    local function aside(file, made) run:keep(file, made) end
     local function bring(here, text, merge)
-        run.books[here] = true
-        run:keep(BookStore.pathFor(here, BookStore.SETTINGS_FILE))
+        run:bookSettings(here)  -- (which hold the link to it)
         if not Notebook.bring(here, text, merge, aside) then notWritten(here:match("[^/]+$")) end
     end
     for path, text in sorted(held.books) do
@@ -482,10 +510,9 @@ local function notebooks(run)
         end
     end
     for path in sorted(not run.merge and held.none or {}) do
-        local here = run:at(path)
+        local here = run:at(path, true)
         if here and Notebook.exists(here) then
-            run.books[here] = true
-            run:keep(BookStore.pathFor(here, BookStore.SETTINGS_FILE))
+            run:bookSettings(here)
             run:keep(Notebook.getPath(here))
             Notebook.remove(here)
         end
@@ -507,21 +534,24 @@ local STEPS = { settings, files, folders, stores, chats, results, notebooks, sin
 
 -- ── The run ──────────────────────────────────────────────────────────────────
 
---- The groups a folder's file holds, nil without one.
+--- The groups a folder's file holds, or KOReader's last whole copy of it; nil without one.
 function Restore.groupsIn(dir)
-    local held = STORES.groups.read(dir .. "/koassistant_book_groups.lua")
+    local file = dir .. "/koassistant_book_groups.lua"
+    local held = STORES.groups.read(file) or STORES.groups.read(file .. ".old")
     return held and held.groups
 end
 
 --- The kinds a restore of these changes.
 --- @param manifest table
---- @param kinds table what the reader picked
+--- @param kinds table what the reader picked; what the backup has not is left out
 --- @return table
 function Restore.changes(manifest, kinds)
-    local out = {}
-    for kind, picked in pairs(kinds) do out[kind] = picked or nil end
+    local out, has = {}, (manifest.contents or {}).kinds
+    for kind, picked in pairs(kinds) do
+        if picked and (not has or has[kind]) then out[kind] = true end
+    end
     -- (a backup from before v0.27 has the pinned answers of general chats with the settings)
-    if out.settings and not (manifest.contents or {}).kinds then out.results = true end
+    if out.settings and not has then out.results = true end
     return out
 end
 
@@ -565,7 +595,8 @@ end
 ---   ui      the window in front
 --- @return table { success = true, notes = what the reader is told, books = { [path] = true }
 ---   touched, missing = the books that are not here, sorted, v1_chats_restored }, or
----   { success = false, error, rolled_back, lost = files that could not be put back }
+---   { success = false, error, rolled_back, lost = files that could not be put back, kept =
+---   the folder that has what was in them }
 function Restore.run(manager, dir, manifest, opts)
     local device = type(manifest.device) == "table" and manifest.device.id
     local run = setmetatable({
@@ -573,19 +604,19 @@ function Restore.run(manager, dir, manifest, opts)
         kinds = Restore.changes(manifest, opts.kinds),
         same_device = device ~= nil and device == BookSync.thisDevice().id,
         reload = opts.reload, step = opts.step or function() end, ui = opts.ui,
-        aside = dir .. "/.was_here", was = {}, kept = 0, indexes = {}, brought = {},
-        books = {}, missing = {}, notes = {}, absent = {},
+        brought = {}, books = {}, missing = {}, notes = {}, absent = {}, unread = {},
         -- (what the joins of folders and groups ask: SettingsJoin.folders, groups)
         exists = isFolder,
         holds = function(follow) return not require("koassistant.books.group_sync").isAway(follow) end,
     }, Run)
-    for _idx, ref in ipairs(type(manifest.absent) == "table" and manifest.absent or {}) do run.absent[ref] = true end
-    for _idx, key in ipairs(INDEXES) do
-        run.indexes[key] = deepCopy(G_reader_settings:readSetting(key)) or false
+    for _idx, name in ipairs({ "absent", "unread" }) do
+        for _idx2, ref in ipairs(type(manifest[name]) == "table" and manifest[name] or {}) do run[name][ref] = true end
     end
+    local not_started
+    run.was, not_started = SetAside.start(manager, dir .. "/.was_here")
+    if not run.was then return { success = false, error = not_started, rolled_back = true, lost = {} } end
 
     local ok, why = pcall(function()
-        lfs.mkdir(run.aside)
         run.mine = LuaSettings:open(manager.SETTINGS_DIR .. "/" .. SETTINGS_FILE)
         run.theirs = theirSettings(run)
         local mine, theirs = run.mine.data.features or {}, run.theirs.features
@@ -613,19 +644,20 @@ function Restore.run(manager, dir, manifest, opts)
     end)
     if ok then
         G_reader_settings:flush()
+        run.was:finish()
         forget(run)
         local missing = {}
         for path in sorted(run.missing) do missing[#missing + 1] = path end
         return { success = true, notes = run.notes, books = run.books, missing = missing,
             v1_chats_restored = run.v1_chats == true }
     end
-    local lost = undo(run)
+    local after = run.was:undo()
+    forget(run)
     if type(why) ~= "table" then
         logger.err("KOAssistant restore: stopped by an error:", why)
         why = { say = _("An unexpected error occurred. See KOReader's crash.log for details.") }
     end
-    logger.warn("KOAssistant restore: failed, put back, not put back:", #lost)
-    return { success = false, error = why.say, rolled_back = #lost == 0, lost = lost }
+    return { success = false, error = why.say, rolled_back = #after.lost == 0, lost = after.lost, kept = after.kept }
 end
 
 return Restore

@@ -233,15 +233,17 @@ TestRunner:test("a book's own settings: what they say of files beside the book s
 end)
 
 TestRunner:test("folders: another device's count where they are here too; this device's own backup is its state", function()
-    local mine, theirs = { folders = { ["/a"] = 1, ["/b"] = 1 }, asked = {} }, { folders = { ["/b"] = 2, ["/c"] = 2, ["/d"] = 2 }, asked = {} }
+    local mine = { folders = { ["/a"] = { v = 1 }, ["/b"] = { v = 1, own = 1 } }, asked = {} }
+    local theirs = { folders = { ["/b"] = { v = 2 }, ["/c"] = { v = 2 }, ["/d"] = { v = 2 } }, asked = {} }
     local opts = { merge = false, same_device = false, exists = function(path) return path ~= "/d" end }
     local got, missing = SettingsJoin.folders(mine, theirs, opts)
-    eq(line(got.folders) .. missing, "{/a=1 /b=2 /c=2}1")
+    eq(line(got.folders) .. missing, "{/a={v=1} /b={v=2} /c={v=2}}1")
     opts.same_device = true
     got, missing = SettingsJoin.folders(mine, theirs, opts)
-    eq(line(got.folders) .. missing, "{/b=2 /c=2 /d=2}0")
+    eq(line(got.folders) .. missing, "{/b={v=2} /c={v=2} /d={v=2}}0")
     opts.merge = true
-    eq(line((SettingsJoin.folders(mine, theirs, opts)).folders), "{/a=1 /b=2 /c=2 /d=2}")
+    eq(line((SettingsJoin.folders(mine, theirs, opts)).folders), "{/a={v=1} /b={own=1 v=2} /c={v=2} /d={v=2}}",
+        "a folder that has settings on both sides keeps the ones only this device has")
 end)
 
 TestRunner:test("groups: books by where they are here, both sides' books in Merge, a followed folder only where it is", function()

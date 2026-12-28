@@ -12,6 +12,8 @@ B2  after a restart: all of it is there still. The restore point restored: it is
 A2  the first device goes back to its own backup
 A3, B3  both sync through one cloud folder after that (cloud_lib.lua): what the backup
     brought and what the cloud has are one and the same, and nothing arrives twice
+B4  KOReader is killed in the middle of a restore
+B5  the next start has undone it and says so
 ]]
 local SITTING = os.getenv("KOA_SITTING")
 
@@ -30,7 +32,7 @@ if not SITTING then
     assert(sh(string.format("cp %q/Books/Mock\\ Series/*.epub %q", RUN, B .. "/Books/On the Kobo/")))
     -- (and one of them under a name of its own)
     assert(sh(string.format("mv %q/Mock\\ Series\\ 4* %q", B .. "/Books/On the Kobo", B .. "/Books/Renamed.epub")))
-    for _idx, step in ipairs({ "A1", "B1", "B2", "A2", "A3", "B3" }) do
+    for _idx, step in ipairs({ "A1", "B1", "B2", "A2", "A3", "B3", "B4", "B5" }) do
         local on_a = step:sub(1, 1) == "A"
         local home = on_a and RUN or B
         print("    -- device " .. step:sub(1, 1) .. ", sitting " .. step)
@@ -41,6 +43,11 @@ if not SITTING then
         local ok = sh(string.format("KO_HOME=%q KOA_RUN=%q KOA_CLOUD=%q KOA_SITTING=%s ./luajit %q 2>&1", home .. "/home", home,
             RUN .. "/cloud", step, FILE))
         if not on_a then assert(os.rename(RUN .. "/Books_of_A", RUN .. "/Books")) end
+        if step == "B4" and not ok then
+            local killed = io.open(B .. "/killed", "r")
+            ok = killed ~= nil
+            if killed then killed:close() end
+        end
         if not ok then os.exit(1) end
         if step == "A1" then
             -- the reader copies the file over
@@ -550,6 +557,69 @@ function steps.B3()
     local text = firstSync()
     S.check(text == "Nothing new, here or in the cloud folder.", "what the backup brought is known again: " .. text)
     same(kept("before_sync"), state(), "nothing arrives twice")
+end
+
+-- ── Device B: KOReader is closed in the middle of a restore ─────────────────
+
+-- The other device's backup, to be restored with Replace
+local function theirBackup()
+    open("View Backups")
+    for _idx, b in ipairs(S.buttons()) do
+        if not b.text:find("restore point", 1, true) and b.text:find("^%d") then b.button:onTapSelectButton() break end
+    end
+    S.settle()
+    S.tap("○ Replace")
+end
+
+function steps.B4()
+    chat("b9", "And since then?", "The tide went out.", "Since the backup")
+    assert(ActionCache.setSummaryCache(FERRY, "A summary made since.", 1, { model = "fixture", used_book_text = true }))
+    ActionCache.clearXrayLadder(ORCHARD)
+    S.features({ provider = "groq" })
+    S.plugin:_reloadSettingsFromDisk()
+    S.plugin.settings:flush()
+    G_reader_settings:flush()
+    keep("before_the_cut")
+
+    -- (no warning, as when the battery is empty: with some of the books done, and some not)
+    local Waiting = require("koassistant.ui.waiting")
+    local message = Waiting.message
+    Waiting.message = function(o)
+        local shown, moved = message(o), 0
+        local move = shown.move
+        shown.move = function()
+            moved = moved + 1
+            if moved == 8 then
+                S.note("killed; the chats of the book:", (read(BookStore.pathFor(FERRY, "koassistant_chats.lua")) or ""):find("b9", 1, true)
+                    and "as they were" or "the backup's")
+                write(S.RUN .. "/killed", "")
+                io.stdout:flush()
+                os.execute("kill -9 $PPID")
+            end
+            return move()
+        end
+        return shown
+    end
+    theirBackup()
+    restore()
+    error("it was to be killed on the way")
+end
+
+function steps.B5()
+    local text = said()
+    S.note("told:", (text:gsub("\n+", " / ")))
+    S.shot("undone")
+    S.check(text:find("KOReader was closed during a restore. The restore was undone.\n\nNo data was changed.", 1, true) ~= nil,
+        "the next start undoes it, and says so")
+    S.closeAll()
+    S.check(nothingLeft(), "nothing is left behind")
+    same(kept("before_the_cut"), state(), "all is as it was before that restore")
+    S.open("The Orchard")
+    S.check(not said():find("closed during a restore", 1, true), "said once")
+    theirBackup()
+    restore()
+    S.closeAll()
+    S.check(chatsOf(FERRY) == "a1" and #ActionCache.getXrayLadder(ORCHARD) > 0, "and the backup can be restored")
 end
 
 steps[SITTING]()

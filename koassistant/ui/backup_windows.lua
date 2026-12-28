@@ -33,15 +33,15 @@ local ABOUT = {
     actions = _("Custom actions, changes to built-in actions, the action menus and the panels.\n\nAlso the file custom_actions.lua, if it exists."),
     content = _("Custom domains and behaviors, created in the app or as files."),
     books = _("Groups, and the settings of single books, groups and folders."),
-    chats = _("All saved chats, with or without a book. Pictures in chats are not included."),
-    results = _("For each book: the X-Ray with the checkpoints built ahead, other saved results, pinned answers and corrected names.\n\nEarlier versions of an X-Ray are not included."),
+    chats = _("All saved chats, with or without a book, and the pictures in them."),
+    results = _("For each book: the X-Ray with its earlier versions and the checkpoints built ahead, other saved results, pinned answers and corrected names."),
     notebooks = _("All KOAssistant notebooks, including those of deleted books."),
     api_keys = _("API keys and the sign-in of an OpenAI subscription, as plain text. Anyone with access to the file can use them."),
 }
 
 -- What the two ways to restore do
 local REPLACE = _("Replace: selected items are set back to the state in the backup; later additions are removed. Books without data in the backup are not changed.")
-local MERGE = _("Merge: selected items are added to the existing ones, and nothing is removed. If a setting exists in both, the value from the backup is used.")
+local MERGE = _("Merge: selected items are added to the existing ones. If a setting exists in both, the value from the backup is used.")
 
 local function ask(spec) return require("koassistant.ui.question_window").show(spec) end
 local function say(text) UIManager:show(require("ui/widget/infomessage"):new{ text = text }) end
@@ -64,6 +64,15 @@ local function listed(names)
         lines[i] = "• " .. name
     end
     return table.concat(lines, "\n")
+end
+
+-- What a restore that was undone could not put back, for the message about it.
+-- @param result table lost, kept (SetAside:undo)
+local function notPutBack(parts, result)
+    if #(result.lost or {}) > 0 then
+        parts[#parts + 1] = _("These files could not be returned to their previous state:") .. "\n" .. listed(result.lost)
+    end
+    if result.kept then parts[#parts + 1] = T(_("Their previous content is in this folder:\n%1"), result.kept) end
 end
 
 -- A task in a child process behind a message, as BackupManager's `wait` runs one: its
@@ -115,7 +124,7 @@ local function make(plugin, manager, kinds)
         local parts = { T(_("Backup created (%1):\n%2"), manager:_formatSize(result.size), result.backup_name),
             T(_("Folder:\n%1"), manager.BACKUP_DIR) }
         if #result.left_out > 0 then
-            parts[3] = _("Some data of these books could not be read and is not included:")
+            parts[3] = _("Not included, because the file was not found or could not be read:")
                 .. "\n" .. listed(result.left_out)
         end
         say(table.concat(parts, "\n\n"))
@@ -212,14 +221,27 @@ local function bring(plugin, manager, backup, picks)
             return report(result, picks.old)
         end
         local parts = { T(_("Restore failed. %1"), result.error) }
-        if result.rolled_back then
-            parts[2] = _("No data was changed.")
-        elseif result.lost then
-            parts[2] = _("These files could not be returned to their previous state:") .. "\n" .. listed(result.lost)
-            parts[3] = _("Their previous content is in the latest restore point.")
-        end
+        if result.rolled_back then parts[2] = _("No data was changed.") end
+        notPutBack(parts, result)
         say(table.concat(parts, "\n\n"))
     end)
+end
+
+--- KOReader was closed in the middle of a restore, and has undone it at this start.
+--- @param result table BackupManager:finishRestore's
+function BackupWindows.interrupted(result)
+    local parts = {}
+    if result.unfinished then
+        parts[1] = _("A restore was interrupted, and KOAssistant was used after it. The restore was not undone and may be incomplete.")
+        if result.kept then
+            parts[2] = T(_("The files as they were before the restore are in this folder:\n%1"), result.kept)
+        end
+    else
+        parts[1] = _("KOReader was closed during a restore. The restore was undone.")
+        if #result.lost == 0 then parts[2] = _("No data was changed. To restore the backup, start again.") end
+        notPutBack(parts, result)
+    end
+    say(table.concat(parts, "\n\n"))
 end
 
 -- ── A backup ─────────────────────────────────────────────────────────────────
@@ -361,7 +383,7 @@ function BackupWindows.list(plugin, again)
     return ask({
         title = T(_("Backups: %1 (%2)"), #backups, manager:_formatSize(total)),
         text = _("Tap a backup to view, restore or delete it."),
-        note = points and _("A restore point is created before each restore and deleted after a week.") or nil,
+        note = points and _("A restore point is created before each restore. All but the latest are deleted after a week.") or nil,
         rows = rows,
     })
 end

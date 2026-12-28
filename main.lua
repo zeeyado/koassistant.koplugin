@@ -18,6 +18,14 @@ local logger = require("koassistant.core.logger")
 local util = require("util")
 local Screen = Device.screen
 
+-- A restore KOReader was closed in the middle of is undone before anything of the
+-- reader's is read, configuration.lua (below) included. init says so
+local undone_restore
+if require("koassistant.storage.set_aside").isLeft(DataStorage:getDataDir() .. "/koassistant_backups") then
+    local done, err = pcall(function() undone_restore = require("koassistant.storage.backup_manager"):new():finishRestore() end)
+    if not done then logger.err("KOAssistant: a restore that was interrupted could not be undone:", err) end
+end
+
 local Dialogs = require("koassistant.ui.dialogs")
 local showChatGPTDialog = Dialogs.showChatGPTDialog
 -- UpdateChecker is lazy-loaded to speed up plugin startup (defers loading ~25 UI modules)
@@ -130,28 +138,6 @@ local function getLanguageDisplay(lang_id)
     return Languages.getDisplay(lang_id)
 end
 
--- Helper function to copy file content (fallback for cross-filesystem moves)
--- Returns: success (boolean), error_message (string or nil)
-local function copyFileContent(src, dest)
-    local src_file = io.open(src, "rb")
-    if not src_file then
-        return false, "Cannot open source file"
-    end
-
-    local content = src_file:read("*all")
-    src_file:close()
-
-    local dest_file = io.open(dest, "wb")
-    if not dest_file then
-        return false, "Cannot open destination file"
-    end
-
-    dest_file:write(content)
-    dest_file:close()
-
-    return true
-end
-
 local DOIResolver = require("koassistant.books.doi_resolver")
 
 --- Get raw doc_props (with identifiers) from DocSettings for a file.
@@ -249,6 +235,12 @@ function AskGPT:init()
   require("koassistant.xray.xray_auto").on_state_change = function()
     live_self:_scheduleLiveRedraw()
     live_self:_scheduleXrayBuildTask()
+  end
+
+  if undone_restore then
+    local result = undone_restore
+    undone_restore = nil
+    UIManager:nextTick(function() require("koassistant.ui.backup_windows").interrupted(result) end)
   end
 
   -- Chat index validation deferred to first chat history browser open
@@ -24905,26 +24897,18 @@ function AskGPT:patchDocSettingsForChatIndex()
         if lfs.attributes(old_sidecar, "mode") == "file" then
           if copy then
             -- Copy: duplicate file, keep original in place
-            local ok, err = copyFileContent(old_sidecar, new_sidecar)
+            local ok, err = StorageRegistry.copyFile(old_sidecar, new_sidecar)
             if ok then
               logger.info("KOAssistant: Copied sidecar file:", filename)
             else
               logger.err("KOAssistant: Failed to copy sidecar file", filename, ":", err)
             end
           else
-            -- Move: rename (same filesystem) or copy+delete (cross-filesystem)
-            local ok, err = os.rename(old_sidecar, new_sidecar)
+            local ok, err = StorageRegistry.moveFile(old_sidecar, new_sidecar)
             if ok then
               logger.info("KOAssistant: Moved sidecar file:", filename)
             else
-              logger.dbg("KOAssistant: os.rename failed, trying copy+delete:", err)
-              local copy_ok, copy_err = copyFileContent(old_sidecar, new_sidecar)
-              if copy_ok then
-                os.remove(old_sidecar)
-                logger.info("KOAssistant: Moved sidecar file (cross-filesystem):", filename)
-              else
-                logger.err("KOAssistant: Failed to move sidecar file", filename, ":", copy_err)
-              end
+              logger.err("KOAssistant: Failed to move sidecar file", filename, ":", err)
             end
           end
         end

@@ -71,6 +71,13 @@ function MockLuaSettings:flush() end
 
 -- Install LuaSettings mock before anything else
 package.loaded["luasettings"] = MockLuaSettings
+-- (a store is written beside its file and moved over it: BookStore.writeKeyFile)
+local real_rename = os.rename
+os.rename = function(from, to) -- luacheck: ignore 122
+    if not mock_storage[from] then return real_rename(from, to) end
+    mock_storage[to], mock_storage[from] = mock_storage[from], nil
+    return true
+end
 
 -- MockDocSettings: same interface, used for book chats
 local MockDocSettings = {}
@@ -960,6 +967,8 @@ TestRunner:test("control_state roundtrips through general chat save", function()
     TestRunner:assertTrue(cs.model and cs.model.provider == "gemini", "model survives")
     TestRunner:assertTrue(cs.web_search == false, "web_search false survives")
 end)
+
+os.rename = real_rename -- luacheck: ignore 122
 
 -- ============================================================
 -- Summary
